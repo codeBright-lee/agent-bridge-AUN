@@ -29,7 +29,7 @@
 
 ```text
                          ┌──────────────────────────┐
-                         │        ecweb / 浏览器      │
+                         │        abweb / 浏览器      │
                          └────────────┬─────────────┘
                                       │ localhost HTTP
                          ┌────────────▼─────────────┐
@@ -52,7 +52,7 @@
 ```
 
 daemon 只有一个控制平面和一个插件运行时。插件不直接修改 EvolCore 配置，也不直接
-操作 ecweb 的数据库；平台通过稳定的 HTTP/JSON API 和 OpenAI 兼容 API 对接。插件的
+操作 EvolCore 或 abweb 的数据库；平台通过稳定的 HTTP/JSON API 和 OpenAI 兼容 API 对接。插件的
 模型请求由 `MessageRouter` 转换为统一的 `AgentRequest`，回复再转换为 OpenAI response
 或 SSE。这样 AUN、网页后台和未来 CLI 都使用同一套插件生命周期。
 
@@ -152,9 +152,14 @@ SSE 必须写入真实的 CRLF/空行分隔，不得把 `\\n` 作为字面量发
 未来可加入签名字段 `integrity`、`publisher` 和离线签名验证。未签名插件只能在本机
 管理后台显式启用，且默认不自动启动。
 
-## Web 管理后台与控制 API
+## abweb 管理插件
 
-daemon 提供本地管理 API，默认只监听 `127.0.0.1`，端口由启动配置分配并写入
+管理后台命名为 `abweb`（Agent Bridge Web），它本身也是一个可安装、可启停、可重载和
+可升级的系统插件，不是 daemon 内置的特殊页面。`abweb` 通过平台公开的控制 API 管理
+其他插件；停用 `abweb` 不得停止模型插件或 OpenAI 兼容接口。首次初始化可由 daemon
+提供最小控制 API 完成安装，安装后由 `abweb` 接管完整管理界面。
+
+`abweb` 默认只监听 `127.0.0.1`，端口由启动配置分配并写入
 `state/web-port.json`。UI 可以独立打包安装，也可以由 daemon 提供静态文件；UI 不直接
 加载插件代码。
 
@@ -162,7 +167,7 @@ daemon 提供本地管理 API，默认只监听 `127.0.0.1`，端口由启动配
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET | `/api/health` | daemon 健康状态 |
+| GET | `/api/health` | daemon 和 abweb 健康状态 |
 | GET | `/api/plugins` | 插件列表、版本、状态、能力 |
 | POST | `/api/plugins/install` | 安装本地目录或压缩包 |
 | POST | `/api/plugins/:id/start` | 启动插件 |
@@ -173,7 +178,7 @@ daemon 提供本地管理 API，默认只监听 `127.0.0.1`，端口由启动配
 | GET | `/api/plugins/:id/logs` | 获取结构化日志 |
 | GET | `/api/routes` | 查看模型/API 路由 |
 
-配置更新默认只影响后续请求；manifest 标记 `requiresRestart` 的配置项会让 UI 显示
+配置更新默认只影响后续请求；manifest 标记 `requiresRestart` 的配置项会让 abweb 显示
 “需要重载”，由用户点击确认。API 返回统一错误结构和 request ID。管理 API 在本机
 仍需 bearer token，token 存在用户配置目录的权限受限文件中，避免任意本地网页调用
 安装、卸载和插件配置接口。
@@ -212,11 +217,11 @@ HTTP 服务。以后多个插件可以使用不同模型名或不同 HTTP path�
 建立 `Plugin`、`PluginContext`、`PluginManager`、`RouteRegistry` 和本地控制 API；把
 qwenwork 迁移为第一个插件；保留当前 17893 OpenAI 兼容行为；补生命周期和 SSE 测试。
 
-### Phase 2：管理后台
+### Phase 2：abweb 管理插件
 
-实现独立静态 Web UI：插件列表、状态、配置表单、安装、启停、重载、日志和健康详情。
-增加本地 token、审计记录和端口发现文件。UI 交互参考 ecweb 的信息架构，但不复用
-EvolCore 私有组件或运行时状态。
+实现独立的 `abweb` 插件和静态 Web UI：插件列表、状态、配置表单、安装、启停、重载、
+日志和健康详情。增加本地 token、审计记录和端口发现文件。交互信息架构可以参考
+EvolCore 的 ecweb，但不复用 ecweb 的私有组件、数据库或运行时状态。
 
 ### Phase 3：插件生态
 
@@ -232,8 +237,7 @@ EvolCore 私有组件或运行时状态。
 
 1. 仅安装 qwenwork 插件即可启动 daemon，并通过 `17893/v1` 完成 EvolCore 请求。
 2. qwenwork reload 不重启 daemon，正在运行的其他插件不受影响。
-3. 管理后台可以安装、配置、停止、启动、重载和卸载 qwenwork。
+3. abweb 插件可以安装、配置、停止、启动、重载和卸载 qwenwork。
 4. qwenwork 的 CDP 回复能稳定回到 OpenAI JSON/SSE，并最终由 EvolCore 回传 AUN。
 5. DSH 和豆包可以只增加插件目录与 manifest，不修改核心路由代码。
 6. 插件异常、CDP 断开、SSE 客户端断开和超时都有可观察状态与结构化错误。
-
