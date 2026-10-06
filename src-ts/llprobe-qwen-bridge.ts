@@ -122,8 +122,10 @@ class QwenSide {
     // data-assistant-message-id, while newer versions only mark user parts.
     // Count the assistant text parts directly so a valid reply is not missed.
     const selector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
-    const before = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`));
-    log('QWEN', `提交消息，已有 assistant 文本 ${before} 条`);
+    const snapshot = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(selector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
+    const beforeMessages = JSON.parse(snapshot || '[]') as Array<{ id: string | null; text: string }>;
+    const beforeIds = new Set(beforeMessages.map(message => message.id).filter((id): id is string => Boolean(id)));
+    log('QWEN', `提交消息，已有 assistant 文本 ${beforeMessages.length} 条`);
     const focused = await this.evaluate(`(() => {
       const element = document.querySelector('.chat-input-editor-text');
       if (!element) return false;
@@ -142,10 +144,11 @@ class QwenSide {
       await sleep(2_000);
       const messages = await this.evaluate(`JSON.stringify([...document.querySelectorAll(
         ${JSON.stringify(selector)}
-      )].map(element => element.innerText))`) as string;
-      const values = JSON.parse(messages || '[]') as string[];
-      log('QWEN', `轮询 assistant 文本 ${values.length} 条`);
-      if (values.length > before && values.at(-1)?.trim()) return values.at(-1)!.trim();
+      )].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
+      const values = JSON.parse(messages || '[]') as Array<{ id: string | null; text: string }>;
+      const fresh = values.filter(message => message.id && !beforeIds.has(message.id) && message.text?.trim());
+      log('QWEN', `轮询 assistant 文本 ${values.length} 条，新消息 ${fresh.length} 条`);
+      if (fresh.length > 0) return fresh.at(-1)!.text.trim();
     }
     throw new Error('千问办公 UI 超时未返回回复');
   }
