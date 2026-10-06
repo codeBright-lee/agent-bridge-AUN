@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: #f3f6fa;
+  color: #172033;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.shell { max-width: 960px; margin: 0 auto; padding: 42px 22px 64px; }
+.hero { margin-bottom: 28px; }
+.eyebrow { color: #356ae6; font-size: 12px; font-weight: 700; letter-spacing: .14em; margin: 0 0 8px; }
+h1, h2, h3 { margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 44px); }
+h2 { font-size: 20px; }
+.muted { color: #667085; }
+.health { display: inline-block; margin-top: 18px; padding: 7px 12px; border-radius: 999px; background: #e6f7ec; color: #18794e; font-size: 13px; }
+.panel { background: #fff; border: 1px solid #dce3ed; border-radius: 14px; box-shadow: 0 8px 22px #15244d0a; margin-top: 18px; padding: 20px; }
+.panel-heading, .plugin-heading, .controls { align-items: center; display: flex; gap: 10px; }
+.panel-heading { justify-content: space-between; margin-bottom: 14px; }
+.plugins { display: grid; gap: 12px; }
+.plugin-card { border: 1px solid #e4e8ef; border-radius: 10px; padding: 15px; }
+.plugin-card p { margin: 8px 0 13px; font-size: 13px; }
+.plugin-heading { justify-content: space-between; }
+.status { border-radius: 999px; font-size: 12px; padding: 4px 9px; background: #eef1f6; color: #667085; }
+.status-ready { background: #e6f7ec; color: #18794e; }
+button { border: 1px solid #cbd4e1; border-radius: 7px; background: #fff; color: #172033; cursor: pointer; padding: 7px 12px; }
+button:hover { background: #edf3ff; border-color: #8eacff; }
+.logs { background: #121a2a; border-radius: 9px; color: #d4def2; min-height: 72px; overflow: auto; padding: 14px; }
+.error { color: #b42318; margin-top: 16px; }

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "publicPath": {
+      "type": "string",
+      "description": "URL prefix used to serve the management UI",
+      "default": "/abweb",
+      "pattern": "^/[A-Za-z0-9._/-]*$"
+    },
+    "controlBaseUrl": {
+      "type": "string",
+      "description": "Local daemon control API base URL",
+      "default": "http://127.0.0.1:17893"
+    },
+    "token": {
+      "type": "string",
+      "description": "Bearer token for the daemon control API",
+      "writeOnly": true
+    }
+  }
+}

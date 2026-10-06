@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { AbwebPlugin, type AbwebPluginContext, type HttpRouteResponse } from "../src-ts/plugins/abweb/index";
+import { ControlApiClient } from "../src-ts/plugins/abweb/control-client";
+
+function createContext(config: Record<string, unknown> = {}) {
+  const routes = new Map<string, (request: import("../src-ts/plugins/abweb/index").HttpRouteRequest) => Promise<HttpRouteResponse> | HttpRouteResponse>();
+  const context: AbwebPluginContext = {
+    dataDir: "C:/tmp/agent-bridge-abweb",
+    config,
+    logger: { info() {}, warn() {}, error() {} },
+    http: {
+      registerRoute(path, handler) {
+        routes.set(path, handler);
+        return () => routes.delete(path);
+      },
+    },
+  };
+  return { context, routes };
+}
+
+test("abweb manifest and lifecycle expose a ready management plugin", async () => {
+  const plugin = new AbwebPlugin();
+  assert.equal(plugin.manifest.id, "abweb");
+  assert.deepEqual(plugin.manifest.capabilities, ["web", "management", "health"]);
+  const { context, routes } = createContext();
+
+  await plugin.activate(context);
+  const health = await plugin.health();
+  assert.equal(health.status, "ready");
+  assert.ok(routes.has("/abweb"));
+  assert.ok(routes.has("/abweb/index.html"));
+  await plugin.deactivate("stop");
+  assert.equal((await plugin.health()).status, "stopped");
+  assert.equal(routes.size, 0);
+});
+
+test("abweb serves its own static management page", async () => {
+  const plugin = new AbwebPlugin();
+  const { context, routes } = createContext();
+  await plugin.activate(context);
+  const handler = routes.get("/abweb/index.html");
+  assert.ok(handler);
+  const response = await handler({ method: "GET", path: "/abweb/index.html" });
+  assert.equal(response.status, 200);
+  assert.match(String(response.body), /Agent Bridge Web/);
+  assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
+});
+
+test("abweb returns 404 for unknown static assets", async () => {
+  const plugin = new AbwebPlugin();
+  const { context, routes } = createContext();
+  await plugin.activate(context);
+  const handler = routes.get("/abweb");
+  assert.ok(handler);
+  const response = await handler({ method: "GET", path: "/abweb/unknown.js" });
+  assert.equal(response.status, 404);
+});
+
+test("control client sends bearer token and decodes plugin actions", async () => {
+  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  const fakeFetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    requests.push({ url: String(url), init });
+    return new Response(JSON.stringify({ ok: true, plugins: [{ id: "qwenwork" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const client = new ControlApiClient("http://127.0.0.1:49100", "secret", fakeFetch);
+  const result = await client.listPlugins();
+  assert.equal(result.ok, true);
+  assert.equal(result.plugins[0].id, "qwenwork");
+  assert.equal(requests[0].url, "http://127.0.0.1:49100/api/plugins");
+  assert.equal(new Headers(requests[0].init?.headers).get("authorization"), "Bearer secret");
+});
+
+test("control client exposes actionable API errors", async () => {
+  const fakeFetch = async (): Promise<Response> => new Response(JSON.stringify({ error: "denied" }), {
+    status: 403,
+    headers: { "content-type": "application/json" },
+  });
+  const client = new ControlApiClient("http://127.0.0.1:49100", undefined, fakeFetch);
+  await assert.rejects(() => client.startPlugin("qwenwork"), /denied/);
+});
+
+
+

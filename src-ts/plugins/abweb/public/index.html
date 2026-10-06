@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Bridge Web</title>
+  <link rel="stylesheet" href="/abweb/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <p class="eyebrow">AGENT BRIDGE</p>
+      <h1>Agent Bridge Web</h1>
+      <p class="muted">本机插件管理后台</p>
+      <div id="health" class="health" aria-live="polite">正在读取状态…</div>
+    </header>
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>已安装插件</h2>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+      <div id="plugins" class="plugins" aria-live="polite"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-heading"><h2>最近日志</h2></div>
+      <pre id="logs" class="logs">选择插件查看日志。</pre>
+    </section>
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+  <script type="module" src="/abweb/app.js"></script>
+</body>
+</html>
+
