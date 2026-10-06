@@ -24,7 +24,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 ## 插件目录和开发
 
 每个插件至少包含 `plugin.json`、`config.schema.json` 和编译后的 `dist/index.js`。开发 checkout
-也支持直接把 manifest 放在 `plugins/<id>/plugin.json`；构建输出在 `dist/src-ts/plugins/<id>/index.js`
+也支持直接把 manifest 放在 `plugins/<id>/plugin.json`；开发构建输出在 `dist/src-ts/plugins/<id>/index.js`
 时，运行时会自动回退加载该文件。插件实现 `activate`、`deactivate`、`health`、`handle` 生命周期，
 可以通过 `context.http.register` 注册原生 HTTP 路由。`abweb` 通过控制 API 操作其他插件，不直接加载
 插件模块。

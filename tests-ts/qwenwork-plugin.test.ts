@@ -5,7 +5,7 @@ import { assistantMessageSelector, freshAssistantMessages } from "../src-ts/plug
 
 test("qwenwork manifest declares the dynamic plugin contract", () => {
   assert.equal(qwenworkManifest.id, "qwenwork");
-  assert.equal(qwenworkManifest.entry, "dist/src-ts/plugins/qwenwork/index.js");
+  assert.equal(qwenworkManifest.entry, "dist/index.js");
   assert.deepEqual(qwenworkManifest.capabilities, ["chat", "openai-compatible", "health"]);
   assert.equal(qwenworkManifest.defaults.cdpPort, 9226);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
