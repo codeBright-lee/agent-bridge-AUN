@@ -127,7 +127,7 @@ class QwenSide {
     const beforeIds = new Set(beforeMessages.map(message => message.id).filter((id): id is string => Boolean(id)));
     log('QWEN', `提交消息，已有 assistant 文本 ${beforeMessages.length} 条`);
     const focused = await this.evaluate(`(() => {
-      const element = document.querySelector('.chat-input-editor-text');
+      const element = document.querySelector('.chat-input-editor-text[contenteditable="true"]');
       if (!element) return false;
       element.focus();
       return true;
@@ -139,6 +139,8 @@ class QwenSide {
         type, key: 'Enter', code: 'Enter', text: type === 'keyDown' ? '\\r' : '', unmodifiedText: type === 'keyDown' ? '\\r' : '', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
       });
     }
+    let previousReply = '';
+    let stablePolls = 0;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       await sleep(2_000);
@@ -148,7 +150,10 @@ class QwenSide {
       const values = JSON.parse(messages || '[]') as Array<{ id: string | null; text: string }>;
       const fresh = values.filter(message => message.id && !beforeIds.has(message.id) && message.text?.trim());
       log('QWEN', `轮询 assistant 文本 ${values.length} 条，新消息 ${fresh.length} 条`);
-      if (fresh.length > 0) return fresh.at(-1)!.text.trim();
+      const reply = fresh.at(-1)?.text.trim() ?? '';
+      stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
+      previousReply = reply;
+      if (reply && stablePolls >= 3) return reply;
     }
     throw new Error('千问办公 UI 超时未返回回复');
   }
@@ -232,9 +237,9 @@ async function serveHttp(): Promise<number> {
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
-        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: now, model: payload.model ?? 'qwenwork', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\\n\\n`);
-        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: now, model: payload.model ?? 'qwenwork', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\\n\\n`);
-        res.end('data: [DONE]\\n\\n');
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: now, model: payload.model ?? 'qwenwork', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: now, model: payload.model ?? 'qwenwork', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        res.end('data: [DONE]\n\n');
         return;
       }
       json(res, 200, {
