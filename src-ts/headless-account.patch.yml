@@ -1,0 +1,5 @@
+# Select the account-backed model used by the DeepSeek Harness desktop login.
+- id: agent-default-model
+  config:
+    provider: deepseek-account
+    model: deepseek-chat
