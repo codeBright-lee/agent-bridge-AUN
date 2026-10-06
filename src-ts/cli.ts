@@ -30,7 +30,7 @@ async function selfTest(task: string): Promise<number> {
 
 async function serve(): Promise<number> {
   const manager = new PluginManager({
-    pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "plugins")),
+    pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "..", "plugins")),
     stateDir: stateDirectory(),
     logger,
   });
