@@ -1,38 +1,16 @@
-# AUN LLM bridges
+# Qwen TypeScript bridge
 
-两个入口把 AUN/fastaun 消息转发到本机的千问办公或 CodeBuddy：
-
-- `src/llprobe-qwen-bridge.py`：连接千问办公 CDP `9226`，默认身份 `qwenbg.agentid.cn`
-- `src/llprobe-wb-bridge.py`：调用 CodeBuddy CLI
-
-## 准备环境
-
-在 Windows PowerShell 中执行：
+这是 `src/llprobe-qwen-bridge.py` 的 TypeScript 版本，保留相同的 CDP target、
+Runtime.evaluate、`electronTRPC` tRPC 请求和 UI 键盘提交逻辑。
 
 ```powershell
-.\setup.ps1
+npm install
+npm run build
+node dist/llprobe-qwen-bridge.js --direct "hi"
+node dist/llprobe-qwen-bridge.js --send "hi"
+node dist/llprobe-qwen-bridge.js --probe
 ```
 
-脚本会创建 `.venv` 并安装 `fastaun` 与 `aiohttp`。CodeBuddy 桥还需要已登录的
-`@tencent-ai/codebuddy-code` 和 PATH 中的 Node.js。若 CodeBuddy 不在默认 npm
-目录，可设置：
-
-```powershell
-$env:CODEBUDDY_NPM_DIR = 'C:\path\to\node_modules\@tencent-ai\codebuddy-code'
-```
-
-千问工作区默认使用 `%APPDATA%\QwenWorkCN\workspace`，可用 `$env:QWEN_WORKSPACE`
-覆盖；AUN 数据默认使用 `$env:EVOLCORE_HOME` 或用户目录下的 `.evolcore`。
-千问 CDP 端口默认为 `9226`，也可用 `$env:QWEN_CDP_PORT` 覆盖。
-
-## 自检与运行
-
-```powershell
-.\.venv\Scripts\python.exe src\llprobe-wb-bridge.py --test "你好"
-.\.venv\Scripts\python.exe src\llprobe-qwen-bridge.py --probe
-.\.venv\Scripts\python.exe src\llprobe-qwen-bridge.py --direct "hi"
-.\.venv\Scripts\python.exe src\llprobe-wb-bridge.py --aid <AID>
-.\.venv\Scripts\python.exe src\llprobe-qwen-bridge.py --aid <AID>
-```
-
-两个桥都只加载已有 AID；首次使用前请先在相同的 `EVOLCORE_HOME` 中注册身份。
+默认连接 `127.0.0.1:9226`。可通过 `QWEN_CDP_PORT`、`QWEN_SUBCHAT`、`QWEN_CHAT`
+和 `QWEN_WORKSPACE` 覆盖配置。该 bridge 不加载 AID；`--direct` 直接复用千问办公
+主窗口当前会话，`--send` 按 Python 版本的固定 tRPC 会话提交。
