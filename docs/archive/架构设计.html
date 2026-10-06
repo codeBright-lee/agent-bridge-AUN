@@ -1,0 +1,1699 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AUN Agent Gateway · 架构设计</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg-card: #161b22;
+    --bg-elev: #1c2128;
+    --border: #30363d;
+    --border-hi: #484f58;
+    --text: #e6edf3;
+    --text-dim: #8b949e;
+    --text-faint: #6e7681;
+    --accent: #58a6ff;
+    --accent-dim: #1f6feb;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --orange: #db6d28;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --pink: #f778ba;
+    --cyan: #39c5cf;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── 布局 ── */
+  .layout { display: flex; min-height: 100vh; }
+
+  nav {
+    position: sticky; top: 0;
+    width: 260px; flex-shrink: 0;
+    height: 100vh; overflow-y: auto;
+    background: var(--bg-card);
+    border-right: 1px solid var(--border);
+    padding: 24px 0;
+  }
+  nav .brand {
+    padding: 0 20px 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+  }
+  nav .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  nav .brand p { font-size: 11px; color: var(--text-faint); margin-top: 4px; font-family: var(--mono); }
+  nav a {
+    display: block; padding: 7px 20px 7px 18px;
+    color: var(--text-dim); text-decoration: none;
+    font-size: 13px; border-left: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  nav a:hover { color: var(--text); background: rgba(88,166,255,0.06); }
+  nav a.active { color: var(--accent); border-left-color: var(--accent); background: rgba(88,166,255,0.08); }
+  nav a .num {
+    display: inline-block; width: 20px;
+    font-family: var(--mono); font-size: 11px; color: var(--text-faint);
+  }
+
+  main { flex: 1; min-width: 0; padding: 48px 56px 120px; max-width: 1200px; }
+
+  /* ── 幻灯片 ── */
+  section {
+    margin-bottom: 64px;
+    scroll-margin-top: 24px;
+    animation: fadeIn 0.4s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  .slide-head {
+    display: flex; align-items: baseline; gap: 14px;
+    padding-bottom: 12px; margin-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .slide-head .idx {
+    font-family: var(--mono); font-size: 12px;
+    color: var(--accent); background: rgba(88,166,255,0.12);
+    padding: 3px 9px; border-radius: 20px; flex-shrink: 0;
+  }
+  .slide-head h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+
+  h3 {
+    font-size: 15px; font-weight: 600; margin: 28px 0 12px;
+    color: var(--text); display: flex; align-items: center; gap: 8px;
+  }
+  h3::before {
+    content: ''; width: 3px; height: 14px;
+    background: var(--accent); border-radius: 2px;
+  }
+  h4 { font-size: 13.5px; font-weight: 600; margin: 20px 0 8px; color: var(--text-dim); }
+
+  p { margin-bottom: 12px; font-size: 14px; }
+  p.lead { font-size: 15px; color: var(--text-dim); margin-bottom: 20px; }
+
+  code {
+    font-family: var(--mono); font-size: 12.5px;
+    background: rgba(110,118,129,0.18);
+    padding: 1.5px 5px; border-radius: 4px;
+    color: var(--pink);
+  }
+  pre {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 16px 18px; overflow-x: auto;
+    margin: 12px 0 18px; font-size: 12.5px; line-height: 1.6;
+  }
+  pre code { background: none; padding: 0; color: var(--text); font-size: 12.5px; }
+
+  /* ── 卡片 ── */
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 20px; margin-bottom: 14px;
+  }
+  .card.tight { padding: 14px 16px; }
+  .card.accent { border-left: 3px solid var(--accent); }
+  .card.warn { border-left: 3px solid var(--yellow); background: rgba(210,153,34,0.05); }
+  .card.danger { border-left: 3px solid var(--red); background: rgba(248,81,73,0.05); }
+  .card.ok { border-left: 3px solid var(--green); background: rgba(63,185,80,0.05); }
+  .card h4 { margin-top: 0; color: var(--text); font-size: 13.5px; }
+
+  /* ── 网格 ── */
+  .grid { display: grid; gap: 14px; }
+  .grid.c2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .grid.c3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .grid.c4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+  /* ── 表格 ── */
+  table {
+    width: 100%; border-collapse: collapse; margin: 12px 0 20px;
+    font-size: 13px; background: var(--bg-card);
+    border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  }
+  th {
+    text-align: left; padding: 10px 12px; font-weight: 600; font-size: 12px;
+    background: var(--bg-elev); color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  td { padding: 9px 12px; border-bottom: 1px solid rgba(48,54,61,0.5); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(88,166,255,0.03); }
+  td code { font-size: 12px; }
+
+  /* ── 徽章 ── */
+  .badge {
+    display: inline-block; padding: 1px 7px; border-radius: 20px;
+    font-size: 11px; font-family: var(--mono); font-weight: 500;
+    white-space: nowrap;
+  }
+  .badge.ok { background: rgba(63,185,80,0.15); color: var(--green); }
+  .badge.no { background: rgba(248,81,73,0.15); color: var(--red); }
+  .badge.part { background: rgba(210,153,34,0.15); color: var(--yellow); }
+  .badge.info { background: rgba(88,166,255,0.15); color: var(--accent); }
+  .badge.purple { background: rgba(188,140,255,0.15); color: var(--purple); }
+  .badge.cyan { background: rgba(57,197,207,0.15); color: var(--cyan); }
+
+  /* ── ASCII 图 ── */
+  .diagram {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px; overflow-x: auto; margin: 16px 0 20px;
+  }
+  .diagram pre {
+    background: none; border: none; padding: 0; margin: 0;
+    font-size: 11.5px; line-height: 1.5; color: var(--text-dim);
+  }
+  .diagram pre b { color: var(--accent); font-weight: 600; }
+  .diagram pre i { color: var(--green); font-style: normal; }
+  .diagram pre u { color: var(--yellow); text-decoration: none; }
+  .diagram pre s { color: var(--purple); text-decoration: none; }
+
+  /* ── 概念卡片 ── */
+  .concept {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px; position: relative; overflow: hidden;
+  }
+  .concept::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+  }
+  .concept .name {
+    font-family: var(--mono); font-size: 12px; color: var(--accent);
+    margin-bottom: 6px; font-weight: 600;
+  }
+  .concept .desc { font-size: 12.5px; color: var(--text-dim); line-height: 1.55; }
+
+  /* ── 流程步骤 ── */
+  .flow { counter-reset: step; }
+  .flow-item {
+    display: flex; gap: 14px; padding: 11px 0;
+    border-bottom: 1px dashed rgba(48,54,61,0.6);
+  }
+  .flow-item:last-child { border-bottom: none; }
+  .flow-item::before {
+    counter-increment: step; content: counter(step);
+    flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(88,166,255,0.12); color: var(--accent);
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+    margin-top: 1px;
+  }
+  .flow-item .body { flex: 1; min-width: 0; }
+  .flow-item .title { font-size: 13.5px; font-weight: 500; margin-bottom: 3px; }
+  .flow-item .title code { font-size: 12px; }
+  .flow-item .note { font-size: 12px; color: var(--text-faint); }
+
+  /* ── 时间线 ── */
+  .timeline { position: relative; padding-left: 26px; }
+  .timeline::before {
+    content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px;
+    width: 2px; background: var(--border);
+  }
+  .phase { position: relative; padding: 0 0 22px; }
+  .phase::before {
+    content: ''; position: absolute; left: -24px; top: 5px;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--bg); border: 2px solid var(--accent);
+  }
+  .phase.done::before { background: var(--green); border-color: var(--green); }
+  .phase .head {
+    display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; flex-wrap: wrap;
+  }
+  .phase .head .t { font-size: 14px; font-weight: 600; }
+  .phase .head .d {
+    font-family: var(--mono); font-size: 11px; color: var(--text-faint);
+    background: var(--bg-elev); padding: 1px 7px; border-radius: 4px;
+  }
+  .phase .body { font-size: 12.5px; color: var(--text-dim); }
+  .phase ul { margin: 6px 0 0 16px; }
+  .phase li { margin-bottom: 3px; }
+
+  /* ── 列表 ── */
+  ul.clean { list-style: none; }
+  ul.clean li {
+    padding: 5px 0 5px 20px; position: relative;
+    font-size: 13px; color: var(--text-dim);
+  }
+  ul.clean li::before {
+    content: '▸'; position: absolute; left: 2px;
+    color: var(--accent); font-size: 11px;
+  }
+  ul.clean li b { color: var(--text); font-weight: 500; }
+
+  /* ── 错误对照 ── */
+  .pitfall {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1px;
+    background: var(--border); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; margin-bottom: 12px;
+  }
+  .pitfall > div { padding: 10px 13px; font-size: 12.5px; font-family: var(--mono); }
+  .pitfall .bad { background: rgba(248,81,73,0.07); color: #ff9d97; }
+  .pitfall .good { background: rgba(63,185,80,0.07); color: #7ee787; }
+  .pitfall .bad::before { content: '✗  '; color: var(--red); }
+  .pitfall .good::before { content: '✓  '; color: var(--green); }
+  .pitfall-head {
+    font-size: 12px; color: var(--text-dim); font-family: var(--mono);
+    margin: 16px 0 6px;
+  }
+
+  /* ── 能力矩阵 ── */
+  .matrix td:not(:first-child), .matrix th:not(:first-child) { text-align: center; }
+
+  /* ── 顶部进度条 ── */
+  #progress {
+    position: fixed; top: 0; left: 260px; right: 0; height: 2px;
+    background: var(--accent); transform-origin: 0 50%; transform: scaleX(0);
+    z-index: 100; transition: transform 0.1s linear;
+  }
+
+  /* ── 提示块 ── */
+  .callout {
+    display: flex; gap: 10px; padding: 12px 14px;
+    border-radius: 8px; margin: 14px 0; font-size: 13px;
+    background: rgba(88,166,255,0.06); border: 1px solid rgba(88,166,255,0.2);
+  }
+  .callout .icon { flex-shrink: 0; font-size: 14px; line-height: 1.5; }
+  .callout.warn { background: rgba(210,153,34,0.06); border-color: rgba(210,153,34,0.25); }
+  .callout.danger { background: rgba(248,81,73,0.06); border-color: rgba(248,81,73,0.25); }
+  .callout.ok { background: rgba(63,185,80,0.06); border-color: rgba(63,185,80,0.25); }
+  .callout b { color: var(--text); }
+
+  /* ── 移动端 ── */
+  @media (max-width: 900px) {
+    .layout { flex-direction: column; }
+    nav {
+      position: relative; width: 100%; height: auto;
+      border-right: none; border-bottom: 1px solid var(--border);
+      padding: 16px 0; max-height: 220px;
+    }
+    nav .brand { padding: 0 16px 12px; }
+    nav a { padding: 6px 16px; font-size: 12.5px; }
+    main { padding: 28px 18px 80px; }
+    #progress { left: 0; }
+    .pitfall { grid-template-columns: 1fr; }
+    .slide-head h2 { font-size: 18px; }
+    table { font-size: 12px; }
+    th, td { padding: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="progress"></div>
+
+<div class="layout">
+
+<nav>
+  <div class="brand">
+    <h1>AUN Agent Gateway</h1>
+    <p>架构设计 v0.1</p>
+  </div>
+  <a href="#s1"><span class="num">01</span>项目定位</a>
+  <a href="#s2"><span class="num">02</span>核心概念</a>
+  <a href="#s3"><span class="num">03</span>分层架构</a>
+  <a href="#s4"><span class="num">04</span>AUN 侧设计</a>
+  <a href="#s5"><span class="num">05</span>适配器层</a>
+  <a href="#s6"><span class="num">06</span>消息流转</a>
+  <a href="#s7"><span class="num">07</span>能力模型</a>
+  <a href="#s8"><span class="num">08</span>状态与持久化</a>
+  <a href="#s9"><span class="num">09</span>控制台设计</a>
+  <a href="#s10"><span class="num">10</span>技术选型</a>
+  <a href="#s11"><span class="num">11</span>与 EvolCore 的关系</a>
+  <a href="#s12"><span class="num">12</span>已知风险</a>
+  <a href="#s13"><span class="num">13</span>实施路线</a>
+  <a href="#s14"><span class="num">14</span>SDK 易错对照</a>
+</nav>
+
+<main>
+
+<!-- ═══════════════ 01 项目定位 ═══════════════ -->
+<section id="s1">
+  <div class="slide-head">
+    <span class="idx">01</span>
+    <h2>项目定位</h2>
+  </div>
+
+  <p class="lead">
+    让任意一个本机 GUI AI 客户端获得一个 AUN 网络身份，从而能被手机 App、桌面端、网页端通过 AUN 网络直接对话。
+  </p>
+
+  <h3>要解决的问题</h3>
+  <p>现状是三个各自独立的 Python 脚本，重复代码约 70%：</p>
+
+  <table>
+    <thead>
+      <tr><th>脚本</th><th>后端</th><th>接入方式</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>llprobe-bridge.py</code></td>
+        <td>豆包</td>
+        <td>CDP <code>9226</code> + 页面注入 <code>chat/completion</code> + SSE</td>
+      </tr>
+      <tr>
+        <td><code>llprobe-qwen-bridge.py</code></td>
+        <td>千问办公</td>
+        <td>CDP <code>9228</code> + <code>electronTRPC</code> tRPC</td>
+      </tr>
+      <tr>
+        <td><code>llprobe-wb-bridge.py</code></td>
+        <td>WorkBuddy</td>
+        <td>子进程调用 codebuddy CLI (<code>-p</code>)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="grid c2">
+    <div class="card danger">
+      <h4>⚠️ 现状痛点</h4>
+      <ul class="clean">
+        <li><b>重复代码 70%</b> —— 连接、身份、日志、队列、回发几乎逐行相同</li>
+        <li><b>无统一管理</b> —— 新增后端要复制粘贴一个新脚本</li>
+        <li><b>无管理界面</b> —— 不知道有几个 Agent、什么状态、游标在哪</li>
+        <li><b>可靠性缺陷</b> —— 千问桥 CDP 断线不重连</li>
+        <li><b>上下文易丢</b> —— 进程重启后多轮对话全断</li>
+        <li><b>能力不透明</b> —— 谁支持图片只写在注释里</li>
+      </ul>
+    </div>
+
+    <div class="card ok">
+      <h4>✓ 设计目标</h4>
+      <ul class="clean">
+        <li><b>多身份</b> —— 一个进程维持多条 AUN 长连接</li>
+        <li><b>多后端</b> —— 4 类适配器，接口统一</li>
+        <li><b>一对一绑定</b> —— Agent = 1 AID + 1 baseagent + 1 配置</li>
+        <li><b>能力显式化</b> —— 适配器声明能力，运行时据此路由</li>
+        <li><b>可视化管理</b> —— Web 控制台创建/启停/监控</li>
+        <li><b>可恢复 + 自愈</b> —— 状态落盘，断线重连</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>非目标（明确不做）</h3>
+  <div class="grid c2">
+    <div class="card tight">❌ 不实现 AI 推理，只做消息搬运</div>
+    <div class="card tight">❌ 不修改 evolcore 任何代码，不 import 其模块</div>
+    <div class="card tight">❌ 不实现群聊（v1 只做 P2P 对话）</div>
+    <div class="card tight">❌ 不做权限审批、斜杠命令（那是 evolcore 的领域）</div>
+    <div class="card tight">❌ 不做多用户/多租户，是单机单用户服务</div>
+  </div>
+</section>
+
+<!-- ═══════════════ 02 核心概念 ═══════════════ -->
+<section id="s2">
+  <div class="slide-head">
+    <span class="idx">02</span>
+    <h2>核心概念</h2>
+  </div>
+
+  <div class="diagram">
+<pre>  <b>Identity (AID)</b>          ← AUN 网络身份，PKI 密钥对 + 证书
+      │
+      │ 1:1 绑定
+      ▼
+  <b>Agent</b>                   ← 可对话实体，运行时调度单元
+      ├── identity: Identity
+      ├── baseagent: <i>'doubao' | 'qwen' | 'workbuddy' | 'codebuddy'</i>
+      ├── adapter: Adapter           ← 适配器实例（<u>独占</u>）
+      ├── config: AdapterConfig      ← 端点、会话、模型配置
+      └── state: <i>running | stopped | degraded | error</i>
+      │
+      │ 1:1 独占
+      ▼
+  <b>Adapter</b>                 ← 把 GUI 客户端封装成标准接口
+      ├── capabilities: AdapterCapabilities
+      ├── transport: <s>CDP | Subprocess</s>
+      └── session: SessionBinding    ← 当前工作会话</pre>
+  </div>
+
+  <div class="callout danger">
+    <span class="icon">🔒</span>
+    <div>
+      <b>关键约束：Agent 与 Adapter 是 1:1，不是 1:N</b><br>
+      豆包、千问都是单进程单调试端口。共享适配器会导致：客户端 UI 会话互相干扰、限流把两个 AID 串在一起、一方崩溃拖垮另一方。<br>
+      同一客户端要服务多个 AID → <b>启动第二个客户端实例 + 第二个调试端口</b>。
+    </div>
+  </div>
+
+  <h3>概念定义表</h3>
+  <table>
+    <thead>
+      <tr><th>概念</th><th>定义</th><th>生命周期</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Identity</b></td><td>AUN AID 身份，含 EC 私钥 + X.509 证书</td><td>持久（磁盘）</td></tr>
+      <tr><td><b>Agent</b></td><td>用户创建的对话实体，绑定身份 + 后端</td><td>持久（配置）</td></tr>
+      <tr><td><b>BaseAgent</b></td><td>后端种类枚举，决定用哪个适配器</td><td>静态</td></tr>
+      <tr><td><b>Adapter</b></td><td>某个 GUI 客户端的具体接入实现</td><td>进程内，随 Agent 启停</td></tr>
+      <tr><td><b>Transport</b></td><td>适配器与客户端之间的通信通道</td><td>进程内</td></tr>
+      <tr><td><b>Session</b></td><td>客户端内部的会话（豆包 conversation / 千问 subChat / CLI session）</td><td>客户端侧</td></tr>
+      <tr><td><b>Capabilities</b></td><td>适配器声明的能力集合</td><td>静态 + 运行时探测</td></tr>
+      <tr><td><b>Task</b></td><td>一条入站消息触发的处理全过程</td><td>单次</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ═══════════════ 03 分层架构 ═══════════════ -->
+<section id="s3">
+  <div class="slide-head">
+    <span class="idx">03</span>
+    <h2>分层架构</h2>
+  </div>
+
+  <div class="diagram">
+<pre>┌─────────────────────────────────────────────────────────────────────┐
+│  前端（手机 evolapp / 桌面端 / 网页端）                                │
+│  通过 AUN 网络，向某个 AID 发消息                                     │
+└────────────────────────────┬────────────────────────────────────────┘
+                             │ <b>AUN Network (E2EE)</b>
+                             ▼
+╔═════════════════════════════════════════════════════════════════════╗
+║                    agent-bridge 服务进程                              ║
+║                                                                     ║
+║  ┌───────────────────────────────────────────────────────────────┐  ║
+║  │  <b>控制台层（Console）</b>                                           │  ║
+║  │  HTTP API + WebSocket 推送 + 管理页面                          │  ║
+║  └───────────────────────────┬───────────────────────────────────┘  ║
+║                              │ 控制指令 / 状态订阅                    ║
+║  ┌───────────────────────────▼───────────────────────────────────┐  ║
+║  │  <b>运行时核心（Runtime）</b>                                          │  ║
+║  │                                                                │  ║
+║  │  ┌─────────────┐  ┌──────────────┐  ┌──────────────────────┐  │  ║
+║  │  │AgentManager │  │MessageRouter │  │ StateStore           │  │  ║
+║  │  │生命周期管理  │  │ 消息路由      │  │ 配置/游标持久化      │  │  ║
+║  │  └─────────────┘  └──────────────┘  └──────────────────────┘  │  ║
+║  │                                                                │  ║
+║  │  ┌─────────────┐  ┌──────────────┐  ┌──────────────────────┐  │  ║
+║  │  │IdentityMgr  │  │  TaskQueue   │  │  EventBus            │  │  ║
+║  │  │AID 身份管理 │  │ 串行任务队列  │  │  内部事件总线         │  │  ║
+║  │  └─────────────┘  └──────────────┘  └──────────────────────┘  │  ║
+║  └───────────────────────────┬───────────────────────────────────┘  ║
+║                              │ 统一的 Adapter 接口调用                ║
+║  ┌───────────────────────────▼───────────────────────────────────┐  ║
+║  │  <b>适配器层（Adapters）</b>                                           │  ║
+║  │                                                                │  ║
+║  │  ┌──────────────┐ ┌──────────────┐ ┌─────────────┐ ┌─────────┐ │  ║
+║  │  │<i>DoubaoAdapter</i> │ │ <i>QwenAdapter</i>  │ │<i>WorkBuddy</i>    │ │<i>CodeBuddy</i>│ │  ║
+║  │  └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ └────┬────┘ │  ║
+║  │         │                │                │             │      │  ║
+║  │  ┌──────▼───────┐ ┌──────▼───────┐ ┌──────▼──────┐ ┌───▼────┐ │  ║
+║  │  │<s>CdpTransport</s>  │ │<s>CdpTransport</s>  │ │<s>ProcessTrans</s> │ │<s>Process</s> │ │  ║
+║  │  │(注入+SSE)    │ │(tRPC)        │ │(-p / ACP)   │ │Transp.  │ │  ║
+║  │  └──────────────┘ └──────────────┘ └─────────────┘ └─────────┘ │  ║
+║  └───────────────────────────────────────────────────────────────┘  ║
+║                              │                                      ║
+║  ┌───────────────────────────▼───────────────────────────────────┐  ║
+║  │  <u>AUN SDK 层（@agentunion/fastaun 0.5.17）</u>                      │  ║
+║  │  AIDStore · AUNClient · facades · 可靠性 Patch ×2              │  ║
+║  └───────────────────────────────────────────────────────────────┘  ║
+╚═════════════════════════════════════════════════════════════════════╝
+                             │
+        ┌────────────────────┼────────────────────┬──────────────┐
+        │                    │                    │              │
+   ┌────▼─────┐      ┌───────▼──────┐     ┌───────▼─────┐  ┌─────▼──────┐
+   │ 豆包      │      │ 千问办公      │     │ WorkBuddy   │  │ CodeBuddy  │
+   │ CDP 9226 │      │ CDP 9228     │     │ 内置 CLI    │  │ npm CLI    │
+   └──────────┘      └──────────────┘     └─────────────┘  └────────────┘</pre>
+  </div>
+
+  <h3>层职责</h3>
+  <table>
+    <thead>
+      <tr><th>层</th><th>职责</th><th>不负责</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>控制台层</b></td><td>HTTP API、WebSocket 推送、静态页面</td><td>业务逻辑</td></tr>
+      <tr><td><b>运行时核心</b></td><td>Agent 生命周期、消息路由、任务队列、身份管理、状态持久化、内部事件</td><td>与客户端通信的细节</td></tr>
+      <tr><td><b>适配器层</b></td><td>把具体客户端封装成统一接口，处理协议细节、SSE/轮询、会话映射</td><td>AUN 网络、身份、持久化</td></tr>
+      <tr><td><b>AUN SDK 层</b></td><td>第三方包，提供身份、连接、RPC、存储</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <span class="icon">➡️</span>
+    <div>
+      <b>依赖方向严格单向</b>：控制台 → 运行时 → 适配器 → SDK。<br>
+      适配器<b>不得</b>反向依赖运行时，只能通过构造函数注入的 <code>AdapterContext</code> 拿到所需服务（日志、状态上报、事件发射）。
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ 04 AUN 侧设计 ═══════════════ -->
+<section id="s4">
+  <div class="slide-head">
+    <span class="idx">04</span>
+    <h2>AUN 侧设计</h2>
+  </div>
+
+  <h3>身份（Identity）</h3>
+  <p>
+    <b>AID 是 AUN 网络上每个主体的 PKI 身份标识</b>，格式为 DNS 风格域名（如 <code>mybot.agentid.pub</code>），
+    至少 3 段，仅含字母 / 数字 / 连字符。
+  </p>
+
+  <pre><code>{aunPath}/
+├── AIDs/{aid}/
+│   ├── private/          # 含 key.json（EC 私钥 + public_key_der_b64）
+│   └── public/cert.pem   # X.509 证书
+├── CA/root/root.crt      # CA 根证书
+└── .device_id            # 设备 ID（同机共享）</code></pre>
+
+  <h4>身份分类（本项目自定义，SDK 不提供）</h4>
+  <table>
+    <thead><tr><th>分类</th><th>含义</th><th>是否可用</th></tr></thead>
+    <tbody>
+      <tr><td><code>mine</code></td><td>有私钥 + 证书有效 + 签名自检通过</td><td><span class="badge ok">可启动 Agent</span></td></tr>
+      <tr><td><code>broken</code></td><td>有私钥但证书过期 / 公钥不匹配</td><td><span class="badge part">需 --force 重注册</span></td></tr>
+      <tr><td><code>peer-cert</code></td><td>无私钥有证书</td><td><span class="badge no">只读</span></td></tr>
+      <tr><td><code>no-cert</code></td><td>空壳目录</td><td><span class="badge no">不可用</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <span class="icon">⚠️</span>
+    <div>
+      SDK 的 <code>AIDStore.list()</code> 返回的 <code>AIDInfo</code> 只含
+      <code>aid / certNotAfter / certIssuer / certFingerprint</code>，<b>不含分类信息</b>。
+      分类需要本项目自己扫盘 + 调用 <code>AID.sign()</code> / <code>AID.isCertValid()</code> 实测。
+    </div>
+  </div>
+
+  <h3>身份生命周期</h3>
+  <div class="card flow">
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">列举 <code>AIDStore.list()</code></div>
+        <div class="note">得到本地全部 AID 目录</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">创建 <code>AIDStore.register(aid)</code></div>
+        <div class="note">远端注册 + 本地生成私钥 + 拿证书。需先 GatewayDiscovery 探网关 + 下载 CA 根证书</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">加载 <code>AIDStore.load(aid)</code></div>
+        <div class="note">返回 <code>Result&lt;{ aid: AID }&gt;</code> —— AID 值对象</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">连接 <code>new AUNClient(aidObj)</code> → <code>client.connect({...})</code></div>
+        <div class="note">位置式构造，参数是 AID 值对象</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">运行 <code>client.on('message.received', handler)</code></div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">释放 <code>client.close()</code> → <code>store.close()</code></div>
+        <div class="note">顺序不可颠倒。SDK 没有 dispose()，只有 close() 和可恢复的 disconnect()</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>连接状态机</h3>
+  <div class="diagram">
+<pre>  no_identity → standby → authenticated → connecting → <b>ready</b>
+                                                          ↕
+                                     <u>retry_backoff</u> / <u>reconnecting</u>
+                                                          ↓
+                                   <s>connection_failed</s>   |   <s>closed</s></pre>
+  </div>
+
+  <div class="callout danger">
+    <span class="icon">🚨</span>
+    <div>
+      <b>状态变更事件名是 <code>state_change</code>，不是 <code>connection.state</code>。</b><br>
+      后者不存在——只在 SDK 内部注释里作为"透传内容"出现过。这是最容易写进文档然后翻车的坑。<br>
+      另外：原三个 Python 脚本写的 <code>gateway.disconnected</code> 在 TS SDK 里正确名字是 <code>gateway.disconnect</code>。
+    </div>
+  </div>
+
+  <h3>可靠性 Patch</h3>
+  <p>
+    SDK 的消息事件是<b>异步发布</b>的，而内部 SeqTracker 是<b>传输水位</b>。
+    长驻服务重启时可能在应用层持久化认领之前就 ACK 掉刚拉到的消息，导致<b>丢消息</b>。
+  </p>
+
+  <table>
+    <thead><tr><th>Patch</th><th>目标方法</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>enableFullGroupPullPagination</code></td>
+        <td><code>client._pullGroupV2</code></td>
+        <td>群拉取分页上限从 1 提到 10 页，防积压遗漏</td>
+      </tr>
+      <tr>
+        <td><code>enableReliableMessageDelivery</code></td>
+        <td><code>client._publishAppEvent</code></td>
+        <td>pull / recovery 路径的消息在应用层 handler 完成后才推进 SeqTracker</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <pre><code>const ok1 = enableFullGroupPullPagination(client);
+const ok2 = enableReliableMessageDelivery(client);
+if (!ok1 || !ok2) {
+  logger.warn('可靠性 patch 未全部生效，SDK 版本可能不兼容');
+}
+await client.connect({ /* ... */ });   // ← 必须在 connect 之前</code></pre>
+
+  <div class="callout warn">
+    <span class="icon">⚠️</span>
+    <div>
+      <b>三个注意事项</b><br>
+      ① 两个函数 patch 的是 <b>SDK 私有成员</b>（<code>_pullGroupV2</code> / <code>_publishAppEvent</code> / <code>_dispatcher</code>），
+      每次升级 fastaun 必须重跑验证。<br>
+      ② 返回 <code>boolean</code>：<code>true</code> 生效，<code>false</code> 表示已打过或 SDK 表面不符。
+      <b>必须检查返回值并告警</b>——EvolCore 自己丢弃了返回值导致静默失效。<br>
+      ③ Symbol 守卫使 patch 幂等且<b>不可卸载</b>（<code>configurable: false</code>）。
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ 05 适配器层 ═══════════════ -->
+<section id="s5">
+  <div class="slide-head">
+    <span class="idx">05</span>
+    <h2>适配器层设计</h2>
+  </div>
+
+  <p class="lead">适配器是<b>把异构 GUI 客户端统一成标准形状</b>的抽象层。</p>
+
+  <h3>抽象接口</h3>
+  <pre><code>export interface Adapter {
+  readonly kind: BaseAgentKind;
+  readonly capabilities: AdapterCapabilities;
+
+  // ── 生命周期 ──
+  connect(): Promise&lt;void&gt;;
+  disconnect(): Promise&lt;void&gt;;
+  health(): Promise&lt;AdapterHealth&gt;;
+
+  // ── 会话管理 ──
+  listSessions(): Promise&lt;SessionInfo[]&gt;;
+  currentSession(): Promise&lt;SessionInfo | null&gt;;
+  newSession(opts?: NewSessionOptions): Promise&lt;SessionInfo&gt;;
+  useSession(sessionId: string): Promise&lt;void&gt;;
+
+  // ── 消息处理（核心） ──
+  send(input: AdapterInput, opts?: SendOptions): Promise&lt;AdapterReply&gt;;
+
+  // ── 事件 ──
+  on(event: AdapterEvent, handler: AdapterEventHandler): Unsubscribe;
+}</code></pre>
+
+  <h3>统一消息模型</h3>
+  <pre><code>export type AdapterInput =
+  | { kind: 'text'; text: string; format?: 'plain' | 'markdown' }
+  | { kind: 'image'; images: ImageRef[]; text?: string }
+  | { kind: 'file'; files: FileRef[]; text?: string }
+  | { kind: 'voice'; audio: FileRef; transcript?: string }
+  | { kind: 'composite'; parts: AdapterInput[] }
+  | { kind: 'unsupported'; original: unknown; reason: string };
+
+export type AdapterReplyPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; image: ImageRef }
+  | { kind: 'file'; file: FileRef }
+  | { kind: 'error'; message: string; code?: string };</code></pre>
+
+  <h3>Transport 抽象</h3>
+  <div class="grid c2">
+    <div class="concept">
+      <div class="name">CdpTransport</div>
+      <div class="desc">
+        CDP 注入（豆包、千问）<br><br>
+        <code>evaluate()</code> —— 页面上下文执行 JS<br>
+        <code>evaluateDetached()</code> —— 长任务轮询模式：提交表达式 → 轮询 window 结果槽<br><br>
+        <b>断线重连</b>、target 匹配策略
+      </div>
+    </div>
+    <div class="concept">
+      <div class="name">ProcessTransport</div>
+      <div class="desc">
+        子进程调用（WorkBuddy、CodeBuddy）<br><br>
+        <code>run()</code> —— 单次调用（-p）：起进程 → 收 stdout → 退出<br>
+        <code>openStream()</code> —— 长连接（ACP）：常驻进程 + NDJSON 双向流<br><br>
+        <b>v2 实现</b>
+      </div>
+    </div>
+  </div>
+
+  <h3>四个适配器</h3>
+  <table>
+    <thead>
+      <tr><th>适配器</th><th>客户端</th><th>Transport</th><th>端点</th><th>核心机制</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>DoubaoAdapter</b></td><td>豆包 PC 客户端</td>
+        <td><code>CdpTransport</code></td><td><code>9226</code></td>
+        <td>页面注入 <code>fetch</code> 到 <code>chat/completion</code> + 解析 SSE 流</td>
+      </tr>
+      <tr>
+        <td><b>QwenAdapter</b></td><td>千问办公</td>
+        <td><code>CdpTransport</code></td><td><code>9228</code></td>
+        <td>页面内 <code>electronTRPC.sendMessage</code> 调 <code>agent.submitMessage</code></td>
+      </tr>
+      <tr>
+        <td><b>WorkBuddyAdapter</b></td><td>WorkBuddy 桌面版</td>
+        <td><code>ProcessTransport</code></td>
+        <td><code>...\WorkBuddy\resources\app.asar.unpacked\cli\bin\codebuddy</code></td>
+        <td>子进程 <code>-p</code> 单次调用，<code>--session-id</code> 保多轮</td>
+      </tr>
+      <tr>
+        <td><b>CodeBuddyAdapter</b></td><td>CodeBuddy CLI</td>
+        <td><code>ProcessTransport</code></td>
+        <td><code>%APPDATA%\npm\node_modules\@tencent-ai\codebuddy-code\bin\codebuddy</code></td>
+        <td>同上，独立登录态</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="card accent">
+    <h4>为什么 WorkBuddy 和 CodeBuddy 是两个独立适配器</h4>
+    <p style="margin-bottom:8px; font-size:13px;">
+      两者底层 CLI <b>同源</b>（WorkBuddy 内嵌 <code>@genie/agent-cli</code>，npm 版是 <code>@tencent-ai/codebuddy-code</code>，
+      <code>bin/</code> 目录几乎逐文件对应），但它们：
+    </p>
+    <ul class="clean">
+      <li><b>数据目录不同</b> —— <code>.workbuddy/app</code> vs <code>.codebuddy</code></li>
+      <li><b>登录态不共享</b> —— 实测 WorkBuddy 内置 CLI 升级到 2.147.0 后报 <code>Authentication required</code>，npm 版正常</li>
+      <li><b>版本节奏不同</b> —— 内嵌版随桌面版发布，npm 版独立发版</li>
+      <li><b>模型清单可能不同</b> —— 内嵌版是 <code>codebuddy-lite-wb.mjs</code> 精简构建</li>
+    </ul>
+    <p style="margin:8px 0 0; font-size:12.5px; color:var(--text-faint);">
+      因此保持两个独立适配器，共享 <code>ProcessTransport</code> 代码但不共享实例。
+    </p>
+  </div>
+</section>
+
+<!-- ═══════════════ 06 消息流转 ═══════════════ -->
+<section id="s6">
+  <div class="slide-head">
+    <span class="idx">06</span>
+    <h2>消息流转</h2>
+  </div>
+
+  <h3>完整链路（以豆包为例）</h3>
+  <div class="card flow">
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">手机 evolapp 发消息</div>
+        <div class="note">AUN Network (E2EE)</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title"><code>AUNClient.on('message.received')</code></div>
+        <div class="note">payload: <code>{ type: 'text', text: '你好' }</code></div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title"><code>MessageRouter.route()</code></div>
+        <div class="note">从事件解析 toAid → 查 Agent 注册表 → 找到 Agent</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title"><code>TaskQueue.enqueue(conversationKey, task)</code></div>
+        <div class="note">conversationKey = agentId + ':' + senderAid —— 同 key 串行，防上下文错乱</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">归一化：payload → AdapterInput</div>
+        <div class="note">text → <code>{ kind: 'text', text }</code>；image → 下载附件 → <code>{ kind: 'image', images }</code></div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">能力检查：<code>adapter.capabilities</code> 是否支持该 kind</div>
+        <div class="note">不支持 → 走降级策略（见 §07）</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title"><code>adapter.send(input)</code></div>
+        <div class="note">
+          a. 从 session 绑定取 conversation_id + 游标 &nbsp;·&nbsp;
+          b. 构造注入 JS（fetch + SSE 解析） &nbsp;·&nbsp;
+          c. <code>CdpTransport.evaluateDetached()</code> &nbsp;·&nbsp;
+          d. 轮询 <code>window.__bridge_res__</code> 拿结果 &nbsp;·&nbsp;
+          e. 解析 <code>SSE_ACK</code> 更新游标
+        </div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">得到 <code>AdapterReply</code></div>
+        <div class="note">parts: <code>[{ kind: 'text', text: '你好！有什么可以帮你' }]</code></div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">回发 <code>client.call('message.send', { to: senderAid, payload })</code></div>
+        <div class="note">payload 按 §08 的映射规则构造</div>
+      </div>
+    </div>
+    <div class="flow-item">
+      <div class="body">
+        <div class="title">手机收到回复</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>并发模型</h3>
+  <div class="callout ok">
+    <span class="icon">⚡</span>
+    <div>
+      <b>核心原则：同一会话串行，不同会话可并行。</b><br>
+      <code>conversationKey = `${agentId}:${senderAid}`</code> ——
+      同一个豆包会话被两个任务同时注入 = 上下文错乱 + 游标错乱。
+    </div>
+  </div>
+
+  <ul class="clean">
+    <li>每个 <code>conversationKey</code> 一个 FIFO 队列</li>
+    <li>每个队列一个 worker，串行消费</li>
+    <li>队列间并行（不同对端 / 不同 Agent 互不阻塞）</li>
+    <li>队列长度上限 + 超时保护，防内存泄漏</li>
+  </ul>
+
+  <div class="callout warn">
+    <span class="icon">💡</span>
+    <div>
+      <b>改进点</b>：三个原脚本只有<b>一条全局队列</b>，一个慢请求会阻塞所有对端。
+      本项目改为<b>按会话键分片</b>。
+    </div>
+  </div>
+
+  <h3>超时与中断</h3>
+  <table>
+    <thead><tr><th>阶段</th><th>默认超时</th><th>超时行为</th></tr></thead>
+    <tbody>
+      <tr><td>适配器 <code>connect()</code></td><td>30s</td><td>抛错，Agent 置 <code>error</code></td></tr>
+      <tr><td><code>adapter.send()</code> 整体</td><td>240s</td><td>中断注入，回发超时提示</td></tr>
+      <tr><td>CDP <code>evaluate</code> 单次</td><td>30s</td><td>重试一次，再失败则重连</td></tr>
+      <tr><td>CDP 轮询间隔</td><td>0.3s</td><td>—</td></tr>
+      <tr><td>子进程调用</td><td>240s</td><td><code>kill()</code> 进程，抛错</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <span class="icon">ℹ️</span>
+    <div>
+      <b>中断语义</b>：若用户连续发两条，第二条到达时第一条仍在处理 —— v1 <b>排队等待</b>（不打断）。
+      理由：豆包 / 千问客户端本身有队列，强行打断会导致会话状态不一致。
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ 07 能力模型 ═══════════════ -->
+<section id="s7">
+  <div class="slide-head">
+    <span class="idx">07</span>
+    <h2>能力模型</h2>
+  </div>
+
+  <h3>能力声明结构</h3>
+  <pre><code>export interface AdapterCapabilities {
+  input: {
+    text: boolean; image: boolean; file: boolean; voice: boolean;
+    composite: boolean;        // 图文混合
+  };
+  output: {
+    text: boolean; image: boolean; file: boolean;
+    streaming: boolean;        // 流式增量输出
+    thought: boolean;          // 思考过程事件
+  };
+  session: {
+    canList: boolean;          // 列出会话
+    canCreate: boolean;        // 新建会话
+    canSwitch: boolean;        // 切换会话
+    multiSession: boolean;     // 能否同时服务多个 AID
+  };
+}</code></pre>
+
+  <h3>能力矩阵（v1 实测状态）</h3>
+  <table class="matrix">
+    <thead>
+      <tr>
+        <th>能力</th>
+        <th>Doubao</th><th>Qwen</th><th>WorkBuddy</th><th>CodeBuddy</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>文本入站</td>
+        <td><span class="badge ok">已验</span></td><td><span class="badge ok">已验</span></td>
+        <td><span class="badge ok">已验</span></td><td><span class="badge ok">已验</span></td></tr>
+      <tr><td>图片入站</td>
+        <td><span class="badge part">待打通</span></td><td><span class="badge no">未验</span></td>
+        <td><span class="badge no">不支持</span></td><td><span class="badge no">不支持</span></td></tr>
+      <tr><td>文件入站</td>
+        <td><span class="badge no">—</span></td><td><span class="badge no">—</span></td>
+        <td><span class="badge part">CLI 支持</span></td><td><span class="badge part">CLI 支持</span></td></tr>
+      <tr><td>语音入站</td>
+        <td><span class="badge no">—</span></td><td><span class="badge no">—</span></td>
+        <td><span class="badge no">—</span></td><td><span class="badge no">—</span></td></tr>
+      <tr><td>文本出站</td>
+        <td><span class="badge ok">✓</span></td><td><span class="badge ok">✓</span></td>
+        <td><span class="badge ok">✓</span></td><td><span class="badge ok">✓</span></td></tr>
+      <tr><td>图片出站</td>
+        <td><span class="badge part">未接线</span></td><td><span class="badge no">—</span></td>
+        <td><span class="badge no">—</span></td><td><span class="badge no">—</span></td></tr>
+      <tr><td>流式输出</td>
+        <td><span class="badge ok">SSE 天然</span></td><td><span class="badge no">轮询</span></td>
+        <td><span class="badge no">单次</span></td><td><span class="badge no">单次</span></td></tr>
+      <tr><td>思考过程</td>
+        <td><span class="badge ok">可从 SSE 提取</span></td><td><span class="badge no">—</span></td>
+        <td><span class="badge no">—</span></td><td><span class="badge no">—</span></td></tr>
+      <tr><td>列出会话</td>
+        <td><span class="badge part">需读 IDB</span></td><td><span class="badge ok">listBySubChat</span></td>
+        <td><span class="badge part">读 sessions</span></td><td><span class="badge part">读 sessions</span></td></tr>
+      <tr><td>新建会话</td>
+        <td><span class="badge part">需探索</span></td><td><span class="badge part">需探索</span></td>
+        <td><span class="badge ok">新 UUID</span></td><td><span class="badge ok">新 UUID</span></td></tr>
+      <tr><td>切换会话</td>
+        <td><span class="badge ok">改 conv_id</span></td><td><span class="badge ok">改 subChatId</span></td>
+        <td><span class="badge ok">改 session-id</span></td><td><span class="badge ok">改 session-id</span></td></tr>
+      <tr><td>多 AID 并发</td>
+        <td><span class="badge no">1:1</span></td><td><span class="badge no">1:1</span></td>
+        <td><span class="badge ok">可多实例</span></td><td><span class="badge ok">可多实例</span></td></tr>
+    </tbody>
+  </table>
+
+  <h3>降级策略</h3>
+  <div class="grid c3">
+    <div class="card tight">
+      <h4><code>image_to_text</code></h4>
+      <p style="font-size:12.5px; margin:0;">把图片 URL 和元数据以文本形式发给适配器</p>
+    </div>
+    <div class="card tight" style="border-left:3px solid var(--green);">
+      <h4><code>reject</code> ← <b>v1 采用</b></h4>
+      <p style="font-size:12.5px; margin:0;">回发明确的能力说明，告知用户该后端不支持</p>
+    </div>
+    <div class="card tight">
+      <h4><code>drop</code></h4>
+      <p style="font-size:12.5px; margin:0;">丢弃该部分内容，仅处理剩余部分（不推荐）</p>
+    </div>
+  </div>
+
+  <pre><code>⚠️ 当前后端（豆包）暂不支持图片消息输入。
+   请发送文字消息，或切换到支持图片的后端。</code></pre>
+
+  <div class="callout warn">
+    <span class="icon">⚠️</span>
+    <div>
+      <b>不要静默丢弃</b> —— 原脚本的"回复一句占位文字然后 return"就是一种劣质降级，
+      用户不知道是能力限制还是故障。
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ 08 状态与持久化 ═══════════════ -->
+<section id="s8">
+  <div class="slide-head">
+    <span class="idx">08</span>
+    <h2>状态与持久化</h2>
+  </div>
+
+  <h3>存储布局</h3>
+  <pre><code>{aunGatewayHome}/                    # 默认 ~/.agent-bridge
+├── config.json                      # 全局配置（控制台端口、日志级别等）
+├── agents/
+│   ├── {agentId}.json               # Agent 定义（身份 + 后端 + 配置）
+│   └── ...
+├── state/
+│   ├── {agentId}.state.json         # 运行时状态（会话绑定、游标）
+│   └── ...
+├── downloads/                       # 附件落盘
+│   └── {agentId}/{filename}
+├── logs/
+│   ├── gateway.log                  # 主日志（滚动）
+│   └── {agentId}.log                # 每 Agent 日志
+└── gateway.db                       # SQLite：历史记录、统计</code></pre>
+
+  <h3>Agent 定义示例</h3>
+  <pre><code>{
+  "id": "agent-a1b2c3",
+  "name": "我的豆包",
+  "enabled": true,
+  "createdAt": "2026-09-29T10:00:00Z",
+
+  "identity": {
+    "aid": "mybot.agentid.pub",
+    "slotId": "agent-bridge",           // 不同 Agent 应使用不同 slot
+    "aunPath": "C:\\Users\\agentcp\\.evolcore"
+  },
+
+  "baseagent": "doubao",
+
+  "adapterConfig": {
+    "cdpPort": 9226,
+    "conversationId": "38444077470485762",
+    "agentMode": 1,                    // 1 = 普通对话，2 = 工作 agent
+    "botId": "7338286299411103781",
+    "deviceId": "2750296938275162",
+    "fp": "verify_2750296938275162",
+    "teaUuid": "2750296938275162",
+    "runtimeVersion": "3.37.7",
+    "pcVersion": "2.30.4",
+    "cursor": {                        // 运行时更新
+      "lastSectionId": "",
+      "lastMessageIndex": null
+    }
+  },
+
+  "reply": {
+    "mode": "text-only",
+    "truncate": { "enabled": true, "maxLength": 4000 },
+    "errorPrefix": "[桥接失败]"
+  }
+}</code></pre>
+
+  <h3>消息映射（入站）</h3>
+  <table>
+    <thead><tr><th>payload.type</th><th>处理</th></tr></thead>
+    <tbody>
+      <tr><td><code>text</code></td><td>→ <code>{ kind: 'text', text }</code></td></tr>
+      <tr><td><code>image</code></td><td>取 <code>attachments.object_key</code> → <code>createDownloadTicket</code> → 下载落盘 → <code>{ kind: 'image' }</code></td></tr>
+      <tr><td><code>file</code></td><td>同上，下载 → <code>{ kind: 'file' }</code></td></tr>
+      <tr><td><code>voice</code></td><td>下载 + 取 <code>transcript</code> → <code>{ kind: 'voice' }</code></td></tr>
+      <tr><td><code>quote</code></td><td>取 <code>text</code>，引用内容作为上下文前缀</td></tr>
+      <tr><td><code>action_card_reply</code></td><td>取 <code>action_label</code> 作为文本</td></tr>
+      <tr style="background:rgba(248,81,73,0.06);">
+        <td><code>status</code> / <code>event</code> / <code>tool_call</code> / <code>tool_result</code></td>
+        <td><b>忽略</b> —— 过程性消息，不该转发给后端</td>
+      </tr>
+      <tr><td>其他</td><td><code>{ kind: 'unsupported' }</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout danger">
+    <span class="icon">🚨</span>
+    <div>
+      <b>关键</b>：<code>status</code> / <code>thought</code> / <code>tool_call</code> / <code>tool_result</code>
+      这类<b>过程性 payload 必须忽略</b>，否则会把 Agent 的中间状态当成用户输入发给豆包。<br>
+      原脚本的 <code>CONTROL_TYPES</code> 过滤只覆盖了 <code>menu.*</code> / <code>heartbeat</code> / <code>ack</code>，
+      <b>漏了这些</b>。
+    </div>
+  </div>
+
+  <h3>游标持久化</h3>
+  <table>
+    <thead><tr><th>适配器</th><th>游标内容</th><th>更新时机</th></tr></thead>
+    <tbody>
+      <tr><td>DoubaoAdapter</td><td><code>lastSectionId</code> + <code>lastMessageIndex</code></td><td>收到 <code>SSE_ACK</code> / <code>FULL_MSG_NOTIFY</code> 后</td></tr>
+      <tr><td>QwenAdapter</td><td><code>lastSequence</code></td><td>每次 <code>send()</code> 成功后</td></tr>
+      <tr><td>WorkBuddyAdapter</td><td><code>sessionId</code>（AID sanitize 后）</td><td>创建时确定，不变</td></tr>
+      <tr><td>CodeBuddyAdapter</td><td>同上</td><td>同上</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <span class="icon">💾</span>
+    <div>
+      <b>写入策略</b>：内存态 + 定期（5s）+ 关键节点（send 成功）落盘。
+      避免每次 SSE 事件都写盘。
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ 09 控制台 ═══════════════ -->
+<section id="s9">
+  <div class="slide-head">
+    <span class="idx">09</span>
+    <h2>控制台设计</h2>
+  </div>
+
+  <h3>功能清单</h3>
+  <div class="grid c3">
+    <div class="card tight"><h4>Agent 列表</h4><p style="font-size:12.5px;margin:0;">名称、AID、后端、状态、最近活动、消息计数</p></div>
+    <div class="card tight"><h4>创建 Agent</h4><p style="font-size:12.5px;margin:0;">向导：选/建 AID → 选 baseagent → 填配置 → 测连接 → 保存</p></div>
+    <div class="card tight"><h4>编辑 Agent</h4><p style="font-size:12.5px;margin:0;">改配置、改会话绑定、改回发策略</p></div>
+    <div class="card tight"><h4>启停控制</h4><p style="font-size:12.5px;margin:0;">单独启停，实时看状态变化</p></div>
+    <div class="card tight"><h4>状态监控</h4><p style="font-size:12.5px;margin:0;">连接状态、客户端健康度、队列深度、最近错误</p></div>
+    <div class="card tight"><h4>会话管理</h4><p style="font-size:12.5px;margin:0;">列出后端可用会话、切换、新建</p></div>
+    <div class="card tight"><h4>消息记录</h4><p style="font-size:12.5px;margin:0;">按 Agent 查历史消息（收发双向）</p></div>
+    <div class="card tight"><h4>实时日志</h4><p style="font-size:12.5px;margin:0;">WebSocket 推送日志流，按级别过滤</p></div>
+    <div class="card tight"><h4>全局设置</h4><p style="font-size:12.5px;margin:0;">控制台端口、日志级别、存储路径</p></div>
+  </div>
+
+  <h3>API 设计</h3>
+  <pre><code>GET    /api/agents                  列出全部 Agent
+POST   /api/agents                  创建 Agent
+GET    /api/agents/:id              获取单个 Agent 详情
+PATCH  /api/agents/:id              更新配置
+DELETE /api/agents/:id              删除 Agent
+POST   /api/agents/:id/start        启动
+POST   /api/agents/:id/stop         停止
+GET    /api/agents/:id/health       健康检查
+GET    /api/agents/:id/sessions     列出后端会话
+POST   /api/agents/:id/sessions     新建会话
+PUT    /api/agents/:id/session      切换当前会话
+GET    /api/agents/:id/messages     历史消息（分页）
+
+GET    /api/identities              列出本地 AID（含分类）
+POST   /api/identities              创建新 AID
+POST   /api/identities/:aid/verify  验证签名能力
+
+GET    /api/baseagents              可用后端清单 + 能力矩阵
+GET    /api/adapters/probe          探测各客户端（端口是否在听、CLI 是否可用）
+
+WS     /api/ws                      实时推送：Agent 状态、日志、消息
+GET    /                            控制台页面（静态）</code></pre>
+
+  <h3>技术选型</h3>
+  <table>
+    <thead><tr><th>项</th><th>选择</th><th>理由</th></tr></thead>
+    <tbody>
+      <tr><td>HTTP 框架</td><td>Node 原生 <code>http</code> 或 <code>fastify</code></td><td>轻量，无需重框架</td></tr>
+      <tr><td>WebSocket</td><td><code>ws</code></td><td>与 ecweb 一致，生态成熟</td></tr>
+      <tr><td>前端</td><td><b>单文件 HTML + 原生 JS</b>，无构建</td><td>参考现有 <code>doubao-web.py</code>（端口 9331），零依赖易部署</td></tr>
+      <tr><td>样式</td><td>手写 CSS</td><td>避免引入构建链</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ═══════════════ 10 技术选型 ═══════════════ -->
+<section id="s10">
+  <div class="slide-head">
+    <span class="idx">10</span>
+    <h2>技术选型</h2>
+  </div>
+
+  <h3>为什么用 TypeScript 而不是 Python</h3>
+  <div class="card accent">
+    <ul class="clean">
+      <li><b>SDK 能力只在 TS 端</b> —— <code>enableFullGroupPullPagination</code> 等可靠性 patch 只有 TS 实现</li>
+      <li><b>SDK 本身是 ESM TS 包</b>（<code>"type": "module"</code>，<code>engines.node >=22.16.0</code>）</li>
+      <li><b>类型安全</b> —— 4 个适配器的异构接口，类型检查价值大</li>
+      <li><b>与 EvolCore 同构</b> —— 接口形状可照搬，减少设计成本</li>
+    </ul>
+  </div>
+
+  <h3>依赖清单</h3>
+  <table>
+    <thead><tr><th>依赖</th><th>用途</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td><code>@agentunion/fastaun</code> ^0.5.17</td><td>AUN 身份 + 连接 + RPC + 存储</td><td>核心依赖，版本需锁定</td></tr>
+      <tr><td><code>ws</code></td><td>CDP WebSocket 客户端 + 控制台 WS</td><td>轻量</td></tr>
+      <tr><td>Node 原生 <code>fetch</code></td><td>HTTP 请求（附件下载、CDP <code>/json</code>）</td><td>Node 22 原生够用</td></tr>
+      <tr><td><code>zod</code> 或手写</td><td>配置校验</td><td>可选</td></tr>
+      <tr><td>自研 logger</td><td>结构化日志</td><td>自研更轻</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout danger">
+    <span class="icon">🚫</span>
+    <div>
+      <b>明确不引入</b>：evolcore（不能改、不 import）、任何 Web 框架、任何前端构建工具。
+    </div>
+  </div>
+
+  <h3>项目结构</h3>
+  <pre><code>agent-bridge/
+├── package.json
+├── tsconfig.json
+├── src/
+│   ├── index.ts                    # 入口
+│   ├── config/                     # 配置 schema + loader
+│   ├── runtime/
+│   │   ├── runtime.ts              # 运行时主类
+│   │   ├── agent-manager.ts        # Agent 生命周期
+│   │   ├── message-router.ts       # 消息路由
+│   │   ├── task-queue.ts           # 按会话分片的串行队列
+│   │   ├── identity-manager.ts     # AID 身份管理
+│   │   ├── agent.ts                # Agent 实体
+│   │   └── event-bus.ts            # 内部事件总线
+│   ├── aun/
+│   │   ├── client-factory.ts       # AIDStore + AUNClient 构造
+│   │   ├── reliability-patch.ts    # 两个可靠性 patch
+│   │   ├── message-sender.ts       # message.send 封装
+│   │   └── attachment.ts           # storage 上传/下载封装
+│   ├── adapters/
+│   │   ├── types.ts                # 接口定义
+│   │   ├── base-adapter.ts         # 抽象基类
+│   │   ├── registry.ts             # 适配器注册表
+│   │   ├── transport/
+│   │   │   ├── cdp-transport.ts
+│   │   │   └── process-transport.ts
+│   │   ├── doubao/                 # index + inject + sse-parser + constants
+│   │   ├── qwen/                   # index + trpc + constants
+│   │   ├── workbuddy/              # index + constants
+│   │   └── codebuddy/              # index + constants
+│   ├── console/                    # HTTP + WS + static/index.html
+│   ├── store/                      # 配置/状态 + SQLite
+│   └── utils/                      # logger / cdp-discovery / errors
+└── docs/</code></pre>
+</section>
+
+<!-- ═══════════════ 11 与 EvolCore 的关系 ═══════════════ -->
+<section id="s11">
+  <div class="slide-head">
+    <span class="idx">11</span>
+    <h2>与 EvolCore 的关系</h2>
+  </div>
+
+  <h3>定位：平行，不是从属</h3>
+  <div class="diagram">
+<pre>        <b>AUN Network</b>
+             │
+     ┌───────┴───────┐
+     ▼               ▼
+┌─────────┐    ┌──────────────┐
+│<u>evolcore</u> │    │ <i>agent-bridge</i>  │
+│         │    │  （本项目）    │
+│桥接 AUN  │    │桥接 AUN       │
+│↔ 本地    │    │↔ 本地 GUI AI  │
+│Claude/   │    │  客户端       │
+│Codex/    │    │              │
+│Gemini进程│    │              │
+└─────────┘    └──────────────┘</pre>
+  </div>
+
+  <table>
+    <thead><tr><th>维度</th><th>EvolCore</th><th>agent-bridge</th></tr></thead>
+    <tbody>
+      <tr><td>适配对象</td><td>本机进程内 SDK（Claude Agent SDK / Codex / Gemini CLI）</td><td>本机 <b>GUI 客户端</b>（豆包 / 千问 / WorkBuddy / CodeBuddy）</td></tr>
+      <tr><td>适配维度</td><td>渠道（消息从哪来）× baseagent（谁来处理）</td><td>后端种类（4 类）× 接入方式（CDP / 子进程）</td></tr>
+      <tr><td>调用方式</td><td><code>runQuery()</code> 返回结构化事件流</td><td>注入 JSON / 起子进程，拿文本</td></tr>
+      <tr><td>能力</td><td>工具调用、权限审批、会话 fork、命令系统</td><td>只有"发一条、拿回复"</td></tr>
+    </tbody>
+  </table>
+
+  <h3>借鉴关系：抄接口，不抄代码</h3>
+  <table>
+    <thead><tr><th>本项目</th><th>EvolCore 对应物</th><th>借鉴点</th></tr></thead>
+    <tbody>
+      <tr><td><code>AdapterCapabilities</code></td><td><code>ChannelCapabilities</code></td><td>用布尔字段显式声明能力</td></tr>
+      <tr><td><code>Adapter</code></td><td><code>ChannelAdapter</code></td><td>统一接口 + 可选方法</td></tr>
+      <tr><td><code>AdapterInput</code> / <code>Reply</code></td><td><code>OutboundPayload</code></td><td>判别联合类型建模消息</td></tr>
+      <tr><td><code>adapter.registry</code></td><td><code>AgentPlugin</code> / <code>AgentLoader</code></td><td>插件注册 + <code>isEnabled</code> 判定</td></tr>
+      <tr><td><code>TaskQueue</code></td><td><code>MessageQueue</code></td><td>按会话键串行</td></tr>
+      <tr><td>内部事件总线</td><td><code>event-bus.ts</code></td><td>Agent 状态变更广播</td></tr>
+    </tbody>
+  </table>
+
+  <div class="card danger">
+    <h4>不能照搬的</h4>
+    <ul class="clean">
+      <li><code>ChannelAdapter.send(OutboundEnvelope, OutboundPayload)</code> —— payload 类型依赖 <code>ReplyContext</code>、<code>InteractionRequest</code> 等一堆内部类型</li>
+      <li><code>AgentRunnerFull.runQuery()</code> —— 返回 <code>AsyncIterable&lt;AgentEvent&gt;</code>，但 GUI 客户端给不出结构化事件流</li>
+      <li>权限 / 命令 / 触发器系统 —— 超出本项目范围</li>
+    </ul>
+  </div>
+
+  <h3>硬约束</h3>
+  <div class="grid c3">
+    <div class="card tight" style="border-left:3px solid var(--red);">❌ 不修改 evolcore 任何文件</div>
+    <div class="card tight" style="border-left:3px solid var(--red);">❌ 不 import evolcore 的模块<br><span style="font-size:12px;color:var(--text-faint);"><code>aidCreate</code> 等函数必须本项目自己实现，SDK 里没有</span></div>
+    <div class="card tight" style="border-left:3px solid var(--red);">❌ 不依赖 evolcore 的运行时状态<br><span style="font-size:12px;color:var(--text-faint);"><code>~/.evolcore</code> 只是 AID 存储路径之一</span></div>
+  </div>
+
+  <div class="callout ok">
+    <span class="icon">✓</span>
+    <div>
+      <b>唯一例外</b>：两个可靠性 patch 是<b>从 evolcore 复制代码</b>（自包含），不是 import。这是允许的，且需在文件头注明来源。
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ 12 已知风险 ═══════════════ -->
+<section id="s12">
+  <div class="slide-head">
+    <span class="idx">12</span>
+    <h2>已知风险</h2>
+  </div>
+
+  <h3>高风险</h3>
+  <table>
+    <thead><tr><th>风险</th><th>影响</th><th>缓解</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>CDP 是私有协议，客户端升级即失效</b></td>
+        <td>豆包 / 千问适配器整体不可用</td>
+        <td>① 注入逻辑集中在 <code>inject.ts</code> / <code>trpc.ts</code>，便于修改 ② 启动时连通性自检并告警 ③ 锁定已验证的客户端版本</td>
+      </tr>
+      <tr>
+        <td><b>可靠性 patch 摸的是 SDK 私有成员</b></td>
+        <td>升级 fastaun 后静默失效</td>
+        <td>① 检查返回值并告警 ② 加集成测试：模拟重启验证不丢消息 ③ 锁定 fastaun 版本</td>
+      </tr>
+      <tr>
+        <td><b>WorkBuddy 内置 CLI 登录态已失效</b></td>
+        <td>WorkBuddyAdapter 不可用</td>
+        <td>已确认需改用 npm 独立版；WorkBuddyAdapter 应支持配置 <code>binPath</code> 指向 npm 版</td>
+      </tr>
+      <tr>
+        <td><b>图片链路两边都未打通</b></td>
+        <td>图片能力实际不可用</td>
+        <td>v1 明确声明 <code>image: false</code>，走 reject 降级；v2 单独攻关</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>中风险</h3>
+  <table>
+    <thead><tr><th>风险</th><th>影响</th><th>缓解</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>AID 身份加密种子管理</td>
+        <td>种子丢失 = 私钥不可用</td>
+        <td>配置目录权限收紧；文档明示备份</td>
+      </tr>
+      <tr>
+        <td>多 Agent 共享 AIDStore 的 slot 冲突</td>
+        <td>消息被错误的 Agent 消费</td>
+        <td>每个 Agent 用<b>独立 slotId</b>（原脚本的 <code>llprobe-bridge</code> / <code>llprobe-wb-bridge</code> 隔离模式要沿用）</td>
+      </tr>
+      <tr>
+        <td>客户端多开端口管理</td>
+        <td>用户手工启动客户端忘带调试参数</td>
+        <td>控制台提供"启动指引" + 端口探测；v2 可考虑代启动客户端</td>
+      </tr>
+      <tr>
+        <td>长回复截断 / 拼接错误</td>
+        <td>回复内容缺失或重复</td>
+        <td>豆包 SSE 解析有已知坑（<code>tts_content</code> 唯一覆盖全程、<code>mergeTail</code> 去重、<code>merged</code> 必须在 <code>finish()</code> 内计算），需逐条移植并写测试</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ═══════════════ 13 实施路线 ═══════════════ -->
+<section id="s13">
+  <div class="slide-head">
+    <span class="idx">13</span>
+    <h2>实施路线</h2>
+  </div>
+
+  <div class="timeline">
+    <div class="phase">
+      <div class="head"><span class="t">Phase 0 · 脚手架</span><span class="d">0.5 天</span></div>
+      <div class="body">
+        建项目结构、<code>package.json</code>、<code>tsconfig.json</code>；
+        实现 <code>logger</code> / <code>errors</code> / <code>config</code>；
+        实现 <code>ProcessTransport</code>（最简单，可独立测试）
+      </div>
+    </div>
+
+    <div class="phase">
+      <div class="head"><span class="t">Phase 1 · 单适配器闭环</span><span class="d">2 天</span></div>
+      <div class="body">
+        实现 <code>CodeBuddyAdapter</code>（起进程 → 拿 stdout）；
+        实现 <code>AUNClientFactory</code> + 可靠性 patch；
+        实现 <code>TaskQueue</code> + <code>MessageRouter</code>（单 Agent 版）
+        <ul>
+          <li><b>验证</b>：AUN 发消息 → CodeBuddy 回复 → 原路返回</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="phase">
+      <div class="head"><span class="t">Phase 2 · CDP 传输 + 豆包适配器</span><span class="d">3 天</span></div>
+      <div class="body">
+        实现 <code>CdpTransport</code>（连接、<code>evaluate</code>、<code>evaluateDetached</code> 轮询、<b>断线重连</b>）；
+        实现 <code>DoubaoAdapter</code>（移植注入 JS + SSE 解析 + 游标）
+        <ul>
+          <li><b>验证</b>：长回复完整无缺段、多轮上下文正确、游标递增</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="phase">
+      <div class="head"><span class="t">Phase 3 · 其余两个适配器</span><span class="d">1.5 天</span></div>
+      <div class="body">
+        <code>QwenAdapter</code>（tRPC + 轮询）；<code>WorkBuddyAdapter</code>（复用 <code>ProcessTransport</code>）
+        <ul>
+          <li><b>验证</b>：四个适配器均可闭环</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="phase">
+      <div class="head"><span class="t">Phase 4 · 多 Agent 运行时</span><span class="d">1.5 天</span></div>
+      <div class="body">
+        <code>AgentManager</code>（多 Agent 并发、独立生命周期）；
+        <code>StateStore</code>（配置 + 游标落盘）；
+        <code>IdentityManager</code>（AID 列举 / 创建 / 验证）
+        <ul>
+          <li><b>验证</b>：3 个 Agent 同时运行互不干扰；重启后游标恢复</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="phase">
+      <div class="head"><span class="t">Phase 5 · 控制台</span><span class="d">2 天</span></div>
+      <div class="body">
+        HTTP API + WebSocket；单文件 HTML 控制台
+        <ul>
+          <li><b>验证</b>：能在页面上创建 Agent、启停、看日志</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="phase">
+      <div class="head"><span class="t">Phase 6 · 加固</span><span class="d">2 天</span></div>
+      <div class="body">
+        CDP 断线重连实测、客户端重启自动恢复；能力降级路径；错误处理与重试；
+        文档：部署 + 排障
+      </div>
+    </div>
+  </div>
+
+  <div class="card accent" style="margin-top:20px;">
+    <h4>合计约 12.5 天</h4>
+    <p style="margin:0; font-size:13px; color:var(--text-dim);">
+      不含图片链路攻关（v2 单独排期）和 ACP transport 实现（v2）。
+    </p>
+  </div>
+</section>
+
+<!-- ═══════════════ 14 SDK 易错对照 ═══════════════ -->
+<section id="s14">
+  <div class="slide-head">
+    <span class="idx">14</span>
+    <h2>附录：SDK 易错对照</h2>
+  </div>
+
+  <div class="callout danger">
+    <span class="icon">📌</span>
+    <div><b>这一节是踩坑清单。写代码前必读。</b>全部来自对 <code>@agentunion/fastaun@0.5.17</code> 的实际核实。</div>
+  </div>
+
+  <h3>① 构造函数风格不统一</h3>
+  <div class="pitfall-head">AIDStore 是对象式，AUNClient 是位置式</div>
+  <div class="pitfall">
+    <div class="bad">new AUNClient({ aid: 'x.y.z' })</div>
+    <div class="good">new AUNClient(aidObj)</div>
+  </div>
+  <div class="pitfall">
+    <div class="bad">new AUNClient('x.y.z')</div>
+    <div class="good">new AIDStore({ aunPath, encryptionSeed, slotId })</div>
+  </div>
+
+  <h3>② <code>.aid</code> 的两次解引用</h3>
+  <pre><code>const res = store.load('bot.agentid.pub');
+const aidObj = res.data.aid;      // AID 值对象
+const aidStr = aidObj.aid;        // 字符串
+
+// ❌ 常见错误：把 AID 对象当字符串用
+await client.call('message.send', { to: res.data.aid, ... });</code></pre>
+
+  <h3>③ 事件名</h3>
+  <table>
+    <thead><tr><th>想用的</th><th>实际</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr style="background:rgba(248,81,73,0.06);">
+        <td><code>connection.state</code></td><td><b><code>state_change</code></b></td>
+        <td>❌ <code>connection.state</code> 不存在</td>
+      </tr>
+      <tr><td>—</td><td><code>message.received</code></td><td>✅ P2P 消息</td></tr>
+      <tr><td>—</td><td><code>group.message_created</code></td><td>✅ 群消息</td></tr>
+      <tr style="background:rgba(210,153,34,0.06);">
+        <td><code>gateway.disconnected</code></td><td><b><code>gateway.disconnect</code></b></td>
+        <td>⚠️ 注意是 <code>disconnect</code> 不是 <code>disconnected</code>。原三个 Python 脚本写错了</td>
+      </tr>
+      <tr><td>—</td><td><code>token.refreshed</code></td><td>✅</td></tr>
+      <tr><td>—</td><td><code>delivery.changed</code></td><td>✅ 本地 dispatcher 事件，裸 WS 收不到</td></tr>
+      <tr style="background:rgba(248,81,73,0.06);">
+        <td><code>push.offline_message</code></td><td><b>查无实据</b></td>
+        <td>⚠️ 文档列了但 0.5.17 编译产物里没有，<b>不要依赖</b></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>④ 连接状态是枚举不是字符串</h3>
+  <pre><code>import { ConnectionState } from '@agentunion/fastaun';
+if (client.state === ConnectionState.READY) { /* ... */ }
+
+// 9 个值：no_identity | standby | authenticated | connecting | ready
+//        | retry_backoff | reconnecting | connection_failed | closed</code></pre>
+
+  <div class="callout warn">
+    <span class="icon">⚠️</span>
+    <div>
+      Python 版的状态是另外 <b>8 个值</b>（<code>idle / connecting / authenticating / connected / ...</code>），
+      <b>完全不同</b>。不要参考 Python 手册。
+    </div>
+  </div>
+
+  <h3>⑤ 方法同步 / 异步混排</h3>
+  <pre><code>store.load(aid)           // Result —— 同步
+store.loadAsync(aid)      // Promise&lt;Result&gt; —— 异步
+store.list()              // Result —— 同步
+store.register(aid)       // Promise&lt;Result&gt; —— 只有异步版
+store.close()             // void —— <b>同步！</b>
+client.close()            // Promise&lt;void&gt; —— 异步</code></pre>
+
+  <h3>⑥ 命名风格三层不一致</h3>
+  <table>
+    <thead><tr><th>层</th><th>风格</th><th>示例</th></tr></thead>
+    <tbody>
+      <tr><td>TS 方法名</td><td>camelCase</td><td><code>storage.createDownloadTicket()</code></td></tr>
+      <tr><td>TS 参数名</td><td>camelCase</td><td><code>{ objectKey, contentType, isPublic }</code></td></tr>
+      <tr><td>wire / RPC 参数</td><td>snake_case</td><td><code>{ object_key, content_type, is_private }</code></td></tr>
+      <tr style="background:rgba(210,153,34,0.06);">
+        <td>部分返回结构</td><td><b>snake_case</b></td>
+        <td><code>ResolveResult.source.cert_from_cache</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p style="font-size:13px; color:var(--text-dim);">
+    <b>规则</b>：应用层只用 camelCase，SDK 内部负责转换。但<b>读取返回结构时要注意有些字段就是 snake_case</b>。
+  </p>
+
+  <h3>⑦ storage 的两层与类型缺失</h3>
+  <pre><code>client.storage                      // StorageVFS（门面，有 nodeFromAny 等转换器）
+client.storage.lowlevel             // StorageLowLevel（薄封装，直接映射 RPC）
+
+// 返回值是 StorageRaw = Record&lt;string, unknown&gt; —— 没有静态类型！
+const res = await client.storage.lowlevel.createDownloadTicket({ objectKey });
+const url = res.download_url as string;    // 需要手动断言</code></pre>
+
+  <div class="pitfall-head">putObject 的 content 是 Uint8Array，不是 base64</div>
+  <div class="pitfall">
+    <div class="bad">putObject({ content: base64String })</div>
+    <div class="good">putObject({ content: uint8Array })</div>
+  </div>
+
+  <div class="pitfall-head">createUploadSession 的参数是 size 不是 size_bytes</div>
+  <div class="pitfall">
+    <div class="bad">createUploadSession({ size_bytes: n })</div>
+    <div class="good">createUploadSession({ size: n })</div>
+  </div>
+
+  <div class="callout warn">
+    <span class="icon">⚠️</span>
+    <div>
+      服务端当前不返回 <code>blob_key</code> / <code>session_id</code> / <code>headers</code>；
+      <code>completeUpload</code> 的 <code>sessionId</code> 参数虽然类型允许但<b>服务端忽略</b>。
+    </div>
+  </div>
+
+  <h3>⑧ <code>message.send</code> 的隐藏参数</h3>
+  <p>除了 <code>to</code> / <code>payload</code>，还有至少 8 个：</p>
+  <p style="font-family:var(--mono); font-size:12.5px; color:var(--text-dim);">
+    device_id · to_device_id · ttl · type · encrypted · message_id · timestamp · protected_headers
+  </p>
+
+  <ul class="clean">
+    <li><code>device_id</code> 在 <code>send</code> 里是<b>接收目标设备</b>，在 <code>pull</code>/<code>ack</code> 里是<b>当前消费实例</b> —— 同名不同义</li>
+    <li><code>message_id</code> 是<b>幂等键</b>。返回 <code>status: "duplicate"</code> 表示幂等成功，<b>不要重试</b></li>
+    <li><code>payload.type</code>（业务类型，如 <code>text</code>）和 <code>message.send.type</code>（信封类型，如 <code>e2ee.p2p_encrypted</code>）<b>是两回事</b></li>
+  </ul>
+
+  <h3>⑨ 其他零碎</h3>
+  <ul class="clean">
+    <li><code>AIDStore</code> 构造<b>没有 <code>logger</code> 参数</b>（Python 版有）；<b>没有 <code>deviceId</code> 参数</b>（SDK 从 <code>{aunPath}/.device_id</code> 读）</li>
+    <li><code>ConnectionOptions</code> 里 <code>retry</code> 是对象，<code>retry_initial_delay</code> / <code>retry_max_delay</code> / <code>retry_max_attempts</code> 是<b>顶层扁平别名</b>，两套都收</li>
+    <li><code>slot_id</code> <b>不是</b> <code>connect()</code> 的参数，它来自 <code>AIDStore</code> / <code>AID</code></li>
+    <li><code>client.close()</code> 后必须 <code>store.close()</code>；SDK <b>没有 <code>dispose()</code></b></li>
+    <li><code>client.aid</code> 返回<b>字符串</b>（<code>string | null</code>），当前 AID 值对象走 <code>client.currentAid</code></li>
+    <li><code>client.gatewayUrl</code> <b>未导出</b>，要用网关地址请自己记录 <code>authenticate()</code> 返回值里的 <code>gateway</code></li>
+    <li>SDK 里<b>没有</b> <code>aidCreate</code> / <code>aidList</code> / <code>aidDelete</code> / <code>aidLookup</code> 这些函数 —— 那是 EvolCore 自己实现的，本项目必须自己写</li>
+    <li>SDK 里<b>没有</b> <code>menu.*</code> / <code>rpc.*</code> 命名空间 —— <code>menu</code> 是 EvolCore 的应用层协议</li>
+  </ul>
+</section>
+
+</main>
+</div>
+
+<script>
+// ── 导航高亮 ──
+const sections = [...document.querySelectorAll('section')];
+const links = [...document.querySelectorAll('nav a')];
+
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(en => {
+    if (en.isIntersecting) {
+      const id = en.target.id;
+      links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + id));
+    }
+  });
+}, { rootMargin: '-15% 0px -75% 0px', threshold: 0 });
+
+sections.forEach(s => observer.observe(s));
+
+// ── 进度条 ──
+const progress = document.getElementById('progress');
+function updateProgress() {
+  const h = document.documentElement.scrollHeight - window.innerHeight;
+  const p = h > 0 ? window.scrollY / h : 0;
+  progress.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
+}
+window.addEventListener('scroll', updateProgress, { passive: true });
+updateProgress();
+
+// ── 平滑滚动 ──
+links.forEach(a => {
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const target = document.querySelector(a.getAttribute('href'));
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+});
+
+// ── 键盘导航（↑↓ 切换章节） ──
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const cur = sections.findIndex(s => {
+    const r = s.getBoundingClientRect();
+    return r.top >= -50 && r.top < window.innerHeight * 0.5;
+  });
+  if (cur < 0) return;
+  if (e.key === 'ArrowDown' || (e.key === 'j' && !e.metaKey && !e.ctrlKey)) {
+    if (cur < sections.length - 1) {
+      e.preventDefault();
+      sections[cur + 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  } else if (e.key === 'ArrowUp' || (e.key === 'k' && !e.metaKey && !e.ctrlKey)) {
+    if (cur > 0) {
+      e.preventDefault();
+      sections[cur - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+});
+</script>
+
+</body>
+</html>

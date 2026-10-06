@@ -1,0 +1,2 @@
+fastaun==0.5.17
+aiohttp>=3.10
