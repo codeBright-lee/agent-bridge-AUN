@@ -22,7 +22,7 @@ export class ControlServer {
         if (method === "POST" && parts[3] === "stop") { await this.options.manager.stop(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "reload") { await this.options.manager.reload(id); return this.json(res, 200, { ok: true }); }
         if (method === "DELETE" && parts.length === 3) { await this.options.manager.uninstall(id); return this.json(res, 200, { ok: true }); }
-        if (method === "GET" && parts[3] === "config") return this.json(res, 200, await this.options.manager.config(id));
+        if (method === "GET" && parts[3] === "config") return this.json(res, 200, maskSecrets(await this.options.manager.config(id)));
         if (method === "PATCH" && parts[3] === "config") { await this.options.manager.saveConfig(id, await this.body(req)); return this.json(res, 200, { ok: true }); }
         if (method === "GET" && parts[3] === "health") return this.json(res, 200, await this.options.manager.health(id));
       }
@@ -32,4 +32,12 @@ export class ControlServer {
   }
   private async body(req: IncomingMessage): Promise<any> { let raw = ""; for await (const chunk of req) raw += chunk; if (!raw) return {}; try { return JSON.parse(raw); } catch { throw new Error("invalid JSON body"); } }
   private json(res: ServerResponse, status: number, value: unknown): void { res.statusCode = status; res.setHeader("content-type", "application/json; charset=utf-8"); res.end(JSON.stringify(value)); }
+}
+
+function maskSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(maskSecrets);
+  if (!value || typeof value !== "object") return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) result[key] = /token|secret|password|passwd|api[-_]?key/i.test(key) ? "******" : maskSecrets(item);
+  return result;
 }
