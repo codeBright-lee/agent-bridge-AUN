@@ -15,7 +15,7 @@ test("control server exposes health and plugin list", async () => {
     assert.equal(health.status, 200);
     assert.equal((await health.json()).status, "ok");
     const plugins = await fetch(`http://${address.host}:${address.port}/api/plugins`);
-    assert.deepEqual(await plugins.json(), manager.list());
+    assert.deepEqual(await plugins.json(), { ok: true, plugins: manager.list() });
   } finally { await server.stop(); }
 });
 

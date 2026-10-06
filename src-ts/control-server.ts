@@ -14,7 +14,7 @@ export class ControlServer {
       if (this.options.token && req.headers.authorization !== `Bearer ${this.options.token}`) return this.json(res, 401, { error: "unauthorized" });
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`); const method = req.method ?? "GET"; const parts = url.pathname.split("/").filter(Boolean);
       if (method === "GET" && url.pathname === "/api/health") return this.json(res, 200, { status: "ok", plugins: this.options.manager.list().length });
-      if (method === "GET" && url.pathname === "/api/plugins") return this.json(res, 200, this.options.manager.list());
+      if (method === "GET" && url.pathname === "/api/plugins") return this.json(res, 200, { ok: true, plugins: this.options.manager.list() });
       if (method === "GET" && url.pathname === "/api/routes") return this.json(res, 200, []);
       if (parts[0] === "api" && parts[1] === "plugins" && parts[2]) {
         const id = decodeURIComponent(parts[2]);
@@ -25,6 +25,7 @@ export class ControlServer {
         if (method === "GET" && parts[3] === "config") return this.json(res, 200, maskSecrets(await this.options.manager.config(id)));
         if (method === "PATCH" && parts[3] === "config") { await this.options.manager.saveConfig(id, await this.body(req)); return this.json(res, 200, { ok: true }); }
         if (method === "GET" && parts[3] === "health") return this.json(res, 200, await this.options.manager.health(id));
+        if (method === "GET" && parts[3] === "logs") return this.json(res, 200, { logs: [] });
       }
       if (method === "POST" && url.pathname === "/api/plugins/install") { const body = await this.body(req) as { source?: string }; if (!body.source) return this.json(res, 400, { error: "source is required" }); return this.json(res, 201, await this.options.manager.install(body.source)); }
       if (await this.options.manager.dispatchHttp(req, res)) return;

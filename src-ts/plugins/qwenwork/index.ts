@@ -67,6 +67,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private readonly configuredCdpPort?: number;
   private configuredHttpPort?: number;
   private disposers: Array<() => void> = [];
+  private requestQueue: Promise<unknown> = Promise.resolve();
   private state: PluginHealth["status"] = "stopped";
   private message = "";
 
@@ -89,7 +90,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       });
       this.client = client;
       await client.connect();
-      this.adapter = new OpenAIAdapter((prompt, signal) => client.direct(prompt, asNumber(config.timeoutMs, 240_000), signal), {
+      this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => client.direct(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
         onLog: (message) => context.logger?.info(message),
       });
       if (context.http) {
@@ -122,7 +123,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (this.state !== "ready" || !this.client) throw new Error("qwenwork 插件未就绪");
-    const text = await this.client.direct(request.task, request.timeoutMs ?? 240_000);
+    const text = await this.enqueue(() => this.client!.direct(request.task, request.timeoutMs ?? 240_000));
     return { text };
   }
 
@@ -141,6 +142,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.adapter = undefined;
     this.client?.close();
     this.client = undefined;
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.requestQueue.then(operation, operation);
+    this.requestQueue = run.then(() => undefined, () => undefined);
+    return run;
   }
 }
 
