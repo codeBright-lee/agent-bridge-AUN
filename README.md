@@ -30,6 +30,7 @@ $env:CODEBUDDY_NPM_DIR = 'C:\path\to\node_modules\@tencent-ai\codebuddy-code'
 ```powershell
 .\.venv\Scripts\python.exe src\llprobe-wb-bridge.py --test "你好"
 .\.venv\Scripts\python.exe src\llprobe-qwen-bridge.py --probe
+.\.venv\Scripts\python.exe src\llprobe-qwen-bridge.py --direct "hi"
 .\.venv\Scripts\python.exe src\llprobe-wb-bridge.py --aid <AID>
 .\.venv\Scripts\python.exe src\llprobe-qwen-bridge.py --aid <AID>
 ```

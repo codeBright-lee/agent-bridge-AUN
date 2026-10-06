@@ -229,6 +229,44 @@ class QwenSide:
         return await self._trpc("agent.submitMessage", "mutation",
                                 {"subChatId": self._subchat, "chatId": self._chat, "prompt": text, "cwd": self._cwd})
 
+    async def submit_ui(self, text: str) -> None:
+        """通过千问主窗口真实输入框提交，不依赖 AID 或固定 subChat。"""
+        focused = await self._eval("""(() => {
+            const el = document.querySelector('.chat-input-editor-text');
+            if (!el) return false;
+            el.focus();
+            return true;
+        })()""")
+        if not focused:
+            raise RuntimeError("千问输入框未找到")
+        await self._send_cdp("Input.insertText", {"text": text})
+        for typ in ("keyDown", "keyUp"):
+            await self._send_cdp("Input.dispatchKeyEvent", {
+                "type": typ, "key": "Enter", "code": "Enter",
+                "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13,
+            })
+
+    async def wait_ui_reply(self, before_count: int, timeout_s: float = 240.0) -> str:
+        """等待 UI 中新的已完成 assistant 文本。"""
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            await asyncio.sleep(2)
+            raw = await self._eval("""JSON.stringify([...document.querySelectorAll(
+                '[data-assistant-message-id] [data-message-id][data-part-type="text"]'
+            )].map(el => ({
+                id: el.getAttribute('data-message-id'),
+                text: el.innerText
+            })))""")
+            try:
+                messages = json.loads(raw or "[]")
+            except json.JSONDecodeError:
+                messages = []
+            if len(messages) > before_count:
+                for message in reversed(messages):
+                    if message.get("text", "").strip():
+                        return message["text"].strip()
+        return ""
+
     async def list_messages(self, limit: int = 50) -> list:
         r = await self._trpc("chats.listBySubChat", "query", {"subChatId": self._subchat, "limit": limit})
         try:
@@ -489,6 +527,28 @@ async def probe() -> int:
         return 1
 
 
+async def direct(text: str, timeout_s: float) -> int:
+    """不接入 AUN，直接通过千问办公 UI 验证一条消息闭环。"""
+    qwen = QwenSide(QWEN_CDP)
+    try:
+        await qwen.connect()
+        raw = await qwen._eval("""JSON.stringify([...document.querySelectorAll(
+            '[data-assistant-message-id] [data-message-id][data-part-type="text"]'
+        )].length)""")
+        before_count = int(raw or "0")
+        await qwen.submit_ui(text)
+        reply = await qwen.wait_ui_reply(before_count, timeout_s)
+        if not reply:
+            raise RuntimeError("千问办公 UI 超时未返回回复")
+        log("✓", f"千问回复: {reply}")
+        return 0
+    except Exception as exc:
+        log("✗", f"直连自检失败: {type(exc).__name__}: {exc}")
+        return 1
+    finally:
+        await qwen.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="llprobe2 ⇄ 千问办公 双向桥")
     parser.add_argument("--aid", default=DEFAULT_AID, help=f"AUN 身份（默认 {DEFAULT_AID}，需已注册）")
@@ -498,11 +558,14 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=240.0, help="等待千问回复超时秒数")
     parser.add_argument("--show-control", action="store_true", help="控制类消息也交给千问处理")
     parser.add_argument("--probe", action="store_true", help="自检千问通道后退出")
+    parser.add_argument("--direct", metavar="TEXT", help="不接入 AID，直接通过千问办公 UI 发送文本")
     args = parser.parse_args()
 
     try:
         if args.probe:
             return asyncio.run(probe())
+        if args.direct is not None:
+            return asyncio.run(direct(args.direct, args.timeout))
         return asyncio.run(run(args))
     except KeyboardInterrupt:
         print()
