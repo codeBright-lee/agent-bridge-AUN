@@ -127,7 +127,12 @@ export class PluginManager {
     const file = existsSync(packagedFile) ? packagedFile : developmentFile;
     // CommonJS is the platform's compiled format; evict the module cache for reload.
     const req = createRequire(file); const resolved = req.resolve(file); delete req.cache[resolved];
-    const mod = req(resolved); const value = mod.default ?? mod.plugin ?? mod;
+    const mod = req(resolved); let value = mod.default ?? mod.plugin ?? mod;
+    // Entries may export a ready instance, a factory, or a class. Supporting all
+    // three keeps packaged plugins simple while still allowing config-free tests.
+    if (typeof value === "function") {
+      try { value = new value(); } catch { value = value(); }
+    }
     if (!value || typeof value.activate !== "function") throw new AgentError(`invalid plugin entry: ${record.id}`);
     return value as Plugin;
   }
