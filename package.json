@@ -11,6 +11,8 @@
     "build": "tsc",
     "test": "npm run build && node --test dist/tests-ts/*.test.js",
     "self-test": "npm run build && node dist/src-ts/cli.js --self-test",
+    "start": "npm run build && node dist/src-ts/cli.js --serve",
+    "serve:abweb": "npm run start",
     "qwen": "node dist/src-ts/llprobe-qwen-bridge.js",
     "serve:qwen": "node dist/src-ts/llprobe-qwen-bridge.js --serve"
   },
