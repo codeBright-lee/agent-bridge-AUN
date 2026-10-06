@@ -36,3 +36,15 @@ $env:CODEBUDDY_NPM_DIR = 'C:\path\to\node_modules\@tencent-ai\codebuddy-code'
 ```
 
 两个桥都只加载已有 AID；首次使用前请先在相同的 `EVOLCORE_HOME` 中注册身份。
+
+## TypeScript DSH bridge
+
+The `feature/dsh-ts-bridge` branch contains the first TypeScript bridge implementation.
+
+```powershell
+npm install
+npm test
+npm run self-test -- hi
+```
+
+Agents are registered through `AgentRegistry`; DSH is the initial `dsh` agent. A future Qwen Office adapter can implement `Agent` and register its own name without changing the bridge router. Set `DSH_INSTALL_DIR` when DeepSeek Harness is installed outside the default Windows locations.
