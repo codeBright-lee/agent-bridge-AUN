@@ -190,6 +190,7 @@ async function serveHttp(): Promise<number> {
   await qwen.connect();
   let queue = Promise.resolve();
   const server = createServer(async (req, res) => {
+    log('HTTP', `${req.method ?? ''} ${req.url ?? ''}`);
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
