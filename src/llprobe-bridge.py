@@ -51,7 +51,7 @@ DEFAULT_PEER = "leiliang.agentid.cn"
 
 # 豆包侧（agentcp 机器实测参数；web_id 运行时动态提取）
 CDP_HOST = "127.0.0.1"
-CDP_PORT = 9226
+CDP_PORT = int(os.environ.get("DOUBAO_CDP_PORT", "9227"))
 DEFAULT_CONV = "38444077470485762"        # 测试会话"问候"；不存在时可换当前会话
 BOT_ID = "7338286299411103781"
 DEVICE_ID = "2750296938275162"
@@ -1000,3 +1000,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

@@ -62,9 +62,9 @@ DEFAULT_PEER = "leiliang.agentid.cn"
 GREET_AID = "leiliang.agentid.cn"     # 启动后可达性问候目标（用户手机身份）
 
 # ── DSH headless 通道（本机实测参数） ──
-DSH_EXE = r"D:\DSH\DeepSeek Harness.exe"
+DSH_EXE = r"D:\Programs\DeepSeek Harness\DeepSeek Harness.exe"
 DSH_CLI_JS = (
-    r"D:\DSH\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js"
+    r"D:\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js"
 )
 DSH_PATCH = SCRIPT_DIR / "headless-account.patch.yml"   # provider=deepseek-account
 DSH_TIMEOUT = 300                                       # 单次任务最长等待（s）
@@ -653,3 +653,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

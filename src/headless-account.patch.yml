@@ -1,0 +1,6 @@
+# Use the account session already stored by the DeepSeek Harness desktop app.
+- id: agent-default-model
+  config:
+    provider: deepseek-account
+    model: deepseek-chat
+
