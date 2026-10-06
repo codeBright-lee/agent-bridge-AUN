@@ -2,7 +2,7 @@
 
 两个入口把 AUN/fastaun 消息转发到本机的千问办公或 CodeBuddy：
 
-- `src/llprobe-qwen-bridge.py`：连接千问办公 CDP `9228`
+- `src/llprobe-qwen-bridge.py`：连接千问办公 CDP `9226`，默认身份 `qwenbg.agentid.cn`
 - `src/llprobe-wb-bridge.py`：调用 CodeBuddy CLI
 
 ## 准备环境
@@ -23,6 +23,7 @@ $env:CODEBUDDY_NPM_DIR = 'C:\path\to\node_modules\@tencent-ai\codebuddy-code'
 
 千问工作区默认使用 `%APPDATA%\QwenWorkCN\workspace`，可用 `$env:QWEN_WORKSPACE`
 覆盖；AUN 数据默认使用 `$env:EVOLCORE_HOME` 或用户目录下的 `.evolcore`。
+千问 CDP 端口默认为 `9226`，也可用 `$env:QWEN_CDP_PORT` 覆盖。
 
 ## 自检与运行
 

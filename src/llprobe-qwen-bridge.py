@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-llprobe-qwen-bridge：fastaun 消息 ⇄ 千问办公（CDP 9228 tRPC）双向桥
+llprobe-qwen-bridge：fastaun 消息 ⇄ 千问办公（CDP 9226 tRPC）双向桥
 
 闭环：手机 evolapp → fastaun 长连接收到消息 → 注入千问办公独立测试会话
 （agent.submitMessage，协议级）→ 轮询 chats.listBySubChat 拿千问回复 →
@@ -9,13 +9,13 @@ llprobe-qwen-bridge：fastaun 消息 ⇄ 千问办公（CDP 9228 tRPC）双向�
 会话：固定使用千问办公独立测试会话（subChat muj55ep9426gudjw / chat muj55ep9u6wbv0eo），
 同会话多轮上下文自动保持（千问 tRPC 同 subChat 连续对话）。
 
-端口：千问办公客户端以 --remote-debugging-port=9228 运行（目标端口，不新增监听端口；
-本桥与豆包桥(CDP 9226)、WorkBuddy 桥互不冲突）。
+端口：千问办公客户端以 --remote-debugging-port=9226 运行（目标端口，不新增监听端口；
+本桥使用 9226；如果同时运行豆包桥，请为其中一个客户端改用其它端口。
 
 依赖：fastaun（aun_core）、aiohttp（Windows Store Python user site）。
 
 用法：
-    py -3.13 scripts/llprobe-qwen-bridge.py                  # 常驻（默认身份 llprobe2.agentid.cn）
+    py -3.13 scripts/llprobe-qwen-bridge.py                  # 常驻（默认身份 qwenbg.agentid.cn）
     py -3.13 scripts/llprobe-qwen-bridge.py --aid <已注册AID> --slot <独立slot>
     py -3.13 scripts/llprobe-qwen-bridge.py --probe           # 自检：千问 CDP/tRPC 通道
 按 Ctrl-C 退出。
@@ -46,11 +46,11 @@ for _site_dir in python_site_candidates():
 
 import aiohttp
 
-DEFAULT_AID = "llprobe2.agentid.cn"
+DEFAULT_AID = "qwenbg.agentid.cn"
 DEFAULT_SLOT = "llprobe-qwen-bridge"
 DEFAULT_PEER = "leiliang.agentid.cn"
 
-QWEN_CDP = 9228
+QWEN_CDP = int(os.environ.get("QWEN_CDP_PORT", "9226"))
 QWEN_SUBCHAT = "muj55ep9426gudjw"       # 千问独立测试会话
 QWEN_CHAT = "muj55ep9u6wbv0eo"
 QWEN_CWD = str(default_qwen_workspace())
@@ -128,7 +128,7 @@ def is_image_payload(payload: dict) -> bool:
             or bool(payload.get("attachments") or payload.get("attachment")))
 
 
-# ═════════════════════ 千问办公侧：CDP 9228 + tRPC ═════════════════════
+# ═════════════════════ 千问办公侧：CDP 9226 + tRPC ═════════════════════
 
 class QwenSide:
     """千问办公客户端 CDP tRPC 封装（协议级：submitMessage / listBySubChat）。"""
@@ -149,7 +149,7 @@ class QwenSide:
                 targets = await r.json()
         page = next((t for t in targets if t.get("type") == "page" and "index.html" in (t.get("url") or "")), None)
         if not page:
-            raise RuntimeError("千问主窗口 target 未找到（客户端是否以 --remote-debugging-port=9228 启动？）")
+            raise RuntimeError(f"千问主窗口 target 未找到（客户端是否以 --remote-debugging-port={self.port} 启动？）")
         self._session = aiohttp.ClientSession()
         self._ws = await self._session.ws_connect(page["webSocketDebuggerUrl"])
         self._reader = asyncio.create_task(self._read_loop())
@@ -288,7 +288,7 @@ async def run(args: argparse.Namespace) -> int:
         log("✓", f"千问办公 CDP 已连接（{QWEN_CDP}）")
     except Exception as exc:
         log("✗", f"千问办公连接失败: {type(exc).__name__}: {exc}")
-        log("✗", "请确认千问办公客户端以 --remote-debugging-port=9228 启动")
+        log("✗", f"请确认千问办公客户端以 --remote-debugging-port={QWEN_CDP} 启动")
         return 1
 
     store = AIDStore(EVOLCORE_HOME, ENCRYPTION_SEED, slot_id=args.slot, logger=NullLogger())
