@@ -123,6 +123,7 @@ class QwenSide {
     // Count the assistant text parts directly so a valid reply is not missed.
     const selector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
     const before = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`));
+    log('QWEN', `提交消息，已有 assistant 文本 ${before} 条`);
     const focused = await this.evaluate(`(() => {
       const element = document.querySelector('.chat-input-editor-text');
       if (!element) return false;
@@ -143,6 +144,7 @@ class QwenSide {
         ${JSON.stringify(selector)}
       )].map(element => element.innerText))`) as string;
       const values = JSON.parse(messages || '[]') as string[];
+      log('QWEN', `轮询 assistant 文本 ${values.length} 条`);
       if (values.length > before && values.at(-1)?.trim()) return values.at(-1)!.trim();
     }
     throw new Error('千问办公 UI 超时未返回回复');
