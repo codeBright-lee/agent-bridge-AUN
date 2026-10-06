@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9226 },
+    "httpPort": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 17893 },
+    "subChatId": { "type": "string" },
+    "chatId": { "type": "string" },
+    "workspace": { "type": "string" },
+    "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000 }
+  },
+  "additionalProperties": false
+}

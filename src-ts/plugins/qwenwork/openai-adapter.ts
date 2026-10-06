@@ -1,0 +1,136 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
+
+export interface ChatMessage { role?: string; content?: unknown }
+export interface ChatRequest { messages?: ChatMessage[]; model?: string; stream?: boolean }
+export type Complete = (prompt: string, signal?: AbortSignal) => Promise<string>;
+
+function json(res: ServerResponse, status: number, value: unknown): void {
+  const body = JSON.stringify(value);
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Length", Buffer.byteLength(body));
+  res.end(body);
+}
+
+export function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((part) => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && "text" in part) return String((part as { text?: unknown }).text ?? "");
+      return "";
+    }).join("");
+  }
+  return content == null ? "" : String(content);
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += data.length;
+    if (size > 2 * 1024 * 1024) throw new Error("请求体超过 2 MiB");
+    chunks.push(data);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export interface OpenAIAdapterOptions {
+  model?: string;
+  onLog?: (message: string) => void;
+}
+
+/** OpenAI-compatible HTTP adapter used by qwenwork and the platform router. */
+export class OpenAIAdapter {
+  private readonly model: string;
+  private readonly onLog?: (message: string) => void;
+  private server?: Server;
+
+  constructor(private readonly complete: Complete, options: OpenAIAdapterOptions = {}) {
+    this.model = options.model ?? "qwenwork";
+    this.onLog = options.onLog;
+  }
+
+  models(): unknown {
+    return { object: "list", data: [{ id: this.model, object: "model", owned_by: "qwenwork" }] };
+  }
+
+  async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const requestPath = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Access-Control-Allow-Headers", "authorization, content-type");
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+    if (req.method === "GET" && requestPath === "/v1/models") {
+      json(res, 200, this.models());
+      return;
+    }
+    if (req.method !== "POST" || requestPath !== "/v1/chat/completions") {
+      json(res, 404, { error: { message: "Not found", type: "invalid_request_error" } });
+      return;
+    }
+    const abort = new AbortController();
+    const onClose = () => { if (!res.writableEnded) abort.abort(); };
+    res.once("close", onClose);
+    try {
+      const payload = JSON.parse(await readBody(req)) as ChatRequest;
+      const lastUser = [...(payload.messages ?? [])].reverse().find((message) => message.role === "user");
+      const prompt = messageText(lastUser?.content);
+      if (!prompt.trim()) {
+        json(res, 400, { error: { message: "messages 中没有 user 内容", type: "invalid_request_error" } });
+        return;
+      }
+      this.onLog?.(`chat request model=${payload.model ?? this.model} stream=${Boolean(payload.stream)}`);
+      const content = await this.complete(prompt, abort.signal);
+      if (abort.signal.aborted || res.destroyed) return;
+      const now = Math.floor(Date.now() / 1000);
+      const id = `chatcmpl-${randomUUID()}`;
+      const model = payload.model ?? this.model;
+      if (payload.stream) {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Connection", "keep-alive");
+        res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: now, model, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: now, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+      json(res, 200, {
+        id, object: "chat.completion", created: now, model,
+        choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      });
+    } catch (error) {
+      if (abort.signal.aborted || res.destroyed) return;
+      json(res, 500, { error: { message: error instanceof Error ? error.message : String(error), type: "server_error" } });
+    } finally {
+      res.off("close", onClose);
+    }
+  }
+
+  createServer(): Server {
+    return createServer((req, res) => void this.handle(req, res));
+  }
+
+  async listen(port = 17893, host = "127.0.0.1"): Promise<void> {
+    if (this.server) return;
+    this.server = this.createServer();
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once("error", reject);
+      this.server!.listen(port, host, () => resolve());
+    });
+  }
+
+  async close(): Promise<void> {
+    const server = this.server;
+    this.server = undefined;
+    if (!server) return;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}

@@ -1,0 +1,151 @@
+import type { AgentRequest, AgentResponse } from "../../agent";
+import { OpenAIAdapter } from "./openai-adapter";
+import { QwenCdpClient, type QwenClient } from "./cdp-client";
+
+export interface QwenworkManifest {
+  id: "qwenwork";
+  version: string;
+  displayName: string;
+  entry: string;
+  apiVersion: string;
+  process: "in-process";
+  capabilities: string[];
+  configSchema: string;
+  defaults: { cdpPort: number; httpPort: number };
+}
+
+export const qwenworkManifest: QwenworkManifest = {
+  id: "qwenwork",
+  version: "1.0.0",
+  displayName: "千问办公",
+  entry: "dist/src-ts/plugins/qwenwork/index.js",
+  apiVersion: "1",
+  process: "in-process",
+  capabilities: ["chat", "openai-compatible", "health"],
+  configSchema: "config.schema.json",
+  defaults: { cdpPort: 9226, httpPort: 17893 },
+};
+
+export interface PluginLogger { info(message: string): void; error(message: string): void }
+export interface PluginHttpRoute {
+  method: string;
+  path: string;
+  handler: (req: unknown, res: unknown) => Promise<void> | void;
+}
+export interface PluginHttpRegistry { register(route: PluginHttpRoute): (() => void) | void }
+export interface PluginContext {
+  dataDir: string;
+  config: Readonly<Record<string, unknown>>;
+  logger?: PluginLogger;
+  http?: PluginHttpRegistry;
+}
+export interface PluginHealth { status: "starting" | "ready" | "degraded" | "stopped" | "failed"; message?: string; details?: Record<string, unknown> }
+export interface QwenworkPluginContract {
+  readonly manifest: QwenworkManifest;
+  activate(context: PluginContext): Promise<void>;
+  deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>;
+  health(): Promise<PluginHealth>;
+  handle(request: AgentRequest): Promise<AgentResponse>;
+}
+
+export interface QwenworkPluginOptions {
+  client?: QwenClient;
+  cdpPort?: number;
+  httpPort?: number;
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/** Dynamic qwenwork plugin. It returns text to the platform and never emits AUN messages itself. */
+export class QwenworkPlugin implements QwenworkPluginContract {
+  readonly manifest = qwenworkManifest;
+  private readonly injectedClient?: QwenClient;
+  private client?: QwenClient;
+  private adapter?: OpenAIAdapter;
+  private readonly configuredCdpPort?: number;
+  private configuredHttpPort?: number;
+  private disposers: Array<() => void> = [];
+  private state: PluginHealth["status"] = "stopped";
+  private message = "";
+
+  constructor(options: QwenworkPluginOptions = {}) {
+    this.injectedClient = options.client;
+    this.configuredCdpPort = options.cdpPort;
+    this.configuredHttpPort = options.httpPort;
+  }
+
+  async activate(context: PluginContext): Promise<void> {
+    if (this.state === "ready") return;
+    this.state = "starting";
+    try {
+      const config = context.config;
+      const client = this.injectedClient ?? new QwenCdpClient({
+        port: asNumber(config.cdpPort, this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort),
+        subChatId: typeof config.subChatId === "string" ? config.subChatId : undefined,
+        chatId: typeof config.chatId === "string" ? config.chatId : undefined,
+        workspace: typeof config.workspace === "string" ? config.workspace : undefined,
+      });
+      this.client = client;
+      await client.connect();
+      this.adapter = new OpenAIAdapter((prompt, signal) => client.direct(prompt, asNumber(config.timeoutMs, 240_000), signal), {
+        onLog: (message) => context.logger?.info(message),
+      });
+      if (context.http) {
+        this.registerRoutes(context.http);
+      } else {
+        this.configuredHttpPort = asNumber(config.httpPort, this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort);
+        if (this.configuredHttpPort > 0) await this.adapter.listen(this.configuredHttpPort);
+      }
+      this.state = "ready";
+      this.message = "";
+    } catch (error) {
+      this.state = "failed";
+      this.message = error instanceof Error ? error.message : String(error);
+      context.logger?.error(this.message);
+      await this.cleanup();
+      throw error;
+    }
+  }
+
+  async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
+    await this.cleanup();
+    this.state = "stopped";
+  }
+
+  async health(): Promise<PluginHealth> {
+    const details = { cdpPort: this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort, httpPort: this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort };
+    if (this.state === "ready" && this.client && !this.client.connected()) return { status: "degraded", message: "千问 CDP 已断开", details };
+    return { status: this.state, ...(this.message ? { message: this.message } : {}), details };
+  }
+
+  async handle(request: AgentRequest): Promise<AgentResponse> {
+    if (this.state !== "ready" || !this.client) throw new Error("qwenwork 插件未就绪");
+    const text = await this.client.direct(request.task, request.timeoutMs ?? 240_000);
+    return { text };
+  }
+
+  private registerRoutes(http: PluginHttpRegistry): void {
+    if (!this.adapter) return;
+    const handler = (req: unknown, res: unknown) => this.adapter!.handle(req as never, res as never);
+    for (const [method, path] of [["GET", "/v1/models"], ["POST", "/v1/chat/completions"], ["OPTIONS", "/v1/chat/completions"]] as const) {
+      const disposer = http.register({ method, path, handler });
+      if (typeof disposer === "function") this.disposers.push(disposer);
+    }
+  }
+
+  private async cleanup(): Promise<void> {
+    for (const dispose of this.disposers.splice(0)) dispose();
+    await this.adapter?.close();
+    this.adapter = undefined;
+    this.client?.close();
+    this.client = undefined;
+  }
+}
+
+export function createQwenworkPlugin(options: QwenworkPluginOptions = {}): QwenworkPlugin {
+  return new QwenworkPlugin(options);
+}
+
+export default createQwenworkPlugin;
