@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "properties": {
+    "patchPath": { "type": "string", "description": "DeepSeek Harness patch 文件路径" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "endpoint": { "type": "string", "format": "uri", "description": "未来豆包 adapter 的服务地址" },
+    "token": { "type": "string", "secret": true }
+  },
+  "additionalProperties": false
+}
