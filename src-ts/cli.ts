@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { ControlServer } from "./control-server";
 import { DshAgent } from "./dsh-agent";
@@ -21,7 +22,10 @@ function stateDirectory(): string {
 
 async function selfTest(task: string): Promise<number> {
   const registry = new AgentRegistry();
-  registry.register("dsh", () => new DshAgent({ patchPath: resolve(__dirname, "headless-account.patch.yml") }));
+  const compiledPatch = resolve(__dirname, "headless-account.patch.yml");
+  const sourcePatch = resolve(process.cwd(), "src-ts", "headless-account.patch.yml");
+  const patchPath = existsSync(compiledPatch) ? compiledPatch : sourcePatch;
+  registry.register("dsh", () => new DshAgent({ patchPath }));
   const response = await new BridgeRouter(registry, "dsh").handle("self-test", task);
   console.log(response.text);
   if (response.sessionId) console.error(`session=${response.sessionId}`);
