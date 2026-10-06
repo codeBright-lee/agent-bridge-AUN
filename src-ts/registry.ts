@@ -17,6 +17,14 @@ export class AgentRegistry {
     return factory();
   }
 
+  has(name: string): boolean {
+    return this.factories.has(name);
+  }
+
+  unregister(name: string): void {
+    this.factories.delete(name);
+  }
+
   names(): string[] {
     return [...this.factories.keys()];
   }
