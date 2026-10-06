@@ -1,14 +1,25 @@
 {
-  "name": "agent-bridge-qwen-ts",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "qwen": "node dist/llprobe-qwen-bridge.js",
-    "serve": "node dist/llprobe-qwen-bridge.js --serve"
+  "name": "dsh-ts-bridge",
+  "version": "1.0.0",
+  "description": "两个入口把 AUN/fastaun 消息转发到本机的千问办公或 CodeBuddy：",
+  "main": "dist/src-ts/cli.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
   },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test dist/tests-ts/*.test.js",
+    "self-test": "npm run build && node dist/src-ts/cli.js --self-test",
+    "qwen": "node dist/src-ts/llprobe-qwen-bridge.js",
+    "serve:qwen": "node dist/src-ts/llprobe-qwen-bridge.js --serve"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
   "devDependencies": {
     "@types/node": "^26.6.4",
-    "typescript": "^5.7.3"
+    "typescript": "^5.9.3"
   }
 }
