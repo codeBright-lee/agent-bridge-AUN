@@ -118,9 +118,11 @@ class QwenSide {
   }
 
   async direct(text: string, timeoutMs = 240_000): Promise<string> {
-    const before = Number(await this.evaluate(`document.querySelectorAll(
-      '[data-assistant-message-id] [data-message-id][data-part-type="text"]'
-    ).length`));
+    // QwenWorkCN versions differ: some wrap assistant parts with
+    // data-assistant-message-id, while newer versions only mark user parts.
+    // Count the assistant text parts directly so a valid reply is not missed.
+    const selector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
+    const before = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`));
     const focused = await this.evaluate(`(() => {
       const element = document.querySelector('.chat-input-editor-text');
       if (!element) return false;
@@ -138,7 +140,7 @@ class QwenSide {
     while (Date.now() < deadline) {
       await sleep(2_000);
       const messages = await this.evaluate(`JSON.stringify([...document.querySelectorAll(
-        '[data-assistant-message-id] [data-message-id][data-part-type="text"]'
+        ${JSON.stringify(selector)}
       )].map(element => element.innerText))`) as string;
       const values = JSON.parse(messages || '[]') as string[];
       if (values.length > before && values.at(-1)?.trim()) return values.at(-1)!.trim();
