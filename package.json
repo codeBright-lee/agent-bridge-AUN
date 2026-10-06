@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "qwen": "node dist/llprobe-qwen-bridge.js"
+    "qwen": "node dist/llprobe-qwen-bridge.js",
+    "serve": "node dist/llprobe-qwen-bridge.js --serve"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",

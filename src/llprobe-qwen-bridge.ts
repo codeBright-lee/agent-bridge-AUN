@@ -3,11 +3,14 @@
  * 千问办公 CDP/tRPC bridge，按 Python llprobe-qwen-bridge.py 的协议实现。
  * 不接入 AID：--direct 通过主窗口真实输入框发送文本，--send 走 electronTRPC。
  */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.QWEN_CDP_PORT ?? '9226');
 const SUBCHAT = process.env.QWEN_SUBCHAT ?? 'muj55ep9426gudjw';
 const CHAT = process.env.QWEN_CHAT ?? 'muj55ep9u6wbv0eo';
 const CWD = process.env.QWEN_WORKSPACE ?? `${process.env.APPDATA ?? ''}\\QwenWorkCN\\workspace`;
+const HTTP_PORT = Number(process.env.QWEN_HTTP_PORT ?? '17893');
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
@@ -144,11 +147,124 @@ class QwenSide {
   }
 }
 
+type ChatRequest = {
+  messages?: Array<{ role?: string; content?: unknown }>;
+  model?: string;
+  stream?: boolean;
+};
+
+function json(res: ServerResponse, status: number, value: unknown): void {
+  const body = JSON.stringify(value);
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Length', Buffer.byteLength(body));
+  res.end(body);
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map(part => {
+      if (typeof part === 'string') return part;
+      if (part && typeof part === 'object' && 'text' in part) return String((part as { text?: unknown }).text ?? '');
+      return '';
+    }).join('');
+  }
+  return content == null ? '' : String(content);
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += data.length;
+    if (size > 2 * 1024 * 1024) throw new Error('请求体超过 2 MiB');
+    chunks.push(data);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function serveHttp(): Promise<number> {
+  const qwen = new QwenSide();
+  await qwen.connect();
+  let queue = Promise.resolve();
+  const server = createServer(async (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      json(res, 200, { object: 'list', data: [{ id: 'qwenwork', object: 'model', owned_by: 'qwenwork' }] });
+      return;
+    }
+    if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+      json(res, 404, { error: { message: 'Not found', type: 'invalid_request_error' } });
+      return;
+    }
+    try {
+      const payload = JSON.parse(await readBody(req)) as ChatRequest;
+      const lastUser = [...(payload.messages ?? [])].reverse().find(message => message.role === 'user');
+      const prompt = messageText(lastUser?.content);
+      if (!prompt.trim()) {
+        json(res, 400, { error: { message: 'messages 中没有 user 内容', type: 'invalid_request_error' } });
+        return;
+      }
+      const task = queue.then(() => qwen.direct(prompt));
+      queue = task.then(() => undefined, () => undefined);
+      const content = await task;
+      const now = Math.floor(Date.now() / 1000);
+      const id = `chatcmpl-${randomUUID()}`;
+      if (payload.stream) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: now, model: payload.model ?? 'qwenwork', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: now, model: payload.model ?? 'qwenwork', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\\n\\n`);
+        res.end('data: [DONE]\\n\\n');
+        return;
+      }
+      json(res, 200, {
+        id,
+        object: 'chat.completion', created: now, model: payload.model ?? 'qwenwork',
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      });
+    } catch (error) {
+      json(res, 500, { error: { message: error instanceof Error ? error.message : String(error), type: 'server_error' } });
+    }
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(HTTP_PORT, '127.0.0.1', () => resolve());
+  });
+  log('✓', `OpenAI 兼容接口已监听 http://127.0.0.1:${HTTP_PORT}/v1（后端 CDP ${PORT}）`);
+  await new Promise<void>(resolve => {
+    const close = () => server.close(() => resolve());
+    process.once('SIGINT', close);
+    process.once('SIGTERM', close);
+  });
+  qwen.close();
+  return 0;
+}
+
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const directIndex = args.indexOf('--direct');
   const sendIndex = args.indexOf('--send');
   const probe = args.includes('--probe');
+  const serve = args.includes('--serve');
+  if (serve) {
+    try { return await serveHttp(); }
+    catch (error) {
+      log('✗', error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+  }
   const qwen = new QwenSide();
   try {
     await qwen.connect();
