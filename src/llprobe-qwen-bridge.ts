@@ -191,6 +191,7 @@ async function serveHttp(): Promise<number> {
   let queue = Promise.resolve();
   const server = createServer(async (req, res) => {
     log('HTTP', `${req.method ?? ''} ${req.url ?? ''}`);
+    const requestPath = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
@@ -198,11 +199,11 @@ async function serveHttp(): Promise<number> {
       res.end();
       return;
     }
-    if (req.method === 'GET' && req.url === '/v1/models') {
+    if (req.method === 'GET' && requestPath === '/v1/models') {
       json(res, 200, { object: 'list', data: [{ id: 'qwenwork', object: 'model', owned_by: 'qwenwork' }] });
       return;
     }
-    if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+    if (req.method !== 'POST' || requestPath !== '/v1/chat/completions') {
       json(res, 404, { error: { message: 'Not found', type: 'invalid_request_error' } });
       return;
     }
