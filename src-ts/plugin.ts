@@ -1,8 +1,21 @@
 import { AgentRequest, AgentResponse } from "./agent";
+import { IncomingMessage, ServerResponse } from "node:http";
 
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
-export interface PluginHttpRegistry { register(method: string, path: string, handler: unknown): void; unregister(pluginId: string): void; }
+export type PluginHttpHandler = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>;
+export interface PluginHttpRoute { method: string; path: string; handler: PluginHttpHandler; }
+export interface PluginLegacyHttpRequest { readonly method?: string; readonly path?: string; readonly headers?: Record<string, string | undefined>; readonly body?: string; }
+export interface PluginLegacyHttpResponse { readonly status: number; readonly headers: Record<string, string>; readonly body: string; }
+export type PluginLegacyHttpHandler = (request: PluginLegacyHttpRequest) => PluginLegacyHttpResponse | Promise<PluginLegacyHttpResponse>;
+export interface PluginHttpRegistry {
+  register(route: PluginHttpRoute): (() => void) | void;
+  register(method: string, path: string, handler: PluginHttpHandler): (() => void) | void;
+  /** Compatibility alias used by the abweb management plugin. */
+  register(path: string, handler: PluginLegacyHttpHandler): (() => void) | void;
+  registerRoute?(path: string, handler: PluginLegacyHttpHandler): (() => void) | void;
+  unregister(pluginId?: string): void;
+}
 export interface PluginContext { readonly dataDir: string; readonly logger: PluginLogger; readonly config: Readonly<Record<string, unknown>>; readonly http: PluginHttpRegistry; }
 export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }

@@ -27,6 +27,7 @@ export class ControlServer {
         if (method === "GET" && parts[3] === "health") return this.json(res, 200, await this.options.manager.health(id));
       }
       if (method === "POST" && url.pathname === "/api/plugins/install") { const body = await this.body(req) as { source?: string }; if (!body.source) return this.json(res, 400, { error: "source is required" }); return this.json(res, 201, await this.options.manager.install(body.source)); }
+      if (await this.options.manager.dispatchHttp(req, res)) return;
       return this.json(res, 404, { error: "not found" });
     } catch (error) { const status = (error as { statusCode?: number }).statusCode ?? 400; return this.json(res, status, { error: error instanceof Error ? error.message : String(error) }); }
   }
