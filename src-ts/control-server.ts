@@ -87,6 +87,11 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-bridge") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(`agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "POST" && url.pathname === "/api/versions/check") return this.json(res, 200, { versions: await this.options.manager.checkPackageUpdates() });
       if (method === "GET" && url.pathname === "/api/messages") return this.json(res, 200, { messages: this.options.manager.recentMessages() });
+      if (method === "GET" && url.pathname === "/api/logs") {
+        const page = Number(url.searchParams.get("page") ?? "1");
+        const pageSize = Number(url.searchParams.get("pageSize") ?? "100");
+        return this.json(res, 200, await this.options.manager.logs.page(page, pageSize));
+      }
       if (method === "GET" && url.pathname === "/api/aids") {
         const aids = await listConnectedAids();
         const created = new Set(await this.options.manager.createdAids?.() ?? []);

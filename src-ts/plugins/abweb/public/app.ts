@@ -4,6 +4,9 @@
   const pluginsNode = node<HTMLDivElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
   const messagesEmpty = node<HTMLParagraphElement>("#messages-empty");
+  const logsNode = node<HTMLTableSectionElement>("#logs");
+  const logsEmpty = node<HTMLParagraphElement>("#logs-empty");
+  const logsPageNode = node<HTMLSpanElement>("#logs-page");
   const errorNode = node<HTMLParagraphElement>("#error");
   const tokenNode = node<HTMLInputElement>("#token");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
@@ -18,6 +21,8 @@
   let plugins: Plugin[] = [];
   let pluginConfigs: Record<string, { aid?: string }> = {};
   let pluginVersions: Record<string, any> = {};
+  let logPage = 1;
+  let logHasNext = false;
   const installingPackages = new Set<string>();
 
   function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
@@ -158,15 +163,24 @@
       messagesNode.append(row);
     }
   }
-  for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+  function renderLogs(data: { logs: Array<{ time: string; level: string; source: string; message: string; fields?: Record<string, unknown> }>; page: number; hasNext: boolean }): void {
+    logsNode.replaceChildren(); logsEmpty.hidden = data.logs.length > 0; logPage = data.page; logHasNext = data.hasNext; logsPageNode.textContent = `第 ${data.page} 页`;
+    for (const log of data.logs) { const row = document.createElement("tr"); for (const value of [new Date(log.time).toLocaleString(), log.level, log.source, log.message, log.fields ? JSON.stringify(log.fields) : ""]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); } logsNode.append(row); }
+  }
+  async function loadLogs(page = logPage): Promise<void> { renderLogs(await request(`/api/logs?page=${page}&pageSize=100`)); }
+  for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
     node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
-      for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+      for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
         const selected = otherTab === tabId;
         node<HTMLButtonElement>(`#${otherTab}`).setAttribute("aria-selected", String(selected));
         node<HTMLDivElement>(`#${otherPanel}`).hidden = !selected;
       }
+      if (tabId === "logs-tab") void loadLogs().catch((cause) => error(String(cause)));
     };
   }
+  node<HTMLButtonElement>("#logs-refresh").onclick = () => void loadLogs().catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#logs-prev").onclick = () => { if (logPage > 1) void loadLogs(logPage - 1).catch((cause) => error(String(cause))); };
+  node<HTMLButtonElement>("#logs-next").onclick = () => { if (logHasNext) void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
   node<HTMLButtonElement>("#refresh").onclick = () => void load();
   node<HTMLButtonElement>("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));
   picker.onchange = () => renderPlugins(plugins);

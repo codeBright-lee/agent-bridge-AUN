@@ -3,6 +3,9 @@
     const pluginsNode = node("#plugins");
     const messagesNode = node("#messages");
     const messagesEmpty = node("#messages-empty");
+    const logsNode = node("#logs");
+    const logsEmpty = node("#logs-empty");
+    const logsPageNode = node("#logs-page");
     const errorNode = node("#error");
     const tokenNode = node("#token");
     const pairCodeNode = node("#pair-code");
@@ -17,6 +20,8 @@
     let plugins = [];
     let pluginConfigs = {};
     let pluginVersions = {};
+    let logPage = 1;
+    let logHasNext = false;
     const installingPackages = new Set();
     function error(message) { errorNode.textContent = message; errorNode.hidden = !message; }
     async function loadCatalog() {
@@ -238,15 +243,39 @@
             messagesNode.append(row);
         }
     }
-    for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+    function renderLogs(data) {
+        logsNode.replaceChildren();
+        logsEmpty.hidden = data.logs.length > 0;
+        logPage = data.page;
+        logHasNext = data.hasNext;
+        logsPageNode.textContent = `第 ${data.page} 页`;
+        for (const log of data.logs) {
+            const row = document.createElement("tr");
+            for (const value of [new Date(log.time).toLocaleString(), log.level, log.source, log.message, log.fields ? JSON.stringify(log.fields) : ""]) {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.append(cell);
+            }
+            logsNode.append(row);
+        }
+    }
+    async function loadLogs(page = logPage) { renderLogs(await request(`/api/logs?page=${page}&pageSize=100`)); }
+    for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
         node(`#${tabId}`).onclick = () => {
-            for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+            for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
                 const selected = otherTab === tabId;
                 node(`#${otherTab}`).setAttribute("aria-selected", String(selected));
                 node(`#${otherPanel}`).hidden = !selected;
             }
+            if (tabId === "logs-tab")
+                void loadLogs().catch((cause) => error(String(cause)));
         };
     }
+    node("#logs-refresh").onclick = () => void loadLogs().catch((cause) => error(String(cause)));
+    node("#logs-prev").onclick = () => { if (logPage > 1)
+        void loadLogs(logPage - 1).catch((cause) => error(String(cause))); };
+    node("#logs-next").onclick = () => { if (logHasNext)
+        void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
     node("#refresh").onclick = () => void load();
     node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));
     picker.onchange = () => renderPlugins(plugins);

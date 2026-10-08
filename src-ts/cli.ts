@@ -10,10 +10,11 @@ import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
 
+let activeManager: PluginManager | undefined;
 const logger: PluginLogger = {
-  info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); },
-  warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); },
-  error(message, fields) { console.error(`[agent-bridge] ${message}`, fields ?? ""); },
+  info(message, fields) { console.log(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("info", message, fields, "mab"); },
+  warn(message, fields) { console.warn(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("warn", message, fields, "mab"); },
+  error(message, fields) { console.error(`[agent-bridge] ${message}`, fields ?? ""); activeManager?.log("error", message, fields, "mab"); },
 };
 
 function stateDirectory(): string {
@@ -57,24 +58,11 @@ async function serve(): Promise<number> {
     stateDir: stateDirectory(),
     logger,
   });
+  activeManager = manager;
   await manager.discover();
   await manager.versions.load();
   const coreVersion = await import("node:fs/promises").then(({ readFile }) => readFile(resolve(__dirname, "../../package.json"), "utf8").then((value) => JSON.parse(value).version as string).catch(() => "0.0.0"));
-  const checkedVersions = await Promise.all([manager.versions.checkPackage("mu-agent-bridge", coreVersion), ...manager.list().map((plugin) => {
-    const info = manager.packageInfo(plugin.id);
-    return info.packageName && info.managed ? manager.versions.checkPackage(info.packageName, plugin.version) : Promise.resolve(undefined);
-  })]);
-  for (const status of checkedVersions.slice(1)) {
-    if (status?.state !== "update-available") continue;
-    const plugin = manager.list().find((record) => manager.packageInfo(record.id).packageName === status.packageName);
-    if (!plugin) continue;
-    try {
-      await manager.upgradePackage(plugin.id, status.packageName, status.latestVersion);
-      logger.info(`插件已升级：${plugin.id}`, { version: status.latestVersion });
-    } catch (error) {
-      logger.error(`插件升级失败，保留旧版本：${plugin.id}`, { error: error instanceof Error ? error.message : String(error) });
-    }
-  }
+  await checkAndUpgradePlugins(manager);
   const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
   const host = process.env.AGENT_BRIDGE_HOST ?? "127.0.0.1";
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !process.env.AGENT_BRIDGE_TOKEN) {
@@ -90,6 +78,10 @@ async function serve(): Promise<number> {
     catch (error) { logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) }); }
   }
 
+  const intervalMs = Math.max(60_000, Number(process.env.AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS ?? 300_000) || 300_000);
+  const updateTimer = setInterval(() => void checkAndUpgradePlugins(manager), intervalMs);
+  updateTimer.unref?.();
+
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return;
@@ -98,11 +90,35 @@ async function serve(): Promise<number> {
       try { await manager.stop(plugin.id); } catch (error) { logger.warn(`plugin stop failed: ${plugin.id}`, { error: String(error) }); }
     }
     await server.stop();
+    clearInterval(updateTimer);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
   await new Promise<void>(() => undefined);
   return 0;
+}
+
+async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
+  try {
+    const statuses = await manager.checkPackageUpdates();
+    for (const status of statuses.slice(1)) {
+      if (status.state !== "update-available") continue;
+      const plugin = manager.list().find((record) => record.packageName === status.packageName);
+      if (!plugin) continue;
+      if (!plugin.autoUpdate) {
+        manager.log("info", `第三方插件有可用更新：${plugin.id}`, { packageName: status.packageName, version: status.latestVersion }, "升级检查");
+        continue;
+      }
+      try {
+        await manager.upgradePackage(plugin.id, status.packageName, status.latestVersion);
+        logger.info(`插件已升级：${plugin.id}`, { version: status.latestVersion });
+      } catch (error) {
+        logger.error(`插件升级失败，保留旧版本：${plugin.id}`, { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  } catch (error) {
+    logger.warn("插件更新检查失败", { error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 async function main(): Promise<number> {
