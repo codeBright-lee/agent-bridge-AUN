@@ -101,7 +101,7 @@
       if (!aids.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.className = "muted"; cell.textContent = "当前没有已连接的 AID"; row.append(cell); aidList.append(row); }
       node<HTMLElement>("#aid-count").textContent = `${aids.length} 个`;
       renderMessages(messages.messages ?? []);
-      void loadCatalog().catch((cause) => error(String(cause)));
+      void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
     } catch (cause) { node<HTMLElement>("#access-panel").hidden = false; error(cause instanceof Error ? cause.message : String(cause)); }
   }
   function renderVersions(data: any): void {

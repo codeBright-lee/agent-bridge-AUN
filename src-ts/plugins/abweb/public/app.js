@@ -148,7 +148,7 @@
             }
             node("#aid-count").textContent = `${aids.length} 个`;
             renderMessages(messages.messages ?? []);
-            void loadCatalog().catch((cause) => error(String(cause)));
+            void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
         }
         catch (cause) {
             node("#access-panel").hidden = false;
