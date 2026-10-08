@@ -32,6 +32,7 @@ NPM_TOKEN=在这里填写令牌
 | `agent-bridge-dsh` | DeepSeek Harness 独立插件包 |
 | `agent-bridge-doubao` | 豆包独立插件包 |
 | `agent-bridge-abweb` | 管理页面独立插件包 |
+| `agent-bridge-aun` | AUN 通道独立插件包 |
 
 当前 Windows 上的预览包仍含四个插件；正式 npm 核心包只内置千问办公和管理页面。DSH、豆包需要单独安装插件包。
 
@@ -83,7 +84,7 @@ npm run publish:packages
 npm run publish:packages -- --publish
 ```
 
-脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包、千问办公、管理页面、DSH 和豆包。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
+脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包、千问办公、管理页面、DSH、豆包和 AUN 通道。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
 
 也可以只发布单个独立插件：
 
@@ -94,6 +95,8 @@ npm publish --access public
 
 DSH 完成后同理进入 `packages/dsh` 发布。发布前必须确认 `package.json` 中的 `name`、`version`、
 `repository` 和 `files` 正确；版本号更新后才能再次发布同名包。
+
+AUN 通道使用独立包 `agent-bridge-aun`，可通过 `npm run publish:packages -- --only=agent-bridge-aun` 单独预检和发布。安装后在 abweb 中启动插件并配置 AUN AID。`agent_plugin` 用于选择处理来信的 Agent 插件，默认是 `qwenwork`；也可通过 `POST /api/plugins/aun/aid` 显式创建 AID。
 
 新增插件无需写入 abweb 的固定清单。npm 包名继续使用 `agent-bridge-*`；在 `package.json`
 加入关键词 `mu-agent-bridge-plugin`，并声明 `agentBridge.plugin` 与 `agentBridge.type`

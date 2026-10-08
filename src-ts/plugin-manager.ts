@@ -157,6 +157,13 @@ export class PluginManager {
           return this.handle(targetId, request);
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
+        ingress: {
+          publish: async (message) => {
+            const target = message.agentPlugin || "qwenwork";
+            const response = await this.handle(target, { task: message.text, sessionId: `${message.channel}:${message.peerId}` });
+            await message.reply(response.text);
+          },
+        },
       });
       loaded.instance = instance; loaded.record.status = "ready";
     } catch (error) { loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); throw error; }

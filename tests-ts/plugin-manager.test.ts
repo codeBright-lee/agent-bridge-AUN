@@ -48,6 +48,27 @@ test("插件上下文只允许调用已就绪的其他插件", async () => {
   } finally { delete (globalThis as { callPlugin?: unknown }).callPlugin; await rm(root, { recursive: true, force: true }); }
 });
 
+test("通道消息调用指定 Agent 并通过原消息回复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-channel-ingress-"));
+  try {
+    for (const [id, source] of [["qwenwork", false], ["aun", true]] as const) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: source ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: source ? ["channel"] : ["chat"] }));
+      const code = source
+        ? "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.testIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};"
+        : "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>({text:'回复:'+r.task})};";
+      await writeFile(join(dir, "index.js"), code);
+    }
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover(); await manager.start("qwenwork"); await manager.start("aun");
+    let reply = "";
+    const ingress = (globalThis as any).testIngress;
+    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
+    assert.equal(reply, "回复:你好");
+    await manager.stop("aun"); await manager.stop("qwenwork");
+  } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
+});
+
 test("plugin manager rejects path traversal and duplicate routes", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-plugin-"));
   try {

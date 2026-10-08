@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
-const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao"];
+const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao", "packages/aun"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const selectedRoots = only ? roots.filter((root) => only === (root === "." ? "mu-agent-bridge" : `agent-bridge-${root.split("/").pop()}`)) : roots;
@@ -27,7 +27,7 @@ function checkPackage(root, env) {
   const files = new Set(pack.files.map((file) => file.path));
   const required = root === "."
     ? ["dist/src-ts/cli.js", "plugins/qwenwork/plugin.json", "plugins/abweb/plugin.json"]
-    : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : [])];
+    : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : []), ...(root === "packages/aun" ? ["dist/src-ts/channel.js"] : [])];
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
   if (root === "." && (files.has("plugins/dsh/plugin.json") || files.has("plugins/doubao/plugin.json"))) throw new Error("核心包不应内置 DSH 或豆包清单");
   console.log(`${meta.name}@${meta.version}：打包预检通过`);

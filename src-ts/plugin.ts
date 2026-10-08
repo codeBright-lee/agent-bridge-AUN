@@ -24,5 +24,6 @@ export interface PluginContext {
   readonly http: PluginHttpRegistry;
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
+  readonly ingress?: import("./channel").ChannelIngress;
 }
 export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }
