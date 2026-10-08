@@ -11,7 +11,7 @@
   const catalogNode = node<HTMLDivElement>("#catalog");
   const pluginPathNode = node<HTMLInputElement>("#plugin-path");
   const picker = node<HTMLSelectElement>("#plugin-picker");
-  const aidList = node<HTMLDivElement>("#aids");
+  const aidList = node<HTMLTableSectionElement>("#aids");
   const versionsNode = node<HTMLDivElement>("#versions");
   tokenNode.value = sessionStorage.getItem("mab-token") ?? "";
   let aids: string[] = [];
@@ -34,13 +34,17 @@
     head.append(headRow);
     const body = document.createElement("tbody");
     for (const plugin of items) {
+      const installed = plugins.find((item) => item.id === plugin.name.replace(/^agent-bridge-/, ""));
+      const versionStatus = installed ? pluginVersions[installed.id] : undefined;
+      const isUpgrade = Boolean(installed && versionStatus?.packageName === plugin.name && newerVersion(plugin.version, installed.version));
       const row = document.createElement("tr");
       for (const value of [plugin.name, `v${plugin.version}`, typeNames[plugin.type] ?? plugin.type, plugin.description || "无描述"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
       const actionCell = document.createElement("td");
-      const install = document.createElement("button"); install.type = "button"; install.className = "catalog-action"; install.title = `安装 ${plugin.name}`;
-      install.disabled = installingPackages.has(plugin.name); install.textContent = install.disabled ? "安装中…" : "安装";
-      install.onclick = () => { installingPackages.add(plugin.name); install.disabled = true; install.textContent = "安装中…";
-        void request("/api/plugins/install", "POST", { packageName: plugin.name }).then(async () => { await load(); await loadCatalog(); }).catch((cause) => error(String(cause))).finally(() => { installingPackages.delete(plugin.name); if (install.isConnected) { install.disabled = false; install.textContent = "安装"; } });
+      const action = isUpgrade ? "升级" : installed ? "已安装" : "安装";
+      const install = document.createElement("button"); install.type = "button"; install.className = "catalog-action"; install.title = `${action} ${plugin.name}`; install.textContent = installingPackages.has(plugin.name) ? "处理中…" : action;
+      install.disabled = Boolean(installed && !isUpgrade) || installingPackages.has(plugin.name);
+      if (!install.disabled) install.onclick = () => { installingPackages.add(plugin.name); install.disabled = true; install.textContent = isUpgrade ? "升级中…" : "安装中…";
+        void (isUpgrade ? request(`/api/plugins/${encodeURIComponent(installed!.id)}/update`, "POST", { packageName: plugin.name, version: plugin.version }) : request("/api/plugins/install", "POST", { packageName: plugin.name })).then(() => load()).catch((cause) => error(String(cause))).finally(() => { installingPackages.delete(plugin.name); if (install.isConnected) { install.disabled = false; install.textContent = action; } });
       };
       actionCell.append(install); row.append(actionCell); body.append(row);
     }
@@ -75,22 +79,24 @@
       renderPlugins(installed);
       const groups = identities.groups ?? { evolcore: aids, muAgentBridge: [] };
       aidList.replaceChildren(...[ ["EvolCore", groups.evolcore], ["mu-agent-bridge", groups.muAgentBridge] ].flatMap(([label, values]) => {
-        const title = document.createElement("strong"); title.textContent = String(label);
         const items = (values as string[]).map((aid) => {
-          const item = document.createElement("div"); item.className = "aid-row";
-          const name = document.createElement("span"); name.textContent = aid;
+          const item = document.createElement("tr"); item.className = "aid-row";
+          const name = document.createElement("td"); name.textContent = aid;
+          const source = document.createElement("td"); source.textContent = String(label);
           const linked = installed.filter((plugin) => pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
-          const current = document.createElement("small"); current.className = "muted"; current.textContent = linked.length ? `已关联：${linked.join("、")}` : "未关联插件";
+          const current = document.createElement("td"); current.className = "muted"; current.textContent = linked.length ? linked.join("、") : "未关联插件";
+          const action = document.createElement("td");
           const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联插件`);
           select.append(new Option("关联插件", ""), ...installed.filter((plugin) => plugin.id !== "abweb").map((plugin) => new Option(plugin.displayName || plugin.id, plugin.id)));
           select.onchange = () => { if (select.value) void request(`/api/plugins/${encodeURIComponent(select.value)}/aid`, "PATCH", { aid }).then(() => load()).catch((cause) => error(String(cause))); };
-          item.append(name, current, select); return item;
+          action.append(select); item.append(name, source, current, action); return item;
         });
-        return [title, ...items];
+        return items;
       }));
-      if (!aids.length) aidList.textContent = "当前没有已连接的 AID";
+      if (!aids.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.className = "muted"; cell.textContent = "当前没有已连接的 AID"; row.append(cell); aidList.append(row); }
       node<HTMLElement>("#aid-count").textContent = `${aids.length} 个`;
       renderMessages(messages.messages ?? []);
+      void loadCatalog().catch((cause) => error(String(cause)));
     } catch (cause) { node<HTMLElement>("#access-panel").hidden = false; error(cause instanceof Error ? cause.message : String(cause)); }
   }
   function renderVersions(data: any): void {
@@ -190,5 +196,11 @@
       return load();
     }).catch((cause) => { result.textContent = ""; error(String(cause)); });
   };
-  void load(); void loadCatalog().catch((cause) => error(String(cause)));
+  void load();
+
+  function newerVersion(remote: string, current: string): boolean {
+    const parse = (value: string) => { const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value); return match ? match.slice(1).map(Number) : undefined; };
+    const a = parse(remote), b = parse(current); if (!a || !b) return false;
+    return a.some((part, index) => part !== b[index] && part > b[index] && a.slice(0, index).every((item, i) => item === b[i]));
+  }
 })();
