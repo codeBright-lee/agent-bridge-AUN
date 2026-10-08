@@ -73,11 +73,12 @@ export class PluginManager {
     const prefix = join(this.options.stateDir, "npm", packageName);
     const staging = join(this.options.stateDir, "npm", `.staging-${packageName}-${Date.now()}`);
     const backup = `${prefix}.backup-${Date.now()}`;
+    let stopped = false;
     this.log("info", `开始升级插件：${id}`, { packageName, version }, "插件升级");
     await mkdir(staging, { recursive: true });
     try {
       const spec = version ? `${packageName}@${version}` : packageName;
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec]);
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec], { shell: true });
       else await execFileAsync("npm", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec]);
       this.log("info", `插件下载完成：${id}`, { packageName, version }, "插件升级");
       const candidate = join(staging, "node_modules", packageName);
@@ -87,6 +88,7 @@ export class PluginManager {
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
       if (manifest.id !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
       await this.stop(id, "reload");
+      stopped = true;
       await rename(prefix, backup); await rename(staging, prefix);
       this.plugins.delete(id); await this.discoverManagedPackages();
       await this.start(id);
@@ -98,7 +100,7 @@ export class PluginManager {
     } catch (error) {
       await rm(staging, { recursive: true, force: true });
       if (await this.existsDir(backup)) { await rm(prefix, { recursive: true, force: true }); await rename(backup, prefix); }
-      this.plugins.delete(id); try { await this.discoverManagedPackages(); await this.start(id); } catch { /* 回滚后仍无法启动时保留原错误 */ }
+      if (stopped) { this.plugins.delete(id); try { await this.discoverManagedPackages(); await this.start(id); } catch { /* 回滚后仍无法启动时保留原错误 */ } }
       this.log("error", `插件升级失败并已回滚：${id}`, { packageName, error: error instanceof Error ? error.message : String(error) }, "插件升级");
       throw error;
     }
@@ -118,7 +120,7 @@ export class PluginManager {
     await mkdir(prefix, { recursive: true });
     this.log("info", `开始安装插件：${packageName}`, undefined, "插件安装");
     try {
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName], { shell: true });
       else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
       const directory = join(prefix, "node_modules", name);
       const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; type?: string } };
