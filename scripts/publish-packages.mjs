@@ -5,6 +5,9 @@ import { execFileSync } from "node:child_process";
 
 const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao"];
 const publish = process.argv.includes("--publish");
+const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
+const selectedRoots = only ? roots.filter((root) => only === (root === "." ? "mu-agent-bridge" : `agent-bridge-${root.split("/").pop()}`)) : roots;
+if (!selectedRoots.length) throw new Error(`未知发布包：${only}`);
 const envText = await readFile(".env", "utf8").catch(() => "");
 const values = Object.fromEntries(envText.split(/\r?\n/).filter((line) => /^[A-Z_]+=/.test(line)).map((line) => {
   const index = line.indexOf("="); return [line.slice(0, index), line.slice(index + 1).trim()];
@@ -32,7 +35,7 @@ function checkPackage(root, env) {
 
 if (!publish) {
   npm(["run", "build:packages"], ".");
-  for (const root of roots) {
+  for (const root of selectedRoots) {
     checkPackage(root, process.env);
   }
   console.log("仅预检；填写 .env 后运行 npm run publish:packages -- --publish");
@@ -48,8 +51,8 @@ try {
   const actual = npm(["whoami", "--registry=https://registry.npmjs.org"], ".", env);
   if (actual !== account) throw new Error(`npm 当前账号为 ${actual}，预期为 ${account}`);
   npm(["run", "build:packages"], ".", env);
-  for (const root of roots) checkPackage(root, env);
-  for (const root of roots) {
+  for (const root of selectedRoots) checkPackage(root, env);
+  for (const root of selectedRoots) {
     const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
     console.log(`发布 ${meta.name}@${meta.version}`);
     npm(["publish", "--access", "public", "--registry=https://registry.npmjs.org"], root, env);
