@@ -1,0 +1,23 @@
+{
+  "name": "agent-bridge-doubao",
+  "version": "1.0.0",
+  "description": "agent-bridge 的豆包插件。",
+  "repository": { "type": "git", "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git", "directory": "packages/doubao" },
+  "main": "dist/src-ts/plugins/doubao/index.js",
+  "files": [
+    "dist/",
+    "plugin.json",
+    "config.schema.json",
+    "README.md"
+  ],
+  "agentBridge": {
+    "plugin": "./plugin.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

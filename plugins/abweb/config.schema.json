@@ -12,7 +12,7 @@
     "controlBaseUrl": {
       "type": "string",
       "description": "Local daemon control API base URL",
-      "default": "http://127.0.0.1:17893"
+      "default": "http://127.0.0.1:26107"
     },
     "token": {
       "type": "string",

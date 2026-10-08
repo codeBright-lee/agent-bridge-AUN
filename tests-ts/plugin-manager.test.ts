@@ -48,3 +48,61 @@ test("plugin manager discovers a flat plugins/<id>/plugin.json layout", async ()
     assert.equal(discovered[0].path, dir);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("plugin manager discovers an npm package declared by agentBridge metadata", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-npm-plugin-"));
+  const packageRoot = join(root, "package");
+  const previous = process.env.AGENT_BRIDGE_PLUGIN_PACKAGES;
+  try {
+    await mkdir(packageRoot, { recursive: true });
+    await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "fixture-plugin", agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(packageRoot, "plugin.json"), JSON.stringify({ id: "fixture", version: "1.0.0", entry: "index.js", apiVersion: "1", process: "in-process", capabilities: [] }));
+    await writeFile(join(packageRoot, "index.js"), "module.exports = { manifest: require('./plugin.json'), activate: async()=>{}, deactivate: async()=>{}, health: async()=>({status:'ready'}), handle: async()=>({text:'ok'}) };\n");
+    process.env.AGENT_BRIDGE_PLUGIN_PACKAGES = packageRoot;
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+    assert.deepEqual((await manager.discover()).map((record) => record.id), ["fixture"]);
+    await manager.start("fixture");
+    assert.equal((await manager.health("fixture")).status, "ready");
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_PLUGIN_PACKAGES;
+    else process.env.AGENT_BRIDGE_PLUGIN_PACKAGES = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("manager limits recent messages and rejects arbitrary npm package names", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-messages-"));
+  try {
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+    for (let index = 0; index < 205; index++) manager.recordMessage("qwenwork", "request", String(index));
+    assert.equal(manager.recentMessages().length, 200);
+    assert.equal(manager.recentMessages()[0].text, "204");
+    await assert.rejects(() => manager.installPackage("left-pad"), /agent-bridge/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("manager discovers and removes only managed npm plugin directories", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-managed-"));
+  try {
+    const name = "agent-bridge-sample";
+    const dir = join(root, "state", "npm", name, "node_modules", name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name, agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "sample", version: "1.0.0", entry: "index.js", apiVersion: "1", process: "in-process", capabilities: [] }));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+    assert.equal((await manager.discover())[0].id, "sample");
+    await manager.uninstall("sample");
+    assert.deepEqual(manager.list(), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("页面创建的 AID 来源跨重启保存且不会重复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-created-aids-"));
+  try {
+    const options = { pluginsDir: join(root, "plugins"), stateDir: join(root, "state") };
+    const manager = new PluginManager(options);
+    await manager.recordCreatedAid("new.agentid.cn");
+    await manager.recordCreatedAid("new.agentid.cn");
+    assert.deepEqual(await new PluginManager(options).createdAids(), ["new.agentid.cn"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

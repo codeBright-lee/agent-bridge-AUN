@@ -43,7 +43,7 @@ test("abweb serves its own static management page", async () => {
   assert.ok(handler);
   const response = await handler({ method: "GET", path: "/abweb/index.html" });
   assert.equal(response.status, 200);
-  assert.match(String(response.body), /Agent Bridge Web/);
+  assert.match(String(response.body), /mab 管理/);
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
 });
 
@@ -82,6 +82,5 @@ test("control client exposes actionable API errors", async () => {
   const client = new ControlApiClient("http://127.0.0.1:49100", undefined, fakeFetch);
   await assert.rejects(() => client.startPlugin("qwenwork"), /denied/);
 });
-
 
 

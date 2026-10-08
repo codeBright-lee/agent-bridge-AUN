@@ -39,18 +39,24 @@ async function readBody(req: IncomingMessage): Promise<string> {
 
 export interface OpenAIAdapterOptions {
   model?: string;
+  prefix?: string;
   onLog?: (message: string) => void;
+  onExchange?: (direction: "request" | "reply" | "error", text: string) => void;
 }
 
 /** OpenAI-compatible HTTP adapter used by qwenwork and the platform router. */
 export class OpenAIAdapter {
   private readonly model: string;
   private readonly onLog?: (message: string) => void;
+  private readonly onExchange?: OpenAIAdapterOptions["onExchange"];
+  private readonly prefix: string;
   private server?: Server;
 
   constructor(private readonly complete: Complete, options: OpenAIAdapterOptions = {}) {
     this.model = options.model ?? "qwenwork";
     this.onLog = options.onLog;
+    this.onExchange = options.onExchange;
+    this.prefix = (options.prefix ?? "/v1").replace(/\/+$/, "") || "/v1";
   }
 
   models(): unknown {
@@ -66,11 +72,11 @@ export class OpenAIAdapter {
       res.end();
       return;
     }
-    if (req.method === "GET" && requestPath === "/v1/models") {
+    if (req.method === "GET" && requestPath === `${this.prefix}/models`) {
       json(res, 200, this.models());
       return;
     }
-    if (req.method !== "POST" || requestPath !== "/v1/chat/completions") {
+    if (req.method !== "POST" || requestPath !== `${this.prefix}/chat/completions`) {
       json(res, 404, { error: { message: "Not found", type: "invalid_request_error" } });
       return;
     }
@@ -86,7 +92,9 @@ export class OpenAIAdapter {
         return;
       }
       this.onLog?.(`chat request model=${payload.model ?? this.model} stream=${Boolean(payload.stream)}`);
+      this.onExchange?.("request", prompt);
       const content = await this.complete(prompt, abort.signal);
+      this.onExchange?.("reply", content);
       if (abort.signal.aborted || res.destroyed) return;
       const now = Math.floor(Date.now() / 1000);
       const id = `chatcmpl-${randomUUID()}`;
@@ -107,6 +115,7 @@ export class OpenAIAdapter {
         usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
       });
     } catch (error) {
+      this.onExchange?.("error", error instanceof Error ? error.message : String(error));
       if (abort.signal.aborted || res.destroyed) return;
       json(res, 500, { error: { message: error instanceof Error ? error.message : String(error), type: "server_error" } });
     } finally {

@@ -1,14 +1,21 @@
 {
-  "name": "dsh-ts-bridge",
+  "name": "mu-agent-bridge",
   "version": "1.0.0",
-  "description": "两个入口把 AUN/fastaun 消息转发到本机的千问办公或 CodeBuddy：",
+  "description": "将 AUN Agent 连接到本地桌面 AI 客户端的插件平台。",
   "main": "dist/src-ts/cli.js",
+  "bin": { "mab": "dist/src-ts/cli.js", "agent-bridge": "dist/src-ts/cli.js" },
+  "files": ["dist/", "plugins/qwenwork/", "plugins/abweb/", "README.md"],
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" },
+  "repository": { "type": "git", "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
+  "engines": { "node": ">=22" },
   "directories": {
     "doc": "docs",
     "test": "tests"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/build-web.mjs",
+    "build:packages": "npm run build && node scripts/build-packages.mjs",
+    "publish:packages": "node scripts/publish-packages.mjs",
     "test": "npm run build && node --test dist/tests-ts/*.test.js",
     "self-test": "npm run build && node dist/src-ts/cli.js --self-test",
     "start": "npm run build && node dist/src-ts/cli.js --serve",

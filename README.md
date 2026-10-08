@@ -1,4 +1,4 @@
-# Agent Bridge 动态插件平台
+# mu-agent-bridge 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
 当前插件包括千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包 `doubao`，以及插件化管理后台
@@ -12,29 +12,67 @@ npm test
 npm run start
 ```
 
-默认监听 `http://127.0.0.1:17893`，管理 API 为 `/api/health`、`/api/plugins`，千问办公的
+默认监听 `http://127.0.0.1:26107`，管理页面为 `http://127.0.0.1:26107/abweb/`，管理 API 为 `/api/health`、`/api/plugins`，千问办公的
 OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位于 `/abweb`。
 千问办公插件使用 CDP `9226`；没有运行千问办公时，daemon 仍会启动，qwenwork 会显示为失败状态，
 可以通过管理 API 重载。
+
+安装后使用 `mab start` 启动。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
+`AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
+`http://<Windows 主机 IP>:26107/abweb/`。页面输入令牌后可管理插件；请只在可信网络使用。
+已有 AID 从 EvolCore 的 `ec agent list/show` 读取，只显示当前 AUN 已连接且本机有私钥的身份，
+禁用和断线身份不列出。管理页可指定新 AID 与 owner AID，调用 EvolCore 创建 Agent 和身份；
+新身份连接成功后才会进入列表。
+“已连接 AID”按来源分为 EvolCore 和 mu-agent-bridge 两组；后者只包含通过本页面新建、
+且当前已连接的 AID。分组由 mab 状态目录中的创建记录决定，不改变 EvolCore 的身份存储。
+关联 DSH 或千问办公插件时，管理服务会将所选 AID 的 EvolCore 执行基座分别配置为本机
+`/dsh/v1` 或 `/v1` OpenAI 接口，然后重载该 Agent；AUN 入站消息由 EvolCore 转给插件，
+回复仍由 EvolCore 经 AUN 发送。该操作会覆盖所选 AID 当前的执行基座。
+其他插件的 AID 关联目前只保存配置项，不自动改变 EvolCore 执行基座。
+Windows 可运行 `start-mab.ps1` 注册并启动登录时自动运行的计划任务；令牌保存在
+`%USERPROFILE%\.mab\token.txt`，页面输入该令牌即可使用管理 API。
+
+本机打开 `http://127.0.0.1:26107/abweb/` 无需配置码。局域网管理页可用一次性配置码配对。
+在 Windows 主机运行 `mab pair`，将显示的 6 位码输入
+abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，连续输错 5 次后需重新执行
+`mab pair`。配对成功后浏览器在当前会话保存访问凭证。配置码只能从 Windows 本机的
+`127.0.0.1` 接口取得，远程浏览器不能读取。
 
 环境变量：`AGENT_BRIDGE_PORT`、`AGENT_BRIDGE_HOST`、`AGENT_BRIDGE_TOKEN`、
 `AGENT_BRIDGE_PLUGINS_DIR`、`AGENT_BRIDGE_STATE_DIR`。默认插件目录是仓库的 `plugins/`，状态目录
 是 Windows 的 `%APPDATA%\agent-bridge\state`。
 
-## 插件目录和开发
+## npm 插件
 
-每个插件至少包含 `plugin.json`、`config.schema.json` 和编译后的 `dist/index.js`。开发 checkout
-也支持直接把 manifest 放在 `plugins/<id>/plugin.json`；开发构建输出在 `dist/src-ts/plugins/<id>/index.js`
-时，运行时会自动回退加载该文件。插件实现 `activate`、`deactivate`、`health`、`handle` 生命周期，
-可以通过 `context.http.register` 注册原生 HTTP 路由。`abweb` 通过控制 API 操作其他插件，不直接加载
-插件模块。
+默认包 `mu-agent-bridge` 内置千问办公和管理页面；其他插件单独发布为 npm 包。安装与发布说明见
+[`docs/npm-publishing.md`](docs/npm-publishing.md)。
+
+`mab start` 启动时会查询核心包和托管插件的 npm 最新版本，检查状态保存于 mab 状态目录的
+`versions.json`，abweb 的“版本管理”区域可查看。托管插件发现新版本后会自动下载、验证并替换；
+升级失败会恢复旧插件并继续启动。Windows 的 `start-mab.ps1` 登录计划任务会在启动 daemon 前
+更新全局核心包，健康检查失败时恢复备份。全局单独安装的插件及 Linux 核心自动升级暂不受管理。
+
+运行时会发现核心包依赖和 `AGENT_BRIDGE_PLUGIN_PACKAGES` 中声明的 npm 包。插件包在自己的
+`package.json` 中声明 `agentBridge.plugin`，平台复用统一的 `activate`、`deactivate`、`health`、
+`handle` 生命周期。已加载插件可以通过管理 API 重载；新增 npm 包后重启 daemon 最可靠。
+
+插件仍在 daemon 的同一个 Node.js 进程内运行。修改插件入口依赖后应重启 daemon，避免模块缓存
+影响新代码。
+
+npm 尚未发布时，核心包内置的千问办公与 abweb 仍会出现在插件下拉框。abweb 的“安装本地插件”
+可填写 **Windows 主机上**包含 `plugin.json` 的目录路径，例如编译后的
+`C:\path\to\agent_bridge\packages\dsh`；安装后可在下拉框中启动。已内置的千问办公无需再次安装。
+“安装 npm 插件”只适用于包已经公开发布的情况。npm 发布令牌仅供发布脚本向 npm 官网认证，
+与 abweb 配置码无关；账号锁定期间无需填写发布令牌。
+
+## 开发目录
+
+开发 checkout 仍支持 `plugins/<id>/plugin.json` 平铺目录。设置 `AGENT_BRIDGE_PLUGINS_DIR`
+可以使用其他插件目录；这条路径用于本地开发，不是公开 npm 包的安装方式。
 
 ## 旧桥入口
 
 仓库仍保留 Python bridge 作为兼容入口：
-
-- `src/llprobe-qwen-bridge.py`：连接千问办公 CDP `9226`
-- `src/llprobe-wb-bridge.py`：调用 CodeBuddy CLI
 
 - `src/llprobe-qwen-bridge.py`：连接千问办公 CDP `9226`，默认身份 `qwenbg.agentid.cn`
 - `src/llprobe-wb-bridge.py`：调用 CodeBuddy CLI
@@ -79,5 +117,5 @@ npm test
 npm run self-test -- hi
 ```
 
-Agents are registered through `AgentRegistry`; DSH is also available as a dynamic `dsh` plugin.
-Set `DSH_INSTALL_DIR` when DeepSeek Harness is installed outside the default Windows locations.
+Agent 通过 `AgentRegistry` 注册；DSH 也可以作为动态 `dsh` 插件加载。DeepSeek Harness 不在默认
+Windows 路径时，可设置 `DSH_INSTALL_DIR`。

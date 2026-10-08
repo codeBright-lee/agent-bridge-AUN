@@ -11,7 +11,8 @@ async function listen(server: Server): Promise<number> {
 }
 
 test("OpenAI adapter separates SSE events with real blank lines", async () => {
-  const adapter = new OpenAIAdapter(async () => "hello from qwen");
+  const exchanges: string[] = [];
+  const adapter = new OpenAIAdapter(async () => "hello from qwen", { onExchange: (direction, text) => exchanges.push(`${direction}:${text}`) });
   const server = createServer((req, res) => void adapter.handle(req, res));
   const port = await listen(server);
   try {
@@ -24,6 +25,7 @@ test("OpenAI adapter separates SSE events with real blank lines", async () => {
     assert.equal(response.status, 200);
     assert.match(text, /data: .*\n\ndata: .*\n\ndata: \[DONE\]\n\n$/);
     assert.ok(!text.includes("\\n\\n"), "SSE must contain actual newlines");
+    assert.deepEqual(exchanges, ["request:hi", "reply:hello from qwen"]);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -45,4 +47,16 @@ test("OpenAI adapter exposes qwenwork model and validates user messages", async 
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("OpenAI adapter supports a plugin-specific URL prefix", async () => {
+  const adapter = new OpenAIAdapter(async () => "ok", { prefix: "/dsh/v1", model: "dsh" });
+  const server = adapter.createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("server did not bind");
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/dsh/v1/models`);
+    assert.equal((await response.json() as { data: Array<{ id: string }> }).data[0].id, "dsh");
+  } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 });

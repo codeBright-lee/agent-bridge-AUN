@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { ControlServer } from "../src-ts/control-server";
 import { PluginManager } from "../src-ts/plugin-manager";
-import { doubaoManifest } from "../src-ts/plugins/doubao";
+import { DoubaoPlugin, doubaoManifest } from "../src-ts/plugins/doubao";
 import { dshManifest } from "../src-ts/plugins/dsh";
 import { qwenworkManifest } from "../src-ts/plugins/qwenwork";
 
@@ -20,7 +20,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
     await manager.start("abweb");
     const page = await fetch(`http://${address.host}:${address.port}/abweb/index.html`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /Agent Bridge Web/);
+    assert.match(await page.text(), /mab 管理/);
     const unavailable = await fetch(`http://${address.host}:${address.port}/v1/models`);
     assert.equal(unavailable.status, 404);
   } finally {
@@ -35,4 +35,20 @@ test("model manifests keep the platform defaults and explicit doubao degraded ad
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
   assert.equal(dshManifest.id, "dsh");
   assert.equal(doubaoManifest.id, "doubao");
+});
+
+test("doubao plugin forwards a request through its client", async () => {
+  const calls: string[] = [];
+  const client = {
+    async connect() {},
+    close() {},
+    connected: () => true,
+    async direct(text: string) { calls.push(text); return "豆包回复"; },
+  };
+  const plugin = new DoubaoPlugin(client);
+  await plugin.activate({ config: {} });
+  assert.deepEqual(await plugin.handle({ task: "你好" }), { text: "豆包回复" });
+  assert.deepEqual(calls, ["你好"]);
+  assert.equal((await plugin.health()).status, "ready");
+  await plugin.deactivate();
 });

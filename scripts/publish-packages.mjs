@@ -1,0 +1,59 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao"];
+const publish = process.argv.includes("--publish");
+const envText = await readFile(".env", "utf8").catch(() => "");
+const values = Object.fromEntries(envText.split(/\r?\n/).filter((line) => /^[A-Z_]+=/.test(line)).map((line) => {
+  const index = line.indexOf("="); return [line.slice(0, index), line.slice(index + 1).trim()];
+}));
+const account = values.NPM_PUBLISH_ACCOUNT || "brightlee7788";
+const token = values.NPM_TOKEN;
+
+function npm(args, cwd, env = process.env) {
+  const command = process.platform === "win32" ? process.env.ComSpec ?? "cmd.exe" : "npm";
+  const argv = process.platform === "win32" ? ["/d", "/s", "/c", `npm ${args.join(" ")}`] : args;
+  return execFileSync(command, argv, { cwd, env, stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" }).trim();
+}
+
+function checkPackage(root, env) {
+  const meta = JSON.parse(execFileSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(require('./package.json')))"], { cwd: root, encoding: "utf8" }));
+  const pack = JSON.parse(npm(["pack", "--dry-run", "--json"], root, env))[0];
+  const files = new Set(pack.files.map((file) => file.path));
+  const required = root === "."
+    ? ["dist/src-ts/cli.js", "plugins/qwenwork/plugin.json", "plugins/abweb/plugin.json"]
+    : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : [])];
+  for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
+  if (root === "." && (files.has("plugins/dsh/plugin.json") || files.has("plugins/doubao/plugin.json"))) throw new Error("核心包不应内置 DSH 或豆包清单");
+  console.log(`${meta.name}@${meta.version}：打包预检通过`);
+}
+
+if (!publish) {
+  npm(["run", "build:packages"], ".");
+  for (const root of roots) {
+    checkPackage(root, process.env);
+  }
+  console.log("仅预检；填写 .env 后运行 npm run publish:packages -- --publish");
+  process.exit(0);
+}
+
+if (!token) throw new Error("请先在 .env 填写 NPM_TOKEN");
+const temporary = await mkdtemp(join(tmpdir(), "mab-npm-"));
+try {
+  const config = join(temporary, "npmrc");
+  await writeFile(config, `registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=${token}\n`, { mode: 0o600 });
+  const env = { ...process.env, NPM_CONFIG_USERCONFIG: config };
+  const actual = npm(["whoami", "--registry=https://registry.npmjs.org"], ".", env);
+  if (actual !== account) throw new Error(`npm 当前账号为 ${actual}，预期为 ${account}`);
+  npm(["run", "build:packages"], ".", env);
+  for (const root of roots) checkPackage(root, env);
+  for (const root of roots) {
+    const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    console.log(`发布 ${meta.name}@${meta.version}`);
+    npm(["publish", "--access", "public", "--registry=https://registry.npmjs.org"], root, env);
+  }
+} finally {
+  await rm(temporary, { recursive: true, force: true });
+}

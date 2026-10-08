@@ -26,7 +26,7 @@ export const qwenworkManifest: QwenworkManifest = {
   defaults: { cdpPort: 9226, httpPort: 17893 },
 };
 
-export interface PluginLogger { info(message: string): void; error(message: string): void }
+export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; error(message: string): void }
 export interface PluginHttpRoute {
   method: string;
   path: string;
@@ -65,6 +65,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private client?: QwenClient;
   private adapter?: OpenAIAdapter;
   private readonly configuredCdpPort?: number;
+  private activeCdpPort?: number;
   private configuredHttpPort?: number;
   private disposers: Array<() => void> = [];
   private requestQueue: Promise<unknown> = Promise.resolve();
@@ -82,8 +83,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.state = "starting";
     try {
       const config = context.config;
+      this.activeCdpPort = asNumber(config.cdpPort, this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
       const client = this.injectedClient ?? new QwenCdpClient({
-        port: asNumber(config.cdpPort, this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort),
+        port: this.activeCdpPort,
         subChatId: typeof config.subChatId === "string" ? config.subChatId : undefined,
         chatId: typeof config.chatId === "string" ? config.chatId : undefined,
         workspace: typeof config.workspace === "string" ? config.workspace : undefined,
@@ -92,6 +94,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       await client.connect();
       this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => client.direct(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
         onLog: (message) => context.logger?.info(message),
+        onExchange: (direction, text) => context.logger?.info("千问通信", { direction, text }),
       });
       if (context.http) {
         this.registerRoutes(context.http);
@@ -116,7 +119,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   async health(): Promise<PluginHealth> {
-    const details = { cdpPort: this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort, httpPort: this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort };
+    const details = { cdpPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, httpPort: this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort };
     if (this.state === "ready" && this.client && !this.client.connected()) return { status: "degraded", message: "千问 CDP 已断开", details };
     return { status: this.state, ...(this.message ? { message: this.message } : {}), details };
   }

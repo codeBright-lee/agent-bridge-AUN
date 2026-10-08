@@ -1,4 +1,6 @@
+#!/usr/bin/env node
 import { resolve } from "node:path";
+import { request as httpRequest } from "node:http";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { ControlServer } from "./control-server";
@@ -32,6 +34,23 @@ async function selfTest(task: string): Promise<number> {
   return 0;
 }
 
+async function pair(): Promise<number> {
+  const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+  const result = await new Promise<{ code?: string; expiresAt?: number }>((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path: "/api/pair-code", method: "GET" }, (res) => {
+      let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
+        let value: { code?: string; expiresAt?: number; error?: string };
+        try { value = JSON.parse(body); } catch { reject(new Error("配对码响应格式错误")); return; }
+        if (res.statusCode === 200) resolve(value); else reject(new Error(value.error ?? `HTTP ${res.statusCode}`));
+      });
+    });
+    req.on("error", reject); req.end();
+  });
+  const minutes = Math.max(0, Math.round(((result.expiresAt ?? Date.now()) - Date.now()) / 60000));
+  console.log(`配对码: ${result.code}（约 ${minutes} 分钟内有效，仅可使用一次）`);
+  return 0;
+}
+
 async function serve(): Promise<number> {
   const manager = new PluginManager({
     pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "..", "plugins")),
@@ -39,8 +58,28 @@ async function serve(): Promise<number> {
     logger,
   });
   await manager.discover();
-  const port = Number(process.env.AGENT_BRIDGE_PORT ?? process.env.QWEN_HTTP_PORT ?? "17893");
+  await manager.versions.load();
+  const coreVersion = await import("node:fs/promises").then(({ readFile }) => readFile(resolve(__dirname, "../../package.json"), "utf8").then((value) => JSON.parse(value).version as string).catch(() => "0.0.0"));
+  const checkedVersions = await Promise.all([manager.versions.checkPackage("mu-agent-bridge", coreVersion), ...manager.list().map((plugin) => {
+    const info = manager.packageInfo(plugin.id);
+    return info.packageName && info.managed ? manager.versions.checkPackage(info.packageName, plugin.version) : Promise.resolve(undefined);
+  })]);
+  for (const status of checkedVersions.slice(1)) {
+    if (status?.state !== "update-available") continue;
+    const plugin = manager.list().find((record) => manager.packageInfo(record.id).packageName === status.packageName);
+    if (!plugin) continue;
+    try {
+      await manager.upgradePackage(plugin.id, status.packageName, status.latestVersion);
+      logger.info(`插件已升级：${plugin.id}`, { version: status.latestVersion });
+    } catch (error) {
+      logger.error(`插件升级失败，保留旧版本：${plugin.id}`, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
   const host = process.env.AGENT_BRIDGE_HOST ?? "127.0.0.1";
+  if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !process.env.AGENT_BRIDGE_TOKEN) {
+    throw new Error("局域网监听必须设置 AGENT_BRIDGE_TOKEN");
+  }
   const server = new ControlServer({ manager, host, port, token: process.env.AGENT_BRIDGE_TOKEN });
   const address = await server.start();
   logger.info(`daemon listening on http://${address.host}:${address.port}`);
@@ -68,10 +107,12 @@ async function serve(): Promise<number> {
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
+  if (args.includes("pair")) return pair();
+  if (args[0] === "update" && args.includes("--startup")) { console.log("核心升级由 Windows 启动器执行；请更新全局 mu-agent-bridge 后重新启动。"); return 0; }
   const selfTestIndex = args.indexOf("--self-test");
   if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
   if (args.includes("--serve") || args.includes("start")) return serve();
-  console.error("usage: npm run start [-- --serve] | npm run self-test -- <task>");
+  console.error("用法：mab start | mab --self-test <任务>");
   return 2;
 }
 
@@ -79,4 +120,3 @@ main().then((code) => { process.exitCode = code; }).catch((error: unknown) => {
   console.error(error instanceof Error ? error.stack ?? error.message : error);
   process.exitCode = 1;
 });
-

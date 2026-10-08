@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ControlServer } from "../src-ts/control-server";
+import { ControlServer, configureAidForPlugin, listConnectedAids, listExistingAids } from "../src-ts/control-server";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,4 +43,124 @@ test("control server dispatches plugin HTTP routes and unregisters them on stop"
       assert.equal(inactive.status, 404);
     } finally { await server.stop(); }
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AID list returns only identities with a local private key", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-aids-"));
+  const before = process.env.EVOLCORE_HOME;
+  try {
+    await mkdir(join(root, "AIDs", "kept.agentid.cn", "private"), { recursive: true });
+    await writeFile(join(root, "AIDs", "kept.agentid.cn", "private", "key.json"), "{}");
+    await mkdir(join(root, "AIDs", "public-only.agentid.cn"), { recursive: true });
+    process.env.EVOLCORE_HOME = root;
+    assert.deepEqual(await listExistingAids(), ["kept.agentid.cn"]);
+  } finally {
+    if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("connected AID list excludes disabled and disconnected identities", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-connected-aids-"));
+  const before = process.env.EVOLCORE_HOME;
+  try {
+    for (const aid of ["connected.agentid.cn", "offline.agentid.cn", "disabled.agentid.cn"]) {
+      const dir = join(root, "AIDs", aid, "private"); await mkdir(dir, { recursive: true }); await writeFile(join(dir, "key.json"), "{}");
+    }
+    process.env.EVOLCORE_HOME = root;
+    const run = async (args: string[]): Promise<any> => args[1] === "list"
+      ? { ok: true, agents: [
+        { aid: "connected.agentid.cn", status: "running", channels: ["aun#connected.agentid.cn#main"] },
+        { aid: "offline.agentid.cn", status: "running", channels: ["aun#offline.agentid.cn#main"] },
+        { aid: "disabled.agentid.cn", status: "disabled", channels: ["aun#disabled.agentid.cn#main"] },
+      ] }
+      : { ok: true, aid: args[2], status: "running", connection: { status: args[2] === "connected.agentid.cn" ? "connected" : "disconnected" } };
+    assert.deepEqual(await listConnectedAids(run), ["connected.agentid.cn"]);
+  } finally {
+    if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("关联 DSH 时配置 EvolCore 路由并重载 AID", async () => {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => { calls.push(args); return { ok: true }; };
+  await configureAidForPlugin("dsh", "test.agentid.cn", 26107, run);
+  assert.deepEqual(calls.map((args) => args.slice(0, 4)), [
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.baseUrl"],
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.apiKey"],
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.model"],
+    ["agent", "set", "test.agentid.cn", "active_baseagent"],
+    ["agent", "reload", "test.agentid.cn", "--format"],
+  ]);
+  assert.equal(calls[0][4], "http://127.0.0.1:26107/dsh/v1");
+  assert.equal(calls[2][4], "dsh");
+  calls.length = 0;
+  await configureAidForPlugin("qwenwork", "qwenbg.agentid.cn", 26107, run);
+  assert.equal(calls[0][4], "http://127.0.0.1:26107/v1");
+  assert.equal(calls[2][4], "qwenwork");
+});
+
+test("creating an AID requires both identity and owner AID", async () => {
+  const manager = { list: () => [] } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/aids`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }),
+    });
+    assert.equal(response.status, 400);
+  } finally { await server.stop(); }
+});
+
+test("control API protects data with a token while keeping abweb reachable", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    assert.equal((await fetch(`${base}/api/plugins`)).status, 200);
+    assert.equal((await fetch(`${base}/api/plugins`, { headers: { authorization: "Bearer secret" } })).status, 200);
+  } finally { await server.stop(); }
+});
+
+test("配对码只能从本机取得且只能兑换一次", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const codeResponse = await fetch(`${base}/api/pair-code`);
+    assert.equal(codeResponse.status, 200);
+    const { code } = await codeResponse.json() as { code: string };
+    assert.match(code, /^\d{6}$/);
+    const redeem = () => fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    const [first, second] = await Promise.all([redeem(), redeem()]);
+    assert.deepEqual([first.status, second.status].sort(), [200, 403]);
+    const winner = first.status === 200 ? first : second;
+    const { token } = await winner.json() as { token: string };
+    assert.notEqual(token, "secret");
+    assert.equal((await fetch(`${base}/api/plugins`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
+    assert.equal((await fetch(`${base}/api/plugins`)).status, 200);
+    const next = await fetch(`${base}/api/pair-code`);
+    assert.equal(next.status, 200);
+    assert.match((await next.json() as { code: string }).code, /^\d{6}$/);
+  } finally { await server.stop(); }
+});
+
+test("配对码连续失败五次后必须从本机重新获取", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const { code } = await (await fetch(`${base}/api/pair-code`)).json() as { code: string };
+    for (let i = 0; i < 5; i++) {
+      const response = await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code === "000000" ? "111111" : "000000" }) });
+      assert.equal(response.status, 403);
+    }
+    const valid = await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    assert.equal(valid.status, 403);
+    assert.equal((await fetch(`${base}/api/pair-code`)).status, 200);
+  } finally { await server.stop(); }
 });

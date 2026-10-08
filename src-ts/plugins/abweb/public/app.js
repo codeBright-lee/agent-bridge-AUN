@@ -1,37 +1,204 @@
 (() => {
-  const pluginsNode = document.querySelector("#plugins");
-  const healthNode = document.querySelector("#health");
-  const logsNode = document.querySelector("#logs");
-  const errorNode = document.querySelector("#error");
-  const refreshNode = document.querySelector("#refresh");
-  const showError = (message) => { errorNode.textContent = message; errorNode.hidden = !message; };
-  const request = async (path, init = {}) => {
-    const response = await fetch(path, { ...init, headers: { accept: "application/json", ...(init.headers || {}) } });
-    const text = await response.text();
-    let data = {};
-    try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text }; }
-    if (!response.ok) throw new Error(data.error || `请求失败 (${response.status})`);
-    return data;
-  };
-  const messageOf = (error) => error instanceof Error ? error.message : String(error);
-  const button = (label, action) => { const node = document.createElement("button"); node.type = "button"; node.textContent = label; node.addEventListener("click", action); return node; };
-  const loadLogs = async (id) => { try { const data = await request(`/api/plugins/${encodeURIComponent(id)}/logs`); logsNode.textContent = JSON.stringify(data.logs || data, null, 2); } catch (error) { showError(messageOf(error)); } };
-  const action = async (id, operation) => { try { await request(`/api/plugins/${encodeURIComponent(id)}/${operation}`, { method: "POST" }); await load(); } catch (error) { showError(messageOf(error)); } };
-  const render = (plugins) => {
-    pluginsNode.replaceChildren();
-    if (!plugins.length) { pluginsNode.textContent = "没有已安装插件。"; return; }
-    for (const plugin of plugins) {
-      const card = document.createElement("article"); card.className = "plugin-card";
-      const heading = document.createElement("div"); heading.className = "plugin-heading";
-      const title = document.createElement("h3"); title.textContent = plugin.displayName || plugin.id;
-      const status = document.createElement("span"); status.className = `status status-${plugin.status || "unknown"}`; status.textContent = plugin.status || "unknown";
-      heading.append(title, status);
-      const metadata = document.createElement("p"); metadata.className = "muted"; metadata.textContent = `${plugin.id} · ${plugin.version || "未知版本"} · ${(plugin.capabilities || []).join(", ")}`;
-      const controls = document.createElement("div"); controls.className = "controls";
-      controls.append(button("启动", () => void action(plugin.id, "start")), button("停止", () => void action(plugin.id, "stop")), button("重载", () => void action(plugin.id, "reload")), button("查看日志", () => void loadLogs(plugin.id)));
-      card.append(heading, metadata, controls); pluginsNode.append(card);
+    const node = (selector) => document.querySelector(selector);
+    const pluginsNode = node("#plugins");
+    const messagesNode = node("#messages");
+    const errorNode = node("#error");
+    const tokenNode = node("#token");
+    const pairCodeNode = node("#pair-code");
+    const packageNode = node("#package-name");
+    const pluginPathNode = node("#plugin-path");
+    const picker = node("#plugin-picker");
+    const aidList = node("#aids");
+    const versionsNode = node("#versions");
+    tokenNode.value = sessionStorage.getItem("mab-token") ?? "";
+    let aids = [];
+    let plugins = [];
+    let pluginConfigs = {};
+    let pluginVersions = {};
+    function error(message) { errorNode.textContent = message; errorNode.hidden = !message; }
+    async function request(path, method = "GET", body) {
+        const response = await fetch(path, { method, headers: {
+                accept: "application/json", ...(body ? { "content-type": "application/json" } : {}),
+                ...(tokenNode.value ? { authorization: `Bearer ${tokenNode.value}` } : {}),
+            }, ...(body ? { body: JSON.stringify(body) } : {}) });
+        const data = await response.json();
+        if (!response.ok)
+            throw new Error(data.error ?? `请求失败：${response.status}`);
+        return data;
     }
-  };
-  const load = async () => { showError(""); try { const [health, plugins] = await Promise.all([request("/api/health"), request("/api/plugins")]); healthNode.textContent = `daemon: ${health.status || "unknown"}`; healthNode.dataset.status = health.status || "unknown"; render(plugins.plugins || []); } catch (error) { healthNode.textContent = "daemon 状态不可用"; showError(messageOf(error)); } };
-  refreshNode.addEventListener("click", () => void load()); void load();
+    function button(label, title, run) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.textContent = label;
+        item.title = title;
+        item.onclick = () => { void run().catch((cause) => error(String(cause))); };
+        return item;
+    }
+    async function load() {
+        try {
+            error("");
+            const [health, plugins, identities, messages, versions] = await Promise.all([
+                request("/api/health"), request("/api/plugins"), request("/api/aids"), request("/api/messages"), request("/api/versions"),
+            ]);
+            renderVersions(versions);
+            pluginVersions = Object.fromEntries((versions.plugins ?? []).map((plugin) => [plugin.id, plugin.versionStatus]));
+            node("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
+            node("#access-panel").hidden = true;
+            aids = identities.aids ?? [];
+            const installed = plugins.plugins ?? [];
+            pluginConfigs = Object.fromEntries(await Promise.all(installed.map(async (plugin) => [plugin.id, await request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`)])));
+            renderPlugins(installed);
+            const groups = identities.groups ?? { evolcore: aids, muAgentBridge: [] };
+            aidList.replaceChildren(...[["EvolCore", groups.evolcore], ["mu-agent-bridge", groups.muAgentBridge]].flatMap(([label, values]) => {
+                const title = document.createElement("strong");
+                title.textContent = String(label);
+                const items = values.map((aid) => {
+                    const item = document.createElement("div");
+                    item.className = "aid-row";
+                    const name = document.createElement("span");
+                    name.textContent = aid;
+                    const linked = installed.filter((plugin) => pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
+                    const current = document.createElement("small");
+                    current.className = "muted";
+                    current.textContent = linked.length ? `已关联：${linked.join("、")}` : "未关联插件";
+                    const select = document.createElement("select");
+                    select.setAttribute("aria-label", `${aid} 关联插件`);
+                    select.append(new Option("关联插件", ""), ...installed.filter((plugin) => plugin.id !== "abweb").map((plugin) => new Option(plugin.displayName || plugin.id, plugin.id)));
+                    select.onchange = () => { if (select.value)
+                        void request(`/api/plugins/${encodeURIComponent(select.value)}/aid`, "PATCH", { aid }).then(() => load()).catch((cause) => error(String(cause))); };
+                    item.append(name, current, select);
+                    return item;
+                });
+                return [title, ...items];
+            }));
+            if (!aids.length)
+                aidList.textContent = "当前没有已连接的 AID";
+            node("#aid-count").textContent = `${aids.length} 个`;
+            renderMessages(messages.messages ?? []);
+        }
+        catch (cause) {
+            node("#access-panel").hidden = false;
+            error(cause instanceof Error ? cause.message : String(cause));
+        }
+    }
+    function renderVersions(data) {
+        const entries = [data.core, ...(data.plugins ?? []).map((plugin) => plugin.versionStatus)].filter(Boolean);
+        versionsNode.replaceChildren(...entries.map((entry) => {
+            const row = document.createElement("div");
+            row.className = "version-row";
+            row.textContent = `${entry.packageName} · 当前 ${entry.currentVersion} · ${entry.latestVersion ? `最新 ${entry.latestVersion}` : "最新版本未知"} · ${entry.state}${entry.error ? ` · ${entry.error}` : ""}`;
+            return row;
+        }));
+        if (!entries.length)
+            versionsNode.textContent = "尚未检查版本";
+    }
+    function renderPlugins(items) {
+        plugins = items;
+        const selected = picker.value || items[0]?.id;
+        picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · ${plugin.status}`, plugin.id)));
+        picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
+        pluginsNode.replaceChildren();
+        for (const plugin of items.filter((item) => item.id === picker.value)) {
+            const item = document.createElement("article");
+            item.className = "plugin-row";
+            const main = document.createElement("div");
+            main.className = "plugin-main";
+            const name = document.createElement("strong");
+            name.textContent = plugin.displayName || plugin.id;
+            const meta = document.createElement("span");
+            meta.className = "muted";
+            meta.textContent = `${plugin.id} · ${plugin.version}`;
+            const status = document.createElement("span");
+            status.className = `status status-${plugin.status}`;
+            status.textContent = plugin.status;
+            main.append(name, meta, status);
+            if (plugin.error) {
+                const detail = document.createElement("small");
+                detail.className = "error-text";
+                detail.textContent = plugin.error;
+                main.append(detail);
+            }
+            const controls = document.createElement("div");
+            controls.className = "controls";
+            if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules"))
+                controlsUpgrade(plugin.id);
+            const select = document.createElement("select");
+            select.setAttribute("aria-label", `${plugin.id} 的 AID`);
+            select.append(new Option("不绑定 AID", ""), ...aids.map((aid) => new Option(aid, aid)));
+            select.value = pluginConfigs[plugin.id]?.aid ?? "";
+            if (plugin.id !== "abweb")
+                controls.append(select, button("关联 AID", "保存此插件使用的 AID", async () => {
+                    await request(`/api/plugins/${encodeURIComponent(plugin.id)}/aid`, "PATCH", { aid: select.value });
+                    await load();
+                }));
+            for (const [label, action] of [["启动", "start"], ["停止", "stop"], ["重载", "reload"]]) {
+                controls.append(button(label, `${label} ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/${action}`, "POST"); await load(); }));
+            }
+            if (plugin.path.includes(".agent-bridge") && plugin.path.includes("node_modules"))
+                controls.append(button("卸载", `卸载 ${plugin.id}`, async () => {
+                    if (confirm(`卸载 ${plugin.displayName}？`)) {
+                        await request(`/api/plugins/${encodeURIComponent(plugin.id)}`, "DELETE");
+                        await load();
+                    }
+                }));
+            item.append(main, controls);
+            pluginsNode.append(item);
+            function controlsUpgrade(id) { controls.append(button("升级", `升级 ${id}`, async () => { await request(`/api/plugins/${encodeURIComponent(id)}/update`, "POST", {}); await load(); })); }
+        }
+        if (!items.length)
+            pluginsNode.textContent = "暂无插件";
+    }
+    function renderMessages(messages) {
+        messagesNode.replaceChildren();
+        for (const message of messages) {
+            const item = document.createElement("div");
+            item.className = "message-row";
+            const head = document.createElement("small");
+            head.className = "muted";
+            head.textContent = `${new Date(message.time).toLocaleString()} · ${message.pluginId} · ${message.direction}`;
+            const body = document.createElement("pre");
+            body.textContent = message.text;
+            item.append(head, body);
+            messagesNode.append(item);
+        }
+        if (!messages.length)
+            messagesNode.textContent = "暂无通信记录";
+    }
+    node("#refresh").onclick = () => void load();
+    node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));
+    picker.onchange = () => renderPlugins(plugins);
+    node("#save-token").onclick = () => { sessionStorage.setItem("mab-token", tokenNode.value); void load(); };
+    node("#pair-button").onclick = () => {
+        const code = pairCodeNode.value.trim();
+        if (!/^\d{6}$/.test(code))
+            return error("请输入 6 位配置码");
+        void request("/api/pair", "POST", { code }).then((result) => {
+            tokenNode.value = result.token;
+            sessionStorage.setItem("mab-token", result.token);
+            pairCodeNode.value = "";
+            return load();
+        }).catch((cause) => error(String(cause)));
+    };
+    node("#install-form").onsubmit = (event) => {
+        event.preventDefault();
+        void request("/api/plugins/install", "POST", { packageName: packageNode.value })
+            .then(() => load()).catch((cause) => error(String(cause)));
+    };
+    node("#install-local-form").onsubmit = (event) => {
+        event.preventDefault();
+        void request("/api/plugins/install", "POST", { source: pluginPathNode.value.trim() })
+            .then(() => { pluginPathNode.value = ""; return load(); }).catch((cause) => error(String(cause)));
+    };
+    node("#create-aid-form").onsubmit = (event) => {
+        event.preventDefault();
+        const aid = node("#new-aid").value.trim();
+        const ownerAid = node("#owner-aid").value.trim();
+        const result = node("#aid-result");
+        result.textContent = "正在创建 AID…";
+        void request("/api/aids", "POST", { aid, ownerAid }).then(() => {
+            result.textContent = `${aid} 已创建；连接到 AUN 后会出现在上方列表。`;
+            return load();
+        }).catch((cause) => { result.textContent = ""; error(String(cause)); });
+    };
+    void load();
 })();
