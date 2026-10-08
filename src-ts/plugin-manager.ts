@@ -12,7 +12,7 @@ import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus } from "./version-manager";
 
 export interface PluginRecord { id: string; version: string; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; error?: string; }
-export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; }
+export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
@@ -97,8 +97,8 @@ export class PluginManager {
   }
   get(id: string): Loaded | undefined { return this.plugins.get(id); }
   recentMessages(id?: string): MessageRecord[] { return this.messages.filter((item) => !id || item.pluginId === id).slice(-200).reverse(); }
-  recordMessage(pluginId: string, direction: MessageRecord["direction"], text: string): void {
-    this.messages.push({ pluginId, direction, text: text.slice(0, 10000), time: new Date().toISOString() });
+  recordMessage(pluginId: string, direction: MessageRecord["direction"], text: string, peer?: string, agentAid?: string): void {
+    this.messages.push({ pluginId, direction, text: text.slice(0, 10000), time: new Date().toISOString(), ...(peer ? { peer } : {}), ...(agentAid ? { agentAid } : {}) });
     if (this.messages.length > 200) this.messages.shift();
   }
   async installPackage(packageName: string): Promise<PluginRecord> {
@@ -134,7 +134,7 @@ export class PluginManager {
       const configPath = join(dataDir, "config.json"); let config: Record<string, unknown> = {};
       try { config = JSON.parse(await readFile(configPath, "utf8")); } catch { /* defaults */ }
       const pluginLogger: PluginLogger = {
-        info: (message, fields) => { this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text); },
+        info: (message, fields) => { this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
         warn: (message, fields) => (this.options.logger ?? logger).warn(message, fields),
         error: (message, fields) => (this.options.logger ?? logger).error(message, fields),
       };

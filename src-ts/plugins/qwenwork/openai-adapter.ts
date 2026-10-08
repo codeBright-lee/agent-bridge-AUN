@@ -41,7 +41,7 @@ export interface OpenAIAdapterOptions {
   model?: string;
   prefix?: string;
   onLog?: (message: string) => void;
-  onExchange?: (direction: "request" | "reply" | "error", text: string) => void;
+  onExchange?: (direction: "request" | "reply" | "error", text: string, peer?: string, agentAid?: string) => void;
 }
 
 /** OpenAI-compatible HTTP adapter used by qwenwork and the platform router. */
@@ -81,6 +81,10 @@ export class OpenAIAdapter {
       return;
     }
     const abort = new AbortController();
+    const peer = req.headers["x-aun-peer"];
+    const peerId = typeof peer === "string" && peer.length <= 256 ? peer : undefined;
+    const receivingAid = req.headers["x-evolcore-agent-aid"];
+    const agentAid = typeof receivingAid === "string" && receivingAid.length <= 256 ? receivingAid : undefined;
     const onClose = () => { if (!res.writableEnded) abort.abort(); };
     res.once("close", onClose);
     try {
@@ -92,9 +96,9 @@ export class OpenAIAdapter {
         return;
       }
       this.onLog?.(`chat request model=${payload.model ?? this.model} stream=${Boolean(payload.stream)}`);
-      this.onExchange?.("request", prompt);
+      this.onExchange?.("request", prompt, peerId, agentAid);
       const content = await this.complete(prompt, abort.signal);
-      this.onExchange?.("reply", content);
+      this.onExchange?.("reply", content, peerId, agentAid);
       if (abort.signal.aborted || res.destroyed) return;
       const now = Math.floor(Date.now() / 1000);
       const id = `chatcmpl-${randomUUID()}`;
@@ -115,7 +119,7 @@ export class OpenAIAdapter {
         usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
       });
     } catch (error) {
-      this.onExchange?.("error", error instanceof Error ? error.message : String(error));
+      this.onExchange?.("error", error instanceof Error ? error.message : String(error), peerId, agentAid);
       if (abort.signal.aborted || res.destroyed) return;
       json(res, 500, { error: { message: error instanceof Error ? error.message : String(error), type: "server_error" } });
     } finally {

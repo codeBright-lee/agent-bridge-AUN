@@ -2,7 +2,8 @@
   type Plugin = { id: string; displayName: string; version: string; status: string; error?: string; path: string };
   const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const pluginsNode = node<HTMLDivElement>("#plugins");
-  const messagesNode = node<HTMLDivElement>("#messages");
+  const messagesNode = node<HTMLTableSectionElement>("#messages");
+  const messagesEmpty = node<HTMLParagraphElement>("#messages-empty");
   const errorNode = node<HTMLParagraphElement>("#error");
   const tokenNode = node<HTMLInputElement>("#token");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
@@ -77,14 +78,14 @@
   function renderPlugins(items: Plugin[]): void {
     plugins = items;
     const selected = picker.value || items[0]?.id;
-    picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · ${plugin.status}`, plugin.id)));
+    picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
     picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
     pluginsNode.replaceChildren();
     for (const plugin of items.filter((item) => item.id === picker.value)) {
       const item = document.createElement("article"); item.className = "plugin-row";
       const main = document.createElement("div"); main.className = "plugin-main";
       const name = document.createElement("strong"); name.textContent = plugin.displayName || plugin.id;
-      const meta = document.createElement("span"); meta.className = "muted"; meta.textContent = `${plugin.id} · ${plugin.version}`;
+      const meta = document.createElement("span"); meta.className = "muted"; meta.textContent = `${plugin.id} · 当前版本 v${plugin.version}`;
       const status = document.createElement("span"); status.className = `status status-${plugin.status}`; status.textContent = plugin.status;
       main.append(name, meta, status);
       if (plugin.error) { const detail = document.createElement("small"); detail.className = "error-text"; detail.textContent = plugin.error; main.append(detail); }
@@ -107,16 +108,26 @@
     }
     if (!items.length) pluginsNode.textContent = "暂无插件";
   }
-  function renderMessages(messages: Array<{ time: string; pluginId: string; direction: string; text: string }>): void {
+  function renderMessages(messages: Array<{ time: string; pluginId: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string }>): void {
     messagesNode.replaceChildren();
+    messagesEmpty.hidden = messages.length > 0;
     for (const message of messages) {
-      const item = document.createElement("div"); item.className = "message-row";
-      const head = document.createElement("small"); head.className = "muted";
-      head.textContent = `${new Date(message.time).toLocaleString()} · ${message.pluginId} · ${message.direction}`;
-      const body = document.createElement("pre"); body.textContent = message.text;
-      item.append(head, body); messagesNode.append(item);
+      const row = document.createElement("tr");
+      if (message.direction === "error") row.className = "message-error";
+      for (const value of [new Date(message.time).toLocaleString(), message.pluginId, message.agentAid || "未提供", message.peer || "未提供", { request: "请求", reply: "回复", error: "错误" }[message.direction], message.direction === "error" ? "—" : message.text, message.direction === "error" ? message.text : "—"]) {
+        const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+      }
+      messagesNode.append(row);
     }
-    if (!messages.length) messagesNode.textContent = "暂无通信记录";
+  }
+  for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+    node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
+      for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+        const selected = otherTab === tabId;
+        node<HTMLButtonElement>(`#${otherTab}`).setAttribute("aria-selected", String(selected));
+        node<HTMLDivElement>(`#${otherPanel}`).hidden = !selected;
+      }
+    };
   }
   node<HTMLButtonElement>("#refresh").onclick = () => void load();
   node<HTMLButtonElement>("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));

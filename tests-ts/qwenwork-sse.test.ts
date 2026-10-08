@@ -60,3 +60,23 @@ test("OpenAI adapter supports a plugin-specific URL prefix", async () => {
     assert.equal((await response.json() as { data: Array<{ id: string }> }).data[0].id, "dsh");
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 });
+
+test("通信事件保留请求来源和错误", async () => {
+  const exchanges: Array<{ direction: string; text: string; peer?: string; agentAid?: string }> = [];
+  const adapter = new OpenAIAdapter(async () => { throw new Error("服务不可用"); }, {
+    onExchange: (direction, text, peer, agentAid) => { exchanges.push({ direction, text, peer, agentAid }); },
+  });
+  const server = adapter.createServer();
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: "POST", headers: { "content-type": "application/json", "x-aun-peer": "sender.agentid.cn", "x-evolcore-agent-aid": "receiver.agentid.cn" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "测试" }] }),
+    });
+    assert.equal(response.status, 500);
+    assert.deepEqual(exchanges, [
+      { direction: "request", text: "测试", peer: "sender.agentid.cn", agentAid: "receiver.agentid.cn" },
+      { direction: "error", text: "服务不可用", peer: "sender.agentid.cn", agentAid: "receiver.agentid.cn" },
+    ]);
+  } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+});

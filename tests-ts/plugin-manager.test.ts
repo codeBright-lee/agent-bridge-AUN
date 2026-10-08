@@ -77,6 +77,8 @@ test("manager limits recent messages and rejects arbitrary npm package names", a
     for (let index = 0; index < 205; index++) manager.recordMessage("qwenwork", "request", String(index));
     assert.equal(manager.recentMessages().length, 200);
     assert.equal(manager.recentMessages()[0].text, "204");
+    manager.recordMessage("qwenwork", "error", "连接超时", "peer.agentid.cn", "qwenbg.agentid.cn");
+    assert.deepEqual({ peer: manager.recentMessages()[0].peer, agentAid: manager.recentMessages()[0].agentAid, direction: manager.recentMessages()[0].direction }, { peer: "peer.agentid.cn", agentAid: "qwenbg.agentid.cn", direction: "error" });
     await assert.rejects(() => manager.installPackage("left-pad"), /agent-bridge/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -2,6 +2,7 @@
     const node = (selector) => document.querySelector(selector);
     const pluginsNode = node("#plugins");
     const messagesNode = node("#messages");
+    const messagesEmpty = node("#messages-empty");
     const errorNode = node("#error");
     const tokenNode = node("#token");
     const pairCodeNode = node("#pair-code");
@@ -95,7 +96,7 @@
     function renderPlugins(items) {
         plugins = items;
         const selected = picker.value || items[0]?.id;
-        picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · ${plugin.status}`, plugin.id)));
+        picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
         picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
         pluginsNode.replaceChildren();
         for (const plugin of items.filter((item) => item.id === picker.value)) {
@@ -107,7 +108,7 @@
             name.textContent = plugin.displayName || plugin.id;
             const meta = document.createElement("span");
             meta.className = "muted";
-            meta.textContent = `${plugin.id} · ${plugin.version}`;
+            meta.textContent = `${plugin.id} · 当前版本 v${plugin.version}`;
             const status = document.createElement("span");
             status.className = `status status-${plugin.status}`;
             status.textContent = plugin.status;
@@ -150,19 +151,27 @@
     }
     function renderMessages(messages) {
         messagesNode.replaceChildren();
+        messagesEmpty.hidden = messages.length > 0;
         for (const message of messages) {
-            const item = document.createElement("div");
-            item.className = "message-row";
-            const head = document.createElement("small");
-            head.className = "muted";
-            head.textContent = `${new Date(message.time).toLocaleString()} · ${message.pluginId} · ${message.direction}`;
-            const body = document.createElement("pre");
-            body.textContent = message.text;
-            item.append(head, body);
-            messagesNode.append(item);
+            const row = document.createElement("tr");
+            if (message.direction === "error")
+                row.className = "message-error";
+            for (const value of [new Date(message.time).toLocaleString(), message.pluginId, message.agentAid || "未提供", message.peer || "未提供", { request: "请求", reply: "回复", error: "错误" }[message.direction], message.direction === "error" ? "—" : message.text, message.direction === "error" ? message.text : "—"]) {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.append(cell);
+            }
+            messagesNode.append(row);
         }
-        if (!messages.length)
-            messagesNode.textContent = "暂无通信记录";
+    }
+    for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+        node(`#${tabId}`).onclick = () => {
+            for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"]]) {
+                const selected = otherTab === tabId;
+                node(`#${otherTab}`).setAttribute("aria-selected", String(selected));
+                node(`#${otherPanel}`).hidden = !selected;
+            }
+        };
     }
     node("#refresh").onclick = () => void load();
     node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));

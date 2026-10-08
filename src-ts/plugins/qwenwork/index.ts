@@ -94,7 +94,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       await client.connect();
       this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => client.direct(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
         onLog: (message) => context.logger?.info(message),
-        onExchange: (direction, text) => context.logger?.info("千问通信", { direction, text }),
+        onExchange: (direction, text, peer, agentAid) => context.logger?.info("千问通信", { direction, text, peer, agentAid }),
       });
       if (context.http) {
         this.registerRoutes(context.http);

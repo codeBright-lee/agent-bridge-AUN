@@ -44,6 +44,10 @@ test("abweb serves its own static management page", async () => {
   const response = await handler({ method: "GET", path: "/abweb/index.html" });
   assert.equal(response.status, 200);
   assert.match(String(response.body), /mab 管理/);
+  assert.match(String(response.body), /role="tablist"/);
+  assert.match(String(response.body), /插件设置/);
+  assert.match(String(response.body), /通信记录/);
+  assert.match(String(response.body), /<th scope="col">来源 Peer<\/th>/);
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
 });
 
@@ -82,5 +86,4 @@ test("control client exposes actionable API errors", async () => {
   const client = new ControlApiClient("http://127.0.0.1:49100", undefined, fakeFetch);
   await assert.rejects(() => client.startPlugin("qwenwork"), /denied/);
 });
-
 

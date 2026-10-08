@@ -24,13 +24,13 @@ export class DshPlugin {
   private adapter?: OpenAIAdapter;
   private unregister: Array<() => void> = [];
 
-  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { info?(message: string): void; error?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (req: unknown, res: unknown) => Promise<void> }): (() => void) | void } }): Promise<void> {
+  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { info?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (req: unknown, res: unknown) => Promise<void> }): (() => void) | void } }): Promise<void> {
     const configured = context.config.patchPath;
     const patchPath = typeof configured === "string" && configured.trim()
       ? configured
       : resolve(__dirname, "..", "..", "headless-account.patch.yml");
     this.agent = new DshAgent({ patchPath });
-    this.adapter = new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then((result) => result.text), { model: "dsh", prefix: "/dsh/v1", onExchange: (direction, text) => context.logger?.info?.(`DSH ${direction}: ${text}`) });
+    this.adapter = new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then((result) => result.text), { model: "dsh", prefix: "/dsh/v1", onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }) });
     if (context.http) {
       for (const [method, path] of [["GET", "/dsh/v1/models"], ["POST", "/dsh/v1/chat/completions"], ["OPTIONS", "/dsh/v1/chat/completions"]] as const) {
         const dispose = context.http.register({ method, path, handler: (req, res) => this.adapter!.handle(req as never, res as never) });
