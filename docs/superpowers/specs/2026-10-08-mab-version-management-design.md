@@ -12,6 +12,14 @@
 - 内置插件不作为独立 npm 包替换；独立安装的插件参与自动升级。
 - 当前版本以实际加载的 `package.json` 与插件 manifest 为准，abweb 同时显示两者。
 
+### 插件归属与信任
+
+- npm 远程发现只接受包名 `agent-bridge-*` 且声明 `agentBridge.plugin`、`agentBridge.type` 的包。
+- 包的发布者、包名和插件 ID 记录在安装状态中；包名或 ID 相同不代表自动信任。
+- 通过 `AGENT_BRIDGE_TRUSTED_PACKAGES`（逗号分隔包名）配置可信插件。可信插件允许后台自动更新。
+- 未列入可信名单的第三方插件可以被发现和手动安装，但只检查并显示更新，不自动替换。
+- 替换必须保持插件 ID 一致，下载后校验包名、版本和 manifest；失败时恢复旧目录。
+
 ## 启动流程
 
 Windows `start-mab.ps1 -Run` 启动器在启动 daemon 前执行核心包更新；daemon 的 `mab start` 查询核心及已由 abweb 安装到状态目录的插件版本：
@@ -28,7 +36,9 @@ Windows `start-mab.ps1 -Run` 启动器在启动 daemon 前执行核心包更新�
 - 插件保留当前配置、AID 绑定和通信状态目录。
 - 升级采用“下载新版本、停止插件、替换目录、重载插件”的顺序。
 - 插件启动失败时恢复旧插件目录并重载旧版本。
-- 启动时自动升级托管插件；abweb 也可手动检查并升级。
+- `mab start` 时检查核心和插件；核心只由启动器处理。
+- 后台插件每 5 分钟检查一次（由 `AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS` 配置，最小 1 分钟）。可信插件自动升级并重载，第三方插件仅记录可升级状态。
+- abweb 始终可以手动检查和升级已安装插件。
 
 ## 控制页面
 
