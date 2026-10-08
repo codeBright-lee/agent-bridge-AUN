@@ -73,7 +73,7 @@ export class PluginManager {
     await mkdir(staging, { recursive: true });
     try {
       const spec = version ? `${packageName}@${version}` : packageName;
-      if (process.platform === "win32") await execFileAsync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `npm install --prefix "${staging}" --no-save --ignore-scripts ${spec}`]);
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec]);
       else await execFileAsync("npm", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec]);
       const candidate = join(staging, "node_modules", packageName);
       const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string } };
@@ -110,7 +110,7 @@ export class PluginManager {
     if (await this.existsDir(prefix)) throw new AgentError("插件包已经安装");
     await mkdir(prefix, { recursive: true });
     try {
-      if (process.platform === "win32") await execFileAsync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `npm install --prefix "${prefix}" --no-save --ignore-scripts ${packageName}`]);
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
       else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
       const directory = join(prefix, "node_modules", name);
       const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; type?: string } };
