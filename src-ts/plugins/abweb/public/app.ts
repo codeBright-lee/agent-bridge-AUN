@@ -7,7 +7,6 @@
   const errorNode = node<HTMLParagraphElement>("#error");
   const tokenNode = node<HTMLInputElement>("#token");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
-  const packageNode = node<HTMLSelectElement>("#package-name");
   const packageSearchNode = node<HTMLInputElement>("#package-search");
   const catalogNode = node<HTMLDivElement>("#catalog");
   const pluginPathNode = node<HTMLInputElement>("#plugin-path");
@@ -19,18 +18,33 @@
   let plugins: Plugin[] = [];
   let pluginConfigs: Record<string, { aid?: string }> = {};
   let pluginVersions: Record<string, any> = {};
+  const installingPackages = new Set<string>();
 
   function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
   async function loadCatalog(): Promise<void> {
     const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
     const items: Array<{ name: string; version: string; description: string; type: string }> = result.plugins ?? [];
-    packageNode.replaceChildren(...[["Agent", "agent"], ["Channel", "channel"], ["管理", "management"]].flatMap(([label, type]) => {
-      const group = document.createElement("optgroup"); group.label = label;
-      group.append(...items.filter((item) => item.type === type).map((item) => new Option(`${item.name} · v${item.version}`, item.name)));
-      return group.children.length ? [group] : [];
-    }));
-    catalogNode.replaceChildren(...items.map((plugin) => { const item = document.createElement("div"); item.className = "catalog-row"; item.textContent = `${plugin.type} · ${plugin.name} · ${plugin.description || "无描述"}`; return item; }));
-    if (!(result.plugins ?? []).length) catalogNode.textContent = "未找到已声明类型的 npm 插件";
+    catalogNode.replaceChildren();
+    if (!items.length) { catalogNode.textContent = "未找到已声明类型的 npm 插件"; return; }
+    const typeNames: Record<string, string> = { agent: "Agent", channel: "通道", management: "管理" };
+    const table = document.createElement("table"); table.className = "catalog-table";
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const label of ["名称", "版本", "类型", "描述", "操作"]) { const cell = document.createElement("th"); cell.scope = "col"; cell.textContent = label; headRow.append(cell); }
+    head.append(headRow);
+    const body = document.createElement("tbody");
+    for (const plugin of items) {
+      const row = document.createElement("tr");
+      for (const value of [plugin.name, `v${plugin.version}`, typeNames[plugin.type] ?? plugin.type, plugin.description || "无描述"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+      const actionCell = document.createElement("td");
+      const install = document.createElement("button"); install.type = "button"; install.className = "catalog-action"; install.title = `安装 ${plugin.name}`;
+      install.disabled = installingPackages.has(plugin.name); install.textContent = install.disabled ? "安装中…" : "安装";
+      install.onclick = () => { installingPackages.add(plugin.name); install.disabled = true; install.textContent = "安装中…";
+        void request("/api/plugins/install", "POST", { packageName: plugin.name }).then(async () => { await load(); await loadCatalog(); }).catch((cause) => error(String(cause))).finally(() => { installingPackages.delete(plugin.name); if (install.isConnected) { install.disabled = false; install.textContent = "安装"; } });
+      };
+      actionCell.append(install); row.append(actionCell); body.append(row);
+    }
+    table.append(head, body); catalogNode.append(table);
   }
   async function request(path: string, method = "GET", body?: unknown): Promise<any> {
     const response = await fetch(path, { method, headers: {
@@ -157,16 +171,6 @@
     void request("/api/pair", "POST", { code }).then((result) => {
       tokenNode.value = result.token; sessionStorage.setItem("mab-token", result.token); pairCodeNode.value = ""; return load();
     }).catch((cause) => error(String(cause)));
-  };
-  node<HTMLButtonElement>("#install-package").onclick = () => {
-    if (!packageNode.value) return error("请先选择插件");
-    void request("/api/plugins/install", "POST", { packageName: packageNode.value })
-      .then(() => load()).catch((cause) => error(String(cause)));
-  };
-  node<HTMLFormElement>("#install-name-form").onsubmit = (event) => {
-    event.preventDefault();
-    const packageName = node<HTMLInputElement>("#manual-package-name").value.trim();
-    void request("/api/plugins/install", "POST", { packageName }).then(() => load()).catch((cause) => error(String(cause)));
   };
   node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
   packageSearchNode.onkeydown = (event) => { if (event.key === "Enter") void loadCatalog().catch((cause) => error(String(cause))); };
