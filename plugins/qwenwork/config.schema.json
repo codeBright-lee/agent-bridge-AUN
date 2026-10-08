@@ -8,7 +8,8 @@
     "subChatId": { "type": "string" },
     "chatId": { "type": "string" },
     "workspace": { "type": "string" },
-    "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000 }
+    "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000 },
+    "relayTarget": { "type": "string", "enum": ["dsh"], "description": "将文本原样中继到 DSH，不调用千问 CDP" }
   },
   "additionalProperties": false
 }

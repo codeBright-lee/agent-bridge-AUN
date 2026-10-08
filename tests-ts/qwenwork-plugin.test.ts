@@ -39,3 +39,31 @@ test("qwenwork plugin implements lifecycle without sending a second AUN message"
   await plugin.deactivate("stop");
   assert.equal((await plugin.health()).status, "stopped");
 });
+
+test("中继模式绕过千问 CDP 并原样返回 DSH 回复", async () => {
+  const calls: string[] = [];
+  let targetStatus = "ready";
+  const plugin = new QwenworkPlugin({ client: {
+    connect: async () => { calls.push("connect"); },
+    close: () => { calls.push("close"); },
+    direct: async () => { calls.push("direct"); return "千问回复"; },
+    send: async () => undefined,
+    connected: () => false,
+  }, httpPort: 0 });
+  await plugin.activate({ config: { relayTarget: "dsh" }, dataDir: ".", logger: { info() {}, error() {} },
+    callPlugin: async (id, request) => { calls.push(`${id}:${request.task}`); return { text: "DSH 原文" }; },
+    pluginStatus: () => targetStatus as "ready" | "disabled",
+  });
+  assert.deepEqual(await plugin.handle({ task: "原始问题" }), { text: "DSH 原文" });
+  assert.deepEqual(calls, ["dsh:原始问题"]);
+  assert.equal((await plugin.health()).status, "ready");
+  targetStatus = "disabled";
+  assert.equal((await plugin.health()).status, "degraded");
+  await plugin.deactivate("stop");
+  assert.deepEqual(calls, ["dsh:原始问题"]);
+});
+
+test("中继模式拒绝非 DSH 目标", async () => {
+  const plugin = new QwenworkPlugin({ httpPort: 0 });
+  await assert.rejects(() => plugin.activate({ config: { relayTarget: "qwenwork" }, dataDir: ".", logger: { info() {}, error() {} } }), /中继目标/);
+});

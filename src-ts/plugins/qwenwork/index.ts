@@ -38,6 +38,8 @@ export interface PluginContext {
   config: Readonly<Record<string, unknown>>;
   logger?: PluginLogger;
   http?: PluginHttpRegistry;
+  callPlugin?: (id: string, request: AgentRequest) => Promise<AgentResponse>;
+  pluginStatus?: (id: string) => string | undefined;
 }
 export interface PluginHealth { status: "starting" | "ready" | "degraded" | "stopped" | "failed"; message?: string; details?: Record<string, unknown> }
 export interface QwenworkPluginContract {
@@ -67,6 +69,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private readonly configuredCdpPort?: number;
   private activeCdpPort?: number;
   private configuredHttpPort?: number;
+  private relayTarget?: "dsh";
+  private callPlugin?: PluginContext["callPlugin"];
+  private pluginStatus?: PluginContext["pluginStatus"];
   private disposers: Array<() => void> = [];
   private requestQueue: Promise<unknown> = Promise.resolve();
   private state: PluginHealth["status"] = "stopped";
@@ -83,16 +88,24 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.state = "starting";
     try {
       const config = context.config;
+      const relayTarget = config.relayTarget;
+      if (relayTarget !== undefined && relayTarget !== "dsh") throw new Error("无效的中继目标，仅支持 dsh");
+      if (relayTarget === "dsh" && !context.callPlugin) throw new Error("中继目标 dsh 不可调用");
+      this.relayTarget = relayTarget === "dsh" ? relayTarget : undefined;
+      this.callPlugin = context.callPlugin;
+      this.pluginStatus = context.pluginStatus;
       this.activeCdpPort = asNumber(config.cdpPort, this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
-      const client = this.injectedClient ?? new QwenCdpClient({
-        port: this.activeCdpPort,
-        subChatId: typeof config.subChatId === "string" ? config.subChatId : undefined,
-        chatId: typeof config.chatId === "string" ? config.chatId : undefined,
-        workspace: typeof config.workspace === "string" ? config.workspace : undefined,
-      });
-      this.client = client;
-      await client.connect();
-      this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => client.direct(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
+      if (!this.relayTarget) {
+        const client = this.injectedClient ?? new QwenCdpClient({
+          port: this.activeCdpPort,
+          subChatId: typeof config.subChatId === "string" ? config.subChatId : undefined,
+          chatId: typeof config.chatId === "string" ? config.chatId : undefined,
+          workspace: typeof config.workspace === "string" ? config.workspace : undefined,
+        });
+        this.client = client;
+        await client.connect();
+      }
+      this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
         onLog: (message) => context.logger?.info(message),
         onExchange: (direction, text, peer, agentAid) => context.logger?.info("千问通信", { direction, text, peer, agentAid }),
       });
@@ -120,14 +133,24 @@ export class QwenworkPlugin implements QwenworkPluginContract {
 
   async health(): Promise<PluginHealth> {
     const details = { cdpPort: this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort, httpPort: this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort };
+    if (this.state === "ready" && this.relayTarget && this.pluginStatus?.(this.relayTarget) !== "ready") return { status: "degraded", message: "DSH 中继目标未就绪", details: { ...details, relayTarget: this.relayTarget } };
     if (this.state === "ready" && this.client && !this.client.connected()) return { status: "degraded", message: "千问 CDP 已断开", details };
     return { status: this.state, ...(this.message ? { message: this.message } : {}), details };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
-    if (this.state !== "ready" || !this.client) throw new Error("qwenwork 插件未就绪");
-    const text = await this.enqueue(() => this.client!.direct(request.task, request.timeoutMs ?? 240_000));
+    if (this.state !== "ready" || (!this.relayTarget && !this.client)) throw new Error("qwenwork 插件未就绪");
+    const text = await this.enqueue(() => this.complete(request.task, request.timeoutMs ?? 240_000));
     return { text };
+  }
+
+  private async complete(prompt: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+    if (this.relayTarget) {
+      const response = await this.callPlugin!(this.relayTarget, { task: prompt, timeoutMs });
+      return response.text;
+    }
+    if (!this.client) throw new Error("qwenwork 插件未就绪");
+    return this.client.direct(prompt, timeoutMs, signal);
   }
 
   private registerRoutes(http: PluginHttpRegistry): void {
@@ -145,6 +168,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.adapter = undefined;
     this.client?.close();
     this.client = undefined;
+    this.relayTarget = undefined;
+    this.callPlugin = undefined;
+    this.pluginStatus = undefined;
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
