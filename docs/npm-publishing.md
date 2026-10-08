@@ -94,3 +94,9 @@ npm publish --access public
 
 DSH 完成后同理进入 `packages/dsh` 发布。发布前必须确认 `package.json` 中的 `name`、`version`、
 `repository` 和 `files` 正确；版本号更新后才能再次发布同名包。
+
+新增插件无需写入 abweb 的固定清单。npm 包名继续使用 `agent-bridge-*`；在 `package.json`
+加入关键词 `mu-agent-bridge-plugin`，并声明 `agentBridge.plugin` 与 `agentBridge.type`
+（`agent`、`channel` 或 `management`）。`plugin.json` 同样声明对应 `type` 与能力；
+Channel 应声明 `channel`、`channel.receive`、`channel.send`。abweb 从 npm 搜索关键词获取候选包，
+安装时再校验实际包名、版本、插件 ID、类型和清单。npm 搜索尚未收录时可在页面输入包名安装。

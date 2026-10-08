@@ -1,7 +1,8 @@
 {
   "name": "agent-bridge-doubao",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "agent-bridge 的豆包插件。",
+  "keywords": ["mu-agent-bridge-plugin", "mu-agent-bridge-agent"],
   "repository": { "type": "git", "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git", "directory": "packages/doubao" },
   "main": "dist/src-ts/plugins/doubao/index.js",
   "files": [
@@ -11,7 +12,8 @@
     "README.md"
   ],
   "agentBridge": {
-    "plugin": "./plugin.json"
+    "plugin": "./plugin.json",
+    "type": "agent"
   },
   "publishConfig": {
     "access": "public",

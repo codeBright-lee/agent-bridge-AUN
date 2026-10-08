@@ -101,6 +101,7 @@ export class ControlServer {
         return this.json(res, result.ok ? 201 : 400, result);
       }
       if (method === "GET" && url.pathname === "/api/plugins") return this.json(res, 200, { ok: true, plugins: this.options.manager.list() });
+      if (method === "GET" && url.pathname === "/api/plugins/catalog") return this.json(res, 200, { ok: true, plugins: await this.options.manager.searchPackages(url.searchParams.get("q") ?? "") });
       if (method === "GET" && url.pathname === "/api/routes") return this.json(res, 200, []);
       if (parts[0] === "api" && parts[1] === "plugins" && parts[2]) {
         const id = decodeURIComponent(parts[2]);

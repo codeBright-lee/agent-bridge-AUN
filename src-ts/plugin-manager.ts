@@ -10,8 +10,9 @@ import { AgentError } from "./agent";
 import { Plugin, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus } from "./version-manager";
+import { searchPluginCatalog } from "./plugin-catalog";
 
-export interface PluginRecord { id: string; version: string; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; error?: string; }
+export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; error?: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
@@ -106,17 +107,25 @@ export class PluginManager {
     const name = packageName.replace(/@.*$/, "");
     if (this.plugins.has(name.replace(/^agent-bridge-/, ""))) throw new AgentError("插件已经存在");
     const prefix = join(this.options.stateDir, "npm", name);
+    if (await this.existsDir(prefix)) throw new AgentError("插件包已经安装");
     await mkdir(prefix, { recursive: true });
-    if (process.platform === "win32") await execFileAsync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `npm install --prefix "${prefix}" --no-save --ignore-scripts ${packageName}`]);
-    else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
-    const directory = join(prefix, "node_modules", name);
-    const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { agentBridge?: { plugin?: string } };
-    if (!meta.agentBridge?.plugin) throw new AgentError("npm 包未声明 agentBridge.plugin");
-    await this.discoverDirectory(directory, name, resolve(directory, meta.agentBridge.plugin));
-    const record = this.plugins.get(JSON.parse(await readFile(resolve(directory, meta.agentBridge.plugin), "utf8")).id)?.record;
-    if (!record) throw new AgentError("插件发现失败");
-    return record;
+    try {
+      if (process.platform === "win32") await execFileAsync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `npm install --prefix "${prefix}" --no-save --ignore-scripts ${packageName}`]);
+      else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
+      const directory = join(prefix, "node_modules", name);
+      const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; type?: string } };
+      if (meta.name !== name || !meta.version || !meta.agentBridge?.plugin) throw new AgentError("npm 包名称或插件声明无效");
+      const manifestFile = resolve(directory, meta.agentBridge.plugin);
+      if (!manifestFile.startsWith(`${resolve(directory)}${sep}`)) throw new AgentError("插件清单路径越界");
+      const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
+      if (manifest.id !== name.slice("agent-bridge-".length) || manifest.version !== meta.version || (meta.agentBridge.type && meta.agentBridge.type !== manifest.type)) throw new AgentError("npm 包与插件清单不匹配");
+      await this.discoverDirectory(directory, name, manifestFile);
+      const record = this.plugins.get(manifest.id)?.record;
+      if (!record) throw new AgentError("插件发现失败");
+      return record;
+    } catch (error) { await rm(prefix, { recursive: true, force: true }); throw error; }
   }
+  async searchPackages(query = ""): Promise<import("./plugin-catalog").CatalogItem[]> { return searchPluginCatalog(query); }
   async install(source: string): Promise<PluginRecord> {
     const manifest = validateManifest(JSON.parse(await readFile(join(source, "plugin.json"), "utf8")), source);
     const target = join(this.root, manifest.id, manifest.version);
@@ -284,7 +293,7 @@ export class PluginManager {
     try {
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
       if (this.plugins.has(manifest.id)) return;
-      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: directory } });
+      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: directory } });
     } catch (error) { throw new AgentError(`invalid plugin ${label}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
   }
   private async exists(path: string): Promise<boolean> { try { await readFile(join(path, "plugin.json")); return true; } catch { return false; } }

@@ -5,7 +5,7 @@ import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.0",
+  version: "1.0.1",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",

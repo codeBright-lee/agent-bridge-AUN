@@ -1,5 +1,5 @@
 (() => {
-  type Plugin = { id: string; displayName: string; version: string; status: string; error?: string; path: string };
+  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string };
   const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const pluginsNode = node<HTMLDivElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
@@ -8,6 +8,8 @@
   const tokenNode = node<HTMLInputElement>("#token");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
   const packageNode = node<HTMLSelectElement>("#package-name");
+  const packageSearchNode = node<HTMLInputElement>("#package-search");
+  const catalogNode = node<HTMLDivElement>("#catalog");
   const pluginPathNode = node<HTMLInputElement>("#plugin-path");
   const picker = node<HTMLSelectElement>("#plugin-picker");
   const aidList = node<HTMLDivElement>("#aids");
@@ -19,6 +21,17 @@
   let pluginVersions: Record<string, any> = {};
 
   function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
+  async function loadCatalog(): Promise<void> {
+    const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
+    const items: Array<{ name: string; version: string; description: string; type: string }> = result.plugins ?? [];
+    packageNode.replaceChildren(...[["Agent", "agent"], ["Channel", "channel"], ["管理", "management"]].flatMap(([label, type]) => {
+      const group = document.createElement("optgroup"); group.label = label;
+      group.append(...items.filter((item) => item.type === type).map((item) => new Option(`${item.name} · v${item.version}`, item.name)));
+      return group.children.length ? [group] : [];
+    }));
+    catalogNode.replaceChildren(...items.map((plugin) => { const item = document.createElement("div"); item.className = "catalog-row"; item.textContent = `${plugin.type} · ${plugin.name} · ${plugin.description || "无描述"}`; return item; }));
+    if (!(result.plugins ?? []).length) catalogNode.textContent = "未找到已声明类型的 npm 插件";
+  }
   async function request(path: string, method = "GET", body?: unknown): Promise<any> {
     const response = await fetch(path, { method, headers: {
       accept: "application/json", ...(body ? { "content-type": "application/json" } : {}),
@@ -78,7 +91,12 @@
   function renderPlugins(items: Plugin[]): void {
     plugins = items;
     const selected = picker.value || items[0]?.id;
-    picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
+    const groups = [["Agent", items.filter((plugin) => plugin.type === "agent" || (!plugin.type && plugin.capabilities?.includes("chat")))], ["Channel", items.filter((plugin) => plugin.type === "channel" || plugin.capabilities?.includes("channel"))], ["管理", items.filter((plugin) => plugin.type === "management" || (!plugin.type && plugin.capabilities?.includes("management")))]] as const;
+    picker.replaceChildren(...groups.flatMap(([label, group]) => {
+      const options = document.createElement("optgroup"); options.label = label;
+      options.append(...group.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
+      return group.length ? [options] : [];
+    }));
     picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
     pluginsNode.replaceChildren();
     for (const plugin of items.filter((item) => item.id === picker.value)) {
@@ -140,11 +158,18 @@
       tokenNode.value = result.token; sessionStorage.setItem("mab-token", result.token); pairCodeNode.value = ""; return load();
     }).catch((cause) => error(String(cause)));
   };
-  node<HTMLFormElement>("#install-form").onsubmit = (event) => {
-    event.preventDefault();
+  node<HTMLButtonElement>("#install-package").onclick = () => {
+    if (!packageNode.value) return error("请先选择插件");
     void request("/api/plugins/install", "POST", { packageName: packageNode.value })
       .then(() => load()).catch((cause) => error(String(cause)));
   };
+  node<HTMLFormElement>("#install-name-form").onsubmit = (event) => {
+    event.preventDefault();
+    const packageName = node<HTMLInputElement>("#manual-package-name").value.trim();
+    void request("/api/plugins/install", "POST", { packageName }).then(() => load()).catch((cause) => error(String(cause)));
+  };
+  node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
+  packageSearchNode.onkeydown = (event) => { if (event.key === "Enter") void loadCatalog().catch((cause) => error(String(cause))); };
   node<HTMLFormElement>("#install-local-form").onsubmit = (event) => {
     event.preventDefault();
     void request("/api/plugins/install", "POST", { source: pluginPathNode.value.trim() })
@@ -161,5 +186,5 @@
       return load();
     }).catch((cause) => { result.textContent = ""; error(String(cause)); });
   };
-  void load();
+  void load(); void loadCatalog().catch((cause) => error(String(cause)));
 })();

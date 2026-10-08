@@ -7,6 +7,8 @@
     const tokenNode = node("#token");
     const pairCodeNode = node("#pair-code");
     const packageNode = node("#package-name");
+    const packageSearchNode = node("#package-search");
+    const catalogNode = node("#catalog");
     const pluginPathNode = node("#plugin-path");
     const picker = node("#plugin-picker");
     const aidList = node("#aids");
@@ -17,6 +19,19 @@
     let pluginConfigs = {};
     let pluginVersions = {};
     function error(message) { errorNode.textContent = message; errorNode.hidden = !message; }
+    async function loadCatalog() {
+        const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
+        const items = result.plugins ?? [];
+        packageNode.replaceChildren(...[["Agent", "agent"], ["Channel", "channel"], ["管理", "management"]].flatMap(([label, type]) => {
+            const group = document.createElement("optgroup");
+            group.label = label;
+            group.append(...items.filter((item) => item.type === type).map((item) => new Option(`${item.name} · v${item.version}`, item.name)));
+            return group.children.length ? [group] : [];
+        }));
+        catalogNode.replaceChildren(...items.map((plugin) => { const item = document.createElement("div"); item.className = "catalog-row"; item.textContent = `${plugin.type} · ${plugin.name} · ${plugin.description || "无描述"}`; return item; }));
+        if (!(result.plugins ?? []).length)
+            catalogNode.textContent = "未找到已声明类型的 npm 插件";
+    }
     async function request(path, method = "GET", body) {
         const response = await fetch(path, { method, headers: {
                 accept: "application/json", ...(body ? { "content-type": "application/json" } : {}),
@@ -96,7 +111,13 @@
     function renderPlugins(items) {
         plugins = items;
         const selected = picker.value || items[0]?.id;
-        picker.replaceChildren(...items.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
+        const groups = [["Agent", items.filter((plugin) => plugin.type === "agent" || (!plugin.type && plugin.capabilities?.includes("chat")))], ["Channel", items.filter((plugin) => plugin.type === "channel" || plugin.capabilities?.includes("channel"))], ["管理", items.filter((plugin) => plugin.type === "management" || (!plugin.type && plugin.capabilities?.includes("management")))]];
+        picker.replaceChildren(...groups.flatMap(([label, group]) => {
+            const options = document.createElement("optgroup");
+            options.label = label;
+            options.append(...group.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
+            return group.length ? [options] : [];
+        }));
         picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
         pluginsNode.replaceChildren();
         for (const plugin of items.filter((item) => item.id === picker.value)) {
@@ -188,11 +209,20 @@
             return load();
         }).catch((cause) => error(String(cause)));
     };
-    node("#install-form").onsubmit = (event) => {
-        event.preventDefault();
+    node("#install-package").onclick = () => {
+        if (!packageNode.value)
+            return error("请先选择插件");
         void request("/api/plugins/install", "POST", { packageName: packageNode.value })
             .then(() => load()).catch((cause) => error(String(cause)));
     };
+    node("#install-name-form").onsubmit = (event) => {
+        event.preventDefault();
+        const packageName = node("#manual-package-name").value.trim();
+        void request("/api/plugins/install", "POST", { packageName }).then(() => load()).catch((cause) => error(String(cause)));
+    };
+    node("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
+    packageSearchNode.onkeydown = (event) => { if (event.key === "Enter")
+        void loadCatalog().catch((cause) => error(String(cause))); };
     node("#install-local-form").onsubmit = (event) => {
         event.preventDefault();
         void request("/api/plugins/install", "POST", { source: pluginPathNode.value.trim() })
@@ -210,4 +240,5 @@
         }).catch((cause) => { result.textContent = ""; error(String(cause)); });
     };
     void load();
+    void loadCatalog().catch((cause) => error(String(cause)));
 })();
