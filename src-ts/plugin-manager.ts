@@ -147,7 +147,17 @@ export class PluginManager {
         warn: (message, fields) => (this.options.logger ?? logger).warn(message, fields),
         error: (message, fields) => (this.options.logger ?? logger).error(message, fields),
       };
-      await instance.activate({ dataDir, config, logger: pluginLogger, http: this.createHttpRegistry(id) });
+      await instance.activate({
+        dataDir,
+        config,
+        logger: pluginLogger,
+        http: this.createHttpRegistry(id),
+        callPlugin: async (targetId, request) => {
+          if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
+          return this.handle(targetId, request);
+        },
+        pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
+      });
       loaded.instance = instance; loaded.record.status = "ready";
     } catch (error) { loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); throw error; }
   }

@@ -17,5 +17,12 @@ export interface PluginHttpRegistry {
   registerRoute?(path: string, handler: PluginLegacyHttpHandler): (() => void) | void;
   unregister(pluginId?: string): void;
 }
-export interface PluginContext { readonly dataDir: string; readonly logger: PluginLogger; readonly config: Readonly<Record<string, unknown>>; readonly http: PluginHttpRegistry; }
+export interface PluginContext {
+  readonly dataDir: string;
+  readonly logger: PluginLogger;
+  readonly config: Readonly<Record<string, unknown>>;
+  readonly http: PluginHttpRegistry;
+  readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
+  readonly pluginStatus: (id: string) => PluginStatus | undefined;
+}
 export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }

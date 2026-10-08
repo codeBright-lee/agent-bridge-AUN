@@ -26,6 +26,28 @@ test("plugin manager discovers and controls a plugin lifecycle", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("插件上下文只允许调用已就绪的其他插件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-call-plugin-"));
+  try {
+    for (const [id, text] of [["source", "source"], ["target", "target"]] as const) {
+      const dir = join(root, id, "1.0.0");
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", process: "in-process", capabilities: ["chat"] }));
+      await writeFile(join(dir, "index.js"), `module.exports = { manifest: require('./plugin.json'), activate: async(context)=>{ if ('${id}' === 'source') { globalThis.callPlugin = context.callPlugin; } }, deactivate: async()=>{}, health: async()=>({status:'ready'}), handle: async(request)=>({text:'${text}:'+request.task}) };\n`);
+    }
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover();
+    await manager.start("target");
+    await manager.start("source");
+    const callPlugin = (globalThis as { callPlugin?: (id: string, request: { task: string }) => Promise<{ text: string }> }).callPlugin;
+    assert.ok(callPlugin);
+    assert.deepEqual(await callPlugin("target", { task: "你好" }), { text: "target:你好" });
+    await assert.rejects(() => callPlugin("source", { task: "loop" }), /自身|self/);
+    await manager.stop("target");
+    await assert.rejects(() => callPlugin("target", { task: "offline" }), /未就绪|not ready/);
+  } finally { delete (globalThis as { callPlugin?: unknown }).callPlugin; await rm(root, { recursive: true, force: true }); }
+});
+
 test("plugin manager rejects path traversal and duplicate routes", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-plugin-"));
   try {

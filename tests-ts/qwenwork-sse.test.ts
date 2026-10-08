@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
 import { OpenAIAdapter } from "../src-ts/plugins/qwenwork/openai-adapter";
+import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
@@ -79,4 +80,34 @@ test("通信事件保留请求来源和错误", async () => {
       { direction: "error", text: "服务不可用", peer: "sender.agentid.cn", agentAid: "receiver.agentid.cn" },
     ]);
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+});
+
+test("QwenWork 中继入口把 HTTP 请求原样交给 DSH", async () => {
+  let handler: ((req: any, res: any) => void | Promise<void>) | undefined;
+  const plugin = new QwenworkPlugin({ client: {
+    connect: async () => { throw new Error("CDP 不应连接"); },
+    close: () => undefined,
+    direct: async () => "错误回复",
+    send: async () => undefined,
+    connected: () => false,
+  } });
+  await plugin.activate({ config: { relayTarget: "dsh" }, dataDir: ".", logger: { info() {}, error() {} },
+    callPlugin: async (_id, request) => ({ text: `DSH:${request.task}` }),
+    pluginStatus: () => "ready",
+    http: { register: (route) => { if (route.method === "POST" && route.path === "/v1/chat/completions") handler = route.handler; return () => undefined; } },
+  });
+  assert.ok(handler);
+  const server = createServer((req, res) => void handler!(req, res));
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "原始问题" }] }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as any).choices[0].message.content, "DSH:原始问题");
+  } finally {
+    await plugin.deactivate("stop");
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
