@@ -34,4 +34,4 @@
 - [x] 运行新测试确认失败，再补足最小实现并确认通过。
 - [x] 运行 `npm test`、`git diff --check`，检查变更只落在本 worktree。
 
-真实 AUN Peer 往返需要 Windows 主机、已连接 AID 和 DSH 运行环境；本地测试用 HTTP + 假插件验证 mab 范围内的完整链路。
+真实 Windows AUN 闭环验证（192.168.31.151，AID：`qwenbg.agentid.cn`）已完成：临时实例监听 `127.0.0.1:26108`，从 `agentbridge-ui-20261008-1430.agentid.cn` 发送 `请只回复 RELAY_AUN_20261008_9E42`，DSH 返回同样文本；发送方历史确认收到且仅收到一条 `RELAY_AUN_20261008_9E42` 回复，Windows 侧 qwenwork 日志同时记录 request/reply，目标状态为 `ready`。测试后已恢复 `qwenbg.agentid.cn` 原配置 `http://127.0.0.1:26107/v1`，删除临时备份并停止 26108 实例。
