@@ -19,6 +19,17 @@ test("control server exposes health and plugin list", async () => {
   } finally { await server.stop(); }
 });
 
+test("插件目录 API 返回远程候选包", async () => {
+  const manager = { list: () => [], searchPackages: async (query: string) => query === "workbuddy" ? [{ name: "agent-bridge-workbuddy", version: "1.0.0", type: "agent", description: "办公 Agent" }] : [] } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/plugins/catalog?q=workbuddy`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).plugins[0].type, "agent");
+  } finally { await server.stop(); }
+});
+
 test("control server dispatches plugin HTTP routes and unregisters them on stop", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-http-plugin-"));
   try {
