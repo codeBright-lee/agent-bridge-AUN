@@ -1,6 +1,6 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { readdir, access } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -86,6 +86,17 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/health") return this.json(res, 200, { status: "ok", plugins: this.options.manager.list().length });
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-bridge") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(`agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "POST" && url.pathname === "/api/versions/check") return this.json(res, 200, { versions: await this.options.manager.checkPackageUpdates() });
+      if (method === "POST" && url.pathname === "/api/update") {
+        this.options.manager.log("info", "已请求后台升级，准备重启 daemon", undefined, "后台升级");
+        if (process.platform === "win32") {
+          const script = "$ErrorActionPreference='Continue'; Start-Sleep -Seconds 2; schtasks.exe /End /TN mab | Out-Null; npm.cmd install -g mu-agent-bridge@latest --no-fund --no-audit; schtasks.exe /Run /TN mab | Out-Null";
+          const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { detached: true, stdio: "ignore", windowsHide: true });
+          child.unref();
+        } else {
+          return this.json(res, 501, { error: "当前平台未配置后台升级器" });
+        }
+        return this.json(res, 202, { ok: true, message: "后台正在升级，服务将自动重启" });
+      }
       if (method === "GET" && url.pathname === "/api/messages") return this.json(res, 200, { messages: this.options.manager.recentMessages() });
       if (method === "GET" && url.pathname === "/api/logs") {
         const page = Number(url.searchParams.get("page") ?? "1");

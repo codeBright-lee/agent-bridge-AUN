@@ -3,12 +3,15 @@ import { resolve } from "node:path";
 import { request as httpRequest } from "node:http";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { ControlServer } from "./control-server";
 import { DshAgent } from "./dsh-agent";
 import { AgentRegistry } from "./registry";
 import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
+const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
 const logger: PluginLogger = {
@@ -49,6 +52,14 @@ async function pair(): Promise<number> {
   });
   const minutes = Math.max(0, Math.round(((result.expiresAt ?? Date.now()) - Date.now()) / 60000));
   console.log(`配对码: ${result.code}（约 ${minutes} 分钟内有效，仅可使用一次）`);
+  return 0;
+}
+
+async function update(): Promise<number> {
+  if (process.platform !== "win32") { console.error("当前平台未配置后台升级器"); return 2; }
+  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000 });
+  await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"]);
+  console.log("核心已更新，已请求 mab 计划任务重新启动");
   return 0;
 }
 
@@ -124,7 +135,7 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args.includes("pair")) return pair();
-  if (args[0] === "update" && args.includes("--startup")) { console.log("核心升级由 Windows 启动器执行；请更新全局 mu-agent-bridge 后重新启动。"); return 0; }
+  if (args[0] === "update") return update();
   const selfTestIndex = args.indexOf("--self-test");
   if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
   if (args.includes("--serve") || args.includes("start")) return serve();

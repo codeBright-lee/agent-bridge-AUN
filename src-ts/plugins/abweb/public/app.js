@@ -278,6 +278,8 @@
         void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
     node("#refresh").onclick = () => void load();
     node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));
+    node("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？"))
+        void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
     picker.onchange = () => renderPlugins(plugins);
     node("#save-token").onclick = () => { sessionStorage.setItem("mab-token", tokenNode.value); void load(); };
     node("#pair-button").onclick = () => {
