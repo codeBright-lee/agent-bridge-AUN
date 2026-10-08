@@ -16,6 +16,7 @@ test("远程目录只返回声明平台类型的插件包", async () => {
   assert.deepEqual((await searchPluginCatalog("", get)).map(({ name, type }) => [name, type]), [
     ["agent-bridge-workbuddy", "agent"], ["agent-bridge-aun", "channel"],
   ]);
+  assert.deepEqual((await searchPluginCatalog("aun", get)).map(({ name }) => name), ["agent-bridge-aun"]);
 });
 
 test("插件清单类型从能力兼容识别，冲突类型拒绝", () => {

@@ -28,5 +28,6 @@ export async function searchPluginCatalog(query = "", get: RegistryGet = getJson
       return { name, version, description: typeof entry.package.description === "string" ? entry.package.description : "", type };
     } catch { return; }
   }));
-  return items.filter((item): item is CatalogItem => Boolean(item));
+  const needle = query.trim().toLowerCase();
+  return items.filter((item): item is CatalogItem => Boolean(item)).filter((item) => !needle || `${item.name} ${item.description}`.toLowerCase().includes(needle));
 }
