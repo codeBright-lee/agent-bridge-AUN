@@ -17,6 +17,16 @@ export function compareVersions(a: string, b: string): number {
   if (!pb.pre) return -1;
   return pa.pre.localeCompare(pb.pre, "en", { numeric: true });
 }
+export function satisfiesVersion(version: string, constraint: string): boolean {
+  const parts = constraint.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return true;
+  return parts.every((part) => {
+    const match = /^(>=|<=|>|<|=)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(part);
+    if (!match) return false;
+    const result = compareVersions(version, match[2]);
+    switch (match[1] ?? "=") { case ">=": return result >= 0; case "<=": return result <= 0; case ">": return result > 0; case "<": return result < 0; default: return result === 0; }
+  });
+}
 function parseVersion(value: string): { n: number[]; pre?: string } | undefined {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(value);
   return match ? { n: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4] } : undefined;

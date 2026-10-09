@@ -9,11 +9,11 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
 import { Plugin, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
-import { VersionManager, PackageVersionStatus } from "./version-manager";
+import { VersionManager, PackageVersionStatus, satisfiesVersion } from "./version-manager";
 import { searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 
-export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; }
+export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
 export interface UpdatePolicy { mode: UpdatePolicyMode; }
@@ -168,6 +168,9 @@ export class PluginManager {
   async start(id: string): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance && loaded.record.status === "ready") return;
+    const compatibility = this.checkCompatibility(loaded.record);
+    loaded.record.compatibility = compatibility;
+    if (!compatibility.ok) { loaded.record.status = "failed"; loaded.record.error = compatibility.reason; this.log("error", `插件兼容性检查失败：${id}`, { reason: compatibility.reason }, "插件生命周期"); throw new AgentError(compatibility.reason!); }
     loaded.record.status = "starting";
     try {
       const instance = await this.load(loaded.record);
@@ -341,12 +344,19 @@ export class PluginManager {
     try {
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
       if (this.plugins.has(manifest.id)) return;
-      let packageName: string | undefined; let publisher: string | undefined;
-      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")); packageName = packageJson.name; publisher = packageJson._npmUser?.name ?? packageJson.maintainers?.[0]?.name; } catch { /* 内置插件没有 npm 元数据 */ }
+      let packageName: string | undefined; let publisher: string | undefined; let coreConstraint: string | undefined;
+      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; _npmUser?: { name?: string }; maintainers?: Array<{ name?: string }>; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; publisher = packageJson._npmUser?.name ?? packageJson.maintainers?.[0]?.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
+      if (coreConstraint) { const coreVersion = require(resolve(process.cwd(), "package.json")).version as string; if (!satisfiesVersion(coreVersion, coreConstraint)) throw new AgentError(`核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}`); }
       const trustedNames = new Set((process.env.AGENT_BRIDGE_TRUSTED_PACKAGES ?? "").split(",").map((name) => name.trim()).filter(Boolean));
       const trusted = Boolean(packageName && trustedNames.has(packageName));
-      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName, publisher, trusted, autoUpdate: trusted } : {}) } });
+      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName, publisher, trusted, autoUpdate: trusted } : {}), ...(coreConstraint ? { coreConstraint } : {}) } });
     } catch (error) { throw new AgentError(`invalid plugin ${label}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
+  }
+  private checkCompatibility(record: PluginRecord): { ok: boolean; reason?: string } {
+    const coreVersion = require(resolve(process.cwd(), "package.json")).version as string;
+    if (record.coreConstraint && !satisfiesVersion(coreVersion, record.coreConstraint)) return { ok: false, reason: `核心版本 ${coreVersion} 不满足插件要求 ${record.coreConstraint}` };
+    for (const [id, range] of Object.entries(record.manifest.dependencies ?? {})) { const dependency = this.plugins.get(id)?.record; if (!dependency) return { ok: false, reason: `缺少插件依赖：${id}` }; if (!satisfiesVersion(dependency.version, range)) return { ok: false, reason: `插件依赖 ${id}@${dependency.version} 不满足 ${range}` }; }
+    return { ok: true };
   }
   private async exists(path: string): Promise<boolean> { try { await readFile(join(path, "plugin.json")); return true; } catch { return false; } }
   private async existsDir(path: string): Promise<boolean> { try { await readdir(path); return true; } catch { return false; } }

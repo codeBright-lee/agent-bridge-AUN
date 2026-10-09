@@ -4,6 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PluginManager } from "../src-ts/plugin-manager";
+import { satisfiesVersion } from "../src-ts/version-manager";
+
+test("插件版本约束支持常用比较符", () => {
+  assert.equal(satisfiesVersion("1.2.0", ">=1.0.0 <2.0.0"), true);
+  assert.equal(satisfiesVersion("2.0.0", ">=1.0.0 <2.0.0"), false);
+  assert.equal(satisfiesVersion("1.0.0", "=1.0.0"), true);
+});
+
+test("插件启动前拒绝缺失依赖", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-dependency-"));
+  try {
+    const dir = join(root, "needs", "1.0.0"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "needs", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [], dependencies: { aun: ">=1.0.0" } }));
+    await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'ok'})};");
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") }); await manager.discover();
+    await assert.rejects(() => manager.start("needs"), /缺少插件依赖/);
+    assert.equal(manager.list()[0].status, "failed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("plugin manager discovers and controls a plugin lifecycle", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-plugin-"));
