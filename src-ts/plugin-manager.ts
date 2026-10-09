@@ -7,16 +7,18 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
-import { Plugin, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
+import { Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus, satisfiesVersion } from "./version-manager";
 import { searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
+import Ajv from "ajv";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
 export interface UpdatePolicy { mode: UpdatePolicyMode; }
+export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
@@ -234,9 +236,24 @@ export class PluginManager {
     if (loaded.instance) await this.stop(id, "uninstall");
     await rm(isManaged ? managedPrefix : path, { recursive: true, force: true }); this.plugins.delete(id);
   }
-  async saveConfig(id: string, config: Record<string, unknown>): Promise<void> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); const dir = join(this.options.stateDir, id); await mkdir(dir, { recursive: true }); await writeFile(join(dir, "config.json"), JSON.stringify(config, null, 2)); }
+  async saveConfig(id: string, config: Record<string, unknown>): Promise<ConfigSaveResult> {
+    const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    await this.validateConfig(loaded.record, config);
+    const previous = await this.config(id); const dir = join(this.options.stateDir, id); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "config.json"), JSON.stringify(config, null, 2));
+    const action = await this.reloadStrategy(loaded.record);
+    try {
+      if (action === "hot" && loaded.instance && typeof (loaded.instance as Plugin & { reloadConfig?: PluginConfigReload }).reloadConfig === "function") await (loaded.instance as Plugin & { reloadConfig: PluginConfigReload }).reloadConfig(config);
+      else if (action === "reload" && loaded.instance) await this.reload(id);
+      else if (action === "hot" && loaded.instance) throw new AgentError("插件未提供 hot 配置重载接口");
+      this.log("info", `插件配置已保存：${id}`, { action }, "插件配置");
+      return { action, restartRequired: action === "restart" };
+    } catch (error) { await writeFile(join(dir, "config.json"), JSON.stringify(previous, null, 2)); this.log("error", `插件配置重载失败：${id}`, { action, error: error instanceof Error ? error.message : String(error) }, "插件配置"); throw error; }
+  }
   async setAid(id: string, aid: string): Promise<void> { await this.saveConfig(id, { ...await this.config(id), aid }); }
   async config(id: string): Promise<Record<string, unknown>> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); try { return JSON.parse(await readFile(join(this.options.stateDir, id, "config.json"), "utf8")); } catch { return {}; } }
+  private async reloadStrategy(record: PluginRecord): Promise<"hot" | "reload" | "restart"> { if (!record.manifest.configSchema) return "reload"; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")) as { "x-agent-bridge"?: { reload?: string } }; const value = schema["x-agent-bridge"]?.reload; return value === "hot" || value === "restart" ? value : "reload"; } catch { return "reload"; } }
+  private async validateConfig(record: PluginRecord, config: Record<string, unknown>): Promise<void> { if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象"); if (!record.manifest.configSchema) return; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")); const { ["x-agent-bridge"]: _metadata, ...validationSchema } = schema; const validator = new Ajv({ allErrors: true }).compile(validationSchema); if (!validator(config)) throw new AgentError(`插件配置无效：${new Ajv({ allErrors: true }).errorsText(validator.errors)}`); } catch (error) { if (error instanceof AgentError) throw error; throw new AgentError(`插件配置校验失败：${error instanceof Error ? error.message : String(error)}`); } }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
   async handle(id: string, request: import("./agent").AgentRequest) { const loaded = this.plugins.get(id); if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`plugin not ready: ${id}`); return loaded.instance.handle(request); }
   async dispatchHttp(request: IncomingMessage, response: ServerResponse): Promise<boolean> {

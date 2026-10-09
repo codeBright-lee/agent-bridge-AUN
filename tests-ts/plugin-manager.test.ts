@@ -24,6 +24,20 @@ test("插件启动前拒绝缺失依赖", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("插件配置按 schema 重载并拒绝无效值", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-config-"));
+  try {
+    const dir = join(root, "configurable", "1.0.0"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "configurable", version: "1.0.0", entry: "index.js", configSchema: "config.schema.json", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(dir, "config.schema.json"), JSON.stringify({ type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false, "x-agent-bridge": { reload: "reload" } }));
+    await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{globalThis.activations=(globalThis.activations||0)+1},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'ok'})};");
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") }); await manager.discover(); await manager.start("configurable");
+    assert.deepEqual(await manager.saveConfig("configurable", { value: "ok" }), { action: "reload", restartRequired: false });
+    await assert.rejects(() => manager.saveConfig("configurable", { value: 1 } as any), /配置无效/);
+    assert.deepEqual(await manager.config("configurable"), { value: "ok" });
+  } finally { delete (globalThis as any).activations; await rm(root, { recursive: true, force: true }); }
+});
+
 test("plugin manager discovers and controls a plugin lifecycle", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-plugin-"));
   try {

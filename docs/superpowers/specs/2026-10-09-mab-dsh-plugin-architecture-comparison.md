@@ -114,7 +114,7 @@ DSH 的重点是应用组合、profile 隔离、pnpm 依赖管理和配置 HMR�
       }
     }
 
-配置策略只有三种：
+配置策略只有三种，写在 `config.schema.json` 顶层 `x-agent-bridge.reload`：
 
 - hot：调用插件配置重载，不停止进程。
 - reload：执行 deactivate("reload") 后重新激活。

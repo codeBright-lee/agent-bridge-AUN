@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import semver from "semver";
 
 const execFileAsync = promisify(execFile);
 export type VersionState = "latest" | "update-available" | "error";
@@ -18,14 +19,7 @@ export function compareVersions(a: string, b: string): number {
   return pa.pre.localeCompare(pb.pre, "en", { numeric: true });
 }
 export function satisfiesVersion(version: string, constraint: string): boolean {
-  const parts = constraint.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return true;
-  return parts.every((part) => {
-    const match = /^(>=|<=|>|<|=)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(part);
-    if (!match) return false;
-    const result = compareVersions(version, match[2]);
-    switch (match[1] ?? "=") { case ">=": return result >= 0; case "<=": return result <= 0; case ">": return result > 0; case "<": return result < 0; default: return result === 0; }
-  });
+  return Boolean(semver.valid(version) && semver.validRange(constraint) && semver.satisfies(version, constraint));
 }
 function parseVersion(value: string): { n: number[]; pre?: string } | undefined {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(value);

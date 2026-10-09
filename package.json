@@ -3,11 +3,27 @@
   "version": "1.0.12",
   "description": "将 AUN Agent 连接到本地桌面 AI 客户端的插件平台。",
   "main": "dist/src-ts/cli.js",
-  "bin": { "mab": "dist/src-ts/cli.js", "agent-bridge": "dist/src-ts/cli.js" },
-  "files": ["dist/", "plugins/qwenwork/", "plugins/abweb/", "README.md"],
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" },
-  "repository": { "type": "git", "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git" },
-  "engines": { "node": ">=22" },
+  "bin": {
+    "mab": "dist/src-ts/cli.js",
+    "agent-bridge": "dist/src-ts/cli.js"
+  },
+  "files": [
+    "dist/",
+    "plugins/qwenwork/",
+    "plugins/abweb/",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "directories": {
     "doc": "docs",
     "test": "tests"
@@ -29,6 +45,11 @@
   "type": "commonjs",
   "devDependencies": {
     "@types/node": "^26.6.4",
+    "@types/semver": "^7.8.0",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "semver": "^7.8.5"
   }
 }

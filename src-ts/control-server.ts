@@ -117,7 +117,7 @@ export class ControlServer {
           } catch (error) { this.options.manager.log("error", "AID 关联失败", { aid: body.aid, pluginId: id, error: error instanceof Error ? error.message : String(error) }); throw error; }
           return this.json(res, 200, { ok: true });
         }
-        if (method === "PATCH" && parts[3] === "config") { await this.options.manager.saveConfig(id, await this.body(req)); return this.json(res, 200, { ok: true }); }
+        if (method === "PATCH" && parts[3] === "config") { return this.json(res, 200, { ok: true, ...(await this.options.manager.saveConfig(id, await this.body(req))) }); }
         if (method === "GET" && parts[3] === "health") return this.json(res, 200, await this.options.manager.health(id));
         if (method === "GET" && parts[3] === "logs") return this.json(res, 200, { logs: this.options.manager.recentMessages(id) });
       }

@@ -32,3 +32,4 @@ export interface ChannelIdentity {
   bind(pluginId: string, aid: string, port: number): Promise<void>;
 }
 export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; readonly identity?: ChannelIdentity; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }
+export type PluginConfigReload = (config: Readonly<Record<string, unknown>>) => Promise<void>;
