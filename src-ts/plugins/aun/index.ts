@@ -27,7 +27,7 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -115,7 +115,6 @@ export class AunPlugin implements Plugin {
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
           this.bindings[aid] = pluginId;
         } else {
-          if (pluginId !== "dsh" && pluginId !== "qwenwork") throw new Error("该插件暂不支持 EvolCore 身份路由，请使用 AUN 插件创建的身份");
           if (!(await listConnectedAids()).includes(aid)) throw new Error("AID 当前未连接");
           await configureAidForPlugin(pluginId, aid, port);
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
@@ -124,7 +123,7 @@ export class AunPlugin implements Plugin {
         for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
       }
       await this.persist();
-      } catch (error) { this.bindings = previous; this.config.bindings = previous; throw error; }
+      } catch (error) { this.bindings = previous; this.config.bindings = previous; this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) }); throw error; }
       this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
     },
   };

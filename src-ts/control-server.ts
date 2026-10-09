@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { PluginManager } from "./plugin-manager";
 import { listExistingAids } from "./local-aids";
+import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 export { listExistingAids } from "./local-aids";
 
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
@@ -47,6 +48,11 @@ export class ControlServer {
       const authorization = req.headers.authorization;
       const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && this.pairedTokens.has(authorization.slice(7)));
       if (this.options.token && !isLoopback(req.socket.remoteAddress) && !authorized && !(method === "GET" && url.pathname.startsWith("/abweb"))) return this.json(res, 401, { error: "unauthorized" });
+      if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
+        const id = decodeURIComponent(parts[2]);
+        const adapter = new OpenAIAdapter(async (task) => (await this.options.manager.handle(id, { task })).text, { model: id, prefix: `/api/agents/${encodeURIComponent(id)}/v1`, onExchange: (direction, text, peer, aid) => this.options.manager.recordMessage(id, direction, text, peer, aid) });
+        await adapter.handle(req, res); return;
+      }
       if (method === "GET" && url.pathname === "/api/health") return this.json(res, 200, { status: "ok", plugins: this.options.manager.list().length });
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-bridge") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(`agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "POST" && url.pathname === "/api/versions/check") return this.json(res, 200, { versions: await this.options.manager.checkPackageUpdates() });
@@ -98,8 +104,12 @@ export class ControlServer {
           if (body.aid && (id === "dsh" || id === "qwenwork") && this.options.manager.get(id)?.record.status !== "ready") return this.json(res, 409, { error: "插件未启动" });
           const identity = this.identity();
           if (body.aid && !identity) return this.json(res, 409, { error: "请先安装并启动 AUN 插件，才能关联 AID" });
-          if (identity) await identity.bind(id, body.aid, this.address!.port);
-          await this.options.manager.setAid(id, body.aid); return this.json(res, 200, { ok: true });
+          try {
+            if (identity) await identity.bind(id, body.aid, this.address!.port);
+            await this.options.manager.setAid(id, body.aid);
+            this.options.manager.log("info", "AID 关联已保存", { aid: body.aid, pluginId: id });
+          } catch (error) { this.options.manager.log("error", "AID 关联失败", { aid: body.aid, pluginId: id, error: error instanceof Error ? error.message : String(error) }); throw error; }
+          return this.json(res, 200, { ok: true });
         }
         if (method === "PATCH" && parts[3] === "config") { await this.options.manager.saveConfig(id, await this.body(req)); return this.json(res, 200, { ok: true }); }
         if (method === "GET" && parts[3] === "health") return this.json(res, 200, await this.options.manager.health(id));

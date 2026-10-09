@@ -154,9 +154,9 @@ export class PluginManager {
       const configPath = join(dataDir, "config.json"); let config: Record<string, unknown> = {};
       try { config = JSON.parse(await readFile(configPath, "utf8")); } catch { /* defaults */ }
       const pluginLogger: PluginLogger = {
-        info: (message, fields) => { this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
-        warn: (message, fields) => (this.options.logger ?? logger).warn(message, fields),
-        error: (message, fields) => (this.options.logger ?? logger).error(message, fields),
+        info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
+        warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
+        error: (message, fields) => { this.log("error", message, fields, id); (this.options.logger ?? logger).error(message, fields); },
       };
       await instance.activate({
         dataDir,

@@ -15,8 +15,9 @@ export async function runEc(args: string[]): Promise<any> {
 }
 
 export async function configureAidForPlugin(pluginId: string, aid: string, port: number, run = runEc): Promise<void> {
-  if (!aid || (pluginId !== "dsh" && pluginId !== "qwenwork")) return;
-  const path = pluginId === "dsh" ? "/dsh/v1" : "/v1";
+  if (!aid) return;
+  if (!/^[a-z0-9_-]+$/.test(pluginId)) throw new Error("插件 ID 格式无效");
+  const path = pluginId === "dsh" ? "/dsh/v1" : pluginId === "qwenwork" ? "/v1" : `/api/agents/${pluginId}/v1`;
   for (const [key, value] of [
     ["baseagents.ecagent.baseUrl", `http://127.0.0.1:${port}${path}`],
     ["baseagents.ecagent.apiKey", "mab-local"],
@@ -24,10 +25,10 @@ export async function configureAidForPlugin(pluginId: string, aid: string, port:
     ["active_baseagent", "ecagent"],
   ]) {
     const result = await run(["agent", "set", aid, key, value, "--format", "json"]);
-    if (!result?.ok) throw new Error(`配置 AID ${aid} 失败：${key}`);
+    if (!result?.ok) throw new Error(`配置 AID ${aid} 失败：${key}；${result?.code ?? ""} ${result?.error ?? "未知错误"}`);
   }
   const result = await run(["agent", "reload", aid, "--format", "json"]);
-  if (!result?.ok) throw new Error(`重载 AID ${aid} 失败`);
+  if (!result?.ok) throw new Error(`重载 AID ${aid} 失败：${result?.code ?? ""} ${result?.error ?? "未知错误"}`);
 }
 
 export async function listConnectedAids(run = runEc): Promise<string[]> {

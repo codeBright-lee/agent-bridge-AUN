@@ -24,7 +24,7 @@ export class DoubaoCdpClient implements DoubaoClient {
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
   private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs">> & Pick<DoubaoClientOptions, "fetchImpl">;
-  constructor(options: DoubaoClientOptions = {}) { this.options = { ...defaults, ...options, fetchImpl: options.fetchImpl }; }
+  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; }
   connected(): boolean { return Boolean(this.socket); }
   async connect(): Promise<void> {
     if (this.socket) return;

@@ -7,6 +7,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginManager } from "../src-ts/plugin-manager";
 
+test("豆包等 Agent 的 EvolCore 关联使用独立路由", async () => {
+  const calls: string[][] = [];
+  await configureAidForPlugin("doubao", "doubao-lih.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
+  assert.ok(calls.some((args) => args.includes("http://127.0.0.1:26107/api/agents/doubao/v1")));
+  await assert.rejects(configureAidForPlugin("doubao", "doubao-lih.agentid.cn", 26107, async (args) => args[1] === "reload" ? { ok: false, code: "AGENT_BUSY", error: "还有任务正在运行" } : { ok: true }), /AGENT_BUSY.*还有任务正在运行/);
+});
+
+test("通用 Agent 路由调用插件且关联失败进入日志", async () => {
+  const logs: unknown[][] = [];
+  const recordMessage = () => undefined;
+  const manager = { log: (...args: unknown[]) => logs.push(args), handle: async (id: string, request: any) => ({ text: `${id}:${request.task}` }), get: () => ({ record: { status: "ready" }, instance: { identity: { bind: async () => { throw new Error("目标 Agent 未启动"); } } } }) } as any;
+  manager.recordMessage = recordMessage;
+  const server = new ControlServer({ manager, port: 0 }); const address = await server.start();
+  try {
+    const base = `http://127.0.0.1:${address.port}`;
+    const reply = await fetch(`${base}/api/agents/doubao/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "测试" }] }) });
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).choices[0].message.content, "doubao:测试");
+    await fetch(`${base}/api/plugins/doubao/aid`, { method: "PATCH", body: JSON.stringify({ aid: "doubao-lih.agentid.cn" }) });
+    assert.ok(logs.some((args) => JSON.stringify(args).includes("目标 Agent 未启动")));
+  } finally { await server.stop(); }
+});
+
 test("control server exposes health and plugin list", async () => {
   const manager = { list: () => [{ id: "demo", version: "1.0.0", displayName: "Demo", status: "ready", capabilities: [] }] } as any;
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
@@ -148,7 +171,7 @@ test("创建和关联身份由通道插件执行", async () => {
     create: async (aid: string, owner: string) => { calls.push([aid, owner]); return { aid, status: "已创建", connection: "ready" }; },
     bind: async (...args: unknown[]) => { calls.push(args); },
   };
-  const manager = { get: () => ({ record: { status: "ready" }, instance: { identity } }), setAid: async (...args: unknown[]) => calls.push(args) } as any;
+  const manager = { log() {}, get: () => ({ record: { status: "ready" }, instance: { identity } }), setAid: async (...args: unknown[]) => calls.push(args) } as any;
   const server = new ControlServer({ manager, port: 0 });
   const address = await server.start();
   try {

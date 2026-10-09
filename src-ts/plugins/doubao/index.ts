@@ -3,7 +3,7 @@ import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.1",
+  version: "1.0.2",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -29,7 +29,7 @@ export class DoubaoPlugin {
     });
     try {
       await this.client.connect();
-      if (context.http) this.disposer = context.http.register({ method: "POST", path: "/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
+      if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
       this.state = "ready"; this.message = "";
     }
     catch (error) { this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error; }
