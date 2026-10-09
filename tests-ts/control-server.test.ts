@@ -205,19 +205,33 @@ test("配对码只能从本机取得且只能兑换一次", async () => {
     const base = `http://${address.host}:${address.port}`;
     const codeResponse = await fetch(`${base}/api/pair-code`);
     assert.equal(codeResponse.status, 200);
-    const { code } = await codeResponse.json() as { code: string };
+    const { code, expiresAt } = await codeResponse.json() as { code: string; expiresAt: number };
+    assert.ok(expiresAt - Date.now() > 9 * 60 * 1000);
+    assert.ok(expiresAt - Date.now() <= 10 * 60 * 1000);
     assert.match(code, /^\d{6}$/);
     const redeem = () => fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
     const [first, second] = await Promise.all([redeem(), redeem()]);
     assert.deepEqual([first.status, second.status].sort(), [200, 403]);
     const winner = first.status === 200 ? first : second;
-    const { token } = await winner.json() as { token: string };
+    const { token, expiresAt: loginExpiresAt } = await winner.json() as { token: string; expiresAt: number };
+    assert.ok(loginExpiresAt - Date.now() > 23 * 60 * 60 * 1000);
+    assert.ok(loginExpiresAt - Date.now() <= 24 * 60 * 60 * 1000);
     assert.notEqual(token, "secret");
     assert.equal((await fetch(`${base}/api/plugins`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
     assert.equal((await fetch(`${base}/api/plugins`)).status, 200);
     const next = await fetch(`${base}/api/pair-code`);
     assert.equal(next.status, 200);
-    assert.match((await next.json() as { code: string }).code, /^\d{6}$/);
+    const renewed = await next.json() as { code: string; expiresAt: number };
+    assert.match(renewed.code, /^\d{6}$/);
+    assert.ok(renewed.expiresAt - Date.now() > 9 * 60 * 1000);
+    const checkRemote = async () => {
+      const response: any = { setHeader() {}, end() {} };
+      await (server as any).handle({ url: "/api/health", method: "GET", headers: { host: "localhost", authorization: `Bearer ${token}` }, socket: { remoteAddress: "192.168.31.10" } }, response);
+      return response.statusCode;
+    };
+    assert.equal(await checkRemote(), 200);
+    (server as any).pairedTokens.set(token, Date.now() - 1);
+    assert.equal(await checkRemote(), 401);
   } finally { await server.stop(); }
 });
 

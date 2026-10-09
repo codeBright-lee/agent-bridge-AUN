@@ -15,7 +15,7 @@ export class ControlServer {
   private address?: ControlAddress;
   private pairingCode = String(randomInt(0, 1_000_000)).padStart(6, "0");
   private pairingExpiresAt = Date.now() + 10 * 60 * 1000;
-  private readonly pairedTokens = new Set<string>();
+  private readonly pairedTokens = new Map<string, number>();
   private pairingUsed = false;
   private pairingFailures = 0;
   constructor(private readonly options: ControlServerOptions) { this.server = createServer((req, res) => { void this.handle(req, res); }); }
@@ -42,11 +42,14 @@ export class ControlServer {
           return this.json(res, 403, { ok: false, reason: "配对码无效或已过期" });
         }
         this.pairingUsed = true;
-        const token = randomBytes(32).toString("hex"); this.pairedTokens.add(token);
-        return this.json(res, 200, { ok: true, token });
+        const token = randomBytes(32).toString("hex");
+        const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+        for (const [storedToken, expiry] of this.pairedTokens) if (expiry <= Date.now()) this.pairedTokens.delete(storedToken);
+        this.pairedTokens.set(token, expiresAt);
+        return this.json(res, 200, { ok: true, token, expiresAt });
       }
       const authorization = req.headers.authorization;
-      const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && this.pairedTokens.has(authorization.slice(7)));
+      const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(authorization.slice(7)) ?? 0) > Date.now());
       if (this.options.token && !isLoopback(req.socket.remoteAddress) && !authorized && !(method === "GET" && url.pathname.startsWith("/abweb"))) return this.json(res, 401, { error: "unauthorized" });
       if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
         const id = decodeURIComponent(parts[2]);

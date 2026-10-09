@@ -1,6 +1,6 @@
 {
   "id": "abweb",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "management",
   "displayName": "Agent Bridge Web",
   "entry": "dist/index.js",
