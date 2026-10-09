@@ -15,6 +15,8 @@ import { LogStore } from "./log-store";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
+export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
+export interface UpdatePolicy { mode: UpdatePolicyMode; }
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
@@ -29,6 +31,27 @@ export class PluginManager {
   readonly logs: LogStore;
   constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
+  async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
+  async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
+  async downloadPackage(packageName: string, version?: string): Promise<string> {
+    if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
+    if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
+    const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest");
+    await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true });
+    this.log("info", `开始下载插件：${packageName}`, { version }, "插件升级");
+    try {
+      const spec = version ? `${packageName}@${version}` : packageName;
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec], { shell: true });
+      else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec]);
+      const candidate = join(target, "node_modules", packageName);
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string } };
+      if (meta.name !== packageName || !meta.version || (version && meta.version !== version) || !meta.agentBridge?.plugin) throw new AgentError("npm 包声明无效");
+      const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
+      if (manifest.id !== packageName.slice("agent-bridge-".length) || manifest.version !== meta.version) throw new AgentError("npm 包与插件清单不匹配");
+      this.log("info", `插件下载完成：${manifest.id}`, { packageName, version: meta.version }, "插件升级"); return target;
+    } catch (error) { await rm(target, { recursive: true, force: true }); this.log("error", `插件下载失败：${packageName}`, { error: error instanceof Error ? error.message : String(error) }, "插件升级"); throw error; }
+  }
+  async cachedPackage(packageName: string, version?: string): Promise<string | undefined> { const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest"); return existsSync(join(target, "node_modules", packageName)) ? target : undefined; }
   async discover(): Promise<PluginRecord[]> {
     await mkdir(this.root, { recursive: true });
     await this.discoverNpmPackages();
@@ -71,16 +94,14 @@ export class PluginManager {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (!resolve(loaded.record.path).startsWith(resolve(this.options.stateDir, "npm"))) throw new AgentError("内置插件不能通过 npm 升级");
     const prefix = join(this.options.stateDir, "npm", packageName);
-    const staging = join(this.options.stateDir, "npm", `.staging-${packageName}-${Date.now()}`);
+    const cached = await this.cachedPackage(packageName, version);
+    const staging = cached ?? join(this.options.stateDir, "npm", `.staging-${packageName}-${Date.now()}`);
     const backup = `${prefix}.backup-${Date.now()}`;
     let stopped = false;
     this.log("info", `开始升级插件：${id}`, { packageName, version }, "插件升级");
     await mkdir(staging, { recursive: true });
     try {
-      const spec = version ? `${packageName}@${version}` : packageName;
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec], { shell: true });
-      else await execFileAsync("npm", ["install", "--prefix", staging, "--no-save", "--ignore-scripts", spec]);
-      this.log("info", `插件下载完成：${id}`, { packageName, version }, "插件升级");
+      if (!cached) await this.downloadPackage(packageName, version).then((downloaded) => rename(downloaded, staging));
       const candidate = join(staging, "node_modules", packageName);
       const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version)) throw new AgentError("npm 包名称或版本与请求不匹配");
@@ -330,3 +351,5 @@ export class PluginManager {
   private async exists(path: string): Promise<boolean> { try { await readFile(join(path, "plugin.json")); return true; } catch { return false; } }
   private async existsDir(path: string): Promise<boolean> { try { await readdir(path); return true; } catch { return false; } }
 }
+
+function isUpdatePolicy(value: unknown): value is UpdatePolicy { return Boolean(value && typeof value === "object" && ["auto-install", "download-only", "manual"].includes((value as { mode?: unknown }).mode as string)); }

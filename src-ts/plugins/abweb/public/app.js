@@ -15,6 +15,8 @@
     const picker = node("#plugin-picker");
     const aidList = node("#aids");
     const versionsNode = node("#versions");
+    const policyNode = node("#update-policy");
+    const policyStatusNode = node("#update-policy-status");
     const loginExpiry = Number(localStorage.getItem("mab-login-expires-at") ?? 0);
     if (loginExpiry <= Date.now()) {
         localStorage.removeItem("mab-login-token");
@@ -120,9 +122,11 @@
         loading = true;
         try {
             error("");
-            const [health, plugins, identities, messages, versions] = await Promise.all([
-                request("/api/health"), request("/api/plugins"), request("/api/aids"), request("/api/messages"), request("/api/versions"),
+            const [health, plugins, identities, messages, versions, policy] = await Promise.all([
+                request("/api/health"), request("/api/plugins"), request("/api/aids"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"),
             ]);
+            policyNode.value = policy.mode;
+            policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
             renderVersions(versions);
             pluginVersions = Object.fromEntries((versions.plugins ?? []).map((plugin) => [plugin.id, plugin.versionStatus]));
             node("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
@@ -235,8 +239,10 @@
             }
             const controls = document.createElement("div");
             controls.className = "controls";
-            if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules"))
+            if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) {
                 controlsUpgrade(plugin.id);
+                controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); }));
+            }
             const select = document.createElement("select");
             select.setAttribute("aria-label", `${plugin.id} 的 AID`);
             select.append(new Option("不绑定 AID", ""), ...aids.map((aid) => new Option(aid, aid)));
@@ -313,6 +319,7 @@
         void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
     node("#refresh").onclick = () => void load();
     node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(() => load()).catch((cause) => error(String(cause)));
+    node("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));
     node("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？"))
         void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
     picker.onchange = () => renderPlugins(plugins);

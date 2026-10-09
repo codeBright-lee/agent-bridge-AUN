@@ -111,16 +111,19 @@ async function serve(): Promise<number> {
 
 async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
   try {
+    const policy = await manager.updatePolicy();
     const statuses = await manager.checkPackageUpdates();
     for (const status of statuses.slice(1)) {
       if (status.state !== "update-available") continue;
       const plugin = manager.list().find((record) => record.packageName === status.packageName);
       if (!plugin) continue;
-      if (!plugin.autoUpdate) {
+      if (policy.mode === "manual" || (!plugin.autoUpdate && policy.mode === "auto-install")) {
         manager.log("info", `第三方插件有可用更新：${plugin.id}`, { packageName: status.packageName, version: status.latestVersion }, "升级检查");
         continue;
       }
       try {
+        if (policy.mode === "download-only") { await manager.downloadPackage(status.packageName, status.latestVersion); continue; }
+        if (!plugin.autoUpdate) { manager.log("info", `第三方插件有可用更新：${plugin.id}`, { packageName: status.packageName, version: status.latestVersion }, "升级检查"); continue; }
         await manager.upgradePackage(plugin.id, status.packageName, status.latestVersion);
         logger.info(`插件已升级：${plugin.id}`, { version: status.latestVersion });
       } catch (error) {
