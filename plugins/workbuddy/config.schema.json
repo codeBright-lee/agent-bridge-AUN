@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "transport": { "type": "string", "enum": ["auto", "cli", "cdp"], "default": "auto" },
+    "cliPath": { "type": "string", "description": "CodeBuddy CLI 路径" },
+    "model": { "type": "string", "description": "CLI 模型 ID" },
+    "executablePath": { "type": "string", "description": "WorkBuddy.exe 路径，省略时自动查找" },
+    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9229 },
+    "autoStart": { "type": "boolean", "default": true, "description": "未连接时自动启动 WorkBuddy" },
+    "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000 },
+    "timeoutMs": { "type": "integer", "minimum": 1, "default": 240000, "description": "单次回复超时时间（毫秒）" }
+  },
+  "additionalProperties": false
+}
