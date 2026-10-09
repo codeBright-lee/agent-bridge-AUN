@@ -7,7 +7,6 @@
     const logsEmpty = node("#logs-empty");
     const logsPageNode = node("#logs-page");
     const errorNode = node("#error");
-    const tokenNode = node("#token");
     const pairCodeNode = node("#pair-code");
     const packageSearchNode = node("#package-search");
     const catalogNode = node("#catalog");
@@ -22,7 +21,7 @@
         localStorage.removeItem("mab-login-token");
         localStorage.removeItem("mab-login-expires-at");
     }
-    tokenNode.value = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
+    let authToken = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
     let aids = [];
     let plugins = [];
     let pluginConfigs = {};
@@ -93,14 +92,14 @@
     async function request(path, method = "GET", body) {
         const response = await fetch(path, { method, headers: {
                 accept: "application/json", ...(body ? { "content-type": "application/json" } : {}),
-                ...(tokenNode.value ? { authorization: `Bearer ${tokenNode.value}` } : {}),
+                ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
             }, ...(body ? { body: JSON.stringify(body) } : {}) });
         const data = await response.json();
         if (response.status === 401) {
             localStorage.removeItem("mab-login-token");
             localStorage.removeItem("mab-login-expires-at");
             sessionStorage.removeItem("mab-token");
-            tokenNode.value = "";
+            authToken = "";
             node("#access-panel").hidden = false;
             throw new Error("登录已过期，请重新配对");
         }
@@ -323,13 +322,12 @@
     node("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？"))
         void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
     picker.onchange = () => renderPlugins(plugins);
-    node("#save-token").onclick = () => { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); sessionStorage.setItem("mab-token", tokenNode.value); void load(); };
     node("#pair-button").onclick = () => {
         const code = pairCodeNode.value.trim();
         if (!/^\d{6}$/.test(code))
             return error("请输入 6 位配置码");
         void request("/api/pair", "POST", { code }).then((result) => {
-            tokenNode.value = result.token;
+            authToken = result.token;
             sessionStorage.removeItem("mab-token");
             localStorage.setItem("mab-login-token", result.token);
             localStorage.setItem("mab-login-expires-at", String(result.expiresAt));

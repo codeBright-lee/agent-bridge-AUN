@@ -8,7 +8,6 @@
   const logsEmpty = node<HTMLParagraphElement>("#logs-empty");
   const logsPageNode = node<HTMLSpanElement>("#logs-page");
   const errorNode = node<HTMLParagraphElement>("#error");
-  const tokenNode = node<HTMLInputElement>("#token");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
   const packageSearchNode = node<HTMLInputElement>("#package-search");
   const catalogNode = node<HTMLDivElement>("#catalog");
@@ -20,7 +19,7 @@
   const policyStatusNode = node<HTMLSpanElement>("#update-policy-status");
   const loginExpiry = Number(localStorage.getItem("mab-login-expires-at") ?? 0);
   if (loginExpiry <= Date.now()) { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); }
-  tokenNode.value = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
+  let authToken = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
   let aids: string[] = [];
   let plugins: Plugin[] = [];
   let pluginConfigs: Record<string, { aid?: string; identities?: string[]; bindings?: Record<string, string> }> = {};
@@ -65,12 +64,12 @@
   async function request(path: string, method = "GET", body?: unknown): Promise<any> {
     const response = await fetch(path, { method, headers: {
       accept: "application/json", ...(body ? { "content-type": "application/json" } : {}),
-      ...(tokenNode.value ? { authorization: `Bearer ${tokenNode.value}` } : {}),
+      ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
     }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await response.json();
     if (response.status === 401) {
       localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at");
-      sessionStorage.removeItem("mab-token"); tokenNode.value = "";
+      sessionStorage.removeItem("mab-token"); authToken = "";
       node<HTMLElement>("#access-panel").hidden = false;
       throw new Error("登录已过期，请重新配对");
     }
@@ -210,12 +209,11 @@
   node<HTMLButtonElement>("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？")) void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
   picker.onchange = () => renderPlugins(plugins);
-  node<HTMLButtonElement>("#save-token").onclick = () => { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); sessionStorage.setItem("mab-token", tokenNode.value); void load(); };
   node<HTMLButtonElement>("#pair-button").onclick = () => {
     const code = pairCodeNode.value.trim();
     if (!/^\d{6}$/.test(code)) return error("请输入 6 位配置码");
     void request("/api/pair", "POST", { code }).then((result) => {
-      tokenNode.value = result.token; sessionStorage.removeItem("mab-token"); localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; return load();
+      authToken = result.token; sessionStorage.removeItem("mab-token"); localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; return load();
     }).catch((cause) => error(String(cause)));
   };
   node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
