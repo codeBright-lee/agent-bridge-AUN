@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
-import type { Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
+import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { DuplicateTracker, normalizeAunMessage } from "./messages";
+import { configureAidForPlugin, listConnectedAids } from "./evolcore";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -26,7 +27,7 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.0", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -54,8 +55,10 @@ export class AunPlugin implements Plugin {
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private client?: InstanceType<AunSdk["AUNClient"]>;
-  private subscription?: { unsubscribe(): void };
+  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
+  private readonly identities = new Set<string>();
+  private bindings: Record<string, string> = {};
+  private creating = false;
   private unregister?: () => void;
   private ingress?: ChannelIngress;
   private aid = "";
@@ -65,6 +68,72 @@ export class AunPlugin implements Plugin {
   private readonly seen = new DuplicateTracker();
 
   constructor(options: { sdk?: AunSdk; ingress?: ChannelIngress } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+
+  readonly identity: ChannelIdentity = {
+    list: async () => ({
+      evolcore: (await listConnectedAids().catch((error) => {
+        this.context?.logger.warn("查询 EvolCore 已连接身份失败", { error: safeError(error) });
+        return [];
+      })).filter((aid) => !this.identities.has(aid)),
+      muAgentBridge: [...this.clients.keys()].sort(),
+      localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
+    }),
+    create: async (aid, owner) => {
+      if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
+      if (this.creating) throw new Error("正在创建身份，请稍后再试");
+      this.creating = true;
+      try {
+        if (!this.identities.has(aid)) {
+          const result = await this.store!.register({ aid, type: "agent", owner });
+          if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+          const ownership = result.data?.ownership_status ?? result.data?.state ?? result.data?.operation_state;
+          if (ownership && ownership !== "active") return { aid, status: "等待 Owner 确认", operation_id: result.data?.operation_id };
+          const loaded = this.store!.load(aid);
+          if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "注册后未能加载本地身份");
+          this.identities.add(aid);
+          this.config.aid = this.aid = aid;
+          this.config.owner_aid = owner;
+          this.config.aun_path = this.path();
+          await this.persist();
+          this.context?.logger.info("AUN 身份已创建", { aid, owner });
+        }
+        if (!this.clients.has(aid)) await this.connectAid(aid);
+        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded" };
+      } finally { this.creating = false; }
+    },
+    bind: async (pluginId, aid, port) => {
+      if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
+      const previous = this.bindings;
+      this.bindings = { ...previous };
+      try {
+      if (aid) {
+        if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
+        if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
+        if (this.identities.has(aid)) {
+          if (!this.clients.has(aid)) await this.connectAid(aid);
+          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
+          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+          this.bindings[aid] = pluginId;
+        } else {
+          if (pluginId !== "dsh" && pluginId !== "qwenwork") throw new Error("该插件暂不支持 EvolCore 身份路由，请使用 AUN 插件创建的身份");
+          if (!(await listConnectedAids()).includes(aid)) throw new Error("AID 当前未连接");
+          await configureAidForPlugin(pluginId, aid, port);
+          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+        }
+      } else {
+        for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+      }
+      await this.persist();
+      } catch (error) { this.bindings = previous; this.config.bindings = previous; throw error; }
+      this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+    },
+  };
+
+  private async persist(): Promise<void> {
+    this.config.identities = [...this.identities].sort();
+    this.config.bindings = this.bindings;
+    await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
+  }
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
@@ -84,31 +153,36 @@ export class AunPlugin implements Plugin {
     const disposer = context.http.register({ method: "POST", path: "/api/plugins/aun/aid", handler: this.createAid });
     if (typeof disposer === "function") this.unregister = disposer;
     this.aid = typeof this.config.aid === "string" ? this.config.aid.trim() : "";
-    if (this.aid) await this.connectAid(this.aid);
+    this.bindings = this.config.bindings && typeof this.config.bindings === "object" && !Array.isArray(this.config.bindings) ? { ...this.config.bindings as Record<string, string> } : {};
+    for (const aid of Array.isArray(this.config.identities) ? this.config.identities : []) {
+      if (typeof aid === "string" && aidPattern.test(aid)) this.identities.add(aid);
+    }
+    if (this.aid) this.identities.add(this.aid);
+    for (const aid of this.identities) await this.connectAid(aid);
   }
 
   private async connectAid(aid: string): Promise<void> {
     try {
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
-      this.client = new this.sdk!.AUNClient(loaded.data.aid);
-      this.subscription = this.client.on("message.received", (payload) => this.onMessage(payload));
-      await this.client.connect();
+      const client = new this.sdk!.AUNClient(loaded.data.aid);
+      const subscription = client.on("message.received", (payload) => this.onMessage(payload, aid));
+      try { await client.connect(); }
+      catch (error) { subscription.unsubscribe(); await client.close(); throw error; }
+      this.clients.set(aid, { client, subscription });
       this.status = "ready";
       this.healthMessage = "已连接";
     } catch (error) {
       this.status = "degraded";
       this.healthMessage = safeError(error);
       this.context?.logger.warn("AUN 通道连接失败", { error: this.healthMessage });
-      await this.closeClient();
     }
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
-    this.subscription?.unsubscribe();
-    this.subscription = undefined;
-    await this.closeClient();
+    for (const { client, subscription } of this.clients.values()) { subscription.unsubscribe(); await client.close(); }
+    this.clients.clear();
     await this.store?.close();
     this.store = undefined;
     this.unregister?.();
@@ -118,7 +192,7 @@ export class AunPlugin implements Plugin {
   }
 
   async health(): Promise<PluginHealth> {
-    return { status: this.status, message: this.healthMessage, details: { aid: this.aid || undefined, connected: this.status === "ready" } };
+    return { status: this.clients.size ? "ready" : this.status, message: this.healthMessage, details: { aid: this.aid || undefined, connected: this.clients.size > 0, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings } };
   }
 
   async handle(_request: AgentRequest): Promise<AgentResponse> { throw new Error("AUN 是入站通道插件"); }
@@ -146,47 +220,37 @@ export class AunPlugin implements Plugin {
     }
     const aid = input && typeof input === "object" && typeof (input as Record<string, unknown>).aid === "string" ? ((input as Record<string, unknown>).aid as string).trim() : "";
     if (!aidPattern.test(aid)) return this.json(response, 400, { error: "AID 格式无效" });
-    if (this.aid && aid !== this.aid) return this.json(response, 409, { error: "创建其他身份前请先停止当前 AID" });
-    if (aid === this.aid) return this.json(response, 200, { aid, status: "existing", connection: this.status });
     try {
       const body = input as Record<string, unknown>;
-      const owner = typeof body.owner_aid === "string" && body.owner_aid.trim()
-        ? body.owner_aid.trim()
+      const requestedOwner = body.owner_aid ?? body.ownerAid;
+      const owner = typeof requestedOwner === "string" && requestedOwner.trim()
+        ? requestedOwner.trim()
         : typeof this.config.owner_aid === "string" ? this.config.owner_aid.trim() : "";
       if (!owner) return this.json(response, 400, { error: "创建 AID 时必须提供 Owner AID" });
       if (!aidPattern.test(owner)) return this.json(response, 400, { error: "Owner AID 格式无效" });
-      const result = await this.store!.register({ aid, type: "agent", owner });
-      if (!result.ok) return this.json(response, 502, { error: result.error?.code ?? "注册失败", message: redact(result.error?.message ?? "AID 注册失败") });
-      if (result.data?.ownership_status !== "active") return this.json(response, 202, { aid, owner, status: "等待 Owner 确认", operation_id: result.data?.operation_id });
-      this.config.aid = aid;
-      this.config.owner_aid = owner;
-      this.config.aun_path = this.path();
-      await mkdir(this.context!.dataDir, { recursive: true });
-      await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
-      this.aid = aid;
-      await this.connectAid(aid);
-      return this.json(response, 201, { aid, status: "已创建", connection: this.status });
+      const result = await this.identity.create(aid, owner);
+      return this.json(response, result.status === "等待 Owner 确认" ? 202 : 201, result);
     } catch (error) {
       this.context?.logger.warn("AUN AID 注册失败", { error: safeError(error) });
       return this.json(response, 502, { error: safeError(error) });
     }
   };
 
-  private async onMessage(payload: unknown): Promise<void> {
-    const message = normalizeAunMessage(payload, this.aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
-    if (!message || !this.seen.add(message.messageId ?? "")) return;
+  private async onMessage(payload: unknown, aid: string): Promise<void> {
+    const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
+    if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
     const channelMessage: ChannelMessage = {
       channel: "aun", peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
-      agentPlugin: typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork",
+      agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
       reply: async (text) => {
         if (!text.trim()) return;
         const payload: Record<string, unknown> = { type: "text", text };
         if (message.threadId) payload.thread_id = message.threadId;
         const params = { to: message.peerId, payload, encrypt: true };
-        try { await this.client!.call("message.send", params); }
+        try { await this.clients.get(aid)!.client.call("message.send", params); }
         catch (error) {
           if (!this.isE2eeError(error)) throw error;
-          await this.client!.call("message.send", { ...params, encrypt: false });
+          await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
         }
       },
     };
@@ -198,12 +262,6 @@ export class AunPlugin implements Plugin {
     const sdk = this.sdk!;
     return [sdk.E2EEError, sdk.E2EEDecryptFailedError, sdk.E2EEDegradedError].some((type) => !!type && error instanceof type)
       || (error instanceof Error && /^(E2EE|E2EE[A-Za-z]+Error)/.test(error.name));
-  }
-
-  private async closeClient(): Promise<void> {
-    const client = this.client;
-    this.client = undefined;
-    if (client) await client.close();
   }
 
   private json(response: import("node:http").ServerResponse, status: number, value: Record<string, unknown>): void {

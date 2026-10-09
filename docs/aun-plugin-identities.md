@@ -1,0 +1,21 @@
+# AUN 插件与 AID 身份管理
+
+## 安装与调用边界
+
+从 ABWeb 的 npm 插件目录安装 `agent-bridge-aun`，然后启动该通道插件。也可安装本地插件目录。核心不创建 AUN 身份、不连接 AUN、不执行 `ec agent new/set/reload`；注册、连接、状态查询、关联和消息收发由 AUN 插件负责。
+
+未安装、未启动或旧版本未提供身份管理接口时，创建按钮禁用，接口提示安装并启动 AUN 插件。核心仍只读扫描 `EVOLCORE_HOME/AIDs`，默认 `~/.evolcore/AIDs`，仅检查私钥文件是否存在，不读取或返回私钥。扫描结果标记“本地身份”，不会作为已连接身份。
+
+## 创建与成功标准
+
+填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。
+
+SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。明确返回待确认的 `ownership_status`、`state` 或 `operation_state` 时返回 HTTP 202 和操作编号，页面不会误报已创建或已连接。当前 SDK 如要求 Owner 确认，插件不会绕过服务端规则。
+
+## 关联与重启
+
+插件支持多个自己创建的 AID，各身份拥有独立 AUN 客户端和 Agent 关联。关联保存在 AUN 插件数据目录的 `config.json` 中，重启后恢复。来信由指定 Agent 处理，回复通过原 AUN 身份发回来源 Peer；请求、回复和错误进入通信记录。
+
+EvolCore 的已连接身份由 AUN 插件查询。其 DSH、千问办公关联仍兼容既有 ecagent HTTP 路由；本地未连接身份不会混入已连接列表。其他 Agent 可关联 AUN 插件自己创建的身份，当前不提供其 EvolCore 路由。
+
+ABWeb 创建成功后立即刷新；页面可见时每 10 秒刷新身份、插件和通信状态，定时刷新不重复查询 npm 插件目录。创建操作期间暂停定时刷新，提交按钮禁止重复点击。

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ControlServer, configureAidForPlugin, listConnectedAids, listExistingAids } from "../src-ts/control-server";
+import { ControlServer, listExistingAids } from "../src-ts/control-server";
+import { configureAidForPlugin, listConnectedAids } from "../src-ts/plugins/aun/evolcore";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,6 +122,44 @@ test("creating an AID requires both identity and owner AID", async () => {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }),
     });
     assert.equal(response.status, 400);
+  } finally { await server.stop(); }
+});
+
+test("未启动 AUN 插件时不能创建，仍可扫描本地身份", async () => {
+  const manager = { get: () => undefined, list: () => [] } as any;
+  const server = new ControlServer({ manager, port: 0 });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn", ownerAid: "owner.agentid.cn" }) });
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /AUN/);
+    const identities = await (await fetch(`${base}/api/aids`)).json();
+    assert.equal(identities.canCreate, false);
+    assert.deepEqual(identities.aids, []);
+    assert.ok(Array.isArray(identities.localAids));
+  } finally { await server.stop(); }
+});
+
+test("创建和关联身份由通道插件执行", async () => {
+  const calls: unknown[] = [];
+  const identity = {
+    list: async () => ({ evolcore: [], muAgentBridge: ["new.agentid.cn"] }),
+    create: async (aid: string, owner: string) => { calls.push([aid, owner]); return { aid, status: "已创建", connection: "ready" }; },
+    bind: async (...args: unknown[]) => { calls.push(args); },
+  };
+  const manager = { get: () => ({ record: { status: "ready" }, instance: { identity } }), setAid: async (...args: unknown[]) => calls.push(args) } as any;
+  const server = new ControlServer({ manager, port: 0 });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn", ownerAid: "owner.agentid.cn" }) });
+    assert.equal(response.status, 201);
+    assert.deepEqual(calls[0], ["new.agentid.cn", "owner.agentid.cn"]);
+    const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }) });
+    assert.equal(bound.status, 200);
+    assert.deepEqual(calls[1], ["dsh", "new.agentid.cn", address.port]);
+    assert.deepEqual(calls[2], ["dsh", "new.agentid.cn"]);
   } finally { await server.stop(); }
 });
 

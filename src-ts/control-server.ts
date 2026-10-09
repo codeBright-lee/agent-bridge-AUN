@@ -1,47 +1,11 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
-import { readdir, access } from "node:fs/promises";
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { spawn } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { PluginManager } from "./plugin-manager";
+import { listExistingAids } from "./local-aids";
+export { listExistingAids } from "./local-aids";
 
-const execFileAsync = promisify(execFile);
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
-
-async function runEc(args: string[]): Promise<any> {
-  const command = process.platform === "win32" ? process.env.ComSpec ?? "cmd.exe" : "ec";
-  const argv = process.platform === "win32" ? ["/d", "/s", "/c", `ec ${args.join(" ")}`] : args;
-  try {
-    const { stdout } = await execFileAsync(command, argv, { timeout: 120_000, maxBuffer: 1024 * 1024 });
-    return JSON.parse(stdout);
-  } catch (error) {
-    const stdout = (error as { stdout?: string }).stdout;
-    if (stdout) {
-      try { return JSON.parse(stdout); } catch { /* 保留原始命令错误 */ }
-    }
-    throw error;
-  }
-}
-
-export async function configureAidForPlugin(pluginId: string, aid: string, port: number, run: (args: string[]) => Promise<any> = runEc): Promise<void> {
-  if (!aid || (pluginId !== "dsh" && pluginId !== "qwenwork")) return;
-  const model = pluginId === "dsh" ? "dsh" : "qwenwork";
-  const path = pluginId === "dsh" ? "/dsh/v1" : "/v1";
-  const settings = [
-    ["baseagents.ecagent.baseUrl", `http://127.0.0.1:${port}${path}`],
-    ["baseagents.ecagent.apiKey", "mab-local"],
-    ["baseagents.ecagent.model", model],
-    ["active_baseagent", "ecagent"],
-  ];
-  for (const [key, value] of settings) {
-    const result = await run(["agent", "set", aid, key, value, "--format", "json"]);
-    if (!result?.ok) throw new Error(`配置 AID ${aid} 失败：${key}`);
-  }
-  const reloaded = await run(["agent", "reload", aid, "--format", "json"]);
-  if (!reloaded?.ok) throw new Error(`重载 AID ${aid} 失败：${reloaded?.error ?? reloaded?.code ?? "未知错误"}`);
-}
 
 export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; token?: string; }
 export interface ControlAddress { host: string; port: number; }
@@ -104,17 +68,18 @@ export class ControlServer {
         return this.json(res, 200, await this.options.manager.logs.page(page, pageSize));
       }
       if (method === "GET" && url.pathname === "/api/aids") {
-        const aids = await listConnectedAids();
-        const created = new Set(await this.options.manager.createdAids?.() ?? []);
-        return this.json(res, 200, { aids, groups: { evolcore: aids.filter((aid) => !created.has(aid)), muAgentBridge: aids.filter((aid) => created.has(aid)) } });
+        const identity = this.identity();
+        const groups = identity ? await identity.list() : { evolcore: [], muAgentBridge: [] };
+        const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge])];
+        return this.json(res, 200, { aids, groups, localAids: (await listExistingAids()).filter((aid) => !aids.includes(aid)), canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
       }
       if (method === "POST" && url.pathname === "/api/aids") {
         const body = await this.body(req) as { aid?: unknown; ownerAid?: unknown };
         if (typeof body.aid !== "string" || !AID_PATTERN.test(body.aid) || typeof body.ownerAid !== "string" || !AID_PATTERN.test(body.ownerAid)) return this.json(res, 400, { error: "需要有效的 AID 和 owner AID" });
-        const project = join(homedir(), ".mab", "projects", body.aid);
-        const result = await runEc(["agent", "new", body.aid, "--non-interactive", "--owner", body.ownerAid, "--project", project, "--name", body.aid, "--description", `mu-agent-bridge 的 ${body.aid} Agent`, "--format", "json"]);
-        if (result.ok) await this.options.manager.recordCreatedAid(body.aid);
-        return this.json(res, result.ok ? 201 : 400, result);
+        const identity = this.identity();
+        if (!identity) return this.json(res, 409, { error: "请先安装并启动 AUN 插件，才能创建 AID" });
+        const result = await identity.create(body.aid, body.ownerAid);
+        return this.json(res, result.status === "等待 Owner 确认" ? 202 : result.status === "existing" ? 200 : 201, result);
       }
       if (method === "GET" && url.pathname === "/api/plugins") return this.json(res, 200, { ok: true, plugins: this.options.manager.list() });
       if (method === "GET" && url.pathname === "/api/plugins/catalog") return this.json(res, 200, { ok: true, plugins: await this.options.manager.searchPackages(url.searchParams.get("q") ?? "") });
@@ -129,9 +94,11 @@ export class ControlServer {
         if (method === "GET" && parts[3] === "config") return this.json(res, 200, maskSecrets(await this.options.manager.config(id)));
         if (method === "PATCH" && parts[3] === "aid") {
           const body = await this.body(req) as { aid?: unknown };
-          if (typeof body.aid !== "string" || (body.aid && !(await listConnectedAids()).includes(body.aid))) return this.json(res, 400, { error: "AID 当前未连接" });
+          if (typeof body.aid !== "string" || (body.aid && !AID_PATTERN.test(body.aid))) return this.json(res, 400, { error: "AID 格式无效" });
           if (body.aid && (id === "dsh" || id === "qwenwork") && this.options.manager.get(id)?.record.status !== "ready") return this.json(res, 409, { error: "插件未启动" });
-          await configureAidForPlugin(id, body.aid, this.address!.port);
+          const identity = this.identity();
+          if (body.aid && !identity) return this.json(res, 409, { error: "请先安装并启动 AUN 插件，才能关联 AID" });
+          if (identity) await identity.bind(id, body.aid, this.address!.port);
           await this.options.manager.setAid(id, body.aid); return this.json(res, 200, { ok: true });
         }
         if (method === "PATCH" && parts[3] === "config") { await this.options.manager.saveConfig(id, await this.body(req)); return this.json(res, 200, { ok: true }); }
@@ -143,31 +110,16 @@ export class ControlServer {
       return this.json(res, 404, { error: "not found" });
     } catch (error) { const status = (error as { statusCode?: number }).statusCode ?? 400; return this.json(res, status, { error: error instanceof Error ? error.message : String(error) }); }
   }
+  private identity() {
+    const loaded = this.options.manager.get("aun");
+    return loaded?.record.status === "ready" ? loaded.instance?.identity : undefined;
+  }
   private async body(req: IncomingMessage): Promise<any> { let raw = ""; for await (const chunk of req) raw += chunk; if (!raw) return {}; try { return JSON.parse(raw); } catch { throw new Error("invalid JSON body"); } }
   private json(res: ServerResponse, status: number, value: unknown): void { res.statusCode = status; res.setHeader("content-type", "application/json; charset=utf-8"); res.end(JSON.stringify(value)); }
 }
 
 function isLoopback(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
-}
-
-export async function listExistingAids(): Promise<string[]> {
-  const root = resolve(process.env.EVOLCORE_HOME ?? join(homedir(), ".evolcore"), "AIDs");
-  let names: string[];
-  try { names = await readdir(root); } catch { return []; }
-  const available = await Promise.all(names.filter((name) => /^[a-zA-Z0-9.-]+$/.test(name)).map(async (name) => {
-    try { await access(join(root, name, "private", "key.json")); return name; } catch { return undefined; }
-  }));
-  return available.filter((name): name is string => Boolean(name)).sort();
-}
-
-export async function listConnectedAids(run: (args: string[]) => Promise<any> = runEc): Promise<string[]> {
-  const result = await run(["agent", "list", "--format", "json"]);
-  if (!result.ok || !Array.isArray(result.agents)) throw new Error("读取 EvolCore Agent 列表失败");
-  const candidates = result.agents.filter((agent: any) => agent.status === "running" && typeof agent.aid === "string" && AID_PATTERN.test(agent.aid) && agent.channels?.some((channel: string) => channel.startsWith("aun#")));
-  const details = await Promise.all(candidates.map((agent: any) => run(["agent", "show", agent.aid, "--format", "json"]).catch(() => null)));
-  const local = new Set(await listExistingAids());
-  return details.filter((detail: any) => detail?.ok && detail.status === "running" && detail.connection?.status === "connected" && local.has(detail.aid)).map((detail: any) => detail.aid).sort();
 }
 
 function maskSecrets(value: unknown): unknown {

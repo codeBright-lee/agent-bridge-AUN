@@ -22,6 +22,9 @@
     let pluginVersions = {};
     let logPage = 1;
     let logHasNext = false;
+    let loading = false;
+    let creatingAid = false;
+    let canCreateAid = false;
     const installingPackages = new Set();
     function error(message) { errorNode.textContent = message; errorNode.hidden = !message; }
     async function loadCatalog() {
@@ -98,7 +101,10 @@
         item.onclick = () => { void run().catch((cause) => error(String(cause))); };
         return item;
     }
-    async function load() {
+    async function load(refreshCatalog = true) {
+        if (loading)
+            return;
+        loading = true;
         try {
             error("");
             const [health, plugins, identities, messages, versions] = await Promise.all([
@@ -109,11 +115,15 @@
             node("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
             node("#access-panel").hidden = true;
             aids = identities.aids ?? [];
+            canCreateAid = Boolean(identities.canCreate);
+            node('#create-aid-form button[type="submit"]').disabled = !canCreateAid || creatingAid;
+            node("#aid-plugin-status").textContent = identities.message || "";
             const installed = plugins.plugins ?? [];
             pluginConfigs = Object.fromEntries(await Promise.all(installed.map(async (plugin) => [plugin.id, await request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`)])));
-            renderPlugins(installed);
+            if (refreshCatalog)
+                renderPlugins(installed);
             const groups = identities.groups ?? { evolcore: aids, muAgentBridge: [] };
-            aidList.replaceChildren(...[["EvolCore", groups.evolcore], ["mu-agent-bridge", groups.muAgentBridge]].flatMap(([label, values]) => {
+            aidList.replaceChildren(...[["EvolCore · 已连接", groups.evolcore], ["mu-agent-bridge · 已连接", groups.muAgentBridge], ["EvolCore · 本地身份", identities.localAids ?? []], ["mu-agent-bridge · 未连接", groups.localMuAgentBridge ?? []]].flatMap(([label, values]) => {
                 const items = values.map((aid) => {
                     const item = document.createElement("tr");
                     item.className = "aid-row";
@@ -121,14 +131,16 @@
                     name.textContent = aid;
                     const source = document.createElement("td");
                     source.textContent = String(label);
-                    const linked = installed.filter((plugin) => pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
+                    const ownIdentity = [...(groups.muAgentBridge ?? []), ...(groups.localMuAgentBridge ?? [])].includes(aid);
+                    const linked = installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).filter((plugin) => ownIdentity ? pluginConfigs.aun?.bindings?.[aid] === plugin.id : pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
                     const current = document.createElement("td");
                     current.className = "muted";
                     current.textContent = linked.length ? linked.join("、") : "未关联插件";
                     const action = document.createElement("td");
                     const select = document.createElement("select");
                     select.setAttribute("aria-label", `${aid} 关联插件`);
-                    select.append(new Option("关联插件", ""), ...installed.filter((plugin) => plugin.id !== "abweb").map((plugin) => new Option(plugin.displayName || plugin.id, plugin.id)));
+                    select.append(new Option("关联插件", ""), ...installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).map((plugin) => new Option(plugin.displayName || plugin.id, plugin.id)));
+                    select.disabled = !aids.includes(aid);
                     select.onchange = () => { if (select.value)
                         void request(`/api/plugins/${encodeURIComponent(select.value)}/aid`, "PATCH", { aid }).then(() => load()).catch((cause) => error(String(cause))); };
                     action.append(select);
@@ -137,22 +149,26 @@
                 });
                 return items;
             }));
-            if (!aids.length) {
+            if (!aidList.children.length) {
                 const row = document.createElement("tr");
                 const cell = document.createElement("td");
                 cell.colSpan = 4;
                 cell.className = "muted";
-                cell.textContent = "当前没有已连接的 AID";
+                cell.textContent = "当前没有已连接或本地保存的 AID";
                 row.append(cell);
                 aidList.append(row);
             }
             node("#aid-count").textContent = `${aids.length} 个`;
             renderMessages(messages.messages ?? []);
-            void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
+            if (refreshCatalog)
+                void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
         }
         catch (cause) {
             node("#access-panel").hidden = false;
             error(cause instanceof Error ? cause.message : String(cause));
+        }
+        finally {
+            loading = false;
         }
     }
     function renderVersions(data) {
@@ -206,7 +222,7 @@
             select.setAttribute("aria-label", `${plugin.id} 的 AID`);
             select.append(new Option("不绑定 AID", ""), ...aids.map((aid) => new Option(aid, aid)));
             select.value = pluginConfigs[plugin.id]?.aid ?? "";
-            if (plugin.id !== "abweb")
+            if (plugin.type === "agent" || plugin.capabilities?.includes("chat"))
                 controls.append(select, button("关联 AID", "保存此插件使用的 AID", async () => {
                     await request(`/api/plugins/${encodeURIComponent(plugin.id)}/aid`, "PATCH", { aid: select.value });
                     await load();
@@ -277,7 +293,7 @@
     node("#logs-next").onclick = () => { if (logHasNext)
         void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
     node("#refresh").onclick = () => void load();
-    node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(load).catch((cause) => error(String(cause)));
+    node("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(() => load()).catch((cause) => error(String(cause)));
     node("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？"))
         void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
     picker.onchange = () => renderPlugins(plugins);
@@ -306,13 +322,22 @@
         const aid = node("#new-aid").value.trim();
         const ownerAid = node("#owner-aid").value.trim();
         const result = node("#aid-result");
+        if (!canCreateAid || creatingAid)
+            return;
+        creatingAid = true;
+        node('#create-aid-form button[type="submit"]').disabled = true;
         result.textContent = "正在创建 AID…";
-        void request("/api/aids", "POST", { aid, ownerAid }).then(() => {
-            result.textContent = `${aid} 已创建；连接到 AUN 后会出现在上方列表。`;
-            return load();
-        }).catch((cause) => { result.textContent = ""; error(String(cause)); });
+        void request("/api/aids", "POST", { aid, ownerAid }).then((created) => {
+            result.textContent = created.status === "等待 Owner 确认" ? `${aid} 等待 Owner 确认` : created.connection === "ready" ? `${aid} 已创建并连接` : `${aid} 已创建，但尚未连接；请查看 AUN 插件日志`;
+            return load(false);
+        }).catch((cause) => { result.textContent = ""; error(String(cause)); }).finally(() => {
+            creatingAid = false;
+            node('#create-aid-form button[type="submit"]').disabled = !canCreateAid;
+        });
     };
     void load();
+    setInterval(() => { if (!document.hidden && !creatingAid)
+        void load(false); }, 10_000);
     function newerVersion(remote, current) {
         const parse = (value) => { const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value); return match ? match.slice(1).map(Number) : undefined; };
         const a = parse(remote), b = parse(current);

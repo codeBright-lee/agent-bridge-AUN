@@ -171,8 +171,15 @@ export class PluginManager {
         ingress: {
           publish: async (message) => {
             const target = message.agentPlugin || "qwenwork";
-            const response = await this.handle(target, { task: message.text, sessionId: `${message.channel}:${message.peerId}` });
-            await message.reply(response.text);
+            this.recordMessage(target, "request", message.text, message.peerId);
+            try {
+              const response = await this.handle(target, { task: message.text, sessionId: `${message.channel}:${message.peerId}` });
+              await message.reply(response.text);
+              this.recordMessage(target, "reply", response.text, message.peerId);
+            } catch (error) {
+              this.recordMessage(target, "error", error instanceof Error ? error.message : String(error), message.peerId);
+              throw error;
+            }
           },
         },
       });
@@ -205,17 +212,6 @@ export class PluginManager {
   }
   async saveConfig(id: string, config: Record<string, unknown>): Promise<void> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); const dir = join(this.options.stateDir, id); await mkdir(dir, { recursive: true }); await writeFile(join(dir, "config.json"), JSON.stringify(config, null, 2)); }
   async setAid(id: string, aid: string): Promise<void> { await this.saveConfig(id, { ...await this.config(id), aid }); }
-  async recordCreatedAid(aid: string): Promise<void> {
-    const file = join(this.options.stateDir, "created-aids.json");
-    await mkdir(this.options.stateDir, { recursive: true });
-    let aids: string[] = [];
-    try { aids = JSON.parse(await readFile(file, "utf8")); } catch { /* 首次记录 */ }
-    if (!aids.includes(aid)) await writeFile(file, JSON.stringify([...aids, aid].sort(), null, 2));
-  }
-  async createdAids(): Promise<string[]> {
-    try { const aids = JSON.parse(await readFile(join(this.options.stateDir, "created-aids.json"), "utf8")); return Array.isArray(aids) ? aids.filter((aid): aid is string => typeof aid === "string") : []; }
-    catch { return []; }
-  }
   async config(id: string): Promise<Record<string, unknown>> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); try { return JSON.parse(await readFile(join(this.options.stateDir, id, "config.json"), "utf8")); } catch { return {}; } }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
   async handle(id: string, request: import("./agent").AgentRequest) { const loaded = this.plugins.get(id); if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`plugin not ready: ${id}`); return loaded.instance.handle(request); }

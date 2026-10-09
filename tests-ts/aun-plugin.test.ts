@@ -8,11 +8,13 @@ import type { ChannelMessage } from "../src-ts/channel";
 
 test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const calls: string[] = [];
+  let registration: { ok: boolean; data?: Record<string, unknown>; error?: { message: string } } = { ok: true, data: {} };
+  let loadOk = true;
   const clients: Array<{ handler?: (payload: unknown) => void; emit(payload: unknown): void }> = [];
   const sdk = {
     AIDStore: class {
-      async register(input: { aid: string; type: string; owner: string }) { calls.push(`register:${input.aid}:${input.owner}`); return { ok: true, data: { ownership_status: "active" } }; }
-      load(aid: string) { return { ok: true, data: { aid } }; }
+      async register(input: { aid: string; type: string; owner: string }) { calls.push(`register:${input.aid}:${input.owner}`); return registration; }
+      load(aid: string) { return loadOk ? { ok: true, data: { aid } } : { ok: false, error: { message: "本地身份不存在" } }; }
       close() { calls.push("store.close"); }
     },
     AUNClient: class {
@@ -38,11 +40,34 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await route.handler(request, response);
     assert.equal(response.statusCode, 201);
     assert.equal(JSON.parse(await readFile(join(root, "config.json"), "utf8")).aid, "bridge.agentid.pub");
+    const second = (async function* () { yield Buffer.from('{"aid":"second.agentid.pub","owner_aid":"owner.agentid.pub"}'); })();
+    await route.handler(second, response);
+    assert.equal(response.statusCode, 201);
+    assert.equal(clients.length, 2);
+    await (plugin as any).identity.bind("dsh", "bridge.agentid.pub", 26107);
     clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
-    assert.equal(received[0].agentPlugin, "qwenwork");
+    assert.equal(received[0].agentPlugin, "dsh");
     await received[0].reply("收到");
     assert.ok(calls.includes("message.send:peer.agentid.pub:true"));
+    clients[0].emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息一" } });
+    clients[0].emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息二" } });
+    assert.equal(received.length, 3);
+    clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "重复消息" } });
+    assert.equal(received.length, 3);
     await plugin.deactivate("stop");
-    assert.deepEqual(calls.slice(-2), ["client.close", "store.close"]);
+    assert.equal(calls.filter((call) => call === "client.close").length, 2);
+    assert.equal(calls.at(-1), "store.close");
+    await plugin.activate({ dataDir: root, config: JSON.parse(await readFile(join(root, "config.json"), "utf8")), logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    const health = await plugin.health();
+    assert.deepEqual(health.details?.aids, ["bridge.agentid.pub", "second.agentid.pub"]);
+    assert.deepEqual(health.details?.bindings, { "bridge.agentid.pub": "dsh" });
+    registration = { ok: true, data: { state: "owner_pending", operation_id: "op1" } };
+    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "等待 Owner 确认", operation_id: "op1" });
+    assert.equal((await plugin.health()).details?.aids instanceof Array, true);
+    registration = { ok: false, error: { message: "注册失败" } };
+    await assert.rejects(plugin.identity.create("failed.agentid.pub", "owner.agentid.pub"), /注册失败/);
+    registration = { ok: true, data: {} }; loadOk = false;
+    await assert.rejects(plugin.identity.create("missing.agentid.pub", "owner.agentid.pub"), /本地身份不存在/);
+    await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

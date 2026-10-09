@@ -140,14 +140,3 @@ test("manager discovers and removes only managed npm plugin directories", async 
     assert.deepEqual(manager.list(), []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
-
-test("页面创建的 AID 来源跨重启保存且不会重复", async () => {
-  const root = await mkdtemp(join(tmpdir(), "mab-created-aids-"));
-  try {
-    const options = { pluginsDir: join(root, "plugins"), stateDir: join(root, "state") };
-    const manager = new PluginManager(options);
-    await manager.recordCreatedAid("new.agentid.cn");
-    await manager.recordCreatedAid("new.agentid.cn");
-    assert.deepEqual(await new PluginManager(options).createdAids(), ["new.agentid.cn"]);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});

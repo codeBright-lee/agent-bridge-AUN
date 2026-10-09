@@ -19,7 +19,7 @@
 
 ## 已有 AID
 
-`GET /api/aids` 通过 EvolCore 的 Agent 状态查询，只列出运行中、AUN 已连接且本机有私钥的 AID，不读取或返回密钥。`POST /api/aids` 必须同时传入新 AID 和 owner AID，调用 `ec agent new --non-interactive --owner` 创建；连接成功后才能进入选择列表。插件配置中增加 `aid` 字段，管理页为各插件提供 AID 下拉框和保存按钮。保存后可重载插件；尚无 AUN 通道的插件只保存绑定关系，不声称已经接收 AUN 消息。
+2026-10-09 更新：`GET /api/aids` 的连接状态由独立 AUN 插件提供，核心只读扫描本地 EvolCore 身份目录。`POST /api/aids` 必须传入新 AID 和 Owner AID，并调用已启动的 AUN 插件注册，不再执行 `ec agent new`。未安装并启动插件时禁止创建；本地扫描身份与已连接身份分开显示。创建后立即刷新，页面可见时每 10 秒刷新状态。身份关联和 EvolCore 兼容路由也由 AUN 插件负责。详细规则见 [AUN 身份管理](../../aun-plugin-identities.md)。
 
 ## 验证
 

@@ -26,4 +26,9 @@ export interface PluginContext {
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
   readonly ingress?: import("./channel").ChannelIngress;
 }
-export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }
+export interface ChannelIdentity {
+  list(): Promise<{ evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge?: string[] }>;
+  create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; operation_id?: unknown }>;
+  bind(pluginId: string, aid: string, port: number): Promise<void>;
+}
+export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; readonly identity?: ChannelIdentity; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }

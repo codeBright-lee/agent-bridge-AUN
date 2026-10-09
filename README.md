@@ -20,15 +20,14 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 安装后使用 `mab start` 启动。旧桥仍可使用 `17893`，不会与管理页面冲突。局域网访问时设置
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面输入令牌后可管理插件；请只在可信网络使用。
-已有 AID 从 EvolCore 的 `ec agent list/show` 读取，只显示当前 AUN 已连接且本机有私钥的身份，
-禁用和断线身份不列出。管理页可指定新 AID 与 owner AID，调用 EvolCore 创建 Agent 和身份；
-新身份连接成功后才会进入列表。
-“已连接 AID”按来源分为 EvolCore 和 mu-agent-bridge 两组；后者只包含通过本页面新建、
-且当前已连接的 AID。分组由 mab 状态目录中的创建记录决定，不改变 EvolCore 的身份存储。
-关联 DSH 或千问办公插件时，管理服务会将所选 AID 的 EvolCore 执行基座分别配置为本机
+已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
+核心始终可以只读扫描 EvolCore 本地身份，未连接身份单独标记，不能冒充已连接。
+创建新 AID 必须填写 Owner AID，并安装、启动 AUN 插件；创建与通信由该插件完成。
+已连接身份按来源分为 EvolCore 和 mu-agent-bridge 两组；后者保存在 AUN 插件自身的密钥库和配置中。
+关联 EvolCore 身份到 DSH 或千问办公时，AUN 插件会将所选身份的执行基座分别配置为本机
 `/dsh/v1` 或 `/v1` OpenAI 接口，然后重载该 Agent；AUN 入站消息由 EvolCore 转给插件，
 回复仍由 EvolCore 经 AUN 发送。该操作会覆盖所选 AID 当前的执行基座。
-其他插件的 AID 关联目前只保存配置项，不自动改变 EvolCore 执行基座。
+其他 Agent 插件可关联 AUN 插件自己创建的身份，由通道直接转发来信和回复。
 Windows 可运行 `start-mab.ps1` 注册并启动登录时自动运行的计划任务；令牌保存在
 `%USERPROFILE%\.mab\token.txt`，页面输入该令牌即可使用管理 API。
 
@@ -124,3 +123,7 @@ npm run self-test -- hi
 
 Agent 通过 `AgentRegistry` 注册；DSH 也可以作为动态 `dsh` 插件加载。DeepSeek Harness 不在默认
 Windows 路径时，可设置 `DSH_INSTALL_DIR`。
+
+## AUN 身份管理
+
+创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-aun` 插件完成。未安装并启动该插件时，ABWeb 禁用创建 AID，仍可显示扫描到的 EvolCore 本地身份。详细规则见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)。
