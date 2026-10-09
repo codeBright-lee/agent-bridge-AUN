@@ -99,12 +99,14 @@
       pluginConfigs = Object.fromEntries(await Promise.all(installed.map(async (plugin) => [plugin.id, await request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`)] as const)));
       if (refreshCatalog) renderPlugins(installed);
       const groups = identities.groups ?? { evolcore: aids, muAgentBridge: [] };
-      aidList.replaceChildren(...[ ["EvolCore · 已连接", groups.evolcore], ["mu-agent-bridge · 已连接", groups.muAgentBridge], ["EvolCore · 本地身份", identities.localAids ?? []], ["mu-agent-bridge · 未连接", groups.localMuAgentBridge ?? []] ].flatMap(([label, values]) => {
+      aidList.replaceChildren(...[ ["EvolCore · 已连接", groups.evolcore ?? []], ["mu-agent-bridge · 已连接", groups.muAgentBridge ?? []] ].flatMap(([label, values]) => {
+        const heading = document.createElement("tr");
+        const headingCell = document.createElement("th"); headingCell.colSpan = 4; headingCell.scope = "rowgroup"; headingCell.textContent = `${label}（${(values as string[]).length}）`; heading.append(headingCell);
         const items = (values as string[]).map((aid) => {
           const item = document.createElement("tr"); item.className = "aid-row";
           const name = document.createElement("td"); name.textContent = aid;
           const source = document.createElement("td"); source.textContent = String(label);
-          const ownIdentity = [...(groups.muAgentBridge ?? []), ...(groups.localMuAgentBridge ?? [])].includes(aid);
+          const ownIdentity = (groups.muAgentBridge ?? []).includes(aid);
           const linked = installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).filter((plugin) => ownIdentity ? pluginConfigs.aun?.bindings?.[aid] === plugin.id : pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
           const current = document.createElement("td"); current.className = "muted"; current.textContent = linked.length ? linked.join("、") : "未关联插件";
           const action = document.createElement("td");
@@ -114,9 +116,9 @@
           select.onchange = () => { if (select.value) void request(`/api/plugins/${encodeURIComponent(select.value)}/aid`, "PATCH", { aid }).then(() => load()).catch((cause) => error(String(cause))); };
           action.append(select); item.append(name, source, current, action); return item;
         });
-        return items;
+        if (!items.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.className = "muted"; cell.textContent = "暂无已连接 AID"; row.append(cell); items.push(row); }
+        return [heading, ...items];
       }));
-      if (!aidList.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.className = "muted"; cell.textContent = "当前没有已连接或本地保存的 AID"; row.append(cell); aidList.append(row); }
       node<HTMLElement>("#aid-count").textContent = `${aids.length} 个`;
       renderMessages(messages.messages ?? []);
       if (refreshCatalog) void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
