@@ -14,6 +14,8 @@ SDK 返回注册成功且本地身份可加载后，才返回“已创建”；A
 
 ## 关联与重启
 
+分组按创建来源判断，不按当前连接进程判断。旧版 ABWeb 创建的身份由 AUN 插件读取状态目录中的 `created-aids.json` 识别；即使仍由 EvolCore 连接，也归入 mu-agent-bridge 组，不需要重新注册。旧记录中的未连接身份仍不显示。
+
 插件支持多个自己创建的 AID，各身份拥有独立 AUN 客户端和 Agent 关联。关联保存在 AUN 插件数据目录的 `config.json` 中，重启后恢复。来信由指定 Agent 处理，回复通过原 AUN 身份发回来源 Peer；请求、回复和错误进入通信记录。
 
 EvolCore 的已连接身份由 AUN 插件查询。DSH、千问办公关联兼容既有 ecagent HTTP 路由；豆包、WorkBuddy 等 Agent 使用 `/api/agents/<插件 ID>/v1` 通用路由，支持现有 OpenAI 请求与流式回复。本地未连接身份不会混入已连接列表，目标 Agent 必须已启动。关联成功或失败，以及插件输出的日志，都进入 ABWeb 运行日志；失败记录包含 AID、插件 ID 和原因。

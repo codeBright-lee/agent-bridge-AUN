@@ -21,7 +21,7 @@
   tokenNode.value = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
   let aids: string[] = [];
   let plugins: Plugin[] = [];
-  let pluginConfigs: Record<string, { aid?: string; bindings?: Record<string, string> }> = {};
+  let pluginConfigs: Record<string, { aid?: string; identities?: string[]; bindings?: Record<string, string> }> = {};
   let pluginVersions: Record<string, any> = {};
   let logPage = 1;
   let logHasNext = false;
@@ -106,7 +106,7 @@
           const item = document.createElement("tr"); item.className = "aid-row";
           const name = document.createElement("td"); name.textContent = aid;
           const source = document.createElement("td"); source.textContent = String(label);
-          const ownIdentity = (groups.muAgentBridge ?? []).includes(aid);
+          const ownIdentity = (pluginConfigs.aun?.identities ?? []).includes(aid);
           const linked = installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).filter((plugin) => ownIdentity ? pluginConfigs.aun?.bindings?.[aid] === plugin.id : pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
           const current = document.createElement("td"); current.className = "muted"; current.textContent = linked.length ? linked.join("、") : "未关联插件";
           const action = document.createElement("td");

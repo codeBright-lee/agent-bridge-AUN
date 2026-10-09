@@ -150,7 +150,7 @@
                     name.textContent = aid;
                     const source = document.createElement("td");
                     source.textContent = String(label);
-                    const ownIdentity = (groups.muAgentBridge ?? []).includes(aid);
+                    const ownIdentity = (pluginConfigs.aun?.identities ?? []).includes(aid);
                     const linked = installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).filter((plugin) => ownIdentity ? pluginConfigs.aun?.bindings?.[aid] === plugin.id : pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
                     const current = document.createElement("td");
                     current.className = "muted";

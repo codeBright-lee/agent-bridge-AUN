@@ -57,6 +57,7 @@ export class AunPlugin implements Plugin {
   private store?: InstanceType<AunSdk["AIDStore"]>;
   private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
   private readonly identities = new Set<string>();
+  private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
   private creating = false;
   private unregister?: () => void;
@@ -67,17 +68,20 @@ export class AunPlugin implements Plugin {
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
 
-  constructor(options: { sdk?: AunSdk; ingress?: ChannelIngress } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; connectedAids?: typeof listConnectedAids } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
   readonly identity: ChannelIdentity = {
-    list: async () => ({
-      evolcore: (await listConnectedAids().catch((error) => {
+    list: async () => {
+      const connected = await (this.options.connectedAids ?? listConnectedAids)().catch((error) => {
         this.context?.logger.warn("查询 EvolCore 已连接身份失败", { error: safeError(error) });
         return [];
-      })).filter((aid) => !this.identities.has(aid)),
-      muAgentBridge: [...this.clients.keys()].sort(),
-      localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
-    }),
+      });
+      return {
+        evolcore: connected.filter((aid) => !this.identities.has(aid) && !this.legacyCreatedAids.has(aid)),
+        muAgentBridge: [...new Set([...this.clients.keys(), ...connected.filter((aid) => this.legacyCreatedAids.has(aid))])].sort(),
+        localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
+      };
+    },
     create: async (aid, owner) => {
       if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
       if (this.creating) throw new Error("正在创建身份，请稍后再试");
@@ -137,6 +141,11 @@ export class AunPlugin implements Plugin {
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
     this.config = { ...context.config };
+    this.legacyCreatedAids.clear();
+    try {
+      const created = JSON.parse(await readFile(join(context.dataDir, "..", "created-aids.json"), "utf8"));
+      if (Array.isArray(created)) for (const aid of created) if (typeof aid === "string" && aidPattern.test(aid)) this.legacyCreatedAids.add(aid);
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger.warn("读取旧版身份创建记录失败", { error: safeError(error) }); }
     for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from", "agent_plugin"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
