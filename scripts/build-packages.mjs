@@ -4,7 +4,7 @@ import { join } from "node:path";
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
 
-for (const id of ["qwenwork", "abweb", "dsh", "doubao", "aun"]) {
+for (const id of ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy"]) {
   const target = join(root, "packages", id, "dist", "src-ts");
   await rm(join(root, "packages", id, "dist"), { recursive: true, force: true });
   await mkdir(target, { recursive: true });

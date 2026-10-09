@@ -1,0 +1,11 @@
+{
+  "id": "workbuddy",
+  "version": "1.0.0",
+  "type": "agent",
+  "displayName": "WorkBuddy（CodeBuddy CLI）",
+  "entry": "dist/src-ts/plugins/workbuddy/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": ["chat", "health"],
+  "configSchema": "config.schema.json"
+}
