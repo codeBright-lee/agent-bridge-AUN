@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { toDataURL } from "qrcode";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
@@ -92,7 +93,9 @@ export class FeishuPlugin implements Plugin {
       const result = await this.registration("begin", { archetype: "PersonalAgent", auth_method: "client_secret", request_user_info: "open_id" });
       if (result.error) throw new Error(result.error_description ? `${result.error}: ${result.error_description}` : result.error);
       if (typeof result.device_code !== "string" || typeof result.verification_uri_complete !== "string") throw new Error("飞书授权响应缺少设备码或授权 URL");
-      this.json(response, 200, { device_code: result.device_code, url: result.verification_uri_complete, interval: Number(result.interval ?? 5), expires_in: Number(result.expire_in ?? 600) });
+      const url = new URL(result.verification_uri_complete);
+      if (url.protocol !== "https:") throw new Error("飞书授权 URL 必须使用 HTTPS");
+      this.json(response, 200, { device_code: result.device_code, url: url.href, qr_url: url.href, qr_image: await toDataURL(url.href, { width: 256, margin: 4 }), interval: Number(result.interval ?? 5), expires_in: Number(result.expire_in ?? 600) });
     } catch (error) { this.json(response, 502, { error: error instanceof Error ? error.message : String(error) }); }
   };
   private setupPoll: PluginHttpHandler = async (request, response) => {
@@ -102,8 +105,8 @@ export class FeishuPlugin implements Plugin {
       const appId = typeof result.client_id === "string" ? result.client_id : ""; const appSecret = typeof result.client_secret === "string" ? result.client_secret : "";
       if (appId && appSecret) { this.config = { ...this.config, app_id: appId, app_secret: appSecret }; await this.persist(); return this.json(response, 200, { status: "completed", app_id: appId, owner_open_id: user?.open_id }); }
       const errorCode = typeof result.error === "string" ? result.error : "";
-      const status = errorCode === "authorization_pending" ? "pending" : errorCode === "access_denied" ? "denied" : errorCode === "expired_token" ? "expired" : "error";
-      return this.json(response, 200, { status, ...(status === "error" ? { error: result.error_description || errorCode || "飞书授权响应无效" } : {}) });
+      const status = ["authorization_pending", "slow_down"].includes(errorCode) ? "pending" : errorCode === "access_denied" ? "denied" : errorCode === "expired_token" ? "expired" : "error";
+      return this.json(response, 200, { status, ...(status === "error" ? { error: result.error_description || errorCode || "飞书授权响应无效" } : {}), ...(errorCode === "slow_down" ? { slow_down: true } : {}) });
     } catch (error) { this.json(response, 502, { error: error instanceof Error ? error.message : String(error) }); }
   };
   private async registration(action: string, params: Record<string, string> = {}): Promise<Record<string, any>> { const form = new URLSearchParams({ action, ...params }); const response = await fetch("https://accounts.feishu.cn/oauth/v1/app/registration", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form }); if (!response.ok) throw new Error(`飞书授权服务失败：HTTP ${response.status}`); return await response.json() as Record<string, any>; }

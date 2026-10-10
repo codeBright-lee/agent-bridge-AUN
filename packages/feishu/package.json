@@ -7,5 +7,6 @@
   "files": ["dist/", "plugin.json", "config.schema.json", "README.md"],
   "agentBridge": { "plugin": "./plugin.json", "type": "channel" },
   "engines": { "node": ">=22" },
+  "dependencies": { "qrcode": "^1.5.4" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" }
 }
