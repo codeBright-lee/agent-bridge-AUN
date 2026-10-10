@@ -101,7 +101,9 @@ export class FeishuPlugin implements Plugin {
       const result = await this.registration("poll", { device_code: deviceCode }); const user = result.user_info as Record<string, unknown> | undefined;
       const appId = typeof result.client_id === "string" ? result.client_id : ""; const appSecret = typeof result.client_secret === "string" ? result.client_secret : "";
       if (appId && appSecret) { this.config = { ...this.config, app_id: appId, app_secret: appSecret }; await this.persist(); return this.json(response, 200, { status: "completed", app_id: appId, owner_open_id: user?.open_id }); }
-      const errorCode = typeof result.error === "string" ? result.error : ""; return this.json(response, 200, { status: errorCode === "access_denied" ? "denied" : errorCode === "expired_token" ? "expired" : "pending", ...(errorCode ? { error: errorCode } : {}) });
+      const errorCode = typeof result.error === "string" ? result.error : "";
+      const status = errorCode === "authorization_pending" ? "pending" : errorCode === "access_denied" ? "denied" : errorCode === "expired_token" ? "expired" : "error";
+      return this.json(response, 200, { status, ...(status === "error" ? { error: result.error_description || errorCode || "飞书授权响应无效" } : {}) });
     } catch (error) { this.json(response, 502, { error: error instanceof Error ? error.message : String(error) }); }
   };
   private async registration(action: string, params: Record<string, string> = {}): Promise<Record<string, any>> { const form = new URLSearchParams({ action, ...params }); const response = await fetch("https://accounts.feishu.cn/oauth/v1/app/registration", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form }); if (!response.ok) throw new Error(`飞书授权服务失败：HTTP ${response.status}`); return await response.json() as Record<string, any>; }

@@ -12,18 +12,24 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
   const sdk = { AIDStore: class { close() {} } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, connectedAids: async () => ["external.agentid.cn"], ingress: { publish: async () => undefined } });
   try {
-    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+    await plugin.activate({ dataDir: root, config: { owner_aid: "owner.agentid.cn", bindings: { "external.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
       register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
     } });
     assert.ok(routes.has("GET /abweb/channels/aun"));
     assert.ok(routes.has("GET /api/plugins/aun/identities"));
     assert.ok(routes.has("POST /api/plugins/aun/bind"));
+    assert.ok(routes.has("POST /api/plugins/aun/settings"));
     const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
     await routes.get("GET /abweb/channels/aun")({ url: "/abweb/channels/aun" }, response);
     assert.equal(response.statusCode, 200);
     assert.match(String(response.body), /AUN 身份/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
     assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
+    await routes.get("POST /api/plugins/aun/settings")((async function* () { yield Buffer.from(JSON.stringify({ agent_plugin: "dsh", allow_from: "peer.agentid.cn", aun_path: "" })); })(), response);
+    const saved = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
+    assert.equal(saved.owner_aid, "owner.agentid.cn");
+    assert.deepEqual(saved.bindings, { "external.agentid.cn": "qwenwork" });
+    assert.equal(saved.agent_plugin, "dsh");
     await plugin.deactivate("stop");
     assert.equal(routes.size, 0);
   } finally { await rm(root, { recursive: true, force: true }); }

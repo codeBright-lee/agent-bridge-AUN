@@ -48,13 +48,13 @@ test("飞书设备授权轮询区分等待、拒绝、过期、完成和接口�
   const routes = new Map<string, any>();
   const plugin = new FeishuPlugin({ ingress: { publish: async () => undefined } });
   const originalFetch = globalThis.fetch;
-  const results = [{ error: "authorization_pending" }, { error: "access_denied" }, { error: "expired_token" }, { client_id: "cli_2", client_secret: "private" }];
+  const results = [{ error: "authorization_pending" }, { error: "access_denied" }, { error: "expired_token" }, { error: "invalid_client", error_description: "应用凭据无效" }, { client_id: "cli_2", client_secret: "private" }];
   globalThis.fetch = async () => new Response(JSON.stringify(results.shift() || {}), { headers: { "content-type": "application/json" } });
   try {
     await plugin.activate({ dataDir: state, config: {}, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     const handler = routes.get("POST /api/plugins/feishu/setup/poll");
     const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
-    for (const expected of ["pending", "denied", "expired", "completed"]) {
+    for (const expected of ["pending", "denied", "expired", "error", "completed"]) {
       await handler(Readable.from([JSON.stringify({ device_code: "device_1" })]), response);
       assert.equal(JSON.parse(response.body).status, expected);
     }

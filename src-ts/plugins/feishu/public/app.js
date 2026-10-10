@@ -47,6 +47,7 @@
       if (result.status === "completed") { authState.textContent = "授权完成，正在连接"; await reconnect(); authState.textContent = "授权完成"; return; }
       if (result.status === "denied") { authState.textContent = "授权已拒绝"; return; }
       if (result.status === "expired") { authState.textContent = "授权已过期，请重新开始"; return; }
+      if (result.status === "error") { authState.textContent = `授权失败：${result.error || "未知错误"}`; return; }
       authState.textContent = "等待飞书授权";
       pollTimer = setTimeout(() => void poll(deviceCode, interval, deadline), interval);
     } catch (error) { authState.textContent = `授权检查失败：${String(error)}`; }

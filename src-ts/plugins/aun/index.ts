@@ -164,6 +164,7 @@ export class AunPlugin implements Plugin {
       ["POST", "/api/plugins/aun/aid", this.createAid],
       ["GET", "/api/plugins/aun/identities", this.listIdentities],
       ["POST", "/api/plugins/aun/bind", this.bindAgent],
+      ["POST", "/api/plugins/aun/settings", this.saveSettings],
       ...(["", "/app.js", "/style.css"].map((suffix) => ["GET", `/abweb/channels/aun${suffix}`, this.servePage] as const)),
     ] as const) { const dispose = context.http.register({ method, path, handler }); if (typeof dispose === "function") this.unregister.push(dispose); }
     this.aid = typeof this.config.aid === "string" ? this.config.aid.trim() : "";
@@ -254,6 +255,17 @@ export class AunPlugin implements Plugin {
     const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
     const localAids = (await listExistingAids()).filter((aid) => !connected.has(aid));
     this.json(response, 200, { groups, localAids, bindings: this.bindings });
+  };
+
+  private saveSettings: PluginHttpHandler = async (request, response) => {
+    try {
+      let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
+      const body = JSON.parse(raw || "{}");
+      for (const key of ["agent_plugin", "allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
+      if (body.encryption_seed !== undefined && typeof body.encryption_seed !== "string") return this.json(response, 400, { error: "encryption_seed 必须是字符串" });
+      this.config = { ...this.config, agent_plugin: body.agent_plugin, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
+      await this.persist(); this.context?.logger.info("AUN 通道配置已保存"); this.json(response, 200, { ok: true });
+    } catch (error) { this.context?.logger.warn("AUN 通道配置失败", { error: safeError(error) }); this.json(response, 400, { error: safeError(error) }); }
   };
 
   private bindAgent: PluginHttpHandler = async (request, response) => {

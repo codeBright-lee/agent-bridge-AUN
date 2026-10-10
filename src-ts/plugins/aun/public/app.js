@@ -5,6 +5,7 @@
   const createForm = find("#create-form");
   const configForm = find("#config-form");
   let agents = [];
+  let loading = false;
 
   async function request(path, method = "GET", body) {
     const token = localStorage.getItem("mab-login-token") || sessionStorage.getItem("mab-token");
@@ -14,17 +15,21 @@
     return result;
   }
   function show(message, failed = false) { status.textContent = message; status.className = failed ? "error" : ""; }
-  async function load() {
+  async function load(refreshForm = true) {
+    if (loading) return;
+    loading = true;
     try {
       const [identities, plugins, config] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config")]);
       agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent");
-      createForm.elements.ownerAid.value = config.owner_aid || "";
+      if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
       await Promise.all(agents.map(async (agent) => { agent.configAid = (await request(`/api/plugins/${encodeURIComponent(agent.id)}/config`)).aid || ""; }));
       const target = configForm.elements.agent_plugin;
-      target.replaceChildren(new Option("默认 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
-      target.value = config.agent_plugin || "";
-      for (const key of ["allow_from", "aun_path"]) configForm.elements[key].value = config[key] || "";
-      configForm.elements.encryption_seed.value = "";
+      if (refreshForm) {
+        target.replaceChildren(new Option("默认 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
+        target.value = config.agent_plugin || "";
+        for (const key of ["allow_from", "aun_path"]) configForm.elements[key].value = config[key] || "";
+        configForm.elements.encryption_seed.value = "";
+      }
       list.replaceChildren();
       for (const [label, values] of [["EvolCore · 已连接", identities.groups.evolcore || []], ["本工程 · 已连接", identities.groups.muAgentBridge || []]]) {
         for (const aid of values) {
@@ -40,13 +45,11 @@
       if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }
       show(`${(identities.groups.evolcore || []).length + (identities.groups.muAgentBridge || []).length} 个已连接 AID`);
     } catch (error) { show(String(error), true); }
+    finally { loading = false; }
   }
   async function bind(aid, pluginId) {
     try {
-      const previous = await request(`/api/plugins/${encodeURIComponent(pluginId)}/config`);
-      await request(`/api/plugins/${encodeURIComponent(pluginId)}/config`, "PATCH", { aid });
-      try { await request("/api/plugins/aun/bind", "POST", { aid, pluginId, port: Number(location.port) }); }
-      catch (error) { await request(`/api/plugins/${encodeURIComponent(pluginId)}/config`, "PATCH", { aid: previous.aid || "" }); throw error; }
+      await request(`/api/plugins/${encodeURIComponent(pluginId)}/aid`, "PATCH", { aid });
       await load(); show(`${aid} 已关联 ${pluginId}`);
     } catch (error) { show(`关联失败：${String(error)}`, true); }
   }
@@ -55,8 +58,9 @@
   };
   configForm.onsubmit = (event) => { event.preventDefault(); const changes = { agent_plugin: configForm.elements.agent_plugin.value, allow_from: configForm.elements.allow_from.value, aun_path: configForm.elements.aun_path.value };
     if (configForm.elements.encryption_seed.value) changes.encryption_seed = configForm.elements.encryption_seed.value;
-    void request("/api/plugins/aun/config", "PATCH", changes).then(() => show("配置已保存")).catch((error) => show(String(error), true));
+    void request("/api/plugins/aun/settings", "POST", changes).then(() => request("/api/plugins/aun/reload", "POST")).then(() => load()).then(() => show("配置已保存")).catch((error) => show(String(error), true));
   };
   find("#refresh").onclick = () => void load();
   void load();
+  setInterval(() => { if (!document.hidden) void load(false); }, 10_000);
 })();
