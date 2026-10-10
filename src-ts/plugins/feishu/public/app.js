@@ -9,7 +9,7 @@
   let pollTimer;
 
   async function request(path, method = "GET", body) {
-    const token = localStorage.getItem("mab-login-token") || sessionStorage.getItem("mab-token");
+    const token = localStorage.getItem("mab-login-token");
     const response = await fetch(path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `请求失败：${response.status}`);

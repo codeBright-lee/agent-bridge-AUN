@@ -51,6 +51,8 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(response.body), /id="catalog" class="catalog" aria-live="polite"/);
   assert.match(String(response.body), /id="channel-tabs"/);
   assert.match(String(response.body), /id="channel-panel"/);
+  assert.match(String(response.body), /id="pair-code"/);
+  assert.doesNotMatch(String(response.body), /id="access-token"|访问令牌/);
   assert.doesNotMatch(String(response.body), /id="create-aid-form"/);
   assert.doesNotMatch(String(response.body), /id="package-name"/);
   const scriptHandler = routes.get("/abweb/app.js");
@@ -60,6 +62,7 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(script.body), /"已安装"/);
   assert.match(String(script.body), /\/update/);
   assert.match(String(script.body), /managementPage/);
+  assert.doesNotMatch(String(script.body), /mab-token/);
   assert.match(String(script.body), /setInterval/);
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
 });
