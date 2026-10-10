@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-abweb",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "agent-bridge 的网页管理插件。",
   "keywords": ["mu-agent-bridge-plugin", "mu-agent-bridge-management"],
   "repository": { "type": "git", "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git", "directory": "packages/abweb" },

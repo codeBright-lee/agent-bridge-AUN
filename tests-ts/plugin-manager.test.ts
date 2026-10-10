@@ -5,6 +5,39 @@ import { join } from "node:path";
 import test from "node:test";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion } from "../src-ts/version-manager";
+import { ChannelSessions } from "../src-ts/channel-sessions";
+
+test("通道会话隔离、续接和重启恢复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-sessions-"));
+  try {
+    const store = new ChannelSessions(root); const seen: string[] = [];
+    const message: any = { channel: "feishu", recipientId: "cli_1", chatId: "group", peerId: "peer", text: "消息" };
+    const call = async (sessionId: string) => { seen.push(sessionId); return { text: "回复", sessionId: "agent-session" }; };
+    await store.run(message, "dsh", call); await store.run(message, "dsh", call);
+    assert.equal(seen[1], "agent-session");
+    assert.notEqual(seen[0], "agent-session");
+    const resumed = new ChannelSessions(root);
+    await resumed.run(message, "dsh", call); assert.equal(seen[2], "agent-session");
+    await resumed.run({ ...message, recipientId: "cli_2" }, "dsh", call); assert.notEqual(seen[3], seen[0]);
+    await resumed.run({ ...message, channel: "aun" }, "dsh", call); assert.notEqual(seen[4], seen[0]);
+    await resumed.run(message, "doubao", call); assert.notEqual(seen[5], "agent-session");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("同一来源排队续接，失败不污染会话且不同来源可并发", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-queue-"));
+  try {
+    const store = new ChannelSessions(root); const message: any = { channel: "aun", recipientId: "local", peerId: "peer" };
+    let release!: () => void; const gate = new Promise<void>((resolve) => { release = resolve; }); const events: string[] = [];
+    const first = store.run(message, "dsh", async () => { events.push("first"); await gate; return { text: "一", sessionId: "saved" }; });
+    const second = store.run(message, "dsh", async (id) => { events.push(id); return { text: "二" }; });
+    await store.run({ ...message, peerId: "other" }, "dsh", async () => ({ text: "其它" }));
+    assert.deepEqual(events, ["first"]); release(); await Promise.all([first, second]);
+    assert.deepEqual(events, ["first", "saved"]);
+    await assert.rejects(store.run(message, "dsh", async () => { throw new Error("失败"); }), /失败/);
+    await store.run(message, "dsh", async (id) => { assert.equal(id, "saved"); return { text: "恢复" }; });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("插件版本约束支持常用比较符", () => {
   assert.equal(satisfiesVersion("1.2.0", ">=1.0.0 <2.0.0"), true);

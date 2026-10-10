@@ -117,8 +117,8 @@
         loading = true;
         try {
             error("");
-            const [health, plugins, messages, versions, policy] = await Promise.all([
-                request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"),
+            const [health, plugins, messages, versions, policy, sessions] = await Promise.all([
+                request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"),
             ]);
             policyNode.value = policy.mode;
             policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
@@ -130,6 +130,17 @@
             renderPlugins(installed);
             renderChannels(installed);
             renderMessages(messages.messages ?? []);
+            const sessionTable = node("#sessions");
+            sessionTable.replaceChildren();
+            for (const session of sessions.sessions ?? []) {
+                const row = document.createElement("tr");
+                for (const value of [session.source, session.agentPlugin, session.sessionId, new Date(session.updatedAt).toLocaleString()]) {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    row.append(cell);
+                }
+                sessionTable.append(row);
+            }
             if (refreshCatalog)
                 void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
         }

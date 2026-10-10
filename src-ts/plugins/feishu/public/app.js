@@ -9,7 +9,6 @@
   const credentials = find("#credentials");
   const botTable = find("#bots");
   let bots = [];
-  let dirty = false;
   let loading = false;
   const settings = find("#settings");
   let pollTimer;
@@ -43,7 +42,7 @@
         select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id))); select.value = bot.pluginId || "";
         function button(text, action) { const button = document.createElement("button"); button.type = "button"; button.textContent = text; button.onclick = async () => { button.disabled = true; try { await action(); } catch (error) { show(String(error), true); } finally { button.disabled = false; } }; return button; }
         async function bind(pluginId) { await request("/api/plugins/feishu/bind", "POST", { app_id: bot.app_id, pluginId }); await load(false); show(`${bot.app_id} ${pluginId ? "已关联 " + pluginId : "已解除关联"}`); }
-        controls.append(select, button("关联", () => bind(select.value)), button("解除", () => bind("")), button("编辑凭据", async () => { credentials.elements.app_id.value = bot.app_id; savedAppId = bot.app_id; secretMasked = true; credentials.elements.app_secret.value = "********"; credentials.elements.app_secret.required = false; dirty = true; }));
+        controls.append(select, button("关联", () => bind(select.value)), button("解除", () => bind("")), button("编辑凭据", async () => { credentials.elements.app_id.value = bot.app_id; savedAppId = bot.app_id; secretMasked = true; credentials.elements.app_secret.value = "********"; credentials.elements.app_secret.required = false;  }));
         row.append(controls); botTable.append(row);
       }
       if (refreshForm) {
@@ -57,7 +56,6 @@
       credentials.elements.app_secret.value = secretMasked ? "********" : "";
       credentials.elements.app_secret.required = !state.configured;
       credentials.elements.app_secret.placeholder = state.configured ? "已保存，留空使用已有凭据" : "App Secret 必填";
-      dirty = false;
       }
       find("#connection").textContent = state.message || state.status;
       find("#app-id").textContent = state.app_id || "未配置";
@@ -70,7 +68,7 @@
   }
   async function reconnect() {
     await request("/api/plugins/feishu/reload", "POST");
-    const state = await load();
+    const state = await load(false);
     const bot = state.bots?.find((bot) => bot.app_id === credentials.elements.app_id.value.trim());
     if ((bot?.status || state.status) !== "ready") throw new Error(bot?.message || state.message || "飞书尚未连接");
   }
@@ -120,12 +118,12 @@
     } catch (error) { if (currentSetup === setup) { authState.textContent = `启动授权失败：${String(error)}`; find("#begin").disabled = false; } }
   };
   credentials.elements.app_id.oninput = () => {
-    dirty = true;
+
     const changed = credentials.elements.app_id.value.trim() !== savedAppId;
     if (changed && secretMasked) { credentials.elements.app_secret.value = ""; secretMasked = false; }
     credentials.elements.app_secret.required = changed;
   };
-  credentials.elements.app_secret.oninput = () => { secretMasked = false; dirty = true; };
+  credentials.elements.app_secret.oninput = () => { secretMasked = false;  };
   credentials.elements.app_secret.addEventListener("invalid", () => show("首次配置或更换机器人时，App ID 和 App Secret 都需要填写", true));
   credentials.onsubmit = async (event) => {
     event.preventDefault(); const button = credentials.querySelector("button"); button.disabled = true; show("正在保存凭据并连接飞书");

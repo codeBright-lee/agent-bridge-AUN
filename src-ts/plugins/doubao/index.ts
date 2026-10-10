@@ -3,7 +3,7 @@ import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.2",
+  version: "1.0.3",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",

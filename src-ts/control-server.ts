@@ -73,6 +73,7 @@ export class ControlServer {
         return this.json(res, 202, { ok: true, message: "后台正在升级，服务将自动重启" });
       }
       if (method === "GET" && url.pathname === "/api/messages") return this.json(res, 200, { messages: this.options.manager.recentMessages() });
+      if (method === "GET" && url.pathname === "/api/sessions") return this.json(res, 200, { sessions: await this.options.manager.sessions.list() });
       if (method === "GET" && url.pathname === "/api/logs") {
         const page = Number(url.searchParams.get("page") ?? "1");
         const pageSize = Number(url.searchParams.get("pageSize") ?? "100");

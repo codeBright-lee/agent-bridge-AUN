@@ -30,9 +30,12 @@ test("飞书密码掩码在刷新和重连后保留，掩码不提交为真实�
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes["#bots"].children.length, 2);
   assert.equal(nodes["#bots"].children[0].children[0].textContent, "cli_2");
+  await nodes["#bots"].children[0].children[4].children[1].onclick();
+  assert.equal(submitted[0].app_id, "cli_2");
+  assert.equal(submitted[0].pluginId, "dsh");
   assert.equal(credentials.elements.app_secret.value, "********");
   await credentials.onsubmit({ preventDefault() {} });
-  assert.equal(submitted[0].app_secret, "");
+  assert.equal(submitted[1].app_secret, "");
   assert.equal(credentials.elements.app_secret.value, "********");
   status = "degraded";
   await credentials.onsubmit({ preventDefault() {} });
