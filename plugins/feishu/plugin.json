@@ -1,0 +1,11 @@
+{
+  "id": "feishu",
+  "version": "1.0.0",
+  "type": "channel",
+  "displayName": "飞书通道",
+  "entry": "dist/src-ts/plugins/feishu/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
+  "configSchema": "config.schema.json"
+}

@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "app_id": { "type": "string" },
+    "app_secret": { "type": "string", "secret": true },
+    "agent_plugin": { "type": "string" },
+    "bindings": { "type": "object", "additionalProperties": { "type": "string" } },
+    "allow_from": { "type": "string" },
+    "allow_chats": { "type": "string" },
+    "ws_url": { "type": "string" },
+    "api_base": { "type": "string" }
+  },
+  "additionalProperties": false
+}

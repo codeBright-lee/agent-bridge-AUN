@@ -13,7 +13,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
   const state = await mkdtemp(join(tmpdir(), "agent-bridge-platform-"));
   const manager = new PluginManager({ pluginsDir: resolve(process.cwd(), "plugins"), stateDir: state });
   const records = await manager.discover();
-  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "doubao", "dsh", "qwenwork", "workbuddy"]);
+  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"]);
   assert.equal(records.find((record) => record.id === "aun")?.type, "channel");
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();

@@ -4,7 +4,7 @@ import { join } from "node:path";
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
 
-for (const id of ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy"]) {
+for (const id of ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu"]) {
   const target = join(root, "packages", id, "dist", "src-ts");
   await rm(join(root, "packages", id, "dist"), { recursive: true, force: true });
   await mkdir(target, { recursive: true });
@@ -13,6 +13,7 @@ for (const id of ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy"]) {
     await cp(join(compiled, "channel.js"), join(target, "channel.js"));
     await cp(join(compiled, "local-aids.js"), join(target, "local-aids.js"));
   }
+  if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {
     await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));
     await cp(join(compiled, "dsh-paths.js"), join(target, "dsh-paths.js"));
