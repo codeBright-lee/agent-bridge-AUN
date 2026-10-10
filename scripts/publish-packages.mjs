@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
-const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao", "packages/aun", "packages/workbuddy"];
+const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/feishu"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const selectedRoots = only ? roots.filter((root) => only === (root === "." ? "mu-agent-bridge" : `agent-bridge-${root.split("/").pop()}`)) : roots;

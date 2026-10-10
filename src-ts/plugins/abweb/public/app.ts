@@ -1,7 +1,7 @@
 (() => {
-  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string> } };
+  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string>; managementPage?: string } };
   const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
-  const pluginsNode = node<HTMLDivElement>("#plugins");
+  const pluginsNode = node<HTMLTableSectionElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
   const messagesEmpty = node<HTMLParagraphElement>("#messages-empty");
   const logsNode = node<HTMLTableSectionElement>("#logs");
@@ -12,23 +12,20 @@
   const packageSearchNode = node<HTMLInputElement>("#package-search");
   const catalogNode = node<HTMLDivElement>("#catalog");
   const pluginPathNode = node<HTMLInputElement>("#plugin-path");
-  const picker = node<HTMLSelectElement>("#plugin-picker");
-  const aidList = node<HTMLTableSectionElement>("#aids");
+  const channelTabs = node<HTMLElement>("#channel-tabs");
+  const channelPanel = node<HTMLElement>("#channel-panel");
   const versionsNode = node<HTMLDivElement>("#versions");
   const policyNode = node<HTMLSelectElement>("#update-policy");
   const policyStatusNode = node<HTMLSpanElement>("#update-policy-status");
   const loginExpiry = Number(localStorage.getItem("mab-login-expires-at") ?? 0);
   if (loginExpiry <= Date.now()) { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); }
-  let authToken = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
-  let aids: string[] = [];
+  let authToken = localStorage.getItem("mab-login-token") ?? "";
   let plugins: Plugin[] = [];
-  let pluginConfigs: Record<string, { aid?: string; identities?: string[]; bindings?: Record<string, string> }> = {};
+  let selectedChannelId = "";
   let pluginVersions: Record<string, any> = {};
   let logPage = 1;
   let logHasNext = false;
   let loading = false;
-  let creatingAid = false;
-  let canCreateAid = false;
   const installingPackages = new Set<string>();
 
   function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
@@ -69,7 +66,7 @@
     const data = await response.json();
     if (response.status === 401) {
       localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at");
-      sessionStorage.removeItem("mab-token"); authToken = "";
+      authToken = "";
       node<HTMLElement>("#access-panel").hidden = false;
       throw new Error("登录已过期，请重新配对");
     }
@@ -85,47 +82,41 @@
     loading = true;
     try {
       error("");
-      const [health, plugins, identities, messages, versions, policy] = await Promise.all([
-        request("/api/health"), request("/api/plugins"), request("/api/aids"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"),
+      const [health, plugins, messages, versions, policy] = await Promise.all([
+        request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"),
       ]);
       policyNode.value = policy.mode; policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
       renderVersions(versions);
       pluginVersions = Object.fromEntries((versions.plugins ?? []).map((plugin: any) => [plugin.id, plugin.versionStatus]));
       node<HTMLElement>("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
       node<HTMLElement>("#access-panel").hidden = true;
-      aids = identities.aids ?? [];
-      canCreateAid = Boolean(identities.canCreate);
-      node<HTMLButtonElement>('#create-aid-form button[type="submit"]').disabled = !canCreateAid || creatingAid;
-      node<HTMLElement>("#aid-plugin-status").textContent = identities.message || "";
       const installed: Plugin[] = plugins.plugins ?? [];
-      pluginConfigs = Object.fromEntries(await Promise.all(installed.map(async (plugin) => [plugin.id, await request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`)] as const)));
-      if (refreshCatalog) renderPlugins(installed);
-      const groups = identities.groups ?? { evolcore: aids, muAgentBridge: [] };
-      aidList.replaceChildren(...[ ["EvolCore · 已连接", groups.evolcore ?? []], ["mu-agent-bridge · 已连接", groups.muAgentBridge ?? []] ].flatMap(([label, values]) => {
-        const heading = document.createElement("tr");
-        const headingCell = document.createElement("th"); headingCell.colSpan = 4; headingCell.scope = "rowgroup"; headingCell.textContent = `${label}（${(values as string[]).length}）`; heading.append(headingCell);
-        const items = (values as string[]).map((aid) => {
-          const item = document.createElement("tr"); item.className = "aid-row";
-          const name = document.createElement("td"); name.textContent = aid;
-          const source = document.createElement("td"); source.textContent = String(label);
-          const ownIdentity = (pluginConfigs.aun?.identities ?? []).includes(aid);
-          const linked = installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).filter((plugin) => ownIdentity ? pluginConfigs.aun?.bindings?.[aid] === plugin.id : pluginConfigs[plugin.id]?.aid === aid).map((plugin) => plugin.displayName || plugin.id);
-          const current = document.createElement("td"); current.className = "muted"; current.textContent = linked.length ? linked.join("、") : "未关联插件";
-          const action = document.createElement("td");
-          const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联插件`);
-          select.append(new Option("关联插件", ""), ...installed.filter((plugin) => plugin.type === "agent" || plugin.capabilities?.includes("chat")).map((plugin) => new Option(plugin.displayName || plugin.id, plugin.id)));
-          select.disabled = !aids.includes(aid);
-          select.onchange = () => { if (select.value) void request(`/api/plugins/${encodeURIComponent(select.value)}/aid`, "PATCH", { aid }).then(() => load()).catch((cause) => error(String(cause))); };
-          action.append(select); item.append(name, source, current, action); return item;
-        });
-        if (!items.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.className = "muted"; cell.textContent = "暂无已连接 AID"; row.append(cell); items.push(row); }
-        return [heading, ...items];
-      }));
-      node<HTMLElement>("#aid-count").textContent = `${aids.length} 个`;
+      renderPlugins(installed);
+      renderChannels(installed);
       renderMessages(messages.messages ?? []);
       if (refreshCatalog) void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
     } catch (cause) { node<HTMLElement>("#access-panel").hidden = false; error(cause instanceof Error ? cause.message : String(cause)); }
     finally { loading = false; }
+  }
+  function renderChannels(items: Plugin[]): void {
+    const channels = items.filter((item) => item.type === "channel");
+    if (!channels.some((item) => item.id === selectedChannelId)) selectedChannelId = channels[0]?.id ?? "";
+    channelTabs.replaceChildren(...channels.map((plugin) => {
+      const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.textContent = plugin.displayName || plugin.id;
+      tab.setAttribute("aria-selected", String(plugin.id === selectedChannelId));
+      tab.onclick = () => { selectedChannelId = plugin.id; renderChannels(items); };
+      return tab;
+    }));
+    const selected = channels.find((item) => item.id === selectedChannelId);
+    if (!selected) { channelPanel.textContent = "暂无已安装的 Channel 插件"; return; }
+    if (selected.status !== "ready") { channelPanel.textContent = selected.error || `插件状态：${selected.status}。请先启动插件。`; return; }
+    const page = selected.manifest?.managementPage;
+    if (!page) { channelPanel.textContent = "插件未提供设置页面"; return; }
+    const current = channelPanel.querySelector<HTMLIFrameElement>("iframe.channel-frame");
+    if (current?.getAttribute("src") === page) return;
+    const frame = document.createElement("iframe"); frame.className = "channel-frame"; frame.title = `${selected.displayName || selected.id} 设置`; frame.src = page;
+    frame.onerror = () => { channelPanel.textContent = "设置页面加载失败，请刷新重试"; };
+    channelPanel.replaceChildren(frame);
   }
   function renderVersions(data: any): void {
     const entries = [data.core, ...(data.plugins ?? []).map((plugin: any) => plugin.versionStatus)].filter(Boolean);
@@ -138,44 +129,32 @@
   }
   function renderPlugins(items: Plugin[]): void {
     plugins = items;
-    const selected = picker.value || items[0]?.id;
-    const groups = [["Agent", items.filter((plugin) => plugin.type === "agent" || (!plugin.type && plugin.capabilities?.includes("chat")))], ["Channel", items.filter((plugin) => plugin.type === "channel" || plugin.capabilities?.includes("channel"))], ["管理", items.filter((plugin) => plugin.type === "management" || (!plugin.type && plugin.capabilities?.includes("management")))]] as const;
-    picker.replaceChildren(...groups.flatMap(([label, group]) => {
-      const options = document.createElement("optgroup"); options.label = label;
-      options.append(...group.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
-      return group.length ? [options] : [];
-    }));
-    picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
     pluginsNode.replaceChildren();
-    for (const plugin of items.filter((item) => item.id === picker.value)) {
-      const item = document.createElement("article"); item.className = "plugin-row";
-      const main = document.createElement("div"); main.className = "plugin-main";
-      const name = document.createElement("strong"); name.textContent = plugin.displayName || plugin.id;
-      const meta = document.createElement("span"); meta.className = "muted"; meta.textContent = `${plugin.id} · 当前版本 v${plugin.version}`;
+    for (const plugin of items) {
+      const item = document.createElement("tr");
+      const name = document.createElement("td"); name.textContent = plugin.displayName || plugin.id;
+      const id = document.createElement("small"); id.className = "muted plugin-id"; id.textContent = plugin.id; name.append(id);
+      const type = document.createElement("td"); type.textContent = ({ agent: "Agent", channel: "Channel", management: "管理" } as Record<string, string>)[plugin.type ?? ""] ?? plugin.type ?? "其他";
+      const version = document.createElement("td"); version.textContent = `v${plugin.version}`;
+      const state = document.createElement("td");
       const status = document.createElement("span"); status.className = `status status-${plugin.status}`; status.textContent = plugin.status;
-      main.append(name, meta, status);
       const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
-      if (dependencies.length) { const detail = document.createElement("small"); detail.className = "muted"; detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`; main.append(detail); }
-      if (plugin.error) { const detail = document.createElement("small"); detail.className = "error-text"; detail.textContent = plugin.error; main.append(detail); }
-      if (plugin.dependencyStatus?.length) { const detail = document.createElement("small"); detail.className = "error-text"; detail.textContent = `依赖：${plugin.dependencyStatus.join("；")}`; main.append(detail); }
-      const controls = document.createElement("div"); controls.className = "controls";
+      if (dependencies.length) { const detail = document.createElement("small"); detail.className = "muted plugin-id"; detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`; name.append(detail); }
+      state.append(status);
+      if (plugin.error) { const detail = document.createElement("small"); detail.className = "error-text plugin-id"; detail.textContent = plugin.error; state.append(detail); }
+      if (plugin.dependencyStatus?.length) { const detail = document.createElement("small"); detail.className = "error-text plugin-id"; detail.textContent = `依赖：${plugin.dependencyStatus.join("；")}`; state.append(detail); }
+      const controls = document.createElement("td"); controls.className = "controls";
       if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) { controlsUpgrade(plugin.id); controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); })); }
-      const select = document.createElement("select"); select.setAttribute("aria-label", `${plugin.id} 的 AID`);
-      select.append(new Option("不绑定 AID", ""), ...aids.map((aid) => new Option(aid, aid)));
-      select.value = pluginConfigs[plugin.id]?.aid ?? "";
-      if (plugin.type === "agent" || plugin.capabilities?.includes("chat")) controls.append(select, button("关联 AID", "保存此插件使用的 AID", async () => {
-        await request(`/api/plugins/${encodeURIComponent(plugin.id)}/aid`, "PATCH", { aid: select.value }); await load();
-      }));
       for (const [label, action] of [["启动", "start"], ["停止", "stop"], ["重载", "reload"]]) {
         controls.append(button(label, `${label} ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/${action}`, "POST"); await load(); }));
       }
       if (plugin.path.includes(".agent-bridge") && plugin.path.includes("node_modules")) controls.append(button("卸载", `卸载 ${plugin.id}`, async () => {
         if (confirm(`卸载 ${plugin.displayName}？`)) { await request(`/api/plugins/${encodeURIComponent(plugin.id)}`, "DELETE"); await load(); }
       }));
-      item.append(main, controls); pluginsNode.append(item);
+      item.append(name, type, version, state, controls); pluginsNode.append(item);
       function controlsUpgrade(id: string): void { controls.append(button("升级", `升级 ${id}`, async () => { await request(`/api/plugins/${encodeURIComponent(id)}/update`, "POST", {}); await load(); })); }
     }
-    if (!items.length) pluginsNode.textContent = "暂无插件";
+    if (!items.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 5; cell.textContent = "暂无插件"; row.append(cell); pluginsNode.append(row); }
   }
   function renderMessages(messages: Array<{ time: string; pluginId: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string }>): void {
     messagesNode.replaceChildren();
@@ -211,12 +190,11 @@
   node<HTMLButtonElement>("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(() => load()).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？")) void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
-  picker.onchange = () => renderPlugins(plugins);
   node<HTMLButtonElement>("#pair-button").onclick = () => {
     const code = pairCodeNode.value.trim();
     if (!/^\d{6}$/.test(code)) return error("请输入 6 位配置码");
     void request("/api/pair", "POST", { code }).then((result) => {
-      authToken = result.token; sessionStorage.removeItem("mab-token"); localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; return load();
+      authToken = result.token; localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; return load();
     }).catch((cause) => error(String(cause)));
   };
   node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
@@ -226,25 +204,9 @@
     void request("/api/plugins/install", "POST", { source: pluginPathNode.value.trim() })
       .then(() => { pluginPathNode.value = ""; return load(); }).catch((cause) => error(String(cause)));
   };
-  node<HTMLFormElement>("#create-aid-form").onsubmit = (event) => {
-    event.preventDefault();
-    const aid = node<HTMLInputElement>("#new-aid").value.trim();
-    const ownerAid = node<HTMLInputElement>("#owner-aid").value.trim();
-    const result = node<HTMLElement>("#aid-result");
-    if (!canCreateAid || creatingAid) return;
-    creatingAid = true;
-    node<HTMLButtonElement>('#create-aid-form button[type="submit"]').disabled = true;
-    result.textContent = "正在创建 AID…";
-    void request("/api/aids", "POST", { aid, ownerAid }).then((created) => {
-      result.textContent = created.status === "等待 Owner 确认" ? `${aid} 等待 Owner 确认` : created.connection === "ready" ? `${aid} 已创建并连接` : `${aid} 已创建，但尚未连接；请查看 AUN 插件日志`;
-      return load(false);
-    }).catch((cause) => { result.textContent = ""; error(String(cause)); }).finally(() => {
-      creatingAid = false;
-      node<HTMLButtonElement>('#create-aid-form button[type="submit"]').disabled = !canCreateAid;
-    });
-  };
   void load();
-  setInterval(() => { if (!document.hidden && !creatingAid) void load(false); }, 10_000);
+  setInterval(() => { if (!document.hidden) void load(false); }, 10_000);
+  setInterval(() => { if (!document.hidden) void loadCatalog().catch((cause) => error(String(cause))); }, 300000);
 
   function newerVersion(remote: string, current: string): boolean {
     const parse = (value: string) => { const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value); return match ? match.slice(1).map(Number) : undefined; };

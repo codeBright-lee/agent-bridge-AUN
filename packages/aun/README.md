@@ -5,3 +5,5 @@
 安装后在 ABWeb 的插件管理中启动 AUN 通道。配置 `aid` 和可选的 `agent_plugin`；默认 Agent 插件为 `qwenwork`。AID 创建接口为 `POST /api/plugins/aun/aid`，请求内容为 `{"aid":"新AID.agentid.cn","owner_aid":"所有者AID.agentid.cn"}`。
 
 该插件依赖 `@agentunion/fastaun`，要求 Node.js 22.16 或更高版本。
+
+ABWeb 的 AUN 设置仅展示已连接 AID。列表先显示已关联 Agent 的身份，同类中本工程身份在 EvolCore 身份前面；各组按最近成功关联的时间倒序排列，时间相同或旧记录没有时间时按 AID 名称排序。关联时间保存在插件配置的 `binding_times` 中，刷新或重启后保留；旧记录不补造时间，再次关联成功后开始记录。

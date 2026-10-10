@@ -49,9 +49,15 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(response.body), /通信记录/);
   assert.match(String(response.body), /<th scope="col">来源 Peer<\/th>/);
   assert.match(String(response.body), /id="catalog" class="catalog" aria-live="polite"/);
-  assert.match(String(response.body), /<th scope="col">身份来源与状态<\/th>/);
-  assert.match(String(response.body), /id="aid-plugin-status"/);
-  assert.match(String(response.body), /<tbody id="aids" aria-live="polite"><\/tbody>/);
+  assert.match(String(response.body), /id="plugins"/);
+  assert.match(String(response.body), /<details id="installed-plugins" open><summary><h2>已安装插件<\/h2><\/summary>/);
+  assert.match(String(response.body), /<th scope="col">名称<\/th>/);
+  assert.doesNotMatch(String(response.body), /id="plugin-picker"/);
+  assert.match(String(response.body), /id="channel-tabs"/);
+  assert.match(String(response.body), /id="channel-panel"/);
+  assert.match(String(response.body), /id="pair-code"/);
+  assert.doesNotMatch(String(response.body), /id="access-token"|访问令牌/);
+  assert.doesNotMatch(String(response.body), /id="create-aid-form"/);
   assert.doesNotMatch(String(response.body), /id="package-name"/);
   const scriptHandler = routes.get("/abweb/app.js");
   assert.ok(scriptHandler);
@@ -59,8 +65,10 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(script.body), /"升级"/);
   assert.match(String(script.body), /"已安装"/);
   assert.match(String(script.body), /\/update/);
-  assert.match(String(script.body), /canCreateAid/);
+  assert.match(String(script.body), /managementPage/);
+  assert.doesNotMatch(String(script.body), /mab-token/);
   assert.match(String(script.body), /setInterval/);
+  assert.match(String(script.body), /300000/);
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
 });
 

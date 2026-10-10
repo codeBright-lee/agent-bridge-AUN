@@ -8,6 +8,7 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { DuplicateTracker, normalizeAunMessage } from "./messages";
 import { configureAidForPlugin, listConnectedAids } from "./evolcore";
+import { listExistingAids } from "../../local-aids";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -27,10 +28,11 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
+  managementPage: "/abweb/channels/aun",
 };
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
@@ -59,8 +61,9 @@ export class AunPlugin implements Plugin {
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
+  private bindingTimes: Record<string, string> = {};
   private creating = false;
-  private unregister?: () => void;
+  private unregister: Array<() => void> = [];
   private ingress?: ChannelIngress;
   private aid = "";
   private config: Record<string, unknown> = {};
@@ -108,7 +111,9 @@ export class AunPlugin implements Plugin {
     bind: async (pluginId, aid, port) => {
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       const previous = this.bindings;
+      const previousTimes = this.bindingTimes;
       this.bindings = { ...previous };
+      this.bindingTimes = { ...previousTimes };
       try {
       if (aid) {
         if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
@@ -116,18 +121,19 @@ export class AunPlugin implements Plugin {
         if (this.identities.has(aid)) {
           if (!this.clients.has(aid)) await this.connectAid(aid);
           if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
           this.bindings[aid] = pluginId;
         } else {
           if (!(await listConnectedAids()).includes(aid)) throw new Error("AID 当前未连接");
           await configureAidForPlugin(pluginId, aid, port);
-          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
         }
       } else {
-        for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+        for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
       }
+      if (aid) this.bindingTimes[aid] = new Date().toISOString();
       await this.persist();
-      } catch (error) { this.bindings = previous; this.config.bindings = previous; this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) }); throw error; }
+      } catch (error) { this.bindings = previous; this.bindingTimes = previousTimes; this.config.bindings = previous; this.config.binding_times = previousTimes; this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) }); throw error; }
       this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
     },
   };
@@ -135,6 +141,7 @@ export class AunPlugin implements Plugin {
   private async persist(): Promise<void> {
     this.config.identities = [...this.identities].sort();
     this.config.bindings = this.bindings;
+    this.config.binding_times = this.bindingTimes;
     await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
   }
 
@@ -158,10 +165,16 @@ export class AunPlugin implements Plugin {
     this.sdk ??= await loadSdk();
     await mkdir(this.path(), { recursive: true });
     this.store = this.newStore();
-    const disposer = context.http.register({ method: "POST", path: "/api/plugins/aun/aid", handler: this.createAid });
-    if (typeof disposer === "function") this.unregister = disposer;
+    for (const [method, path, handler] of [
+      ["POST", "/api/plugins/aun/aid", this.createAid],
+      ["GET", "/api/plugins/aun/identities", this.listIdentities],
+      ["POST", "/api/plugins/aun/bind", this.bindAgent],
+      ["POST", "/api/plugins/aun/settings", this.saveSettings],
+      ...(["", "/app.js", "/style.css"].map((suffix) => ["GET", `/abweb/channels/aun${suffix}`, this.servePage] as const)),
+    ] as const) { const dispose = context.http.register({ method, path, handler }); if (typeof dispose === "function") this.unregister.push(dispose); }
     this.aid = typeof this.config.aid === "string" ? this.config.aid.trim() : "";
     this.bindings = this.config.bindings && typeof this.config.bindings === "object" && !Array.isArray(this.config.bindings) ? { ...this.config.bindings as Record<string, string> } : {};
+    this.bindingTimes = this.config.binding_times && typeof this.config.binding_times === "object" && !Array.isArray(this.config.binding_times) ? { ...this.config.binding_times as Record<string, string> } : {};
     for (const aid of Array.isArray(this.config.identities) ? this.config.identities : []) {
       if (typeof aid === "string" && aidPattern.test(aid)) this.identities.add(aid);
     }
@@ -193,8 +206,7 @@ export class AunPlugin implements Plugin {
     this.clients.clear();
     await this.store?.close();
     this.store = undefined;
-    this.unregister?.();
-    this.unregister = undefined;
+    for (const dispose of this.unregister.splice(0)) dispose();
     this.context?.http.unregister("aun");
     this.context = undefined;
   }
@@ -242,6 +254,47 @@ export class AunPlugin implements Plugin {
       this.context?.logger.warn("AUN AID 注册失败", { error: safeError(error) });
       return this.json(response, 502, { error: safeError(error) });
     }
+  };
+
+  private listIdentities: PluginHttpHandler = async (_request, response) => {
+    const groups = await this.identity.list();
+    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
+    const localAids = (await listExistingAids()).filter((aid) => !connected.has(aid));
+    this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
+  };
+
+  private saveSettings: PluginHttpHandler = async (request, response) => {
+    try {
+      let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
+      const body = JSON.parse(raw || "{}");
+      for (const key of ["agent_plugin", "allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
+      if (body.encryption_seed !== undefined && typeof body.encryption_seed !== "string") return this.json(response, 400, { error: "encryption_seed 必须是字符串" });
+      this.config = { ...this.config, agent_plugin: body.agent_plugin, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
+      await this.persist(); this.context?.logger.info("AUN 通道配置已保存"); this.json(response, 200, { ok: true });
+    } catch (error) { this.context?.logger.warn("AUN 通道配置失败", { error: safeError(error) }); this.json(response, 400, { error: safeError(error) }); }
+  };
+
+  private bindAgent: PluginHttpHandler = async (request, response) => {
+    try {
+      let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
+      const body = JSON.parse(raw || "{}");
+      const aid = typeof body.aid === "string" ? body.aid.trim() : "";
+      const pluginId = typeof body.pluginId === "string" ? body.pluginId.trim() : "";
+      const port = Number(body.port);
+      if (!aidPattern.test(aid) || !/^[a-z][a-z0-9-]{1,63}$/.test(pluginId) || !Number.isInteger(port) || port < 1 || port > 65535) return this.json(response, 400, { error: "关联参数无效" });
+      await this.identity.bind(pluginId, aid, port);
+      this.json(response, 200, { ok: true });
+    } catch (error) { this.json(response, 400, { error: safeError(error) }); }
+  };
+
+  private servePage: PluginHttpHandler = async (request, response) => {
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const file = path.endsWith("/app.js") ? "app.js" : path.endsWith("/style.css") ? "style.css" : "index.html";
+    try {
+      const content = await readFile(join(__dirname, "public", file));
+      response.statusCode = 200; response.setHeader("content-type", file.endsWith(".js") ? "text/javascript; charset=utf-8" : file.endsWith(".css") ? "text/css; charset=utf-8" : "text/html; charset=utf-8");
+      response.setHeader("cache-control", "no-store"); response.end(content);
+    } catch { this.json(response, 503, { error: "AUN 设置页面资源不可用" }); }
   };
 
   private async onMessage(payload: unknown, aid: string): Promise<void> {

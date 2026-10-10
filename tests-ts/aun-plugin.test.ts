@@ -3,8 +3,57 @@ import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { ChannelMessage } from "../src-ts/channel";
+
+test("AUN 页面按关联状态、来源和最近关联时间排列已连接身份", async () => {
+  const node = (): any => ({ children: [], elements: new Proxy({}, { get: () => ({ value: "", replaceChildren() {} }) }), append(...items: any[]) { this.children.push(...items); }, replaceChildren(...items: any[]) { this.children = items; }, setAttribute() {} });
+  const elements = new Map<string, any>();
+  const identities = {
+    groups: { muAgentBridge: ["offline-order.agentid.cn", "old.agentid.cn", "new.agentid.cn", "unknown.agentid.cn"], evolcore: ["external.agentid.cn"] },
+    bindings: { "old.agentid.cn": "dsh", "new.agentid.cn": "doubao", "unknown.agentid.cn": "workbuddy" },
+    bindingTimes: { "old.agentid.cn": "2026-10-09T00:00:00.000Z", "new.agentid.cn": "2026-10-10T00:00:00.000Z", "external.agentid.cn": "2026-10-11T00:00:00.000Z" },
+  };
+  const agents = [{ id: "qwenwork", type: "agent" }];
+  runInNewContext(await readFile(join(__dirname, "../src-ts/plugins/aun/public/app.js"), "utf8"), {
+    document: { querySelector(selector: string) { if (!elements.has(selector)) elements.set(selector, node()); return elements.get(selector); }, createElement: node },
+    Option: function () { return node(); }, localStorage: { getItem() { return null; } }, setInterval() {},
+    fetch: async (path: string) => ({ ok: true, json: async () => path.endsWith("/identities") ? identities : path === "/api/plugins" ? { plugins: agents } : path.includes("qwenwork") ? { aid: "external.agentid.cn" } : {} }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(elements.get("#identities").children.map((row: any) => row.children[0].textContent), ["new.agentid.cn", "old.agentid.cn", "unknown.agentid.cn", "external.agentid.cn", "offline-order.agentid.cn"]);
+});
+
+test("AUN 设置页及身份接口由插件注册并随停用注销", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-management-"));
+  const routes = new Map<string, any>();
+  const sdk = { AIDStore: class { close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, connectedAids: async () => ["external.agentid.cn"], ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: { owner_aid: "owner.agentid.cn", bindings: { "external.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
+    } });
+    assert.ok(routes.has("GET /abweb/channels/aun"));
+    assert.ok(routes.has("GET /api/plugins/aun/identities"));
+    assert.ok(routes.has("POST /api/plugins/aun/bind"));
+    assert.ok(routes.has("POST /api/plugins/aun/settings"));
+    const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+    await routes.get("GET /abweb/channels/aun")({ url: "/abweb/channels/aun" }, response);
+    assert.equal(response.statusCode, 200);
+    assert.match(String(response.body), /AUN 身份/);
+    await routes.get("GET /api/plugins/aun/identities")({}, response);
+    assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
+    assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
+    await routes.get("POST /api/plugins/aun/settings")((async function* () { yield Buffer.from(JSON.stringify({ agent_plugin: "dsh", allow_from: "peer.agentid.cn", aun_path: "" })); })(), response);
+    const saved = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
+    assert.equal(saved.owner_aid, "owner.agentid.cn");
+    assert.deepEqual(saved.bindings, { "external.agentid.cn": "qwenwork" });
+    assert.equal(saved.agent_plugin, "dsh");
+    await plugin.deactivate("stop");
+    assert.equal(routes.size, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("旧版创建身份按来源归入本工程且只显示已连接身份", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-"));
@@ -58,6 +107,8 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     assert.equal(response.statusCode, 201);
     assert.equal(clients.length, 2);
     await (plugin as any).identity.bind("dsh", "bridge.agentid.pub", 26107);
+    const boundAt = JSON.parse(await readFile(join(root, "config.json"), "utf8")).binding_times["bridge.agentid.pub"];
+    assert.ok(Number.isFinite(Date.parse(boundAt)));
     clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
     assert.equal(received[0].agentPlugin, "dsh");
     await received[0].reply("收到");
@@ -74,6 +125,11 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     const health = await plugin.health();
     assert.deepEqual(health.details?.aids, ["bridge.agentid.pub", "second.agentid.pub"]);
     assert.deepEqual(health.details?.bindings, { "bridge.agentid.pub": "dsh" });
+    await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
+    assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
+    await assert.rejects(plugin.identity.bind("dsh", "bad", 26107), /AID 格式无效/);
+    await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
+    assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
     registration = { ok: true, data: { state: "owner_pending", operation_id: "op1" } };
     assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "等待 Owner 确认", operation_id: "op1" });
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);

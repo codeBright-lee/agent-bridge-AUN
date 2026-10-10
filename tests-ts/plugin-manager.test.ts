@@ -12,6 +12,21 @@ test("插件版本约束支持常用比较符", () => {
   assert.equal(satisfiesVersion("1.0.0", "=1.0.0"), true);
 });
 
+test("从没有 package.json 的计划任务目录启动插件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-task-cwd-"));
+  const previous = process.cwd();
+  try {
+    const dir = join(root, "plugins", "sample"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "sample", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'ok'})};");
+    process.chdir(root);
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+    await manager.discover(); await manager.start("sample");
+    assert.equal(manager.list()[0].status, "ready");
+    await manager.stop("sample");
+  } finally { process.chdir(previous); await rm(root, { recursive: true, force: true }); }
+});
+
 test("插件启动前拒绝缺失依赖", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-dependency-"));
   try {

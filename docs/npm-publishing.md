@@ -33,6 +33,7 @@ NPM_TOKEN=在这里填写令牌
 | `agent-bridge-doubao` | 豆包独立插件包 |
 | `agent-bridge-abweb` | 管理页面独立插件包 |
 | `agent-bridge-aun` | AUN 通道独立插件包 |
+| `agent-bridge-feishu` | 飞书通道独立插件包 |
 
 当前 Windows 上的预览包仍含四个插件；正式 npm 核心包只内置千问办公和管理页面。DSH、豆包需要单独安装插件包。
 
@@ -96,7 +97,7 @@ npm publish --access public
 DSH 完成后同理进入 `packages/dsh` 发布。发布前必须确认 `package.json` 中的 `name`、`version`、
 `repository` 和 `files` 正确；版本号更新后才能再次发布同名包。
 
-AUN 通道使用独立包 `agent-bridge-aun`，可通过 `npm run publish:packages -- --only=agent-bridge-aun` 单独预检和发布。安装后在 abweb 中启动插件并配置 AUN AID。`agent_plugin` 用于选择处理来信的 Agent 插件，默认是 `qwenwork`；也可通过 `POST /api/plugins/aun/aid` 显式创建 AID。
+AUN 通道使用独立包 `agent-bridge-aun`，可通过 `npm run publish:packages -- --only=agent-bridge-aun` 单独预检和发布。飞书通道使用 `agent-bridge-feishu`，将参数换为 `--only=agent-bridge-feishu` 即可单独发布。安装后可在 abweb 的 Channel 设置中配置相应插件。
 
 新增插件无需写入 abweb 的固定清单。npm 包名继续使用 `agent-bridge-*`；在 `package.json`
 加入关键词 `mu-agent-bridge-plugin`，并声明 `agentBridge.plugin` 与 `agentBridge.type`

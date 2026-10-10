@@ -1,11 +1,12 @@
 {
   "id": "aun",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "channel",
   "displayName": "AUN 通道",
   "entry": "dist/src-ts/plugins/aun/index.js",
   "apiVersion": "1",
   "process": "in-process",
   "capabilities": ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
-  "configSchema": "config.schema.json"
+  "configSchema": "config.schema.json",
+  "managementPage": "/abweb/channels/aun"
 }
