@@ -28,7 +28,7 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -61,6 +61,7 @@ export class AunPlugin implements Plugin {
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
+  private bindingTimes: Record<string, string> = {};
   private creating = false;
   private unregister: Array<() => void> = [];
   private ingress?: ChannelIngress;
@@ -110,7 +111,9 @@ export class AunPlugin implements Plugin {
     bind: async (pluginId, aid, port) => {
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       const previous = this.bindings;
+      const previousTimes = this.bindingTimes;
       this.bindings = { ...previous };
+      this.bindingTimes = { ...previousTimes };
       try {
       if (aid) {
         if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
@@ -118,18 +121,19 @@ export class AunPlugin implements Plugin {
         if (this.identities.has(aid)) {
           if (!this.clients.has(aid)) await this.connectAid(aid);
           if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
           this.bindings[aid] = pluginId;
         } else {
           if (!(await listConnectedAids()).includes(aid)) throw new Error("AID 当前未连接");
           await configureAidForPlugin(pluginId, aid, port);
-          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
         }
       } else {
-        for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) delete this.bindings[identity];
+        for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
       }
+      if (aid) this.bindingTimes[aid] = new Date().toISOString();
       await this.persist();
-      } catch (error) { this.bindings = previous; this.config.bindings = previous; this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) }); throw error; }
+      } catch (error) { this.bindings = previous; this.bindingTimes = previousTimes; this.config.bindings = previous; this.config.binding_times = previousTimes; this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) }); throw error; }
       this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
     },
   };
@@ -137,6 +141,7 @@ export class AunPlugin implements Plugin {
   private async persist(): Promise<void> {
     this.config.identities = [...this.identities].sort();
     this.config.bindings = this.bindings;
+    this.config.binding_times = this.bindingTimes;
     await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
   }
 
@@ -169,6 +174,7 @@ export class AunPlugin implements Plugin {
     ] as const) { const dispose = context.http.register({ method, path, handler }); if (typeof dispose === "function") this.unregister.push(dispose); }
     this.aid = typeof this.config.aid === "string" ? this.config.aid.trim() : "";
     this.bindings = this.config.bindings && typeof this.config.bindings === "object" && !Array.isArray(this.config.bindings) ? { ...this.config.bindings as Record<string, string> } : {};
+    this.bindingTimes = this.config.binding_times && typeof this.config.binding_times === "object" && !Array.isArray(this.config.binding_times) ? { ...this.config.binding_times as Record<string, string> } : {};
     for (const aid of Array.isArray(this.config.identities) ? this.config.identities : []) {
       if (typeof aid === "string" && aidPattern.test(aid)) this.identities.add(aid);
     }
@@ -254,7 +260,7 @@ export class AunPlugin implements Plugin {
     const groups = await this.identity.list();
     const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
     const localAids = (await listExistingAids()).filter((aid) => !connected.has(aid));
-    this.json(response, 200, { groups, localAids, bindings: this.bindings });
+    this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
   };
 
   private saveSettings: PluginHttpHandler = async (request, response) => {
