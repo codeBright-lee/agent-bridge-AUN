@@ -7,7 +7,7 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
-const manifest: PluginManifest = { id: "feishu", version: "1.0.1", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
+const manifest: PluginManifest = { id: "feishu", version: "1.0.2", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
 
 export interface FeishuPluginOptions { client?: FeishuClient; ingress?: ChannelIngress; }
 
@@ -39,7 +39,7 @@ export class FeishuPlugin implements Plugin {
     }
     this.validate(); this.bindings = this.config.bindings && typeof this.config.bindings === "object" ? { ...this.config.bindings } : {};
     if (!this.config.app_id || !this.config.app_secret) return;
-    this.client ??= new FeishuClient(this.config as FeishuConfig);
+    this.client = this.options.client ?? new FeishuClient(this.config as FeishuConfig);
     try { await this.client.start((event) => this.onMessage(event)); this.status = "ready"; this.message = "已连接"; } catch (error) { this.status = "degraded"; this.message = error instanceof Error ? error.message : String(error); context.logger.warn("飞书通道连接失败", { error: this.message }); }
   }
 
@@ -78,7 +78,19 @@ export class FeishuPlugin implements Plugin {
       response.setHeader("cache-control", "no-store"); response.end(content);
     } catch { this.json(response, 503, { error: "飞书设置页面资源不可用" }); }
   };
-  private configureBot: PluginHttpHandler = async (request, response) => { let raw = ""; for await (const chunk of request) raw += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk); let body: any; try { body = JSON.parse(raw || "{}"); } catch { response.statusCode = 400; response.end(JSON.stringify({ error: "JSON 请求格式无效" })); return; } if (typeof body.app_id !== "string" || typeof body.app_secret !== "string" || !body.app_id.trim() || !body.app_secret.trim()) { response.statusCode = 400; response.end(JSON.stringify({ error: "app_id 和 app_secret 必填" })); return; } this.config = { ...this.config, ...body }; await this.persist(); response.statusCode = 200; response.setHeader("content-type", "application/json; charset=utf-8"); response.end(JSON.stringify({ app_id: body.app_id, status: "已保存，重载插件后连接" })); };
+  private configureBot: PluginHttpHandler = async (request, response) => {
+    try {
+      const body = await this.readJson(request);
+      const appId = typeof body.app_id === "string" ? body.app_id.trim() : "";
+      const providedSecret = typeof body.app_secret === "string" ? body.app_secret.trim() : "";
+      const appSecret = providedSecret || (appId === this.config.app_id ? this.config.app_secret : "");
+      if (!appId || !appSecret) return this.json(response, 400, { error: "新机器人需要同时提供 App ID 和 App Secret" });
+      this.config = { ...this.config, app_id: appId, app_secret: appSecret };
+      await this.persist();
+      this.context?.logger.info("飞书机器人凭据已保存", { appId });
+      this.json(response, 200, { app_id: appId, status: "已保存，重载插件后连接" });
+    } catch (error) { this.json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
+  };
   private configureSettings: PluginHttpHandler = async (request, response) => {
     try {
       const body = await this.readJson(request);
@@ -95,7 +107,7 @@ export class FeishuPlugin implements Plugin {
       if (typeof result.device_code !== "string" || typeof result.verification_uri_complete !== "string") throw new Error("飞书授权响应缺少设备码或授权 URL");
       const url = new URL(result.verification_uri_complete);
       if (url.protocol !== "https:") throw new Error("飞书授权 URL 必须使用 HTTPS");
-      this.json(response, 200, { device_code: result.device_code, url: url.href, qr_url: url.href, qr_image: await toDataURL(url.href, { width: 256, margin: 4 }), interval: Number(result.interval ?? 5), expires_in: Number(result.expire_in ?? 600) });
+      this.json(response, 200, { device_code: result.device_code, url: url.href, qr_url: url.href, qr_image: await toDataURL(url.href, { width: 256, margin: 4 }), interval: Number(result.interval ?? 5), expires_in: Number(result.expires_in ?? result.expire_in ?? 600) });
     } catch (error) { this.json(response, 502, { error: error instanceof Error ? error.message : String(error) }); }
   };
   private setupPoll: PluginHttpHandler = async (request, response) => {
@@ -103,7 +115,7 @@ export class FeishuPlugin implements Plugin {
       const body = await this.readJson(request); const deviceCode = typeof body.device_code === "string" ? body.device_code.trim() : ""; if (!deviceCode) return this.json(response, 400, { error: "device_code 必填" });
       const result = await this.registration("poll", { device_code: deviceCode }); const user = result.user_info as Record<string, unknown> | undefined;
       const appId = typeof result.client_id === "string" ? result.client_id : ""; const appSecret = typeof result.client_secret === "string" ? result.client_secret : "";
-      if (appId && appSecret) { this.config = { ...this.config, app_id: appId, app_secret: appSecret }; await this.persist(); return this.json(response, 200, { status: "completed", app_id: appId, owner_open_id: user?.open_id }); }
+      if (appId && appSecret) { this.config = { ...this.config, app_id: appId, app_secret: appSecret }; await this.persist(); this.context?.logger.info("飞书授权凭据已自动保存", { appId }); return this.json(response, 200, { status: "completed", app_id: appId, owner_open_id: user?.open_id }); }
       const errorCode = typeof result.error === "string" ? result.error : "";
       const status = ["authorization_pending", "slow_down"].includes(errorCode) ? "pending" : errorCode === "access_denied" ? "denied" : errorCode === "expired_token" ? "expired" : "error";
       return this.json(response, 200, { status, ...(status === "error" ? { error: result.error_description || errorCode || "飞书授权响应无效" } : {}), ...(errorCode === "slow_down" ? { slow_down: true } : {}) });

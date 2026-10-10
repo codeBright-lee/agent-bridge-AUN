@@ -1,4 +1,4 @@
-import type { ChannelMessage } from "../../channel";
+import { EventDispatcher, LoggerLevel, WSClient } from "@larksuiteoapi/node-sdk";
 
 export interface FeishuConfig { app_id: string; app_secret: string; ws_url?: string; api_base?: string; }
 export interface FeishuTransport { fetch(input: string, init?: RequestInit): Promise<Response>; WebSocket: new (url: string) => WebSocket; }
@@ -25,22 +25,46 @@ export function parseFeishuEvent(input: unknown): FeishuEvent | undefined {
 
 export class FeishuClient {
   private socket?: WebSocket;
+  private sdkClient?: WSClient;
   private token = "";
   private tokenExpires = 0;
   constructor(private readonly config: FeishuConfig, private readonly transport: FeishuTransport = defaultTransport) {}
 
   async start(onMessage: (event: FeishuEvent) => Promise<void>, signal?: AbortSignal): Promise<void> {
-    const url = this.config.ws_url ?? await this.endpoint();
-    const socket = new this.transport.WebSocket(url);
-    this.socket = socket;
-    await new Promise<void>((resolve, reject) => {
-      socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("飞书长连接失败"));
-    });
-    socket.onmessage = (event) => { void this.receive(String(event.data), onMessage); };
+    if (this.config.ws_url) {
+      const url = this.config.ws_url;
+      const socket = new this.transport.WebSocket(url);
+      this.socket = socket;
+      await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("飞书长连接失败")); });
+      socket.onmessage = (event) => { void this.receive(String(event.data), onMessage); };
+    } else {
+      await this.startSdk(onMessage);
+    }
     signal?.addEventListener("abort", () => this.close(), { once: true });
   }
 
-  close(): void { this.socket?.close(); this.socket = undefined; }
+  close(): void { this.sdkClient?.close({ force: true }); this.sdkClient = undefined; this.socket?.close(); this.socket = undefined; }
+
+  private async startSdk(onMessage: (event: FeishuEvent) => Promise<void>): Promise<void> {
+    const dispatcher = new EventDispatcher({}).register({
+      "im.message.receive_v1": async (data: unknown) => { const event = parseFeishuEvent(data); if (event) await onMessage(event); },
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => { reject(new Error("飞书连接超时，请检查凭据及长连接订阅设置")); }, 20_000);
+        const finish = (error?: Error) => { clearTimeout(timer); if (error) reject(error); else resolve(); };
+        const client = new WSClient({
+          appId: this.config.app_id, appSecret: this.config.app_secret,
+          ...(this.config.api_base ? { domain: this.apiBase() } : {}),
+          loggerLevel: LoggerLevel.fatal,
+          handshakeTimeoutMs: 10_000,
+          onReady: () => finish(), onError: (error) => finish(error),
+        });
+        this.sdkClient = client;
+        void client.start({ eventDispatcher: dispatcher }).catch(finish);
+      });
+    } catch (error) { this.close(); throw error; }
+  }
 
   async send(peerId: string, text: string, threadId?: string): Promise<void> {
     const token = await this.accessToken();
@@ -57,15 +81,6 @@ export class FeishuClient {
     if (payload.type === "ping") { this.socket?.send(JSON.stringify({ type: "pong" })); return; }
     if (payload.type === "url_verification" && payload.challenge) { this.socket?.send(JSON.stringify({ challenge: payload.challenge })); return; }
     const event = parseFeishuEvent(payload); if (event) await onMessage(event);
-  }
-
-  private async endpoint(): Promise<string> {
-    const response = await this.transport.fetch(`${this.apiBase()}/open-apis/callback/ws/endpoint?app_id=${encodeURIComponent(this.config.app_id)}&app_secret=${encodeURIComponent(this.config.app_secret)}`);
-    if (!response.ok) throw new Error(`获取飞书长连接地址失败：HTTP ${response.status}`);
-    const result = await response.json() as { code?: number; msg?: string; data?: { URL?: string; url?: string } };
-    const url = result.data?.URL ?? result.data?.url;
-    if (result.code && result.code !== 0 || !url) throw new Error(`获取飞书长连接地址失败：${result.msg ?? "响应无 URL"}`);
-    return url;
   }
 
   private async accessToken(): Promise<string> {

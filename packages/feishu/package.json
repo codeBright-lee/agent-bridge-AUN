@@ -1,12 +1,12 @@
 {
   "name": "agent-bridge-feishu",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "agent-bridge 的飞书通道插件。",
   "keywords": ["mu-agent-bridge-plugin", "mu-agent-bridge-channel"],
   "main": "dist/src-ts/plugins/feishu/index.js",
   "files": ["dist/", "plugin.json", "config.schema.json", "README.md"],
   "agentBridge": { "plugin": "./plugin.json", "type": "channel" },
   "engines": { "node": ">=22" },
-  "dependencies": { "qrcode": "^1.5.4" },
+  "dependencies": { "qrcode": "^1.5.4", "@larksuiteoapi/node-sdk": "1.74.0" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" }
 }

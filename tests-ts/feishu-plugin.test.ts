@@ -67,6 +67,10 @@ test("飞书设备授权轮询区分等待、拒绝、过期、完成和接口�
       assert.equal(result.app_secret, undefined);
     }
     assert.equal(JSON.parse(await readFile(join(state, "config.json"), "utf8")).app_secret, "private");
+    await routes.get("GET /api/plugins/feishu/setup/status")({}, response);
+    assert.equal(JSON.parse(response.body).app_id, "cli_2");
+    assert.equal(JSON.parse(response.body).configured, true);
+    assert.doesNotMatch(response.body, /private/);
     globalThis.fetch = async () => { throw new Error("连接失败"); };
     await handler(Readable.from([JSON.stringify({ device_code: "device_1" })]), response);
     assert.equal(response.statusCode, 502);
