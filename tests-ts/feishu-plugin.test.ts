@@ -19,7 +19,7 @@ test("飞书插件把入站消息投递到绑定 Agent 并支持回复", async (
 
 test("未配置凭据时仍注册机器人创建和配置路由", async () => {
   const routes = new Map<string, any>(); const state = await mkdtemp(join(tmpdir(), "feishu-setup-"));
-  const plugin = new FeishuPlugin({ ingress: { publish: async () => undefined } });
+  const plugin = new FeishuPlugin({ client: { async start() {}, close() {} } as any, ingress: { publish: async () => undefined } });
   try {
     await plugin.activate({ dataDir: state, config: { app_id: "cli_1", app_secret: "private" }, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     assert.ok(routes.has("GET /abweb/channels/feishu"));
@@ -41,6 +41,18 @@ test("未配置凭据时仍注册机器人创建和配置路由", async () => {
     assert.equal(JSON.parse((await readFile(join(state, "config.json"), "utf8")).toString()).bindings.cli_1, "qwenwork");
     await plugin.deactivate("stop"); assert.equal(routes.size, 0);
   } finally { await rm(state, { recursive: true, force: true }); }
+});
+
+test("一个飞书机器人连接失败不影响另一个机器人", async () => {
+  const state = await mkdtemp(join(tmpdir(), "feishu-partial-")); const routes = new Map<string, any>();
+  const plugin = new FeishuPlugin({ clientFactory: (config) => ({ async start() { if (config.app_id === "bad") throw new Error("凭据无效"); }, close() {} }) as any, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: state, config: { bots: [{ app_id: "good", app_secret: "one" }, { app_id: "bad", app_secret: "two" }] }, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(route.path, route.handler); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    const response: any = { setHeader() {}, end(value: string) { this.body = JSON.parse(value); } };
+    await routes.get("/api/plugins/feishu/setup/status")({}, response);
+    assert.deepEqual(response.body.bots.map((bot: any) => bot.status), ["ready", "degraded"]);
+    assert.deepEqual((await plugin.identity.list()).muAgentBridge, ["good"]);
+  } finally { await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
 });
 
 test("飞书设备授权轮询区分等待、拒绝、过期、完成和接口错误", async () => {
@@ -76,4 +88,33 @@ test("飞书设备授权轮询区分等待、拒绝、过期、完成和接口�
     assert.equal(response.statusCode, 502);
     assert.match(response.body, /连接失败/);
   } finally { globalThis.fetch = originalFetch; await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
+});
+
+test("飞书保留旧机器人并按 App ID 独立关联、路由和回复", async () => {
+  const state = await mkdtemp(join(tmpdir(), "feishu-multi-"));
+  const routes = new Map<string, any>(); const handlers = new Map<string, any>(); const sent: string[] = []; const received: any[] = [];
+  const plugin = new FeishuPlugin({ clientFactory: (config) => ({
+    async start(handler: any) { handlers.set(config.app_id, handler); }, close() {},
+    async send(_peer: string, text: string) { sent.push(`${config.app_id}:${text}`); },
+  }) as any, ingress: { publish: async (message) => { received.push(message); await message.reply("回复"); } } });
+  const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+  try {
+    await plugin.activate({ dataDir: state, config: { app_id: "cli_1", app_secret: "first", bindings: { cli_1: "dsh" } }, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    await routes.get("POST /api/plugins/feishu/bot")(Readable.from([JSON.stringify({ app_id: "cli_2", app_secret: "second" })]), response);
+    const stored = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
+    assert.deepEqual(stored.bots.map((bot: any) => bot.app_id), ["cli_1", "cli_2"]);
+    await plugin.deactivate("reload");
+    await plugin.activate({ dataDir: state, config: stored, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    await routes.get("POST /api/plugins/feishu/bind")(Readable.from([JSON.stringify({ app_id: "cli_2", pluginId: "doubao" })]), response);
+    await routes.get("GET /api/plugins/feishu/setup/status")({}, response);
+    assert.equal(JSON.parse(response.body).bots.length, 2);
+    assert.doesNotMatch(response.body, /first|second/);
+    await handlers.get("cli_1")({ messageId: "om_1", peerId: "ou_1", chatId: "oc_1", text: "一" });
+    await handlers.get("cli_2")({ messageId: "om_1", peerId: "ou_1", chatId: "oc_1", text: "二" });
+    assert.deepEqual(received.map((message) => [message.agentPlugin, message.recipientId]), [["dsh", "cli_1"], ["doubao", "cli_2"]]);
+    assert.deepEqual(sent, ["cli_1:回复", "cli_2:回复"]);
+    await routes.get("POST /api/plugins/feishu/bind")(Readable.from([JSON.stringify({ app_id: "cli_2", pluginId: "" })]), response);
+    assert.equal(JSON.parse(response.body).ok, true);
+    assert.equal(JSON.parse(await readFile(join(state, "config.json"), "utf8")).bindings.cli_2, undefined);
+  } finally { await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
 });

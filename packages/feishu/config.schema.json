@@ -1,14 +1,61 @@
 {
   "type": "object",
   "properties": {
-    "app_id": { "type": "string" },
-    "app_secret": { "type": "string", "secret": true },
-    "agent_plugin": { "type": "string" },
-    "bindings": { "type": "object", "additionalProperties": { "type": "string" } },
-    "allow_from": { "type": "string" },
-    "allow_chats": { "type": "string" },
-    "ws_url": { "type": "string" },
-    "api_base": { "type": "string" }
+    "app_id": {
+      "type": "string"
+    },
+    "app_secret": {
+      "type": "string",
+      "secret": true
+    },
+    "agent_plugin": {
+      "type": "string"
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "allow_from": {
+      "type": "string"
+    },
+    "allow_chats": {
+      "type": "string"
+    },
+    "ws_url": {
+      "type": "string"
+    },
+    "api_base": {
+      "type": "string"
+    },
+    "bots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "app_id",
+          "app_secret"
+        ],
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "app_secret": {
+            "type": "string",
+            "minLength": 1,
+            "secret": true
+          }
+        }
+      }
+    },
+    "binding_times": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
   },
   "additionalProperties": false
 }
