@@ -4,7 +4,7 @@ type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
 export interface DoubaoClient { connect(): Promise<void>; close(): void; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; }
-export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; fetchImpl?: typeof fetch; timeoutMs?: number; }
+export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; fetchImpl?: typeof fetch; timeoutMs?: number; }
 
 const defaults = { port: Number(process.env.DOUBAO_CDP_PORT ?? "9227"), conversationId: process.env.DOUBAO_CONVERSATION_ID ?? "759450172544514", botId: process.env.DOUBAO_BOT_ID ?? "7338286299411103781", timeoutMs: Number(process.env.DOUBAO_TIMEOUT_MS ?? "180000") };
 
@@ -13,18 +13,18 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => { const timer = setTimeout(resolve, ms); signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("请求已取消")); }, { once: true }); });
 }
 
-function requestBody(text: string, conversationId: string, botId: string): string {
+export function requestBody(text: string, conversationId: string, botId: string, pluginList: string[] = []): string {
   const general = { runtime_type: 0, agent_task_param: {}, agent_task_param_change: { runtime_changed: false, device_changed: false, sandbox_auth_type_changed: false }, project_id: "", need_modify_conversation: false };
   const block = { block_type: 10000, content: { text_block: { text, icon_url: "", icon_url_dark: "", summary: "" }, pc_event_block: "" }, block_id: randomUUID(), parent_id: "", meta_info: [], append_fields: [] };
-  return JSON.stringify({ client_meta: { conversation_id: conversationId, bot_id: botId, last_section_id: "", last_message_index: null, local_permissions: [{ permission_name: "ACCESS_COARSE_LOCATION", status: 1 }, { permission_name: "ACCESS_FINE_LOCATION", status: 1 }, { permission_name: "ACCESS_BACKGROUND_LOCATION", status: 1 }] }, messages: [{ local_message_id: randomUUID(), content_block: [block], message_status: 0 }], option: { send_message_scene: "", create_time_ms: Date.now(), collect_id: "", is_audio: false, answer_with_suggest: false, agent_mode: 2, tts_switch: false, need_deep_think: 0, click_clear_context: false, is_regen: false, is_replace: false, is_from_click_option: false, is_from_click_softlink: false, disable_sse_cache: false, scene_type: 0, unique_key: randomUUID(), start_seq: 0, need_create_conversation: false, regen_query_id: [], edit_query_id: [], message_from: 0, sse_recv_event_options: { support_chunk_delta: true }, support_lazy_fetch_stream: true, is_ai_playground: false, is_old_user: true, general_task_param: general, recovery_option: { is_recovery: false, req_create_time_sec: Math.floor(Date.now() / 1000), append_sse_event_scene: 0 }, message_storage_type: 0, related_deleted_message_ids: {}, connector_info_list: [], model_config: { model_item_key: "0", model_extra_params: {}, reasoning_effort: 5 }, aggregate_params: { mention_skill_list: "[]", mention_plugin_list: "[]", mention_ext: "[{}]", conversation_mode: "", mode_id: "1", model_item_key: "0", agent_mode: "2", reasoning_effort: "5", provider_id: "" } }, user_context: [], ext: { agent_mode: "2", use_deep_think: "0", general_task_param: JSON.stringify(general), collection_id: "", is_finish: "1", commerce_credit_config_enable: "0" } });
+  return JSON.stringify({ client_meta: { conversation_id: conversationId, bot_id: botId, last_section_id: "", last_message_index: null, local_permissions: [{ permission_name: "ACCESS_COARSE_LOCATION", status: 1 }, { permission_name: "ACCESS_FINE_LOCATION", status: 1 }, { permission_name: "ACCESS_BACKGROUND_LOCATION", status: 1 }] }, messages: [{ local_message_id: randomUUID(), content_block: [block], message_status: 0 }], option: { send_message_scene: "", create_time_ms: Date.now(), collect_id: "", is_audio: false, answer_with_suggest: false, agent_mode: 2, tts_switch: false, need_deep_think: 0, click_clear_context: false, is_regen: false, is_replace: false, is_from_click_option: false, is_from_click_softlink: false, disable_sse_cache: false, scene_type: 0, unique_key: randomUUID(), start_seq: 0, need_create_conversation: false, regen_query_id: [], edit_query_id: [], message_from: 0, sse_recv_event_options: { support_chunk_delta: true }, support_lazy_fetch_stream: true, is_ai_playground: false, is_old_user: true, general_task_param: general, recovery_option: { is_recovery: false, req_create_time_sec: Math.floor(Date.now() / 1000), append_sse_event_scene: 0 }, message_storage_type: 0, related_deleted_message_ids: {}, connector_info_list: [], model_config: { model_item_key: "0", model_extra_params: {}, reasoning_effort: 5 }, aggregate_params: { mention_skill_list: "[]", mention_plugin_list: JSON.stringify(pluginList), mention_ext: "[{}]", conversation_mode: "", mode_id: "1", model_item_key: "0", agent_mode: "2", reasoning_effort: "5", provider_id: "" } }, user_context: [], ext: { agent_mode: "2", use_deep_think: "0", general_task_param: JSON.stringify(general), collection_id: "", is_finish: "1", commerce_credit_config_enable: "0" } });
 }
 
 export class DoubaoCdpClient implements DoubaoClient {
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
-  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs">> & Pick<DoubaoClientOptions, "fetchImpl">;
-  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; }
+  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList">> & Pick<DoubaoClientOptions, "fetchImpl">;
+  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; }
   connected(): boolean { return Boolean(this.socket); }
   async connect(): Promise<void> {
     if (this.socket) return;
@@ -38,7 +38,7 @@ export class DoubaoCdpClient implements DoubaoClient {
   }
   close(): void { this.socket?.close(); this.socket = undefined; for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已关闭")); this.pending.clear(); }
   async direct(text: string, signal?: AbortSignal): Promise<string> {
-    await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId)));
+    await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList)));
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) { await sleep(1000, signal); const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue; const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string }; if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`); if (parsed.reply?.trim()) return parsed.reply.trim(); }
     throw new Error("等待豆包回复超时");

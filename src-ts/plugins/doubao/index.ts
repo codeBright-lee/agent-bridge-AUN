@@ -25,6 +25,7 @@ export class DoubaoPlugin {
       port: typeof context.config.cdpPort === "number" ? context.config.cdpPort : undefined,
       conversationId: typeof context.config.conversationId === "string" ? context.config.conversationId : undefined,
       botId: typeof context.config.botId === "string" ? context.config.botId : undefined,
+      pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
     });
     try {

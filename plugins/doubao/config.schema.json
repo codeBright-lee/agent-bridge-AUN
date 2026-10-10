@@ -5,6 +5,7 @@
     "cdpPort": { "type": "integer", "minimum": 1, "description": "豆包桌面端 CDP 调试端口，默认 9227" },
     "conversationId": { "type": "string", "description": "豆包会话 ID" },
     "botId": { "type": "string", "description": "豆包 bot ID" },
+    "pluginList": { "type": "array", "items": { "type": "string" }, "description": "请求时显式启用的豆包伙伴标识，例如飞书伙伴" },
     "timeoutMs": { "type": "integer", "minimum": 1000, "description": "等待回复超时时间（毫秒）" },
     "token": { "type": "string", "secret": true }
   },
