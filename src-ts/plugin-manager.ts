@@ -363,14 +363,14 @@ export class PluginManager {
       if (this.plugins.has(manifest.id)) return;
       let packageName: string | undefined; let publisher: string | undefined; let coreConstraint: string | undefined;
       try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; _npmUser?: { name?: string }; maintainers?: Array<{ name?: string }>; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; publisher = packageJson._npmUser?.name ?? packageJson.maintainers?.[0]?.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
-      if (coreConstraint) { const coreVersion = require(resolve(process.cwd(), "package.json")).version as string; if (!satisfiesVersion(coreVersion, coreConstraint)) throw new AgentError(`核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}`); }
+      if (coreConstraint) { const coreVersion = require(resolve(__dirname, "../../package.json")).version as string; if (!satisfiesVersion(coreVersion, coreConstraint)) throw new AgentError(`核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}`); }
       const trustedNames = new Set((process.env.AGENT_BRIDGE_TRUSTED_PACKAGES ?? "").split(",").map((name) => name.trim()).filter(Boolean));
       const trusted = Boolean(packageName && trustedNames.has(packageName));
       this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName, publisher, trusted, autoUpdate: trusted } : {}), ...(coreConstraint ? { coreConstraint } : {}) } });
     } catch (error) { throw new AgentError(`invalid plugin ${label}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
   }
   private checkCompatibility(record: PluginRecord): { ok: boolean; reason?: string } {
-    const coreVersion = require(resolve(process.cwd(), "package.json")).version as string;
+    const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
     if (record.coreConstraint && !satisfiesVersion(coreVersion, record.coreConstraint)) return { ok: false, reason: `核心版本 ${coreVersion} 不满足插件要求 ${record.coreConstraint}` };
     for (const [id, range] of Object.entries(record.manifest.dependencies ?? {})) { const dependency = this.plugins.get(id)?.record; if (!dependency) return { ok: false, reason: `缺少插件依赖：${id}` }; if (!satisfiesVersion(dependency.version, range)) return { ok: false, reason: `插件依赖 ${id}@${dependency.version} 不满足 ${range}` }; }
     return { ok: true };
