@@ -5,6 +5,7 @@ __pycache__/
 .env
 packages/*/dist/
 .worktrees/
+dsh-evol-plugin/
 node_modules/
 dist/
 qwen-bridge*.log
