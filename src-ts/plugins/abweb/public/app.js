@@ -11,7 +11,6 @@
     const packageSearchNode = node("#package-search");
     const catalogNode = node("#catalog");
     const pluginPathNode = node("#plugin-path");
-    const picker = node("#plugin-picker");
     const channelTabs = node("#channel-tabs");
     const channelPanel = node("#channel-panel");
     const versionsNode = node("#versions");
@@ -128,8 +127,7 @@
             node("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
             node("#access-panel").hidden = true;
             const installed = plugins.plugins ?? [];
-            if (refreshCatalog)
-                renderPlugins(installed);
+            renderPlugins(installed);
             renderChannels(installed);
             renderMessages(messages.messages ?? []);
             if (refreshCatalog)
@@ -193,37 +191,31 @@
     }
     function renderPlugins(items) {
         plugins = items;
-        const selected = picker.value || items[0]?.id;
-        const groups = [["Agent", items.filter((plugin) => plugin.type === "agent" || (!plugin.type && plugin.capabilities?.includes("chat")))], ["Channel", items.filter((plugin) => plugin.type === "channel" || plugin.capabilities?.includes("channel"))], ["管理", items.filter((plugin) => plugin.type === "management" || (!plugin.type && plugin.capabilities?.includes("management")))]];
-        picker.replaceChildren(...groups.flatMap(([label, group]) => {
-            const options = document.createElement("optgroup");
-            options.label = label;
-            options.append(...group.map((plugin) => new Option(`${plugin.displayName || plugin.id} · v${plugin.version} · ${plugin.status}`, plugin.id)));
-            return group.length ? [options] : [];
-        }));
-        picker.value = items.some((plugin) => plugin.id === selected) ? selected : items[0]?.id ?? "";
         pluginsNode.replaceChildren();
-        for (const plugin of items.filter((item) => item.id === picker.value)) {
-            const item = document.createElement("article");
-            item.className = "plugin-row";
-            const main = document.createElement("div");
-            main.className = "plugin-main";
-            const name = document.createElement("strong");
+        for (const plugin of items) {
+            const item = document.createElement("tr");
+            const name = document.createElement("td");
             name.textContent = plugin.displayName || plugin.id;
-            const meta = document.createElement("span");
-            meta.className = "muted";
-            meta.textContent = `${plugin.id} · 当前版本 v${plugin.version}`;
+            const id = document.createElement("small");
+            id.className = "muted plugin-id";
+            id.textContent = plugin.id;
+            name.append(id);
+            const type = document.createElement("td");
+            type.textContent = { agent: "Agent", channel: "Channel", management: "管理" }[plugin.type ?? ""] ?? plugin.type ?? "其他";
+            const version = document.createElement("td");
+            version.textContent = `v${plugin.version}`;
+            const state = document.createElement("td");
             const status = document.createElement("span");
             status.className = `status status-${plugin.status}`;
             status.textContent = plugin.status;
-            main.append(name, meta, status);
+            state.append(status);
             if (plugin.error) {
                 const detail = document.createElement("small");
-                detail.className = "error-text";
+                detail.className = "error-text plugin-id";
                 detail.textContent = plugin.error;
-                main.append(detail);
+                state.append(detail);
             }
-            const controls = document.createElement("div");
+            const controls = document.createElement("td");
             controls.className = "controls";
             if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) {
                 controlsUpgrade(plugin.id);
@@ -239,12 +231,18 @@
                         await load();
                     }
                 }));
-            item.append(main, controls);
+            item.append(name, type, version, state, controls);
             pluginsNode.append(item);
             function controlsUpgrade(id) { controls.append(button("升级", `升级 ${id}`, async () => { await request(`/api/plugins/${encodeURIComponent(id)}/update`, "POST", {}); await load(); })); }
         }
-        if (!items.length)
-            pluginsNode.textContent = "暂无插件";
+        if (!items.length) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 5;
+            cell.textContent = "暂无插件";
+            row.append(cell);
+            pluginsNode.append(row);
+        }
     }
     function renderMessages(messages) {
         messagesNode.replaceChildren();
@@ -299,7 +297,6 @@
     node("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));
     node("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？"))
         void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
-    picker.onchange = () => renderPlugins(plugins);
     node("#pair-button").onclick = () => {
         const code = pairCodeNode.value.trim();
         if (!/^\d{6}$/.test(code))
@@ -323,6 +320,8 @@
     void load();
     setInterval(() => { if (!document.hidden)
         void load(false); }, 10_000);
+    setInterval(() => { if (!document.hidden)
+        void loadCatalog().catch((cause) => error(String(cause))); }, 300000);
     function newerVersion(remote, current) {
         const parse = (value) => { const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value); return match ? match.slice(1).map(Number) : undefined; };
         const a = parse(remote), b = parse(current);

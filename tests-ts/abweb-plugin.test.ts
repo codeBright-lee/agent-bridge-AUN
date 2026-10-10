@@ -49,6 +49,9 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(response.body), /通信记录/);
   assert.match(String(response.body), /<th scope="col">来源 Peer<\/th>/);
   assert.match(String(response.body), /id="catalog" class="catalog" aria-live="polite"/);
+  assert.match(String(response.body), /id="plugins"/);
+  assert.match(String(response.body), /<th scope="col">名称<\/th>/);
+  assert.doesNotMatch(String(response.body), /id="plugin-picker"/);
   assert.match(String(response.body), /id="channel-tabs"/);
   assert.match(String(response.body), /id="channel-panel"/);
   assert.match(String(response.body), /id="pair-code"/);
@@ -64,6 +67,7 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(script.body), /managementPage/);
   assert.doesNotMatch(String(script.body), /mab-token/);
   assert.match(String(script.body), /setInterval/);
+  assert.match(String(script.body), /300000/);
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
 });
 

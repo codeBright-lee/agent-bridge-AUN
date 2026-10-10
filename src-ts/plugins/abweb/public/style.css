@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 .shell { max-width: 1100px; margin: 0 auto; padding: 24px; }
-header, .section-heading, .access, .plugin-row, .plugin-main, .controls { display: flex; align-items: center; gap: 12px; }
+header, .section-heading, .access { display: flex; align-items: center; gap: 12px; }
 header, .section-heading { justify-content: space-between; }
 .tabs { display: flex; gap: 20px; border-bottom: 1px solid #cbd5d0; margin-top: 22px; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 8px 2px; }
@@ -21,11 +21,11 @@ form { display: flex; gap: 8px; }
 form { margin-top: 14px; flex-wrap: wrap; }
 .channel-tabs { flex-wrap: wrap; margin: 10px 0; gap: 16px; }
 .channel-frame { width: 100%; min-height: 430px; border: 0; background: #fff; }
-.plugins, .messages { margin-top: 13px; }
-.plugin-row { justify-content: space-between; border-bottom: 1px solid #e0e5e2; padding: 12px 0; flex-wrap: wrap; }
-.plugin-main { flex-wrap: wrap; }
-.controls { flex-wrap: wrap; }
-.controls select { max-width: 210px; }
+.plugin-table { min-width: 760px; }
+.plugin-table th:nth-child(1) { width: 180px; } .plugin-table th:nth-child(2) { width: 90px; } .plugin-table th:nth-child(3) { width: 90px; } .plugin-table th:nth-child(4) { width: 150px; }
+.plugin-table .controls { width: auto; }
+.plugin-table .controls button { margin: 0 5px 5px 0; }
+.plugin-id { display: block; margin-top: 4px; }
 .plugin-catalog { border-top: 1px solid #e0e5e2; margin-top: 18px; padding-top: 14px; }
 .plugin-catalog h3 { font-size: 14px; margin: 0; }
 .plugin-catalog input { width: min(100%, 420px); margin: 10px 0; }
@@ -49,4 +49,4 @@ th, td { padding: 10px 9px; text-align: left; vertical-align: top; border-bottom
 th { color: #566761; font-weight: 600; background: #edf1ef; }
 th:nth-child(1) { width: 145px; } th:nth-child(2) { width: 100px; } th:nth-child(3), th:nth-child(4) { width: 145px; } th:nth-child(5) { width: 62px; } th:nth-child(7) { width: 140px; }
 .message-error td:last-child { color: #a83427; }
-@media (max-width: 620px) { .shell { padding: 16px; } .section-heading { align-items: flex-start; flex-direction: column; } form, form input { width: 100%; } .controls select { max-width: 100%; } }
+@media (max-width: 620px) { .shell { padding: 16px; } .section-heading { align-items: flex-start; flex-direction: column; } form, form input { width: 100%; } }
