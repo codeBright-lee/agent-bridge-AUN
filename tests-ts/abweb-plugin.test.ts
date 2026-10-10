@@ -50,6 +50,7 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(response.body), /<th scope="col">来源 Peer<\/th>/);
   assert.match(String(response.body), /id="catalog" class="catalog" aria-live="polite"/);
   assert.match(String(response.body), /id="plugins"/);
+  assert.match(String(response.body), /<details id="installed-plugins" open><summary><h2>已安装插件<\/h2><\/summary>/);
   assert.match(String(response.body), /<th scope="col">名称<\/th>/);
   assert.doesNotMatch(String(response.body), /id="plugin-picker"/);
   assert.match(String(response.body), /id="channel-tabs"/);
