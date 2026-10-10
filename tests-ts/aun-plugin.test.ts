@@ -6,6 +6,29 @@ import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { ChannelMessage } from "../src-ts/channel";
 
+test("AUN 设置页及身份接口由插件注册并随停用注销", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-management-"));
+  const routes = new Map<string, any>();
+  const sdk = { AIDStore: class { close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, connectedAids: async () => ["external.agentid.cn"], ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
+    } });
+    assert.ok(routes.has("GET /abweb/channels/aun"));
+    assert.ok(routes.has("GET /api/plugins/aun/identities"));
+    assert.ok(routes.has("POST /api/plugins/aun/bind"));
+    const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+    await routes.get("GET /abweb/channels/aun")({ url: "/abweb/channels/aun" }, response);
+    assert.equal(response.statusCode, 200);
+    assert.match(String(response.body), /AUN 身份/);
+    await routes.get("GET /api/plugins/aun/identities")({}, response);
+    assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
+    await plugin.deactivate("stop");
+    assert.equal(routes.size, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("旧版创建身份按来源归入本工程且只显示已连接身份", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);

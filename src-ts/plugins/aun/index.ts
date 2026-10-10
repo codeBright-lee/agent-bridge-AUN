@@ -8,6 +8,7 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { DuplicateTracker, normalizeAunMessage } from "./messages";
 import { configureAidForPlugin, listConnectedAids } from "./evolcore";
+import { listExistingAids } from "../../local-aids";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -31,6 +32,7 @@ const manifest: PluginManifest = {
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
+  managementPage: "/abweb/channels/aun",
 };
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
@@ -60,7 +62,7 @@ export class AunPlugin implements Plugin {
   private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
   private creating = false;
-  private unregister?: () => void;
+  private unregister: Array<() => void> = [];
   private ingress?: ChannelIngress;
   private aid = "";
   private config: Record<string, unknown> = {};
@@ -158,8 +160,12 @@ export class AunPlugin implements Plugin {
     this.sdk ??= await loadSdk();
     await mkdir(this.path(), { recursive: true });
     this.store = this.newStore();
-    const disposer = context.http.register({ method: "POST", path: "/api/plugins/aun/aid", handler: this.createAid });
-    if (typeof disposer === "function") this.unregister = disposer;
+    for (const [method, path, handler] of [
+      ["POST", "/api/plugins/aun/aid", this.createAid],
+      ["GET", "/api/plugins/aun/identities", this.listIdentities],
+      ["POST", "/api/plugins/aun/bind", this.bindAgent],
+      ...(["", "/app.js", "/style.css"].map((suffix) => ["GET", `/abweb/channels/aun${suffix}`, this.servePage] as const)),
+    ] as const) { const dispose = context.http.register({ method, path, handler }); if (typeof dispose === "function") this.unregister.push(dispose); }
     this.aid = typeof this.config.aid === "string" ? this.config.aid.trim() : "";
     this.bindings = this.config.bindings && typeof this.config.bindings === "object" && !Array.isArray(this.config.bindings) ? { ...this.config.bindings as Record<string, string> } : {};
     for (const aid of Array.isArray(this.config.identities) ? this.config.identities : []) {
@@ -193,8 +199,7 @@ export class AunPlugin implements Plugin {
     this.clients.clear();
     await this.store?.close();
     this.store = undefined;
-    this.unregister?.();
-    this.unregister = undefined;
+    for (const dispose of this.unregister.splice(0)) dispose();
     this.context?.http.unregister("aun");
     this.context = undefined;
   }
@@ -242,6 +247,36 @@ export class AunPlugin implements Plugin {
       this.context?.logger.warn("AUN AID 注册失败", { error: safeError(error) });
       return this.json(response, 502, { error: safeError(error) });
     }
+  };
+
+  private listIdentities: PluginHttpHandler = async (_request, response) => {
+    const groups = await this.identity.list();
+    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
+    const localAids = (await listExistingAids()).filter((aid) => !connected.has(aid));
+    this.json(response, 200, { groups, localAids, bindings: this.bindings });
+  };
+
+  private bindAgent: PluginHttpHandler = async (request, response) => {
+    try {
+      let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
+      const body = JSON.parse(raw || "{}");
+      const aid = typeof body.aid === "string" ? body.aid.trim() : "";
+      const pluginId = typeof body.pluginId === "string" ? body.pluginId.trim() : "";
+      const port = Number(body.port);
+      if (!aidPattern.test(aid) || !/^[a-z][a-z0-9-]{1,63}$/.test(pluginId) || !Number.isInteger(port) || port < 1 || port > 65535) return this.json(response, 400, { error: "关联参数无效" });
+      await this.identity.bind(pluginId, aid, port);
+      this.json(response, 200, { ok: true });
+    } catch (error) { this.json(response, 400, { error: safeError(error) }); }
+  };
+
+  private servePage: PluginHttpHandler = async (request, response) => {
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const file = path.endsWith("/app.js") ? "app.js" : path.endsWith("/style.css") ? "style.css" : "index.html";
+    try {
+      const content = await readFile(join(__dirname, "public", file));
+      response.statusCode = 200; response.setHeader("content-type", file.endsWith(".js") ? "text/javascript; charset=utf-8" : file.endsWith(".css") ? "text/css; charset=utf-8" : "text/html; charset=utf-8");
+      response.setHeader("cache-control", "no-store"); response.end(content);
+    } catch { this.json(response, 503, { error: "AUN 设置页面资源不可用" }); }
   };
 
   private async onMessage(payload: unknown, aid: string): Promise<void> {
