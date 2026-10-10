@@ -7,7 +7,7 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
-const manifest: PluginManifest = { id: "feishu", version: "1.0.0", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
+const manifest: PluginManifest = { id: "feishu", version: "1.0.1", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
 
 export interface FeishuPluginOptions { client?: FeishuClient; ingress?: ChannelIngress; }
 
