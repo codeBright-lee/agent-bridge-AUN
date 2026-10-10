@@ -1,5 +1,5 @@
 (() => {
-  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string };
+  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string> } };
   const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const pluginsNode = node<HTMLDivElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
@@ -154,7 +154,10 @@
       const meta = document.createElement("span"); meta.className = "muted"; meta.textContent = `${plugin.id} · 当前版本 v${plugin.version}`;
       const status = document.createElement("span"); status.className = `status status-${plugin.status}`; status.textContent = plugin.status;
       main.append(name, meta, status);
+      const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
+      if (dependencies.length) { const detail = document.createElement("small"); detail.className = "muted"; detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`; main.append(detail); }
       if (plugin.error) { const detail = document.createElement("small"); detail.className = "error-text"; detail.textContent = plugin.error; main.append(detail); }
+      if (plugin.dependencyStatus?.length) { const detail = document.createElement("small"); detail.className = "error-text"; detail.textContent = `依赖：${plugin.dependencyStatus.join("；")}`; main.append(detail); }
       const controls = document.createElement("div"); controls.className = "controls";
       if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) { controlsUpgrade(plugin.id); controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); })); }
       const select = document.createElement("select"); select.setAttribute("aria-label", `${plugin.id} 的 AID`);

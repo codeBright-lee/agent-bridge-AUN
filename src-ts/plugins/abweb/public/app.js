@@ -230,10 +230,23 @@
             status.className = `status status-${plugin.status}`;
             status.textContent = plugin.status;
             main.append(name, meta, status);
+            const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
+            if (dependencies.length) {
+                const detail = document.createElement("small");
+                detail.className = "muted";
+                detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`;
+                main.append(detail);
+            }
             if (plugin.error) {
                 const detail = document.createElement("small");
                 detail.className = "error-text";
                 detail.textContent = plugin.error;
+                main.append(detail);
+            }
+            if (plugin.dependencyStatus?.length) {
+                const detail = document.createElement("small");
+                detail.className = "error-text";
+                detail.textContent = `依赖：${plugin.dependencyStatus.join("；")}`;
                 main.append(detail);
             }
             const controls = document.createElement("div");

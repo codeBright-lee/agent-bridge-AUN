@@ -1,6 +1,7 @@
 {
   "type": "object",
   "properties": {
+    "aid": { "type": "string", "description": "关联的 AID" },
     "transport": { "type": "string", "enum": ["auto", "cli", "cdp"], "default": "auto" },
     "cliPath": { "type": "string", "description": "CodeBuddy CLI 路径" },
     "model": { "type": "string", "description": "CLI 模型 ID" },
