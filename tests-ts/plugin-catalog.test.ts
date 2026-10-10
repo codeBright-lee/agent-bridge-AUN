@@ -25,3 +25,12 @@ test("插件清单类型从能力兼容识别，冲突类型拒绝", () => {
   assert.equal(validateManifest({ ...base, capabilities: ["channel", "channel.receive", "channel.send"], type: "channel" }).type, "channel");
   assert.throws(() => validateManifest({ ...base, type: "channel" }), /类型|type/);
 });
+
+test("Channel 管理页只能声明本插件的同源路径", () => {
+  const base = { id: "sample", version: "1.0.0", type: "channel", entry: "index.js", apiVersion: "1", capabilities: ["channel"] };
+  assert.equal(validateManifest({ ...base, managementPage: "/abweb/channels/sample" }).managementPage, "/abweb/channels/sample");
+  for (const managementPage of ["https://other.invalid/page", "/abweb/channels/other", "/abweb/channels/sample?token=1", "/abweb/channels/sample/../other"]) {
+    assert.throws(() => validateManifest({ ...base, managementPage }), /管理页面/);
+  }
+  assert.throws(() => validateManifest({ ...base, type: "agent", capabilities: ["chat"], managementPage: "/abweb/channels/sample" }), /管理页面/);
+});
