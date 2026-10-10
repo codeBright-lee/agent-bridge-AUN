@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { FeishuPlugin } from "../src-ts/plugins/feishu";
 
@@ -17,9 +18,50 @@ test("飞书插件把入站消息投递到绑定 Agent 并支持回复", async (
 });
 
 test("未配置凭据时仍注册机器人创建和配置路由", async () => {
-  const paths: string[] = []; const state = await mkdtemp(join(tmpdir(), "feishu-setup-"));
+  const routes = new Map<string, any>(); const state = await mkdtemp(join(tmpdir(), "feishu-setup-"));
   const plugin = new FeishuPlugin({ ingress: { publish: async () => undefined } });
-  await plugin.activate({ dataDir: state, config: {}, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { paths.push(route.path); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
-  assert.deepEqual(paths.sort(), ["/api/plugins/feishu/bot", "/api/plugins/feishu/setup/begin", "/api/plugins/feishu/setup/poll"]);
-  await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true });
+  try {
+    await plugin.activate({ dataDir: state, config: { app_id: "cli_1", app_secret: "private" }, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    assert.ok(routes.has("GET /abweb/channels/feishu"));
+    assert.ok(routes.has("GET /api/plugins/feishu/setup/status"));
+    assert.ok(routes.has("POST /api/plugins/feishu/settings"));
+    assert.ok(routes.has("POST /api/plugins/feishu/bind"));
+    assert.ok(routes.has("POST /api/plugins/feishu/setup/begin"));
+    assert.ok(routes.has("POST /api/plugins/feishu/setup/poll"));
+    const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+    await routes.get("GET /api/plugins/feishu/setup/status")({}, response);
+    assert.equal(JSON.parse(response.body).app_id, "cli_1");
+    assert.doesNotMatch(response.body, /private/);
+    const page: any = { statusCode: 0, setHeader() {}, end(value: Buffer) { this.body = value.toString(); } };
+    await routes.get("GET /abweb/channels/feishu")({ url: "/abweb/channels/feishu" }, page);
+    assert.match(page.body, /飞书机器人/);
+    await routes.get("POST /api/plugins/feishu/settings")(Readable.from([JSON.stringify({ agent_plugin: "qwenwork", allow_from: "ou_1", allow_chats: "" })]), response);
+    assert.equal(JSON.parse((await readFile(join(state, "config.json"), "utf8")).toString()).app_secret, "private");
+    await routes.get("POST /api/plugins/feishu/bind")(Readable.from([JSON.stringify({ pluginId: "qwenwork" })]), response);
+    assert.equal(JSON.parse((await readFile(join(state, "config.json"), "utf8")).toString()).bindings.cli_1, "qwenwork");
+    await plugin.deactivate("stop"); assert.equal(routes.size, 0);
+  } finally { await rm(state, { recursive: true, force: true }); }
+});
+
+test("飞书设备授权轮询区分等待、拒绝、过期、完成和接口错误", async () => {
+  const state = await mkdtemp(join(tmpdir(), "feishu-poll-"));
+  const routes = new Map<string, any>();
+  const plugin = new FeishuPlugin({ ingress: { publish: async () => undefined } });
+  const originalFetch = globalThis.fetch;
+  const results = [{ error: "authorization_pending" }, { error: "access_denied" }, { error: "expired_token" }, { client_id: "cli_2", client_secret: "private" }];
+  globalThis.fetch = async () => new Response(JSON.stringify(results.shift() || {}), { headers: { "content-type": "application/json" } });
+  try {
+    await plugin.activate({ dataDir: state, config: {}, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    const handler = routes.get("POST /api/plugins/feishu/setup/poll");
+    const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+    for (const expected of ["pending", "denied", "expired", "completed"]) {
+      await handler(Readable.from([JSON.stringify({ device_code: "device_1" })]), response);
+      assert.equal(JSON.parse(response.body).status, expected);
+    }
+    assert.equal(JSON.parse(await readFile(join(state, "config.json"), "utf8")).app_secret, "private");
+    globalThis.fetch = async () => { throw new Error("连接失败"); };
+    await handler(Readable.from([JSON.stringify({ device_code: "device_1" })]), response);
+    assert.equal(response.statusCode, 502);
+    assert.match(response.body, /连接失败/);
+  } finally { globalThis.fetch = originalFetch; await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
 });

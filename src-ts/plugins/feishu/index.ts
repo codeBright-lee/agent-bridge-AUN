@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
@@ -6,7 +6,7 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
-const manifest: PluginManifest = { id: "feishu", version: "1.0.0", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"], configSchema: "config.schema.json" };
+const manifest: PluginManifest = { id: "feishu", version: "1.0.0", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
 
 export interface FeishuPluginOptions { client?: FeishuClient; ingress?: ChannelIngress; }
 
@@ -25,8 +25,16 @@ export class FeishuPlugin implements Plugin {
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context; this.config = { ...context.config }; this.ingress ??= context.ingress; if (!this.ingress) throw new Error("运行时未提供通道消息入口");
-    for (const [path, handler] of [["/api/plugins/feishu/bot", this.configureBot], ["/api/plugins/feishu/setup/begin", this.setupBegin], ["/api/plugins/feishu/setup/poll", this.setupPoll]] as const) {
-      const route = context.http.register({ method: "POST", path, handler }); if (typeof route === "function") this.unregister.push(route);
+    for (const [method, path, handler] of [
+      ["POST", "/api/plugins/feishu/bot", this.configureBot],
+      ["POST", "/api/plugins/feishu/settings", this.configureSettings],
+      ["POST", "/api/plugins/feishu/setup/begin", this.setupBegin],
+      ["POST", "/api/plugins/feishu/setup/poll", this.setupPoll],
+      ["POST", "/api/plugins/feishu/bind", this.bindAgent],
+      ["GET", "/api/plugins/feishu/setup/status", this.setupStatus],
+      ...(["", "/app.js", "/style.css"].map((suffix) => ["GET", `/abweb/channels/feishu${suffix}`, this.servePage] as const)),
+    ] as const) {
+      const route = context.http.register({ method, path, handler }); if (typeof route === "function") this.unregister.push(route);
     }
     this.validate(); this.bindings = this.config.bindings && typeof this.config.bindings === "object" ? { ...this.config.bindings } : {};
     if (!this.config.app_id || !this.config.app_secret) return;
@@ -49,7 +57,35 @@ export class FeishuPlugin implements Plugin {
   private validate(): void { for (const key of ["app_id", "app_secret", "agent_plugin", "allow_from", "allow_chats", "ws_url", "api_base"]) if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`); }
   private csv(key: string): string[] { return String(this.config[key] ?? "").split(",").map((value) => value.trim()).filter(Boolean); }
   private async persist(): Promise<void> { await mkdir(this.context!.dataDir, { recursive: true }); this.config.bindings = this.bindings; await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 }); }
+  private setupStatus: PluginHttpHandler = async (_request, response) => { this.json(response, 200, { app_id: this.config.app_id || "", configured: Boolean(this.config.app_id && this.config.app_secret), status: this.status, message: this.message, bindings: this.bindings, agent_plugin: this.config.agent_plugin || "", allow_from: this.config.allow_from || "", allow_chats: this.config.allow_chats || "" }); };
+  private bindAgent: PluginHttpHandler = async (request, response) => {
+    try {
+      const body = await this.readJson(request);
+      const pluginId = typeof body.pluginId === "string" ? body.pluginId.trim() : "";
+      if (!this.config.app_id || !pluginId) return this.json(response, 400, { error: "请先配置机器人并选择 Agent" });
+      await this.identity.bind(pluginId, String(this.config.app_id), 0);
+      this.context?.logger.info("飞书 Agent 已关联", { appId: this.config.app_id, pluginId });
+      this.json(response, 200, { ok: true, app_id: this.config.app_id, pluginId });
+    } catch (error) { this.context?.logger.warn("飞书 Agent 关联失败", { error: error instanceof Error ? error.message : String(error) }); this.json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
+  };
+  private servePage: PluginHttpHandler = async (request, response) => {
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const file = path.endsWith("/app.js") ? "app.js" : path.endsWith("/style.css") ? "style.css" : "index.html";
+    try {
+      const content = await readFile(join(__dirname, "public", file));
+      response.statusCode = 200; response.setHeader("content-type", file.endsWith(".js") ? "text/javascript; charset=utf-8" : file.endsWith(".css") ? "text/css; charset=utf-8" : "text/html; charset=utf-8");
+      response.setHeader("cache-control", "no-store"); response.end(content);
+    } catch { this.json(response, 503, { error: "飞书设置页面资源不可用" }); }
+  };
   private configureBot: PluginHttpHandler = async (request, response) => { let raw = ""; for await (const chunk of request) raw += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk); let body: any; try { body = JSON.parse(raw || "{}"); } catch { response.statusCode = 400; response.end(JSON.stringify({ error: "JSON 请求格式无效" })); return; } if (typeof body.app_id !== "string" || typeof body.app_secret !== "string" || !body.app_id.trim() || !body.app_secret.trim()) { response.statusCode = 400; response.end(JSON.stringify({ error: "app_id 和 app_secret 必填" })); return; } this.config = { ...this.config, ...body }; await this.persist(); response.statusCode = 200; response.setHeader("content-type", "application/json; charset=utf-8"); response.end(JSON.stringify({ app_id: body.app_id, status: "已保存，重载插件后连接" })); };
+  private configureSettings: PluginHttpHandler = async (request, response) => {
+    try {
+      const body = await this.readJson(request);
+      for (const key of ["agent_plugin", "allow_from", "allow_chats"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
+      this.config = { ...this.config, agent_plugin: body.agent_plugin, allow_from: body.allow_from, allow_chats: body.allow_chats };
+      await this.persist(); this.context?.logger.info("飞书通道配置已保存"); this.json(response, 200, { ok: true });
+    } catch (error) { this.context?.logger.warn("飞书通道配置失败", { error: error instanceof Error ? error.message : String(error) }); this.json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
+  };
   private setupBegin: PluginHttpHandler = async (_request, response) => {
     try {
       const init = await this.registration("init"); if (init.error) throw new Error(init.error_description ? `${init.error}: ${init.error_description}` : init.error);
