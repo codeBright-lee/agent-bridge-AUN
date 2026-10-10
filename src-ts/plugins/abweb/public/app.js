@@ -22,7 +22,7 @@
         localStorage.removeItem("mab-login-token");
         localStorage.removeItem("mab-login-expires-at");
     }
-    let authToken = localStorage.getItem("mab-login-token") ?? sessionStorage.getItem("mab-token") ?? "";
+    let authToken = localStorage.getItem("mab-login-token") ?? "";
     let plugins = [];
     let selectedChannelId = "";
     let pluginVersions = {};
@@ -96,7 +96,6 @@
         if (response.status === 401) {
             localStorage.removeItem("mab-login-token");
             localStorage.removeItem("mab-login-expires-at");
-            sessionStorage.removeItem("mab-token");
             authToken = "";
             node("#access-panel").hidden = false;
             throw new Error("登录已过期，请重新配对");
@@ -307,7 +306,6 @@
             return error("请输入 6 位配置码");
         void request("/api/pair", "POST", { code }).then((result) => {
             authToken = result.token;
-            sessionStorage.removeItem("mab-token");
             localStorage.setItem("mab-login-token", result.token);
             localStorage.setItem("mab-login-expires-at", String(result.expiresAt));
             pairCodeNode.value = "";
