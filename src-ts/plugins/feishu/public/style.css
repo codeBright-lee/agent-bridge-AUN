@@ -23,3 +23,8 @@ button:hover { background: #e5f2ea; }
 a { color: #176848; }
 .error { color: #a83427; }
 @media (max-width: 620px) { .fields, dl { grid-template-columns: 1fr; } }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px; text-align: left; border-bottom: 1px solid #d9dfdc; }
+td:last-child { display: flex; gap: 6px; flex-wrap: wrap; }
