@@ -21,9 +21,9 @@ form { display: flex; gap: 8px; }
 form { margin-top: 14px; flex-wrap: wrap; }
 .channel-tabs { flex-wrap: wrap; margin: 10px 0; gap: 16px; }
 .channel-frame { width: 100%; min-height: 430px; border: 0; background: #fff; }
-.plugin-table { min-width: 760px; }
-.plugin-table th:nth-child(1) { width: 180px; } .plugin-table th:nth-child(2) { width: 90px; } .plugin-table th:nth-child(3) { width: 90px; } .plugin-table th:nth-child(4) { width: 150px; }
-.plugin-table .controls { width: auto; }
+.plugin-table { min-width: 1000px; }
+.plugin-table th:nth-child(1) { width: 180px; } .plugin-table th:nth-child(2) { width: 90px; } .plugin-table th:nth-child(3) { width: 90px; } .plugin-table th:nth-child(4) { width: 150px; } .plugin-table th:nth-child(5) { width: 360px; }
+.plugin-table .controls { white-space: nowrap; }
 .plugin-table .controls button { margin: 0 5px 5px 0; }
 .plugin-id { display: block; margin-top: 4px; }
 .plugin-catalog { border-top: 1px solid #e0e5e2; margin-top: 18px; padding-top: 14px; }
