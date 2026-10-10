@@ -8,13 +8,20 @@ import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.0.0", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.0", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number }
 type Transport = "auto" | "cli" | "cdp";
+
+export function extractExpertQuery(task: string): string | undefined {
+  const text = task.normalize("NFKC");
+  const match = text.match(/^(?:请)?(?:只要|调用|使用|帮我找|找|用|选择|切换到)\s*[“「"]?([^，。！？,!?\n“「"]{2,30}?专家(?:团)?)(?!技能)/)
+    ?? text.match(/^([A-Za-z\u4e00-\u9fff]{2,24}?专家(?:团)?)(?=[，。！,!:：\s]|$)/);
+  return match?.[1]?.trim() || undefined;
+}
 
 function findExecutable(configured?: string): string | undefined {
   if (configured) return existsSync(resolve(configured)) ? resolve(configured) : undefined;
@@ -32,6 +39,7 @@ export class WorkbuddyPlugin {
   private timeoutMs = 240_000;
   private queue: Promise<unknown> = Promise.resolve();
   private failure?: string;
+  private expertSession = false;
 
   constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
 
@@ -79,9 +87,17 @@ export class WorkbuddyPlugin {
 
   private async complete(request: AgentRequest): Promise<string> {
     const timeout = request.timeoutMs ?? this.timeoutMs;
+    const expert = extractExpertQuery(request.task);
+    if (expert) {
+      if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
+      this.expertSession = true;
+      return this.client.direct(request.task, timeout, expert);
+    }
     if (this.cliPath && this.transport !== "cdp") return callCli(this.cliPath, request.task, request.sessionId ?? "local-test", timeout, this.model);
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
-    return this.client.direct(request.task, timeout);
+    const reset = this.expertSession;
+    this.expertSession = false;
+    return this.client.direct(request.task, timeout, undefined, reset);
   }
 
   private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number): Promise<void> {

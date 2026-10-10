@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { WorkbuddyPlugin, workbuddyManifest } from "../src-ts/plugins/workbuddy";
+import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
 test("workbuddy CDP 拒绝连接其他应用的调试页面", async () => {
@@ -48,6 +48,31 @@ test("workbuddy auto 不会在 CLI 未登录时切换到 CDP", async () => {
     await plugin.activate({ config: { transport: "auto", cliPath }, logger: { info() {}, warn() {}, error() {} } });
     await assert.rejects(() => plugin.handle({ task: "你好" }), /CodeBuddy CLI 尚未登录/);
     assert.equal(cdpCalls, 0);
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("workbuddy 从用户提示识别专家名称", () => {
+  assert.equal(extractExpertQuery("只要ＡＩ短剧剧本专家，帮我写开场"), "AI短剧剧本专家");
+  assert.equal(extractExpertQuery("请调用视频生成专家制作分镜"), "视频生成专家");
+  assert.equal(extractExpertQuery("请解释什么是专家技能"), undefined);
+});
+
+test("workbuddy 专家请求使用 CDP，普通请求保留 CLI", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wb-expert-"));
+  const cliPath = join(root, "codebuddy.cjs");
+  const calls: Array<{ task: string; expert?: string }> = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    direct: async (task: string, _timeout?: number, expert?: string) => { calls.push({ task, expert }); return "专家回复"; },
+  } });
+  try {
+    await writeFile(cliPath, "console.log('CLI_REPLY')");
+    await plugin.activate({ config: { transport: "auto", cliPath }, logger: { info() {}, warn() {}, error() {} } });
+    const task = "只要AI短剧剧本专家，帮我写开场";
+    assert.equal((await plugin.handle({ task })).text, "专家回复");
+    assert.deepEqual(calls, [{ task, expert: "AI短剧剧本专家" }]);
+    assert.equal((await plugin.handle({ task: "你好" })).text, "CLI_REPLY");
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
