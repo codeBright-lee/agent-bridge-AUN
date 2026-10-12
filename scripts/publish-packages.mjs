@@ -1,9 +1,11 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
 const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/feishu"];
+const bundledPluginIds = ["abweb", "aun", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const selectedRoots = only ? roots.filter((root) => only === (root === "." ? "mu-agent-bridge" : `agent-bridge-${root.split("/").pop()}`)) : roots;
@@ -26,10 +28,12 @@ function checkPackage(root, env) {
   const pack = JSON.parse(npm(["pack", "--dry-run", "--json"], root, env))[0];
   const files = new Set(pack.files.map((file) => file.path));
   const required = root === "."
-    ? ["dist/src-ts/cli.js", "plugins/qwenwork/plugin.json", "plugins/abweb/plugin.json"]
+    ? ["dist/src-ts/cli.js", ...bundledPluginIds.flatMap((id) => {
+      const manifest = JSON.parse(readFileSync(`${root}/plugins/${id}/plugin.json`, "utf8"));
+      return [`plugins/${id}/plugin.json`, `plugins/${id}/config.schema.json`, `plugins/${id}/${manifest.entry}`];
+    })]
     : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : [])];
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
-  if (root === "." && (files.has("plugins/dsh/plugin.json") || files.has("plugins/doubao/plugin.json"))) throw new Error("核心包不应内置 DSH 或豆包清单");
   console.log(`${meta.name}@${meta.version}：打包预检通过`);
 }
 

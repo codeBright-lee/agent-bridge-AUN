@@ -1,9 +1,9 @@
 {
   "id": "qwenwork",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "agent",
   "displayName": "千问办公",
-  "entry": "dist/index.js",
+  "entry": "dist/src-ts/plugins/qwenwork/index.js",
   "apiVersion": "1",
   "process": "in-process",
   "capabilities": [
@@ -12,9 +12,5 @@
     "health"
   ],
   "configSchema": "config.schema.json",
-  "defaults": {
-    "cdpPort": 9226,
-    "httpPort": 17893
-  },
   "clientDownloadUrl": "https://tongyi.aliyun.com/"
 }

@@ -1,11 +1,15 @@
 {
   "id": "abweb",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "management",
   "displayName": "Agent Bridge Web",
-  "entry": "dist/index.js",
+  "entry": "dist/src-ts/plugins/abweb/index.js",
   "apiVersion": "1",
   "process": "in-process",
-  "capabilities": ["web", "management", "health"],
+  "capabilities": [
+    "web",
+    "management",
+    "health"
+  ],
   "configSchema": "config.schema.json"
 }
