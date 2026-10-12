@@ -3,7 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
-const ids = ["abweb", "aun", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"];
+const ids = ["abweb", "aun", "chatgpt", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"];
 
 test("核心插件目录包含全部默认插件及其可加载入口", async () => {
   const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as { files?: string[] };
