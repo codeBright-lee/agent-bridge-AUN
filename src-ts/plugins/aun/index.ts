@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
@@ -27,7 +29,7 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.10", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.11", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -177,6 +179,11 @@ export class AunPlugin implements Plugin {
     }
     if (this.aid) this.identities.add(this.aid);
     for (const aid of this.identities) await this.connectAid(aid);
+    // 密钥库中的其余 AID 也自动连接：不再依赖 ec 或 EvolCore 进程
+    for (const aid of this.listStoreAids()) {
+      this.identities.add(aid);
+      if (!this.clients.has(aid)) await this.connectAid(aid);
+    }
   }
 
   private async connectAid(aid: string): Promise<void> {
@@ -216,11 +223,14 @@ export class AunPlugin implements Plugin {
 
   private path(): string {
     const configured = this.config.aun_path;
-    return typeof configured === "string" && configured.trim() ? configured : join(this.context!.dataDir, "aun");
+    // 默认与 EvolCore 共用同一密钥库目录，保证已注册的 AID 直接可用
+    return typeof configured === "string" && configured.trim() ? configured : resolve(process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(homedir(), ".evolcore"));
   }
 
   private newStore(): InstanceType<AunSdk["AIDStore"]> {
-    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" ? this.config.encryption_seed : "", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: this.config.root_ca_path });
+    // 与 EvolCore 共用密钥库时沿用其固定 seed 和 CA 证书路径
+    const rootCaPath = typeof this.config.root_ca_path === "string" && this.config.root_ca_path ? this.config.root_ca_path : join(this.path(), "CA", "root", "root.crt");
+    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: existsSync(rootCaPath) ? rootCaPath : undefined });
   }
 
   private createAid: PluginHttpHandler = async (request, response) => {

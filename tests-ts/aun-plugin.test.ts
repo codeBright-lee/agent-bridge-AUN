@@ -56,16 +56,40 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("旧版创建身份按来源归入本工程且本地身份始终可见", async () => {
+test("密钥库中的 AID 自动连接且本机 AID 始终可见", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);
-  await writeFile(join(root, "created-aids.json"), JSON.stringify(["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "offline.agentid.cn"]));
   const storeIds = ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"];
-  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: storeIds.map((aid) => ({ aid })) } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} } } as unknown as AunSdk;
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: storeIds.map((aid) => ({ aid })) } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} async call() {} } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
     await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
-    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: [], localMuAgentBridge: [], local: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"] });
+    // 全部 AID 自动连接，归入本工程分组；本机 AID 分组仍然完整可见
+    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"], localMuAgentBridge: [], local: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"] });
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("默认密钥库指向共享 AUN 目录并自动连接其中全部 AID", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-keystore-"));
+  const dataDir = join(root, "aun"); await mkdir(dataDir);
+  const storeIds = ["devwin.agentid.cn", "qwenwork.agentid.cn"];
+  const clients: unknown[] = [];
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: storeIds.map((aid) => ({ aid })) } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class { constructor() { clients.push(this); } on() { return { unsubscribe() {} }; } async connect() {} async close() {} async call() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    // 未配置 aun_path 时默认使用共享密钥库（AUN_HOME）
+    process.env.AUN_HOME = root;
+    try {
+      await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+      assert.equal((plugin as any).path(), root);
+      // 密钥库中的全部 AID 在启动时自动连接，无需 ec 或手动关联
+      assert.deepEqual((await plugin.identity.list()).muAgentBridge, ["devwin.agentid.cn", "qwenwork.agentid.cn"]);
+      assert.deepEqual((await plugin.identity.list()).local, ["devwin.agentid.cn", "qwenwork.agentid.cn"]);
+      assert.equal(clients.length, 2);
+    } finally { delete process.env.AUN_HOME; }
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -110,30 +134,36 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     const second = (async function* () { yield Buffer.from('{"aid":"second.agentid.pub","owner_aid":"owner.agentid.pub"}'); })();
     await route.handler(second, response);
     assert.equal(response.statusCode, 201);
-    assert.equal(clients.length, 2);
+    // bridge、second 已连接；offline-store 在首次 activate 时即自动连接
+    assert.equal(clients.length, 3);
     // 关联不再调用 ec：AID 在本地密钥库即可直接绑定
     await (plugin as any).identity.bind("dsh", "bridge.agentid.pub", 26107);
     const boundAt = JSON.parse(await readFile(join(root, "config.json"), "utf8")).binding_times["bridge.agentid.pub"];
     assert.ok(Number.isFinite(Date.parse(boundAt)));
-    // 本地密钥库存在但尚未连接的 AID 也可以关联（会先建立连接）
+    // 密钥库中的 offline-store 已自动连接，绑定只更新关联记录
     await (plugin as any).identity.bind("doubao", "offline-store.agentid.cn", 26107);
     assert.ok(JSON.parse(await readFile(join(root, "config.json"), "utf8")).bindings["offline-store.agentid.cn"]);
     assert.equal(clients.length, 3);
-    clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
+    // 自动连接时 offline-store 先建立连接，bridge 是第二个客户端
+    const bridgeClient = clients[1];
+    bridgeClient.emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
     assert.equal(received[0].agentPlugin, "dsh");
     await received[0].reply("收到");
     assert.ok(calls.includes("message.send:peer.agentid.pub:true"));
-    clients[0].emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息一" } });
-    clients[0].emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息二" } });
+    bridgeClient.emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息一" } });
+    bridgeClient.emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息二" } });
     assert.equal(received.length, 3);
-    clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "重复消息" } });
+    bridgeClient.emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "重复消息" } });
     assert.equal(received.length, 3);
     await plugin.deactivate("stop");
     assert.equal(calls.filter((call) => call === "client.close").length, 3);
     assert.equal(calls.at(-1), "store.close");
     await plugin.activate({ dataDir: root, config: JSON.parse(await readFile(join(root, "config.json"), "utf8")), logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    // 重启后 identities 已含全部三个 AID，各自恢复连接
+    assert.equal(clients.length, 6);
     const health = await plugin.health();
-    assert.deepEqual(health.details?.aids, ["bridge.agentid.pub", "second.agentid.pub", "offline-store.agentid.cn"]);
+    // 自动连接时 offline-store 先建链，顺序与其余 AID 不同
+    assert.deepEqual([...(health.details?.aids as string[])].sort(), ["bridge.agentid.pub", "offline-store.agentid.cn", "second.agentid.pub"]);
     assert.deepEqual(health.details?.bindings, { "bridge.agentid.pub": "dsh", "offline-store.agentid.cn": "doubao" });
     await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
