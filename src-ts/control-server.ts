@@ -124,6 +124,10 @@ export class ControlServer {
       }
       if (method === "POST" && url.pathname === "/api/plugins/install") { const body = await this.body(req) as { source?: string; packageName?: string }; if (body.packageName) return this.json(res, 201, await this.options.manager.installPackage(body.packageName)); if (body.source) return this.json(res, 201, await this.options.manager.install(body.source)); return this.json(res, 400, { error: "需要 packageName 或 source" }); }
       if (await this.options.manager.dispatchHttp(req, res)) return;
+      // 根路径直接进入 abweb 管理页面，避免用户手敲 /abweb/
+      if (method === "GET" && (url.pathname === "/" || url.pathname === "")) {
+        res.statusCode = 302; res.setHeader("location", "/abweb/"); res.end(); return;
+      }
       return this.json(res, 404, { error: "not found" });
     } catch (error) { const status = (error as { statusCode?: number }).statusCode ?? 400; return this.json(res, status, { error: error instanceof Error ? error.message : String(error) }); }
   }

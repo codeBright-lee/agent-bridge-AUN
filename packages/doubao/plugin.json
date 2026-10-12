@@ -10,5 +10,6 @@
     "chat",
     "health"
   ],
-  "configSchema": "config.schema.json"
+  "configSchema": "config.schema.json",
+  "clientDownloadUrl": "https://www.doubao.com/chat/"
 }

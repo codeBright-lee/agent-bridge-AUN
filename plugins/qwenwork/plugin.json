@@ -6,7 +6,15 @@
   "entry": "dist/index.js",
   "apiVersion": "1",
   "process": "in-process",
-  "capabilities": ["chat", "openai-compatible", "health"],
+  "capabilities": [
+    "chat",
+    "openai-compatible",
+    "health"
+  ],
   "configSchema": "config.schema.json",
-  "defaults": { "cdpPort": 9226, "httpPort": 17893 }
+  "defaults": {
+    "cdpPort": 9226,
+    "httpPort": 17893
+  },
+  "clientDownloadUrl": "https://tongyi.aliyun.com/"
 }

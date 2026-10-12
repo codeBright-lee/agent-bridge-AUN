@@ -251,3 +251,15 @@ test("配对码连续失败五次后必须从本机重新获取", async () => {
     assert.equal((await fetch(`${base}/api/pair-code`)).status, 200);
   } finally { await server.stop(); }
 });
+
+test("根路径 302 跳转到 abweb 管理页面", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, { redirect: "manual" });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "/abweb/");
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
+  } finally { await server.stop(); }
+});

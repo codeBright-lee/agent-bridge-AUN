@@ -66,7 +66,13 @@ export class QwenCdpClient implements QwenClient {
   async connect(): Promise<void> {
     if (this.socket) return;
     const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(`http://127.0.0.1:${this.options.port}/json`);
+    let response: Response;
+    try {
+      response = await fetchImpl(`http://127.0.0.1:${this.options.port}/json`);
+    } catch (error) {
+      const code = (error as { cause?: { code?: string } })?.cause?.code ?? String(error);
+      throw new Error(`无法连接千问办公 CDP 端口 ${this.options.port}（请先以 --remote-debugging-port=${this.options.port} 启动千问办公客户端）: ${code}`);
+    }
     if (!response.ok) throw new Error(`CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
     const page = targets.find((target) => target.type === "page" && (target.url ?? "").includes("index.html#windowId=main"))

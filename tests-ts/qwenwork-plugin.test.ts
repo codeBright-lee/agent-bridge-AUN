@@ -67,3 +67,9 @@ test("中继模式拒绝非 DSH 目标", async () => {
   const plugin = new QwenworkPlugin({ httpPort: 0 });
   await assert.rejects(() => plugin.activate({ config: { relayTarget: "qwenwork" }, dataDir: ".", logger: { info() {}, error() {} } }), /中继目标/);
 });
+
+test("CDP 端口不可达时给出可读的启动提示", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const client = new QwenCdpClient({ port: 9226, fetchImpl: async () => { throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }); } });
+  await assert.rejects(client.connect(), /无法连接千问办公 CDP 端口 9226.*--remote-debugging-port=9226.*ECONNREFUSED/);
+});

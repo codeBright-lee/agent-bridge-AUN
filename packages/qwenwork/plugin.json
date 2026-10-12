@@ -11,5 +11,6 @@
     "openai-compatible",
     "health"
   ],
-  "configSchema": "config.schema.json"
+  "configSchema": "config.schema.json",
+  "clientDownloadUrl": "https://tongyi.aliyun.com/"
 }

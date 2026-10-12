@@ -305,3 +305,10 @@ test("manager discovers and removes only managed npm plugin directories", async 
     assert.deepEqual(manager.list(), []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("插件清单可声明客户端下载地址且校验为 http(s)", async () => {
+  const { validateManifest } = await import("../src-ts/plugin-manifest");
+  const manifest = validateManifest({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"], clientDownloadUrl: "https://tongyi.aliyun.com/" });
+  assert.equal(manifest.clientDownloadUrl, "https://tongyi.aliyun.com/");
+  assert.throws(() => validateManifest({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"], clientDownloadUrl: "file:///C:/QwenWorkCN.exe" }), /客户端下载地址/);
+});

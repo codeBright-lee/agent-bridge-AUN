@@ -6,6 +6,10 @@
   "entry": "dist/index.js",
   "apiVersion": "1",
   "process": "in-process",
-  "capabilities": ["chat", "health"],
-  "configSchema": "config.schema.json"
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json",
+  "clientDownloadUrl": "https://www.doubao.com/chat/"
 }
