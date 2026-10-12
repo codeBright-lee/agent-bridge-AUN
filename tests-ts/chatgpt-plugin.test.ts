@@ -51,7 +51,7 @@ test("ChatGPT CDP 只返回本轮新用户消息之后的回复", async () => {
       if (command.method === "Runtime.evaluate") {
         const expression = command.params.expression ?? "";
         expressions.push(expression);
-        if (expression.includes("findLast(item =>")) {
+        if (expression.includes("findLast((item, index)")) {
           states++;
           value = JSON.stringify(states === 1
             ? { reply: "", active: true }
@@ -80,5 +80,6 @@ test("ChatGPT CDP 只返回本轮新用户消息之后的回复", async () => {
     assert.ok(expressions.some((expression) => expression.includes("data-chatgpt-conversation-turn-id")));
     assert.ok(expressions.some((expression) => expression.includes("data-user-message-bubble")));
     assert.ok(expressions.some((expression) => expression.includes("button[aria-label")));
+    assert.ok(expressions.some((expression) => expression.includes("data-content-search-unit-key")));
   } finally { client.close(); }
 });

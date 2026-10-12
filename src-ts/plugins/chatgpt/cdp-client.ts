@@ -183,18 +183,22 @@ export class ChatgptCdpClient implements ChatgptClient {
       const raw = await this.evaluate(`(() => {
         const before = ${JSON.stringify(beforeTurns)};
         const turns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
-        const turn = turns.findLast(item => {
+        const turn = turns.findLast((item, index) => {
           const id = item.getAttribute(${JSON.stringify(turnIdAttribute)});
-          const old = before.find(entry => entry.id === id);
-          return item.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length > (old?.users ?? 0);
+          const oldIndex = before.findIndex(entry => entry.id === id);
+          const old = oldIndex < 0 ? undefined : before[oldIndex];
+          const users = item.querySelectorAll(${JSON.stringify(userBubbleSelector)});
+          const fresh = oldIndex < 0 || index >= before.length || users.length > (old?.users ?? 0);
+          return fresh && users.item(users.length - 1)?.innerText.trim() === ${JSON.stringify(text.trim())};
         });
         if (!turn) return JSON.stringify({ reply: "", active: false });
         const user = turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).item(turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length - 1);
-        if (user?.innerText.trim() !== ${JSON.stringify(text.trim())}) return JSON.stringify({ reply: "", active: false });
         const unit = user?.closest(${JSON.stringify(contentUnitSelector)});
         const units = [...turn.querySelectorAll(${JSON.stringify(contentUnitSelector)})];
         const index = unit ? units.indexOf(unit) : -1;
-        const reply = index < 0 ? "" : units.slice(index + 1).map(item => item.innerText.trim()).filter(Boolean).join("\\n").trim();
+        const replies = index < 0 ? [] : units.slice(index + 1).map(item => item.innerText.trim()).filter(Boolean);
+        const legacyReplies = [...turn.querySelectorAll('[data-message-author-role="assistant"]')].map(item => item.innerText.trim()).filter(Boolean);
+        const reply = replies.at(-1) ?? legacyReplies.at(-1) ?? "";
         const active = Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}));
         return JSON.stringify({ reply, active });
       })()`);
