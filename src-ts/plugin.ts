@@ -25,6 +25,15 @@ export interface PluginContext {
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
   readonly ingress?: import("./channel").ChannelIngress;
+  readonly runtime?: { ports?: Readonly<Record<string, number>> };
+}
+export function resolveRuntimePort(config: Readonly<Record<string, unknown>>, runtime: PluginContext["runtime"], pluginId: string, envName: string, fallback: number): number {
+  const configured = config.cdpPort;
+  if (typeof configured === "number" && Number.isInteger(configured) && configured > 0) return configured;
+  const injected = runtime?.ports?.[pluginId];
+  if (typeof injected === "number" && Number.isInteger(injected) && injected > 0) return injected;
+  const environment = Number(process.env[envName] ?? "");
+  return Number.isInteger(environment) && environment > 0 ? environment : fallback;
 }
 export interface ChannelIdentity {
   list(): Promise<{ evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge?: string[] }>;

@@ -106,7 +106,11 @@ export class PluginManager {
     this.log("info", `开始升级插件：${id}`, { packageName, version }, "插件升级");
     await mkdir(staging, { recursive: true });
     try {
-      if (!cached) await this.downloadPackage(packageName, version).then((downloaded) => rename(downloaded, staging));
+      if (!cached) {
+        const downloaded = await this.downloadPackage(packageName, version);
+        await cp(downloaded, staging, { recursive: true, force: true });
+        await rm(downloaded, { recursive: true, force: true });
+      }
       const candidate = join(staging, "node_modules", packageName);
       const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version)) throw new AgentError("npm 包名称或版本与请求不匹配");
@@ -217,6 +221,11 @@ export class PluginManager {
             }
           },
         },
+        runtime: { ports: {
+          qwenwork: Number(process.env.AGENT_BRIDGE_QWEN_CDP_PORT ?? process.env.QWEN_CDP_PORT ?? "9228"),
+          doubao: Number(process.env.AGENT_BRIDGE_DOUBAO_CDP_PORT ?? process.env.DOUBAO_CDP_PORT ?? "9227"),
+          workbuddy: Number(process.env.AGENT_BRIDGE_WORKBUDDY_CDP_PORT ?? process.env.WORKBUDDY_CDP_PORT ?? "9229"),
+        } },
       });
       loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");

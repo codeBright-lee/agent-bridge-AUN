@@ -8,7 +8,7 @@ export { listExistingAids } from "./local-aids";
 
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
 
-export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; token?: string; }
+export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; }
 export interface ControlAddress { host: string; port: number; }
 export class ControlServer {
   private readonly server: Server;
@@ -19,7 +19,31 @@ export class ControlServer {
   private pairingUsed = false;
   private pairingFailures = 0;
   constructor(private readonly options: ControlServerOptions) { this.server = createServer((req, res) => { void this.handle(req, res); }); }
-  async start(): Promise<ControlAddress> { return new Promise((resolve, reject) => { const host = this.options.host ?? "127.0.0.1"; this.server.once("error", reject); this.server.listen(this.options.port ?? 0, host, () => { this.server.removeListener("error", reject); const info = this.server.address(); if (!info || typeof info === "string") return reject(new Error("failed to bind control server")); this.address = { host, port: info.port }; resolve(this.address); }); }); }
+  async start(): Promise<ControlAddress> {
+    const host = this.options.host ?? "127.0.0.1";
+    const candidates = [this.options.port ?? 0, ...(this.options.fallbackPorts ?? [])];
+    for (const port of candidates) {
+      try {
+        const address = await new Promise<ControlAddress>((resolve, reject) => {
+          const onError = (error: NodeJS.ErrnoException) => { this.server.removeListener("listening", onListening); reject(error); };
+          const onListening = () => {
+            this.server.removeListener("error", onError);
+            const info = this.server.address();
+            if (!info || typeof info === "string") { reject(new Error("后台监听地址无效")); return; }
+            resolve({ host, port: info.port });
+          };
+          this.server.once("error", onError);
+          this.server.once("listening", onListening);
+          this.server.listen(port, host);
+        });
+        this.address = address;
+        return address;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || port === candidates.at(-1)) throw error;
+      }
+    }
+    throw new Error("后台监听失败");
+  }
   async stop(): Promise<void> { if (!this.server.listening) return; await new Promise<void>((resolve, reject) => this.server.close((error) => error ? reject(error) : resolve())); }
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {

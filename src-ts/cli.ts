@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { request as httpRequest } from "node:http";
 import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -38,8 +39,16 @@ async function selfTest(task: string): Promise<number> {
   return 0;
 }
 
+async function daemonPort(): Promise<number> {
+  try {
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { port?: number };
+    if (Number.isInteger(address.port) && address.port! > 0) return address.port!;
+  } catch { /* 后台未写入地址时使用配置端口 */ }
+  return Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+}
+
 async function pair(): Promise<number> {
-  const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+  const port = await daemonPort();
   const result = await new Promise<{ code?: string; expiresAt?: number }>((resolve, reject) => {
     const req = httpRequest({ host: "127.0.0.1", port, path: "/api/pair-code", method: "GET" }, (res) => {
       let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
@@ -64,7 +73,7 @@ async function update(): Promise<number> {
 }
 
 async function status(): Promise<number> {
-  const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+  const port = await daemonPort();
   const get = (path: string) => new Promise<any>((resolve, reject) => {
     const req = httpRequest({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
       let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
@@ -104,8 +113,13 @@ async function serve(): Promise<number> {
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !process.env.AGENT_BRIDGE_TOKEN) {
     throw new Error("局域网监听必须设置 AGENT_BRIDGE_TOKEN");
   }
-  const server = new ControlServer({ manager, host, port, token: process.env.AGENT_BRIDGE_TOKEN });
+  const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
+  if (port > 0 && !fallbackPorts.length) fallbackPorts.push(0);
+  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN });
   const address = await server.start();
+  const addressFile = resolve(stateDirectory(), "daemon-address.json");
+  await mkdir(stateDirectory(), { recursive: true });
+  await writeFile(addressFile, JSON.stringify({ host: address.host, port: address.port, pid: process.pid }));
   logger.info(`daemon listening on http://${address.host}:${address.port}`);
 
   const order = ["abweb", ...manager.list().map((plugin) => plugin.id).filter((id) => id !== "abweb")];
@@ -126,6 +140,10 @@ async function serve(): Promise<number> {
       try { await manager.stop(plugin.id); } catch (error) { logger.warn(`plugin stop failed: ${plugin.id}`, { error: String(error) }); }
     }
     await server.stop();
+    try {
+      const address = JSON.parse(await readFile(addressFile, "utf8")) as { pid?: number };
+      if (address.pid === process.pid) await rm(addressFile, { force: true });
+    } catch { /* 地址文件可能已被清理 */ }
     clearInterval(updateTimer);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));

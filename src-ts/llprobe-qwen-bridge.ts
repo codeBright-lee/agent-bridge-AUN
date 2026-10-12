@@ -6,7 +6,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
-const PORT = Number(process.env.QWEN_CDP_PORT ?? '9226');
+const PORT = Number(process.env.QWEN_CDP_PORT ?? '9228');
 const SUBCHAT = process.env.QWEN_SUBCHAT ?? 'muj55ep9426gudjw';
 const CHAT = process.env.QWEN_CHAT ?? 'muj55ep9u6wbv0eo';
 const CWD = process.env.QWEN_WORKSPACE ?? `${process.env.APPDATA ?? ''}\\QwenWorkCN\\workspace`;

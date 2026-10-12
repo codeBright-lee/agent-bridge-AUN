@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer as createNetServer } from "node:net";
 import { ControlServer, listExistingAids } from "../src-ts/control-server";
 import { configureAidForPlugin } from "../src-ts/plugins/aun/evolcore";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -47,6 +48,21 @@ test("control server exposes health and plugin list", async () => {
     const plugins = await fetch(`http://${address.host}:${address.port}/api/plugins`);
     assert.deepEqual(await plugins.json(), { ok: true, plugins: manager.list() });
   } finally { await server.stop(); }
+});
+
+test("首选后台端口被占用时回退到可用端口", async () => {
+  const occupied = createNetServer();
+  await new Promise<void>((resolve) => occupied.listen(0, "127.0.0.1", resolve));
+  const address = occupied.address();
+  assert.ok(address && typeof address !== "string");
+  const server = new ControlServer({ manager: {} as any, host: "127.0.0.1", port: address.port, fallbackPorts: [0] });
+  try {
+    const selected = await server.start();
+    assert.notEqual(selected.port, address.port);
+  } finally {
+    await server.stop();
+    await new Promise<void>((resolve, reject) => occupied.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 test("插件目录 API 返回远程候选包", async () => {

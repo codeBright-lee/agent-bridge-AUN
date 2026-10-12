@@ -1,14 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { QwenworkPlugin, qwenworkManifest } from "../src-ts/plugins/qwenwork";
+import { resolveRuntimePort } from "../src-ts/plugin";
 import { assistantMessageSelector, freshAssistantMessages } from "../src-ts/plugins/qwenwork/cdp-client";
 
 test("qwenwork manifest declares the dynamic plugin contract", () => {
   assert.equal(qwenworkManifest.id, "qwenwork");
   assert.equal(qwenworkManifest.entry, "dist/index.js");
   assert.deepEqual(qwenworkManifest.capabilities, ["chat", "openai-compatible", "health"]);
-  assert.equal(qwenworkManifest.defaults.cdpPort, 9226);
+  assert.equal(qwenworkManifest.defaults.cdpPort, 9228);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
+});
+
+test("桌面插件端口按配置、守护进程运行时、环境变量和默认值优先级解析", () => {
+  const original = process.env.QWEN_CDP_PORT;
+  process.env.QWEN_CDP_PORT = "9238";
+  try {
+    assert.equal(resolveRuntimePort({ cdpPort: 9240 }, { ports: { qwenwork: 9239 } }, "qwenwork", "QWEN_CDP_PORT", 9228), 9240);
+    assert.equal(resolveRuntimePort({}, { ports: { qwenwork: 9239 } }, "qwenwork", "QWEN_CDP_PORT", 9228), 9239);
+    assert.equal(resolveRuntimePort({}, undefined, "qwenwork", "QWEN_CDP_PORT", 9228), 9238);
+  } finally {
+    if (original === undefined) delete process.env.QWEN_CDP_PORT; else process.env.QWEN_CDP_PORT = original;
+  }
 });
 
 test("assistant reply detection uses message ids and contenteditable selector", () => {

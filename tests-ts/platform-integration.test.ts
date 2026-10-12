@@ -44,7 +44,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
 });
 
 test("model manifests keep the platform defaults and explicit doubao degraded adapter", async () => {
-  assert.equal(qwenworkManifest.defaults.cdpPort, 9226);
+  assert.equal(qwenworkManifest.defaults.cdpPort, 9228);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
   assert.equal(dshManifest.id, "dsh");
   assert.equal(doubaoManifest.id, "doubao");

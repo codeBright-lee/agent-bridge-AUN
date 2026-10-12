@@ -1,5 +1,6 @@
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
+import { resolveRuntimePort } from "../../plugin";
 
 export const doubaoManifest = {
   id: "doubao",
@@ -20,9 +21,9 @@ export class DoubaoPlugin {
   constructor(private readonly injectedClient?: DoubaoClient) {}
 
   private disposer?: () => void;
-  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void } }): Promise<void> {
+  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
     this.client = this.injectedClient ?? new DoubaoCdpClient({
-      port: typeof context.config.cdpPort === "number" ? context.config.cdpPort : undefined,
+      port: resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227),
       conversationId: typeof context.config.conversationId === "string" ? context.config.conversationId : undefined,
       botId: typeof context.config.botId === "string" ? context.config.botId : undefined,
       pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,

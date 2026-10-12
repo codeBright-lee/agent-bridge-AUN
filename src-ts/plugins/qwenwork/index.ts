@@ -1,6 +1,7 @@
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { OpenAIAdapter } from "./openai-adapter";
 import { QwenCdpClient, type QwenClient } from "./cdp-client";
+import { resolveRuntimePort } from "../../plugin";
 
 export interface QwenworkManifest {
   id: "qwenwork";
@@ -23,7 +24,7 @@ export const qwenworkManifest: QwenworkManifest = {
   process: "in-process",
   capabilities: ["chat", "openai-compatible", "health"],
   configSchema: "config.schema.json",
-  defaults: { cdpPort: 9226, httpPort: 17893 },
+  defaults: { cdpPort: 9228, httpPort: 17893 },
 };
 
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; error(message: string): void }
@@ -40,6 +41,7 @@ export interface PluginContext {
   http?: PluginHttpRegistry;
   callPlugin?: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   pluginStatus?: (id: string) => string | undefined;
+  runtime?: { ports?: Readonly<Record<string, number>> };
 }
 export interface PluginHealth { status: "starting" | "ready" | "degraded" | "stopped" | "failed"; message?: string; details?: Record<string, unknown> }
 export interface QwenworkPluginContract {
@@ -94,7 +96,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.relayTarget = relayTarget === "dsh" ? relayTarget : undefined;
       this.callPlugin = context.callPlugin;
       this.pluginStatus = context.pluginStatus;
-      this.activeCdpPort = asNumber(config.cdpPort, this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
+      this.activeCdpPort = this.configuredCdpPort ?? resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", qwenworkManifest.defaults.cdpPort);
       if (!this.relayTarget) {
         const client = this.injectedClient ?? new QwenCdpClient({
           port: this.activeCdpPort,

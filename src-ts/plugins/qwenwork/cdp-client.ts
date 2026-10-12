@@ -52,7 +52,7 @@ export class QwenCdpClient implements QwenClient {
 
   constructor(options: QwenCdpClientOptions = {}) {
     this.options = {
-      port: options.port ?? Number(process.env.QWEN_CDP_PORT ?? "9226"),
+      port: options.port ?? Number(process.env.QWEN_CDP_PORT ?? "9228"),
       subChatId: options.subChatId ?? process.env.QWEN_SUBCHAT ?? "muj55ep9426gudjw",
       chatId: options.chatId ?? process.env.QWEN_CHAT ?? "muj55ep9u6wbv0eo",
       workspace: options.workspace ?? `${process.env.APPDATA ?? ""}\\QwenWorkCN\\workspace`,

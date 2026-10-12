@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
-import type { PluginContext, PluginHealth } from "../../plugin";
+import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 
@@ -43,7 +43,7 @@ export class WorkbuddyPlugin {
 
   constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
 
-  async activate(context: Pick<PluginContext, "config" | "logger">): Promise<void> {
+  async activate(context: Pick<PluginContext, "config" | "logger" | "runtime">): Promise<void> {
     const config = context.config;
     if (config.transport !== undefined && !["auto", "cli", "cdp"].includes(String(config.transport))) throw new Error("transport 只能是 auto、cli 或 cdp");
     this.transport = (config.transport as Transport | undefined) ?? "auto";
@@ -55,7 +55,7 @@ export class WorkbuddyPlugin {
       if (!this.cliPath) throw new Error("未找到 CodeBuddy CLI，请配置 cliPath");
       return;
     }
-    const port = typeof config.cdpPort === "number" ? config.cdpPort : this.options.cdpPort ?? 9229;
+    const port = this.options.cdpPort ?? resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", 9229);
     this.client = this.options.client ?? new WorkbuddyCdpClient({ port });
     try { await this.connectOrStart(config, context.logger, port); }
     catch (error) {
