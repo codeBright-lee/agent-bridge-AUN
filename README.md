@@ -22,6 +22,8 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自 AUN 插件自身的密钥库，不依赖 `ec` 命令，`ec stop` 后仍会显示。
+未配置 `aun_path` 时密钥库默认使用共享 AUN 目录（`AUN_HOME`/`EVOLCORE_HOME` 或
+`~/.evolcore`），已注册的 AID 无需迁移；插件启动时自动连接密钥库中的全部 AID。
 创建新 AID 必须填写 Owner AID，并安装、启动 AUN 插件；创建与通信由该插件完成。
 已连接身份保存在 AUN 插件自身的密钥库和配置中。
 关联 AID 到 DSH 或千问办公等 Agent 时，由 AUN 插件直接保持该身份连接并把来信转给
