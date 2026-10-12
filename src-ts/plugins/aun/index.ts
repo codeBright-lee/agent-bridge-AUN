@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -30,7 +31,7 @@ export interface AunSdk {
 type ConnectedAids = () => Promise<string[]>;
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.7", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.8", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -229,7 +230,8 @@ export class AunPlugin implements Plugin {
   }
 
   private newStore(): InstanceType<AunSdk["AIDStore"]> {
-    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: this.config.root_ca_path });
+    const rootCaPath = typeof this.config.root_ca_path === "string" && this.config.root_ca_path ? this.config.root_ca_path : join(this.path(), "CA", "root", "root.crt");
+    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: existsSync(rootCaPath) ? rootCaPath : undefined });
   }
 
   private createAid: PluginHttpHandler = async (request, response) => {

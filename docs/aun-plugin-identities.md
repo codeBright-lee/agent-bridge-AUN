@@ -23,3 +23,4 @@ SDK 返回注册成功且本地身份可加载后，才返回“已创建”；A
 ABWeb 创建成功后立即刷新；页面可见时每 10 秒刷新身份、插件和通信状态，定时刷新不重复查询 npm 插件目录。创建操作期间暂停定时刷新，提交按钮禁止重复点击。
 
 补充：EvolCore 使用固定的 `evol` keystore 加密种子。AUN 插件默认使用该值，并可通过 `encryption_seed` 覆盖自定义存储。
+EvolCore 的默认信任根证书 `CA/root/root.crt` 也会由 AUN 插件自动传给 SDK。
