@@ -1,9 +1,16 @@
 {
   "name": "agent-bridge-qwenwork",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "agent-bridge 的千问办公插件。",
-  "keywords": ["mu-agent-bridge-plugin", "mu-agent-bridge-agent"],
-  "repository": { "type": "git", "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git", "directory": "packages/qwenwork" },
+  "keywords": [
+    "mu-agent-bridge-plugin",
+    "mu-agent-bridge-agent"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git",
+    "directory": "packages/qwenwork"
+  },
   "main": "dist/src-ts/plugins/qwenwork/index.js",
   "files": [
     "dist/",

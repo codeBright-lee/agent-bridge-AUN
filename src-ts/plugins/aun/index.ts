@@ -28,7 +28,7 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.4", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.5", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
