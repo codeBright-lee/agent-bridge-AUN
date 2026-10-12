@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ControlServer, listExistingAids } from "../src-ts/control-server";
-import { configureAidForPlugin, listConnectedAids } from "../src-ts/plugins/aun/evolcore";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginManager } from "../src-ts/plugin-manager";
-
-test("豆包等 Agent 的 EvolCore 关联使用独立路由", async () => {
-  const calls: string[][] = [];
-  await configureAidForPlugin("doubao", "doubao-lih.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
-  assert.ok(calls.some((args) => args.includes("http://127.0.0.1:26107/api/agents/doubao/v1")));
-  await assert.rejects(configureAidForPlugin("doubao", "doubao-lih.agentid.cn", 26107, async (args) => args[1] === "reload" ? { ok: false, code: "AGENT_BUSY", error: "还有任务正在运行" } : { ok: true }), /AGENT_BUSY.*还有任务正在运行/);
-});
 
 test("通用 Agent 路由调用插件且关联失败进入日志", async () => {
   const logs: unknown[][] = [];
@@ -93,47 +85,6 @@ test("AID list returns only identities with a local private key", async () => {
     if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
     await rm(root, { recursive: true, force: true });
   }
-});
-
-test("connected AID list excludes disabled and disconnected identities", async () => {
-  const root = await mkdtemp(join(tmpdir(), "mab-connected-aids-"));
-  const before = process.env.EVOLCORE_HOME;
-  try {
-    for (const aid of ["connected.agentid.cn", "offline.agentid.cn", "disabled.agentid.cn"]) {
-      const dir = join(root, "AIDs", aid, "private"); await mkdir(dir, { recursive: true }); await writeFile(join(dir, "key.json"), "{}");
-    }
-    process.env.EVOLCORE_HOME = root;
-    const run = async (args: string[]): Promise<any> => args[1] === "list"
-      ? { ok: true, agents: [
-        { aid: "connected.agentid.cn", status: "running", channels: ["aun#connected.agentid.cn#main"] },
-        { aid: "offline.agentid.cn", status: "running", channels: ["aun#offline.agentid.cn#main"] },
-        { aid: "disabled.agentid.cn", status: "disabled", channels: ["aun#disabled.agentid.cn#main"] },
-      ] }
-      : { ok: true, aid: args[2], status: "running", connection: { status: args[2] === "connected.agentid.cn" ? "connected" : "disconnected" } };
-    assert.deepEqual(await listConnectedAids(run), ["connected.agentid.cn"]);
-  } finally {
-    if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("关联 DSH 时配置 EvolCore 路由并重载 AID", async () => {
-  const calls: string[][] = [];
-  const run = async (args: string[]) => { calls.push(args); return { ok: true }; };
-  await configureAidForPlugin("dsh", "test.agentid.cn", 26107, run);
-  assert.deepEqual(calls.map((args) => args.slice(0, 4)), [
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.baseUrl"],
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.apiKey"],
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.model"],
-    ["agent", "set", "test.agentid.cn", "active_baseagent"],
-    ["agent", "reload", "test.agentid.cn", "--format"],
-  ]);
-  assert.equal(calls[0][4], "http://127.0.0.1:26107/dsh/v1");
-  assert.equal(calls[2][4], "dsh");
-  calls.length = 0;
-  await configureAidForPlugin("qwenwork", "qwenbg.agentid.cn", 26107, run);
-  assert.equal(calls[0][4], "http://127.0.0.1:26107/v1");
-  assert.equal(calls[2][4], "qwenwork");
 });
 
 test("creating an AID requires both identity and owner AID", async () => {

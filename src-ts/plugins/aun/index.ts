@@ -7,13 +7,12 @@ import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { DuplicateTracker, normalizeAunMessage } from "./messages";
-import { configureAidForPlugin, listConnectedAids } from "./evolcore";
-import { listExistingAids } from "../../local-aids";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
     register(params: { aid: string; type: string; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
+    list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
     close(): void | Promise<void>;
   };
   AUNClient: new (aid: unknown) => {
@@ -28,7 +27,7 @@ export interface AunSdk {
 }
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.5", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.6", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -59,7 +58,6 @@ export class AunPlugin implements Plugin {
   private store?: InstanceType<AunSdk["AIDStore"]>;
   private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
   private readonly identities = new Set<string>();
-  private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
   private bindingTimes: Record<string, string> = {};
   private creating = false;
@@ -71,18 +69,17 @@ export class AunPlugin implements Plugin {
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
 
-  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; connectedAids?: typeof listConnectedAids } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
   readonly identity: ChannelIdentity = {
     list: async () => {
-      const connected = await (this.options.connectedAids ?? listConnectedAids)().catch((error) => {
-        this.context?.logger.warn("查询 EvolCore 已连接身份失败", { error: safeError(error) });
-        return [];
-      });
+      // 不再依赖 ec 命令：本地密钥库的 AID 全部列出，本工程连接的 AID 以 clients 为准
+      const local = this.listStoreAids();
       return {
-        evolcore: connected.filter((aid) => !this.identities.has(aid) && !this.legacyCreatedAids.has(aid)),
-        muAgentBridge: [...new Set([...this.clients.keys(), ...connected.filter((aid) => this.legacyCreatedAids.has(aid))])].sort(),
+        evolcore: [],
+        muAgentBridge: [...this.clients.keys()].sort(),
         localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
+        local,
       };
     },
     create: async (aid, owner) => {
@@ -108,7 +105,7 @@ export class AunPlugin implements Plugin {
         return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded" };
       } finally { this.creating = false; }
     },
-    bind: async (pluginId, aid, port) => {
+    bind: async (pluginId, aid, _port) => {
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       const previous = this.bindings;
       const previousTimes = this.bindingTimes;
@@ -124,9 +121,14 @@ export class AunPlugin implements Plugin {
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
           this.bindings[aid] = pluginId;
         } else {
-          if (!(await listConnectedAids()).includes(aid)) throw new Error("AID 当前未连接");
-          await configureAidForPlugin(pluginId, aid, port);
+          // 不再调用 ec：只要 AID 在本地密钥库中就直接连接并绑定
+          const loaded = this.store!.load(aid);
+          if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
+          await this.connectAid(aid);
+          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
+          this.bindings[aid] = pluginId;
+          this.identities.add(aid);
         }
       } else {
         for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
@@ -148,11 +150,6 @@ export class AunPlugin implements Plugin {
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
     this.config = { ...context.config };
-    this.legacyCreatedAids.clear();
-    try {
-      const created = JSON.parse(await readFile(join(context.dataDir, "..", "created-aids.json"), "utf8"));
-      if (Array.isArray(created)) for (const aid of created) if (typeof aid === "string" && aidPattern.test(aid)) this.legacyCreatedAids.add(aid);
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger.warn("读取旧版身份创建记录失败", { error: safeError(error) }); }
     for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from", "agent_plugin"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
@@ -256,10 +253,16 @@ export class AunPlugin implements Plugin {
     }
   };
 
+  private listStoreAids(): string[] {
+    const result = this.store?.list();
+    if (!result?.ok || !Array.isArray(result.data?.identities)) return [];
+    return [...new Set(result.data.identities.filter((item) => item && typeof item.aid === "string" && aidPattern.test(item.aid)).map((item) => item.aid))].sort();
+  }
+
   private listIdentities: PluginHttpHandler = async (_request, response) => {
     const groups = await this.identity.list();
-    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
-    const localAids = (await listExistingAids()).filter((aid) => !connected.has(aid));
+    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge, ...groups.localMuAgentBridge ?? []]);
+    const localAids = (groups.local ?? []).filter((aid) => !connected.has(aid));
     this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
   };
 

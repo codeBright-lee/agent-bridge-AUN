@@ -9,10 +9,6 @@ for (const id of ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "fei
   await rm(join(root, "packages", id, "dist"), { recursive: true, force: true });
   await mkdir(target, { recursive: true });
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
-  if (id === "aun") {
-    await cp(join(compiled, "channel.js"), join(target, "channel.js"));
-    await cp(join(compiled, "local-aids.js"), join(target, "local-aids.js"));
-  }
   if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {
     await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));

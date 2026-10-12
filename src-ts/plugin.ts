@@ -27,7 +27,7 @@ export interface PluginContext {
   readonly ingress?: import("./channel").ChannelIngress;
 }
 export interface ChannelIdentity {
-  list(): Promise<{ evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge?: string[] }>;
+  list(): Promise<{ evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge?: string[]; local?: string[] }>;
   create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; operation_id?: unknown }>;
   bind(pluginId: string, aid: string, port: number): Promise<void>;
 }

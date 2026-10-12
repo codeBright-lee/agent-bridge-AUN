@@ -11,7 +11,7 @@ test("AUN 页面按关联状态、来源和最近关联时间排列已连接身�
   const node = (): any => ({ children: [], elements: new Proxy({}, { get: () => ({ value: "", replaceChildren() {} }) }), append(...items: any[]) { this.children.push(...items); }, replaceChildren(...items: any[]) { this.children = items; }, setAttribute() {} });
   const elements = new Map<string, any>();
   const identities = {
-    groups: { muAgentBridge: ["offline-order.agentid.cn", "old.agentid.cn", "new.agentid.cn", "unknown.agentid.cn"], evolcore: ["external.agentid.cn"] },
+    groups: { muAgentBridge: ["offline-order.agentid.cn", "old.agentid.cn", "new.agentid.cn", "unknown.agentid.cn"], local: ["external.agentid.cn"] },
     bindings: { "old.agentid.cn": "dsh", "new.agentid.cn": "doubao", "unknown.agentid.cn": "workbuddy" },
     bindingTimes: { "old.agentid.cn": "2026-10-09T00:00:00.000Z", "new.agentid.cn": "2026-10-10T00:00:00.000Z", "external.agentid.cn": "2026-10-11T00:00:00.000Z" },
   };
@@ -28,8 +28,8 @@ test("AUN 页面按关联状态、来源和最近关联时间排列已连接身�
 test("AUN 设置页及身份接口由插件注册并随停用注销", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-management-"));
   const routes = new Map<string, any>();
-  const sdk = { AIDStore: class { close() {} } } as unknown as AunSdk;
-  const plugin = new AunPlugin({ sdk, connectedAids: async () => ["external.agentid.cn"], ingress: { publish: async () => undefined } });
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "external.agentid.cn" }] } }; } close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
     await plugin.activate({ dataDir: root, config: { owner_aid: "owner.agentid.cn", bindings: { "external.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
       register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
@@ -43,7 +43,8 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     assert.equal(response.statusCode, 200);
     assert.match(String(response.body), /AUN 身份/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
-    assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
+    assert.deepEqual(JSON.parse(response.body).groups.local, ["external.agentid.cn"]);
+    assert.deepEqual(JSON.parse(response.body).groups.evolcore, []);
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
     await routes.get("POST /api/plugins/aun/settings")((async function* () { yield Buffer.from(JSON.stringify({ agent_plugin: "dsh", allow_from: "peer.agentid.cn", aun_path: "" })); })(), response);
     const saved = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
@@ -55,15 +56,16 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("旧版创建身份按来源归入本工程且只显示已连接身份", async () => {
+test("旧版创建身份按来源归入本工程且本地身份始终可见", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);
   await writeFile(join(root, "created-aids.json"), JSON.stringify(["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "offline.agentid.cn"]));
-  const sdk = { AIDStore: class { close() {} } } as unknown as AunSdk;
-  const plugin = new AunPlugin({ sdk, connectedAids: async () => ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"], ingress: { publish: async () => undefined } });
+  const storeIds = ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"];
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: storeIds.map((aid) => ({ aid })) } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
     await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
-    assert.deepEqual(await plugin.identity.list(), { evolcore: ["external.agentid.cn"], muAgentBridge: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn"], localMuAgentBridge: [] });
+    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: [], localMuAgentBridge: [], local: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"] });
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -72,11 +74,14 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const calls: string[] = [];
   let registration: { ok: boolean; data?: Record<string, unknown>; error?: { message: string } } = { ok: true, data: {} };
   let loadOk = true;
+  let loadFailAid = "";
   const clients: Array<{ handler?: (payload: unknown) => void; emit(payload: unknown): void }> = [];
   const sdk = {
     AIDStore: class {
-      async register(input: { aid: string; type: string; owner: string }) { calls.push(`register:${input.aid}:${input.owner}`); return registration; }
-      load(aid: string) { return loadOk ? { ok: true, data: { aid } } : { ok: false, error: { message: "本地身份不存在" } }; }
+      registered: string[] = [];
+      async register(input: { aid: string; type: string; owner: string }) { calls.push(`register:${input.aid}:${input.owner}`); (this as any).registered.push(input.aid); return registration; }
+      load(aid: string) { return !loadOk || aid === loadFailAid ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
+      list() { return { ok: true, data: { identities: (this as any).registered.concat(loadOk ? ["offline-store.agentid.cn"] : []).map((aid: string) => ({ aid })) } }; }
       close() { calls.push("store.close"); }
     },
     AUNClient: class {
@@ -106,9 +111,14 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await route.handler(second, response);
     assert.equal(response.statusCode, 201);
     assert.equal(clients.length, 2);
+    // 关联不再调用 ec：AID 在本地密钥库即可直接绑定
     await (plugin as any).identity.bind("dsh", "bridge.agentid.pub", 26107);
     const boundAt = JSON.parse(await readFile(join(root, "config.json"), "utf8")).binding_times["bridge.agentid.pub"];
     assert.ok(Number.isFinite(Date.parse(boundAt)));
+    // 本地密钥库存在但尚未连接的 AID 也可以关联（会先建立连接）
+    await (plugin as any).identity.bind("doubao", "offline-store.agentid.cn", 26107);
+    assert.ok(JSON.parse(await readFile(join(root, "config.json"), "utf8")).bindings["offline-store.agentid.cn"]);
+    assert.equal(clients.length, 3);
     clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
     assert.equal(received[0].agentPlugin, "dsh");
     await received[0].reply("收到");
@@ -119,12 +129,12 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     clients[0].emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "重复消息" } });
     assert.equal(received.length, 3);
     await plugin.deactivate("stop");
-    assert.equal(calls.filter((call) => call === "client.close").length, 2);
+    assert.equal(calls.filter((call) => call === "client.close").length, 3);
     assert.equal(calls.at(-1), "store.close");
     await plugin.activate({ dataDir: root, config: JSON.parse(await readFile(join(root, "config.json"), "utf8")), logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     const health = await plugin.health();
-    assert.deepEqual(health.details?.aids, ["bridge.agentid.pub", "second.agentid.pub"]);
-    assert.deepEqual(health.details?.bindings, { "bridge.agentid.pub": "dsh" });
+    assert.deepEqual(health.details?.aids, ["bridge.agentid.pub", "second.agentid.pub", "offline-store.agentid.cn"]);
+    assert.deepEqual(health.details?.bindings, { "bridge.agentid.pub": "dsh", "offline-store.agentid.cn": "doubao" });
     await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
     await assert.rejects(plugin.identity.bind("dsh", "bad", 26107), /AID 格式无效/);
@@ -137,6 +147,10 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await assert.rejects(plugin.identity.create("failed.agentid.pub", "owner.agentid.pub"), /注册失败/);
     registration = { ok: true, data: {} }; loadOk = false;
     await assert.rejects(plugin.identity.create("missing.agentid.pub", "owner.agentid.pub"), /本地身份不存在/);
+    // 不在本地密钥库的 AID 无法关联（不再依赖 ec 查询）
+    loadFailAid = "not-in-store.agentid.cn";
+    await assert.rejects(plugin.identity.bind("dsh", "not-in-store.agentid.cn", 26107), /不在本地密钥库/);
+    loadFailAid = "";
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

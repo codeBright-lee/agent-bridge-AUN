@@ -2,7 +2,6 @@ import { createServer, IncomingMessage, Server, ServerResponse } from "node:http
 import { spawn } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { PluginManager } from "./plugin-manager";
-import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 export { listExistingAids } from "./local-aids";
 
@@ -82,8 +81,9 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/aids") {
         const identity = this.identity();
         const groups = identity ? await identity.list() : { evolcore: [], muAgentBridge: [] };
-        const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge])];
-        return this.json(res, 200, { aids, groups, localAids: (await listExistingAids()).filter((aid) => !aids.includes(aid)), canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
+        // 本地 AID 由 AUN 插件的密钥库提供（groups.local），不再依赖 ec 查询 EvolCore
+        const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...groups.local ?? []])];
+        return this.json(res, 200, { aids, groups, localAids: [], canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
       }
       if (method === "POST" && url.pathname === "/api/aids") {
         const body = await this.body(req) as { aid?: unknown; ownerAid?: unknown };
