@@ -63,6 +63,31 @@ async function update(): Promise<number> {
   return 0;
 }
 
+async function status(): Promise<number> {
+  const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+  const get = (path: string) => new Promise<any>((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
+      let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
+        try { const value = JSON.parse(body); if ((res.statusCode ?? 500) >= 400) reject(new Error(value.error ?? `HTTP ${res.statusCode}`)); else resolve(value); }
+        catch { reject(new Error("后台响应格式错误")); }
+      });
+    });
+    req.setTimeout(5000, () => req.destroy(new Error("连接后台超时"))); req.on("error", reject); req.end();
+  });
+  try {
+    const [plugins, health, aids] = await Promise.all([get("/api/plugins"), get("/api/health"), get("/api/plugins/aun/identities")]);
+    console.log(`后台：运行中（端口 ${port}）`);
+    console.log(`插件：${health.plugins ?? plugins.plugins?.length ?? 0} 个`);
+    for (const plugin of plugins.plugins ?? []) console.log(`  ${plugin.id} ${plugin.version}：${plugin.status}`);
+    const groups = aids.groups ?? { muAgentBridge: [], evolcore: [] };
+    const all = aids.aids ?? [...(groups.muAgentBridge ?? []), ...(groups.evolcore ?? [])];
+    console.log(`AUN 已连接 AID：${all.length} 个`);
+    for (const aid of groups.muAgentBridge ?? []) console.log(`  ${aid}：本工程${aids.bindings?.[aid] ? ` → ${aids.bindings[aid]}` : ""}`);
+    for (const aid of groups.evolcore ?? []) console.log(`  ${aid}：EvolCore${aids.bindings?.[aid] ? ` → ${aids.bindings[aid]}` : ""}`);
+    return 0;
+  } catch (error) { console.error(`后台未运行或无法访问：${error instanceof Error ? error.message : String(error)}`); return 1; }
+}
+
 async function serve(): Promise<number> {
   const manager = new PluginManager({
     pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "..", "plugins")),
@@ -138,11 +163,12 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args.includes("pair")) return pair();
+  if (args[0] === "status") return status();
   if (args[0] === "update") return update();
   const selfTestIndex = args.indexOf("--self-test");
   if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
   if (args.includes("--serve") || args.includes("start")) return serve();
-  console.error("用法：mab start | mab --self-test <任务>");
+  console.error("用法：mab start | mab status | mab --self-test <任务>");
   return 2;
 }
 

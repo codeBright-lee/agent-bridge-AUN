@@ -25,6 +25,36 @@ test("AUN 页面按关联状态、来源和最近关联时间排列已连接身�
   assert.deepEqual(elements.get("#identities").children.map((row: any) => row.children[0].textContent), ["new.agentid.cn", "old.agentid.cn", "unknown.agentid.cn", "external.agentid.cn", "offline-order.agentid.cn"]);
 });
 
+test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-local-connect-"));
+  const dataDir = join(root, "state", "aun");
+  const aunPath = join(root, "evolcore");
+  const before = process.env.EVOLCORE_HOME;
+  const connects: string[] = [];
+  await mkdir(join(aunPath, "AIDs", "existing.agentid.cn", "private"), { recursive: true });
+  await writeFile(join(aunPath, "AIDs", "existing.agentid.cn", "private", "key.json"), "{}");
+  const sdk = {
+    AIDStore: class { load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class {
+      constructor(private aid: string) {}
+      on() { return { unsubscribe() {} }; }
+      async connect() { connects.push(this.aid); }
+      async close() {}
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    process.env.EVOLCORE_HOME = aunPath;
+    await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    assert.deepEqual(connects, ["existing.agentid.cn"]);
+    assert.deepEqual(await plugin.identity.list(), { evolcore: ["existing.agentid.cn"], muAgentBridge: [], localMuAgentBridge: [] });
+    await plugin.deactivate("stop");
+  } finally {
+    if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("AUN 设置页及身份接口由插件注册并随停用注销", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-management-"));
   const routes = new Map<string, any>();
@@ -90,7 +120,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const received: ChannelMessage[] = [];
   const root = await mkdtemp(join(tmpdir(), "aun-plugin-"));
   const routes: any[] = [];
-  const plugin = new AunPlugin({ sdk, ingress: { publish: async (message) => { received.push(message); } } });
+  const plugin = new AunPlugin({ sdk, connectedAids: async () => [], ingress: { publish: async (message) => { received.push(message); } } });
   try {
     await plugin.activate({
       dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready",

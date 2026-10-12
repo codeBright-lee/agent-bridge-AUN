@@ -1,13 +1,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { DuplicateTracker, normalizeAunMessage } from "./messages";
-import { configureAidForPlugin, listConnectedAids } from "./evolcore";
+import { configureAidForPlugin } from "./evolcore";
 import { listExistingAids } from "../../local-aids";
 
 export interface AunSdk {
@@ -26,9 +27,10 @@ export interface AunSdk {
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
+type ConnectedAids = () => Promise<string[]>;
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.5", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.6", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -71,17 +73,17 @@ export class AunPlugin implements Plugin {
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
 
-  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; connectedAids?: typeof listConnectedAids } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; connectedAids?: ConnectedAids } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
   readonly identity: ChannelIdentity = {
     list: async () => {
-      const connected = await (this.options.connectedAids ?? listConnectedAids)().catch((error) => {
-        this.context?.logger.warn("查询 EvolCore 已连接身份失败", { error: safeError(error) });
+      const connected = await (this.options.connectedAids ?? (async () => [...this.clients.keys()]))().catch((error) => {
+        this.context?.logger.warn("查询 AUN 已连接身份失败", { error: safeError(error) });
         return [];
       });
       return {
-        evolcore: connected.filter((aid) => !this.identities.has(aid) && !this.legacyCreatedAids.has(aid)),
-        muAgentBridge: [...new Set([...this.clients.keys(), ...connected.filter((aid) => this.legacyCreatedAids.has(aid))])].sort(),
+        evolcore: connected.filter((aid) => !this.identities.has(aid) && !this.legacyCreatedAids.has(aid)).sort(),
+        muAgentBridge: [...new Set([...this.clients.keys(), ...connected.filter((aid) => this.legacyCreatedAids.has(aid))])].filter((aid) => this.identities.has(aid) || this.legacyCreatedAids.has(aid)).sort(),
         localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
       };
     },
@@ -124,7 +126,8 @@ export class AunPlugin implements Plugin {
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
           this.bindings[aid] = pluginId;
         } else {
-          if (!(await listConnectedAids()).includes(aid)) throw new Error("AID 当前未连接");
+          const connected = await this.identity.list();
+          if (![...connected.evolcore, ...connected.muAgentBridge].includes(aid)) throw new Error("AID 当前未连接");
           await configureAidForPlugin(pluginId, aid, port);
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
         }
@@ -180,6 +183,8 @@ export class AunPlugin implements Plugin {
     }
     if (this.aid) this.identities.add(this.aid);
     for (const aid of this.identities) await this.connectAid(aid);
+    // AUN 插件自己探测本地 EvolCore AID，不依赖 ec 进程或 CLI。
+    if (!this.options.connectedAids) for (const aid of await listExistingAids(this.path())) if (!this.clients.has(aid)) await this.connectAid(aid);
   }
 
   private async connectAid(aid: string): Promise<void> {
@@ -219,7 +224,8 @@ export class AunPlugin implements Plugin {
 
   private path(): string {
     const configured = this.config.aun_path;
-    return typeof configured === "string" && configured.trim() ? configured : join(this.context!.dataDir, "aun");
+    if (typeof configured === "string" && configured.trim()) return configured;
+    return resolve(process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(homedir(), ".evolcore"));
   }
 
   private newStore(): InstanceType<AunSdk["AIDStore"]> {
@@ -259,7 +265,7 @@ export class AunPlugin implements Plugin {
   private listIdentities: PluginHttpHandler = async (_request, response) => {
     const groups = await this.identity.list();
     const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
-    const localAids = (await listExistingAids()).filter((aid) => !connected.has(aid));
+    const localAids = (await listExistingAids(this.path())).filter((aid) => !connected.has(aid));
     this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
   };
 
