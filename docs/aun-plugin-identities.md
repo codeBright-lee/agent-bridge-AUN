@@ -21,3 +21,5 @@ SDK 返回注册成功且本地身份可加载后，才返回“已创建”；A
 本地 AID 的连接和状态由 AUN 插件自己负责：插件使用配置的 AUN keystore（默认 `~/.evolcore`，也可用 `aun_path`、`AUN_HOME` 或 `EVOLCORE_HOME` 指定）加载 `AIDs/<aid>`，为每个本地身份建立独立 `AUNClient`。只有客户端连接成功的身份才会显示为“已连接”，不依赖 EvolCore 进程，也不调用 `ec agent list/show`。DSH、千问办公关联兼容既有 ecagent HTTP 路由；豆包、WorkBuddy 等 Agent 使用 `/api/agents/<插件 ID>/v1` 通用路由，支持现有 OpenAI 请求与流式回复。本地未连接身份不会混入已连接列表，目标 Agent 必须已启动。关联成功或失败，以及插件输出的日志，都进入 ABWeb 运行日志；失败记录包含 AID、插件 ID 和原因。
 
 ABWeb 创建成功后立即刷新；页面可见时每 10 秒刷新身份、插件和通信状态，定时刷新不重复查询 npm 插件目录。创建操作期间暂停定时刷新，提交按钮禁止重复点击。
+
+补充：EvolCore 使用固定的 `evol` keystore 加密种子。AUN 插件默认使用该值，并可通过 `encryption_seed` 覆盖自定义存储。

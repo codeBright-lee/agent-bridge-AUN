@@ -30,7 +30,7 @@ export interface AunSdk {
 type ConnectedAids = () => Promise<string[]>;
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.6", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.7", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -229,7 +229,7 @@ export class AunPlugin implements Plugin {
   }
 
   private newStore(): InstanceType<AunSdk["AIDStore"]> {
-    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" ? this.config.encryption_seed : "", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: this.config.root_ca_path });
+    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: this.config.root_ca_path });
   }
 
   private createAid: PluginHttpHandler = async (request, response) => {
