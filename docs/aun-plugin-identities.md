@@ -24,3 +24,4 @@ ABWeb 创建成功后立即刷新；页面可见时每 10 秒刷新身份、插�
 
 补充：EvolCore 使用固定的 `evol` keystore 加密种子。AUN 插件默认使用该值，并可通过 `encryption_seed` 覆盖自定义存储。
 EvolCore 的默认信任根证书 `CA/root/root.crt` 也会由 AUN 插件自动传给 SDK。
+对 EvolCore 来源的身份，AUN 插件只建立连接用于状态检测，不注册消息订阅，避免与仍在运行的 EvolCore 通道重复收信；本工程创建的身份仍由 AUN 插件负责收发。

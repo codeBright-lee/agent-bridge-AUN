@@ -31,7 +31,7 @@ export interface AunSdk {
 type ConnectedAids = () => Promise<string[]>;
 
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.8", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.9", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -60,7 +60,7 @@ export class AunPlugin implements Plugin {
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
+  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void } }>();
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
@@ -193,9 +193,11 @@ export class AunPlugin implements Plugin {
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
       const client = new this.sdk!.AUNClient(loaded.data.aid);
-      const subscription = client.on("message.received", (payload) => this.onMessage(payload, aid));
+      const subscription = this.identities.has(aid) || this.legacyCreatedAids.has(aid)
+        ? client.on("message.received", (payload) => this.onMessage(payload, aid))
+        : undefined;
       try { await client.connect(); }
-      catch (error) { subscription.unsubscribe(); await client.close(); throw error; }
+      catch (error) { subscription?.unsubscribe(); await client.close(); throw error; }
       this.clients.set(aid, { client, subscription });
       this.status = "ready";
       this.healthMessage = "已连接";
@@ -208,7 +210,7 @@ export class AunPlugin implements Plugin {
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
-    for (const { client, subscription } of this.clients.values()) { subscription.unsubscribe(); await client.close(); }
+    for (const { client, subscription } of this.clients.values()) { subscription?.unsubscribe(); await client.close(); }
     this.clients.clear();
     await this.store?.close();
     this.store = undefined;
