@@ -4,7 +4,7 @@ import { resolveRuntimePort } from "../../plugin";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.4",
+  version: "1.0.5",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",

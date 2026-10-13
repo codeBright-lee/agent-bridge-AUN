@@ -10,6 +10,7 @@ for (const id of ids) {
   await rm(join(root, "packages", id, "dist"), { recursive: true, force: true });
   await mkdir(target, { recursive: true });
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
+  await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
   if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {
     await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));
