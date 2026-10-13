@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "aid": { "type": "string", "minLength": 1 },
+    "owner_aid": { "type": "string", "minLength": 1, "default": "lihui7.agentid.cn" },
+    "aun_path": { "type": "string", "minLength": 1 },
+    "encryption_seed": { "type": "string" },
+    "verify_ssl": { "type": "boolean", "default": true },
+    "root_ca_path": { "type": "string" },
+    "allow_from": { "type": "string" },
+    "delivery_mode": { "enum": ["fanout", "queue"] }
+  },
+  "additionalProperties": false
+}

@@ -96,8 +96,27 @@
   };
 
   refreshNode.addEventListener("click", () => { void load(); });
+  document.querySelector<HTMLFormElement>("#create-aid-form")!.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const result = document.querySelector<HTMLParagraphElement>("#aid-result")!;
+    const aid = document.querySelector<HTMLInputElement>("#new-aid")!.value.trim();
+    const ownerAid = document.querySelector<HTMLInputElement>("#owner-aid")!.value.trim();
+    submit.disabled = true;
+    result.textContent = "正在注册并初始化，最多约一分钟…";
+    void request("/api/aids", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid, ownerAid }) })
+      .then(async (data) => {
+        for (let attempt = 0; data.status === "pending" && attempt < 60; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          data = await request(`/api/aids/${encodeURIComponent(aid)}`);
+        }
+        result.textContent = data.status === "ready" ? `${aid} 已初始化，可以使用。`
+          : data.status === "pending" ? `${aid} 仍在初始化，请稍后刷新状态。` : `${aid} 初始化失败：${data.initialization?.error ?? data.error ?? "请检查 EvolCore 状态"}`;
+      })
+      .catch((cause) => { result.textContent = ""; showError(messageOf(cause)); })
+      .finally(() => { submit.disabled = false; });
+  });
   void load();
 })();
-
-
 

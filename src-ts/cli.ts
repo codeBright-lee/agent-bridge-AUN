@@ -33,10 +33,28 @@ async function selfTest(task: string): Promise<number> {
 }
 
 async function serve(): Promise<number> {
-  const manager = new PluginManager({
+  const sessions = new Map<string, string>();
+  const sessionQueues = new Map<string, Promise<void>>();
+  let manager: PluginManager;
+  const ingress = {
+    publish: async (message: import("./channel").ChannelMessage): Promise<void> => {
+      const key = `${message.channel}:${message.peerId}`;
+      const current = (sessionQueues.get(key) ?? Promise.resolve()).then(async () => {
+        const target = process.env.AGENT_BRIDGE_CHANNEL_AGENT ?? "dsh";
+        const response = await manager.handle(target, { task: message.text, sessionId: sessions.get(key) });
+        if (response.sessionId) sessions.set(key, response.sessionId);
+        await message.reply(response.text);
+      });
+      const tail = current.catch(() => undefined);
+      sessionQueues.set(key, tail);
+      try { await current; } finally { if (sessionQueues.get(key) === tail) sessionQueues.delete(key); }
+    },
+  };
+  manager = new PluginManager({
     pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "..", "plugins")),
     stateDir: stateDirectory(),
     logger,
+    ingress,
   });
   await manager.discover();
   const port = Number(process.env.AGENT_BRIDGE_PORT ?? process.env.QWEN_HTTP_PORT ?? "17893");
@@ -79,4 +97,3 @@ main().then((code) => { process.exitCode = code; }).catch((error: unknown) => {
   console.error(error instanceof Error ? error.stack ?? error.message : error);
   process.exitCode = 1;
 });
-

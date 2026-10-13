@@ -7,6 +7,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
 import { Plugin, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
+import type { ChannelIngress } from "./channel";
 
 export interface PluginRecord { id: string; version: string; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; error?: string; }
 interface Loaded { record: PluginRecord; instance?: Plugin; }
@@ -17,7 +18,7 @@ export class PluginManager {
   private readonly plugins = new Map<string, Loaded>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger }) { this.root = resolve(options.pluginsDir); }
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; ingress?: ChannelIngress }) { this.root = resolve(options.pluginsDir); }
   async discover(): Promise<PluginRecord[]> {
     await mkdir(this.root, { recursive: true });
     for (const id of await readdir(this.root, { withFileTypes: true })) {
@@ -53,7 +54,7 @@ export class PluginManager {
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
       const configPath = join(dataDir, "config.json"); let config: Record<string, unknown> = {};
       try { config = JSON.parse(await readFile(configPath, "utf8")); } catch { /* defaults */ }
-      await instance.activate({ dataDir, config, logger: this.options.logger ?? logger, http: this.createHttpRegistry(id) });
+      await instance.activate({ dataDir, config, logger: this.options.logger ?? logger, http: this.createHttpRegistry(id), ingress: this.options.ingress });
       loaded.instance = instance; loaded.record.status = "ready";
     } catch (error) { loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); throw error; }
   }

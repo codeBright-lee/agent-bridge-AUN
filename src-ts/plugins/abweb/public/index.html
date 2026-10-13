@@ -25,9 +25,18 @@
       <div class="panel-heading"><h2>最近日志</h2></div>
       <pre id="logs" class="logs">选择插件查看日志。</pre>
     </section>
+    <section class="panel">
+      <div class="panel-heading"><h2>创建 AUN AID</h2></div>
+      <form id="create-aid-form" class="aid-form">
+        <label>新 AID <input id="new-aid" required pattern="[a-z0-9][a-z0-9_-]{2,63}\.agentid\.cn" placeholder="new.agentid.cn"></label>
+        <label>Owner AID <input id="owner-aid" required value="lihui7.agentid.cn"></label>
+        <button type="submit">创建并初始化</button>
+      </form>
+      <p class="muted">名称、简介和标签由 Agent Bridge 自动生成；创建成功后即可处理消息。</p>
+      <p id="aid-result" role="status" aria-live="polite"></p>
+    </section>
     <p id="error" class="error" role="alert" hidden></p>
   </main>
   <script type="module" src="/abweb/app.js"></script>
 </body>
 </html>
-

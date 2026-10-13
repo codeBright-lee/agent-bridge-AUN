@@ -1,0 +1,10 @@
+{
+  "id": "aun",
+  "version": "1.0.0",
+  "displayName": "AUN Channel",
+  "entry": "dist/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
+  "configSchema": "config.schema.json"
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ControlServer } from "../src-ts/control-server";
+import { ControlServer, createBridgeAid, bridgeAidStatus } from "../src-ts/control-server";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,42 @@ test("control server exposes health and plugin list", async () => {
     assert.equal((await health.json()).status, "ok");
     const plugins = await fetch(`http://${address.host}:${address.port}/api/plugins`);
     assert.deepEqual(await plugins.json(), { ok: true, plugins: manager.list() });
+  } finally { await server.stop(); }
+});
+
+test("bridge AID creation uses one-shot initialization and reports only usable agents as ready", async () => {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => { calls.push(args); return { ok: true, complete: true, usable: true, lifecycle: "active" }; };
+  const result = await createBridgeAid("new.agentid.cn", "lihui7.agentid.cn", run);
+  assert.equal(result.status, "ready");
+  assert.deepEqual(calls[0].slice(0, 4), ["agent", "new", "new.agentid.cn", "--initialize"]);
+  assert.equal(calls[0][calls[0].indexOf("--description") + 1], "由 Agent Bridge 创建的 AUN 通信助手。");
+  assert.deepEqual(JSON.parse(calls[0][calls[0].indexOf("--tags") + 1]), ["bridge", "aun", "assistant"]);
+  assert.equal(calls[0][calls[0].indexOf("--owner") + 1], "lihui7.agentid.cn");
+  assert.equal(calls[0].includes("--non-interactive"), false);
+  const pending = await createBridgeAid("next.agentid.cn", "lihui7.agentid.cn", async () => ({ ok: false, code: "INITIALIZE_PENDING", accepted: true, complete: false, lifecycle: "bootstrapping", operationId: "init-1" }));
+  assert.equal(pending.status, "pending");
+});
+
+test("bridge AID status stays pending until initialization is complete and usable", async () => {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => { calls.push(args); return { ok: true, lifecycle: "active", initialization: { status: "complete", complete: true }, connection: { status: "connected" } }; };
+  assert.equal((await bridgeAidStatus("new.agentid.cn", run)).status, "ready");
+  assert.deepEqual(calls[0], ["agent", "show", "new.agentid.cn", "--format", "json"]);
+  const pending = await bridgeAidStatus("new.agentid.cn", async () => ({ ok: true, lifecycle: "bootstrapping", initialization: { status: "in_progress" } }));
+  assert.equal(pending.status, "pending");
+});
+
+test("AID creation API rejects invalid names before starting EvolCore", async () => {
+  const manager = { list: () => [] } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/aids`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ aid: "bad.agentid.cn/../../x", ownerAid: "lihui7.agentid.cn" }),
+    });
+    assert.equal(response.status, 400);
   } finally { await server.stop(); }
 });
 

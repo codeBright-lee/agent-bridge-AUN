@@ -13,7 +13,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
   const state = await mkdtemp(join(tmpdir(), "agent-bridge-platform-"));
   const manager = new PluginManager({ pluginsDir: resolve(process.cwd(), "plugins"), stateDir: state });
   const records = await manager.discover();
-  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "doubao", "dsh", "qwenwork"]);
+  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "doubao", "dsh", "qwenwork"]);
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
   try {
@@ -26,6 +26,19 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
   } finally {
     await manager.stop("abweb");
     await server.stop();
+    await rm(state, { recursive: true, force: true });
+  }
+});
+
+test("AUN plugin loads the installed SDK and remains manageable without an identity", async () => {
+  const state = await mkdtemp(join(tmpdir(), "agent-bridge-aun-sdk-"));
+  const manager = new PluginManager({ pluginsDir: resolve(process.cwd(), "plugins"), stateDir: state });
+  try {
+    await manager.discover();
+    await manager.start("aun");
+    assert.equal((await manager.health("aun")).status, "degraded");
+  } finally {
+    await manager.stop("aun");
     await rm(state, { recursive: true, force: true });
   }
 });
