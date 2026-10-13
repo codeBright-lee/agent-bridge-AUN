@@ -108,7 +108,7 @@
         item.type = "button";
         item.textContent = label;
         item.title = title;
-        item.onclick = () => { void run().catch((cause) => error(String(cause))); };
+        item.onclick = () => { item.disabled = true; void run().catch((cause) => error(String(cause))).finally(() => { item.disabled = false; void load(false); }); };
         return item;
     }
     async function load(refreshCatalog = true) {
