@@ -101,7 +101,7 @@
         sessionTable.append(row);
       }
       if (refreshCatalog) void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
-    } catch (cause) { node<HTMLElement>("#access-panel").hidden = false; error(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) { error(cause instanceof Error ? cause.message : String(cause)); }
     finally { loading = false; }
   }
   function renderChannels(items: Plugin[]): void {

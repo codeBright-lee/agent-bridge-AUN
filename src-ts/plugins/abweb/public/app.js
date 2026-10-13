@@ -145,7 +145,6 @@
                 void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
         }
         catch (cause) {
-            node("#access-panel").hidden = false;
             error(cause instanceof Error ? cause.message : String(cause));
         }
         finally {
