@@ -1,10 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ControlServer, createBridgeAid, bridgeAidStatus } from "../src-ts/control-server";
+import { createServer as createNetServer } from "node:net";
+import { ControlServer, listExistingAids } from "../src-ts/control-server";
+import { configureAidForPlugin } from "../src-ts/plugins/aun/evolcore";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { PluginManager } from "../src-ts/plugin-manager";
+
+test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
+  const calls: string[][] = [];
+  await configureAidForPlugin("dsh", "test.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
+  assert.deepEqual(calls.map((args) => args.slice(0, 4)), [
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.baseUrl"],
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.apiKey"],
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.model"],
+    ["agent", "set", "test.agentid.cn", "active_baseagent"],
+    ["agent", "reload", "test.agentid.cn", "--format"],
+  ]);
+  assert.equal(calls[0][4], "http://127.0.0.1:26107/dsh/v1");
+});
+
+test("通用 Agent 路由调用插件且关联失败进入日志", async () => {
+  const logs: unknown[][] = [];
+  const recordMessage = () => undefined;
+  const manager = { log: (...args: unknown[]) => logs.push(args), handle: async (id: string, request: any) => ({ text: `${id}:${request.task}` }), get: () => ({ record: { status: "ready" }, instance: { identity: { bind: async () => { throw new Error("目标 Agent 未启动"); } } } }) } as any;
+  manager.recordMessage = recordMessage;
+  const server = new ControlServer({ manager, port: 0 }); const address = await server.start();
+  try {
+    const base = `http://127.0.0.1:${address.port}`;
+    const reply = await fetch(`${base}/api/agents/doubao/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "测试" }] }) });
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).choices[0].message.content, "doubao:测试");
+    await fetch(`${base}/api/plugins/doubao/aid`, { method: "PATCH", body: JSON.stringify({ aid: "doubao-lih.agentid.cn" }) });
+    assert.ok(logs.some((args) => JSON.stringify(args).includes("目标 Agent 未启动")));
+  } finally { await server.stop(); }
+});
 
 test("control server exposes health and plugin list", async () => {
   const manager = { list: () => [{ id: "demo", version: "1.0.0", displayName: "Demo", status: "ready", capabilities: [] }] } as any;
@@ -19,39 +51,29 @@ test("control server exposes health and plugin list", async () => {
   } finally { await server.stop(); }
 });
 
-test("bridge AID creation uses one-shot initialization and reports only usable agents as ready", async () => {
-  const calls: string[][] = [];
-  const run = async (args: string[]) => { calls.push(args); return { ok: true, complete: true, usable: true, lifecycle: "active" }; };
-  const result = await createBridgeAid("new.agentid.cn", "lihui7.agentid.cn", run);
-  assert.equal(result.status, "ready");
-  assert.deepEqual(calls[0].slice(0, 4), ["agent", "new", "new.agentid.cn", "--initialize"]);
-  assert.equal(calls[0][calls[0].indexOf("--description") + 1], "由 Agent Bridge 创建的 AUN 通信助手。");
-  assert.deepEqual(JSON.parse(calls[0][calls[0].indexOf("--tags") + 1]), ["bridge", "aun", "assistant"]);
-  assert.equal(calls[0][calls[0].indexOf("--owner") + 1], "lihui7.agentid.cn");
-  assert.equal(calls[0].includes("--non-interactive"), false);
-  const pending = await createBridgeAid("next.agentid.cn", "lihui7.agentid.cn", async () => ({ ok: false, code: "INITIALIZE_PENDING", accepted: true, complete: false, lifecycle: "bootstrapping", operationId: "init-1" }));
-  assert.equal(pending.status, "pending");
+test("首选后台端口被占用时回退到可用端口", async () => {
+  const occupied = createNetServer();
+  await new Promise<void>((resolve) => occupied.listen(0, "127.0.0.1", resolve));
+  const address = occupied.address();
+  assert.ok(address && typeof address !== "string");
+  const server = new ControlServer({ manager: {} as any, host: "127.0.0.1", port: address.port, fallbackPorts: [0] });
+  try {
+    const selected = await server.start();
+    assert.notEqual(selected.port, address.port);
+  } finally {
+    await server.stop();
+    await new Promise<void>((resolve, reject) => occupied.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
-test("bridge AID status stays pending until initialization is complete and usable", async () => {
-  const calls: string[][] = [];
-  const run = async (args: string[]) => { calls.push(args); return { ok: true, lifecycle: "active", initialization: { status: "complete", complete: true }, connection: { status: "connected" } }; };
-  assert.equal((await bridgeAidStatus("new.agentid.cn", run)).status, "ready");
-  assert.deepEqual(calls[0], ["agent", "show", "new.agentid.cn", "--format", "json"]);
-  const pending = await bridgeAidStatus("new.agentid.cn", async () => ({ ok: true, lifecycle: "bootstrapping", initialization: { status: "in_progress" } }));
-  assert.equal(pending.status, "pending");
-});
-
-test("AID creation API rejects invalid names before starting EvolCore", async () => {
-  const manager = { list: () => [] } as any;
+test("插件目录 API 返回远程候选包", async () => {
+  const manager = { list: () => [], searchPackages: async (query: string) => query === "workbuddy" ? [{ name: "agent-bridge-workbuddy", version: "1.0.0", type: "agent", description: "办公 Agent" }] : [] } as any;
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
   try {
-    const response = await fetch(`http://${address.host}:${address.port}/api/aids`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ aid: "bad.agentid.cn/../../x", ownerAid: "lihui7.agentid.cn" }),
-    });
-    assert.equal(response.status, 400);
+    const response = await fetch(`http://${address.host}:${address.port}/api/plugins/catalog?q=workbuddy`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).plugins[0].type, "agent");
   } finally { await server.stop(); }
 });
 
@@ -79,4 +101,180 @@ test("control server dispatches plugin HTTP routes and unregisters them on stop"
       assert.equal(inactive.status, 404);
     } finally { await server.stop(); }
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AID list returns only identities with a local private key", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-aids-"));
+  const before = process.env.EVOLCORE_HOME;
+  try {
+    await mkdir(join(root, "AIDs", "kept.agentid.cn", "private"), { recursive: true });
+    await writeFile(join(root, "AIDs", "kept.agentid.cn", "private", "key.json"), "{}");
+    await mkdir(join(root, "AIDs", "public-only.agentid.cn"), { recursive: true });
+    process.env.EVOLCORE_HOME = root;
+    assert.deepEqual(await listExistingAids(), ["kept.agentid.cn"]);
+  } finally {
+    if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("creating an AID requires both identity and owner AID", async () => {
+  const manager = { list: () => [] } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/aids`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }),
+    });
+    assert.equal(response.status, 400);
+  } finally { await server.stop(); }
+});
+
+test("未启动 AUN 插件时不能创建，仍可扫描本地身份", async () => {
+  const manager = { get: () => undefined, list: () => [] } as any;
+  const server = new ControlServer({ manager, port: 0 });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn", ownerAid: "owner.agentid.cn" }) });
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /AUN/);
+    const identities = await (await fetch(`${base}/api/aids`)).json();
+    assert.equal(identities.canCreate, false);
+    assert.deepEqual(identities.aids, []);
+    assert.ok(Array.isArray(identities.localAids));
+  } finally { await server.stop(); }
+});
+
+test("创建和关联身份由通道插件执行", async () => {
+  const calls: unknown[] = [];
+  const identity = {
+    list: async () => ({ evolcore: [], muAgentBridge: ["new.agentid.cn"] }),
+    create: async (aid: string, owner: string) => { calls.push([aid, owner]); return { aid, status: "已创建", connection: "ready" }; },
+    bind: async (...args: unknown[]) => { calls.push(args); },
+  };
+  const manager = { log() {}, get: () => ({ record: { status: "ready" }, instance: { identity } }), setAid: async (...args: unknown[]) => calls.push(args) } as any;
+  const server = new ControlServer({ manager, port: 0 });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn", ownerAid: "owner.agentid.cn" }) });
+    assert.equal(response.status, 201);
+    assert.deepEqual(calls[0], ["new.agentid.cn", "owner.agentid.cn"]);
+    const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }) });
+    assert.equal(bound.status, 200);
+    assert.deepEqual(calls[1], ["dsh", "new.agentid.cn", address.port]);
+    assert.deepEqual(calls[2], ["dsh", "new.agentid.cn"]);
+  } finally { await server.stop(); }
+});
+
+test("control API protects data with a token while keeping abweb reachable", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    assert.equal((await fetch(`${base}/api/plugins`)).status, 200);
+    assert.equal((await fetch(`${base}/api/plugins`, { headers: { authorization: "Bearer secret" } })).status, 200);
+  } finally { await server.stop(); }
+});
+
+test("配对码只能从本机取得且只能兑换一次", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const codeResponse = await fetch(`${base}/api/pair-code`);
+    assert.equal(codeResponse.status, 200);
+    const { code, expiresAt } = await codeResponse.json() as { code: string; expiresAt: number };
+    assert.ok(expiresAt - Date.now() > 9 * 60 * 1000);
+    assert.ok(expiresAt - Date.now() <= 10 * 60 * 1000);
+    assert.match(code, /^\d{6}$/);
+    const redeem = () => fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    const [first, second] = await Promise.all([redeem(), redeem()]);
+    assert.deepEqual([first.status, second.status].sort(), [200, 403]);
+    const winner = first.status === 200 ? first : second;
+    const { token, expiresAt: loginExpiresAt } = await winner.json() as { token: string; expiresAt: number };
+    assert.ok(loginExpiresAt - Date.now() > 23 * 60 * 60 * 1000);
+    assert.ok(loginExpiresAt - Date.now() <= 24 * 60 * 60 * 1000);
+    assert.notEqual(token, "secret");
+    assert.equal((await fetch(`${base}/api/plugins`, { headers: { authorization: `Bearer ${token}` } })).status, 200);
+    assert.equal((await fetch(`${base}/api/plugins`)).status, 200);
+    const next = await fetch(`${base}/api/pair-code`);
+    assert.equal(next.status, 200);
+    const renewed = await next.json() as { code: string; expiresAt: number };
+    assert.match(renewed.code, /^\d{6}$/);
+    assert.ok(renewed.expiresAt - Date.now() > 9 * 60 * 1000);
+    const checkRemote = async () => {
+      const response: any = { setHeader() {}, end() {} };
+      await (server as any).handle({ url: "/api/health", method: "GET", headers: { host: "localhost", authorization: `Bearer ${token}` }, socket: { remoteAddress: "192.168.31.10" } }, response);
+      return response.statusCode;
+    };
+    assert.equal(await checkRemote(), 200);
+    (server as any).pairedTokens.set(createHash("sha256").update(token).digest("hex"), Date.now() - 1);
+    assert.equal(await checkRemote(), 401);
+  } finally { await server.stop(); }
+});
+
+test("配对登录重启后保留原24小时期限且过期后拒绝访问", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "mab-login-"));
+  const sessionFile = join(directory, "paired-sessions.json");
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const options = { manager, host: "127.0.0.1", port: 0, token: "before", sessionFile };
+  let server = new ControlServer(options);
+  try {
+    const address = await server.start();
+    const base = `http://${address.host}:${address.port}`;
+    const { code } = await (await fetch(`${base}/api/pair-code`)).json() as { code: string };
+    const response = await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    const { token, expiresAt } = await response.json() as { token: string; expiresAt: number };
+    const check = async () => {
+      const res: any = { setHeader() {}, end() {} };
+      await (server as any).handle({ url: "/api/health", method: "GET", headers: { host: "localhost", authorization: `Bearer ${token}` }, socket: { remoteAddress: "192.168.31.10" } }, res);
+      return res.statusCode;
+    };
+    await server.stop();
+    server = new ControlServer({ ...options, token: "after" });
+    await server.start();
+    assert.equal(await check(), 200);
+    const stored = JSON.parse(await import("node:fs/promises").then(fs => fs.readFile(sessionFile, "utf8")));
+    const hash = createHash("sha256").update(token).digest("hex");
+    assert.equal(stored[hash], expiresAt);
+    assert.ok(!JSON.stringify(stored).includes(token), "磁盘不保存原始登录令牌");
+    await server.stop();
+    await writeFile(sessionFile, JSON.stringify({ [hash]: Date.now() - 1 }));
+    server = new ControlServer(options);
+    await server.start();
+    assert.equal(await check(), 401);
+  } finally { await server.stop(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test("配对码连续失败五次后必须从本机重新获取", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const { code } = await (await fetch(`${base}/api/pair-code`)).json() as { code: string };
+    for (let i = 0; i < 5; i++) {
+      const response = await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code === "000000" ? "111111" : "000000" }) });
+      assert.equal(response.status, 403);
+    }
+    const valid = await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    assert.equal(valid.status, 403);
+    assert.equal((await fetch(`${base}/api/pair-code`)).status, 200);
+  } finally { await server.stop(); }
+});
+
+test("根路径 302 跳转到 abweb 管理页面", async () => {
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, { redirect: "manual" });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "/abweb/");
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
+  } finally { await server.stop(); }
 });

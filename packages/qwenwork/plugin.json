@@ -1,0 +1,16 @@
+{
+  "id": "qwenwork",
+  "version": "1.0.3",
+  "type": "agent",
+  "displayName": "千问办公",
+  "entry": "dist/src-ts/plugins/qwenwork/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "chat",
+    "openai-compatible",
+    "health"
+  ],
+  "configSchema": "config.schema.json",
+  "clientDownloadUrl": "https://tongyi.aliyun.com/"
+}

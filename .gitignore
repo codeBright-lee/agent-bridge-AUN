@@ -3,7 +3,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .env
+packages/*/dist/
 .worktrees/
+dsh-evol-plugin/
 node_modules/
 dist/
 qwen-bridge*.log

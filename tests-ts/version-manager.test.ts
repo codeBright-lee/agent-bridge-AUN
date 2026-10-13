@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { compareVersions, VersionManager } from "../src-ts/version-manager";
+
+test("版本比较和 npm 查询状态", async () => {
+  assert.equal(compareVersions("1.2.0", "1.1.9"), 1);
+  assert.equal(compareVersions("1.0.0-beta", "1.0.0"), -1);
+  assert.throws(() => compareVersions("x", "1.0.0"), /版本号/);
+  const root = await mkdtemp(join(tmpdir(), "mab-version-"));
+  try {
+    const manager = new VersionManager({ stateDir: root, npm: async () => JSON.stringify({ version: "2.0.0", latest: "2.0.0" }) });
+    assert.equal((await manager.checkPackage("demo", "1.0.0")).state, "update-available");
+    assert.equal(JSON.parse(await readFile(join(root, "versions.json"), "utf8"))[0].latestVersion, "2.0.0");
+    const restored = new VersionManager({ stateDir: root }); await restored.load();
+    assert.equal(restored.get("demo")?.state, "update-available");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("npm 查询失败不阻止启动", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-version-"));
+  try {
+    const manager = new VersionManager({ stateDir: root, npm: async () => { throw new Error("网络失败"); } });
+    assert.equal((await manager.checkPackage("demo", "1.0.0")).state, "error");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

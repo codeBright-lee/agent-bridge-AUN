@@ -1,0 +1,18 @@
+{
+  "id": "feishu",
+  "version": "1.0.4",
+  "type": "channel",
+  "displayName": "飞书通道",
+  "entry": "dist/src-ts/plugins/feishu/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "channel",
+    "channel.bot.setup",
+    "channel.receive",
+    "channel.send",
+    "health"
+  ],
+  "managementPage": "/abweb/channels/feishu",
+  "configSchema": "config.schema.json"
+}

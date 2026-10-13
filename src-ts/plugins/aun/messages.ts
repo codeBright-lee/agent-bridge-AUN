@@ -5,29 +5,21 @@ export interface NormalizedAunMessage {
   threadId?: string;
 }
 
-export function extractAunText(payload: unknown): string {
-  if (typeof payload === "string") return payload;
-  if (!payload || typeof payload !== "object") return "";
-  const text = (payload as Record<string, unknown>).text;
-  return typeof text === "string" ? text : "";
-}
-
-export function isAllowedSender(sender: string, allowFrom?: string): boolean {
-  const rules = (allowFrom ?? "").split(",").map((value) => value.trim()).filter(Boolean);
-  return rules.length === 0 || rules.includes(sender);
-}
-
 export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom?: string): NormalizedAunMessage | undefined {
   if (!payload || typeof payload !== "object") return undefined;
   const data = payload as Record<string, unknown>;
   const peerId = typeof data.from === "string" ? data.from.trim() : "";
-  if (!peerId || peerId === selfAid || !isAllowedSender(peerId, allowFrom)) return undefined;
-  const text = extractAunText(data.payload);
-  if (!text.trim()) return undefined;
-  const messageId = typeof data.message_id === "string" ? data.message_id : undefined;
+  const rules = (allowFrom ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+  if (!peerId || peerId === selfAid || (rules.length > 0 && !rules.includes(peerId))) return undefined;
   const body = data.payload && typeof data.payload === "object" ? data.payload as Record<string, unknown> : {};
-  const threadId = typeof body.thread_id === "string" ? body.thread_id : undefined;
-  return { peerId, ...(messageId ? { messageId } : {}), text, ...(threadId ? { threadId } : {}) };
+  const text = typeof data.payload === "string" ? data.payload : typeof body.text === "string" ? body.text : "";
+  if (!text.trim()) return undefined;
+  return {
+    peerId,
+    ...(typeof data.message_id === "string" ? { messageId: data.message_id } : {}),
+    text,
+    ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}),
+  };
 }
 
 export class DuplicateTracker {

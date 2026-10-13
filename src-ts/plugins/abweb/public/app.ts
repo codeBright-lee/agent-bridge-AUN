@@ -1,122 +1,227 @@
-// Source maintained in TypeScript; app.js is the browser-ready output.
 (() => {
-  type JsonRecord = Record<string, any>;
-  type PluginSummary = JsonRecord & { id: string; displayName?: string; version?: string; status?: string; capabilities?: string[] };
-  const pluginsNode = document.querySelector<HTMLDivElement>("#plugins")!;
-  const healthNode = document.querySelector<HTMLDivElement>("#health")!;
-  const logsNode = document.querySelector<HTMLPreElement>("#logs")!;
-  const errorNode = document.querySelector<HTMLParagraphElement>("#error")!;
-  const refreshNode = document.querySelector<HTMLButtonElement>("#refresh")!;
+  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string } };
+  const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
+  const pluginsNode = node<HTMLTableSectionElement>("#plugins");
+  const messagesNode = node<HTMLTableSectionElement>("#messages");
+  const messagesEmpty = node<HTMLParagraphElement>("#messages-empty");
+  const logsNode = node<HTMLTableSectionElement>("#logs");
+  const logsEmpty = node<HTMLParagraphElement>("#logs-empty");
+  const logsPageNode = node<HTMLSpanElement>("#logs-page");
+  const errorNode = node<HTMLParagraphElement>("#error");
+  const pairCodeNode = node<HTMLInputElement>("#pair-code");
+  const packageSearchNode = node<HTMLInputElement>("#package-search");
+  const catalogNode = node<HTMLDivElement>("#catalog");
+  const pluginPathNode = node<HTMLInputElement>("#plugin-path");
+  const channelTabs = node<HTMLElement>("#channel-tabs");
+  const channelPanel = node<HTMLElement>("#channel-panel");
+  const versionsNode = node<HTMLDivElement>("#versions");
+  const policyNode = node<HTMLSelectElement>("#update-policy");
+  const policyStatusNode = node<HTMLSpanElement>("#update-policy-status");
+  const loginExpiry = Number(localStorage.getItem("mab-login-expires-at") ?? 0);
+  if (loginExpiry <= Date.now()) { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); }
+  let authToken = localStorage.getItem("mab-login-token") ?? "";
+  let plugins: Plugin[] = [];
+  let selectedChannelId = "";
+  let pluginVersions: Record<string, any> = {};
+  let logPage = 1;
+  let logHasNext = false;
+  let loading = false;
+  const installingPackages = new Set<string>();
 
-  const showError = (message: string): void => {
-    errorNode.textContent = message;
-    errorNode.hidden = !message;
-  };
-
-  const request = async (path: string, init: RequestInit = {}): Promise<JsonRecord> => {
-    const response = await fetch(path, {
-      ...init,
-      headers: { accept: "application/json", ...(init.headers || {}) },
-    });
-    const text = await response.text();
-    let data: JsonRecord = {};
-    try { data = text ? JSON.parse(text) as JsonRecord : {}; } catch { data = { error: text }; }
-    if (!response.ok) throw new Error(data.error || `请求失败 (${response.status})`);
+  function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
+  async function loadCatalog(): Promise<void> {
+    const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
+    const items: Array<{ name: string; version: string; description: string; type: string }> = result.plugins ?? [];
+    catalogNode.replaceChildren();
+    if (!items.length) { catalogNode.textContent = "未找到已声明类型的 npm 插件"; return; }
+    const typeNames: Record<string, string> = { agent: "Agent", channel: "通道", management: "管理" };
+    const table = document.createElement("table"); table.className = "catalog-table";
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const label of ["名称", "版本", "类型", "描述", "操作"]) { const cell = document.createElement("th"); cell.scope = "col"; cell.textContent = label; headRow.append(cell); }
+    head.append(headRow);
+    const body = document.createElement("tbody");
+    for (const plugin of items) {
+      const installed = plugins.find((item) => item.id === plugin.name.replace(/^agent-bridge-/, ""));
+      const versionStatus = installed ? pluginVersions[installed.id] : undefined;
+      const isUpgrade = Boolean(installed && versionStatus?.packageName === plugin.name && newerVersion(plugin.version, installed.version));
+      const row = document.createElement("tr");
+      for (const value of [plugin.name, `v${plugin.version}`, typeNames[plugin.type] ?? plugin.type, plugin.description || "无描述"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+      const actionCell = document.createElement("td");
+      const action = isUpgrade ? "升级" : installed ? "已安装" : "安装";
+      const install = document.createElement("button"); install.type = "button"; install.className = "catalog-action"; install.title = `${action} ${plugin.name}`; install.textContent = installingPackages.has(plugin.name) ? "处理中…" : action;
+      install.disabled = Boolean(installed && !isUpgrade) || installingPackages.has(plugin.name);
+      if (!install.disabled) install.onclick = () => { installingPackages.add(plugin.name); install.disabled = true; install.textContent = isUpgrade ? "升级中…" : "安装中…";
+        void (isUpgrade ? request(`/api/plugins/${encodeURIComponent(installed!.id)}/update`, "POST", { packageName: plugin.name, version: plugin.version }) : request("/api/plugins/install", "POST", { packageName: plugin.name })).then(() => load()).catch((cause) => error(String(cause))).finally(() => { installingPackages.delete(plugin.name); if (install.isConnected) { install.disabled = false; install.textContent = action; } });
+      };
+      actionCell.append(install); row.append(actionCell); body.append(row);
+    }
+    table.append(head, body); catalogNode.append(table);
+  }
+  async function request(path: string, method = "GET", body?: unknown): Promise<any> {
+    const response = await fetch(path, { method, headers: {
+      accept: "application/json", ...(body ? { "content-type": "application/json" } : {}),
+      ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+    }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const data = await response.json();
+    if (response.status === 401) {
+      localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at");
+      authToken = "";
+      node<HTMLElement>("#access-panel").hidden = false;
+      throw new Error("登录已过期，请重新配对");
+    }
+    if (!response.ok) throw new Error(data.error ?? `请求失败：${response.status}`);
     return data;
-  };
-
-  const button = (label: string, action: () => void): HTMLButtonElement => {
-    const node = document.createElement("button");
-    node.type = "button";
-    node.textContent = label;
-    node.addEventListener("click", action);
-    return node;
-  };
-
-  const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
-
-  const loadLogs = async (id: string): Promise<void> => {
+  }
+  function button(label: string, title: string, run: () => Promise<void>): HTMLButtonElement {
+    const item = document.createElement("button"); item.type = "button"; item.textContent = label; item.title = title;
+    item.onclick = () => { item.disabled = true; void run().catch((cause) => error(String(cause))).finally(() => { item.disabled = false; void load(false); }); }; return item;
+  }
+  async function load(refreshCatalog = true): Promise<void> {
+    if (loading) return;
+    loading = true;
     try {
-      const data = await request(`/api/plugins/${encodeURIComponent(id)}/logs`);
-      logsNode.textContent = JSON.stringify(data.logs || data, null, 2);
-    } catch (error: unknown) { showError(messageOf(error)); }
-  };
-
-  const action = async (id: string, operation: string): Promise<void> => {
-    try {
-      await request(`/api/plugins/${encodeURIComponent(id)}/${operation}`, { method: "POST" });
-      await load();
-    } catch (error: unknown) { showError(messageOf(error)); }
-  };
-
-  const render = (plugins: PluginSummary[]): void => {
+      error("");
+      const [health, plugins, messages, versions, policy, sessions] = await Promise.all([
+        request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"),
+      ]);
+      policyNode.value = policy.mode; policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
+      renderVersions(versions);
+      pluginVersions = Object.fromEntries((versions.plugins ?? []).map((plugin: any) => [plugin.id, plugin.versionStatus]));
+      node<HTMLElement>("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
+      node<HTMLElement>("#access-panel").hidden = true;
+      const installed: Plugin[] = plugins.plugins ?? [];
+      renderPlugins(installed);
+      renderChannels(installed);
+      renderMessages(messages.messages ?? []);
+      const sessionTable = node<HTMLTableSectionElement>("#sessions"); sessionTable.replaceChildren();
+      for (const session of sessions.sessions ?? []) {
+        const row = document.createElement("tr");
+        for (const value of [session.source, session.agentPlugin, session.sessionId, new Date(session.updatedAt).toLocaleString()]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+        sessionTable.append(row);
+      }
+      if (refreshCatalog) void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
+    } catch (cause) { error(cause instanceof Error ? cause.message : String(cause)); }
+    finally { loading = false; }
+  }
+  function renderChannels(items: Plugin[]): void {
+    const channels = items.filter((item) => item.type === "channel");
+    if (!channels.some((item) => item.id === selectedChannelId)) selectedChannelId = channels[0]?.id ?? "";
+    channelTabs.replaceChildren(...channels.map((plugin) => {
+      const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.textContent = plugin.displayName || plugin.id;
+      tab.setAttribute("aria-selected", String(plugin.id === selectedChannelId));
+      tab.onclick = () => { selectedChannelId = plugin.id; renderChannels(items); };
+      return tab;
+    }));
+    const selected = channels.find((item) => item.id === selectedChannelId);
+    if (!selected) { channelPanel.textContent = "暂无已安装的 Channel 插件"; return; }
+    if (selected.status !== "ready") { channelPanel.textContent = selected.error || `插件状态：${selected.status}。请先启动插件。`; return; }
+    const page = selected.manifest?.managementPage;
+    if (!page) { channelPanel.textContent = "插件未提供设置页面"; return; }
+    const current = channelPanel.querySelector<HTMLIFrameElement>("iframe.channel-frame");
+    if (current?.getAttribute("src") === page) return;
+    const frame = document.createElement("iframe"); frame.className = "channel-frame"; frame.title = `${selected.displayName || selected.id} 设置`; frame.src = page;
+    frame.onerror = () => { channelPanel.textContent = "设置页面加载失败，请刷新重试"; };
+    channelPanel.replaceChildren(frame);
+  }
+  function renderVersions(data: any): void {
+    const entries = [data.core, ...(data.plugins ?? []).map((plugin: any) => plugin.versionStatus)].filter(Boolean);
+    versionsNode.replaceChildren(...entries.map((entry: any) => {
+      const row = document.createElement("div"); row.className = "version-row";
+      row.textContent = `${entry.packageName} · 当前 ${entry.currentVersion} · ${entry.latestVersion ? `最新 ${entry.latestVersion}` : "最新版本未知"} · ${entry.state}${entry.error ? ` · ${entry.error}` : ""}`;
+      return row;
+    }));
+    if (!entries.length) versionsNode.textContent = "尚未检查版本";
+  }
+  function renderPlugins(items: Plugin[]): void {
+    plugins = items;
     pluginsNode.replaceChildren();
-    if (!plugins.length) {
-      pluginsNode.textContent = "没有已安装插件。";
-      return;
+    for (const plugin of items) {
+      const item = document.createElement("tr");
+      const name = document.createElement("td"); name.textContent = plugin.displayName || plugin.id;
+      const id = document.createElement("small"); id.className = "muted plugin-id"; id.textContent = plugin.id; name.append(id);
+      const type = document.createElement("td"); type.textContent = ({ agent: "Agent", channel: "Channel", management: "管理" } as Record<string, string>)[plugin.type ?? ""] ?? plugin.type ?? "其他";
+      const version = document.createElement("td"); version.textContent = `v${plugin.version}`;
+      const state = document.createElement("td");
+      const status = document.createElement("span"); status.className = `status status-${plugin.status}`; status.textContent = plugin.status;
+      const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
+      if (dependencies.length) { const detail = document.createElement("small"); detail.className = "muted plugin-id"; detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`; name.append(detail); }
+      state.append(status);
+      if (plugin.error) { const detail = document.createElement("small"); detail.className = "error-text plugin-id"; detail.textContent = plugin.error; state.append(detail); }
+      if (plugin.dependencyStatus?.length) { const detail = document.createElement("small"); detail.className = "error-text plugin-id"; detail.textContent = `依赖：${plugin.dependencyStatus.join("；")}`; state.append(detail); }
+      // 插件未就绪且声明了客户端下载地址时，给出获取桌面客户端的入口
+      if (plugin.manifest?.clientDownloadUrl && plugin.status !== "ready") {
+        const link = document.createElement("a"); link.className = "plugin-id"; link.href = plugin.manifest.clientDownloadUrl; link.target = "_blank"; link.rel = "noreferrer noopener";
+        link.textContent = "下载客户端"; state.append(link);
+      }
+      const controls = document.createElement("td"); controls.className = "controls";
+      if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) { controlsUpgrade(plugin.id); controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); })); }
+      for (const [label, action] of [["启动", "start"], ["停止", "stop"], ["重载", "reload"]]) {
+        controls.append(button(label, `${label} ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/${action}`, "POST"); await load(); }));
+      }
+      if (plugin.path.includes(".agent-bridge") && plugin.path.includes("node_modules")) controls.append(button("卸载", `卸载 ${plugin.id}`, async () => {
+        if (confirm(`卸载 ${plugin.displayName}？`)) { await request(`/api/plugins/${encodeURIComponent(plugin.id)}`, "DELETE"); await load(); }
+      }));
+      item.append(name, type, version, state, controls); pluginsNode.append(item);
+      function controlsUpgrade(id: string): void { controls.append(button("升级", `升级 ${id}`, async () => { await request(`/api/plugins/${encodeURIComponent(id)}/update`, "POST", {}); await load(); })); }
     }
-    for (const plugin of plugins) {
-      const card = document.createElement("article");
-      card.className = "plugin-card";
-      const heading = document.createElement("div");
-      heading.className = "plugin-heading";
-      const title = document.createElement("h3");
-      title.textContent = plugin.displayName || plugin.id;
-      const status = document.createElement("span");
-      status.className = `status status-${plugin.status || "unknown"}`;
-      status.textContent = plugin.status || "unknown";
-      heading.append(title, status);
-      const metadata = document.createElement("p");
-      metadata.className = "muted";
-      metadata.textContent = `${plugin.id} · ${plugin.version || "未知版本"} · ${(plugin.capabilities || []).join(", ")}`;
-      const controls = document.createElement("div");
-      controls.className = "controls";
-      controls.append(
-        button("启动", () => { void action(plugin.id, "start"); }),
-        button("停止", () => { void action(plugin.id, "stop"); }),
-        button("重载", () => { void action(plugin.id, "reload"); }),
-        button("查看日志", () => { void loadLogs(plugin.id); }),
-      );
-      card.append(heading, metadata, controls);
-      pluginsNode.append(card);
+    if (!items.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 5; cell.textContent = "暂无插件"; row.append(cell); pluginsNode.append(row); }
+  }
+  function renderMessages(messages: Array<{ time: string; pluginId: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string }>): void {
+    messagesNode.replaceChildren();
+    messagesEmpty.hidden = messages.length > 0;
+    for (const message of messages) {
+      const row = document.createElement("tr");
+      if (message.direction === "error") row.className = "message-error";
+      for (const value of [new Date(message.time).toLocaleString(), message.pluginId, message.agentAid || "未提供", message.peer || "未提供", { request: "请求", reply: "回复", error: "错误" }[message.direction], message.direction === "error" ? "—" : message.text, message.direction === "error" ? message.text : "—"]) {
+        const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+      }
+      messagesNode.append(row);
     }
+  }
+  function renderLogs(data: { logs: Array<{ time: string; level: string; source: string; message: string; fields?: Record<string, unknown> }>; page: number; hasNext: boolean }): void {
+    logsNode.replaceChildren(); logsEmpty.hidden = data.logs.length > 0; logPage = data.page; logHasNext = data.hasNext; logsPageNode.textContent = `第 ${data.page} 页`;
+    for (const log of data.logs) { const row = document.createElement("tr"); for (const value of [new Date(log.time).toLocaleString(), log.level, log.source, log.message, log.fields ? JSON.stringify(log.fields) : ""]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); } logsNode.append(row); }
+  }
+  async function loadLogs(page = logPage): Promise<void> { renderLogs(await request(`/api/logs?page=${page}&pageSize=100`)); }
+  for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
+    node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
+      for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
+        const selected = otherTab === tabId;
+        node<HTMLButtonElement>(`#${otherTab}`).setAttribute("aria-selected", String(selected));
+        node<HTMLDivElement>(`#${otherPanel}`).hidden = !selected;
+      }
+      if (tabId === "logs-tab") void loadLogs().catch((cause) => error(String(cause)));
+    };
+  }
+  node<HTMLButtonElement>("#logs-refresh").onclick = () => void loadLogs().catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#logs-prev").onclick = () => { if (logPage > 1) void loadLogs(logPage - 1).catch((cause) => error(String(cause))); };
+  node<HTMLButtonElement>("#logs-next").onclick = () => { if (logHasNext) void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
+  node<HTMLButtonElement>("#refresh").onclick = () => void load();
+  node<HTMLButtonElement>("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(() => load()).catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？")) void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
+  node<HTMLButtonElement>("#pair-button").onclick = () => {
+    const code = pairCodeNode.value.trim();
+    if (!/^\d{6}$/.test(code)) return error("请输入 6 位配置码");
+    void request("/api/pair", "POST", { code }).then((result) => {
+      authToken = result.token; localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; return load();
+    }).catch((cause) => error(String(cause)));
   };
-
-  const load = async (): Promise<void> => {
-    showError("");
-    try {
-      const [health, plugins] = await Promise.all([request("/api/health"), request("/api/plugins")]);
-      healthNode.textContent = `daemon: ${health.status || "unknown"}`;
-      healthNode.dataset.status = health.status || "unknown";
-      render((plugins.plugins || []) as PluginSummary[]);
-    } catch (error: unknown) {
-      healthNode.textContent = "daemon 状态不可用";
-      showError(messageOf(error));
-    }
-  };
-
-  refreshNode.addEventListener("click", () => { void load(); });
-  document.querySelector<HTMLFormElement>("#create-aid-form")!.addEventListener("submit", (event) => {
+  node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
+  packageSearchNode.onkeydown = (event) => { if (event.key === "Enter") void loadCatalog().catch((cause) => error(String(cause))); };
+  node<HTMLFormElement>("#install-local-form").onsubmit = (event) => {
     event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    const result = document.querySelector<HTMLParagraphElement>("#aid-result")!;
-    const aid = document.querySelector<HTMLInputElement>("#new-aid")!.value.trim();
-    const ownerAid = document.querySelector<HTMLInputElement>("#owner-aid")!.value.trim();
-    submit.disabled = true;
-    result.textContent = "正在注册并初始化，最多约一分钟…";
-    void request("/api/aids", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid, ownerAid }) })
-      .then(async (data) => {
-        for (let attempt = 0; data.status === "pending" && attempt < 60; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 3000));
-          data = await request(`/api/aids/${encodeURIComponent(aid)}`);
-        }
-        result.textContent = data.status === "ready" ? `${aid} 已初始化，可以使用。`
-          : data.status === "pending" ? `${aid} 仍在初始化，请稍后刷新状态。` : `${aid} 初始化失败：${data.initialization?.error ?? data.error ?? "请检查 EvolCore 状态"}`;
-      })
-      .catch((cause) => { result.textContent = ""; showError(messageOf(cause)); })
-      .finally(() => { submit.disabled = false; });
-  });
+    void request("/api/plugins/install", "POST", { source: pluginPathNode.value.trim() })
+      .then(() => { pluginPathNode.value = ""; return load(); }).catch((cause) => error(String(cause)));
+  };
   void load();
-})();
+  setInterval(() => { if (!document.hidden) void load(false); }, 10_000);
+  setInterval(() => { if (!document.hidden) void loadCatalog().catch((cause) => error(String(cause))); }, 300000);
 
+  function newerVersion(remote: string, current: string): boolean {
+    const parse = (value: string) => { const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value); return match ? match.slice(1).map(Number) : undefined; };
+    const a = parse(remote), b = parse(current); if (!a || !b) return false;
+    return a.some((part, index) => part !== b[index] && part > b[index] && a.slice(0, index).every((item, i) => item === b[i]));
+  }
+})();

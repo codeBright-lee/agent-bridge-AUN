@@ -1,0 +1,107 @@
+# npm 发布说明
+
+## npm 地址
+
+- 官网：https://www.npmjs.com/
+- 注册：https://www.npmjs.com/signup
+- 包仓库：https://registry.npmjs.org/
+- 账号登录：`npm login --registry=https://registry.npmjs.org`
+- 查看当前账号：`npm whoami --registry=https://registry.npmjs.org`
+
+发布账号为 `brightlee7788`。本机当前没有 npm 登录状态。仓库根目录的 `.env` 已被 Git 忽略，
+只用于本机发布；不要把 `.env`、密码或令牌提交到 Git，也不要将令牌发送到聊天中。
+
+如 npm 账号暂时锁定，先使用核心包内置的八个默认插件，或在 abweb 中通过 Windows
+本地插件目录安装其他插件。`mab pair` 显示的是 abweb 浏览器配置码，不能用于 npm 发布。
+
+在 npm 网站进入 **Access Tokens** 创建可发布新包的令牌，并按 npm 当前要求完成双因素认证或使用支持发布的令牌。将令牌填入仓库根目录的 `.env`：
+
+```dotenv
+NPM_PUBLISH_ACCOUNT=brightlee7788
+NPM_TOKEN=在这里填写令牌
+```
+
+`NPM_PUBLISH_ACCOUNT` 仅用于校验 `npm whoami`，不是登录密码；无需把 npm 网页地址写入 `.env`。
+
+## 包划分
+
+| 包 | 作用 |
+|---|---|
+| `mu-agent-bridge` | 核心 daemon，默认内置 abweb、AUN、千问办公、DSH、豆包、飞书、WorkBuddy 和 ChatGPT/Codex |
+| `agent-bridge-qwenwork` | 千问办公独立插件包 |
+| `agent-bridge-dsh` | DeepSeek Harness 独立插件包 |
+| `agent-bridge-doubao` | 豆包独立插件包 |
+| `agent-bridge-abweb` | 管理页面独立插件包 |
+| `agent-bridge-aun` | AUN 通道独立插件包 |
+| `agent-bridge-feishu` | 飞书通道独立插件包 |
+| `agent-bridge-chatgpt` | 远程 ChatGPT/Codex CDP 独立插件包 |
+
+正式 npm 核心包包含八个默认插件。独立插件包继续保留，适合单独发布、测试或替换核心包内对应版本。
+
+当前使用非 scope 包名，不要求先创建 npm 组织。若公司已有 npm scope，可将包名改成
+`@公司scope/agent-bridge` 和 `@公司scope/agent-bridge-qwenwork`，并把发布命令的权限改为
+`--access public`。
+
+## 用户安装
+
+默认安装已经包含全部八个插件：
+
+```powershell
+npm install -g mu-agent-bridge@latest
+mab start
+
+# 管理页面：http://127.0.0.1:26107/abweb/
+```
+
+如需单独替换或测试某个插件，也可以安装独立包：
+
+```powershell
+npm install -g agent-bridge-dsh
+$env:AGENT_BRIDGE_PLUGIN_PACKAGES = 'agent-bridge-dsh'
+mab start
+```
+
+运行中的 daemon 会扫描 `AGENT_BRIDGE_PLUGIN_PACKAGES` 和核心包依赖中的
+`agentBridge.plugin` 声明。新增 npm 包后，重启 daemon 最可靠；已加载插件的代码或配置可通过
+管理 API 的 `POST /api/plugins/:id/reload` 重载。
+
+`mab start` 会并行检查核心包和由 abweb 安装到 mab 状态目录的插件版本，结果保存在
+`state/versions.json`，并由 abweb 的“版本管理”区域显示。插件出现新版本时可在页面点击“升级”；
+新包校验或启动失败会恢复旧目录。Windows `start-mab.ps1` 计划任务启动时执行
+`npm update -g mu-agent-bridge`，新 daemon 健康检查失败会恢复启动器保存的旧核心目录。
+全局单独安装的插件和 Linux 核心自升级当前不由 mab 自动替换。
+
+## 发布者流程
+
+在仓库根目录先执行：
+
+```powershell
+npm test
+npm run publish:packages
+```
+
+确认核心包和八个独立插件包的预检均通过、`.env` 已填写后执行：
+
+```powershell
+npm run publish:packages -- --publish
+```
+
+脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包和八个独立插件包。核心包预检会检查八个插件的清单、配置 schema 和构建入口。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
+
+也可以只发布单个独立插件：
+
+```powershell
+cd packages/qwenwork
+npm publish --access public
+```
+
+DSH 完成后同理进入 `packages/dsh` 发布。发布前必须确认 `package.json` 中的 `name`、`version`、
+`repository` 和 `files` 正确；版本号更新后才能再次发布同名包。
+
+AUN 通道使用独立包 `agent-bridge-aun`，可通过 `npm run publish:packages -- --only=agent-bridge-aun` 单独预检和发布。飞书通道使用 `agent-bridge-feishu`，将参数换为 `--only=agent-bridge-feishu` 即可单独发布。安装后可在 abweb 的 Channel 设置中配置相应插件。
+
+新增插件无需写入 abweb 的固定清单。npm 包名继续使用 `agent-bridge-*`；在 `package.json`
+加入关键词 `mu-agent-bridge-plugin`，并声明 `agentBridge.plugin` 与 `agentBridge.type`
+（`agent`、`channel` 或 `management`）。`plugin.json` 同样声明对应 `type` 与能力；
+Channel 应声明 `channel`、`channel.receive`、`channel.send`。abweb 从 npm 搜索关键词获取候选包，
+安装时再校验实际包名、版本、插件 ID、类型和清单。npm 搜索尚未收录时可在页面输入包名安装。

@@ -1,26 +1,66 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
-import { Plugin, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
+import { Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
-import type { ChannelIngress } from "./channel";
+import { VersionManager, PackageVersionStatus, satisfiesVersion } from "./version-manager";
+import { searchPluginCatalog } from "./plugin-catalog";
+import { LogStore } from "./log-store";
+import { ChannelSessions } from "./channel-sessions";
+import Ajv2020 from "ajv/dist/2020";
 
-export interface PluginRecord { id: string; version: string; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; error?: string; }
+export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; dependencyStatus?: string[]; }
+export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
+export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
+export interface UpdatePolicy { mode: UpdatePolicyMode; }
+export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
+const execFileAsync = promisify(execFile);
 
 export class PluginManager {
   private readonly plugins = new Map<string, Loaded>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; ingress?: ChannelIngress }) { this.root = resolve(options.pluginsDir); }
+  private readonly messages: MessageRecord[] = [];
+  readonly versions: VersionManager;
+  readonly logs: LogStore;
+  readonly sessions: ChannelSessions;
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); }
+  log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
+  async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
+  async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
+  async downloadPackage(packageName: string, version?: string): Promise<string> {
+    if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
+    if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
+    const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest");
+    await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true });
+    this.log("info", `开始下载插件：${packageName}`, { version }, "插件升级");
+    try {
+      const spec = version ? `${packageName}@${version}` : packageName;
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec], { shell: true });
+      else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec]);
+      const candidate = join(target, "node_modules", packageName);
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
+      if (meta.name !== packageName || !meta.version || (version && meta.version !== version) || !meta.agentBridge?.plugin) throw new AgentError("npm 包声明无效");
+      const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
+      if (manifest.id !== packageName.slice("agent-bridge-".length) || manifest.version !== meta.version) throw new AgentError("npm 包与插件清单不匹配");
+      this.validateCandidate(manifest, meta.agentBridge);
+      this.log("info", `插件下载完成：${manifest.id}`, { packageName, version: meta.version }, "插件升级"); return target;
+    } catch (error) { await rm(target, { recursive: true, force: true }); this.log("error", `插件下载失败：${packageName}`, { error: error instanceof Error ? error.message : String(error) }, "插件升级"); throw error; }
+  }
+  async cachedPackage(packageName: string, version?: string): Promise<string | undefined> { const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest"); return existsSync(join(target, "node_modules", packageName)) ? target : undefined; }
   async discover(): Promise<PluginRecord[]> {
     await mkdir(this.root, { recursive: true });
+    await this.discoverNpmPackages();
+    await this.discoverManagedPackages();
     for (const id of await readdir(this.root, { withFileTypes: true })) {
       if (!id.isDirectory()) continue;
       const pluginRoot = join(this.root, id.name);
@@ -36,8 +76,99 @@ export class PluginManager {
     }
     return this.list();
   }
-  list(): PluginRecord[] { return [...this.plugins.values()].map(({ record }) => ({ ...record, capabilities: [...record.capabilities] })); }
+  list(): PluginRecord[] { return [...this.plugins.values()].map(({ record }) => ({ ...record, capabilities: [...record.capabilities], dependencyStatus: this.dependencyStatus(record) })); }
+  packageInfo(id: string): { packageName?: string; managed: boolean; version: string } {
+    const record = this.plugins.get(id)?.record; if (!record) throw new AgentError(`unknown plugin: ${id}`);
+    const root = resolve(this.options.stateDir, "npm");
+    const path = resolve(record.path);
+    const managed = path.startsWith(`${root}${sep}`);
+    const packageName = managed ? basename(dirname(dirname(path))) : undefined;
+    return { packageName: packageName && /^agent-bridge-[a-z0-9-]+$/.test(packageName) ? packageName : undefined, managed, version: record.version };
+  }
+  async checkPackageUpdates(): Promise<PackageVersionStatus[]> {
+    await this.versions.load();
+    const core = JSON.parse(await readFile(resolve(__dirname, "../../package.json"), "utf8")) as { version: string };
+    return Promise.all([this.versions.checkPackage("mu-agent-bridge", core.version), ...this.list().map(async (record) => {
+      const info = this.packageInfo(record.id);
+      return info.packageName ? this.versions.checkPackage(info.packageName, record.version) : Promise.resolve({ packageName: record.id, currentVersion: record.version, state: "latest" as const, checkedAt: new Date().toISOString() });
+    })]);
+  }
+  async upgradePackage(id: string, packageName = `agent-bridge-${id}`, version?: string): Promise<PluginRecord> {
+    if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
+    if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
+    const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    if (!resolve(loaded.record.path).startsWith(resolve(this.options.stateDir, "npm"))) throw new AgentError("内置插件不能通过 npm 升级");
+    const prefix = join(this.options.stateDir, "npm", packageName);
+    const cached = await this.cachedPackage(packageName, version);
+    const staging = cached ?? join(this.options.stateDir, "npm", `.staging-${packageName}-${Date.now()}`);
+    const backup = `${prefix}.backup-${Date.now()}`;
+    let stopped = false;
+    this.log("info", `开始升级插件：${id}`, { packageName, version }, "插件升级");
+    await mkdir(staging, { recursive: true });
+    try {
+      if (!cached) {
+        const downloaded = await this.downloadPackage(packageName, version);
+        await cp(downloaded, staging, { recursive: true, force: true });
+        await rm(downloaded, { recursive: true, force: true });
+      }
+      const candidate = join(staging, "node_modules", packageName);
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
+      if (meta.name !== packageName || !meta.version || (version && meta.version !== version)) throw new AgentError("npm 包名称或版本与请求不匹配");
+      if (!meta.agentBridge?.plugin) throw new AgentError("npm 包未声明 agentBridge.plugin");
+      const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
+      if (manifest.id !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
+      this.validateCandidate(manifest, meta.agentBridge);
+      await this.stop(id, "reload");
+      stopped = true;
+      await rename(prefix, backup); await rename(staging, prefix);
+      this.plugins.delete(id); await this.discoverManagedPackages();
+      await this.start(id);
+      const record = this.plugins.get(id)!.record;
+      await this.versions.checkPackage(packageName, record.version);
+      await rm(backup, { recursive: true, force: true });
+      this.log("info", `插件升级成功：${id}`, { packageName, version: record.version }, "插件升级");
+      return record;
+    } catch (error) {
+      await rm(staging, { recursive: true, force: true });
+      if (await this.existsDir(backup)) { await rm(prefix, { recursive: true, force: true }); await rename(backup, prefix); }
+      if (stopped) { this.plugins.delete(id); try { await this.discoverManagedPackages(); await this.start(id); } catch { /* 回滚后仍无法启动时保留原错误 */ } }
+      this.log("error", `插件升级失败并已回滚：${id}`, { packageName, error: error instanceof Error ? error.message : String(error) }, "插件升级");
+      throw error;
+    }
+  }
   get(id: string): Loaded | undefined { return this.plugins.get(id); }
+  recentMessages(id?: string): MessageRecord[] { return this.messages.filter((item) => !id || item.pluginId === id).slice(-200).reverse(); }
+  recordMessage(pluginId: string, direction: MessageRecord["direction"], text: string, peer?: string, agentAid?: string): void {
+    this.messages.push({ pluginId, direction, text: text.slice(0, 10000), time: new Date().toISOString(), ...(peer ? { peer } : {}), ...(agentAid ? { agentAid } : {}) });
+    if (this.messages.length > 200) this.messages.shift();
+  }
+  async installPackage(packageName: string): Promise<PluginRecord> {
+    if (!/^agent-bridge-[a-z0-9-]+(?:@[0-9][a-zA-Z0-9.+-]*)?$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
+    const name = packageName.replace(/@.*$/, "");
+    if (this.plugins.has(name.replace(/^agent-bridge-/, ""))) throw new AgentError("插件已经存在");
+    const prefix = join(this.options.stateDir, "npm", name);
+    if (await this.existsDir(prefix)) throw new AgentError("插件包已经安装");
+    await mkdir(prefix, { recursive: true });
+    this.log("info", `开始安装插件：${packageName}`, undefined, "插件安装");
+    try {
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName], { shell: true });
+      else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
+      const directory = join(prefix, "node_modules", name);
+      const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
+      if (meta.name !== name || !meta.version || !meta.agentBridge?.plugin) throw new AgentError("npm 包名称或插件声明无效");
+      const manifestFile = resolve(directory, meta.agentBridge.plugin);
+      if (!manifestFile.startsWith(`${resolve(directory)}${sep}`)) throw new AgentError("插件清单路径越界");
+      const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
+      if (manifest.id !== name.slice("agent-bridge-".length) || manifest.version !== meta.version || (meta.agentBridge.type && meta.agentBridge.type !== manifest.type)) throw new AgentError("npm 包与插件清单不匹配");
+      this.validateCandidate(manifest, meta.agentBridge);
+      await this.discoverDirectory(directory, name, manifestFile);
+      const record = this.plugins.get(manifest.id)?.record;
+      if (!record) throw new AgentError("插件发现失败");
+      this.log("info", `插件安装成功：${manifest.id}`, { packageName, version: record.version }, "插件安装");
+      return record;
+    } catch (error) { await rm(prefix, { recursive: true, force: true }); this.log("error", `插件安装失败：${packageName}`, { error: error instanceof Error ? error.message : String(error) }, "插件安装"); throw error; }
+  }
+  async searchPackages(query = ""): Promise<import("./plugin-catalog").CatalogItem[]> { return searchPluginCatalog(query); }
   async install(source: string): Promise<PluginRecord> {
     const manifest = validateManifest(JSON.parse(await readFile(join(source, "plugin.json"), "utf8")), source);
     const target = join(this.root, manifest.id, manifest.version);
@@ -45,18 +176,72 @@ export class PluginManager {
     await mkdir(dirname(target), { recursive: true }); await cp(source, target, { recursive: true });
     await this.discover(); return this.plugins.get(manifest.id)!.record;
   }
-  async start(id: string): Promise<void> {
+  async start(id: string): Promise<void> { await this.startWithDependencies(id, new Set()); }
+  private async startWithDependencies(id: string, path: Set<string>): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance && loaded.record.status === "ready") return;
+    if (loaded.instance) {
+      try { await loaded.instance.deactivate("reload"); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
+      this.unregisterHttpRoutes(id); loaded.instance = undefined;
+    }
+    if (path.has(id)) { const reason = `插件存在循环依赖：${[...path, id].join(" -> ")}`; loaded.record.status = "failed"; loaded.record.error = reason; throw new AgentError(reason); }
+    const compatibility = this.checkCompatibility(loaded.record);
+    loaded.record.compatibility = compatibility;
+    if (!compatibility.ok) { loaded.record.status = "failed"; loaded.record.error = compatibility.reason; this.log("error", `插件兼容性检查失败：${id}`, { reason: compatibility.reason }, "插件生命周期"); throw new AgentError(compatibility.reason!); }
+    const next = new Set(path); next.add(id);
+    for (const dependency of Object.keys(loaded.record.manifest.dependencies ?? {})) await this.startWithDependencies(dependency, next);
     loaded.record.status = "starting";
+    let instance: Plugin | undefined;
     try {
-      const instance = await this.load(loaded.record);
+      instance = await this.load(loaded.record);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
       const configPath = join(dataDir, "config.json"); let config: Record<string, unknown> = {};
       try { config = JSON.parse(await readFile(configPath, "utf8")); } catch { /* defaults */ }
-      await instance.activate({ dataDir, config, logger: this.options.logger ?? logger, http: this.createHttpRegistry(id), ingress: this.options.ingress });
-      loaded.instance = instance; loaded.record.status = "ready";
-    } catch (error) { loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); throw error; }
+      const pluginLogger: PluginLogger = {
+        info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
+        warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
+        error: (message, fields) => { this.log("error", message, fields, id); (this.options.logger ?? logger).error(message, fields); },
+      };
+      await instance.activate({
+        dataDir,
+        config,
+        logger: pluginLogger,
+        http: this.createHttpRegistry(id),
+        callPlugin: async (targetId, request) => {
+          if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
+          return this.handle(targetId, request);
+        },
+        pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
+        ingress: {
+          publish: async (message) => {
+            const target = message.agentPlugin || "qwenwork";
+            this.recordMessage(target, "request", message.text, message.peerId);
+            try {
+              const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task: message.text, sessionId }));
+              await message.reply(response.text);
+              this.recordMessage(target, "reply", response.text, message.peerId);
+            } catch (error) {
+              this.recordMessage(target, "error", error instanceof Error ? error.message : String(error), message.peerId);
+              throw error;
+            }
+          },
+        },
+        runtime: { ports: {
+          qwenwork: Number(process.env.AGENT_BRIDGE_QWEN_CDP_PORT ?? process.env.QWEN_CDP_PORT ?? "9228"),
+          doubao: Number(process.env.AGENT_BRIDGE_DOUBAO_CDP_PORT ?? process.env.DOUBAO_CDP_PORT ?? "9227"),
+          workbuddy: Number(process.env.AGENT_BRIDGE_WORKBUDDY_CDP_PORT ?? process.env.WORKBUDDY_CDP_PORT ?? "9229"),
+        } },
+      });
+      loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
+      this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
+    } catch (error) {
+      if (instance) {
+        try { await instance.deactivate("reload"); } catch (cleanupError) { this.log("warn", `插件启动失败后的清理失败：${id}`, { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }, "插件生命周期"); }
+        this.unregisterHttpRoutes(id);
+      }
+      loaded.instance = undefined;
+      loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); this.log("error", `插件启动失败：${id}`, { error: loaded.record.error }, "插件生命周期"); throw error;
+    }
   }
   async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop"): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
@@ -65,11 +250,44 @@ export class PluginManager {
       try { await loaded.instance.deactivate(reason); } finally { this.unregisterHttpRoutes(id); loaded.instance = undefined; }
     } else this.unregisterHttpRoutes(id);
     loaded.record.status = "disabled";
+    this.log("info", `插件已停止：${id}`, { reason }, "插件生命周期");
+    await this.logs.flush();
   }
   async reload(id: string): Promise<void> { await this.stop(id, "reload"); await this.start(id); }
-  async uninstall(id: string): Promise<void> { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (loaded.instance) await this.stop(id, "uninstall"); await rm(loaded.record.path, { recursive: true, force: true }); this.plugins.delete(id); }
-  async saveConfig(id: string, config: Record<string, unknown>): Promise<void> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); const dir = join(this.options.stateDir, id); await mkdir(dir, { recursive: true }); await writeFile(join(dir, "config.json"), JSON.stringify(config, null, 2)); }
+  async uninstall(id: string): Promise<void> {
+    const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    const users = [...this.plugins.values()].filter(({ record }) => Object.prototype.hasOwnProperty.call(record.manifest.dependencies ?? {}, id)).map(({ record }) => record.id);
+    if (users.length) throw new AgentError(`插件 ${id} 仍被依赖：${users.join("、")}`);
+    const path = resolve(loaded.record.path);
+    const packageName = basename(path);
+    const managedPrefix = resolve(this.options.stateDir, "npm", packageName);
+    const sourceRoot = resolve(this.root, id);
+    const isManaged = path === join(managedPrefix, "node_modules", packageName);
+    const isCopied = dirname(path) === sourceRoot && basename(path) === loaded.record.version;
+    if (!isManaged && !isCopied) throw new AgentError("只能卸载已安装插件，不能删除内置插件");
+    if (loaded.instance) await this.stop(id, "uninstall");
+    await rm(isManaged ? managedPrefix : path, { recursive: true, force: true }); this.plugins.delete(id);
+  }
+  async saveConfig(id: string, config: Record<string, unknown>): Promise<ConfigSaveResult> {
+    const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象");
+    const previous = await this.config(id); const merged = { ...previous, ...config };
+    await this.validateConfig(loaded.record, merged);
+    const dir = join(this.options.stateDir, id); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "config.json"), JSON.stringify(merged, null, 2));
+    const action = await this.reloadStrategy(loaded.record);
+    try {
+      if (action === "hot" && loaded.instance && typeof (loaded.instance as Plugin & { reloadConfig?: PluginConfigReload }).reloadConfig === "function") await (loaded.instance as Plugin & { reloadConfig: PluginConfigReload }).reloadConfig(merged);
+      else if (action === "reload" && loaded.instance) await this.reload(id);
+      else if (action === "hot" && loaded.instance) throw new AgentError("插件未提供 hot 配置重载接口");
+      this.log("info", `插件配置已保存：${id}`, { action }, "插件配置");
+      return { action, restartRequired: action === "restart" };
+    } catch (error) { await writeFile(join(dir, "config.json"), JSON.stringify(previous, null, 2)); if (action === "reload" && !loaded.instance) { try { await this.start(id); } catch { /* 保留原始错误 */ } } this.log("error", `插件配置重载失败：${id}`, { action, error: error instanceof Error ? error.message : String(error) }, "插件配置"); throw error; }
+  }
+  async setAid(id: string, aid: string): Promise<void> { await this.saveConfig(id, { ...await this.config(id), aid }); }
   async config(id: string): Promise<Record<string, unknown>> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); try { return JSON.parse(await readFile(join(this.options.stateDir, id, "config.json"), "utf8")); } catch { return {}; } }
+  private async reloadStrategy(record: PluginRecord): Promise<"hot" | "reload" | "restart"> { if (!record.manifest.configSchema) return "reload"; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")) as { "x-agent-bridge"?: { reload?: string } }; const value = schema["x-agent-bridge"]?.reload; return value === "hot" || value === "restart" ? value : "reload"; } catch { return "reload"; } }
+  private async validateConfig(record: PluginRecord, config: Record<string, unknown>): Promise<void> { if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象"); if (!record.manifest.configSchema) return; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")); const { ["x-agent-bridge"]: _metadata, ...validationSchema } = schema; const ajv = new Ajv2020({ allErrors: true, strict: false }); const validator = ajv.compile(validationSchema); if (!validator(config)) throw new AgentError(`插件配置无效：${ajv.errorsText(validator.errors)}`); } catch (error) { if (error instanceof AgentError) throw error; throw new AgentError(`插件配置校验失败：${error instanceof Error ? error.message : String(error)}`); } }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
   async handle(id: string, request: import("./agent").AgentRequest) { const loaded = this.plugins.get(id); if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`plugin not ready: ${id}`); return loaded.instance.handle(request); }
   async dispatchHttp(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
@@ -124,7 +342,7 @@ export class PluginManager {
   private routeKey(method: string, path: string): string { return `${method.toUpperCase()} ${path}`; }
   private async load(record: PluginRecord): Promise<Plugin> {
     const packagedFile = join(record.path, record.manifest.entry);
-    const developmentFile = resolve(process.cwd(), "dist", "src-ts", "plugins", record.id, basename(record.manifest.entry));
+    const developmentFile = resolve(__dirname, "plugins", record.id, basename(record.manifest.entry));
     const file = existsSync(packagedFile) ? packagedFile : developmentFile;
     // CommonJS is the platform's compiled format; evict the module cache for reload.
     const req = createRequire(file); const resolved = req.resolve(file); delete req.cache[resolved];
@@ -138,12 +356,79 @@ export class PluginManager {
     return value as Plugin;
   }
   private async hasManifest(directory: string): Promise<boolean> { try { await readFile(join(directory, "plugin.json")); return true; } catch { return false; } }
-  private async discoverDirectory(directory: string, label: string): Promise<void> {
+  private async discoverNpmPackages(): Promise<void> {
+    const names = new Set((process.env.AGENT_BRIDGE_PLUGIN_PACKAGES ?? "").split(",").map((name) => name.trim()).filter(Boolean));
+    for (const packageFile of [resolve(process.cwd(), "package.json"), resolve(__dirname, "..", "package.json")]) {
+      try {
+        const packageJson = JSON.parse(await readFile(packageFile, "utf8")) as { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+        for (const name of Object.keys(packageJson.dependencies ?? {})) names.add(name);
+        for (const name of Object.keys(packageJson.optionalDependencies ?? {})) names.add(name);
+      } catch { /* a package.json is optional for embedded/test use */ }
+    }
+    const req = createRequire(resolve(process.cwd(), "package.json"));
+    const roots = [process.cwd()];
+    try { roots.push((await execFileAsync("npm", ["root", "-g"])).stdout.trim()); } catch { /* npm 不可用时仍扫描本地依赖 */ }
+    for (const name of names) {
+      try {
+        const packageFile = req.resolve(`${name}/package.json`, { paths: roots });
+        const packageRoot = dirname(packageFile);
+        const packageJson = JSON.parse(await readFile(packageFile, "utf8")) as { agentBridge?: { plugin?: string } };
+        const manifestFile = packageJson.agentBridge?.plugin;
+        if (!manifestFile) continue;
+        await this.discoverDirectory(packageRoot, name, resolve(packageRoot, manifestFile));
+      } catch { /* 未安装或不是本平台插件的 npm 包直接忽略 */ }
+    }
+  }
+  private async discoverManagedPackages(): Promise<void> {
+    const root = join(this.options.stateDir, "npm");
+    let entries: string[];
+    try { entries = await readdir(root); } catch { return; }
+    for (const name of entries.filter((entry) => /^agent-bridge-[a-z0-9-]+$/.test(entry))) {
+      const directory = join(root, name, "node_modules", name);
+      try {
+        const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { agentBridge?: { plugin?: string } };
+        if (meta.agentBridge?.plugin) await this.discoverDirectory(directory, name, resolve(directory, meta.agentBridge.plugin));
+      } catch { /* 无效包由安装时报告 */ }
+    }
+  }
+  private async discoverDirectory(directory: string, label: string, manifestFile = join(directory, "plugin.json")): Promise<void> {
     try {
-      const manifest = validateManifest(JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")), directory);
+      const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
       if (this.plugins.has(manifest.id)) return;
-      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: directory } });
+      let packageName: string | undefined; let publisher: string | undefined; let coreConstraint: string | undefined;
+      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; _npmUser?: { name?: string }; maintainers?: Array<{ name?: string }>; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; publisher = packageJson._npmUser?.name ?? packageJson.maintainers?.[0]?.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
+      const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
+      const error = coreConstraint && !satisfiesVersion(coreVersion, coreConstraint) ? `核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}` : undefined;
+      const trustedNames = new Set((process.env.AGENT_BRIDGE_TRUSTED_PACKAGES ?? "").split(",").map((name) => name.trim()).filter(Boolean));
+      const trusted = Boolean(packageName && trustedNames.has(packageName));
+      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName, publisher, trusted, autoUpdate: trusted } : {}), ...(coreConstraint ? { coreConstraint } : {}), ...(error ? { error } : {}) } });
     } catch (error) { throw new AgentError(`invalid plugin ${label}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
   }
+  private checkCompatibility(record: PluginRecord): { ok: boolean; reason?: string } {
+    const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
+    if (record.coreConstraint && !satisfiesVersion(coreVersion, record.coreConstraint)) return { ok: false, reason: `核心版本 ${coreVersion} 不满足插件要求 ${record.coreConstraint}` };
+    for (const [id, range] of Object.entries(record.manifest.dependencies ?? {})) { const dependency = this.plugins.get(id)?.record; if (!dependency) return { ok: false, reason: `缺少插件依赖：${id}` }; if (!satisfiesVersion(dependency.version, range)) return { ok: false, reason: `插件依赖 ${id}@${dependency.version} 不满足 ${range}` }; }
+    return { ok: true };
+  }
+  private validateCandidate(manifest: PluginManifest, metadata?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } }): void {
+    const declared = metadata?.requires?.plugins;
+    if (declared && (Object.keys(declared).length !== Object.keys(manifest.dependencies ?? {}).length || Object.entries(declared).some(([id, range]) => manifest.dependencies?.[id] !== range))) throw new AgentError("npm 包与插件清单的依赖声明冲突");
+    const compatibility = this.checkCompatibility({ id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: "discovered", capabilities: manifest.capabilities, manifest, path: "", coreConstraint: metadata?.requires?.["mu-agent-bridge"] });
+    if (!compatibility.ok) throw new AgentError(compatibility.reason!);
+    for (const { record } of this.plugins.values()) { const range = record.manifest.dependencies?.[manifest.id]; if (range && !satisfiesVersion(manifest.version, range)) throw new AgentError(`插件 ${record.id} 要求 ${manifest.id}@${range}，候选版本为 ${manifest.version}`); }
+  }
+  private dependencyStatus(record: PluginRecord): string[] {
+    const statuses: string[] = [];
+    for (const [id, range] of Object.entries(record.manifest.dependencies ?? {})) { const dependency = this.plugins.get(id)?.record; if (!dependency) statuses.push(`缺少 ${id}`); else if (!satisfiesVersion(dependency.version, range)) statuses.push(`${id}@${dependency.version} 不满足 ${range}`); }
+    if (this.hasCycle(record.id)) statuses.push("存在循环依赖");
+    return statuses;
+  }
+  private hasCycle(id: string): boolean {
+    const visit = (current: string, path: Set<string>): boolean => { if (path.has(current)) return true; const record = this.plugins.get(current)?.record; if (!record) return false; const next = new Set(path); next.add(current); return Object.keys(record.manifest.dependencies ?? {}).some((dependency) => visit(dependency, next)); };
+    return visit(id, new Set());
+  }
   private async exists(path: string): Promise<boolean> { try { await readFile(join(path, "plugin.json")); return true; } catch { return false; } }
+  private async existsDir(path: string): Promise<boolean> { try { await readdir(path); return true; } catch { return false; } }
 }
+
+function isUpdatePolicy(value: unknown): value is UpdatePolicy { return Boolean(value && typeof value === "object" && ["auto-install", "download-only", "manual"].includes((value as { mode?: unknown }).mode as string)); }

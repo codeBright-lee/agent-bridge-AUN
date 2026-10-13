@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { DshAgent } from "../../dsh-agent";
+import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.0",
+  version: "1.0.4",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -20,19 +21,31 @@ export class DshPlugin {
   private agent?: DshAgent;
   private status: Status = "failed";
   private message = "插件尚未启动";
+  private adapter?: OpenAIAdapter;
+  private unregister: Array<() => void> = [];
 
-  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { info?(message: string): void; error?(message: string): void } }): Promise<void> {
+  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { info?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (req: unknown, res: unknown) => Promise<void> }): (() => void) | void } }): Promise<void> {
     const configured = context.config.patchPath;
     const patchPath = typeof configured === "string" && configured.trim()
       ? configured
-      : resolve(process.cwd(), "src-ts", "headless-account.patch.yml");
+      : resolve(__dirname, "..", "..", "headless-account.patch.yml");
     this.agent = new DshAgent({ patchPath });
+    this.adapter = new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then((result) => result.text), { model: "dsh", prefix: "/dsh/v1", onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }) });
+    if (context.http) {
+      for (const [method, path] of [["GET", "/dsh/v1/models"], ["POST", "/dsh/v1/chat/completions"], ["OPTIONS", "/dsh/v1/chat/completions"]] as const) {
+        const dispose = context.http.register({ method, path, handler: (req, res) => this.adapter!.handle(req as never, res as never) });
+        if (typeof dispose === "function") this.unregister.push(dispose);
+      }
+    }
     this.status = "ready";
     this.message = "";
     context.logger?.info?.("dsh plugin activated");
   }
 
   async deactivate(): Promise<void> {
+    for (const dispose of this.unregister.splice(0)) dispose();
+    await this.adapter?.close();
+    this.adapter = undefined;
     this.agent = undefined;
     this.status = "failed";
     this.message = "插件已停止";

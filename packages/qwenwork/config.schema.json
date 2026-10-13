@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
+    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9226 },
+    "httpPort": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 17893 },
+    "subChatId": { "type": "string" },
+    "chatId": { "type": "string" },
+    "workspace": { "type": "string" },
+    "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000 },
+    "relayTarget": { "type": "string", "enum": ["dsh"], "description": "将文本原样中继到 DSH，不调用千问 CDP" }
+  },
+  "additionalProperties": false
+}

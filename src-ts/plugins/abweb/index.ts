@@ -52,7 +52,7 @@ export interface AbwebPluginHealth {
 
 const MANIFEST: AbwebPluginManifest = {
   id: "abweb",
-  version: "1.0.0",
+  version: "1.0.6",
   displayName: "Agent Bridge Web",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -173,6 +173,3 @@ function response(status: number, body: string, contentType: string): HttpRouteR
 }
 
 export default AbwebPlugin;
-
-
-

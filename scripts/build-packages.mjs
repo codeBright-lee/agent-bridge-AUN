@@ -1,0 +1,33 @@
+import { cp, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+
+const root = process.cwd();
+const compiled = join(root, "dist", "src-ts");
+const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu", "chatgpt"];
+
+for (const id of ids) {
+  const target = join(root, "packages", id, "dist", "src-ts");
+  await rm(join(root, "packages", id, "dist"), { recursive: true, force: true });
+  await mkdir(target, { recursive: true });
+  await cp(join(compiled, "agent.js"), join(target, "agent.js"));
+  await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
+  if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
+  if (id === "dsh") {
+    await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));
+    await cp(join(compiled, "dsh-paths.js"), join(target, "dsh-paths.js"));
+    await cp(join(root, "src-ts", "headless-account.patch.yml"), join(target, "headless-account.patch.yml"));
+    await mkdir(join(target, "plugins", "qwenwork"), { recursive: true });
+    await cp(join(compiled, "plugins", "qwenwork", "openai-adapter.js"), join(target, "plugins", "qwenwork", "openai-adapter.js"));
+  }
+  await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
+  if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
+
+  const bundled = join(root, "plugins", id);
+  await rm(join(bundled, "dist"), { recursive: true, force: true });
+  await mkdir(bundled, { recursive: true });
+  await cp(join(root, "packages", id, "plugin.json"), join(bundled, "plugin.json"));
+  const sourceSchema = join(root, "plugins", id, "config.schema.json");
+  const targetSchema = join(bundled, "config.schema.json");
+  if (sourceSchema !== targetSchema) await cp(sourceSchema, targetSchema);
+  await cp(join(root, "packages", id, "dist"), join(bundled, "dist"), { recursive: true });
+}

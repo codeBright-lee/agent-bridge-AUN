@@ -6,7 +6,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
-const PORT = Number(process.env.QWEN_CDP_PORT ?? '9226');
+const PORT = Number(process.env.QWEN_CDP_PORT ?? '9228');
 const SUBCHAT = process.env.QWEN_SUBCHAT ?? 'muj55ep9426gudjw';
 const CHAT = process.env.QWEN_CHAT ?? 'muj55ep9u6wbv0eo';
 const CWD = process.env.QWEN_WORKSPACE ?? `${process.env.APPDATA ?? ''}\\QwenWorkCN\\workspace`;
@@ -34,7 +34,8 @@ class QwenSide {
     const response = await fetch(`http://127.0.0.1:${this.port}/json`);
     if (!response.ok) throw new Error(`CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
-    const page = targets.find(target => target.type === 'page' && (target.url ?? '').includes('index.html'));
+    const page = targets.find(target => target.type === 'page' && (target.url ?? '').includes('index.html#windowId=main'))
+      ?? targets.find(target => target.type === 'page' && (target.url ?? '').includes('index.html'));
     if (!page?.webSocketDebuggerUrl) {
       throw new Error(`未找到千问主窗口 target（客户端是否以 --remote-debugging-port=${this.port} 启动？）`);
     }
@@ -303,4 +304,3 @@ async function main(): Promise<number> {
 }
 
 void main().then(code => process.exitCode = code);
-

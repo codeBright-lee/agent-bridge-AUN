@@ -1,9 +1,12 @@
 export interface ChannelMessage {
   channel: string;
   peerId: string;
+  recipientId?: string;
+  chatId?: string;
   messageId?: string;
   text: string;
   threadId?: string;
+  agentPlugin?: string;
   reply: (text: string) => Promise<void>;
 }
 

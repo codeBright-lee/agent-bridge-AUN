@@ -1,6 +1,7 @@
 {
   "type": "object",
   "properties": {
+    "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
     "patchPath": { "type": "string", "description": "DeepSeek Harness patch 文件路径" }
   },
   "additionalProperties": false

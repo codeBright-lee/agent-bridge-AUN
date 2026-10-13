@@ -1,47 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DuplicateTracker, extractAunText, isAllowedSender, normalizeAunMessage } from "../src-ts/plugins/aun/messages";
+import { DuplicateTracker, normalizeAunMessage } from "../src-ts/plugins/aun/messages";
 
-test("extracts text payloads and rejects unsupported values", () => {
-  assert.equal(extractAunText("hello"), "hello");
-  assert.equal(extractAunText({ type: "text", text: "hello" }), "hello");
-  assert.equal(extractAunText({ image: "data" }), "");
-  assert.equal(extractAunText(null), "");
-});
-
-test("normalizes a permitted incoming AUN text message", () => {
-  assert.deepEqual(normalizeAunMessage({
-    from: "alice.agentid.pub",
-    message_id: "m-1",
-    payload: { type: "text", text: "hello", thread_id: "t-1" },
-  }, "bridge.agentid.pub", "alice.agentid.pub"), {
-    peerId: "alice.agentid.pub",
-    messageId: "m-1",
-    text: "hello",
-    threadId: "t-1",
+test("AUN 入站消息过滤自身、白名单外来源和非文本内容", () => {
+  assert.equal(normalizeAunMessage({ from: "self.agentid.cn", payload: { text: "忽略" } }, "self.agentid.cn"), undefined);
+  assert.equal(normalizeAunMessage({ from: "other.agentid.cn", payload: { text: "忽略" } }, "self.agentid.cn", "allowed.agentid.cn"), undefined);
+  assert.equal(normalizeAunMessage({ from: "other.agentid.cn", payload: { image: {} } }, "self.agentid.cn"), undefined);
+  assert.deepEqual(normalizeAunMessage({ from: "other.agentid.cn", message_id: "m1", payload: { text: "你好", thread_id: "t1" } }, "self.agentid.cn"), {
+    peerId: "other.agentid.cn", messageId: "m1", text: "你好", threadId: "t1",
   });
-  assert.equal(normalizeAunMessage({ from: "bridge.agentid.pub", payload: { text: "echo" } }, "bridge.agentid.pub"), undefined);
-  assert.equal(normalizeAunMessage({ from: "bob.agentid.pub", payload: { text: "blocked" } }, "bridge.agentid.pub", "alice.agentid.pub"), undefined);
 });
 
-test("matches comma separated allow list", () => {
-  assert.equal(isAllowedSender("alice.agentid.pub", "alice.agentid.pub,bob.agentid.pub"), true);
-  assert.equal(isAllowedSender("bob.agentid.pub", "alice.agentid.pub"), false);
-  assert.equal(isAllowedSender("bob.agentid.pub", ""), true);
-});
-
-test("tracks duplicate message ids with a bounded set", () => {
-  const tracker = new DuplicateTracker(2);
-  assert.equal(tracker.add("one"), true);
-  assert.equal(tracker.add("one"), false);
-  assert.equal(tracker.add("two"), true);
-  assert.equal(tracker.add("three"), true);
-  assert.equal(tracker.add("one"), true);
-});
-
-test("accepts a message id again after the deduplication TTL", () => {
-  const tracker = new DuplicateTracker(10, 1000);
-  assert.equal(tracker.add("one", 100), true);
-  assert.equal(tracker.add("one", 1099), false);
-  assert.equal(tracker.add("one", 1100), true);
+test("AUN 消息去重在 TTL 内拒绝重复 ID", () => {
+  const tracker = new DuplicateTracker(2, 100);
+  assert.equal(tracker.add("m1", 10), true);
+  assert.equal(tracker.add("m1", 50), false);
+  assert.equal(tracker.add("m1", 111), true);
 });

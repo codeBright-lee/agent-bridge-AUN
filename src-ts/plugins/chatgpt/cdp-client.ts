@@ -1,0 +1,326 @@
+import { spawn, type ChildProcess } from "node:child_process";
+
+type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+
+export interface ChatgptClient {
+  connect(): Promise<void>;
+  close(): void;
+  connected(): boolean;
+  direct(text: string, timeoutMs?: number): Promise<string>;
+}
+
+export interface ChatgptCdpOptions {
+  port?: number;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  webSocketFactory?: (url: URL) => WebSocket;
+  ssh?: SshOptions;
+}
+
+export interface SshOptions {
+  host: string;
+  user: string;
+  port?: number;
+  keyPath?: string;
+  remotePort: number;
+  localPort: number;
+}
+
+export const editorSelector = '[data-codex-composer="true"][contenteditable="true"]';
+export const turnSelector = '[data-chatgpt-conversation-turn="true"]';
+export const userBubbleSelector = "[data-user-message-bubble]";
+const assistantMessageSelector = '[data-markdown-text-style="assistant-message"]';
+const turnIdAttribute = "data-chatgpt-conversation-turn-id";
+const contentUnitSelector = "[data-content-search-unit-key]";
+const sendButtonSelector = 'button[aria-label="Send"], button[aria-label="发送"]';
+const stopButtonSelector = 'button[aria-label="Stop"], button[aria-label="停止"]';
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export class ChatgptCdpClient implements ChatgptClient {
+  private socket?: WebSocket;
+  private tunnel?: ChildProcess;
+  private sequence = 0;
+  private readonly pending = new Map<number, Pending>();
+  private readonly port: number;
+  private readonly timeoutMs: number;
+  private readonly fetchImpl: typeof fetch;
+  private readonly webSocketFactory: (url: URL) => WebSocket;
+  private readonly ssh?: SshOptions;
+
+  constructor(options: ChatgptCdpOptions = {}) {
+    this.port = options.port ?? options.ssh?.localPort ?? 9230;
+    this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
+    this.ssh = options.ssh;
+  }
+
+  connected(): boolean { return Boolean(this.socket); }
+
+  async connect(): Promise<void> {
+    if (this.socket) return;
+    try {
+      if (this.ssh) {
+        await this.startTunnel();
+      }
+      const page = await this.findPage();
+      if (!page.webSocketDebuggerUrl) throw new Error("ChatGPT CDP target 缺少 WebSocket 地址");
+      const socketUrl = new URL(page.webSocketDebuggerUrl);
+      if (this.ssh) {
+        socketUrl.hostname = "127.0.0.1";
+        socketUrl.port = String(this.port);
+      }
+
+      const socket = this.webSocketFactory(socketUrl);
+      this.socket = socket;
+      let opened = false;
+      let rejectOpening: ((error: Error) => void) | undefined;
+      socket.onmessage = (event) => this.onMessage(String(event.data));
+      socket.onclose = () => {
+        if (this.socket === socket) {
+          this.socket = undefined;
+          this.tunnel?.kill();
+          this.tunnel = undefined;
+        }
+        if (!opened) rejectOpening?.(new Error("ChatGPT CDP WebSocket 连接已关闭"));
+        this.rejectPending(new Error("ChatGPT CDP 连接已关闭"));
+      };
+      await new Promise<void>((resolve, reject) => {
+        rejectOpening = reject;
+        const timer = setTimeout(() => reject(new Error("ChatGPT CDP WebSocket 连接超时")), this.timeoutMs);
+        socket.onopen = () => {
+          opened = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        socket.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("ChatGPT CDP WebSocket 连接失败"));
+        };
+      });
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  private async findPage(): Promise<Target> {
+    const deadline = Date.now() + this.timeoutMs;
+    let last: unknown;
+    while (Date.now() < deadline) {
+      try {
+        const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, {
+          signal: AbortSignal.timeout(Math.min(this.timeoutMs, 3_000)),
+        });
+        if (!response.ok) throw new Error(`ChatGPT CDP /json HTTP ${response.status}`);
+        const targets = await response.json() as Target[];
+        const page = targets.find((target) => target.type === "page" && (
+          /chatgpt|codex/i.test(`${target.title} ${target.url}`)
+          || target.url === "app://-/index.html"
+        ));
+        if (page?.webSocketDebuggerUrl) return page;
+        last = new Error(`未找到 ChatGPT/Codex 页面 target（端口 ${this.port}）`);
+      } catch (error) {
+        last = error;
+      }
+      await sleep(500);
+    }
+    throw new Error(`ChatGPT CDP 连接超时：${last instanceof Error ? last.message : String(last ?? "端口不可达")}`, { cause: last });
+  }
+
+  close(): void {
+    this.socket?.close();
+    this.socket = undefined;
+    this.tunnel?.kill();
+    this.tunnel = undefined;
+    this.rejectPending(new Error("ChatGPT CDP 已关闭"));
+  }
+
+  async direct(text: string, timeoutMs = 240_000): Promise<string> {
+    await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
+    const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
+    const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
+    const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length`));
+
+    const ready = await this.evaluate(`(() => {
+      const editor = document.querySelector(${JSON.stringify(editorSelector)});
+      if (!editor || editor.innerText.trim()) return false;
+      const findButton = () => {
+        for (let parent = editor; parent && parent !== document.body; parent = parent.parentElement) {
+          const buttons = [...parent.querySelectorAll(${JSON.stringify(sendButtonSelector)})];
+          if (buttons.length === 1) return buttons[0];
+        }
+        return null;
+      };
+      const button = findButton();
+      if (!button) return false;
+      editor.focus();
+      return document.activeElement === editor;
+    })()`);
+    if (!ready) throw new Error("ChatGPT 输入框含有未发送内容，或桌面端发送按钮未就绪");
+
+    await this.cdp("Input.insertText", { text });
+    const inputMatches = await this.evaluate(`document.querySelector(${JSON.stringify(editorSelector)})?.innerText.trim() === ${JSON.stringify(text.trim())}`);
+    if (!inputMatches) throw new Error("ChatGPT 输入内容校验失败，未发送消息");
+
+    const sent = await this.evaluate(`(() => {
+      const editor = document.querySelector(${JSON.stringify(editorSelector)});
+      const findButton = () => {
+        for (let parent = editor; parent && parent !== document.body; parent = parent.parentElement) {
+          const buttons = [...parent.querySelectorAll(${JSON.stringify(sendButtonSelector)})];
+          if (buttons.length === 1) return buttons[0];
+        }
+        return null;
+      };
+      const button = findButton();
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    })()`);
+    if (!sent) throw new Error("ChatGPT 桌面端发送按钮不可用，未确认消息已发送");
+
+    const deadline = Date.now() + timeoutMs;
+    let previous = "";
+    let stable = 0;
+    while (Date.now() < deadline) {
+      await sleep(800);
+      const raw = await this.evaluate(`(() => {
+        const before = ${JSON.stringify(beforeTurns)};
+        const turns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
+        const turn = turns.findLast((item, index) => {
+          const id = item.getAttribute(${JSON.stringify(turnIdAttribute)});
+          const oldIndex = before.findIndex(entry => entry.id === id);
+          const old = oldIndex < 0 ? undefined : before[oldIndex];
+          const users = item.querySelectorAll(${JSON.stringify(userBubbleSelector)});
+          const fresh = oldIndex < 0 || index >= before.length || users.length > (old?.users ?? 0);
+          return fresh && users.item(users.length - 1)?.innerText.trim() === ${JSON.stringify(text.trim())};
+        });
+        if (!turn) {
+          const assistants = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
+          const fallback = assistants.length > ${beforeAssistantCount}
+            ? assistants.at(-1)?.innerText.trim() ?? ""
+            : "";
+          return JSON.stringify({ reply: fallback, active: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) });
+        }
+        const user = turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).item(turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length - 1);
+        const unit = user?.closest(${JSON.stringify(contentUnitSelector)});
+        const units = [...turn.querySelectorAll(${JSON.stringify(contentUnitSelector)})];
+        const index = unit ? units.indexOf(unit) : -1;
+        const replies = index < 0 ? [] : units.slice(index + 1).map(item => item.innerText.trim()).filter(Boolean);
+        const legacyReplies = [...turn.querySelectorAll('[data-message-author-role="assistant"]')].map(item => item.innerText.trim()).filter(Boolean);
+        const reply = replies.at(-1) ?? legacyReplies.at(-1) ?? "";
+        const active = Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}));
+        return JSON.stringify({ reply, active });
+      })()`);
+      const state = JSON.parse(String(raw)) as { reply: string; active: boolean };
+      const reply = state.reply.trim();
+      stable = reply && reply === previous ? stable + 1 : 0;
+      previous = reply;
+      if (reply && stable >= 2 && !state.active) return reply;
+    }
+    throw new Error("ChatGPT UI 回复超时");
+  }
+
+  private async startTunnel(): Promise<void> {
+    const ssh = this.ssh!;
+    const args = [
+      "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=10",
+      "-L", `${ssh.localPort}:127.0.0.1:${ssh.remotePort}`, "-p", String(ssh.port ?? 22),
+    ];
+    if (ssh.keyPath) args.push("-i", ssh.keyPath);
+    args.push(`${ssh.user}@${ssh.host}`);
+    this.tunnel = spawn("ssh", args, { stdio: "ignore", windowsHide: true });
+    const tunnel = this.tunnel;
+    await new Promise<void>((resolve, reject) => {
+      let ready = false;
+      const fail = (error: Error) => {
+        if (!ready) reject(error);
+        else if (this.tunnel === tunnel) {
+          this.tunnel = undefined;
+          this.socket?.close();
+          this.socket = undefined;
+          this.rejectPending(error);
+        }
+      };
+      const timer = setTimeout(() => {
+        ready = true;
+        resolve();
+      }, 500);
+      tunnel.once("error", (error) => {
+        clearTimeout(timer);
+        fail(error);
+      });
+      tunnel.once("exit", () => {
+        clearTimeout(timer);
+        fail(new Error("SSH CDP 隧道已关闭，请检查远程连接"));
+      });
+    });
+  }
+
+  private async waitFor(expression: string, message: string): Promise<void> {
+    const deadline = Date.now() + this.timeoutMs;
+    while (Date.now() < deadline) {
+      if (await this.evaluate(expression)) return;
+      await sleep(200);
+    }
+    throw new Error(message);
+  }
+
+  private rejectPending(error: Error): void {
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+  }
+
+  private onMessage(raw: string): void {
+    let message: { id?: number; error?: { message?: string } };
+    try {
+      message = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (message.id === undefined) return;
+    const pending = this.pending.get(message.id);
+    if (!pending) return;
+    this.pending.delete(message.id);
+    if (message.error) pending.reject(new Error(message.error.message ?? "CDP 调用失败"));
+    else pending.resolve(message);
+  }
+
+  private async cdp(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    if (!this.socket) throw new Error("ChatGPT CDP 尚未连接");
+    const id = ++this.sequence;
+    const socket = this.socket;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP ${method} 超时`));
+      }, this.timeoutMs);
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      try {
+        socket.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(error);
+      }
+    });
+  }
+
+  private async evaluate(expression: string): Promise<unknown> {
+    const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (response.result?.exceptionDetails) {
+      throw new Error(`ChatGPT 页面 JS 异常：${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`);
+    }
+    return response.result?.result?.value;
+  }
+}

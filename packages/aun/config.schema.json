@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "identities": { "type": "array", "items": { "type": "string" } },
+    "bindings": { "type": "object", "additionalProperties": { "type": "string" } },
+    "binding_times": { "type": "object", "additionalProperties": { "type": "string" } },
+    "aid": { "type": "string", "minLength": 1 },
+    "owner_aid": { "type": "string", "minLength": 1 },
+    "agent_plugin": { "type": "string", "minLength": 1, "default": "qwenwork" },
+    "aun_path": { "type": "string", "minLength": 1 },
+    "encryption_seed": { "type": "string" },
+    "verify_ssl": { "type": "boolean", "default": true },
+    "root_ca_path": { "type": "string" },
+    "allow_from": { "type": "string" },
+    "delivery_mode": { "enum": ["fanout", "queue"] }
+  },
+  "additionalProperties": false
+}
