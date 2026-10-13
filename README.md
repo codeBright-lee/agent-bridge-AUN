@@ -60,6 +60,8 @@ mab start
 
 插件更新策略可在 ABWeb 的“版本管理”中选择：默认“自动下载并安装”；“自动下载，手动安装”会把新版本缓存到状态目录并等待页面操作；“手动下载和安装”只检查版本。策略保存在 `state/update-policy.json`，插件下载缓存位于 `state/downloads`。
 
+自动升级信任可在 ABWeb 的“自动升级信任”中设置。npm 提供者 `m2lihui` 默认可信，其他提供者默认不可信；用户可以取消提供者信任，也可以对单个插件设置允许或禁止。插件单独设置优先于提供者设置。信任配置保存在 `state/plugin-trust.json`，npm 发布者信息以 registry 元数据为准；查询失败时插件保持发现状态，但不会自动升级。旧的 `AGENT_BRIDGE_TRUSTED_PACKAGES` 包名名单继续兼容，直到对应提供者或插件存在明确设置。
+
 运行时会发现核心包依赖和 `AGENT_BRIDGE_PLUGIN_PACKAGES` 中声明的 npm 包。插件包在自己的
 `package.json` 中声明 `agentBridge.plugin`，平台复用统一的 `activate`、`deactivate`、`health`、
 `handle` 生命周期。已加载插件可以通过管理 API 重载；新增 npm 包后重启 daemon 最可靠。

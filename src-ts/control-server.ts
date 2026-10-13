@@ -113,6 +113,8 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-bridge") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(`agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "GET" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.updatePolicy());
       if (method === "PATCH" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.saveUpdatePolicy(await this.body(req)).then(() => ({ ok: true })));
+      if (method === "GET" && url.pathname === "/api/plugin-trust") return this.json(res, 200, await this.options.manager.pluginTrust());
+      if (method === "PATCH" && url.pathname === "/api/plugin-trust") { await this.options.manager.savePluginTrust(await this.body(req)); return this.json(res, 200, { ok: true, ...(await this.options.manager.pluginTrust()) }); }
       if (method === "POST" && url.pathname === "/api/versions/check") return this.json(res, 200, { versions: await this.options.manager.checkPackageUpdates() });
       if (method === "POST" && url.pathname === "/api/update") {
         this.options.manager.log("info", "已请求后台升级，准备重启 daemon", undefined, "后台升级");

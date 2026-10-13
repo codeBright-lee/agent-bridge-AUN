@@ -51,6 +51,35 @@ test("control server exposes health and plugin list", async () => {
   } finally { await server.stop(); }
 });
 
+test("信任管理 API 支持查询、变更和拒绝无效配置", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-trust-api-"));
+  const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;
+  try {
+    process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = "";
+    const dir = join(root, "plugins", "sample"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-sample", version: "1.0.0", _npmUser: { name: "m2lihui" } }));
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "sample", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+    await manager.discover();
+    const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+    const address = await server.start();
+    try {
+      const base = `http://${address.host}:${address.port}`;
+      const initial = await (await fetch(`${base}/api/plugin-trust`)).json() as any;
+      assert.equal(initial.entries.find((entry: any) => entry.id === "sample").trusted, true);
+      const saved = await fetch(`${base}/api/plugin-trust`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ providers: { m2lihui: "deny" }, plugins: { sample: "allow" } }) });
+      assert.equal(saved.status, 200);
+      const after = await (await fetch(`${base}/api/plugin-trust`)).json() as any;
+      assert.equal(after.entries.find((entry: any) => entry.id === "sample").trusted, true);
+      assert.equal(after.entries.find((entry: any) => entry.id === "sample").pluginOverride, "allow");
+      assert.equal((await fetch(`${base}/api/plugin-trust`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ providers: { m2lihui: "sometimes" }, plugins: {} }) })).status, 400);
+    } finally { await server.stop(); }
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_TRUSTED_PACKAGES; else process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("首选后台端口被占用时回退到可用端口", async () => {
   const occupied = createNetServer();
   await new Promise<void>((resolve) => occupied.listen(0, "127.0.0.1", resolve));

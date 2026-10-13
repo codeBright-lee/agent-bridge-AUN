@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -19,6 +20,9 @@ export interface PluginRecord { id: string; version: string; type: import("./plu
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
 export interface UpdatePolicy { mode: UpdatePolicyMode; }
+export type TrustDecision = "allow" | "deny";
+export interface PluginTrustConfig { providers: Record<string, TrustDecision>; plugins: Record<string, TrustDecision>; }
+export interface PluginTrustEntry { id: string; packageName?: string; publisher?: string; providerOverride?: TrustDecision; pluginOverride?: TrustDecision; trusted: boolean; autoUpdate: boolean; }
 export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
@@ -30,13 +34,40 @@ export class PluginManager {
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
   private readonly messages: MessageRecord[] = [];
+  private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
+  private trustLoaded = false;
+  private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
+  private readonly pendingPublisherLookups = new Set<Promise<void>>();
   readonly versions: VersionManager;
   readonly logs: LogStore;
   readonly sessions: ChannelSessions;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); }
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
   async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
+  async pluginTrust(): Promise<{ config: PluginTrustConfig; providers: Array<{ name: string; decision: TrustDecision | "inherit"; trusted: boolean }>; entries: PluginTrustEntry[] }> {
+    await this.loadPluginTrust();
+    const entries = this.list().filter((record) => record.packageName).map((record) => ({
+      id: record.id, packageName: record.packageName, publisher: record.publisher,
+      providerOverride: record.publisher ? this.trustConfig.providers[normalizeProvider(record.publisher)] : undefined,
+      pluginOverride: this.trustConfig.plugins[record.id], trusted: Boolean(record.trusted), autoUpdate: Boolean(record.autoUpdate),
+    }));
+    const providerNames = new Set([...Object.keys(this.trustConfig.providers), ...entries.map((entry) => entry.publisher ? normalizeProvider(entry.publisher) : "").filter(Boolean)]);
+    const providers = [...providerNames].sort().map((name) => ({ name, decision: this.trustConfig.providers[name] ?? "inherit" as const, trusted: this.trustConfig.providers[name] === "allow" || (!this.trustConfig.providers[name] && name === "m2lihui") }));
+    return { config: structuredClone(this.trustConfig), providers, entries };
+  }
+  async savePluginTrust(value: unknown): Promise<void> {
+    const config = validatePluginTrustConfig(value);
+    await mkdir(this.options.stateDir, { recursive: true });
+    const target = join(this.options.stateDir, "plugin-trust.json");
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try { await writeFile(temporary, JSON.stringify(config, null, 2)); await rename(temporary, target); }
+    finally { await rm(temporary, { force: true }); }
+    this.trustConfig = mergeDefaultPluginTrustConfig(config);
+    this.trustLoaded = true;
+    for (const { record } of this.plugins.values()) this.applyPluginTrust(record);
+    this.log("info", "插件自动升级信任设置已保存", { providers: Object.keys(config.providers).length, plugins: Object.keys(config.plugins).length }, "插件信任");
+  }
   async downloadPackage(packageName: string, version?: string): Promise<string> {
     if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
     if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
@@ -58,6 +89,7 @@ export class PluginManager {
   }
   async cachedPackage(packageName: string, version?: string): Promise<string | undefined> { const target = join(this.options.stateDir, "downloads", packageName, version ?? "latest"); return existsSync(join(target, "node_modules", packageName)) ? target : undefined; }
   async discover(): Promise<PluginRecord[]> {
+    await this.loadPluginTrust();
     await mkdir(this.root, { recursive: true });
     await this.discoverNpmPackages();
     await this.discoverManagedPackages();
@@ -74,6 +106,7 @@ export class PluginManager {
         if (await this.hasManifest(dir)) await this.discoverDirectory(dir, `${id.name}/${version.name}`);
       }
     }
+    await this.resolvePendingPublisherLookups();
     return this.list();
   }
   list(): PluginRecord[] { return [...this.plugins.values()].map(({ record }) => ({ ...record, capabilities: [...record.capabilities], dependencyStatus: this.dependencyStatus(record) })); }
@@ -162,6 +195,7 @@ export class PluginManager {
       if (manifest.id !== name.slice("agent-bridge-".length) || manifest.version !== meta.version || (meta.agentBridge.type && meta.agentBridge.type !== manifest.type)) throw new AgentError("npm 包与插件清单不匹配");
       this.validateCandidate(manifest, meta.agentBridge);
       await this.discoverDirectory(directory, name, manifestFile);
+      await this.resolvePendingPublisherLookups();
       const record = this.plugins.get(manifest.id)?.record;
       if (!record) throw new AgentError("插件发现失败");
       this.log("info", `插件安装成功：${manifest.id}`, { packageName, version: record.version }, "插件安装");
@@ -390,20 +424,65 @@ export class PluginManager {
         if (meta.agentBridge?.plugin) await this.discoverDirectory(directory, name, resolve(directory, meta.agentBridge.plugin));
       } catch { /* 无效包由安装时报告 */ }
     }
+    await this.resolvePendingPublisherLookups();
   }
   private async discoverDirectory(directory: string, label: string, manifestFile = join(directory, "plugin.json")): Promise<void> {
     try {
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
       if (this.plugins.has(manifest.id)) return;
-      let packageName: string | undefined; let publisher: string | undefined; let coreConstraint: string | undefined;
-      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; _npmUser?: { name?: string }; maintainers?: Array<{ name?: string }>; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; publisher = packageJson._npmUser?.name ?? packageJson.maintainers?.[0]?.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
+      let packageName: string | undefined; let coreConstraint: string | undefined;
+      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
       const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
       const error = coreConstraint && !satisfiesVersion(coreVersion, coreConstraint) ? `核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}` : undefined;
-      const trustedNames = new Set((process.env.AGENT_BRIDGE_TRUSTED_PACKAGES ?? "").split(",").map((name) => name.trim()).filter(Boolean));
-      const trusted = Boolean(packageName && trustedNames.has(packageName));
-      this.plugins.set(manifest.id, { record: { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName, publisher, trusted, autoUpdate: trusted } : {}), ...(coreConstraint ? { coreConstraint } : {}), ...(error ? { error } : {}) } });
+      const record: PluginRecord = { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName } : {}), ...(coreConstraint ? { coreConstraint } : {}), ...(error ? { error } : {}) };
+      this.applyPluginTrust(record);
+      this.plugins.set(manifest.id, { record });
+      if (packageName && /^agent-bridge-[a-z0-9-]+$/.test(packageName)) {
+        const pending = this.lookupPublisher(packageName, manifest.version).then((name) => {
+          if (!name) return;
+          record.publisher = name;
+          this.applyPluginTrust(record);
+        }).catch((lookupError) => {
+          this.log("warn", `无法查询插件 npm 提供者：${manifest.id}`, { packageName, error: lookupError instanceof Error ? lookupError.message : String(lookupError) }, "插件信任");
+        }).finally(() => this.pendingPublisherLookups.delete(pending));
+        this.pendingPublisherLookups.add(pending);
+      }
     } catch (error) { throw new AgentError(`invalid plugin ${label}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
   }
+  private async loadPluginTrust(): Promise<void> {
+    if (this.trustLoaded) return;
+    try {
+      const value = JSON.parse(await readFile(join(this.options.stateDir, "plugin-trust.json"), "utf8"));
+      this.trustConfig = mergeDefaultPluginTrustConfig(validatePluginTrustConfig(value));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.log("warn", "插件信任配置无效，已使用默认设置", { error: error instanceof Error ? error.message : String(error) }, "插件信任");
+      this.trustConfig = defaultPluginTrustConfig();
+    }
+    this.trustLoaded = true;
+  }
+  private applyPluginTrust(record: PluginRecord): void {
+    if (!record.packageName) return;
+    const provider = record.publisher ? normalizeProvider(record.publisher) : undefined;
+    const legacyTrusted = (process.env.AGENT_BRIDGE_TRUSTED_PACKAGES ?? "").split(",").map((name) => name.trim()).includes(record.packageName);
+    const decision = this.trustConfig.plugins[record.id]
+      ?? (provider ? this.trustConfig.providers[provider] : undefined)
+      ?? (legacyTrusted ? "allow" : undefined)
+      ?? "deny";
+    record.trusted = decision === "allow";
+    record.autoUpdate = decision === "allow";
+  }
+  private async lookupPublisher(packageName: string, version: string): Promise<string | undefined> {
+    const cacheKey = `${packageName}@${version}`;
+    const cached = this.publisherLookups.get(cacheKey);
+    if (cached) return cached;
+    const lookup = (this.options.publisherResolver ?? resolveNpmPublisher)(packageName, version).then((name) => name?.trim() || undefined).catch((error) => {
+      this.publisherLookups.delete(cacheKey);
+      throw error;
+    });
+    this.publisherLookups.set(cacheKey, lookup);
+    return lookup;
+  }
+  private async resolvePendingPublisherLookups(): Promise<void> { await Promise.all([...this.pendingPublisherLookups]); }
   private checkCompatibility(record: PluginRecord): { ok: boolean; reason?: string } {
     const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
     if (record.coreConstraint && !satisfiesVersion(coreVersion, record.coreConstraint)) return { ok: false, reason: `核心版本 ${coreVersion} 不满足插件要求 ${record.coreConstraint}` };
@@ -432,3 +511,35 @@ export class PluginManager {
 }
 
 function isUpdatePolicy(value: unknown): value is UpdatePolicy { return Boolean(value && typeof value === "object" && ["auto-install", "download-only", "manual"].includes((value as { mode?: unknown }).mode as string)); }
+
+function defaultPluginTrustConfig(): PluginTrustConfig { return { providers: { m2lihui: "allow" }, plugins: {} }; }
+function mergeDefaultPluginTrustConfig(value: PluginTrustConfig): PluginTrustConfig { return { providers: { m2lihui: "allow", ...value.providers }, plugins: { ...value.plugins } }; }
+function normalizeProvider(value: string): string { return value.trim().toLowerCase(); }
+function validatePluginTrustConfig(value: unknown): PluginTrustConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new AgentError("插件信任配置必须是对象");
+  const source = value as { providers?: unknown; plugins?: unknown };
+  if (Object.keys(value).some((key) => key !== "providers" && key !== "plugins")) throw new AgentError("插件信任配置包含未知字段");
+  const readDecisions = (input: unknown, label: string, normalize: boolean): Record<string, TrustDecision> => {
+    if (input === undefined) return {};
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new AgentError(`${label}设置必须是对象`);
+    const entries = Object.entries(input);
+    if (entries.length > 500) throw new AgentError(`${label}设置数量超出限制`);
+    const result: Record<string, TrustDecision> = {};
+    for (const [rawName, decision] of entries) {
+      const name = normalize ? normalizeProvider(rawName) : rawName;
+      if (!/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(name)) throw new AgentError(`${label}名称无效：${rawName}`);
+      if (decision !== "allow" && decision !== "deny") throw new AgentError(`${label}信任值只能是 allow 或 deny`);
+      result[name] = decision;
+    }
+    return result;
+  };
+  return { providers: readDecisions(source.providers, "提供者", true), plugins: readDecisions(source.plugins, "插件", false) };
+}
+
+async function resolveNpmPublisher(packageName: string, version: string): Promise<string | undefined> {
+  const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}`, { signal: AbortSignal.timeout(5_000) });
+  if (!response.ok) throw new Error(`npm 查询失败：HTTP ${response.status}`);
+  const metadata = await response.json() as { versions?: Record<string, { _npmUser?: { name?: string } }>; maintainers?: Array<{ name?: string }> };
+  const publisher = metadata.versions?.[version]?._npmUser?.name ?? metadata.maintainers?.[0]?.name;
+  return typeof publisher === "string" ? publisher : undefined;
+}

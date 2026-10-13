@@ -45,6 +45,88 @@ test("插件版本约束支持常用比较符", () => {
   assert.equal(satisfiesVersion("1.0.0", "=1.0.0"), true);
 });
 
+test("npm 提供者信任默认允许 m2lihui 并拒绝未知提供者", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-trust-default-"));
+  const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;
+  try {
+    process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = "";
+    for (const [id, publisher] of [["personal", "m2lihui"], ["thirdparty", "someone-else"]]) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: `agent-bridge-${id}`, version: "1.0.0", _npmUser: { name: publisher } }));
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    }
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async (name) => name.endsWith("thirdparty") ? "someone-else" : "m2lihui" });
+    await manager.discover();
+    assert.equal(manager.list().find((item) => item.id === "personal")?.autoUpdate, true);
+    assert.equal(manager.list().find((item) => item.id === "thirdparty")?.autoUpdate, false);
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_TRUSTED_PACKAGES; else process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("插件信任设置按插件优先于提供者并在重启后保留", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-trust-persist-"));
+  const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;
+  try {
+    process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = "";
+    for (const id of ["allow-one", "deny-one"]) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: `agent-bridge-${id}`, version: "1.0.0", _npmUser: { name: "m2lihui" } }));
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    }
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async (name) => name.endsWith("thirdparty") ? "someone-else" : "m2lihui" });
+    await manager.discover();
+    await manager.savePluginTrust({ providers: { m2lihui: "deny" }, plugins: { "allow-one": "allow" } });
+    assert.equal(manager.list().find((item) => item.id === "allow-one")?.autoUpdate, true);
+    assert.equal(manager.list().find((item) => item.id === "deny-one")?.autoUpdate, false);
+    await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "deny-one": "deny" } });
+    assert.equal(manager.list().find((item) => item.id === "deny-one")?.autoUpdate, false);
+
+    const restarted = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async (name) => name.endsWith("thirdparty") ? "someone-else" : "m2lihui" });
+    await restarted.discover();
+    assert.equal(restarted.list().find((item) => item.id === "deny-one")?.autoUpdate, false);
+    assert.equal(restarted.list().find((item) => item.id === "allow-one")?.autoUpdate, true);
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_TRUSTED_PACKAGES; else process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("npm 提供者查询失败不阻塞发现且默认拒绝自动升级", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-trust-registry-error-"));
+  try {
+    const dir = join(root, "plugins", "unknown"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-unknown", version: "1.0.0" }));
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "unknown", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => { throw new Error("registry unavailable"); } });
+    const plugins = await manager.discover();
+    assert.equal(plugins[0].status, "discovered");
+    assert.equal(plugins[0].autoUpdate, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("旧包名可信名单仍然有效且明确的提供者拒绝优先", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-trust-legacy-"));
+  const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;
+  try {
+    process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = "agent-bridge-legacy,agent-bridge-denied";
+    for (const id of ["legacy", "denied"]) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: `agent-bridge-${id}`, version: "1.0.0" }));
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    }
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "outside" });
+    await manager.discover();
+    assert.equal(manager.list().find((item) => item.id === "legacy")?.autoUpdate, true);
+    await manager.savePluginTrust({ providers: { outside: "deny" }, plugins: {} });
+    assert.equal(manager.list().find((item) => item.id === "denied")?.autoUpdate, false);
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_BRIDGE_TRUSTED_PACKAGES; else process.env.AGENT_BRIDGE_TRUSTED_PACKAGES = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("从没有 package.json 的计划任务目录启动插件", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-task-cwd-"));
   const previous = process.cwd();

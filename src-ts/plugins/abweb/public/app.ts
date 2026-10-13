@@ -1,5 +1,5 @@
 (() => {
-  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string } };
+  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string } };
   const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const pluginsNode = node<HTMLTableSectionElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
@@ -17,12 +17,17 @@
   const versionsNode = node<HTMLDivElement>("#versions");
   const policyNode = node<HTMLSelectElement>("#update-policy");
   const policyStatusNode = node<HTMLSpanElement>("#update-policy-status");
+  const trustProvidersNode = node<HTMLTableSectionElement>("#trust-providers");
+  const trustPluginsNode = node<HTMLTableSectionElement>("#trust-plugins");
+  const trustStatusNode = node<HTMLSpanElement>("#plugin-trust-status");
   const loginExpiry = Number(localStorage.getItem("mab-login-expires-at") ?? 0);
   if (loginExpiry <= Date.now()) { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); }
   let authToken = localStorage.getItem("mab-login-token") ?? "";
   let plugins: Plugin[] = [];
   let selectedChannelId = "";
   let pluginVersions: Record<string, any> = {};
+  let pluginTrustConfig: { providers: Record<string, "allow" | "deny">; plugins: Record<string, "allow" | "deny"> } = { providers: {}, plugins: {} };
+  let pluginTrustDirty = false;
   let logPage = 1;
   let logHasNext = false;
   let loading = false;
@@ -82,8 +87,8 @@
     loading = true;
     try {
       error("");
-      const [health, plugins, messages, versions, policy, sessions] = await Promise.all([
-        request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"),
+      const [health, plugins, messages, versions, policy, sessions, trust] = await Promise.all([
+        request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"), request("/api/plugin-trust"),
       ]);
       policyNode.value = policy.mode; policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
       renderVersions(versions);
@@ -91,6 +96,7 @@
       node<HTMLElement>("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
       node<HTMLElement>("#access-panel").hidden = true;
       const installed: Plugin[] = plugins.plugins ?? [];
+      renderPluginTrust(trust);
       renderPlugins(installed);
       renderChannels(installed);
       renderMessages(messages.messages ?? []);
@@ -132,6 +138,35 @@
       return row;
     }));
     if (!entries.length) versionsNode.textContent = "尚未检查版本";
+  }
+  function renderPluginTrust(data: any): void {
+    if (pluginTrustDirty) return;
+    pluginTrustConfig = structuredClone(data.config ?? { providers: {}, plugins: {} });
+    trustProvidersNode.replaceChildren();
+    for (const provider of data.providers ?? []) {
+      const row = document.createElement("tr");
+      const name = document.createElement("td"); name.textContent = provider.name;
+      const current = document.createElement("td"); current.textContent = provider.trusted ? "可信" : "不可信";
+      const action = document.createElement("td");
+      const select = document.createElement("select"); select.setAttribute("aria-label", `${provider.name} 提供者信任策略`);
+      for (const [value, label] of [["inherit", "使用默认"], ["allow", "信任并自动升级"], ["deny", "取消信任"]]) { const option = document.createElement("option"); option.value = value; option.textContent = label; select.append(option); }
+      select.value = provider.decision;
+      select.onchange = () => { pluginTrustDirty = true; if (select.value === "inherit") delete pluginTrustConfig.providers[provider.name]; else pluginTrustConfig.providers[provider.name] = select.value as "allow" | "deny"; };
+      action.append(select); row.append(name, current, action); trustProvidersNode.append(row);
+    }
+    trustPluginsNode.replaceChildren();
+    for (const entry of data.entries ?? []) {
+      const row = document.createElement("tr");
+      for (const value of [entry.id, entry.packageName ?? "非 npm 插件", entry.publisher ?? "未知提供者", entry.autoUpdate ? "允许" : "禁止"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+      const action = document.createElement("td");
+      const select = document.createElement("select"); select.setAttribute("aria-label", `${entry.id} 插件自动升级策略`);
+      for (const [value, label] of [["inherit", "继承提供者"], ["allow", "允许自动升级"], ["deny", "禁止自动升级"]]) { const option = document.createElement("option"); option.value = value; option.textContent = label; select.append(option); }
+      select.value = entry.pluginOverride ?? "inherit";
+      select.onchange = () => { pluginTrustDirty = true; if (select.value === "inherit") delete pluginTrustConfig.plugins[entry.id]; else pluginTrustConfig.plugins[entry.id] = select.value as "allow" | "deny"; };
+      action.append(select); row.append(action); trustPluginsNode.append(row);
+    }
+    trustStatusNode.textContent = "";
+    if (!(data.entries ?? []).length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 5; cell.textContent = "暂无可管理的 npm 插件"; row.append(cell); trustPluginsNode.append(row); }
   }
   function renderPlugins(items: Plugin[]): void {
     plugins = items;
@@ -200,6 +235,7 @@
   node<HTMLButtonElement>("#refresh").onclick = () => void load();
   node<HTMLButtonElement>("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(() => load()).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#save-plugin-trust").onclick = () => { const button = node<HTMLButtonElement>("#save-plugin-trust"); button.disabled = true; trustStatusNode.textContent = "正在保存…"; void request("/api/plugin-trust", "PATCH", pluginTrustConfig).then(() => { pluginTrustDirty = false; trustStatusNode.textContent = "信任设置已保存"; return load(false); }).catch((cause) => { trustStatusNode.textContent = String(cause); }).finally(() => { button.disabled = false; }); };
   node<HTMLButtonElement>("#update-core").onclick = () => { if (confirm("确认升级后台并自动重启？")) void request("/api/update", "POST", {}).then(() => { error("后台正在升级，页面将在几秒后恢复"); }).catch((cause) => error(String(cause))); };
   node<HTMLButtonElement>("#pair-button").onclick = () => {
     const code = pairCodeNode.value.trim();
