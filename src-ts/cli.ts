@@ -4,7 +4,7 @@ import { request as httpRequest } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { ControlServer } from "./control-server";
 import { DshAgent } from "./dsh-agent";
@@ -66,9 +66,48 @@ async function pair(): Promise<number> {
 
 async function update(): Promise<number> {
   if (process.platform !== "win32") { console.error("当前平台未配置后台升级器"); return 2; }
+  await stopDaemon();
   await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000 });
-  await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"]);
-  console.log("核心已更新，已请求 mab 计划任务重新启动");
+  await startDaemon();
+  console.log("核心已更新，旧 daemon 已结束并启动新版本");
+  return 0;
+}
+
+async function stopDaemon(): Promise<void> {
+  let pid: number | undefined;
+  try {
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number };
+    if (Number.isInteger(address.pid) && address.pid! > 0) pid = address.pid;
+  } catch { /* 地址文件不存在时继续尝试计划任务 */ }
+  if (pid && process.platform === "win32") {
+    try { await execFileAsync("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { timeout: 15_000 }); } catch { /* 进程已退出 */ }
+  } else if (pid) {
+    try { process.kill(pid); } catch { /* 进程已退出 */ }
+  }
+  if (process.platform === "win32") {
+    try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000 }); } catch { /* 任务不存在或已停止 */ }
+  }
+  try { await rm(resolve(stateDirectory(), "daemon-address.json"), { force: true }); } catch { /* 忽略清理失败 */ }
+}
+
+async function startDaemon(): Promise<void> {
+  if (process.platform === "win32") {
+    try { await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"], { timeout: 15_000 }); return; } catch { /* 计划任务不存在时回退到直接启动 */ }
+  }
+  const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true });
+  child.unref();
+}
+
+async function stop(): Promise<number> {
+  await stopDaemon();
+  console.log("旧 daemon 已停止");
+  return 0;
+}
+
+async function restart(): Promise<number> {
+  await stopDaemon();
+  await startDaemon();
+  console.log("旧 daemon 已结束，已启动新 daemon");
   return 0;
 }
 
@@ -182,11 +221,13 @@ async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args.includes("pair")) return pair();
   if (args[0] === "status") return status();
+  if (args[0] === "stop") return stop();
+  if (args[0] === "restart") return restart();
   if (args[0] === "update") return update();
   const selfTestIndex = args.indexOf("--self-test");
   if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
-  if (args.includes("--serve") || args.includes("start")) return serve();
-  console.error("用法：mab start | mab status | mab --self-test <任务>");
+  if (args.includes("--serve") || args.includes("start")) { await stopDaemon(); return serve(); }
+  console.error("用法：mab start | mab stop | mab restart | mab update | mab status | mab --self-test <任务>");
   return 2;
 }
 
