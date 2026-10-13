@@ -96,7 +96,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.relayTarget = relayTarget === "dsh" ? relayTarget : undefined;
       this.callPlugin = context.callPlugin;
       this.pluginStatus = context.pluginStatus;
-      this.activeCdpPort = this.configuredCdpPort ?? resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", qwenworkManifest.defaults.cdpPort);
+      this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
       if (!this.relayTarget) {
         const client = this.injectedClient ?? new QwenCdpClient({
           port: this.activeCdpPort,

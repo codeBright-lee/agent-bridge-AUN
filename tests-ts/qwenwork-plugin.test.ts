@@ -16,7 +16,7 @@ test("桌面插件端口按配置、守护进程运行时、环境变量和默�
   const original = process.env.QWEN_CDP_PORT;
   process.env.QWEN_CDP_PORT = "9238";
   try {
-    assert.equal(resolveRuntimePort({ cdpPort: 9240 }, { ports: { qwenwork: 9239 } }, "qwenwork", "QWEN_CDP_PORT", 9228), 9240);
+    assert.equal(resolveRuntimePort({ cdpPort: 9240 }, { ports: { qwenwork: 9239 } }, "qwenwork", "QWEN_CDP_PORT", 9228), 9239);
     assert.equal(resolveRuntimePort({}, { ports: { qwenwork: 9239 } }, "qwenwork", "QWEN_CDP_PORT", 9228), 9239);
     assert.equal(resolveRuntimePort({}, undefined, "qwenwork", "QWEN_CDP_PORT", 9228), 9238);
   } finally {

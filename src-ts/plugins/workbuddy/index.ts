@@ -55,7 +55,7 @@ export class WorkbuddyPlugin {
       if (!this.cliPath) throw new Error("未找到 CodeBuddy CLI，请配置 cliPath");
       return;
     }
-    const port = this.options.cdpPort ?? resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", 9229);
+    const port = resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", this.options.cdpPort ?? 9229);
     this.client = this.options.client ?? new WorkbuddyCdpClient({ port });
     try { await this.connectOrStart(config, context.logger, port); }
     catch (error) {
