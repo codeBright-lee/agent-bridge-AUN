@@ -6,6 +6,7 @@ import { configureAidForPlugin } from "../src-ts/plugins/aun/evolcore";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { PluginManager } from "../src-ts/plugin-manager";
 
 test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
@@ -211,9 +212,42 @@ test("配对码只能从本机取得且只能兑换一次", async () => {
       return response.statusCode;
     };
     assert.equal(await checkRemote(), 200);
-    (server as any).pairedTokens.set(token, Date.now() - 1);
+    (server as any).pairedTokens.set(createHash("sha256").update(token).digest("hex"), Date.now() - 1);
     assert.equal(await checkRemote(), 401);
   } finally { await server.stop(); }
+});
+
+test("配对登录重启后保留原24小时期限且过期后拒绝访问", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "mab-login-"));
+  const sessionFile = join(directory, "paired-sessions.json");
+  const manager = { list: () => [], dispatchHttp: async () => false } as any;
+  const options = { manager, host: "127.0.0.1", port: 0, token: "before", sessionFile };
+  let server = new ControlServer(options);
+  try {
+    const address = await server.start();
+    const base = `http://${address.host}:${address.port}`;
+    const { code } = await (await fetch(`${base}/api/pair-code`)).json() as { code: string };
+    const response = await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    const { token, expiresAt } = await response.json() as { token: string; expiresAt: number };
+    const check = async () => {
+      const res: any = { setHeader() {}, end() {} };
+      await (server as any).handle({ url: "/api/health", method: "GET", headers: { host: "localhost", authorization: `Bearer ${token}` }, socket: { remoteAddress: "192.168.31.10" } }, res);
+      return res.statusCode;
+    };
+    await server.stop();
+    server = new ControlServer({ ...options, token: "after" });
+    await server.start();
+    assert.equal(await check(), 200);
+    const stored = JSON.parse(await import("node:fs/promises").then(fs => fs.readFile(sessionFile, "utf8")));
+    const hash = createHash("sha256").update(token).digest("hex");
+    assert.equal(stored[hash], expiresAt);
+    assert.ok(!JSON.stringify(stored).includes(token), "磁盘不保存原始登录令牌");
+    await server.stop();
+    await writeFile(sessionFile, JSON.stringify({ [hash]: Date.now() - 1 }));
+    server = new ControlServer(options);
+    await server.start();
+    assert.equal(await check(), 401);
+  } finally { await server.stop(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test("配对码连续失败五次后必须从本机重新获取", async () => {

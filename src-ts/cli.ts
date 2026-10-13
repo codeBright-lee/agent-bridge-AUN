@@ -115,7 +115,7 @@ async function serve(): Promise<number> {
   }
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
   if (port > 0 && !fallbackPorts.length) fallbackPorts.push(0);
-  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN });
+  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json") });
   const address = await server.start();
   const addressFile = resolve(stateDirectory(), "daemon-address.json");
   await mkdir(stateDirectory(), { recursive: true });

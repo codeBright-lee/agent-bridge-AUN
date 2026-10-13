@@ -1,6 +1,8 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
-import { randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { PluginManager } from "./plugin-manager";
 import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
@@ -8,7 +10,7 @@ export { listExistingAids } from "./local-aids";
 
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
 
-export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; }
+export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; }
 export interface ControlAddress { host: string; port: number; }
 export class ControlServer {
   private readonly server: Server;
@@ -16,10 +18,20 @@ export class ControlServer {
   private pairingCode = String(randomInt(0, 1_000_000)).padStart(6, "0");
   private pairingExpiresAt = Date.now() + 10 * 60 * 1000;
   private readonly pairedTokens = new Map<string, number>();
+  private sessionWrite: Promise<void> = Promise.resolve();
   private pairingUsed = false;
   private pairingFailures = 0;
   constructor(private readonly options: ControlServerOptions) { this.server = createServer((req, res) => { void this.handle(req, res); }); }
   async start(): Promise<ControlAddress> {
+    if (this.options.sessionFile) {
+      let stored: Record<string, unknown> = {};
+      try { stored = JSON.parse(await readFile(this.options.sessionFile, "utf8")); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      this.pairedTokens.clear();
+      for (const [hash, expiry] of Object.entries(stored)) {
+        if (/^[a-f0-9]{64}$/.test(hash) && typeof expiry === "number" && Number.isFinite(expiry) && expiry > Date.now()) this.pairedTokens.set(hash, expiry);
+      }
+    }
     const host = this.options.host ?? "127.0.0.1";
     const candidates = [this.options.port ?? 0, ...(this.options.fallbackPorts ?? [])];
     for (const port of candidates) {
@@ -45,6 +57,20 @@ export class ControlServer {
     throw new Error("后台监听失败");
   }
   async stop(): Promise<void> { if (!this.server.listening) return; await new Promise<void>((resolve, reject) => this.server.close((error) => error ? reject(error) : resolve())); }
+  private async saveSessions(): Promise<void> {
+    const file = this.options.sessionFile;
+    if (!file) return;
+    const pending = this.sessionWrite.catch(() => undefined).then(async () => {
+      await mkdir(dirname(file), { recursive: true });
+      const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify(Object.fromEntries(this.pairedTokens)), { mode: 0o600 });
+        await rename(temporary, file);
+      } finally { await rm(temporary, { force: true }); }
+    });
+    this.sessionWrite = pending;
+    await pending;
+  }
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`); const method = req.method ?? "GET"; const parts = url.pathname.split("/").filter(Boolean);
@@ -69,11 +95,14 @@ export class ControlServer {
         const token = randomBytes(32).toString("hex");
         const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
         for (const [storedToken, expiry] of this.pairedTokens) if (expiry <= Date.now()) this.pairedTokens.delete(storedToken);
-        this.pairedTokens.set(token, expiresAt);
+        const hash = createHash("sha256").update(token).digest("hex");
+        this.pairedTokens.set(hash, expiresAt);
+        try { await this.saveSessions(); }
+        catch (error) { this.pairedTokens.delete(hash); throw error; }
         return this.json(res, 200, { ok: true, token, expiresAt });
       }
       const authorization = req.headers.authorization;
-      const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(authorization.slice(7)) ?? 0) > Date.now());
+      const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(createHash("sha256").update(authorization.slice(7)).digest("hex")) ?? 0) > Date.now());
       if (this.options.token && !isLoopback(req.socket.remoteAddress) && !authorized && !(method === "GET" && url.pathname.startsWith("/abweb"))) return this.json(res, 401, { error: "unauthorized" });
       if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
         const id = decodeURIComponent(parts[2]);
