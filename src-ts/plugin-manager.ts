@@ -180,6 +180,10 @@ export class PluginManager {
   private async startWithDependencies(id: string, path: Set<string>): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance && loaded.record.status === "ready") return;
+    if (loaded.instance) {
+      try { await loaded.instance.deactivate("reload"); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
+      this.unregisterHttpRoutes(id); loaded.instance = undefined;
+    }
     if (path.has(id)) { const reason = `插件存在循环依赖：${[...path, id].join(" -> ")}`; loaded.record.status = "failed"; loaded.record.error = reason; throw new AgentError(reason); }
     const compatibility = this.checkCompatibility(loaded.record);
     loaded.record.compatibility = compatibility;
@@ -187,8 +191,9 @@ export class PluginManager {
     const next = new Set(path); next.add(id);
     for (const dependency of Object.keys(loaded.record.manifest.dependencies ?? {})) await this.startWithDependencies(dependency, next);
     loaded.record.status = "starting";
+    let instance: Plugin | undefined;
     try {
-      const instance = await this.load(loaded.record);
+      instance = await this.load(loaded.record);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
       const configPath = join(dataDir, "config.json"); let config: Record<string, unknown> = {};
       try { config = JSON.parse(await readFile(configPath, "utf8")); } catch { /* defaults */ }
@@ -229,7 +234,14 @@ export class PluginManager {
       });
       loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
-    } catch (error) { loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); this.log("error", `插件启动失败：${id}`, { error: loaded.record.error }, "插件生命周期"); throw error; }
+    } catch (error) {
+      if (instance) {
+        try { await instance.deactivate("reload"); } catch (cleanupError) { this.log("warn", `插件启动失败后的清理失败：${id}`, { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }, "插件生命周期"); }
+        this.unregisterHttpRoutes(id);
+      }
+      loaded.instance = undefined;
+      loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); this.log("error", `插件启动失败：${id}`, { error: loaded.record.error }, "插件生命周期"); throw error;
+    }
   }
   async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop"): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);

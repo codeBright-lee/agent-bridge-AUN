@@ -75,7 +75,7 @@
   }
   function button(label: string, title: string, run: () => Promise<void>): HTMLButtonElement {
     const item = document.createElement("button"); item.type = "button"; item.textContent = label; item.title = title;
-    item.onclick = () => { void run().catch((cause) => error(String(cause))); }; return item;
+    item.onclick = () => { item.disabled = true; void run().catch((cause) => error(String(cause))).finally(() => { item.disabled = false; void load(false); }); }; return item;
   }
   async function load(refreshCatalog = true): Promise<void> {
     if (loading) return;

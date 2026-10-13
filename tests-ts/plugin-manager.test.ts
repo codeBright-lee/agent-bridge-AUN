@@ -312,3 +312,36 @@ test("插件清单可声明客户端下载地址且校验为 http(s)", async () 
   assert.equal(manifest.clientDownloadUrl, "https://tongyi.aliyun.com/");
   assert.throws(() => validateManifest({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"], clientDownloadUrl: "file:///C:/QwenWorkCN.exe" }), /客户端下载地址/);
 });
+
+test("启动失败清理实例和路由，再次启动及重载可以恢复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-recovery-"));
+  try {
+    const dir = join(root, "recover"); await mkdir(dir);
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "recover", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(dir, "index.js"), `module.exports = class {
+      async activate(ctx) { this.ctx = ctx; ctx.http.register('GET','/partial',(_,res)=>res.end('ok')); if(globalThis.recoveryFail) throw new Error('桌面连接失败'); }
+      async deactivate() { globalThis.recoveryCleaned = (globalThis.recoveryCleaned || 0) + 1; }
+      async health() { return {status: globalThis.recoveryOffline ? 'failed' : 'ready'}; }
+    }`);
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover();
+    (globalThis as any).recoveryFail = true;
+    await assert.rejects(manager.start("recover"), /桌面连接失败/);
+    assert.equal(manager.list()[0].status, "failed");
+    assert.equal((globalThis as any).recoveryCleaned, 1);
+    assert.equal(manager.get("recover")?.instance, undefined);
+    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/partial" } as any, {} as any), false);
+    (globalThis as any).recoveryFail = false;
+    await manager.start("recover");
+    assert.equal(manager.list()[0].status, "ready");
+    assert.equal(manager.list()[0].error, undefined);
+    await manager.stop("recover");
+    (globalThis as any).recoveryFail = true;
+    await assert.rejects(manager.reload("recover"), /桌面连接失败/);
+    (globalThis as any).recoveryFail = false;
+    (globalThis as any).recoveryOffline = false;
+    await manager.reload("recover");
+    assert.equal(manager.list()[0].status, "ready");
+    await manager.stop("recover");
+  } finally { for(const key of ['recoveryFail','recoveryCleaned','recoveryOffline']) delete (globalThis as any)[key]; await rm(root,{recursive:true,force:true}); }
+});
