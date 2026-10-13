@@ -127,6 +127,19 @@ test("旧包名可信名单仍然有效且明确的提供者拒绝优先", async
   }
 });
 
+test("插件清单伪造的发布者不会绕过 registry 信任判断", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-trust-forged-publisher-"));
+  try {
+    const dir = join(root, "plugins", "forged"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-forged", version: "1.0.0", _npmUser: { name: "m2lihui" } }));
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "forged", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "outside" });
+    await manager.discover();
+    assert.equal(manager.list()[0].publisher, "outside");
+    assert.equal(manager.list()[0].autoUpdate, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("从没有 package.json 的计划任务目录启动插件", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-task-cwd-"));
   const previous = process.cwd();

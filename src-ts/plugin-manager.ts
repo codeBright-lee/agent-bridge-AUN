@@ -120,6 +120,7 @@ export class PluginManager {
   }
   async checkPackageUpdates(): Promise<PackageVersionStatus[]> {
     await this.versions.load();
+    await this.refreshPluginPublishers();
     const core = JSON.parse(await readFile(resolve(__dirname, "../../package.json"), "utf8")) as { version: string };
     return Promise.all([this.versions.checkPackage("mu-agent-bridge", core.version), ...this.list().map(async (record) => {
       const info = this.packageInfo(record.id);
@@ -483,6 +484,16 @@ export class PluginManager {
     return lookup;
   }
   private async resolvePendingPublisherLookups(): Promise<void> { await Promise.all([...this.pendingPublisherLookups]); }
+  private async refreshPluginPublishers(): Promise<void> {
+    const pending: Promise<void>[] = [];
+    for (const { record } of this.plugins.values()) {
+      if (!record.packageName || !/^agent-bridge-[a-z0-9-]+$/.test(record.packageName)) continue;
+      pending.push(this.lookupPublisher(record.packageName, record.version).then((publisher) => {
+        if (publisher && publisher !== record.publisher) { record.publisher = publisher; this.applyPluginTrust(record); }
+      }).catch(() => undefined));
+    }
+    await Promise.all(pending);
+  }
   private checkCompatibility(record: PluginRecord): { ok: boolean; reason?: string } {
     const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
     if (record.coreConstraint && !satisfiesVersion(coreVersion, record.coreConstraint)) return { ok: false, reason: `核心版本 ${coreVersion} 不满足插件要求 ${record.coreConstraint}` };
