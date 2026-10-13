@@ -30,6 +30,7 @@ export interface SshOptions {
 export const editorSelector = '[data-codex-composer="true"][contenteditable="true"]';
 export const turnSelector = '[data-chatgpt-conversation-turn="true"]';
 export const userBubbleSelector = "[data-user-message-bubble]";
+const assistantMessageSelector = '[data-markdown-text-style="assistant-message"]';
 const turnIdAttribute = "data-chatgpt-conversation-turn-id";
 const contentUnitSelector = "[data-content-search-unit-key]";
 const sendButtonSelector = 'button[aria-label="Send"], button[aria-label="发送"]';
@@ -114,7 +115,10 @@ export class ChatgptCdpClient implements ChatgptClient {
         });
         if (!response.ok) throw new Error(`ChatGPT CDP /json HTTP ${response.status}`);
         const targets = await response.json() as Target[];
-        const page = targets.find((target) => target.type === "page" && /chatgpt|codex/i.test(`${target.title} ${target.url}`));
+        const page = targets.find((target) => target.type === "page" && (
+          /chatgpt|codex/i.test(`${target.title} ${target.url}`)
+          || target.url === "app://-/index.html"
+        ));
         if (page?.webSocketDebuggerUrl) return page;
         last = new Error(`未找到 ChatGPT/Codex 页面 target（端口 ${this.port}）`);
       } catch (error) {
@@ -137,6 +141,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
+    const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length`));
 
     const ready = await this.evaluate(`(() => {
       const editor = document.querySelector(${JSON.stringify(editorSelector)});
@@ -191,7 +196,13 @@ export class ChatgptCdpClient implements ChatgptClient {
           const fresh = oldIndex < 0 || index >= before.length || users.length > (old?.users ?? 0);
           return fresh && users.item(users.length - 1)?.innerText.trim() === ${JSON.stringify(text.trim())};
         });
-        if (!turn) return JSON.stringify({ reply: "", active: false });
+        if (!turn) {
+          const assistants = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
+          const fallback = assistants.length > ${beforeAssistantCount}
+            ? assistants.at(-1)?.innerText.trim() ?? ""
+            : "";
+          return JSON.stringify({ reply: fallback, active: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) });
+        }
         const user = turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).item(turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length - 1);
         const unit = user?.closest(${JSON.stringify(contentUnitSelector)});
         const units = [...turn.querySelectorAll(${JSON.stringify(contentUnitSelector)})];

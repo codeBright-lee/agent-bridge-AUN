@@ -33,6 +33,21 @@ test("ChatGPT CDP 客户端选择 ChatGPT 页面并建立 WebSocket", async () =
   client.close();
 });
 
+test("ChatGPT/Codex 桌面端使用 app 页面 target 时可以连接", async () => {
+  let connectedUrl = "";
+  const client = new ChatgptCdpClient({
+    timeoutMs: 100,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "请只回复：CDP连通测试成功", url: "app://-/index.html", webSocketDebuggerUrl: "ws://127.0.0.1:9230/devtools/page/2" }])),
+    webSocketFactory: (url) => {
+      connectedUrl = url.toString();
+      return { set onmessage(_: unknown) {}, set onclose(_: unknown) {}, set onerror(_: unknown) {}, set onopen(handler: () => void) { queueMicrotask(handler); }, close() {}, send() {} } as unknown as WebSocket;
+    },
+  });
+  await client.connect();
+  assert.equal(connectedUrl, "ws://127.0.0.1:9230/devtools/page/2");
+  client.close();
+});
+
 test("ChatGPT CDP 只返回本轮新用户消息之后的回复", async () => {
   let messageHandler: ((event: MessageEvent) => void) | undefined;
   let sentText = "";
