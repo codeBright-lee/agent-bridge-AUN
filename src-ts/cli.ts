@@ -73,7 +73,7 @@ async function update(): Promise<number> {
   return 0;
 }
 
-async function stopDaemon(): Promise<void> {
+async function stopDaemon(stopTask = true): Promise<void> {
   let pid: number | undefined;
   try {
     const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number };
@@ -84,7 +84,7 @@ async function stopDaemon(): Promise<void> {
   } else if (pid) {
     try { process.kill(pid); } catch { /* 进程已退出 */ }
   }
-  if (process.platform === "win32") {
+  if (stopTask && process.platform === "win32") {
     try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000 }); } catch { /* 任务不存在或已停止 */ }
   }
   try { await rm(resolve(stateDirectory(), "daemon-address.json"), { force: true }); } catch { /* 忽略清理失败 */ }
@@ -226,7 +226,7 @@ async function main(): Promise<number> {
   if (args[0] === "update") return update();
   const selfTestIndex = args.indexOf("--self-test");
   if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
-  if (args.includes("--serve") || args.includes("start")) { await stopDaemon(); return serve(); }
+  if (args.includes("--serve") || args.includes("start")) { await stopDaemon(false); return serve(); }
   console.error("用法：mab start | mab stop | mab restart | mab update | mab status | mab --self-test <任务>");
   return 2;
 }
