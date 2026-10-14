@@ -10,7 +10,7 @@
 
 填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。
 
-SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。明确返回待确认的 `ownership_status`、`state` 或 `operation_state` 时返回 HTTP 202 和操作编号，页面不会误报已创建或已连接。当前 SDK 如要求 Owner 确认，插件不会绕过服务端规则。
+SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。创建流程沿用 EvolCore 的 `register(aid)` 普通注册语义，表单中的 Owner AID 只保存为本地归属配置；远端 Owner 关系创建需要 SDK 的 `aid_register_*` 或 `bindAid` 流程，并按协议提供 Owner 签名。
 
 ## 关联与重启
 

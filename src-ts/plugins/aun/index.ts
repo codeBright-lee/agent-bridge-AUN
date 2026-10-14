@@ -13,7 +13,7 @@ import { configureAidForPlugin } from "./evolcore";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
-    register(params: { aid: string; type: string; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
+    register(aid: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
     close(): void | Promise<void>;
@@ -89,10 +89,10 @@ export class AunPlugin implements Plugin {
       this.creating = true;
       try {
         if (!this.identities.has(aid)) {
-          const result = await this.store!.register({ aid, type: "agent", owner });
-          if (!result.ok) throw new Error(registrationError(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
-          const ownership = result.data?.ownership_status ?? result.data?.state ?? result.data?.operation_state;
-          if (ownership && ownership !== "active") return { aid, status: "等待 Owner 确认", operation_id: result.data?.operation_id };
+          // 创建身份沿用 EvolCore 的 legacy 注册流程。Owner AID 是本地归属配置，
+          // 只有明确执行 Owner 关系绑定时才进入 aid_register_* 双签流程。
+          const result = await this.store!.register(aid);
+          if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
           const loaded = this.store!.load(aid);
           if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "注册后未能加载本地身份");
           this.identities.add(aid);
@@ -353,11 +353,4 @@ function safeError(error: unknown): string {
 
 function redact(message: string): string {
   return message.replace(/(private[_ -]?key|seed|token|certificate)\s*[:=]\s*[^\s,;]+/gi, "$1=[已隐藏]");
-}
-
-function registrationError(message: string): string {
-  if (/owner\s+aid\s+has\s+no\s+active\s+owner\s+profile/i.test(message)) {
-    return "Owner AID 没有激活的所有者配置，请使用已经注册并激活 Owner profile 的 AID";
-  }
-  return redact(message);
 }

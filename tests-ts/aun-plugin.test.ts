@@ -108,7 +108,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const sdk = {
     AIDStore: class {
       registered: string[] = [];
-      async register(input: { aid: string; type: string; owner: string }) { calls.push(`register:${input.aid}:${input.owner}`); (this as any).registered.push(input.aid); return registration; }
+      async register(input: string) { calls.push(`register:${input}`); (this as any).registered.push(input); return registration; }
       load(aid: string) { return !loadOk || aid === loadFailAid ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
       list() { return { ok: true, data: { identities: (this as any).registered.map((aid: string) => ({ aid })) } }; }
       close() { calls.push("store.close"); }
@@ -165,13 +165,12 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await assert.rejects(plugin.identity.bind("dsh", "bad", 26107), /AID 格式无效/);
     await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
-    registration = { ok: true, data: { state: "owner_pending", operation_id: "op1" } };
-    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "等待 Owner 确认", operation_id: "op1" });
+    registration = { ok: true, data: {} };
+    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready" });
+    assert.ok(calls.includes("register:pending.agentid.pub"));
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);
     registration = { ok: false, error: { message: "注册失败" } };
     await assert.rejects(plugin.identity.create("failed.agentid.pub", "owner.agentid.pub"), /注册失败/);
-    registration = { ok: false, error: { message: "owner AID has no active owner profile" } };
-    await assert.rejects(plugin.identity.create("profile-missing.agentid.pub", "owner.agentid.pub"), /Owner AID 没有激活的所有者配置/);
     registration = { ok: true, data: {} }; loadOk = false;
     await assert.rejects(plugin.identity.create("missing.agentid.pub", "owner.agentid.pub"), /本地身份不存在/);
     // 断开的 AID 不能关联。
