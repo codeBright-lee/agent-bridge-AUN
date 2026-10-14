@@ -65,11 +65,11 @@ mab start
 `agentBridge.plugin` 声明。新增 npm 包后，重启 daemon 最可靠；已加载插件的代码或配置可通过
 管理 API 的 `POST /api/plugins/:id/reload` 重载。
 
-`mab start` 会并行检查核心包和由 abweb 安装到 mab 状态目录的插件版本，结果保存在
+`mab start` 会并行检查核心包、随包插件和已安装的独立 npm 插件版本，结果保存在
 `state/versions.json`，并由 abweb 的“版本管理”区域显示。插件出现新版本时可在页面点击“升级”；
 新包校验或启动失败会恢复旧目录。Windows `start-mab.ps1` 计划任务启动时执行
 `npm update -g mu-agent-bridge`，新 daemon 健康检查失败会恢复启动器保存的旧核心目录。
-全局单独安装的插件和 Linux 核心自升级当前不由 mab 自动替换。
+运行后每五分钟重复插件版本检测。随包插件保留独立包元数据，默认信任的 `m2lihui` 提供者在 `auto-install` 策略下自动下载、替换及重载；可在 ABWeb 取消信任或改为仅下载、手动安装。新副本放在状态目录并优先加载，原内置目录保留供回滚；配置继续使用原状态目录。核心更新仍需 `mab start` 或显式 `mab update`，Linux 核心自升级当前不由 mab 自动替换。
 
 ## 发布者流程
 
