@@ -26,6 +26,7 @@ for (const id of ids) {
   await rm(join(bundled, "dist"), { recursive: true, force: true });
   await mkdir(bundled, { recursive: true });
   await cp(join(root, "packages", id, "plugin.json"), join(bundled, "plugin.json"));
+  await cp(join(root, "packages", id, "package.json"), join(bundled, "package.json"));
   const sourceSchema = join(root, "plugins", id, "config.schema.json");
   const targetSchema = join(bundled, "config.schema.json");
   if (sourceSchema !== targetSchema) await cp(sourceSchema, targetSchema);

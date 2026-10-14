@@ -91,8 +91,8 @@ export class PluginManager {
   async discover(): Promise<PluginRecord[]> {
     await this.loadPluginTrust();
     await mkdir(this.root, { recursive: true });
-    await this.discoverNpmPackages();
     await this.discoverManagedPackages();
+    await this.discoverNpmPackages();
     for (const id of await readdir(this.root, { withFileTypes: true })) {
       if (!id.isDirectory()) continue;
       const pluginRoot = join(this.root, id.name);
@@ -115,7 +115,7 @@ export class PluginManager {
     const root = resolve(this.options.stateDir, "npm");
     const path = resolve(record.path);
     const managed = path.startsWith(`${root}${sep}`);
-    const packageName = managed ? basename(dirname(dirname(path))) : undefined;
+    const packageName = record.packageName;
     return { packageName: packageName && /^agent-bridge-[a-z0-9-]+$/.test(packageName) ? packageName : undefined, managed, version: record.version };
   }
   async checkPackageUpdates(): Promise<PackageVersionStatus[]> {
@@ -131,11 +131,12 @@ export class PluginManager {
     if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
     if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
-    if (!resolve(loaded.record.path).startsWith(resolve(this.options.stateDir, "npm"))) throw new AgentError("内置插件不能通过 npm 升级");
+    if (loaded.record.packageName !== packageName) throw new AgentError("插件未声明对应的 npm 包，不能通过 npm 升级");
     const prefix = join(this.options.stateDir, "npm", packageName);
     const cached = await this.cachedPackage(packageName, version);
     const staging = cached ?? join(this.options.stateDir, "npm", `.staging-${packageName}-${Date.now()}`);
     const backup = `${prefix}.backup-${Date.now()}`;
+    const hadPrefix = await this.existsDir(prefix);
     let stopped = false;
     this.log("info", `开始升级插件：${id}`, { packageName, version }, "插件升级");
     await mkdir(staging, { recursive: true });
@@ -154,7 +155,8 @@ export class PluginManager {
       this.validateCandidate(manifest, meta.agentBridge);
       await this.stop(id, "reload");
       stopped = true;
-      await rename(prefix, backup); await rename(staging, prefix);
+      if (hadPrefix) await rename(prefix, backup);
+      await rename(staging, prefix);
       this.plugins.delete(id); await this.discoverManagedPackages();
       await this.start(id);
       const record = this.plugins.get(id)!.record;
@@ -165,7 +167,13 @@ export class PluginManager {
     } catch (error) {
       await rm(staging, { recursive: true, force: true });
       if (await this.existsDir(backup)) { await rm(prefix, { recursive: true, force: true }); await rename(backup, prefix); }
-      if (stopped) { this.plugins.delete(id); try { await this.discoverManagedPackages(); await this.start(id); } catch { /* 回滚后仍无法启动时保留原错误 */ } }
+      else if (stopped && !hadPrefix) await rm(prefix, { recursive: true, force: true });
+      if (stopped) {
+        this.plugins.delete(id);
+        loaded.instance = undefined; loaded.record.status = "discovered";
+        this.plugins.set(id, loaded);
+        try { await this.start(id); } catch { /* 回滚后仍无法启动时保留原错误 */ }
+      }
       this.log("error", `插件升级失败并已回滚：${id}`, { packageName, error: error instanceof Error ? error.message : String(error) }, "插件升级");
       throw error;
     }

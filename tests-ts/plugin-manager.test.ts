@@ -4,8 +4,39 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PluginManager } from "../src-ts/plugin-manager";
-import { satisfiesVersion } from "../src-ts/version-manager";
+import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
+
+test("随包插件检查独立 npm 更新，升级后重启仍选新副本，失败恢复内置版本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-bundled-update-"));
+  const stateDir = join(root, "state"); const pluginsDir = join(root, "plugins");
+  const packageName = "agent-bridge-demo";
+  const writePlugin = async (dir: string, version: string, failed = false) => {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: packageName, version, agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(dir, "index.js"), `module.exports = { activate: async()=>{${failed ? 'throw new Error("升级测试失败")' : ''}}, deactivate: async()=>{}, health: async()=>({status:"ready"}) };`);
+  };
+  try {
+    await writePlugin(join(pluginsDir, "demo"), "1.0.0");
+    const versions = new VersionManager({ stateDir, npm: async () => JSON.stringify({ version: "1.0.1" }) });
+    const options = { pluginsDir, stateDir, versions, publisherResolver: async () => "m2lihui" };
+    const manager = new PluginManager(options); await manager.discover(); await manager.start("demo");
+    assert.equal((await manager.checkPackageUpdates()).find((item) => item.packageName === packageName)?.state, "update-available");
+    assert.equal(manager.list()[0].autoUpdate, true);
+    const downloaded = join(root, "downloaded");
+    await writePlugin(join(downloaded, "node_modules", packageName), "1.0.1", true);
+    (manager as any).downloadPackage = async () => downloaded;
+    await assert.rejects(manager.upgradePackage("demo", packageName, "1.0.1"), /升级测试失败/);
+    assert.equal(manager.list()[0].version, "1.0.0"); assert.equal(manager.list()[0].status, "ready");
+    await writePlugin(join(downloaded, "node_modules", packageName), "1.0.1");
+    assert.equal((await manager.upgradePackage("demo", packageName, "1.0.1")).version, "1.0.1");
+    await manager.stop("demo");
+    const restarted = new PluginManager(options); await restarted.discover();
+    assert.equal(restarted.list()[0].version, "1.0.1");
+    assert.equal(restarted.packageInfo("demo").managed, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("通道会话隔离、续接和重启恢复", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-sessions-"));
