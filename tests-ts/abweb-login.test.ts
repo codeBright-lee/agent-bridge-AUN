@@ -28,6 +28,7 @@ test("ABWeb缓存登录在刷新和后台暂时不可用时保留，到期才重
       document: { querySelector: node, createElement: () => new Element(), hidden: false },
       localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
       Date: class extends Date { static now() { return now; } },
+      window: { addEventListener() {} },
       setInterval() {}, confirm: () => false,
       fetch: async (path: string, options: any) => {
         calls.push({ path, token: options.headers.authorization });

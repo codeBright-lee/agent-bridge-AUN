@@ -103,6 +103,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const calls: string[] = [];
   let registration: { ok: boolean; data?: Record<string, unknown>; error?: { message: string } } = { ok: true, data: {} };
   let loadOk = true;
+  let connectError = "";
   let loadFailAid = "";
   const clients: Array<{ handler?: (payload: unknown) => void; emit(payload: unknown): void }> = [];
   const sdk = {
@@ -116,7 +117,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     AUNClient: class {
       constructor() { const current = this as unknown as (typeof clients)[number]; current.emit = (payload) => current.handler?.(payload); clients.push(current); }
       on(_event: string, handler: (payload: unknown) => void) { (this as any).handler = handler; return { unsubscribe() {} }; }
-      async connect() { calls.push("client.connect"); }
+      async connect() { calls.push("client.connect"); if (connectError) throw new Error(connectError); }
       async close() { calls.push("client.close"); }
       async call(method: string, params: { to: string; encrypt: boolean }) { calls.push(`${method}:${params.to}:${params.encrypt}`); }
     },
@@ -169,6 +170,9 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready" });
     assert.ok(calls.includes("register:pending.agentid.pub"));
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);
+    connectError = "no trusted roots available for auth certificate verification";
+    assert.deepEqual(await plugin.identity.create("unconnected.agentid.pub", "owner.agentid.pub"), { aid: "unconnected.agentid.pub", status: "已创建", connection: "degraded", connectionError: connectError });
+    connectError = "";
     registration = { ok: false, error: { message: "注册失败" } };
     await assert.rejects(plugin.identity.create("failed.agentid.pub", "owner.agentid.pub"), /注册失败/);
     registration = { ok: true, data: {} }; loadOk = false;

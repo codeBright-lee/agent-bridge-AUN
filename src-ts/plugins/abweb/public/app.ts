@@ -34,6 +34,21 @@
   const installingPackages = new Set<string>();
 
   function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
+  function showResult(title: string, message: string, failed: boolean): void {
+    node<HTMLElement>("#operation-result-title").textContent = title;
+    const detail = node<HTMLElement>("#operation-result-message");
+    detail.textContent = message; detail.className = failed ? "error" : "";
+    const dialog = node<HTMLDialogElement>("#operation-result");
+    if (!dialog.open) dialog.showModal();
+  }
+  node<HTMLButtonElement>("#operation-result-close").onclick = () => node<HTMLDialogElement>("#operation-result").close();
+  window.addEventListener("message", (event: MessageEvent) => {
+    const frame = channelPanel.querySelector<HTMLIFrameElement>("iframe.channel-frame");
+    if (event.origin !== window.location.origin || !frame || event.source !== frame.contentWindow) return;
+    const result = event.data;
+    if (!result || result.type !== "mab:operation-result" || typeof result.title !== "string" || typeof result.message !== "string" || typeof result.failed !== "boolean") return;
+    showResult(result.title, result.message, result.failed);
+  });
   async function loadCatalog(): Promise<void> {
     const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
     const items: Array<{ name: string; version: string; description: string; type: string }> = result.plugins ?? [];
@@ -80,7 +95,7 @@
   }
   function button(label: string, title: string, run: () => Promise<void>): HTMLButtonElement {
     const item = document.createElement("button"); item.type = "button"; item.textContent = label; item.title = title;
-    item.onclick = () => { item.disabled = true; void run().catch((cause) => error(String(cause))).finally(() => { item.disabled = false; void load(false); }); }; return item;
+    item.onclick = () => { item.disabled = true; void run().catch((cause) => { const message = cause instanceof Error ? cause.message : String(cause); error(message); showResult(`${title}失败`, message, true); }).finally(() => { item.disabled = false; void load(false); }); }; return item;
   }
   async function load(refreshCatalog = true): Promise<void> {
     if (loading) return;

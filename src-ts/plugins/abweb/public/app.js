@@ -35,6 +35,25 @@
     let loading = false;
     const installingPackages = new Set();
     function error(message) { errorNode.textContent = message; errorNode.hidden = !message; }
+    function showResult(title, message, failed) {
+        node("#operation-result-title").textContent = title;
+        const detail = node("#operation-result-message");
+        detail.textContent = message;
+        detail.className = failed ? "error" : "";
+        const dialog = node("#operation-result");
+        if (!dialog.open)
+            dialog.showModal();
+    }
+    node("#operation-result-close").onclick = () => node("#operation-result").close();
+    window.addEventListener("message", (event) => {
+        const frame = channelPanel.querySelector("iframe.channel-frame");
+        if (event.origin !== window.location.origin || !frame || event.source !== frame.contentWindow)
+            return;
+        const result = event.data;
+        if (!result || result.type !== "mab:operation-result" || typeof result.title !== "string" || typeof result.message !== "string" || typeof result.failed !== "boolean")
+            return;
+        showResult(result.title, result.message, result.failed);
+    });
     async function loadCatalog() {
         const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
         const items = result.plugins ?? [];
@@ -113,7 +132,7 @@
         item.type = "button";
         item.textContent = label;
         item.title = title;
-        item.onclick = () => { item.disabled = true; void run().catch((cause) => error(String(cause))).finally(() => { item.disabled = false; void load(false); }); };
+        item.onclick = () => { item.disabled = true; void run().catch((cause) => { const message = cause instanceof Error ? cause.message : String(cause); error(message); showResult(`${title}失败`, message, true); }).finally(() => { item.disabled = false; void load(false); }); };
         return item;
     }
     async function load(refreshCatalog = true) {

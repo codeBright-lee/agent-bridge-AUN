@@ -29,7 +29,7 @@ export interface AunSdk {
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.16", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.17", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -102,8 +102,8 @@ export class AunPlugin implements Plugin {
           await this.persist();
           this.context?.logger.info("AUN 身份已创建", { aid, owner });
         }
-        if (!this.clients.has(aid)) await this.connectAid(aid);
-        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded" };
+        const connectionError = !this.clients.has(aid) ? await this.connectAid(aid) : undefined;
+        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}) };
       } finally { this.creating = false; }
     },
     bind: async (pluginId, aid, port) => {
@@ -185,7 +185,7 @@ export class AunPlugin implements Plugin {
     for (const aid of this.listStoreAids()) if (!this.clients.has(aid)) await this.connectAid(aid);
   }
 
-  private async connectAid(aid: string): Promise<void> {
+  private async connectAid(aid: string): Promise<string | undefined> {
     try {
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
@@ -201,7 +201,8 @@ export class AunPlugin implements Plugin {
     } catch (error) {
       this.status = "degraded";
       this.healthMessage = safeError(error);
-      this.context?.logger.warn("AUN 通道连接失败", { error: this.healthMessage });
+      this.context?.logger.warn("AUN 通道连接失败", { aid, error: this.healthMessage });
+      return this.healthMessage;
     }
   }
 
