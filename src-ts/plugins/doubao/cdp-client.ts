@@ -6,6 +6,20 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
 export interface DoubaoClient { connect(): Promise<void>; close(): void; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; fetchImpl?: typeof fetch; timeoutMs?: number; }
 
+export function doubaoStreamErrorMessage(data: string): string {
+  let code = "";
+  let subtype = "";
+  try {
+    const value = JSON.parse(data) as { code?: unknown; subtype?: unknown; error?: { code?: unknown; subtype?: unknown } };
+    code = String(value.code ?? value.error?.code ?? "");
+    subtype = String(value.subtype ?? value.error?.subtype ?? "").toLowerCase();
+  } catch { /* 平台可能返回非 JSON 错误 */ }
+  if (code === "710022004" || subtype === "slide" || /rate limited|verify|slide/i.test(data)) {
+    return `豆包平台触发滑块验证${code ? `（错误码 ${code}）` : ""}，请在豆包客户端完成验证后重试`;
+  }
+  return `豆包平台返回流式错误${code ? `（错误码 ${code}）` : ""}，请稍后重试`;
+}
+
 const defaults = { port: Number(process.env.DOUBAO_CDP_PORT ?? "9227"), conversationId: process.env.DOUBAO_CONVERSATION_ID ?? "759450172544514", botId: process.env.DOUBAO_BOT_ID ?? "7338286299411103781", timeoutMs: Number(process.env.DOUBAO_TIMEOUT_MS ?? "180000") };
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -24,6 +38,7 @@ export const responseTextScript = `(value) => { const texts = []; const visit = 
 export class DoubaoCdpClient implements DoubaoClient {
   private socket?: WebSocket;
   private sequence = 0;
+  private readonly closeController = new AbortController();
   private readonly pending = new Map<number, Pending>();
   private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList">> & Pick<DoubaoClientOptions, "fetchImpl">;
   constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; }
@@ -38,11 +53,18 @@ export class DoubaoCdpClient implements DoubaoClient {
     const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket; socket.onmessage = event => this.onMessage(String(event.data));
     await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("豆包 CDP WebSocket 连接失败")); });
   }
-  close(): void { this.socket?.close(); this.socket = undefined; for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已关闭")); this.pending.clear(); }
+  close(): void {
+    this.closeController.abort();
+    if (this.socket) this.socket.send(JSON.stringify({ id: ++this.sequence, method: "Runtime.evaluate", params: { expression: "window.__mab_doubao_controller?.abort()" } }));
+    this.socket?.close(); this.socket = undefined;
+    for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已关闭"));
+    this.pending.clear();
+  }
   async direct(text: string, signal?: AbortSignal): Promise<string> {
     await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList)));
     const deadline = Date.now() + this.options.timeoutMs;
-    while (Date.now() < deadline) { await sleep(1000, signal); const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue; const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string }; if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`); if (parsed.reply?.trim()) return parsed.reply.trim(); }
+    const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
+    while (Date.now() < deadline) { await sleep(1000, requestSignal); const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue; const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string }; if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`); if (parsed.reply?.trim()) return parsed.reply.trim(); }
     throw new Error("等待豆包回复超时");
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
@@ -54,6 +76,8 @@ function buildInjection(body: string): string {
   const url = "https://www.doubao.com/chat/completion?aid=582478&channel=win&chromium_version=147.0.7727.149&client_platform=pc_client&device_id=2750296938275162&device_platform=web&doubao_device_platform=desktop&doubao_pc_version=2.30.4&fp=verify_2750296938275162&language=zh&pc_version=2.30.4&pkg_type=release_version&real_aid=582478&region=CN&runtime=web&runtime_version=3.37.7&samantha_web=1&sys_region=CN&tea_uuid=2750296938275162&tz_name=Asia%2FShanghai&use-olympus-account=1&version_code=20800&web_platform=desktop";
   return String.raw`(() => {
     window.__mab_doubao_result = null;
+    window.__mab_doubao_controller?.abort();
+    window.__mab_doubao_controller = new AbortController();
     const merge = (a, b) => { if (!b || a.endsWith(b)) return a; const n = Math.min(a.length, b.length); let k = 0; for (let i = 1; i <= n; i++) if (a.endsWith(b.slice(0, i))) k = i; return a + (k >= 4 ? b.slice(k) : b); };
     (async () => {
       try {
@@ -62,11 +86,11 @@ function buildInjection(body: string): string {
         webId ||= '7689385646880933426'; tabId ||= '98f6fc8e-a1f7-4585-aa08-89b9a10aa451';
         let requestUrl = ${JSON.stringify(url)} + '&web_id=' + encodeURIComponent(webId) + '&web_tab_id=' + encodeURIComponent(tabId);
         for (const entry of performance.getEntriesByType('resource')) if (entry.name.includes('/chat/completion?')) requestUrl = entry.name;
-        const response = await fetch(requestUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)} });
+        const response = await fetch(requestUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)}, signal: window.__mab_doubao_controller.signal });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const reader = response.body?.getReader(); if (!reader) throw new Error('响应无 body');
         const decoder = new TextDecoder(); let buffer = '', reply = '', events = [];
-        const consume = (block) => { const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || ''; const data = (block.match(/^data:\s*(.+)$/m) || [])[1] || ''; if (event) events.push(event); if (event === 'STREAM_ERROR') throw new Error('STREAM_ERROR ' + data.slice(0, 500)); if (!data) return; try { const json = JSON.parse(data); if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || ''); if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text); if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text); if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''); } catch {} };
+        const consume = (block) => { const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || ''; const data = (block.match(/^data:\s*(.+)$/m) || [])[1] || ''; if (event) events.push(event); if (event === 'STREAM_ERROR') throw new Error((${doubaoStreamErrorMessage.toString()})(data)); if (!data) return; try { const json = JSON.parse(data); if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || ''); if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text); if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text); if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''); } catch {} };
         for (;;) { const item = await reader.read(); if (item.done) break; buffer += decoder.decode(item.value, { stream: true }).replace(/\r\n/g, '\n'); let index; while ((index = buffer.indexOf('\n\n')) >= 0) { consume(buffer.slice(0, index)); buffer = buffer.slice(index + 2); } }
         if (buffer.trim()) consume(buffer);
         window.__mab_doubao_result = JSON.stringify({ ok: Boolean(reply.trim()), reply, reason: reply.trim() ? '' : 'SSE 未提取到文本; events=' + events.slice(0, 20).join(',') });

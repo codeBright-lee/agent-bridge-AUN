@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DoubaoCdpClient, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
+import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
 
 test("未配置豆包参数时保留默认 CDP 端口", async () => {
   let url = "";
@@ -19,4 +19,33 @@ test("豆包新版 FULL_MSG_NOTIFY 事件可提取回复文本", () => {
   const extract = new Function(`return (${responseTextScript})`)() as (value: unknown) => string[];
   assert.deepEqual(extract(message), ["测试回复"]);
   assert.deepEqual(extract(null), []);
+});
+
+test("豆包滑块验证错误返回明确提示且不泄露验证详情", () => {
+  const message = doubaoStreamErrorMessage(JSON.stringify({ code: 710022004, subtype: "slide", message: "rate limited", detail: "private-token" }));
+  assert.equal(message, "豆包平台触发滑块验证（错误码 710022004），请在豆包客户端完成验证后重试");
+  assert.doesNotMatch(message, /private-token|rate limited/);
+});
+
+test("停止豆包客户端时向页面发送请求取消指令", async () => {
+  const original = globalThis.WebSocket;
+  const messages: string[] = [];
+  class TestWebSocket {
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(_url: string) { queueMicrotask(() => this.onopen?.()); }
+    send(raw: string) {
+      messages.push(raw);
+      const request = JSON.parse(raw) as { id: number; method: string };
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value: "ok" } } }) }));
+    }
+    close() {}
+  }
+  globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
+  try {
+    const client = new DoubaoCdpClient({ fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "https://www.doubao.com/chat/test", webSocketDebuggerUrl: "ws://test" }])) });
+    await client.connect();
+    client.close();
+    assert.match(messages.at(-1) ?? "", /__mab_doubao_controller\?\.abort\(\)/);
+  } finally { globalThis.WebSocket = original; }
 });
