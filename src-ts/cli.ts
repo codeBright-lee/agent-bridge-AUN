@@ -12,6 +12,7 @@ import { AgentRegistry } from "./registry";
 import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
+import { isDaemonCommand } from "./daemon-process";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -67,7 +68,7 @@ async function pair(): Promise<number> {
 async function update(): Promise<number> {
   if (process.platform !== "win32") { console.error("当前平台未配置后台升级器"); return 2; }
   await stopDaemon();
-  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000 });
+  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000, shell: true });
   await startDaemon();
   console.log("核心已更新，旧 daemon 已结束并启动新版本");
   return 0;
@@ -79,8 +80,16 @@ async function stopDaemon(stopTask = true): Promise<void> {
     const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number };
     if (Number.isInteger(address.pid) && address.pid! > 0) pid = address.pid;
   } catch { /* 地址文件不存在时继续尝试计划任务 */ }
-  if (pid && process.platform === "win32") {
-    try { await execFileAsync("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { timeout: 15_000 }); } catch { /* 进程已退出 */ }
+  if (process.platform === "win32") {
+    const script = "Get-CimInstance Win32_Process -Filter \"name = 'node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 15_000 });
+    const value = stdout.trim() ? JSON.parse(stdout) : [];
+    const processes: Array<{ ProcessId: number; CommandLine?: string }> = Array.isArray(value) ? value : [value];
+    for (const old of processes) {
+      if (old.ProcessId === process.pid || !isDaemonCommand(old.CommandLine ?? "", resolve(__dirname, "cli.js"))) continue;
+      await execFileAsync("taskkill.exe", ["/PID", String(old.ProcessId), "/F"], { timeout: 15_000 });
+      console.log(`已结束旧 daemon：${old.ProcessId}`);
+    }
   } else if (pid) {
     try { process.kill(pid); } catch { /* 进程已退出 */ }
   }
@@ -153,7 +162,6 @@ async function serve(): Promise<number> {
     throw new Error("局域网监听必须设置 AGENT_BRIDGE_TOKEN");
   }
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
-  if (port > 0 && !fallbackPorts.length) fallbackPorts.push(0);
   const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json") });
   const address = await server.start();
   const addressFile = resolve(stateDirectory(), "daemon-address.json");
