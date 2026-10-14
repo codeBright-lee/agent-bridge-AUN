@@ -186,6 +186,19 @@ test("从没有 package.json 的计划任务目录启动插件", async () => {
   } finally { process.chdir(previous); await rm(root, { recursive: true, force: true }); }
 });
 
+test("插件启动失败时返回插件名称、目标进程和原始原因", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-readable-plugin-error-"));
+  try {
+    const dir = join(root, "qwenwork"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "qwenwork", version: "1.0.0", displayName: "千问办公", entry: "index.js", apiVersion: "1", process: "in-process", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), "module.exports={manifest:require('./plugin.json'),activate:async()=>{throw new Error('CDP 9228 ECONNREFUSED')},deactivate:async()=>{},health:async()=>({status:'failed'}),handle:async()=>({text:''})};");
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover();
+    await assert.rejects(() => manager.start("qwenwork"), /CDP 9228 ECONNREFUSED/);
+    await assert.rejects(() => manager.handle("qwenwork", { task: "你好" }), /千问办公.*QwenWorkCN\.exe.*CDP 9228 ECONNREFUSED/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("插件启动前拒绝缺失依赖", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-dependency-"));
   try {

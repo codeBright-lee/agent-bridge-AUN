@@ -332,7 +332,17 @@ export class PluginManager {
   private async reloadStrategy(record: PluginRecord): Promise<"hot" | "reload" | "restart"> { if (!record.manifest.configSchema) return "reload"; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")) as { "x-agent-bridge"?: { reload?: string } }; const value = schema["x-agent-bridge"]?.reload; return value === "hot" || value === "restart" ? value : "reload"; } catch { return "reload"; } }
   private async validateConfig(record: PluginRecord, config: Record<string, unknown>): Promise<void> { if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象"); if (!record.manifest.configSchema) return; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")); const { ["x-agent-bridge"]: _metadata, ...validationSchema } = schema; const ajv = new Ajv2020({ allErrors: true, strict: false }); const validator = ajv.compile(validationSchema); if (!validator(config)) throw new AgentError(`插件配置无效：${ajv.errorsText(validator.errors)}`); } catch (error) { if (error instanceof AgentError) throw error; throw new AgentError(`插件配置校验失败：${error instanceof Error ? error.message : String(error)}`); } }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
-  async handle(id: string, request: import("./agent").AgentRequest) { const loaded = this.plugins.get(id); if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`plugin not ready: ${id}`); return loaded.instance.handle(request); }
+  async handle(id: string, request: import("./agent").AgentRequest) {
+    const loaded = this.plugins.get(id);
+    if (!loaded?.instance || loaded.record.status !== "ready") {
+      const name = loaded?.record.displayName ?? id;
+      const processName = loaded ? pluginProcessName(loaded.record.id) : undefined;
+      const processText = processName ? `目标进程 ${processName} 不可用；` : "";
+      const reason = loaded?.record.error ? `启动错误：${loaded.record.error}` : `当前状态：${loaded?.record.status ?? "未发现"}`;
+      throw new AgentError(`插件“${name}”无法调用，插件未就绪：${processText}${reason}`);
+    }
+    return loaded.instance.handle(request);
+  }
   async dispatchHttp(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
     const method = (request.method ?? "GET").toUpperCase();
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -530,6 +540,10 @@ export class PluginManager {
 }
 
 function isUpdatePolicy(value: unknown): value is UpdatePolicy { return Boolean(value && typeof value === "object" && ["auto-install", "download-only", "manual"].includes((value as { mode?: unknown }).mode as string)); }
+
+function pluginProcessName(id: string): string | undefined {
+  return ({ qwenwork: "QwenWorkCN.exe", doubao: "Doubao.exe", workbuddy: "WorkBuddy.exe", chatgpt: "ChatGPT/Codex" } as Record<string, string>)[id];
+}
 
 function defaultPluginTrustConfig(): PluginTrustConfig { return { providers: { m2lihui: "allow" }, plugins: {} }; }
 function mergeDefaultPluginTrustConfig(value: PluginTrustConfig): PluginTrustConfig { return { providers: { m2lihui: "allow", ...value.providers }, plugins: { ...value.plugins } }; }
