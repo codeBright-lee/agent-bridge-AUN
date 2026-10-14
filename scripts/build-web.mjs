@@ -12,6 +12,7 @@ for (const file of ["app.js", "index.html", "style.css"]) await cp(`src-ts/plugi
 for (const id of ["aun", "feishu"]) {
   const source = `src-ts/plugins/${id}/public`;
   if (existsSync(source)) await cp(source, `dist/src-ts/plugins/${id}/public`, { recursive: true });
+  if (id === "aun") await cp("src-ts/plugins/aun/certs", "dist/src-ts/plugins/aun/certs", { recursive: true });
 }
 await cp("src-ts/headless-account.patch.yml", "dist/src-ts/headless-account.patch.yml");
 await chmod("dist/src-ts/cli.js", 0o755);

@@ -8,9 +8,9 @@
 
 ## 创建与成功标准
 
-填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。
+填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。Owner AID 保存为本地归属配置；SDK 的兼容注册流程不创建 AUN 协议 Owner 关系，也不代表该关系已激活。
 
-SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。明确返回待确认的 `ownership_status`、`state` 或 `operation_state` 时返回 HTTP 202 和操作编号，页面不会误报已创建或已连接。当前 SDK 如要求 Owner 确认，插件不会绕过服务端规则。
+SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。Owner 协议关系需通过 AUN 支持的签名流程单独建立；本地归属配置不会替代该流程。
 
 ## 关联与重启
 
@@ -22,4 +22,4 @@ SDK 返回注册成功且本地身份可加载后，才返回“已创建”；A
 
 ABWeb 创建成功后立即刷新；页面可见时每 10 秒刷新身份、插件和通信状态，定时刷新不重复查询 npm 插件目录。创建操作期间暂停定时刷新，提交按钮禁止重复点击。
 
-补充：EvolCore 使用固定的 `evol` keystore 加密种子。AUN 插件默认使用该值，并可通过 `encryption_seed` 覆盖自定义存储。EvolCore 的默认信任根证书 `CA/root/root.crt` 也会由 AUN 插件自动传给 SDK。
+补充：EvolCore 使用固定的 `evol` keystore 加密种子。AUN 插件默认使用该值，并可通过 `encryption_seed` 覆盖自定义存储。AUN 插件使用随包提供且校验指纹的根证书，并将其保存在插件数据目录的 `CA/root/root.crt`；可通过 `root_ca_path` 指定自定义信任根文件。
