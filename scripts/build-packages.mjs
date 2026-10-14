@@ -20,6 +20,7 @@ for (const id of ids) {
     await cp(join(compiled, "plugins", "qwenwork", "openai-adapter.js"), join(target, "plugins", "qwenwork", "openai-adapter.js"));
   }
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
+  if (id === "doubao" || id === "qwenwork") await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
   if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
 
   const bundled = join(root, "plugins", id);

@@ -20,6 +20,9 @@ test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
     ["agent", "reload", "test.agentid.cn", "--format"],
   ]);
   assert.equal(calls[0][4], "http://127.0.0.1:26107/dsh/v1");
+  calls.length = 0;
+  await configureAidForPlugin("qwenwork", "qwen.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
+  assert.equal(calls[0][4], "http://127.0.0.1:26107/api/agents/qwenwork/v1");
 });
 
 test("通用 Agent 路由调用插件且关联失败进入日志", async () => {

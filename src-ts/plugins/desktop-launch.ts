@@ -1,0 +1,54 @@
+import { readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+/** 在 Windows 常见安装目录中查找桌面程序，避免依赖单一盘符。 */
+export async function findWindowsExecutable(fileName: string, configured?: string): Promise<string | undefined> {
+  if (configured?.trim()) return existsSync(resolve(configured)) ? resolve(configured) : undefined;
+  if (process.platform !== "win32") return undefined;
+  const pattern = /doubao|豆包|qwen|qwwork|千问/i;
+  const roots = [...new Set([
+    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs"),
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    ...Array.from({ length: 24 }, (_, index) => `${String.fromCharCode(67 + index)}:\\`),
+  ].filter((value): value is string => typeof value === "string" && existsSync(value)))];
+  for (const root of roots) {
+    const found = await findExecutableInTree(root, fileName, pattern, 6);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export async function findExecutableInTree(directory: string, fileName: string, pattern: RegExp, depth: number): Promise<string | undefined> {
+  return search(directory, fileName, pattern, depth, pattern.test(directory));
+}
+
+async function search(directory: string, fileName: string, pattern: RegExp, depth: number, insideProduct: boolean): Promise<string | undefined> {
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) if (entry.isFile() && insideProduct && entry.name.toLowerCase() === fileName.toLowerCase()) return join(directory, entry.name);
+    if (depth <= 0) return undefined;
+    for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith(".") && (insideProduct || pattern.test(entry.name) || /^(?:Program Files(?: \(x86\))?|Programs)$/i.test(entry.name))) {
+      const found = await search(join(directory, entry.name), fileName, pattern, depth - 1, insideProduct || pattern.test(entry.name));
+      if (found) return found;
+    }
+  } catch { /* 无权限或目录在扫描期间消失时继续查找 */ }
+  return undefined;
+}
+
+export async function launchAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, launch: (file: string, args: string[]) => Pick<ChildProcess, "unref"> = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
+  const child = launch(executable, args);
+  child.unref();
+  return waitFor(connect, timeoutMs, 250);
+}
+
+export async function waitFor<T>(action: () => Promise<T>, timeoutMs: number, intervalMs = 500): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let last: unknown;
+  while (Date.now() < deadline) {
+    try { return await action(); } catch (error) { last = error; await new Promise((resolve) => setTimeout(resolve, intervalMs)); }
+  }
+  throw last instanceof Error ? last : new Error("桌面程序启动超时");
+}
+import { spawn, type ChildProcess } from "node:child_process";

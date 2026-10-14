@@ -29,7 +29,7 @@ export interface AunSdk {
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.17", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.20", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
