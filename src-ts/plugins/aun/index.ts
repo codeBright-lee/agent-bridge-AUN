@@ -90,7 +90,7 @@ export class AunPlugin implements Plugin {
       try {
         if (!this.identities.has(aid)) {
           const result = await this.store!.register({ aid, type: "agent", owner });
-          if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+          if (!result.ok) throw new Error(registrationError(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
           const ownership = result.data?.ownership_status ?? result.data?.state ?? result.data?.operation_state;
           if (ownership && ownership !== "active") return { aid, status: "等待 Owner 确认", operation_id: result.data?.operation_id };
           const loaded = this.store!.load(aid);
@@ -353,4 +353,11 @@ function safeError(error: unknown): string {
 
 function redact(message: string): string {
   return message.replace(/(private[_ -]?key|seed|token|certificate)\s*[:=]\s*[^\s,;]+/gi, "$1=[已隐藏]");
+}
+
+function registrationError(message: string): string {
+  if (/owner\s+aid\s+has\s+no\s+active\s+owner\s+profile/i.test(message)) {
+    return "Owner AID 没有激活的所有者配置，请使用已经注册并激活 Owner profile 的 AID";
+  }
+  return redact(message);
 }
