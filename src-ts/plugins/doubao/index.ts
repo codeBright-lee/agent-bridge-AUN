@@ -5,7 +5,7 @@ import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.9",
+  version: "1.0.11",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -50,7 +50,7 @@ export class DoubaoPlugin {
   }
 
   async deactivate(): Promise<void> {
-    this.disposer?.(); this.disposer = undefined; this.client?.close(); this.client = undefined; this.state = "stopped";
+    this.disposer?.(); this.disposer = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {

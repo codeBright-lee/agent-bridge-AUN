@@ -45,7 +45,12 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
   try {
     const client = new DoubaoCdpClient({ fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "https://www.doubao.com/chat/test", webSocketDebuggerUrl: "ws://test" }])) });
     await client.connect();
-    client.close();
+    const pending = client.direct("停止测试").catch((error: unknown) => String(error));
+    await new Promise((resolve) => setImmediate(resolve));
+    await client.cancel();
+    assert.match(messages.map((message) => JSON.parse(message).params?.expression ?? "").join("\n"), /new AbortController\(\).*signal: window\.__mab_doubao_controller\.signal/s);
     assert.match(messages.at(-1) ?? "", /__mab_doubao_controller\?\.abort\(\)/);
+    assert.match(await pending, /请求已取消/);
+    client.close();
   } finally { globalThis.WebSocket = original; }
 });
