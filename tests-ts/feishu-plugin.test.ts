@@ -118,3 +118,86 @@ test("飞书保留旧机器人并按 App ID 独立关联、路由和回复", asy
     assert.equal(JSON.parse(await readFile(join(state, "config.json"), "utf8")).bindings.cli_2, undefined);
   } finally { await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
 });
+
+test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人绑定", async () => {
+  const state = await mkdtemp(join(tmpdir(), "feishu-cli-"));
+  const routes = new Map<string, any>();
+  const plugin = new FeishuPlugin({
+    clientFactory: (config) => ({ async start() { if (config.app_id === "cli_3") throw new Error("连接失败"); }, close() {} }) as any,
+    ingress: { publish: async () => undefined },
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), "http://127.0.0.1:43121/api/plugins");
+    return new Response(JSON.stringify({ plugins: [
+      { id: "qwenwork", type: "agent", status: "ready", displayName: "Qwen" },
+      { id: "dsh", type: "agent", status: "starting", displayName: "DSH" },
+      { id: "abweb", type: "other", status: "ready", displayName: "ABWeb" },
+    ] }), { headers: { "content-type": "application/json" } });
+  };
+  const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+  try {
+    await plugin.activate({
+      dataDir: state,
+      config: { bots: [{ app_id: "cli_1", app_secret: "feishu-secret" }, { app_id: "cli_2", app_secret: "another-secret" }, { app_id: "cli_3", app_secret: "offline-secret" }] },
+      logger: { info() {}, warn() {}, error() {} },
+      http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} },
+      callPlugin: async () => ({ text: "" }),
+      pluginStatus: () => "ready",
+      runtime: { controlUrl: "http://127.0.0.1:43121" },
+    } as any);
+
+    const getCommands = routes.get("GET /api/plugins/feishu/commands");
+    const postCommands = routes.get("POST /api/plugins/feishu/commands");
+    assert.ok(plugin.manifest.capabilities.includes("cli"));
+    assert.equal(typeof getCommands, "function");
+    assert.equal(typeof postCommands, "function");
+    await getCommands({}, response);
+    const manifest = JSON.parse(response.body);
+    assert.deepEqual(manifest.commands.map((command: any) => command.name), ["status", "list", "agents", "bind", "unbind"]);
+    assert.equal(manifest.protocolVersion, 1);
+    assert.equal(manifest.version, "1.0.5");
+
+    const run = async (...argv: string[]) => {
+      response.statusCode = 0;
+      await postCommands(Readable.from([JSON.stringify({ protocolVersion: 1, argv })]), response);
+      return JSON.parse(response.body);
+    };
+    const list = await run("list");
+    assert.equal(list.ok, true);
+    assert.deepEqual(list.data, [
+      { app_id: "cli_1", status: "ready", pluginId: "" },
+      { app_id: "cli_2", status: "ready", pluginId: "" },
+      { app_id: "cli_3", status: "degraded", pluginId: "" },
+    ]);
+    assert.doesNotMatch(response.body, /feishu-secret|another-secret|offline-secret|app_secret|token/i);
+    const status = await run("status");
+    assert.equal(status.ok, true);
+    assert.doesNotMatch(JSON.stringify(status), /feishu-secret|another-secret|offline-secret|app_secret|token/i);
+    assert.deepEqual((await run("agents")).data, [{ id: "qwenwork" }]);
+
+    assert.deepEqual(await run("bind", "cli_1", "qwenwork"), {
+      ok: true, message: "飞书机器人已关联 Agent", data: { app_id: "cli_1", pluginId: "qwenwork" },
+    });
+    const saved = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
+    assert.equal(saved.bindings.cli_1, "qwenwork");
+    assert.deepEqual(await run("unbind", "cli_1"), {
+      ok: true, message: "飞书机器人已解除 Agent 关联", data: { app_id: "cli_1" },
+    });
+    assert.equal(JSON.parse(await readFile(join(state, "config.json"), "utf8")).bindings.cli_1, undefined);
+
+    for (const argv of [["bind", "missing", "qwenwork"], ["bind", "cli_3", "qwenwork"], ["bind", "cli_1", "abweb"], ["bind", "cli_1", "dsh"], ["unbind", "missing"], ["unknown"], ["status", "extra"]]) {
+      const result = await run(...argv);
+      assert.equal(result.ok, false);
+      assert.equal(typeof result.message, "string");
+      assert.doesNotMatch(JSON.stringify(result), /feishu-secret|another-secret|offline-secret|app_secret|token/i);
+    }
+    await postCommands(Readable.from([JSON.stringify({ protocolVersion: 2, argv: ["list"] })]), response);
+    assert.equal(JSON.parse(response.body).ok, false);
+    assert.doesNotMatch(response.body, /feishu-secret|another-secret/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await plugin.deactivate("stop");
+    await rm(state, { recursive: true, force: true });
+  }
+});
