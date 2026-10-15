@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { X509Certificate } from "node:crypto";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
@@ -12,7 +13,7 @@ import { DuplicateTracker, normalizeAunMessage } from "./messages";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
-    register(params: { aid: string; type: string; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
+    register(aid: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
     close(): void | Promise<void>;
@@ -27,9 +28,8 @@ export interface AunSdk {
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
-
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.11", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.20", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health"],
   configSchema: "config.schema.json",
@@ -52,14 +52,16 @@ async function loadSdk(): Promise<AunSdk> {
   throw new Error("未找到 @agentunion/fastaun，请确认 AUN 插件依赖已安装");
 }
 const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 
 export class AunPlugin implements Plugin {
   readonly manifest = manifest;
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
+  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void } }>();
   private readonly identities = new Set<string>();
+  private readonly legacyCreatedAids = new Set<string>();
   private bindings: Record<string, string> = {};
   private bindingTimes: Record<string, string> = {};
   private creating = false;
@@ -75,13 +77,10 @@ export class AunPlugin implements Plugin {
 
   readonly identity: ChannelIdentity = {
     list: async () => {
-      // 不再依赖 ec 命令：本地密钥库的 AID 全部列出，本工程连接的 AID 以 clients 为准
-      const local = this.listStoreAids();
       return {
         evolcore: [],
         muAgentBridge: [...this.clients.keys()].sort(),
         localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
-        local,
       };
     },
     create: async (aid, owner) => {
@@ -90,10 +89,10 @@ export class AunPlugin implements Plugin {
       this.creating = true;
       try {
         if (!this.identities.has(aid)) {
-          const result = await this.store!.register({ aid, type: "agent", owner });
+          // Owner AID 是本地归属配置；身份签发沿用 EvolCore 的兼容注册流程。
+          await this.prepareTrustRoots(aid);
+          const result = await this.store!.register(aid);
           if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
-          const ownership = result.data?.ownership_status ?? result.data?.state ?? result.data?.operation_state;
-          if (ownership && ownership !== "active") return { aid, status: "等待 Owner 确认", operation_id: result.data?.operation_id };
           const loaded = this.store!.load(aid);
           if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "注册后未能加载本地身份");
           this.identities.add(aid);
@@ -103,8 +102,8 @@ export class AunPlugin implements Plugin {
           await this.persist();
           this.context?.logger.info("AUN 身份已创建", { aid, owner });
         }
-        if (!this.clients.has(aid)) await this.connectAid(aid);
-        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded" };
+        const connectionError = !this.clients.has(aid) ? await this.connectAid(aid) : undefined;
+        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}) };
       } finally { this.creating = false; }
     },
     bind: async (pluginId, aid, _port) => {
@@ -117,20 +116,20 @@ export class AunPlugin implements Plugin {
       if (aid) {
         if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
         if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
-        if (this.identities.has(aid)) {
+        if (this.identities.has(aid) || this.legacyCreatedAids.has(aid)) {
           if (!this.clients.has(aid)) await this.connectAid(aid);
           if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
           this.bindings[aid] = pluginId;
         } else {
-          // 不再调用 ec：只要 AID 在本地密钥库中就直接连接并绑定
+          // 本地身份由插件直接接管，不再通过 ec 配置路由。
           const loaded = this.store!.load(aid);
           if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
-          await this.connectAid(aid);
+          this.identities.add(aid);
+          if (!this.clients.has(aid)) await this.connectAid(aid);
           if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
           for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
           this.bindings[aid] = pluginId;
-          this.identities.add(aid);
         }
       } else {
         for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
@@ -152,6 +151,13 @@ export class AunPlugin implements Plugin {
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
     this.config = { ...context.config };
+    this.legacyCreatedAids.clear();
+    try {
+      const created = JSON.parse(await readFile(join(context.dataDir, "..", "created-aids.json"), "utf8"));
+      if (Array.isArray(created)) for (const aid of created) if (typeof aid === "string" && aidPattern.test(aid)) this.legacyCreatedAids.add(aid);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger.warn("读取旧版身份创建记录失败", { error: safeError(error) });
+    }
     for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from", "agent_plugin"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
@@ -186,27 +192,31 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async connectAid(aid: string): Promise<void> {
+  private async connectAid(aid: string): Promise<string | undefined> {
     try {
+      await this.prepareTrustRoots(aid);
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
       const client = new this.sdk!.AUNClient(loaded.data.aid);
-      const subscription = client.on("message.received", (payload) => this.onMessage(payload, aid));
+      const subscription = this.identities.has(aid) || this.legacyCreatedAids.has(aid)
+        ? client.on("message.received", (payload) => this.onMessage(payload, aid))
+        : undefined;
       try { await client.connect(); }
-      catch (error) { subscription.unsubscribe(); await client.close(); throw error; }
+      catch (error) { subscription?.unsubscribe(); await client.close(); throw error; }
       this.clients.set(aid, { client, subscription });
       this.status = "ready";
       this.healthMessage = "已连接";
     } catch (error) {
       this.status = "degraded";
       this.healthMessage = safeError(error);
-      this.context?.logger.warn("AUN 通道连接失败", { error: this.healthMessage });
+      this.context?.logger.warn("AUN 通道连接失败", { aid, error: this.healthMessage });
+      return this.healthMessage;
     }
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
-    for (const { client, subscription } of this.clients.values()) { subscription.unsubscribe(); await client.close(); }
+    for (const { client, subscription } of this.clients.values()) { subscription?.unsubscribe(); await client.close(); }
     this.clients.clear();
     await this.store?.close();
     this.store = undefined;
@@ -223,14 +233,46 @@ export class AunPlugin implements Plugin {
 
   private path(): string {
     const configured = this.config.aun_path;
-    // 默认与 EvolCore 共用同一密钥库目录，保证已注册的 AID 直接可用
-    return typeof configured === "string" && configured.trim() ? configured : resolve(process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(homedir(), ".evolcore"));
+    if (typeof configured === "string" && configured.trim()) return configured;
+    return resolve(process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(homedir(), ".evolcore"));
   }
 
   private newStore(): InstanceType<AunSdk["AIDStore"]> {
-    // 与 EvolCore 共用密钥库时沿用其固定 seed 和 CA 证书路径
-    const rootCaPath = typeof this.config.root_ca_path === "string" && this.config.root_ca_path ? this.config.root_ca_path : join(this.path(), "CA", "root", "root.crt");
+    const rootCaPath = this.rootCaPath();
     return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: existsSync(rootCaPath) ? rootCaPath : undefined });
+  }
+
+  private rootCaPath(): string {
+    return typeof this.config.root_ca_path === "string" && this.config.root_ca_path
+      ? this.config.root_ca_path
+      : join(this.context!.dataDir, "CA", "root", "root.crt");
+  }
+
+  private async prepareTrustRoots(aid: string): Promise<void> {
+    const rootCaPath = this.rootCaPath();
+    const customPath = typeof this.config.root_ca_path === "string" && this.config.root_ca_path.trim();
+    if (existsSync(rootCaPath)) {
+      if (customPath) return;
+      const existing = new X509Certificate(await readFile(rootCaPath, "utf8"));
+      if (existing.fingerprint256 !== aunRootFingerprint) throw new Error("AUN 插件根证书指纹校验失败");
+      return;
+    }
+    if (customPath) throw new Error("配置的 AUN 根证书文件不存在");
+    try {
+      const cert = new X509Certificate(await readFile(join(__dirname, "certs", "root.crt"), "utf8"));
+      if (cert.fingerprint256 !== aunRootFingerprint) throw new Error("内置 AUN 根证书指纹校验失败");
+      await mkdir(dirname(rootCaPath), { recursive: true });
+      await writeFile(rootCaPath, cert.toString(), { mode: 0o600, flag: "wx" });
+      const oldStore = this.store;
+      const newStore = this.newStore();
+      this.store = newStore;
+      try { await oldStore?.close(); }
+      catch (error) { this.context?.logger.warn("关闭旧 AUN Store 失败", { error: safeError(error) }); }
+      this.context?.logger.info("AUN 固定信任根证书已安装", { aid });
+    } catch (error) {
+      this.context?.logger.warn("AUN Gateway 信任根证书初始化失败", { aid, error: safeError(error) });
+      throw new Error(`AUN Gateway 信任根证书初始化失败：${safeError(error)}`);
+    }
   }
 
   private createAid: PluginHttpHandler = async (request, response) => {
@@ -271,8 +313,8 @@ export class AunPlugin implements Plugin {
 
   private listIdentities: PluginHttpHandler = async (_request, response) => {
     const groups = await this.identity.list();
-    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge, ...groups.localMuAgentBridge ?? []]);
-    const localAids = (groups.local ?? []).filter((aid) => !connected.has(aid));
+    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
+    const localAids = this.listStoreAids().filter((aid) => !connected.has(aid));
     this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
   };
 

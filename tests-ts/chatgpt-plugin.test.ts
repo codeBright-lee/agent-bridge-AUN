@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ChatgptCdpClient, ChatgptPlugin, chatgptManifest } from "../src-ts/plugins/chatgpt";
+
+test("ChatGPT 插件通过已连接 CDP 客户端转发请求", async () => {
+  const calls: string[] = [];
+  const plugin = new ChatgptPlugin({ client: { connect: async () => undefined, close() {}, connected: () => true, direct: async (text) => { calls.push(text); return "回复"; } } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  assert.deepEqual(await plugin.handle({ task: "你好", sessionId: "s1" }), { text: "回复", sessionId: "s1" });
+  assert.deepEqual(calls, ["你好"]);
+  assert.equal(chatgptManifest.id, "chatgpt");
+  assert.equal((await plugin.health()).details?.remote, false);
+  await plugin.deactivate();
+});
+
+test("ChatGPT CDP 客户端选择 ChatGPT 页面并建立 WebSocket", async () => {
+  let connectedUrl = "";
+  const fakeSocket = {
+    onopen: undefined as ((event: Event) => void) | undefined,
+    onerror: undefined as ((event: Event) => void) | undefined,
+    onclose: undefined as ((event: Event) => void) | undefined,
+    onmessage: undefined as ((event: MessageEvent) => void) | undefined,
+    send() {},
+    close() {},
+  } as unknown as WebSocket & { onopen?: (event: Event) => void };
+  const client = new ChatgptCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "ChatGPT", webSocketDebuggerUrl: "ws://127.0.0.1:9230/devtools/page/1" }])),
+    webSocketFactory: (url) => { connectedUrl = url.href; queueMicrotask(() => fakeSocket.onopen?.(new Event("open"))); return fakeSocket; },
+  });
+  await client.connect();
+  assert.equal(connectedUrl, "ws://127.0.0.1:9230/devtools/page/1");
+  assert.equal(client.connected(), true);
+  client.close();
+});
+
+test("ChatGPT/Codex 桌面端使用 app 页面 target 时可以连接", async () => {
+  let connectedUrl = "";
+  const client = new ChatgptCdpClient({
+    timeoutMs: 100,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "请只回复：CDP连通测试成功", url: "app://-/index.html", webSocketDebuggerUrl: "ws://127.0.0.1:9230/devtools/page/2" }])),
+    webSocketFactory: (url) => {
+      connectedUrl = url.toString();
+      return { set onmessage(_: unknown) {}, set onclose(_: unknown) {}, set onerror(_: unknown) {}, set onopen(handler: () => void) { queueMicrotask(handler); }, close() {}, send() {} } as unknown as WebSocket;
+    },
+  });
+  await client.connect();
+  assert.equal(connectedUrl, "ws://127.0.0.1:9230/devtools/page/2");
+  client.close();
+});
+
+test("ChatGPT CDP 只返回本轮新用户消息之后的回复", async () => {
+  let messageHandler: ((event: MessageEvent) => void) | undefined;
+  let sentText = "";
+  let states = 0;
+  const expressions: string[] = [];
+  const fakeSocket = {
+    onopen: undefined as ((event: Event) => void) | undefined,
+    onerror: undefined as ((event: Event) => void) | undefined,
+    onclose: undefined as ((event: Event) => void) | undefined,
+    set onmessage(handler: ((event: MessageEvent) => void) | undefined) { messageHandler = handler; },
+    get onmessage() { return messageHandler; },
+    send(raw: string) {
+      const command = JSON.parse(raw) as { id: number; method: string; params: { text?: string; expression?: string } };
+      if (command.method === "Input.insertText") sentText = command.params.text ?? "";
+      let value: unknown = true;
+      if (command.method === "Runtime.evaluate") {
+        const expression = command.params.expression ?? "";
+        expressions.push(expression);
+        if (expression.includes("findLast((item, index)")) {
+          states++;
+          value = JSON.stringify(states === 1
+            ? { reply: "", active: true }
+            : { reply: "本轮回复", active: false });
+        } else if (expression.includes("data-chatgpt-conversation-turn-id") && expression.startsWith("JSON.stringify")) value = "[]";
+        else if (expression.startsWith("Boolean(document.querySelector")) value = true;
+        else if (expression.includes("editor.focus()")) value = true;
+        else if (expression.includes("button[aria-label")) value = true;
+        else if (expression.includes(".trim() ===")) value = true;
+        else value = false;
+      }
+      queueMicrotask(() => messageHandler?.({ data: JSON.stringify({ id: command.id, result: { result: { value } } }) } as MessageEvent));
+    },
+    close() {},
+  } as unknown as WebSocket & { onopen?: (event: Event) => void };
+  const client = new ChatgptCdpClient({
+    timeoutMs: 5_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "ChatGPT", webSocketDebuggerUrl: "ws://127.0.0.1:9230/devtools/page/1" }])),
+    webSocketFactory: () => { queueMicrotask(() => fakeSocket.onopen?.(new Event("open"))); return fakeSocket; },
+  });
+  await client.connect();
+  try {
+    assert.equal(await client.direct("你好", 5_000), "本轮回复");
+    assert.equal(sentText, "你好");
+    assert.ok(expressions.some((expression) => expression.includes("data-codex-composer")));
+    assert.ok(expressions.some((expression) => expression.includes("data-chatgpt-conversation-turn-id")));
+    assert.ok(expressions.some((expression) => expression.includes("data-user-message-bubble")));
+    assert.ok(expressions.some((expression) => expression.includes("button[aria-label")));
+    assert.ok(expressions.some((expression) => expression.includes("data-content-search-unit-key")));
+  } finally { client.close(); }
+});
+
+test("ChatGPT 最近任务走缓存，频道切换后后续消息回到绑定会话", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "chatgpt-memory-"));
+  const sessions = [
+    { id: "s1", host: "h", title: "语音插件", updatedAt: "2026-10-13T00:00:00.000Z" },
+    { id: "s2", host: "h", title: "远程测试", updatedAt: "2026-10-13T00:00:00.000Z" },
+  ];
+  let selected = sessions[0];
+  let lists = 0;
+  const sent: string[] = [];
+  const switched: string[] = [];
+  const client = { connect: async () => {}, close() {}, connected: () => true,
+    listSessions: async () => { lists++; return sessions; },
+    activeSession: async () => selected,
+    switchSession: async (entry: typeof selected) => { selected = entry; switched.push(entry.id); },
+    direct: async (text: string) => { sent.push(`${selected.id}:${text}`); return "收到"; },
+  };
+  const plugin = new ChatgptPlugin({ client });
+  const context = { config: {}, dataDir, logger: { info() {}, warn() {}, error() {} } };
+  try {
+    await plugin.activate(context);
+    assert.match((await plugin.handle({ task: "最近任务", sessionId: "channel-a" })).text, /语音插件/);
+    await plugin.handle({ task: "最近任务", sessionId: "channel-a" });
+    assert.equal(lists, 1);
+    assert.deepEqual(sent, []);
+    assert.match((await plugin.handle({ task: "切换会话：远程测试", sessionId: "channel-a" })).text, /已切换/);
+    await plugin.handle({ task: "继续处理语音插件", sessionId: "channel-b" });
+    await plugin.handle({ task: "检查进度", sessionId: "channel-a" });
+    assert.equal(sent.at(-1), "s2:检查进度");
+    assert.ok(switched.includes("s2"));
+    await plugin.deactivate();
+    const second = new ChatgptPlugin({ client });
+    await second.activate(context);
+    await second.handle({ task: "最近任务" });
+    assert.equal(lists, 1);
+    await second.deactivate();
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 切换歧义或失败时不发送消息，普通消息不按标题自动切换", async () => {
+  const sessions = [{ id: "a", host: "h", title: "语音接口" }, { id: "b", host: "h", title: "语音测试" }];
+  let sends = 0;
+  const client = { connect: async () => {}, close() {}, connected: () => true,
+    listSessions: async () => sessions, activeSession: async () => undefined,
+    switchSession: async () => { throw new Error("目标不可用"); },
+    direct: async () => { sends++; return "收到"; },
+  };
+  const plugin = new ChatgptPlugin({ client });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  assert.match((await plugin.handle({ task: "继续处理语音" })).text, /多个/);
+  assert.equal(sends, 0);
+  await assert.rejects(plugin.handle({ task: "切换会话：语音接口" }), /不可用/);
+  assert.equal(sends, 0);
+  assert.equal((await plugin.handle({ task: "语音接口怎么写" })).text, "收到");
+  assert.equal(sends, 1);
+  await plugin.deactivate();
+});
+
+test("ChatGPT 固定 CDP 操作读取侧栏并按主机和 ID 切换，未发送内容阻止切换", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const entries = [{ id: 'a"\\', host: "h1", title: "旧会话" }, { id: 'a"\\', host: "h2", title: "目标会话" }];
+  let selected = 0;
+  const editor = { innerText: "" };
+  const nodes = entries.map((entry, index) => ({
+    getAttribute: (key: string) => key.endsWith("selected") ? String(index === selected)
+      : key.endsWith("host-id") ? entry.host : key.endsWith("thread-id") ? entry.id : entry.title,
+    click: () => { selected = index; },
+  }));
+  const document = {
+    querySelectorAll: () => nodes,
+    querySelector: (selector: string) => selector.includes("selected") ? nodes[selected] : selector.includes("composer") ? editor : null,
+  };
+  let onMessage: ((event: MessageEvent) => void) | null = null;
+  const client = new ChatgptCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "app://-/index.html", webSocketDebuggerUrl: "ws://localhost:9230/a" }])),
+    webSocketFactory: () => ({
+      set onmessage(fn: (event: MessageEvent) => void) { onMessage = fn; },
+      set onopen(fn: () => void) { queueMicrotask(fn); },
+      set onclose(_: unknown) {}, set onerror(_: unknown) {}, close() {},
+      send(raw: string) {
+        const command = JSON.parse(raw);
+        let result;
+        try { result = { result: { value: JSON.parse(JSON.stringify(runInNewContext(command.params.expression, { document }))) } }; }
+        catch (error) { result = { exceptionDetails: { text: String(error) } }; }
+        queueMicrotask(() => onMessage?.({ data: JSON.stringify({ id: command.id, result }) } as MessageEvent));
+      },
+    }) as unknown as WebSocket,
+  });
+  await client.connect();
+  try {
+    assert.deepEqual(await client.listSessions(), entries);
+    await client.switchSession(entries[1]);
+    assert.equal(selected, 1);
+    assert.deepEqual(await client.activeSession(), entries[1]);
+    editor.innerText = "未发送草稿";
+    await assert.rejects(client.switchSession(entries[0]), /未发送内容/);
+    assert.equal(selected, 1);
+  } finally { client.close(); }
+});
+
+test("ChatGPT 缓存限制容量、可恢复并按连接隔离，损坏或未知版本可重新生成", async () => {
+  const { ChatgptSessionStore } = await import("../src-ts/plugins/chatgpt/session-store");
+  const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "chatgpt-store-"));
+  const file = join(dir, "chatgpt-sessions.json");
+  try {
+    const store = new ChatgptSessionStore(dir, "remote-a");
+    store.synchronize(Array.from({ length: 25 }, (_, i) => ({ id: String(i), host: "h", title: `任务${i}` })));
+    assert.equal(store.sessions.length, 20);
+    store.remember(store.sessions[2], "HELLO".repeat(200), "回复".repeat(500));
+    await store.save();
+    const loaded = new ChatgptSessionStore(dir, "remote-a");
+    await loaded.load();
+    assert.equal(loaded.sessions[0].id, "2");
+    assert.equal(loaded.sessions[0].lastUserMessage?.length, 500);
+    assert.equal(loaded.match("hello")[0].id, "2");
+    const isolated = new ChatgptSessionStore(dir, "remote-b");
+    await isolated.load(); assert.equal(isolated.sessions.length, 0);
+    const value = JSON.parse(await readFile(file, "utf8"));
+    await writeFile(file, JSON.stringify({ ...value, version: 999 }));
+    const future = new ChatgptSessionStore(dir, "remote-a");
+    await future.load(); assert.equal(future.sessions.length, 0);
+    await writeFile(file, "{broken");
+    const broken = new ChatgptSessionStore(dir, "remote-a");
+    await broken.load(); assert.equal(broken.sessions.length, 0);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 远程断开后仍可查询已保存索引，刷新失败不覆盖缓存", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "chatgpt-offline-"));
+  let online = true;
+  let calls = 0;
+  const client = { connect: async () => { if (!online) throw new Error("远程不可达"); },
+    close() {}, connected: () => online, direct: async () => "回复",
+    listSessions: async () => { calls++; return [{ id: "s", title: "记住的任务", host: "h" }]; },
+  };
+  const context = { config: {}, dataDir: dir, logger: { info() {}, warn() {}, error() {} } };
+  try {
+    const initial = new ChatgptPlugin({ client });
+    await initial.activate(context); await initial.handle({ task: "最近任务" }); await initial.deactivate();
+    online = false;
+    const offline = new ChatgptPlugin({ client });
+    await offline.activate(context);
+    assert.equal((await offline.health()).status, "degraded");
+    assert.match((await offline.handle({ task: "最近任务" })).text, /记住的任务/);
+    assert.equal(calls, 1);
+    await assert.rejects(offline.handle({ task: "刷新最近任务" }), /不可达/);
+    assert.match((await offline.handle({ task: "最近任务" })).text, /记住的任务/);
+    await offline.deactivate();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

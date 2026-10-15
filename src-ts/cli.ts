@@ -2,8 +2,9 @@
 import { resolve } from "node:path";
 import { request as httpRequest } from "node:http";
 import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { ControlServer } from "./control-server";
 import { DshAgent } from "./dsh-agent";
@@ -11,6 +12,7 @@ import { AgentRegistry } from "./registry";
 import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
+import { isDaemonCommand } from "./daemon-process";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -38,8 +40,16 @@ async function selfTest(task: string): Promise<number> {
   return 0;
 }
 
+async function daemonPort(): Promise<number> {
+  try {
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { port?: number };
+    if (Number.isInteger(address.port) && address.port! > 0) return address.port!;
+  } catch { /* 后台未写入地址时使用配置端口 */ }
+  return Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+}
+
 async function pair(): Promise<number> {
-  const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+  const port = await daemonPort();
   const result = await new Promise<{ code?: string; expiresAt?: number }>((resolve, reject) => {
     const req = httpRequest({ host: "127.0.0.1", port, path: "/api/pair-code", method: "GET" }, (res) => {
       let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
@@ -57,10 +67,82 @@ async function pair(): Promise<number> {
 
 async function update(): Promise<number> {
   if (process.platform !== "win32") { console.error("当前平台未配置后台升级器"); return 2; }
-  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000 });
-  await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"]);
-  console.log("核心已更新，已请求 mab 计划任务重新启动");
+  await stopDaemon();
+  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000, shell: true });
+  await startDaemon();
+  console.log("核心已更新，旧 daemon 已结束并启动新版本");
   return 0;
+}
+
+async function stopDaemon(stopTask = true): Promise<void> {
+  let pid: number | undefined;
+  try {
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number };
+    if (Number.isInteger(address.pid) && address.pid! > 0) pid = address.pid;
+  } catch { /* 地址文件不存在时继续尝试计划任务 */ }
+  if (process.platform === "win32") {
+    const script = "Get-CimInstance Win32_Process -Filter \"name = 'node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 15_000 });
+    const value = stdout.trim() ? JSON.parse(stdout) : [];
+    const processes: Array<{ ProcessId: number; CommandLine?: string }> = Array.isArray(value) ? value : [value];
+    for (const old of processes) {
+      if (old.ProcessId === process.pid || !isDaemonCommand(old.CommandLine ?? "", resolve(__dirname, "cli.js"))) continue;
+      await execFileAsync("taskkill.exe", ["/PID", String(old.ProcessId), "/F"], { timeout: 15_000 });
+      console.log(`已结束旧 daemon：${old.ProcessId}`);
+    }
+  } else if (pid) {
+    try { process.kill(pid); } catch { /* 进程已退出 */ }
+  }
+  if (stopTask && process.platform === "win32") {
+    try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000 }); } catch { /* 任务不存在或已停止 */ }
+  }
+  try { await rm(resolve(stateDirectory(), "daemon-address.json"), { force: true }); } catch { /* 忽略清理失败 */ }
+}
+
+async function startDaemon(): Promise<void> {
+  if (process.platform === "win32") {
+    try { await execFileAsync("schtasks.exe", ["/Run", "/TN", "mab"], { timeout: 15_000 }); return; } catch { /* 计划任务不存在时回退到直接启动 */ }
+  }
+  const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true });
+  child.unref();
+}
+
+async function stop(): Promise<number> {
+  await stopDaemon();
+  console.log("旧 daemon 已停止");
+  return 0;
+}
+
+async function restart(): Promise<number> {
+  await stopDaemon();
+  await startDaemon();
+  console.log("旧 daemon 已结束，已启动新 daemon");
+  return 0;
+}
+
+async function status(): Promise<number> {
+  const port = await daemonPort();
+  const get = (path: string) => new Promise<any>((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
+      let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
+        try { const value = JSON.parse(body); if ((res.statusCode ?? 500) >= 400) reject(new Error(value.error ?? `HTTP ${res.statusCode}`)); else resolve(value); }
+        catch { reject(new Error("后台响应格式错误")); }
+      });
+    });
+    req.setTimeout(5000, () => req.destroy(new Error("连接后台超时"))); req.on("error", reject); req.end();
+  });
+  try {
+    const [plugins, health, aids] = await Promise.all([get("/api/plugins"), get("/api/health"), get("/api/plugins/aun/identities")]);
+    console.log(`后台：运行中（端口 ${port}）`);
+    console.log(`插件：${health.plugins ?? plugins.plugins?.length ?? 0} 个`);
+    for (const plugin of plugins.plugins ?? []) console.log(`  ${plugin.id} ${plugin.version}：${plugin.status}`);
+    const groups = aids.groups ?? { muAgentBridge: [], evolcore: [] };
+    const all = aids.aids ?? [...(groups.muAgentBridge ?? []), ...(groups.evolcore ?? [])];
+    console.log(`AUN 已连接 AID：${all.length} 个`);
+    for (const aid of groups.muAgentBridge ?? []) console.log(`  ${aid}：本工程${aids.bindings?.[aid] ? ` → ${aids.bindings[aid]}` : ""}`);
+    for (const aid of groups.evolcore ?? []) console.log(`  ${aid}：EvolCore${aids.bindings?.[aid] ? ` → ${aids.bindings[aid]}` : ""}`);
+    return 0;
+  } catch (error) { console.error(`后台未运行或无法访问：${error instanceof Error ? error.message : String(error)}`); return 1; }
 }
 
 async function serve(): Promise<number> {
@@ -79,8 +161,12 @@ async function serve(): Promise<number> {
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !process.env.AGENT_BRIDGE_TOKEN) {
     throw new Error("局域网监听必须设置 AGENT_BRIDGE_TOKEN");
   }
-  const server = new ControlServer({ manager, host, port, token: process.env.AGENT_BRIDGE_TOKEN });
+  const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
+  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json") });
   const address = await server.start();
+  const addressFile = resolve(stateDirectory(), "daemon-address.json");
+  await mkdir(stateDirectory(), { recursive: true });
+  await writeFile(addressFile, JSON.stringify({ host: address.host, port: address.port, pid: process.pid }));
   logger.info(`daemon listening on http://${address.host}:${address.port}`);
 
   const order = ["abweb", ...manager.list().map((plugin) => plugin.id).filter((id) => id !== "abweb")];
@@ -101,6 +187,10 @@ async function serve(): Promise<number> {
       try { await manager.stop(plugin.id); } catch (error) { logger.warn(`plugin stop failed: ${plugin.id}`, { error: String(error) }); }
     }
     await server.stop();
+    try {
+      const address = JSON.parse(await readFile(addressFile, "utf8")) as { pid?: number };
+      if (address.pid === process.pid) await rm(addressFile, { force: true });
+    } catch { /* 地址文件可能已被清理 */ }
     clearInterval(updateTimer);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
@@ -138,11 +228,14 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args.includes("pair")) return pair();
+  if (args[0] === "status") return status();
+  if (args[0] === "stop") return stop();
+  if (args[0] === "restart") return restart();
   if (args[0] === "update") return update();
   const selfTestIndex = args.indexOf("--self-test");
   if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
-  if (args.includes("--serve") || args.includes("start")) return serve();
-  console.error("用法：mab start | mab --self-test <任务>");
+  if (args.includes("--serve") || args.includes("start")) { await stopDaemon(false); return serve(); }
+  console.error("用法：mab start | mab stop | mab restart | mab update | mab status | mab --self-test <任务>");
   return 2;
 }
 

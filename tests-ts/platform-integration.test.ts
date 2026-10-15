@@ -13,7 +13,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
   const state = await mkdtemp(join(tmpdir(), "agent-bridge-platform-"));
   const manager = new PluginManager({ pluginsDir: resolve(process.cwd(), "plugins"), stateDir: state });
   const records = await manager.discover();
-  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"]);
+  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "chatgpt", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"]);
   assert.equal(records.find((record) => record.id === "aun")?.type, "channel");
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
@@ -44,7 +44,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
 });
 
 test("model manifests keep the platform defaults and explicit doubao degraded adapter", async () => {
-  assert.equal(qwenworkManifest.defaults.cdpPort, 9226);
+  assert.equal(qwenworkManifest.defaults.cdpPort, 9228);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
   assert.equal(dshManifest.id, "dsh");
   assert.equal(doubaoManifest.id, "doubao");
@@ -78,7 +78,7 @@ test("doubao plugin forwards a request through its client", async () => {
   const calls: string[] = [];
   const client = {
     async connect() {},
-    close() {},
+    async close() {},
     connected: () => true,
     async direct(text: string) { calls.push(text); return "豆包回复"; },
   };

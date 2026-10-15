@@ -11,7 +11,7 @@
 发布账号为 `brightlee7788`。本机当前没有 npm 登录状态。仓库根目录的 `.env` 已被 Git 忽略，
 只用于本机发布；不要把 `.env`、密码或令牌提交到 Git，也不要将令牌发送到聊天中。
 
-如 npm 账号暂时锁定，先使用核心包内置的千问办公与 abweb，或在 abweb 中通过 Windows
+如 npm 账号暂时锁定，先使用核心包内置的八个默认插件，或在 abweb 中通过 Windows
 本地插件目录安装其他插件。`mab pair` 显示的是 abweb 浏览器配置码，不能用于 npm 发布。
 
 在 npm 网站进入 **Access Tokens** 创建可发布新包的令牌，并按 npm 当前要求完成双因素认证或使用支持发布的令牌。将令牌填入仓库根目录的 `.env`：
@@ -27,15 +27,16 @@ NPM_TOKEN=在这里填写令牌
 
 | 包 | 作用 |
 |---|---|
-| `mu-agent-bridge` | 核心 daemon，默认内置千问办公和管理页面插件 |
+| `mu-agent-bridge` | 核心 daemon，默认内置 abweb、AUN、千问办公、DSH、豆包、飞书、WorkBuddy 和 ChatGPT/Codex |
 | `agent-bridge-qwenwork` | 千问办公独立插件包 |
 | `agent-bridge-dsh` | DeepSeek Harness 独立插件包 |
 | `agent-bridge-doubao` | 豆包独立插件包 |
 | `agent-bridge-abweb` | 管理页面独立插件包 |
 | `agent-bridge-aun` | AUN 通道独立插件包 |
 | `agent-bridge-feishu` | 飞书通道独立插件包 |
+| `agent-bridge-chatgpt` | 远程 ChatGPT/Codex CDP 独立插件包 |
 
-当前 Windows 上的预览包仍含四个插件；正式 npm 核心包只内置千问办公和管理页面。DSH、豆包需要单独安装插件包。
+正式 npm 核心包包含八个默认插件。独立插件包继续保留，适合单独发布、测试或替换核心包内对应版本。
 
 当前使用非 scope 包名，不要求先创建 npm 组织。若公司已有 npm scope，可将包名改成
 `@公司scope/agent-bridge` 和 `@公司scope/agent-bridge-qwenwork`，并把发布命令的权限改为
@@ -43,16 +44,16 @@ NPM_TOKEN=在这里填写令牌
 
 ## 用户安装
 
-默认安装已经包含千问办公：
+默认安装已经包含全部八个插件：
 
 ```powershell
-npm install -g mu-agent-bridge
+npm install -g mu-agent-bridge@latest
 mab start
 
 # 管理页面：http://127.0.0.1:26107/abweb/
 ```
 
-后续插件单独安装：
+如需单独替换或测试某个插件，也可以安装独立包：
 
 ```powershell
 npm install -g agent-bridge-dsh
@@ -64,11 +65,11 @@ mab start
 `agentBridge.plugin` 声明。新增 npm 包后，重启 daemon 最可靠；已加载插件的代码或配置可通过
 管理 API 的 `POST /api/plugins/:id/reload` 重载。
 
-`mab start` 会并行检查核心包和由 abweb 安装到 mab 状态目录的插件版本，结果保存在
+`mab start` 会并行检查核心包、随包插件和已安装的独立 npm 插件版本，结果保存在
 `state/versions.json`，并由 abweb 的“版本管理”区域显示。插件出现新版本时可在页面点击“升级”；
 新包校验或启动失败会恢复旧目录。Windows `start-mab.ps1` 计划任务启动时执行
 `npm update -g mu-agent-bridge`，新 daemon 健康检查失败会恢复启动器保存的旧核心目录。
-全局单独安装的插件和 Linux 核心自升级当前不由 mab 自动替换。
+运行后每五分钟重复插件版本检测。随包插件保留独立包元数据，默认信任的 `m2lihui` 提供者在 `auto-install` 策略下自动下载、替换及重载；可在 ABWeb 取消信任或改为仅下载、手动安装。新副本放在状态目录并优先加载，原内置目录保留供回滚；配置继续使用原状态目录。核心更新仍需 `mab start` 或显式 `mab update`，Linux 核心自升级当前不由 mab 自动替换。
 
 ## 发布者流程
 
@@ -79,13 +80,13 @@ npm test
 npm run publish:packages
 ```
 
-确认五个包的预检均通过、`.env` 已填写后执行：
+确认核心包和八个独立插件包的预检均通过、`.env` 已填写后执行：
 
 ```powershell
 npm run publish:packages -- --publish
 ```
 
-脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包、千问办公、管理页面、DSH、豆包和 AUN 通道。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
+脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包和八个独立插件包。核心包预检会检查八个插件的清单、配置 schema 和构建入口。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
 
 也可以只发布单个独立插件：
 

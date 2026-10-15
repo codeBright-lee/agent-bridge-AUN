@@ -1,6 +1,6 @@
 {
   "name": "mu-agent-bridge",
-  "version": "1.0.15",
+  "version": "1.0.29",
   "description": "将 AUN Agent 连接到本地桌面 AI 客户端的插件平台。",
   "main": "dist/src-ts/cli.js",
   "bin": {
@@ -9,8 +9,7 @@
   },
   "files": [
     "dist/",
-    "plugins/qwenwork/",
-    "plugins/abweb/",
+    "plugins/",
     "README.md"
   ],
   "publishConfig": {
@@ -22,7 +21,7 @@
     "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16.0"
   },
   "directories": {
     "doc": "docs",
@@ -32,7 +31,7 @@
     "build": "tsc && node scripts/build-web.mjs",
     "build:packages": "npm run build && node scripts/build-packages.mjs",
     "publish:packages": "node scripts/publish-packages.mjs",
-    "test": "npm run build && node --test dist/tests-ts/*.test.js",
+    "test": "npm run build:packages && node --test dist/tests-ts/*.test.js",
     "self-test": "npm run build && node dist/src-ts/cli.js --self-test",
     "start": "npm run build && node dist/src-ts/cli.js --serve",
     "serve:abweb": "npm run start",
@@ -53,6 +52,7 @@
     "@larksuiteoapi/node-sdk": "1.74.0",
     "ajv": "^8.20.0",
     "qrcode": "^1.5.4",
-    "semver": "^7.8.5"
+    "semver": "^7.8.5",
+    "@agentunion/fastaun": "0.5.18"
   }
 }

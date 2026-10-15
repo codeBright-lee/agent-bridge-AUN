@@ -1,11 +1,15 @@
 {
   "id": "workbuddy",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "type": "agent",
   "displayName": "WorkBuddy（CodeBuddy CLI）",
-  "entry": "dist/index.js",
+  "entry": "dist/src-ts/plugins/workbuddy/index.js",
   "apiVersion": "1",
   "process": "in-process",
-  "capabilities": ["chat", "health"],
-  "configSchema": "config.schema.json"
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json",
+  "clientDownloadUrl": "https://copilot.tencent.com/"
 }

@@ -1,13 +1,16 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
-import { randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { PluginManager } from "./plugin-manager";
+import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 export { listExistingAids } from "./local-aids";
 
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
 
-export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; token?: string; }
+export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; }
 export interface ControlAddress { host: string; port: number; }
 export class ControlServer {
   private readonly server: Server;
@@ -15,11 +18,59 @@ export class ControlServer {
   private pairingCode = String(randomInt(0, 1_000_000)).padStart(6, "0");
   private pairingExpiresAt = Date.now() + 10 * 60 * 1000;
   private readonly pairedTokens = new Map<string, number>();
+  private sessionWrite: Promise<void> = Promise.resolve();
   private pairingUsed = false;
   private pairingFailures = 0;
   constructor(private readonly options: ControlServerOptions) { this.server = createServer((req, res) => { void this.handle(req, res); }); }
-  async start(): Promise<ControlAddress> { return new Promise((resolve, reject) => { const host = this.options.host ?? "127.0.0.1"; this.server.once("error", reject); this.server.listen(this.options.port ?? 0, host, () => { this.server.removeListener("error", reject); const info = this.server.address(); if (!info || typeof info === "string") return reject(new Error("failed to bind control server")); this.address = { host, port: info.port }; resolve(this.address); }); }); }
+  async start(): Promise<ControlAddress> {
+    if (this.options.sessionFile) {
+      let stored: Record<string, unknown> = {};
+      try { stored = JSON.parse(await readFile(this.options.sessionFile, "utf8")); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      this.pairedTokens.clear();
+      for (const [hash, expiry] of Object.entries(stored)) {
+        if (/^[a-f0-9]{64}$/.test(hash) && typeof expiry === "number" && Number.isFinite(expiry) && expiry > Date.now()) this.pairedTokens.set(hash, expiry);
+      }
+    }
+    const host = this.options.host ?? "127.0.0.1";
+    const candidates = [this.options.port ?? 0, ...(this.options.fallbackPorts ?? [])];
+    for (const port of candidates) {
+      try {
+        const address = await new Promise<ControlAddress>((resolve, reject) => {
+          const onError = (error: NodeJS.ErrnoException) => { this.server.removeListener("listening", onListening); reject(error); };
+          const onListening = () => {
+            this.server.removeListener("error", onError);
+            const info = this.server.address();
+            if (!info || typeof info === "string") { reject(new Error("后台监听地址无效")); return; }
+            resolve({ host, port: info.port });
+          };
+          this.server.once("error", onError);
+          this.server.once("listening", onListening);
+          this.server.listen(port, host);
+        });
+        this.address = address;
+        return address;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || port === candidates.at(-1)) throw error;
+      }
+    }
+    throw new Error("后台监听失败");
+  }
   async stop(): Promise<void> { if (!this.server.listening) return; await new Promise<void>((resolve, reject) => this.server.close((error) => error ? reject(error) : resolve())); }
+  private async saveSessions(): Promise<void> {
+    const file = this.options.sessionFile;
+    if (!file) return;
+    const pending = this.sessionWrite.catch(() => undefined).then(async () => {
+      await mkdir(dirname(file), { recursive: true });
+      const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify(Object.fromEntries(this.pairedTokens)), { mode: 0o600 });
+        await rename(temporary, file);
+      } finally { await rm(temporary, { force: true }); }
+    });
+    this.sessionWrite = pending;
+    await pending;
+  }
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`); const method = req.method ?? "GET"; const parts = url.pathname.split("/").filter(Boolean);
@@ -44,11 +95,14 @@ export class ControlServer {
         const token = randomBytes(32).toString("hex");
         const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
         for (const [storedToken, expiry] of this.pairedTokens) if (expiry <= Date.now()) this.pairedTokens.delete(storedToken);
-        this.pairedTokens.set(token, expiresAt);
+        const hash = createHash("sha256").update(token).digest("hex");
+        this.pairedTokens.set(hash, expiresAt);
+        try { await this.saveSessions(); }
+        catch (error) { this.pairedTokens.delete(hash); throw error; }
         return this.json(res, 200, { ok: true, token, expiresAt });
       }
       const authorization = req.headers.authorization;
-      const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(authorization.slice(7)) ?? 0) > Date.now());
+      const authorized = authorization === `Bearer ${this.options.token}` || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(createHash("sha256").update(authorization.slice(7)).digest("hex")) ?? 0) > Date.now());
       if (this.options.token && !isLoopback(req.socket.remoteAddress) && !authorized && !(method === "GET" && url.pathname.startsWith("/abweb"))) return this.json(res, 401, { error: "unauthorized" });
       if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
         const id = decodeURIComponent(parts[2]);
@@ -59,13 +113,33 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-bridge") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(`agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "GET" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.updatePolicy());
       if (method === "PATCH" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.saveUpdatePolicy(await this.body(req)).then(() => ({ ok: true })));
+      if (method === "GET" && url.pathname === "/api/plugin-trust") return this.json(res, 200, await this.options.manager.pluginTrust());
+      if (method === "PATCH" && url.pathname === "/api/plugin-trust") { await this.options.manager.savePluginTrust(await this.body(req)); return this.json(res, 200, { ok: true, ...(await this.options.manager.pluginTrust()) }); }
       if (method === "POST" && url.pathname === "/api/versions/check") return this.json(res, 200, { versions: await this.options.manager.checkPackageUpdates() });
       if (method === "POST" && url.pathname === "/api/update") {
         this.options.manager.log("info", "已请求后台升级，准备重启 daemon", undefined, "后台升级");
         if (process.platform === "win32") {
-          const script = "$ErrorActionPreference='Continue'; Start-Sleep -Seconds 2; schtasks.exe /End /TN mab | Out-Null; npm.cmd install -g mu-agent-bridge@latest --no-fund --no-audit; schtasks.exe /Run /TN mab | Out-Null";
-          const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { detached: true, stdio: "ignore", windowsHide: true });
-          child.unref();
+          const logFile = `${process.env.APPDATA ?? process.cwd()}\\agent-bridge\\state\\core-update.log`;
+          const script = [
+            "$ErrorActionPreference='Continue'",
+            `$log = '${logFile.replace(/'/g, "''")}'`,
+            "$dir = Split-Path -Parent $log",
+            "New-Item -ItemType Directory -Force $dir | Out-Null",
+            "function Write-UpdateLog($text) { \"$(Get-Date -Format o) $text\" | Out-File -FilePath $log -Append -Encoding utf8 }",
+            "Start-Sleep -Seconds 3",
+            "Write-UpdateLog '停止旧 daemon'",
+            "schtasks.exe /End /TN mab 2>&1 | ForEach-Object { Write-UpdateLog $_ }",
+            "Start-Sleep -Seconds 2",
+            "Write-UpdateLog '开始安装 mu-agent-bridge@latest'",
+            "npm.cmd install -g mu-agent-bridge@latest --no-fund --no-audit 2>&1 | ForEach-Object { Write-UpdateLog $_ }",
+            "Write-UpdateLog '重新启动 mab 计划任务'",
+            "schtasks.exe /Run /TN mab 2>&1 | ForEach-Object { Write-UpdateLog $_ }",
+            "Write-UpdateLog '后台升级脚本结束'",
+          ].join('; ');
+          setTimeout(() => {
+            const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { detached: true, stdio: "ignore", windowsHide: true });
+            child.unref();
+          }, 1500).unref();
         } else {
           return this.json(res, 501, { error: "当前平台未配置后台升级器" });
         }
@@ -81,9 +155,8 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/aids") {
         const identity = this.identity();
         const groups = identity ? await identity.list() : { evolcore: [], muAgentBridge: [] };
-        // 本地 AID 由 AUN 插件的密钥库提供（groups.local），不再依赖 ec 查询 EvolCore
-        const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...groups.local ?? []])];
-        return this.json(res, 200, { aids, groups, localAids: [], canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
+        const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge])];
+        return this.json(res, 200, { aids, groups, localAids: (await listExistingAids()).filter((aid) => !aids.includes(aid)), canCreate: Boolean(identity), message: identity ? "" : "请先安装并启动 AUN 插件，才能创建或关联 AID" });
       }
       if (method === "POST" && url.pathname === "/api/aids") {
         const body = await this.body(req) as { aid?: unknown; ownerAid?: unknown };
@@ -124,6 +197,10 @@ export class ControlServer {
       }
       if (method === "POST" && url.pathname === "/api/plugins/install") { const body = await this.body(req) as { source?: string; packageName?: string }; if (body.packageName) return this.json(res, 201, await this.options.manager.installPackage(body.packageName)); if (body.source) return this.json(res, 201, await this.options.manager.install(body.source)); return this.json(res, 400, { error: "需要 packageName 或 source" }); }
       if (await this.options.manager.dispatchHttp(req, res)) return;
+      // 根路径直接进入 abweb 管理页面，避免用户手敲 /abweb/
+      if (method === "GET" && (url.pathname === "/" || url.pathname === "")) {
+        res.statusCode = 302; res.setHeader("location", "/abweb/"); res.end(); return;
+      }
       return this.json(res, 404, { error: "not found" });
     } catch (error) { const status = (error as { statusCode?: number }).statusCode ?? 400; return this.json(res, status, { error: error instanceof Error ? error.message : String(error) }); }
   }

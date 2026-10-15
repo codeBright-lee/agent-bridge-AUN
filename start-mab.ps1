@@ -8,6 +8,16 @@ $pathsFile = Join-Path $root 'paths.json'
 
 if ($Run) {
   try {
+    Get-Process node -ErrorAction SilentlyContinue | Where-Object {
+      $_.Path -and $_.Path -eq (Get-Command node.exe).Source
+    } | ForEach-Object {
+      try {
+        $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)").CommandLine
+        if ($commandLine -match 'mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js.*\b(start|restart)\b') {
+          Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+        }
+      } catch {}
+    }
     $globalRoot = (npm root -g).Trim()
     $packageRoot = Join-Path $globalRoot 'mu-agent-bridge'
     $backup = Join-Path $root 'mu-agent-bridge.backup'

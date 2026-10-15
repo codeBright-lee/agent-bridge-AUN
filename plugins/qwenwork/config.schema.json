@@ -3,7 +3,7 @@
   "type": "object",
   "properties": {
     "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
-    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9226 },
+    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9228 },
     "httpPort": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 17893 },
     "subChatId": { "type": "string" },
     "chatId": { "type": "string" },

@@ -55,6 +55,8 @@ test("abweb serves its own static management page", async () => {
   assert.doesNotMatch(String(response.body), /id="plugin-picker"/);
   assert.match(String(response.body), /id="channel-tabs"/);
   assert.match(String(response.body), /id="channel-panel"/);
+  assert.match(String(response.body), /id="plugin-trust"/);
+  assert.match(String(response.body), /自动升级信任/);
   assert.match(String(response.body), /id="pair-code"/);
   assert.doesNotMatch(String(response.body), /id="access-token"|访问令牌/);
   assert.doesNotMatch(String(response.body), /id="create-aid-form"/);
@@ -66,6 +68,7 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(script.body), /"已安装"/);
   assert.match(String(script.body), /\/update/);
   assert.match(String(script.body), /managementPage/);
+  assert.match(String(script.body), /\/api\/plugin-trust/);
   assert.doesNotMatch(String(script.body), /mab-token/);
   assert.match(String(script.body), /setInterval/);
   assert.match(String(script.body), /300000/);
