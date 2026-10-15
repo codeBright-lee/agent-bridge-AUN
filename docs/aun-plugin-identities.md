@@ -1,5 +1,25 @@
 # AUN 插件与 AID 身份管理
 
+## 快速使用
+
+1. 已安装 WorkBuddy、千问办公客户端后，安装并启动桥接服务：`npm install -g mu-agent-bridge@latest`，然后运行 `mab start`。
+2. 在 ABWeb 的“插件”页启动 AUN 通道，并确认要使用的 Agent 插件已就绪（WorkBuddy 为 `workbuddy`，千问办公为 `qwenwork`）。AUN 默认读取 `%USERPROFILE%\.evolcore`（Linux/macOS 为 `~/.evolcore`）；已有 EvolCore AID 无需迁移。自定义目录可设置 `EVOLCORE_HOME` 后重启服务。
+3. 已有 AID 时，在 AUN 身份列表选择该身份并关联到一个已就绪的 Agent；命令行可运行 `mab aun bind <aid> <workbuddy|qwenwork>`。AUN 只会处理已连接身份。
+4. 没有可用 AID 时，先确定一个新 AID 和默认 Owner AID，再运行 `mab aun create <new-aid> --owner <owner-aid> --agent <workbuddy|qwenwork>`。成功会一次完成注册、连接和 Agent 关联，并保存 Owner AID 供后续创建使用。
+5. 用 `mab aun list` 和 `mab status` 确认 AID 已连接且绑定到目标 Agent；让另一端 Peer AID 向此 AID 发送消息，ABWeb 的通信记录可验证请求与回复。
+
+### 交给 Codex 或 Claude 执行
+
+在 Codex 或 Claude Code 中打开本机项目后，可以直接发送下面的一句话。把目标 Agent 和新 AID 按需替换；已保存的默认 Owner AID 会自动复用。若尚未设置 Owner AID，助手应先询问用户，不要猜测。
+
+```text
+请检查本机 mab、AUN 和已就绪的 Agent：若已有唯一已连接 AID，就把它关联到 workbuddy（如我指定 qwenwork 则关联到 qwenwork）；若没有可用 AID，先确认默认 Owner AID，创建 <new-aid> 并在同一操作中连接、关联到目标 Agent；最后用 mab aun list 和 mab status 验证，把可供 Peer 联系的 AID 告诉我。不要重复创建已有 AID，也不要读取或输出私钥、种子或令牌。
+```
+
+要同时启用 WorkBuddy 和千问办公，请分别给两个 Agent 关联不同的 AID，例如先创建并关联 WorkBuddy AID，再创建并关联千问办公 AID。单个 AID 一次只路由给一个 Agent；Peer 知道对应 AID 后即可通过 AUN 与该 Agent 通信。已有多个 AID 时，助手应先列出并让用户选择，不要擅自覆盖现有关联。
+
+配置与密钥保存在 AUN 插件数据目录及共享 keystore 中。备份或迁移时要一并保留 keystore；不要删除已有 AID 的私钥材料。创建表单里的 Owner AID 仅是本地归属配置，不会建立已激活的 AUN Owner 关系。
+
 ## 安装与调用边界
 
 从 ABWeb 的 npm 插件目录安装 `agent-bridge-aun`，然后启动该通道插件。也可安装本地插件目录。AID 注册、连接和状态检测由 AUN 插件负责；核心只在 AUN 插件未运行时扫描本地密钥文件，用于显示本机身份。
