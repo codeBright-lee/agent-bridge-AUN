@@ -1,10 +1,10 @@
-# AUN 默认 Owner Implementation Plan
+# AUN 默认 Owner 实现计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 为 AUN 增加可持久化的默认 Owner 管理命令，并让 CLI 与 ABWeb 创建 AID 共用该值。
 
-**Architecture:** 复用现有 AUN 配置字段 `owner_aid`，不增加新的配置结构或核心 CLI 逻辑。AUN 插件新增 `default-owner` 动态命令：查询和设置值都直接更新插件配置；`create` 的显式 `--owner` 优先，否则读取同一配置。ABWeb 继续通过通用插件配置接口读取 `owner_aid`，创建表单显示该值。
+**Architecture:** 复用现有 AUN 配置字段 `owner_aid`，不增加新的配置结构或核心 CLI 逻辑。AUN 插件新增 `default-owner` 动态命令：查询读取当前值，设置直接更新插件配置；`create` 的显式 `--owner` 优先，否则读取同一配置。ABWeb 继续通过通用插件配置接口读取 `owner_aid`，创建表单显示该值。
 
 **Tech Stack:** TypeScript、Node.js 内置测试、ABWeb 原生 JavaScript、JSON 配置。
 
@@ -22,15 +22,15 @@
 
 - [ ] **Step 2: 运行 AUN 定向测试确认失败**
 
-运行 `npm test -- --test-name-pattern='AUN|默认 Owner'`，预期新增断言因命令尚未实现失败。
+运行 `npm run build && node --test --test-name-pattern='AUN|默认 Owner' dist/tests-ts/aun-plugin.test.js`，预期新增断言因命令尚未实现失败。
 
 - [ ] **Step 3: 实现最小逻辑**
 
-在 `cliCommands` 声明 `default-owner` 的查询和设置用法；在 `executeCommand` 分派 `default-owner`；新增私有命令处理方法，使用既有 `aidPattern`、`persist()` 和 `AunCommandError`。`createCommand` 将 `--owner` 改为可选，并在缺少时读取 `this.config.owner_aid`；显式值保持优先。Owner 不写入命令成功消息、错误日志或结构化响应中的明文数据。
+在 `cliCommands` 声明 `default-owner` 的查询和设置用法；在 `executeCommand` 分派 `default-owner`；新增私有命令处理方法，使用既有 `aidPattern`、`persist()` 和 `AunCommandError`。`createCommand` 将 `--owner` 改为可选，并在缺少时读取 `this.config.owner_aid`；显式值保持优先。查询默认 Owner 时在普通消息和 `data.owner_aid` 中返回实际值，满足 CLI 查看需求；其他命令的无关输出和日志继续不记录 Owner。
 
 - [ ] **Step 4: 运行定向测试确认通过**
 
-运行 `npm test -- --test-name-pattern='AUN|默认 Owner'`，预期全部通过。
+运行 `npm run build && node --test --test-name-pattern='AUN|默认 Owner' dist/tests-ts/aun-plugin.test.js`，预期全部通过。
 
 - [ ] **Step 5: 提交**
 
@@ -43,8 +43,8 @@ git commit -m "新增 AUN 默认 Owner 命令"
 
 **Files:**
 - Modify: `src-ts/plugins/aun/public/index.html`
-- Modify: `src-ts/plugins/aun/public/app.js`
-- Test: `tests-ts/aun-plugin.test.ts`
+- Read: `src-ts/plugins/aun/public/app.js`（已有配置预填逻辑，无需修改）
+- Create: `tests-ts/aun-default-owner-page.test.ts`
 
 - [ ] **Step 1: 增加页面行为测试**
 
@@ -56,12 +56,12 @@ git commit -m "新增 AUN 默认 Owner 命令"
 
 - [ ] **Step 3: 运行页面和 AUN 定向测试**
 
-运行 `npm test -- --test-name-pattern='AUN|身份接口|设置页'`，预期通过。
+运行 `npm run build && node --test dist/tests-ts/aun-default-owner-page.test.js dist/tests-ts/channel-feedback.test.js`，预期通过。
 
 - [ ] **Step 4: 提交**
 
 ```bash
-git add src-ts/plugins/aun/public/index.html src-ts/plugins/aun/public/app.js tests-ts/aun-plugin.test.ts
+git add src-ts/plugins/aun/public/index.html tests-ts/aun-default-owner-page.test.ts
 git commit -m "让 AUN 设置页显示默认 Owner"
 ```
 
@@ -108,4 +108,14 @@ git commit -m "补充 AUN 默认 Owner 文档"
 
 - [ ] **Step 3: 最终复审**
 
-检查 CLI 成功响应和日志不泄露 Owner，配置重载后默认值仍可被 CLI 和 ABWeb 读取；确认未实现未请求的 `clear`、远端 Owner 签名或核心 CLI 专用分支。
+检查默认 Owner 查询可显示实际值、其他无关响应和日志不记录 Owner，配置重载后默认值仍可被 CLI 和 ABWeb 读取；确认未实现未请求的 `clear`、远端 Owner 签名或核心 CLI 专用分支。
+
+
+## 实施与验收记录
+
+- CLI 已提交 `a63f779`：查询显示实际默认 Owner，设置校验并持久化，失败恢复内存；创建支持默认回退和显式覆盖。
+- 页面已提交 `ce270d2`：允许 Owner 留空并显示中文提示；已有脚本读取同一配置，因此无需修改 `app.js`。页面行为测试单独放在 `tests-ts/aun-default-owner-page.test.ts`。
+- 文档已提交 `1b1abce`；两份 schema 原已一致，无需变更。显式 Owner 创建新身份后继续保存为下次默认值，保持原有行为。
+- 规范和质量复审均通过；额外断言覆盖插件重新激活后的默认值恢复，以及 HTTP 空 Owner 创建回退。
+- 最终 `npm test` 包含构建、独立包构建和全部 **161 项测试**，全部通过；`git diff --check` 以及基于 `fdf065e` 的完整变更检查通过。
+- 未连接真实 AUN 服务或执行浏览器实机验收；未推送、发布或改动运行中配置。持久化沿用现有配置写入方式。

@@ -219,6 +219,15 @@ test("AUN 默认 Owner 可查询、设置并用于创建回退", async () => {
     assert.doesNotMatch(JSON.stringify(explicit.body), /explicit-owner\.agentid\.cn/);
     assert.equal(JSON.parse(await readFile(join(root, "config.json"), "utf8")).owner_aid, "explicit-owner.agentid.cn");
     await plugin.deactivate("stop");
+    await plugin.activate({ dataDir: root, config: JSON.parse(await readFile(join(root, "config.json"), "utf8")), logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
+    } });
+    const restored = await runAunCommand(routes, commandResponse(), ["default-owner"]);
+    assert.equal(restored.body.data.owner_aid, "explicit-owner.agentid.cn");
+    const webCreated = commandResponse();
+    await routes.get("POST /api/plugins/aun/aid")(commandRequest({ aid: "web-default.agentid.cn", ownerAid: "" }), webCreated);
+    assert.equal(webCreated.statusCode, 201);
+    assert.equal(JSON.parse(await readFile(join(root, "config.json"), "utf8")).owner_aid, "explicit-owner.agentid.cn");
 
     const missingRoot = await mkdtemp(join(tmpdir(), "aun-default-owner-missing-"));
     const missingRoutes = new Map<string, any>();
