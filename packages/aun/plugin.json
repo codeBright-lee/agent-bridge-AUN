@@ -1,6 +1,6 @@
 {
   "id": "aun",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "type": "channel",
   "displayName": "AUN 通道",
   "entry": "dist/src-ts/plugins/aun/index.js",
@@ -11,7 +11,8 @@
     "channel.identity.create",
     "channel.receive",
     "channel.send",
-    "health"
+    "health",
+    "cli"
   ],
   "configSchema": "config.schema.json",
   "managementPage": "/abweb/channels/aun"

@@ -8,6 +8,218 @@ import { runInNewContext } from "node:vm";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { ChannelMessage } from "../src-ts/channel";
 
+const commandPath = "/api/plugins/aun/commands";
+const commandRequest = (body: unknown) => (async function* () { yield Buffer.from(JSON.stringify(body)); })();
+const rawCommandRequest = (body: string) => (async function* () { yield Buffer.from(body); })();
+const commandResponse = () => ({ statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } });
+async function runAunCommand(routes: Map<string, any>, response: ReturnType<typeof commandResponse>, argv: string[]) {
+  await routes.get(`POST ${commandPath}`)(commandRequest({ protocolVersion: 1, argv }), response);
+  return response as ReturnType<typeof commandResponse> & { body: any };
+}
+
+test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-read-"));
+  const routes = new Map<string, any>();
+  const sdk = {
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "secret.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} },
+  } as unknown as AunSdk;
+  const logs: string[] = [];
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: { owner_aid: "owner.agentid.cn", encryption_seed: "private-seed", bindings: { "secret.agentid.cn": "qwenwork" } }, logger: { info(message, fields) { logs.push(JSON.stringify([message, fields])); }, warn(message, fields) { logs.push(JSON.stringify([message, fields])); }, error(message, fields) { logs.push(JSON.stringify([message, fields])); } }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
+    } });
+    assert.ok(routes.has(`GET ${commandPath}`));
+    assert.ok(routes.has(`POST ${commandPath}`));
+    const manifestResponse = commandResponse();
+    await routes.get(`GET ${commandPath}`)({}, manifestResponse);
+    assert.equal(manifestResponse.body.protocolVersion, 1);
+    assert.equal(manifestResponse.body.plugin, "aun");
+    assert.equal(manifestResponse.body.version, "1.0.21");
+    assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "create", "bind", "unbind"]);
+    assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
+    const status = await runAunCommand(routes, commandResponse(), ["status"]);
+    assert.equal(status.body.ok, true);
+    assert.equal(status.body.data.status, "ready");
+    assert.doesNotMatch(JSON.stringify(status.body), /private-seed|owner\.agentid\.cn/);
+    const listed = await runAunCommand(routes, commandResponse(), ["list"]);
+    assert.deepEqual(listed.body.data, { aids: ["secret.agentid.cn"], bindings: { "secret.agentid.cn": "qwenwork" }, bindingTimes: {} });
+    assert.doesNotMatch(JSON.stringify(listed.body), /private-seed|owner\.agentid\.cn/);
+    assert.doesNotMatch(logs.join("\n"), /owner\.agentid\.cn|private-seed|--owner/);
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 命令动态筛选 Agent 并复用 AID 接口完成创建、关联和解绑", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-control-"));
+  const routes = new Map<string, any>();
+  const requests: Array<{ url: string; method: string; body?: string; signal?: AbortSignal }> = [];
+  const logs: string[] = [];
+  const originalFetch = globalThis.fetch;
+  let currentAid = "old.agentid.cn";
+  const sdk = {
+    AIDStore: class {
+      aids: string[] = [];
+      async register(aid: string) { this.aids.push(aid); return { ok: true, data: {} }; }
+      list() { return { ok: true, data: { identities: this.aids.map((aid) => ({ aid })) } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : undefined, signal: init?.signal ?? undefined });
+      if (url.endsWith("/api/plugins")) return new Response(JSON.stringify({ ok: true, plugins: [
+        { id: "qwenwork", displayName: "千问", type: "agent", status: "ready", config: { aid: "leak.agentid.cn" } },
+        { id: "stopped", type: "agent", status: "stopped" }, { id: "aun", type: "channel", status: "ready" },
+      ] }), { status: 200 });
+      if (url.endsWith("/identities")) return new Response(JSON.stringify({ ok: true, bindings: currentAid ? { [currentAid]: "qwenwork" } : {} }), { status: 200 });
+      if (url.endsWith("/config")) return new Response(JSON.stringify({ aid: currentAid }), { status: 200 });
+      if (init?.method === "PATCH") currentAid = JSON.parse(String(init.body)).aid;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+    await plugin.activate({ dataDir: root, config: {}, logger: { info(message: string, fields?: Record<string, unknown>) { logs.push(JSON.stringify([message, fields])); }, warn(message: string, fields?: Record<string, unknown>) { logs.push(JSON.stringify([message, fields])); }, error(message: string, fields?: Record<string, unknown>) { logs.push(JSON.stringify([message, fields])); } }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
+    }, runtime: { controlUrl: "http://127.0.0.1:3021" } } as any);
+    const agents = await runAunCommand(routes, commandResponse(), ["agents"]);
+    assert.deepEqual(agents.body.data, [{ id: "qwenwork", displayName: "千问" }]);
+    assert.doesNotMatch(JSON.stringify(agents.body), /leak\.agentid\.cn|stopped/);
+    const created = await runAunCommand(routes, commandResponse(), ["create", "new.agentid.cn", "--owner", "owner.agentid.cn", "--agent", "qwenwork"]);
+    assert.equal(created.body.ok, true);
+    assert.equal(created.body.data.created, true);
+    assert.deepEqual(created.body.data.replacedAids, ["old.agentid.cn"]);
+    assert.match(created.body.message, /old\.agentid\.cn.*new\.agentid\.cn/);
+    const bound = await runAunCommand(routes, commandResponse(), ["bind", "new.agentid.cn", "qwenwork"]);
+    assert.equal(bound.body.ok, true);
+    assert.deepEqual(bound.body.data.replacedAids, []);
+    const unbound = await runAunCommand(routes, commandResponse(), ["unbind", "qwenwork"]);
+    assert.equal(unbound.body.ok, true);
+    assert.deepEqual(unbound.body.data.unboundAids, ["new.agentid.cn"]);
+    const patches = requests.filter((request) => request.method === "PATCH");
+    assert.deepEqual(patches.map(({ url, body }) => [url, JSON.parse(body!) ]), [
+      ["http://127.0.0.1:3021/api/plugins/qwenwork/aid", { aid: "new.agentid.cn" }],
+      ["http://127.0.0.1:3021/api/plugins/qwenwork/aid", { aid: "new.agentid.cn" }],
+      ["http://127.0.0.1:3021/api/plugins/qwenwork/aid", { aid: "" }],
+    ]);
+    assert.ok(requests.every(({ url }) => new URL(url).hostname === "127.0.0.1"));
+    assert.ok(requests.every(({ signal }) => signal instanceof AbortSignal));
+    assert.ok(JSON.stringify(created.body).includes("new.agentid.cn"));
+    assert.doesNotMatch(JSON.stringify(created.body), /owner\.agentid\.cn/);
+    assert.doesNotMatch(logs.join("\n"), /owner\.agentid\.cn/);
+    await plugin.deactivate("stop");
+  } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 命令将创建后失败标记为部分完成并拒绝无效调用", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-errors-"));
+  const routes = new Map<string, any>();
+  let registrations = 0;
+  let patchCalls = 0;
+  let connectionError = "";
+  const originalFetch = globalThis.fetch;
+  const sdk = {
+    AIDStore: class { async register() { registrations++; return { ok: true, data: {} }; } list() { return { ok: true, data: { identities: [] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() { if (connectionError) throw new Error(connectionError); } async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith("/api/plugins")) return new Response(JSON.stringify({ ok: true, plugins: [{ id: "qwenwork", type: "agent", status: "ready" }] }), { status: 200 });
+      if (init?.method === "PATCH") { patchCalls++; return new Response(JSON.stringify({ error: "Agent 配置保存失败" }), { status: 500 }); }
+      return new Response(JSON.stringify(String(input).endsWith("/identities") ? { bindings: { "new.agentid.cn": "qwenwork" } } : { aid: "old.agentid.cn" }), { status: 200 });
+    }) as typeof fetch;
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} }, runtime: { controlUrl: "http://127.0.0.1:3021" } } as any);
+    const invalidAgent = await runAunCommand(routes, commandResponse(), ["create", "new.agentid.cn", "--owner", "owner.agentid.cn", "--agent", "missing"]);
+    assert.equal(invalidAgent.statusCode, 400);
+    assert.equal(registrations, 0);
+    connectionError = "connection failed";
+    const disconnected = await runAunCommand(routes, commandResponse(), ["create", "unconnected.agentid.cn", "--owner", "owner.agentid.cn"]);
+    assert.equal(disconnected.statusCode, 502);
+    assert.equal(disconnected.body.data.created, true);
+    assert.equal(disconnected.body.data.connection, "degraded");
+    assert.doesNotMatch(JSON.stringify(disconnected.body), /owner\.agentid\.cn/);
+    connectionError = "";
+    const partial = await runAunCommand(routes, commandResponse(), ["create", "new.agentid.cn", "--owner", "owner.agentid.cn", "--agent", "qwenwork"]);
+    assert.equal(partial.statusCode, 502);
+    assert.equal(partial.body.ok, false);
+    assert.equal(partial.body.data.created, true);
+    assert.equal(patchCalls, 1);
+    assert.deepEqual(partial.body.data.bindingState, { aunAids: ["new.agentid.cn"], agentAid: "old.agentid.cn" });
+    const failedBind = await runAunCommand(routes, commandResponse(), ["bind", "existing.agentid.cn", "qwenwork"]);
+    assert.equal(failedBind.statusCode, 502);
+    assert.deepEqual(failedBind.body.data.bindingState, { aunAids: ["new.agentid.cn"], agentAid: "old.agentid.cn" });
+    const failedUnbind = await runAunCommand(routes, commandResponse(), ["unbind", "qwenwork"]);
+    assert.equal(failedUnbind.statusCode, 502);
+    assert.deepEqual(failedUnbind.body.data.bindingState, { aunAids: ["new.agentid.cn"], agentAid: "old.agentid.cn" });
+    assert.equal(patchCalls, 3);
+    const malformed = await runAunCommand(routes, commandResponse(), ["unknown"]);
+    assert.equal(malformed.statusCode, 400);
+    assert.equal(malformed.body.ok, false);
+    const invalidJson = commandResponse();
+    await routes.get(`POST ${commandPath}`)(rawCommandRequest("{"), invalidJson);
+    assert.equal(invalidJson.statusCode, 400);
+    assert.deepEqual(invalidJson.body, { ok: false, message: "命令请求 JSON 格式无效" });
+    await plugin.deactivate("stop");
+  } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN agents 与关联命令在缺少 controlUrl 时返回结构化错误", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-no-control-"));
+  const routes = new Map<string, any>();
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: [] } }; } close() {} }, AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} } });
+    for (const argv of [["agents"], ["bind", "valid.agentid.cn", "qwenwork"], ["unbind", "qwenwork"]]) {
+      const result = await runAunCommand(routes, commandResponse(), argv);
+      assert.equal(result.statusCode, 502);
+      assert.equal(result.body.ok, false);
+      assert.match(result.body.message, /controlUrl/);
+    }
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 拒绝非回环 controlUrl 且不发起网络请求", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-remote-control-"));
+  const routes = new Map<string, any>();
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: [] } }; } close() {} }, AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    globalThis.fetch = (async () => { fetchCalls++; throw new Error("非预期网络请求"); }) as typeof fetch;
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} }, runtime: { controlUrl: "http://example.com" } } as any);
+    const result = await runAunCommand(routes, commandResponse(), ["agents"]);
+    assert.equal(result.statusCode, 502);
+    assert.equal(result.body.ok, false);
+    assert.match(result.body.message, /回环地址/);
+    assert.equal(fetchCalls, 0);
+    await plugin.deactivate("stop");
+  } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN agents 拒绝控制 API 的无效 JSON 响应", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-bad-control-json-"));
+  const routes = new Map<string, any>();
+  const originalFetch = globalThis.fetch;
+  const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: [] } }; } close() {} }, AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} } } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    globalThis.fetch = (async () => new Response("not json", { status: 200 })) as typeof fetch;
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} }, runtime: { controlUrl: "http://127.0.0.1:3021" } } as any);
+    const result = await runAunCommand(routes, commandResponse(), ["agents"]);
+    assert.equal(result.statusCode, 502);
+    assert.equal(result.body.ok, false);
+    assert.match(result.body.message, /JSON 无效/);
+    await plugin.deactivate("stop");
+  } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN 页面按关联状态、来源和最近关联时间排列已连接身份", async () => {
   const node = (): any => ({ children: [], elements: new Proxy({}, { get: () => ({ value: "", replaceChildren() {} }) }), append(...items: any[]) { this.children.push(...items); }, replaceChildren(...items: any[]) { this.children = items; }, setAttribute() {} });
   const elements = new Map<string, any>();
