@@ -5,7 +5,7 @@ export interface CliOutput { exitCode: number; stdout: string; stderr: string; }
 interface CommandDefinition { name: string; summary: string; usage: string; examples?: string[]; }
 interface CommandManifest { protocolVersion: 1; plugin: string; version: string; commands: CommandDefinition[]; }
 interface PluginEntry { id: string; version: string; displayName: string; status: string; capabilities: string[]; }
-interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; }
+interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; }
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
 const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "help"]);
@@ -13,6 +13,18 @@ export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart 
 
 class CliError extends Error {
   constructor(message: string, readonly exitCode = 1) { super(message); }
+}
+
+export function resolveLocalControlHost(host: string): string {
+  if (host === "0.0.0.0") return "127.0.0.1";
+  if (host === "::") return "::1";
+  if (host === "127.0.0.1" || host === "::1" || host === "localhost") return host;
+  throw new CliError("动态 CLI 仅支持本机 loopback 控制地址；请将 AGENT_BRIDGE_HOST 设置为 127.0.0.1、localhost、::1 或通配地址");
+}
+
+export function controlUrl(host: string, port: number): string {
+  const localHost = resolveLocalControlHost(host);
+  return `http://${localHost.includes(":") ? `[${localHost}]` : localHost}:${port}`;
 }
 
 function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
@@ -42,7 +54,7 @@ async function requestJson(port: number, path: string, options: ClientOptions, p
     const token = options.token ?? process.env.AGENT_BRIDGE_TOKEN;
     if (token) headers.authorization = `Bearer ${token}`;
     if (body !== undefined) { headers["content-type"] = "application/json"; headers["content-length"] = Buffer.byteLength(body); }
-    const req = request({ host: "127.0.0.1", port, path, method: body === undefined ? "GET" : "POST", headers }, (res) => {
+    const req = request({ host: resolveLocalControlHost(options.host ?? "127.0.0.1"), port, path, method: body === undefined ? "GET" : "POST", headers }, (res) => {
       const chunks: Buffer[] = [];
       let bytes = 0;
       res.on("data", (chunk: Buffer) => {
