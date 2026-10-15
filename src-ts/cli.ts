@@ -13,7 +13,7 @@ import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
 import { isDaemonCommand } from "./daemon-process";
-import { CORE_HELP, runCoreHelp, runPluginCommand } from "./cli-commands";
+import { controlUrl, CORE_HELP, resolveLocalControlHost, runCoreHelp, runPluginCommand } from "./cli-commands";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -41,18 +41,18 @@ async function selfTest(task: string): Promise<number> {
   return 0;
 }
 
-async function daemonPort(): Promise<number> {
+async function daemonAddress(): Promise<{ host: string; port: number }> {
   try {
-    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { port?: number };
-    if (Number.isInteger(address.port) && address.port! > 0) return address.port!;
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { host?: string; port?: number };
+    if (Number.isInteger(address.port) && address.port! > 0) return { host: typeof address.host === "string" ? address.host : "127.0.0.1", port: address.port! };
   } catch { /* 后台未写入地址时使用配置端口 */ }
-  return Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
+  return { host: process.env.AGENT_BRIDGE_HOST ?? "127.0.0.1", port: Number(process.env.AGENT_BRIDGE_PORT ?? "26107") };
 }
 
 async function pair(): Promise<number> {
-  const port = await daemonPort();
+  const { host, port } = await daemonAddress();
   const result = await new Promise<{ code?: string; expiresAt?: number }>((resolve, reject) => {
-    const req = httpRequest({ host: "127.0.0.1", port, path: "/api/pair-code", method: "GET" }, (res) => {
+    const req = httpRequest({ host: resolveLocalControlHost(host), port, path: "/api/pair-code", method: "GET" }, (res) => {
       let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
         let value: { code?: string; expiresAt?: number; error?: string };
         try { value = JSON.parse(body); } catch { reject(new Error("配对码响应格式错误")); return; }
@@ -122,9 +122,9 @@ async function restart(): Promise<number> {
 }
 
 async function status(): Promise<number> {
-  const port = await daemonPort();
+  const { host, port } = await daemonAddress();
   const get = (path: string) => new Promise<any>((resolve, reject) => {
-    const req = httpRequest({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
+    const req = httpRequest({ host: resolveLocalControlHost(host), port, path, method: "GET" }, (res) => {
       let body = ""; res.setEncoding("utf8"); res.on("data", (chunk) => body += chunk); res.on("end", () => {
         try { const value = JSON.parse(body); if ((res.statusCode ?? 500) >= 400) reject(new Error(value.error ?? `HTTP ${res.statusCode}`)); else resolve(value); }
         catch { reject(new Error("后台响应格式错误")); }
@@ -165,7 +165,8 @@ async function serve(): Promise<number> {
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
   const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json") });
   const address = await server.start();
-  manager.setControlUrl(`http://127.0.0.1:${address.port}`);
+  try { manager.setControlUrl(controlUrl(address.host, address.port)); }
+  catch { logger.warn("当前监听地址仅提供网络 API，插件动态 CLI 需要本机 loopback 或通配监听地址"); }
   const addressFile = resolve(stateDirectory(), "daemon-address.json");
   await mkdir(stateDirectory(), { recursive: true });
   await writeFile(addressFile, JSON.stringify({ host: address.host, port: address.port, pid: process.pid }));
@@ -237,9 +238,10 @@ async function main(): Promise<number> {
   if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
   if (args[0] === "--serve" || args[0] === "start") { await stopDaemon(false); return serve(); }
   if (!args[0]) { process.stderr.write(CORE_HELP); return 2; }
+  const address = await daemonAddress();
   const result = args[0] === "--help" || args[0] === "help"
-    ? await runCoreHelp(await daemonPort(), { timeoutMs: 1000 })
-    : await runPluginCommand(args[0], args.slice(1), await daemonPort());
+    ? await runCoreHelp(address.port, { host: address.host, timeoutMs: 1000 })
+    : await runPluginCommand(args[0], args.slice(1), address.port, { host: address.host });
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   return result.exitCode;

@@ -42,7 +42,7 @@ export class ControlServer {
             this.server.removeListener("error", onError);
             const info = this.server.address();
             if (!info || typeof info === "string") { reject(new Error("后台监听地址无效")); return; }
-            resolve({ host, port: info.port });
+            resolve({ host: info.address, port: info.port });
           };
           this.server.once("error", onError);
           this.server.once("listening", onListening);
