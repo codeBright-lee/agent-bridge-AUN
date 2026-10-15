@@ -50,25 +50,25 @@
 - 修改：`tests-ts/plugin-manager.test.ts`
 - 新建：`tests-ts/cli-commands.test.ts`
 
-- [ ] **Step 1: 先写 CLI 协议失败测试**
+- [x] **Step 1: 先写 CLI 协议失败测试**
 
 覆盖命令清单发现、插件 ID 和状态/capability 校验、GET help、argv 原样 POST、`--json` 提取、`--` 后保留、非 JSON 响应拒绝、HTTP 4xx/5xx 退出码映射、超时、请求与响应上限。使用本机临时 HTTP server 或注入 fetch，不依赖真实 daemon。
 
-- [ ] **Step 2: 运行针对性测试确认失败**
+- [x] **Step 2: 运行针对性测试确认失败**
 
 运行：`npm run build && node --test dist/tests-ts/cli-commands.test.js`
 
 预期：因通用 CLI 模块/导出尚不存在而失败。
 
-- [ ] **Step 3: 实现最小通用 CLI 客户端**
+- [x] **Step 3: 实现最小通用 CLI 客户端**
 
 新增 `cli-commands.ts`，只接受插件 ID、原始 argv、daemon port、JSON 模式和可替换 fetch；通过 `GET /api/plugins` 发现插件并校验 `cli`、`ready`，通过 GET 命令路由取得帮助，通过 POST 同一路由发送 `{ protocolVersion: 1, argv }`。不得拼接或执行 shell 命令。网络请求设置超时和 body 上限，响应校验 `protocolVersion`、`ok`、`message`。`cli.ts` 仅在已有内置命令判断后调用此模块，并提供核心静态 `--help`。
 
-- [ ] **Step 4: 添加实际控制地址注入测试**
+- [x] **Step 4: 添加实际控制地址注入测试**
 
 在 PluginManager 测试中捕获插件 activate context；添加控制 URL 设置方法，确认 `runtime.controlUrl` 是所配置地址且默认未设置时兼容旧插件。daemon 在 `ControlServer.start()` 返回实际地址后、插件启动前设置可达的回环 URL，包含 IPv4、IPv6、localhost 和通配监听验证。
 
-- [ ] **Step 5: 运行核心针对性验证**
+- [x] **Step 5: 运行核心针对性验证**
 
 运行：`npm run build && node --test dist/tests-ts/cli-commands.test.js dist/tests-ts/plugin-manager.test.js`
 
@@ -83,25 +83,25 @@
 - 修改：`packages/aun/package.json`、`packages/aun/README.md`
 - 修改：`tests-ts/aun-plugin.test.ts`
 
-- [ ] **Step 1: 先写 AUN 命令路由测试**
+- [x] **Step 1: 先写 AUN 命令路由测试**
 
 验证清单包含 `status`、`list`、`agents`、`create`、`bind`、`unbind`；`list` 不泄露密钥；`agents` 只返回动态发现且 ready 的 Agent；create 参数、已有本地身份、连接失败部分结果、绑定失败部分结果；bind/unbind 复用 daemon 现有的 Agent AID API；所有失败均为结构化响应。
 
-- [ ] **Step 2: 运行 AUN 针对性测试确认失败**
+- [x] **Step 2: 运行 AUN 针对性测试确认失败**
 
 运行：`npm run build && node --test dist/tests-ts/aun-plugin.test.js`
 
 预期：命令路由及能力测试失败。
 
-- [ ] **Step 3: 实现最小 AUN 命令处理器**
+- [x] **Step 3: 实现最小 AUN 命令处理器**
 
 在现有 AUN 插件内增加 GET/POST 固定命令路由，清单只描述实际实现的命令。POST 校验 `protocolVersion` 和字符串 argv；AID 创建复用 `identity.create`。`agents` 读取运行时 controlUrl 的 `/api/plugins`，筛选 `type === "agent" && status === "ready"`。绑定和解绑调用运行时 controlUrl 的既有 `PATCH /api/plugins/:id/aid`，让 ControlServer 复用原绑定顺序及 Agent 配置保存逻辑。缺 controlUrl 时返回明确失败。create 目标 Agent 在创建前校验；创建后连接或绑定失败时在 `data` 明确 `created: true`，避免重试造成重复注册。解绑保留 AID 身份，仅清掉绑定。不得记录敏感 argv。
 
-- [ ] **Step 4: 声明能力和升级插件版本**
+- [x] **Step 4: 声明能力和升级插件版本**
 
 将 AUN 插件 manifest capability 添加 `cli`，同步 package/bundled manifest 和 `packages/aun/package.json`、lock 中的 package version（仅当 npm package metadata 需要版本保持一致时）。更新中文 README 中的命令、Owner AID 语义和部分失败行为。
 
-- [ ] **Step 5: 运行 AUN 测试**
+- [x] **Step 5: 运行 AUN 测试**
 
 运行：`npm run build && node --test dist/tests-ts/aun-plugin.test.js`
 
@@ -116,25 +116,25 @@
 - 修改：`packages/feishu/package.json`、`packages/feishu/README.md`
 - 修改：`tests-ts/feishu-plugin.test.ts`
 
-- [ ] **Step 1: 先写飞书命令路由测试**
+- [x] **Step 1: 先写飞书命令路由测试**
 
 验证清单只声明 `status`、`list`、`agents`、`bind`、`unbind`；列表只含 app_id、状态和绑定，不含 app_secret；agents 动态读取 ready Agent 插件；bind/unbind 调用飞书插件已有 `bindBot`，验证未连接机器人和非 ready/非法 Agent 的错误；未知命令和错误 argv 返回结构化错误。
 
-- [ ] **Step 2: 运行飞书测试确认失败**
+- [x] **Step 2: 运行飞书测试确认失败**
 
 运行：`npm run build && node --test dist/tests-ts/feishu-plugin.test.js`
 
 预期：动态命令路由和能力测试失败。
 
-- [ ] **Step 3: 实现最小飞书命令处理器**
+- [x] **Step 3: 实现最小飞书命令处理器**
 
 增加 GET/POST 固定命令路由和中文清单。命令实现留在 FeishuPlugin 内；`agents` 通过 runtime.controlUrl 读取当前 plugins；绑定复用 `bindBot`，解绑只删除该机器人绑定并保留凭据；输出及错误不得包含 app_secret。首版不实现 setup、添加凭据或远程授权 CLI。
 
-- [ ] **Step 4: 声明能力并升级插件版本**
+- [x] **Step 4: 声明能力并升级插件版本**
 
 同步 Feishu runtime/package/bundled manifests 的 `cli` capability，更新 package version 及 README，确保打包后 npm 插件包含新代码和 manifest。
 
-- [ ] **Step 5: 运行飞书测试**
+- [x] **Step 5: 运行飞书测试**
 
 运行：`npm run build && node --test dist/tests-ts/feishu-plugin.test.js`
 
@@ -147,21 +147,21 @@
 - 视需要修改：`tests-ts/cli-commands.test.ts`、`tests-ts/plugin-manager.test.ts`、`tests-ts/bundled-package.test.ts`。
 - 修改：`docs/superpowers/specs/2026-10-15-plugin-dynamic-cli-commands-design.md`，仅限实现中的澄清。
 
-- [ ] **Step 1: 合并三个独立实现并检查共享接口**
+- [x] **Step 1: 合并三个独立实现并检查共享接口**
 
 确认 AUN/Feishu routes 使用同一 `protocolVersion: 1`、同一 HTTP 路径和相同响应格式；确认 bundled manifests 与 source manifests 一致。冲突优先保留最小通用协议，不向核心增加通道 ID 判断。
 
-- [ ] **Step 2: 增加动态变化验收测试**
+- [x] **Step 2: 增加动态变化验收测试**
 
 使用同一 PluginManager/ControlServer 实例先启动未含某个测试命令的插件，再通过插件 reload/升级后的路由注册检查命令清单变化；不重建 manager 或 daemon。停止插件后 CLI help/execute 不再将其视为 ready 命令。使用临时插件 fixture 或现有测试依赖注入，不引入生产命令注册表。
 
-- [ ] **Step 3: 执行完整验证**
+- [x] **Step 3: 执行完整验证**
 
 运行：`npm test`
 
 预期：TypeScript 构建、插件包构建及所有测试通过。
 
-- [ ] **Step 4: 检查最终差异**
+- [x] **Step 4: 检查最终差异**
 
 运行：`git diff --check` 和 `git status --short --branch`。检查 package/lock version、source/bundled manifests、中文文案、命令结果脱敏，以及当前分支无意外用户改动。
 
@@ -171,3 +171,13 @@
 - 不实现飞书添加机器人凭据和长时间设备授权向导；飞书 App Secret 不进入命令行参数或响应。
 - 不增加插件业务命令注册表、动态可执行脚本、命令补全、远程 CLI 或命令缓存。
 - 通用协议稳定后，插件新增命令仅需升级/重载插件；变更核心 argv/响应协议时才需要升级核心。
+
+
+## 实施与验收记录
+
+- 已先提交计划，再用独立 worktree 并行完成核心、AUN、飞书任务；实现经过规范复核和质量复审。
+- 核心提供通用命令发现、参数转发和 JSON 输出；AUN 为 1.0.21，飞书为 1.0.5，source/bundled manifests 与包版本一致。
+- 同一 PluginManager/ControlServer 的集成测试已验证：只重载插件即可增加帮助及可执行命令，停止插件后命令和路由失效。
+- 审查修正覆盖 IPv6 控制地址、内置 pair 优先级、飞书并发保存、AUN 创建后首次加载失败及业务错误分类。
+- 目标分支 `feat/aun-no-ec` 执行 `npm test`，158 项测试全部通过；`git diff --check` 通过。
+- 未发布 npm、未推送远端，未使用真实 AUN/飞书凭据联调。具体网卡地址监听不支持首版动态 CLI，需使用回环或通配监听。
