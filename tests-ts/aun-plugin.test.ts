@@ -161,7 +161,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
     assert.equal(manifestResponse.body.version, "1.0.21");
-    assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "create", "bind", "unbind"]);
+    assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "default-owner", "create", "bind", "unbind"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);
     assert.equal(status.body.ok, true);
@@ -174,6 +174,64 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     assert.doesNotMatch(logs.join("\n"), /owner\.agentid\.cn|private-seed|--owner/);
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 默认 Owner 可查询、设置并用于创建回退", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-default-owner-"));
+  const routes = new Map<string, any>();
+  const sdk = {
+    AIDStore: class {
+      async register() { return { ok: true, data: {} }; }
+      list() { return { ok: true, data: { identities: [] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: { owner_aid: "old-owner.agentid.cn" }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
+    } });
+    const current = await runAunCommand(routes, commandResponse(), ["default-owner"]);
+    assert.deepEqual(current.body.data, { owner_aid: "old-owner.agentid.cn" });
+    assert.match(current.body.message, /old-owner\.agentid\.cn/);
+    const invalid = await runAunCommand(routes, commandResponse(), ["default-owner", "set", "bad"]);
+    assert.equal(invalid.statusCode, 400);
+    assert.equal((await runAunCommand(routes, commandResponse(), ["default-owner"])).body.data.owner_aid, "old-owner.agentid.cn");
+    const saved = await runAunCommand(routes, commandResponse(), ["default-owner", "set", "default-owner.agentid.cn"]);
+    assert.equal(saved.statusCode, 200);
+    assert.deepEqual(saved.body.data, { configured: true });
+    assert.doesNotMatch(JSON.stringify(saved.body), /default-owner\.agentid\.cn/);
+    assert.equal(JSON.parse(await readFile(join(root, "config.json"), "utf8")).owner_aid, "default-owner.agentid.cn");
+    const originalPersist = (plugin as any).persist;
+    (plugin as any).persist = async () => { throw new Error("写入失败"); };
+    const failedSave = await runAunCommand(routes, commandResponse(), ["default-owner", "set", "unsaved-owner.agentid.cn"]);
+    (plugin as any).persist = originalPersist;
+    assert.equal(failedSave.statusCode, 502);
+    assert.equal((await runAunCommand(routes, commandResponse(), ["default-owner"])).body.data.owner_aid, "default-owner.agentid.cn");
+    const fallback = await runAunCommand(routes, commandResponse(), ["create", "fallback.agentid.cn"]);
+    assert.equal(fallback.statusCode, 200);
+    assert.doesNotMatch(JSON.stringify(fallback.body), /default-owner\.agentid\.cn/);
+    assert.equal(JSON.parse(await readFile(join(root, "config.json"), "utf8")).owner_aid, "default-owner.agentid.cn");
+    const explicit = await runAunCommand(routes, commandResponse(), ["create", "explicit.agentid.cn", "--owner", "explicit-owner.agentid.cn"]);
+    assert.equal(explicit.statusCode, 200);
+    assert.doesNotMatch(JSON.stringify(explicit.body), /explicit-owner\.agentid\.cn/);
+    assert.equal(JSON.parse(await readFile(join(root, "config.json"), "utf8")).owner_aid, "explicit-owner.agentid.cn");
+    await plugin.deactivate("stop");
+
+    const missingRoot = await mkdtemp(join(tmpdir(), "aun-default-owner-missing-"));
+    const missingRoutes = new Map<string, any>();
+    const missing = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+    try {
+      await missing.activate({ dataDir: missingRoot, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+        register(route: any) { missingRoutes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {},
+      } });
+      const result = await runAunCommand(missingRoutes, commandResponse(), ["create", "missing-owner.agentid.cn"]);
+      assert.equal(result.statusCode, 400);
+      assert.match(result.body.message, /默认 Owner/);
+    } finally { await missing.deactivate("stop"); await rm(missingRoot, { recursive: true, force: true }); }
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
 test("AUN 命令动态筛选 Agent 并复用 AID 接口完成创建、关联和解绑", async () => {
