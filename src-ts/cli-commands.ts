@@ -1,0 +1,147 @@
+import { request } from "node:http";
+
+export interface CommandResult { ok: boolean; message: string; data?: unknown; }
+export interface CliOutput { exitCode: number; stdout: string; stderr: string; }
+interface CommandDefinition { name: string; summary: string; usage: string; examples?: string[]; }
+interface CommandManifest { protocolVersion: 1; plugin: string; version: string; commands: CommandDefinition[]; }
+interface PluginEntry { id: string; version: string; displayName: string; status: string; capabilities: string[]; }
+interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; }
+const MAX_BODY_BYTES = 1024 * 1024;
+const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
+const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "help"]);
+export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
+
+class CliError extends Error {
+  constructor(message: string, readonly exitCode = 1) { super(message); }
+}
+
+export function resolveLocalControlHost(host: string): string {
+  if (host === "0.0.0.0") return "127.0.0.1";
+  if (host === "::") return "::1";
+  if (host === "127.0.0.1" || host === "::1" || host === "localhost") return host;
+  throw new CliError("动态 CLI 仅支持本机 loopback 控制地址；请将 AGENT_BRIDGE_HOST 设置为 127.0.0.1、localhost、::1 或通配地址");
+}
+
+export function controlUrl(host: string, port: number): string {
+  const localHost = resolveLocalControlHost(host);
+  return `http://${localHost.includes(":") ? `[${localHost}]` : localHost}:${port}`;
+}
+
+function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
+
+function extractOptions(args: string[]): { argv: string[]; json: boolean } {
+  const argv: string[] = [];
+  let json = false;
+  let terminated = false;
+  for (const argument of args) {
+    if (!terminated && argument === "--json") { json = true; continue; }
+    if (argument === "--") terminated = true;
+    argv.push(argument);
+  }
+  return { argv, json };
+}
+
+function output(result: CommandResult, exitCode: number, json: boolean): CliOutput {
+  if (json) return { exitCode, stdout: `${JSON.stringify(result)}\n`, stderr: "" };
+  return { exitCode, stdout: exitCode === 0 ? `${result.message}\n` : "", stderr: exitCode === 0 ? "" : `${result.message}\n` };
+}
+
+async function requestJson(port: number, path: string, options: ClientOptions, payload?: unknown): Promise<{ status: number; value: unknown }> {
+  const body = payload === undefined ? undefined : JSON.stringify(payload);
+  if (body && Buffer.byteLength(body) > MAX_BODY_BYTES) throw new CliError("命令请求超过 1 MiB 上限");
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string | number> = { accept: "application/json" };
+    const token = options.token ?? process.env.AGENT_BRIDGE_TOKEN;
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (body !== undefined) { headers["content-type"] = "application/json"; headers["content-length"] = Buffer.byteLength(body); }
+    const req = request({ host: resolveLocalControlHost(options.host ?? "127.0.0.1"), port, path, method: body === undefined ? "GET" : "POST", headers }, (res) => {
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      res.on("data", (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > MAX_BODY_BYTES) { req.destroy(new CliError("后台响应超过 1 MiB 上限")); return; }
+        chunks.push(chunk);
+      });
+      res.on("error", reject);
+      res.on("end", () => {
+        try { resolve({ status: res.statusCode ?? 500, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) }); }
+        catch { reject(new CliError("后台响应不是有效 JSON")); }
+      });
+    });
+    const timer = setTimeout(() => req.destroy(new CliError("连接后台超时；请检查 daemon 状态")), options.timeoutMs ?? 10_000);
+    req.on("close", () => clearTimeout(timer));
+    req.on("error", (error) => reject(error instanceof CliError ? error : new CliError(`后台无法访问；请先执行 mab start：${error.message}`)));
+    req.end(body);
+  });
+}
+
+async function discover(port: number, options: ClientOptions): Promise<PluginEntry[]> {
+  const { status, value } = await requestJson(port, "/api/plugins", options);
+  if (status < 200 || status >= 300) throw new CliError(`插件发现失败（HTTP ${status}）`);
+  if (!object(value) || !Array.isArray(value.plugins) || value.plugins.some((entry) => !object(entry)
+    || typeof entry.id !== "string" || !PLUGIN_ID.test(entry.id) || typeof entry.version !== "string"
+    || typeof entry.displayName !== "string" || typeof entry.status !== "string"
+    || !Array.isArray(entry.capabilities) || entry.capabilities.some((capability) => typeof capability !== "string"))) {
+    throw new CliError("后台插件清单格式无效");
+  }
+  return value.plugins as PluginEntry[];
+}
+
+function commandManifest(value: unknown, plugin: string): CommandManifest {
+  if (!object(value) || value.protocolVersion !== 1 || value.plugin !== plugin || typeof value.version !== "string"
+    || !Array.isArray(value.commands) || value.commands.some((command) => !object(command)
+      || typeof command.name !== "string" || !/^[a-z][a-z0-9-]*$/.test(command.name)
+      || typeof command.summary !== "string" || !command.summary.trim() || typeof command.usage !== "string" || !command.usage.trim()
+      || (command.examples !== undefined && (!Array.isArray(command.examples) || command.examples.some((example) => typeof example !== "string"))))) {
+    throw new CliError("插件命令清单协议无效（需要 protocolVersion: 1）");
+  }
+  if (new Set((value.commands as CommandDefinition[]).map((command) => command.name)).size !== value.commands.length) throw new CliError("插件命令清单包含重复命令");
+  return value as unknown as CommandManifest;
+}
+
+export async function runPluginCommand(id: string, args: string[], port: number, options: ClientOptions = {}): Promise<CliOutput> {
+  const extracted = extractOptions(args);
+  const json = options.json ?? extracted.json;
+  try {
+    if (!PLUGIN_ID.test(id) || RESERVED_COMMANDS.has(id)) throw new CliError("插件 ID 无效或使用了核心保留命令", 2);
+    const plugin = (await discover(port, options)).find((entry) => entry.id === id);
+    if (!plugin) throw new CliError(`插件“${id}”未安装；请先到 ABWeb 安装插件`, 2);
+    if (!plugin.capabilities.includes("cli")) throw new CliError(`插件“${plugin.displayName}”未提供 CLI 命令；请升级对应插件`, 2);
+    if (plugin.status !== "ready") throw new CliError(`插件“${plugin.displayName}”未就绪（${plugin.status}）`, 2);
+    const path = `/api/plugins/${id}/commands`;
+    const response = await requestJson(port, path, options);
+    if (response.status < 200 || response.status >= 300) throw new CliError(`插件命令清单读取失败（HTTP ${response.status}）`);
+    const manifest = commandManifest(response.value, id);
+    const argv = extracted.argv;
+    if (argv.length === 0 || argv[0] === "help" || argv[0] === "--help") {
+      const helpArgs = argv.slice(argv[0] === "help" || argv[0] === "--help" ? 1 : 0);
+      if (helpArgs.length > 1) throw new CliError(`用法：mab ${id} help [命令]`, 2);
+      const selected = helpArgs.length === 0 ? manifest.commands : manifest.commands.filter((command) => command.name === helpArgs[0]);
+      if (helpArgs.length > 0 && selected.length === 0) throw new CliError(`插件“${id}”没有命令：${helpArgs[0]}`, 2);
+      const message = [`${plugin.displayName}（${manifest.version}）`, ...selected.flatMap((command) => [
+        `${command.name}：${command.summary}`, `  ${command.usage}`, ...(command.examples ?? []).map((example) => `  示例：${example}`),
+      ])].join("\n");
+      return output({ ok: true, message, data: { ...manifest, commands: selected } }, 0, json);
+    }
+    const executed = await requestJson(port, path, options, { protocolVersion: 1, argv });
+    const result = executed.value;
+    if (!object(result) || typeof result.ok !== "boolean" || typeof result.message !== "string"
+      || (executed.status >= 200 && executed.status < 300 ? !result.ok : result.ok)
+      || executed.status < 200 || (executed.status >= 300 && executed.status < 400)) {
+      throw new CliError("插件命令响应协议无效");
+    }
+    const exitCode = executed.status >= 500 ? 1 : executed.status >= 400 ? 2 : 0;
+    return output(result as unknown as CommandResult, exitCode, json);
+  } catch (error) {
+    return output({ ok: false, message: error instanceof Error ? error.message : String(error) }, error instanceof CliError ? error.exitCode : 1, json);
+  }
+}
+
+export async function runCoreHelp(port: number, options: ClientOptions = {}): Promise<CliOutput> {
+  let help = CORE_HELP;
+  try {
+    const plugins = (await discover(port, options)).filter((plugin) => plugin.capabilities.includes("cli") && !RESERVED_COMMANDS.has(plugin.id));
+    if (plugins.length) help += `\n插件命令（mab <插件 ID> help 查看详情）：\n${plugins.map((plugin) => `  ${plugin.id}：${plugin.displayName}（${plugin.status}）`).join("\n")}\n`;
+  } catch { /* 后台不可达时仍显示核心静态帮助 */ }
+  return { exitCode: 0, stdout: help, stderr: "" };
+}

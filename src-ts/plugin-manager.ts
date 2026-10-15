@@ -30,6 +30,7 @@ const logger: PluginLogger = { info() {}, warn() {}, error() {} };
 const execFileAsync = promisify(execFile);
 
 export class PluginManager {
+  private controlUrl?: string;
   private readonly plugins = new Map<string, Loaded>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
@@ -43,6 +44,7 @@ export class PluginManager {
   readonly sessions: ChannelSessions;
   constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
+  setControlUrl(url: string): void { this.controlUrl = url; }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
   async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
   async pluginTrust(): Promise<{ config: PluginTrustConfig; providers: Array<{ name: string; decision: TrustDecision | "inherit"; trusted: boolean }>; entries: PluginTrustEntry[] }> {
@@ -269,7 +271,7 @@ export class PluginManager {
             }
           },
         },
-        runtime: { ports: {
+        runtime: { controlUrl: this.controlUrl, ports: {
           qwenwork: Number(process.env.AGENT_BRIDGE_QWEN_CDP_PORT ?? process.env.QWEN_CDP_PORT ?? "9228"),
           doubao: Number(process.env.AGENT_BRIDGE_DOUBAO_CDP_PORT ?? process.env.DOUBAO_CDP_PORT ?? "9227"),
           workbuddy: Number(process.env.AGENT_BRIDGE_WORKBUDDY_CDP_PORT ?? process.env.WORKBUDDY_CDP_PORT ?? "9229"),

@@ -59,4 +59,3 @@
 - [ ] Run `npm run build`, `npm test`, and `git diff --check`.
 - [ ] Run a real SDK AID registration command only when Gateway configuration is supplied; otherwise report that the network integration gate is unavailable.
 - [ ] Commit the worktree branch without merging it to `main`.
-

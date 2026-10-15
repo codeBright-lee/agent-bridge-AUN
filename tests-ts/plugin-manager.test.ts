@@ -55,6 +55,25 @@ test("通道会话隔离、续接和重启恢复", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("插件运行时控制地址可注入且默认不设置", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-runtime-"));
+  try {
+    const dir = join(root, "plugins", "demo", "1.0.0");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(dir, "index.js"), "module.exports={activate:async(context)=>{globalThis.runtimeUrls??=[];globalThis.runtimeUrls.push(context.runtime?.controlUrl)},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'ok'})};");
+    (globalThis as any).runtimeUrls = [];
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+    await manager.discover();
+    await manager.start("demo");
+    manager.setControlUrl("http://127.0.0.1:43210");
+    await manager.reload("demo");
+    assert.deepEqual((globalThis as any).runtimeUrls, [undefined, "http://127.0.0.1:43210"]);
+    await manager.stop("demo");
+    delete (globalThis as any).runtimeUrls;
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("同一来源排队续接，失败不污染会话且不同来源可并发", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-session-queue-"));
   try {
