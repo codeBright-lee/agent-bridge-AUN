@@ -17,6 +17,44 @@ async function runAunCommand(routes: Map<string, any>, response: ReturnType<type
   return response as ReturnType<typeof commandResponse> & { body: any };
 }
 
+test("AUN create 复用已存在的本地身份和连接，不重复注册", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-cli-existing-"));
+  const routes = new Map<string, any>();
+  const aids = ["configured.agentid.cn", "keystore.agentid.cn"];
+  const connects: string[] = [];
+  let registrations = 0;
+  const sdk = {
+    AIDStore: class {
+      async register() { registrations++; return { ok: true, data: {} }; }
+      list() { return { ok: true, data: { identities: aids.map((aid) => ({ aid })) } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      constructor(private aid: string) {}
+      on() { return { unsubscribe() {} }; }
+      async connect() { connects.push(this.aid); }
+      async close() {}
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: { identities: [aids[0]] }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+      register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {},
+    } });
+    assert.deepEqual(connects, aids);
+    for (const aid of aids) {
+      const result = await runAunCommand(routes, commandResponse(), ["create", aid, "--owner", "owner.agentid.cn"]);
+      assert.equal(result.statusCode, 200);
+      assert.equal(result.body.ok, true);
+      assert.equal(result.body.data.aid, aid);
+      assert.equal(result.body.data.connection, "ready");
+    }
+    assert.equal(registrations, 0);
+    assert.deepEqual(connects, aids);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-cli-read-"));
   const routes = new Map<string, any>();
@@ -163,6 +201,12 @@ test("AUN 命令将创建后失败标记为部分完成并拒绝无效调用", a
     await routes.get(`POST ${commandPath}`)(rawCommandRequest("{"), invalidJson);
     assert.equal(invalidJson.statusCode, 400);
     assert.deepEqual(invalidJson.body, { ok: false, message: "命令请求 JSON 格式无效" });
+    for (const body of [{ protocolVersion: 2, argv: ["status"] }, { protocolVersion: 1, argv: ["status", 42] }]) {
+      const invalidRequest = commandResponse();
+      await routes.get(`POST ${commandPath}`)(commandRequest(body), invalidRequest);
+      assert.equal(invalidRequest.statusCode, 400);
+      assert.deepEqual(invalidRequest.body, { ok: false, message: "命令请求格式无效" });
+    }
     await plugin.deactivate("stop");
   } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
 });
