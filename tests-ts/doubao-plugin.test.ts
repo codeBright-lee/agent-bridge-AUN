@@ -21,10 +21,14 @@ test("豆包新版 FULL_MSG_NOTIFY 事件可提取回复文本", () => {
   assert.deepEqual(extract(null), []);
 });
 
-test("豆包滑块验证错误返回明确提示且不泄露验证详情", () => {
-  const message = doubaoStreamErrorMessage(JSON.stringify({ code: 710022004, subtype: "slide", message: "rate limited", detail: "private-token" }));
-  assert.equal(message, "豆包平台触发滑块验证（错误码 710022004），请在豆包客户端完成验证后重试");
-  assert.doesNotMatch(message, /private-token|rate limited/);
+test("豆包流式错误返回平台错误码和公开错误消息", () => {
+  const message = doubaoStreamErrorMessage(JSON.stringify({ error_code: 710022004, error_msg: "rate limited", detail: "private-token" }));
+  assert.equal(message, "豆包平台返回错误（错误码 710022004）：rate limited");
+  assert.doesNotMatch(message, /private-token/);
+});
+
+test("豆包错误兼容旧版 code 字段", () => {
+  assert.equal(doubaoStreamErrorMessage(JSON.stringify({ code: "E_LIMIT" })), "豆包平台返回流式错误（错误码 E_LIMIT）");
 });
 
 test("停止豆包客户端时向页面发送请求取消指令", async () => {

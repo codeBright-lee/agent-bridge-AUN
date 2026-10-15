@@ -8,16 +8,16 @@ export interface DoubaoClientOptions { port?: number; conversationId?: string; b
 
 export function doubaoStreamErrorMessage(data: string): string {
   let code = "";
-  let subtype = "";
+  let message = "";
   try {
-    const value = JSON.parse(data) as { code?: unknown; subtype?: unknown; error?: { code?: unknown; subtype?: unknown } };
-    code = String(value.code ?? value.error?.code ?? "");
-    subtype = String(value.subtype ?? value.error?.subtype ?? "").toLowerCase();
+    const value = JSON.parse(data) as { code?: unknown; error_code?: unknown; error_msg?: unknown; message?: unknown; error?: { code?: unknown; error_code?: unknown; message?: unknown } };
+    code = String(value.error_code ?? value.code ?? value.error?.error_code ?? value.error?.code ?? "");
+    message = String(value.error_msg ?? value.message ?? value.error?.message ?? "").trim();
   } catch { /* 平台可能返回非 JSON 错误 */ }
-  if (code === "710022004" || subtype === "slide" || /rate limited|verify|slide/i.test(data)) {
-    return `豆包平台触发滑块验证${code ? `（错误码 ${code}）` : ""}，请在豆包客户端完成验证后重试`;
-  }
-  return `豆包平台返回流式错误${code ? `（错误码 ${code}）` : ""}，请稍后重试`;
+  if (message.length > 300) message = message.slice(0, 300);
+  message = message.replace(/[\r\n\t]+/g, " ");
+  if (message) return `豆包平台返回错误${code ? `（错误码 ${code}）` : ""}：${message}`;
+  return `豆包平台返回流式错误${code ? `（错误码 ${code}）` : ""}`;
 }
 
 const defaults = { port: Number(process.env.DOUBAO_CDP_PORT ?? "9227"), conversationId: process.env.DOUBAO_CONVERSATION_ID ?? "759450172544514", botId: process.env.DOUBAO_BOT_ID ?? "7338286299411103781", timeoutMs: Number(process.env.DOUBAO_TIMEOUT_MS ?? "180000") };
