@@ -25,7 +25,7 @@ export interface PluginContext {
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
   readonly ingress?: import("./channel").ChannelIngress;
-  readonly runtime?: { ports?: Readonly<Record<string, number>> };
+  readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }
 export function resolveRuntimePort(config: Readonly<Record<string, unknown>>, runtime: PluginContext["runtime"], pluginId: string, envName: string, fallback: number): number {
   const injected = runtime?.ports?.[pluginId];

@@ -13,6 +13,7 @@ import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
 import { isDaemonCommand } from "./daemon-process";
+import { CORE_HELP, runCoreHelp, runPluginCommand } from "./cli-commands";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -164,6 +165,7 @@ async function serve(): Promise<number> {
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
   const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json") });
   const address = await server.start();
+  manager.setControlUrl(`http://127.0.0.1:${address.port}`);
   const addressFile = resolve(stateDirectory(), "daemon-address.json");
   await mkdir(stateDirectory(), { recursive: true });
   await writeFile(addressFile, JSON.stringify({ host: address.host, port: address.port, pid: process.pid }));
@@ -227,16 +229,20 @@ async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
-  if (args.includes("pair")) return pair();
+  if (args[0] === "pair") return pair();
   if (args[0] === "status") return status();
   if (args[0] === "stop") return stop();
   if (args[0] === "restart") return restart();
   if (args[0] === "update") return update();
-  const selfTestIndex = args.indexOf("--self-test");
-  if (selfTestIndex >= 0) return selfTest(args[selfTestIndex + 1] ?? "hi");
-  if (args.includes("--serve") || args.includes("start")) { await stopDaemon(false); return serve(); }
-  console.error("用法：mab start | mab stop | mab restart | mab update | mab status | mab --self-test <任务>");
-  return 2;
+  if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
+  if (args[0] === "--serve" || args[0] === "start") { await stopDaemon(false); return serve(); }
+  if (!args[0]) { process.stderr.write(CORE_HELP); return 2; }
+  const result = args[0] === "--help" || args[0] === "help"
+    ? await runCoreHelp(await daemonPort(), { timeoutMs: 1000 })
+    : await runPluginCommand(args[0], args.slice(1), await daemonPort());
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  return result.exitCode;
 }
 
 main().then((code) => { process.exitCode = code; }).catch((error: unknown) => {
