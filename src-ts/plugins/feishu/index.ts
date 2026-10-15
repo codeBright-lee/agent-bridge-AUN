@@ -15,6 +15,7 @@ const commands = [
   { name: "bind", summary: "将已连接的机器人关联到 Agent", usage: "mab feishu bind <bot-id> <plugin-id>" },
   { name: "unbind", summary: "解除机器人关联并保留凭据", usage: "mab feishu unbind <bot-id>" },
 ];
+class FeishuBindingError extends Error {}
 
 export interface FeishuPluginOptions { client?: FeishuClient; clientFactory?: (config: FeishuConfig) => FeishuClient; ingress?: ChannelIngress; }
 
@@ -123,7 +124,10 @@ export class FeishuPlugin implements Plugin {
     try {
       await this.bindBot(appId, command === "bind" ? pluginId : "");
       this.json(response, 200, { ok: true, message: command === "bind" ? "飞书机器人已关联 Agent" : "飞书机器人已解除 Agent 关联", data: { app_id: appId, ...(command === "bind" ? { pluginId } : {}) } });
-    } catch { this.json(response, 500, { ok: false, message: "飞书机器人关联更新失败，请检查配置目录和 Agent 状态" }); }
+    } catch (error) {
+      if (error instanceof FeishuBindingError) return this.json(response, 400, { ok: false, message: error.message });
+      this.json(response, 500, { ok: false, message: "飞书机器人关联更新失败，请检查配置目录和 Agent 状态" });
+    }
   };
   private bindAgent: PluginHttpHandler = async (request, response) => {
     try {
@@ -135,8 +139,8 @@ export class FeishuPlugin implements Plugin {
     } catch (error) { this.context?.logger.warn("飞书 Agent 关联失败", { error: error instanceof Error ? error.message : String(error) }); this.json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
   };
   private async bindBot(appId: string, pluginId: string): Promise<void> {
-    if (!this.bots.some((bot) => bot.app_id === appId)) throw new Error("飞书机器人标识不存在");
-    if (pluginId && (["aun", "feishu", "abweb"].includes(pluginId) || this.context?.pluginStatus(pluginId) !== "ready")) throw new Error("目标 Agent 插件未启动或类型无效");
+    if (!this.bots.some((bot) => bot.app_id === appId)) throw new FeishuBindingError("飞书机器人标识不存在");
+    if (pluginId && (["aun", "feishu", "abweb"].includes(pluginId) || this.context?.pluginStatus(pluginId) !== "ready")) throw new FeishuBindingError("目标 Agent 插件未启动或类型无效");
     const previous = { ...this.bindings }; const times = { ...this.bindingTimes };
     if (pluginId) { this.bindings[appId] = pluginId; this.bindingTimes[appId] = new Date().toISOString(); } else { delete this.bindings[appId]; delete this.bindingTimes[appId]; }
     try { await this.persist(); } catch (error) { this.bindings = previous; this.bindingTimes = times; throw error; }

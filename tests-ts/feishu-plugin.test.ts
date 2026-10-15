@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -127,8 +127,11 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     ingress: { publish: async () => undefined },
   });
   const originalFetch = globalThis.fetch;
+  let pluginState: "ready" | "stopping" = "ready";
+  let stopAfterAgentDiscovery = false;
   globalThis.fetch = async (input) => {
     assert.equal(String(input), "http://127.0.0.1:43121/api/plugins");
+    if (stopAfterAgentDiscovery) { pluginState = "stopping"; stopAfterAgentDiscovery = false; }
     return new Response(JSON.stringify({ plugins: [
       { id: "qwenwork", type: "agent", status: "ready", displayName: "Qwen" },
       { id: "dsh", type: "agent", status: "starting", displayName: "DSH" },
@@ -136,16 +139,17 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     ] }), { headers: { "content-type": "application/json" } });
   };
   const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
-  try {
-    await plugin.activate({
+  const context: any = {
       dataDir: state,
       config: { bots: [{ app_id: "cli_1", app_secret: "feishu-secret" }, { app_id: "cli_2", app_secret: "another-secret" }, { app_id: "cli_3", app_secret: "offline-secret" }] },
       logger: { info() {}, warn() {}, error() {} },
       http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} },
       callPlugin: async () => ({ text: "" }),
-      pluginStatus: () => "ready",
+      pluginStatus: () => pluginState,
       runtime: { controlUrl: "http://127.0.0.1:43121" },
-    } as any);
+  };
+  try {
+    await plugin.activate(context);
 
     const getCommands = routes.get("GET /api/plugins/feishu/commands");
     const postCommands = routes.get("POST /api/plugins/feishu/commands");
@@ -181,10 +185,32 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     });
     const saved = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
     assert.equal(saved.bindings.cli_1, "qwenwork");
-    assert.deepEqual(await run("unbind", "cli_1"), {
+    const unbound = await run("unbind", "cli_1");
+    assert.deepEqual(unbound, {
       ok: true, message: "飞书机器人已解除 Agent 关联", data: { app_id: "cli_1" },
     });
-    assert.equal(JSON.parse(await readFile(join(state, "config.json"), "utf8")).bindings.cli_1, undefined);
+    assert.doesNotMatch(JSON.stringify(unbound), /feishu-secret|another-secret|offline-secret|app_secret|token/i);
+    const afterUnbind = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
+    assert.equal(afterUnbind.bindings.cli_1, undefined);
+    assert.deepEqual(afterUnbind.bots.map((bot: any) => bot.app_id), ["cli_1", "cli_2", "cli_3"]);
+    assert.equal(afterUnbind.bots.find((bot: any) => bot.app_id === "cli_1").app_secret, "feishu-secret");
+
+    stopAfterAgentDiscovery = true;
+    const stoppedAgent = await run("bind", "cli_1", "qwenwork");
+    assert.equal(stoppedAgent.ok, false);
+    assert.equal(response.statusCode, 400);
+    assert.equal(stoppedAgent.message, "目标 Agent 插件未启动或类型无效");
+    assert.doesNotMatch(JSON.stringify(stoppedAgent), /feishu-secret|another-secret|offline-secret/);
+    pluginState = "ready";
+
+    const blockedDataDir = join(state, "not-a-directory");
+    await writeFile(blockedDataDir, "file");
+    context.dataDir = blockedDataDir;
+    const persistenceFailure = await run("bind", "cli_1", "qwenwork");
+    assert.equal(persistenceFailure.ok, false);
+    assert.equal(response.statusCode, 500);
+    assert.doesNotMatch(JSON.stringify(persistenceFailure), /feishu-secret|another-secret|offline-secret|app_secret|token/i);
+    context.dataDir = state;
 
     for (const argv of [["bind", "missing", "qwenwork"], ["bind", "cli_3", "qwenwork"], ["bind", "cli_1", "abweb"], ["bind", "cli_1", "dsh"], ["unbind", "missing"], ["unknown"], ["status", "extra"]]) {
       const result = await run(...argv);
