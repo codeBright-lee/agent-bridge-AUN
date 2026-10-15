@@ -12,7 +12,9 @@
 mab aun help
 mab aun status
 mab aun list
-mab aun create <aid> --owner <owner-aid> [--agent workbuddy]
+mab aun default-owner
+mab aun default-owner set <owner-aid>
+mab aun create <aid> [--owner <owner-aid>] [--agent workbuddy]
 mab aun bind <aid> <agent>
 mab aun unbind <agent>
 
@@ -66,7 +68,7 @@ POST /api/plugins/<plugin-id>/commands
     {
       "name": "create",
       "summary": "创建 AID，并可选关联 Agent",
-      "usage": "mab aun create <aid> --owner <owner-aid> [--agent <plugin-id>]",
+      "usage": "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]",
       "examples": ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent workbuddy"]
     }
   ]
@@ -130,10 +132,14 @@ mab <plugin-id> <command> [args...] [--json]
 mab aun status
 mab aun list
 mab aun agents
-mab aun create <aid> --owner <owner-aid> [--agent <plugin-id>]
+mab aun default-owner
+mab aun default-owner set <owner-aid>
+mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]
 mab aun bind <aid> <plugin-id>
 mab aun unbind <plugin-id>
 ```
+
+`default-owner` 不带参数返回当前配置中的 `owner_aid`；`default-owner set <owner-aid>` 校验 AID 格式并更新该配置。`create --owner` 的显式值优先；省略时回退到同一配置中的 `owner_aid`，两者都没有时返回参数错误，不创建身份。ABWeb 创建表单也读取该插件配置，因此 CLI 与 ABWeb 共用默认 Owner。Owner AID 只表示本地归属配置，不代表远端 Owner 关系已经签名或激活。
 
 `create --agent` 先检查目标是已发现且就绪的 Agent，再调用现有 AUN 身份创建流程；连接成功后，复用 ABWeb 的 `PATCH /api/plugins/:id/aid` 完成绑定及目标 Agent 配置保存，不能只调用 AUN 的内部绑定方法。AID 创建成功但连接或绑定失败时，响应必须明确表示 AID 已保留，避免自动化工具重复注册。创建请求超时不自动重试，先查询 `list` 和本机身份状态；身份已在本地时复用已有身份。当前绑定与 Agent 配置保存是先后进行的两步，第二步失败时可能已保存通道绑定，必须返回部分完成状态并回读核对，不能宣称整个操作有事务回滚。`agents` 从 daemon 当前已启动且类型为 Agent 的插件动态生成，不写死 `workbuddy`、`qwenwork`、`dsh`。
 
