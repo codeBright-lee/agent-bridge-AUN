@@ -38,7 +38,7 @@
 - 核心只对已发现、`cli` capability 存在且状态为 `ready` 的插件调用命令。核心设置有限请求超时和请求/响应体上限，拒绝错误协议和无效 JSON。
 - 普通模式将 message 写入 stdout；`--json` 时 stdout 只输出协议 JSON。诊断信息写入 stderr。退出码：成功 `0`，插件参数/业务错误 `2`，后台不可用、协议错误或内部错误 `1`。
 - `mab start|stop|restart|update|status|pair` 等内置命令保持优先，不被插件 ID 覆盖。`mab <plugin-id> help [command]` 只读取当前插件清单，不启动插件或执行业务。
-- daemon 启动 HTTP 服务后，将 `http://127.0.0.1:<实际监听端口>` 设置给 PluginManager；插件可通过 `PluginContext.runtime.controlUrl` 调用本机现有控制 API。该字段不存在时插件命令应返回可读错误。
+- daemon 启动 HTTP 服务后，将实际可达的 IPv4 或 IPv6 回环地址及监听端口设置给 PluginManager；插件可通过 `PluginContext.runtime.controlUrl` 调用本机现有控制 API。该字段不存在时插件命令应返回可读错误。`localhost` 使用实际解析 IP，通配监听映射为相应回环地址；具体网卡地址不支持首版动态 CLI。
 
 ## Task 1：核心通用命令协议和 CLI
 
@@ -66,7 +66,7 @@
 
 - [ ] **Step 4: 添加实际控制地址注入测试**
 
-在 PluginManager 测试中捕获插件 activate context；添加控制 URL 设置方法，确认 `runtime.controlUrl` 是所配置地址且默认未设置时兼容旧插件。daemon 在 `ControlServer.start()` 返回实际端口后、插件启动前设置 `http://127.0.0.1:<port>`。
+在 PluginManager 测试中捕获插件 activate context；添加控制 URL 设置方法，确认 `runtime.controlUrl` 是所配置地址且默认未设置时兼容旧插件。daemon 在 `ControlServer.start()` 返回实际地址后、插件启动前设置可达的回环 URL，包含 IPv4、IPv6、localhost 和通配监听验证。
 
 - [ ] **Step 5: 运行核心针对性验证**
 
