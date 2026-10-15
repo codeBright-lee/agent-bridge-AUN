@@ -123,12 +123,13 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const registerInputs: unknown[] = [];
   let registration: { ok: boolean; data?: Record<string, unknown>; error?: { message: string } } = { ok: true, data: {} };
   let loadOk = true;
+  let connectError = "";
   let loadFailAid = "";
   const clients: Array<{ handler?: (payload: unknown) => void; emit(payload: unknown): void }> = [];
   const sdk = {
     AIDStore: class {
       registered: string[] = [];
-      async register(input: unknown) { registerInputs.push(input); if (typeof input === "string") (this as any).registered.push(input); return registration; }
+      async register(input: string) { registerInputs.push(input); calls.push(`register:${input}`); (this as any).registered.push(input); return registration; }
       load(aid: string) { return !loadOk || aid === loadFailAid ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
       list() { return { ok: true, data: { identities: (this as any).registered.map((aid: string) => ({ aid })) } }; }
       close() { calls.push("store.close"); }
@@ -136,7 +137,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     AUNClient: class {
       constructor() { const current = this as unknown as (typeof clients)[number]; current.emit = (payload) => current.handler?.(payload); clients.push(current); }
       on(_event: string, handler: (payload: unknown) => void) { (this as any).handler = handler; return { unsubscribe() {} }; }
-      async connect() { calls.push("client.connect"); }
+      async connect() { calls.push("client.connect"); if (connectError) throw new Error(connectError); }
       async close() { calls.push("client.close"); }
       async call(method: string, params: { to: string; encrypt: boolean }) { calls.push(`${method}:${params.to}:${params.encrypt}`); }
     },
@@ -188,7 +189,14 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await assert.rejects(plugin.identity.bind("dsh", "bad", 26107), /AID 格式无效/);
     await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
+    registration = { ok: true, data: {} };
+    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready" });
+    assert.equal(registerInputs.at(-1), "pending.agentid.pub");
+    assert.ok(calls.includes("register:pending.agentid.pub"));
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);
+    connectError = "no trusted roots available for auth certificate verification";
+    assert.deepEqual(await plugin.identity.create("unconnected.agentid.pub", "owner.agentid.pub"), { aid: "unconnected.agentid.pub", status: "已创建", connection: "degraded", connectionError: connectError });
+    connectError = "";
     registration = { ok: false, error: { message: "注册失败" } };
     await assert.rejects(plugin.identity.create("failed.agentid.pub", "owner.agentid.pub"), /注册失败/);
     registration = { ok: true, data: {} }; loadOk = false;

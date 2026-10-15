@@ -37,7 +37,7 @@ export function resolveRuntimePort(config: Readonly<Record<string, unknown>>, ru
 }
 export interface ChannelIdentity {
   list(): Promise<{ evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge?: string[] }>;
-  create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; operation_id?: unknown }>;
+  create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; connectionError?: string; operation_id?: unknown }>;
   bind(pluginId: string, aid: string, port: number): Promise<void>;
 }
 export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; readonly identity?: ChannelIdentity; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }

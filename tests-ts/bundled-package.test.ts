@@ -28,6 +28,8 @@ test("核心插件目录包含全部默认插件及其可加载入口", async ()
     assert.deepEqual(manifest, packageManifest);
     await access(join(directory, "config.schema.json"));
     await access(join(directory, manifest.entry));
-    await assert.rejects(access(join(directory, "package.json")));
+    const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
+    assert.equal(meta.name, `agent-bridge-${id}`);
+    assert.equal(meta.version, packageManifest.version);
   }
 });

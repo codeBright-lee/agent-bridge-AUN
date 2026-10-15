@@ -2,6 +2,7 @@ import type { AgentRequest, AgentResponse } from "../../agent";
 import { OpenAIAdapter } from "./openai-adapter";
 import { QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
+import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
 export interface QwenworkManifest {
   id: "qwenwork";
@@ -17,7 +18,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.3",
+  version: "1.0.4",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -105,7 +106,15 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
         });
         this.client = client;
-        await client.connect();
+        try { await client.connect(); }
+        catch (first) {
+          if (config.autoStart === false || this.injectedClient || process.platform !== "win32") throw first;
+          const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
+          if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
+          context.logger?.info(`千问办公已启动，等待 CDP ${this.activeCdpPort}`);
+          try { await launchAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], () => client.connect(), typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000); }
+          catch (error) { throw new Error(`已启动千问办公，但 CDP ${this.activeCdpPort} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+        }
       }
       this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
         onLog: (message) => context.logger?.info(message),

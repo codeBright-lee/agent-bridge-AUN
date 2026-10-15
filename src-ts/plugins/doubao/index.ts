@@ -1,10 +1,11 @@
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
+import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.5",
+  version: "1.0.12",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -34,11 +35,22 @@ export class DoubaoPlugin {
       if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
       this.state = "ready"; this.message = "";
     }
-    catch (error) { this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error; }
+    catch (first) {
+      if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+        const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
+        const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
+        if (executable) {
+          context.logger?.warn?.(`豆包已启动，等待 CDP ${port}`);
+          try { await launchAndWait(executable, [`--remote-debugging-port=${port}`], () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000); this.state = "ready"; this.message = ""; return; }
+          catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+        } else first = new Error("未找到 Doubao.exe，请配置 executablePath");
+      }
+      this.state = "failed"; this.message = first instanceof Error ? first.message : String(first); context.logger?.warn?.(this.message); throw first;
+    }
   }
 
   async deactivate(): Promise<void> {
-    this.disposer?.(); this.disposer = undefined; this.client?.close(); this.client = undefined; this.state = "stopped";
+    this.disposer?.(); this.disposer = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {

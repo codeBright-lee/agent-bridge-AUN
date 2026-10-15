@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { validSession, type ChatgptSession } from "./session-store";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
@@ -8,6 +9,9 @@ export interface ChatgptClient {
   close(): void;
   connected(): boolean;
   direct(text: string, timeoutMs?: number): Promise<string>;
+  listSessions?(): Promise<ChatgptSession[]>;
+  activeSession?(): Promise<ChatgptSession | undefined>;
+  switchSession?(session: ChatgptSession): Promise<void>;
 }
 
 export interface ChatgptCdpOptions {
@@ -36,6 +40,7 @@ const contentUnitSelector = "[data-content-search-unit-key]";
 const sendButtonSelector = 'button[aria-label="Send"], button[aria-label="发送"]';
 const stopButtonSelector = 'button[aria-label="Stop"], button[aria-label="停止"]';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const sidebarSelector = "[data-app-action-sidebar-thread-id]";
 
 export class ChatgptCdpClient implements ChatgptClient {
   private socket?: WebSocket;
@@ -57,6 +62,52 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   connected(): boolean { return Boolean(this.socket); }
+
+  async listSessions(): Promise<ChatgptSession[]> {
+    const entries = await this.evaluate(`(() => {
+      return [...document.querySelectorAll(${JSON.stringify(sidebarSelector)})].map(item => ({
+        id: item.getAttribute('data-app-action-sidebar-thread-id'),
+        host: item.getAttribute('data-app-action-sidebar-thread-host-id'),
+        title: item.getAttribute('data-app-action-sidebar-thread-title')
+      }));
+    })()`);
+    if (!Array.isArray(entries)) throw new Error("ChatGPT 侧栏会话列表格式无效");
+    return entries.filter(validSession);
+  }
+
+  async activeSession(): Promise<ChatgptSession | undefined> {
+    const entry = await this.evaluate(`(() => {
+      const item = document.querySelector('[data-app-action-sidebar-thread-selected="true"]');
+      return item ? {
+        id: item.getAttribute('data-app-action-sidebar-thread-id'),
+        host: item.getAttribute('data-app-action-sidebar-thread-host-id'),
+        title: item.getAttribute('data-app-action-sidebar-thread-title')
+      } : null;
+    })()`);
+    return validSession(entry) ? entry : undefined;
+  }
+
+  async switchSession(session: ChatgptSession): Promise<void> {
+    const locate = `[...document.querySelectorAll(${JSON.stringify(sidebarSelector)})].find(item =>
+      item.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(session.id)}
+      && item.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(session.host)})`;
+    const clicked = await this.evaluate(`(() => {
+      const editor = document.querySelector(${JSON.stringify(editorSelector)});
+      if (editor?.innerText.trim() || document.querySelector(${JSON.stringify(stopButtonSelector)})) {
+        throw new Error('当前会话有未发送内容或正在生成回复，不能切换');
+      }
+      const item = ${locate};
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`);
+    if (!clicked) throw new Error("ChatGPT 侧栏中找不到目标会话");
+    await this.waitFor(`(() => {
+      const item = ${locate};
+      return item?.getAttribute('data-app-action-sidebar-thread-selected') === 'true'
+        && Boolean(document.querySelector(${JSON.stringify(editorSelector)}));
+    })()`, "ChatGPT 会话切换未确认，未发送消息");
+  }
 
   async connect(): Promise<void> {
     if (this.socket) return;

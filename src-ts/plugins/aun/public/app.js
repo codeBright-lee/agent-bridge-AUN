@@ -15,6 +15,12 @@
     return result;
   }
   function show(message, failed = false) { status.textContent = message; status.className = failed ? "error" : ""; }
+  function notify(title, message, failed = false) {
+    show(message, failed);
+    if (window.parent !== window) window.parent.postMessage({ type: "mab:operation-result", title, message, failed }, window.location.origin);
+    else window.alert(`${title}\n${message}`);
+  }
+  const errorMessage = (error) => error instanceof Error ? error.message : String(error);
   async function load(refreshForm = true) {
     if (loading) return;
     loading = true;
@@ -57,15 +63,22 @@
   async function bind(aid, pluginId) {
     try {
       await request(`/api/plugins/${encodeURIComponent(pluginId)}/aid`, "PATCH", { aid });
-      await load(); show(`${aid} 已关联 ${pluginId}`);
-    } catch (error) { show(`关联失败：${String(error)}`, true); }
+      await load(); notify("关联成功", `${aid} 已关联 ${pluginId}`);
+    } catch (error) { notify("关联失败", errorMessage(error), true); }
   }
   createForm.onsubmit = (event) => { event.preventDefault(); const aid = createForm.elements.aid.value.trim(); const owner = createForm.elements.ownerAid.value.trim();
-    void request("/api/plugins/aun/aid", "POST", { aid, ownerAid: owner }).then((result) => load().then(() => show(result.status === "等待 Owner 确认" ? `${aid} 等待 Owner 确认` : `${aid} 已创建`))).catch((error) => show(String(error), true));
+    show("正在创建 AID 并连接，请稍候……");
+    void request("/api/plugins/aun/aid", "POST", { aid, ownerAid: owner }).then((result) => {
+      const failed = result.connection === "degraded";
+      const message = failed ? `${aid} 已创建，但连接失败：${result.connectionError || "未提供连接失败原因，请查看运行日志"}\n身份已经保存在本地，请勿重复注册。`
+        : result.status === "等待 Owner 确认" ? `${aid} 等待 Owner 确认` : `${aid} 已创建并连接`;
+      notify(failed ? "AID 创建完成，连接失败" : "AID 创建结果", message, failed);
+      return load();
+    }).catch((error) => notify("创建 AID 失败", errorMessage(error), true));
   };
   configForm.onsubmit = (event) => { event.preventDefault(); const changes = { agent_plugin: configForm.elements.agent_plugin.value, allow_from: configForm.elements.allow_from.value, aun_path: configForm.elements.aun_path.value };
     if (configForm.elements.encryption_seed.value) changes.encryption_seed = configForm.elements.encryption_seed.value;
-    void request("/api/plugins/aun/settings", "POST", changes).then(() => request("/api/plugins/aun/reload", "POST")).then(() => load()).then(() => show("配置已保存")).catch((error) => show(String(error), true));
+    void request("/api/plugins/aun/settings", "POST", changes).then(() => request("/api/plugins/aun/reload", "POST")).then(() => load()).then(() => notify("保存成功", "配置已保存")).catch((error) => notify("保存配置失败", errorMessage(error), true));
   };
   find("#refresh").onclick = () => void load();
   void load();

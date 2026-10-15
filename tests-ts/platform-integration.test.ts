@@ -78,7 +78,7 @@ test("doubao plugin forwards a request through its client", async () => {
   const calls: string[] = [];
   const client = {
     async connect() {},
-    close() {},
+    async close() {},
     connected: () => true,
     async direct(text: string) { calls.push(text); return "豆包回复"; },
   };

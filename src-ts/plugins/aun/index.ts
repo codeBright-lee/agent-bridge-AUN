@@ -104,8 +104,8 @@ export class AunPlugin implements Plugin {
           await this.persist();
           this.context?.logger.info("AUN 身份已创建", { aid, owner });
         }
-        if (!this.clients.has(aid)) await this.connectAid(aid);
-        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded" };
+        const connectionError = !this.clients.has(aid) ? await this.connectAid(aid) : undefined;
+        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}) };
       } finally { this.creating = false; }
     },
     bind: async (pluginId, aid, port) => {
@@ -187,7 +187,7 @@ export class AunPlugin implements Plugin {
     for (const aid of this.listStoreAids()) if (!this.clients.has(aid)) await this.connectAid(aid);
   }
 
-  private async connectAid(aid: string): Promise<void> {
+  private async connectAid(aid: string): Promise<string | undefined> {
     try {
       await this.prepareTrustRoots(aid);
       const loaded = this.store!.load(aid);
@@ -204,7 +204,8 @@ export class AunPlugin implements Plugin {
     } catch (error) {
       this.status = "degraded";
       this.healthMessage = safeError(error);
-      this.context?.logger.warn("AUN 通道连接失败", { error: this.healthMessage });
+      this.context?.logger.warn("AUN 通道连接失败", { aid, error: this.healthMessage });
+      return this.healthMessage;
     }
   }
 

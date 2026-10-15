@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 packages/*/dist/
+plugins/*/package.json
 .worktrees/
 dsh-evol-plugin/
 node_modules/

@@ -17,7 +17,8 @@ export async function runEc(args: string[]): Promise<any> {
 export async function configureAidForPlugin(pluginId: string, aid: string, port: number, run = runEc): Promise<void> {
   if (!aid) return;
   if (!/^[a-z0-9_-]+$/.test(pluginId)) throw new Error("插件 ID 格式无效");
-  const path = pluginId === "dsh" ? "/dsh/v1" : pluginId === "qwenwork" ? "/v1" : `/api/agents/${pluginId}/v1`;
+  // 通过 daemon 的统一插件代理访问所有 Agent；否则 qwenwork 的裸 /v1 路由在有插件 HTTP 注册表时不存在。
+  const path = pluginId === "dsh" ? "/dsh/v1" : `/api/agents/${pluginId}/v1`;
   for (const [key, value] of [
     ["baseagents.ecagent.baseUrl", `http://127.0.0.1:${port}${path}`],
     ["baseagents.ecagent.apiKey", "mab-local"],

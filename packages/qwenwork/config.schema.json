@@ -8,6 +8,9 @@
     "subChatId": { "type": "string" },
     "chatId": { "type": "string" },
     "workspace": { "type": "string" },
+    "executablePath": { "type": "string", "description": "QwenWorkCN.exe 路径，省略时自动查找" },
+    "autoStart": { "type": "boolean", "default": true, "description": "CDP 未连接时自动启动千问办公" },
+    "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000 },
     "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000 },
     "relayTarget": { "type": "string", "enum": ["dsh"], "description": "将文本原样中继到 DSH，不调用千问 CDP" }
   },

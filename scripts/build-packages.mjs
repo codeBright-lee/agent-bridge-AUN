@@ -20,12 +20,14 @@ for (const id of ids) {
     await cp(join(compiled, "plugins", "qwenwork", "openai-adapter.js"), join(target, "plugins", "qwenwork", "openai-adapter.js"));
   }
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
+  if (id === "doubao" || id === "qwenwork") await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
   if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
 
   const bundled = join(root, "plugins", id);
   await rm(join(bundled, "dist"), { recursive: true, force: true });
   await mkdir(bundled, { recursive: true });
   await cp(join(root, "packages", id, "plugin.json"), join(bundled, "plugin.json"));
+  await cp(join(root, "packages", id, "package.json"), join(bundled, "package.json"));
   const sourceSchema = join(root, "plugins", id, "config.schema.json");
   const targetSchema = join(bundled, "config.schema.json");
   if (sourceSchema !== targetSchema) await cp(sourceSchema, targetSchema);
