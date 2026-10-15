@@ -102,9 +102,11 @@ export class AunPlugin implements Plugin {
       try {
         if (!this.identities.has(aid)) {
           // Owner AID 是本地归属配置；身份签发沿用 EvolCore 的兼容注册流程。
-          await this.prepareTrustRoots(aid);
-          const result = await this.store!.register(aid);
-          if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+          if (!this.listStoreAids().includes(aid)) {
+            await this.prepareTrustRoots(aid);
+            const result = await this.store!.register(aid);
+            if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+          }
           const loaded = this.store!.load(aid);
           if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "注册后未能加载本地身份");
           this.identities.add(aid);
@@ -390,13 +392,17 @@ export class AunPlugin implements Plugin {
     if (command === "status" && !args.length) return { message: this.healthMessage, data: await this.health() };
     if (command === "list" && !args.length) {
       const groups = await this.identity.list();
-      return { message: "已连接 AID 列表", data: {
-        aids: [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? [])])].sort(),
+      const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? []), ...this.listStoreAids()])].sort();
+      return { message: aids.length ? `AID 列表：\n${aids.join("\n")}` : "暂无本地 AID", data: {
+        aids,
         bindings: this.bindings,
         bindingTimes: this.bindingTimes,
       } };
     }
-    if (command === "agents" && !args.length) return { message: "当前已就绪的 Agent 插件", data: await this.agents() };
+    if (command === "agents" && !args.length) {
+      const agents = await this.agents();
+      return { message: agents.length ? `当前已就绪的 Agent 插件：\n${agents.map((agent) => `${agent.id}（${agent.displayName}）`).join("\n")}` : "暂无已就绪的 Agent 插件", data: agents };
+    }
     if (command === "create") return this.createCommand(args);
     if (command === "bind" && args.length === 2) {
       const [aid, pluginId] = args;
@@ -407,7 +413,7 @@ export class AunPlugin implements Plugin {
       try { await this.patchAgentAid(pluginId, aid); }
       catch (error) {
         const bindingState = await this.bindingState(pluginId).catch(() => undefined);
-        throw new AunCommandError(`AID 关联请求失败，已回读当前状态：${safeError(error)}`, 502, { aid, agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
+        throw new AunCommandError(`AID 关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { aid, agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
       }
       return {
         message: replacedAids.length ? `AID ${replacedAids.join("、")} 已替换为 ${aid} 并关联到 ${pluginId}` : `AID 已关联到 ${pluginId}`,
@@ -422,7 +428,7 @@ export class AunPlugin implements Plugin {
       try { await this.patchAgentAid(pluginId, ""); }
       catch (error) {
         const bindingState = await this.bindingState(pluginId).catch(() => undefined);
-        throw new AunCommandError(`解除关联请求失败，已回读当前状态：${safeError(error)}`, 502, { agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
+        throw new AunCommandError(`解除关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
       }
       return { message: `已解除 ${pluginId} 的 AID 关联`, data: { agent: pluginId, unboundAids } };
     }
@@ -544,7 +550,7 @@ export class AunPlugin implements Plugin {
     const result = payload as Record<string, unknown>;
     if (!response.ok) {
       const message = typeof result.error === "string" ? result.error : `HTTP ${response.status}`;
-      throw new AunCommandError(`本机控制 API 操作失败：${message}`, 502);
+      throw new AunCommandError(`本机控制 API 操作失败：${message}`, response.status >= 400 && response.status < 500 ? response.status : 502);
     }
     return result;
   }
