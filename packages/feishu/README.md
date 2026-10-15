@@ -14,3 +14,7 @@
 保存后 App Secret 以密码掩码保留在输入框，刷新或重连无需再次复制。掩码仅代表后台已保存密钥，状态接口不会返回真实密钥。更换 App ID 时需要填写对应的新密钥。扫码授权完成后自动保存两项凭据并连接；连接失败会显示具体原因，不影响已保存的凭据。
 
 飞书应用需要开启机器人能力和接收消息事件权限。插件默认使用飞书中国区 API，可通过 `api_base` 指定其他区域地址。
+
+## CLI
+
+`mab feishu status` 查看通道连接状态，`mab feishu list` 查看机器人及其关联 Agent，`mab feishu agents` 列出当前已启动的 Agent 插件。机器人关联命令为 `mab feishu bind <bot-id> <plugin-id>`，解除关联为 `mab feishu unbind <bot-id>`；解除关联会保留机器人凭据。
