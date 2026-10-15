@@ -129,9 +129,11 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
   const originalFetch = globalThis.fetch;
   let pluginState: "ready" | "stopping" = "ready";
   let stopAfterAgentDiscovery = false;
+  let controlApiFails = false;
   globalThis.fetch = async (input) => {
     assert.equal(String(input), "http://127.0.0.1:43121/api/plugins");
     if (stopAfterAgentDiscovery) { pluginState = "stopping"; stopAfterAgentDiscovery = false; }
+    if (controlApiFails) throw new Error("token=must-not-leak");
     return new Response(JSON.stringify({ plugins: [
       { id: "qwenwork", type: "agent", status: "ready", displayName: "Qwen" },
       { id: "dsh", type: "agent", status: "starting", displayName: "DSH" },
@@ -179,6 +181,19 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     assert.equal(status.ok, true);
     assert.doesNotMatch(JSON.stringify(status), /feishu-secret|another-secret|offline-secret|app_secret|token/i);
     assert.deepEqual((await run("agents")).data, [{ id: "qwenwork" }]);
+    const controlUrl = context.runtime.controlUrl;
+    delete context.runtime.controlUrl;
+    const missingControl = await run("agents");
+    assert.equal(response.statusCode, 503);
+    assert.equal(missingControl.ok, false);
+    assert.match(missingControl.message, /控制 API 地址/);
+    context.runtime.controlUrl = controlUrl;
+    controlApiFails = true;
+    const failedControl = await run("agents");
+    assert.equal(response.statusCode, 502);
+    assert.equal(failedControl.ok, false);
+    assert.doesNotMatch(JSON.stringify(failedControl), /must-not-leak|feishu-secret|app_secret|token/i);
+    controlApiFails = false;
 
     assert.deepEqual(await run("bind", "cli_1", "qwenwork"), {
       ok: true, message: "飞书机器人已关联 Agent", data: { app_id: "cli_1", pluginId: "qwenwork" },
@@ -221,6 +236,66 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     await postCommands(Readable.from([JSON.stringify({ protocolVersion: 2, argv: ["list"] })]), response);
     assert.equal(JSON.parse(response.body).ok, false);
     assert.doesNotMatch(response.body, /feishu-secret|another-secret/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await plugin.deactivate("stop");
+    await rm(state, { recursive: true, force: true });
+  }
+});
+
+test("飞书并发关联中一次保存失败不回滚另一台机器人的成功绑定", async () => {
+  const state = await mkdtemp(join(tmpdir(), "feishu-cli-concurrent-"));
+  const routes = new Map<string, any>();
+  const plugin = new FeishuPlugin({ clientFactory: () => ({ async start() {}, close() {} }) as any, ingress: { publish: async () => undefined } });
+  const originalFetch = globalThis.fetch;
+  let secondFetch!: () => void;
+  const secondFetchStarted = new Promise<void>((resolve) => { secondFetch = resolve; });
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    if (++fetchCount === 2) secondFetch();
+    return new Response(JSON.stringify({ plugins: [{ id: "qwenwork", type: "agent", status: "ready" }] }), { headers: { "content-type": "application/json" } });
+  };
+  const context: any = {
+    dataDir: state,
+    config: { bots: [{ app_id: "cli_1", app_secret: "secret-1" }, { app_id: "cli_2", app_secret: "secret-2" }] },
+    logger: { info() {}, warn() {}, error() {} },
+    http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} },
+    callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", runtime: { controlUrl: "http://127.0.0.1:43121" },
+  };
+  try {
+    await plugin.activate(context);
+    const execute = async (...argv: string[]) => {
+      const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+      await routes.get("POST /api/plugins/feishu/commands")(Readable.from([JSON.stringify({ protocolVersion: 1, argv })]), response);
+      return { statusCode: response.statusCode, body: JSON.parse(response.body) };
+    };
+    let persistCalls = 0;
+    let failFirstPersist!: () => void;
+    const firstPersistStarted = new Promise<void>((resolve) => { failFirstPersist = resolve; });
+    let releaseFirstPersist!: () => void;
+    const firstPersistGate = new Promise<void>((resolve) => { releaseFirstPersist = resolve; });
+    const persist = (plugin as any).persist.bind(plugin);
+    (plugin as any).persist = async () => {
+      if (++persistCalls === 1) { failFirstPersist(); await firstPersistGate; throw new Error("模拟磁盘写入失败"); }
+      await persist();
+    };
+
+    const failedBind = execute("bind", "cli_1", "qwenwork");
+    await firstPersistStarted;
+    const successfulBind = execute("bind", "cli_2", "qwenwork");
+    await secondFetchStarted;
+    await new Promise((resolve) => setImmediate(resolve));
+    releaseFirstPersist();
+    const [failed, succeeded] = await Promise.all([failedBind, successfulBind]);
+    assert.equal(failed.statusCode, 500);
+    assert.equal(failed.body.ok, false);
+    assert.doesNotMatch(JSON.stringify(failed.body), /secret|token|app_secret/i);
+    assert.equal(succeeded.statusCode, 200);
+    assert.equal(succeeded.body.ok, true);
+    assert.deepEqual((await plugin.health()).details?.bindings, { cli_2: "qwenwork" });
+    const saved = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
+    assert.equal(saved.bindings.cli_1, undefined);
+    assert.equal(saved.bindings.cli_2, "qwenwork");
   } finally {
     globalThis.fetch = originalFetch;
     await plugin.deactivate("stop");

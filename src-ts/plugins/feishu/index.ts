@@ -23,6 +23,8 @@ export class FeishuPlugin implements Plugin {
   readonly manifest = manifest;
   private context?: PluginContext; private ingress?: ChannelIngress; private config: Record<string, any> = {};
   private bindings: Record<string, string> = {}; private status: PluginHealth["status"] = "degraded"; private message = "尚未配置飞书机器人"; private unregister: Array<() => void> = [];
+  // 绑定保存会写整份配置，串行执行可避免失败回滚覆盖其他机器人的更新。
+  private bindingQueue: Promise<void> = Promise.resolve();
   private bots: FeishuConfig[] = [];
   private readonly clients = new Map<string, FeishuClient>();
   private readonly botStates = new Map<string, { status: string; message: string }>();
@@ -139,12 +141,18 @@ export class FeishuPlugin implements Plugin {
     } catch (error) { this.context?.logger.warn("飞书 Agent 关联失败", { error: error instanceof Error ? error.message : String(error) }); this.json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
   };
   private async bindBot(appId: string, pluginId: string): Promise<void> {
-    if (!this.bots.some((bot) => bot.app_id === appId)) throw new FeishuBindingError("飞书机器人标识不存在");
-    if (pluginId && (["aun", "feishu", "abweb"].includes(pluginId) || this.context?.pluginStatus(pluginId) !== "ready")) throw new FeishuBindingError("目标 Agent 插件未启动或类型无效");
-    const previous = { ...this.bindings }; const times = { ...this.bindingTimes };
-    if (pluginId) { this.bindings[appId] = pluginId; this.bindingTimes[appId] = new Date().toISOString(); } else { delete this.bindings[appId]; delete this.bindingTimes[appId]; }
-    try { await this.persist(); } catch (error) { this.bindings = previous; this.bindingTimes = times; throw error; }
-    this.context?.logger.info("飞书 Agent 关联已更新", { appId, pluginId });
+    const previousUpdate = this.bindingQueue;
+    let release!: () => void;
+    this.bindingQueue = new Promise<void>((resolve) => { release = resolve; });
+    await previousUpdate;
+    try {
+      if (!this.bots.some((bot) => bot.app_id === appId)) throw new FeishuBindingError("飞书机器人标识不存在");
+      if (pluginId && (["aun", "feishu", "abweb"].includes(pluginId) || this.context?.pluginStatus(pluginId) !== "ready")) throw new FeishuBindingError("目标 Agent 插件未启动或类型无效");
+      const previous = { ...this.bindings }; const times = { ...this.bindingTimes };
+      if (pluginId) { this.bindings[appId] = pluginId; this.bindingTimes[appId] = new Date().toISOString(); } else { delete this.bindings[appId]; delete this.bindingTimes[appId]; }
+      try { await this.persist(); } catch (error) { this.bindings = previous; this.bindingTimes = times; throw error; }
+      this.context?.logger.info("飞书 Agent 关联已更新", { appId, pluginId });
+    } finally { release(); }
   }
   private saveBot(appId: string, appSecret: string): void {
     const index = this.bots.findIndex((bot) => bot.app_id === appId);
