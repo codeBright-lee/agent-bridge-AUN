@@ -8,6 +8,7 @@ import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
 const manifest: PluginManifest = { id: "feishu", version: "1.0.5", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
+const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const commands = [
   { name: "status", summary: "查看飞书通道状态", usage: "mab feishu status" },
   { name: "list", summary: "列出机器人连接状态和关联 Agent", usage: "mab feishu list" },
@@ -79,8 +80,15 @@ export class FeishuPlugin implements Plugin {
     const allowedFrom = this.csv("allow_from"); const allowedChats = this.csv("allow_chats");
     if (allowedFrom.length && !allowedFrom.includes(event.peerId) || allowedChats.length && (!event.chatId || !allowedChats.includes(event.chatId))) return;
     const key = JSON.stringify([appId, event.messageId]); if (this.seen.has(key)) return; this.seen.add(key); if (this.seen.size > 10000) this.seen.delete(this.seen.values().next().value as string);
-    const channelMessage: ChannelMessage = { channel: "feishu", recipientId: appId, chatId: event.chatId, peerId: event.peerId, messageId: event.messageId, text: event.text, threadId: event.threadId, agentPlugin: this.bindings[appId] ?? this.config.agent_plugin ?? "qwenwork", reply: async (text) => { if (text.trim()) await this.clients.get(appId)?.send(event.peerId, text, event.threadId); } };
-    try { await this.ingress!.publish(channelMessage); } catch (error) { this.context?.logger.warn("飞书消息处理失败", { error: error instanceof Error ? error.message : String(error) }); }
+    let replyAttempted = false;
+    const channelMessage: ChannelMessage = { channel: "feishu", recipientId: appId, chatId: event.chatId, peerId: event.peerId, messageId: event.messageId, text: event.text, threadId: event.threadId, agentPlugin: this.bindings[appId] ?? this.config.agent_plugin ?? "qwenwork", reply: async (text) => { if (text.trim()) { replyAttempted = true; await this.clients.get(appId)?.send(event.peerId, text, event.threadId); } } };
+    try { await this.ingress!.publish(channelMessage); } catch (error) {
+      this.context?.logger.warn("飞书消息处理失败", { error: error instanceof Error ? error.message : String(error) });
+      if (!replyAttempted && newSessionCommand.test(event.text.trim())) {
+        try { await channelMessage.reply("新建会话失败，请等待当前任务结束后重试；如仍失败请检查后台日志"); }
+        catch (replyError) { this.context?.logger.warn("飞书错误回复失败", { error: replyError instanceof Error ? replyError.message : String(replyError) }); }
+      }
+    }
   }
 
   private validate(): void { for (const key of ["app_id", "app_secret", "agent_plugin", "allow_from", "allow_chats", "ws_url", "api_base"]) if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`); }

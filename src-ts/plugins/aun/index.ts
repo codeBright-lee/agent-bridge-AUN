@@ -35,6 +35,7 @@ const manifest: PluginManifest = {
   configSchema: "config.schema.json",
   managementPage: "/abweb/channels/aun",
 };
+const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
   const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<AunSdk>;
@@ -57,7 +58,8 @@ const cliCommands = [
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
   { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "mab aun list" },
   { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "mab aun agents" },
-  { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> --owner <owner-aid> [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
+  { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "mab aun default-owner [set <owner-aid>]", examples: ["mab aun default-owner", "mab aun default-owner set owner.agentid.cn"] },
+  { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
   { name: "bind", summary: "将 AID 关联到 Agent", usage: "mab aun bind <aid> <plugin-id>", examples: ["mab aun bind new.agentid.cn qwenwork"] },
   { name: "unbind", summary: "解除 Agent 与 AID 的关联", usage: "mab aun unbind <plugin-id>", examples: ["mab aun unbind qwenwork"] },
 ];
@@ -403,6 +405,7 @@ export class AunPlugin implements Plugin {
       const agents = await this.agents();
       return { message: agents.length ? `当前已就绪的 Agent 插件：\n${agents.map((agent) => `${agent.id}（${agent.displayName}）`).join("\n")}` : "暂无已就绪的 Agent 插件", data: agents };
     }
+    if (command === "default-owner") return this.defaultOwnerCommand(args);
     if (command === "create") return this.createCommand(args);
     if (command === "bind" && args.length === 2) {
       const [aid, pluginId] = args;
@@ -432,8 +435,20 @@ export class AunPlugin implements Plugin {
       }
       return { message: `已解除 ${pluginId} 的 AID 关联`, data: { agent: pluginId, unboundAids } };
     }
-    if (!["status", "list", "agents", "create", "bind", "unbind"].includes(command ?? "")) throw new AunCommandError(`未知 AUN 命令：${command ?? ""}`);
+    if (!["status", "list", "agents", "default-owner", "create", "bind", "unbind"].includes(command ?? "")) throw new AunCommandError(`未知 AUN 命令：${command ?? ""}`);
     throw new AunCommandError(`AUN 命令参数无效：${command}`);
+  }
+
+  private async defaultOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
+    const owner = typeof this.config.owner_aid === "string" ? this.config.owner_aid.trim() : "";
+    if (!args.length) return { message: owner ? `默认 Owner：${owner}` : "未配置默认 Owner", data: { owner_aid: owner || undefined } };
+    if (args.length !== 2 || args[0] !== "set") throw new AunCommandError("AUN 默认 Owner 命令参数无效");
+    const nextOwner = args[1].trim();
+    if (!aidPattern.test(nextOwner)) throw new AunCommandError("Owner AID 格式无效");
+    this.config.owner_aid = nextOwner;
+    try { await this.persist(); }
+    catch (error) { this.config.owner_aid = owner; throw error; }
+    return { message: "默认 Owner 已保存", data: { configured: true } };
   }
 
   private async createCommand(args: string[]): Promise<{ message: string; data: unknown }> {
@@ -449,7 +464,8 @@ export class AunPlugin implements Plugin {
       else if (option === "--agent" && !agent) agent = value;
       else throw new AunCommandError(`不支持的创建参数：${option}`);
     }
-    if (!owner || !aidPattern.test(owner)) throw new AunCommandError("需要有效的 --owner AID");
+    if (!owner) owner = typeof this.config.owner_aid === "string" ? this.config.owner_aid.trim() : "";
+    if (!owner || !aidPattern.test(owner)) throw new AunCommandError("需要有效的 --owner AID，或先设置默认 Owner");
     if (agent) {
       this.validatePluginId(agent);
       await this.requireAgent(agent);
@@ -587,11 +603,13 @@ export class AunPlugin implements Plugin {
   private async onMessage(payload: unknown, aid: string): Promise<void> {
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
+    let replyAttempted = false;
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
       reply: async (text) => {
         if (!text.trim()) return;
+        replyAttempted = true;
         const payload: Record<string, unknown> = { type: "text", text };
         if (message.threadId) payload.thread_id = message.threadId;
         const params = { to: message.peerId, payload, encrypt: true };
@@ -603,7 +621,13 @@ export class AunPlugin implements Plugin {
       },
     };
     try { await this.ingress!.publish(channelMessage); }
-    catch (error) { this.context?.logger.warn("AUN 消息处理失败", { error: safeError(error) }); }
+    catch (error) {
+      this.context?.logger.warn("AUN 消息处理失败", { error: safeError(error) });
+      if (!replyAttempted && newSessionCommand.test(message.text.trim())) {
+        try { await channelMessage.reply(`新建会话失败：${safeError(error)}`); }
+        catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(replyError) }); }
+      }
+    }
   }
 
   private isE2eeError(error: unknown): boolean {

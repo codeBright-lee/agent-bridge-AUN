@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 
 export interface ChatMessage { role?: string; content?: unknown }
 export interface ChatRequest { messages?: ChatMessage[]; model?: string; stream?: boolean }
-export type Complete = (prompt: string, signal?: AbortSignal) => Promise<string>;
+export interface CompletionContext { sessionId: string; peerId?: string; agentAid?: string }
+export type Complete = (prompt: string, signal?: AbortSignal, context?: CompletionContext) => Promise<string>;
 
 function json(res: ServerResponse, status: number, value: unknown): void {
   const body = JSON.stringify(value);
@@ -44,7 +45,7 @@ export interface OpenAIAdapterOptions {
   onExchange?: (direction: "request" | "reply" | "error", text: string, peer?: string, agentAid?: string) => void;
 }
 
-/** OpenAI-compatible HTTP adapter used by qwenwork and the platform router. */
+/** 千问办公与平台路由共用的 OpenAI 兼容 HTTP 适配器。 */
 export class OpenAIAdapter {
   private readonly model: string;
   private readonly onLog?: (message: string) => void;
@@ -80,6 +81,16 @@ export class OpenAIAdapter {
       json(res, 404, { error: { message: "Not found", type: "invalid_request_error" } });
       return;
     }
+    const session = req.headers["x-evolcore-session-id"];
+    if (session !== undefined) {
+      for (const name of ["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"]) {
+        const value = req.headers[name];
+        if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(value))) {
+          json(res, 400, { error: { message: `${name} 必须是 1 到 256 个字符且不含控制字符的字符串`, type: "invalid_request_error" } });
+          return;
+        }
+      }
+    }
     const abort = new AbortController();
     const peer = req.headers["x-aun-peer"];
     const peerId = typeof peer === "string" && peer.length <= 256 ? peer : undefined;
@@ -97,7 +108,7 @@ export class OpenAIAdapter {
       }
       this.onLog?.(`chat request model=${payload.model ?? this.model} stream=${Boolean(payload.stream)}`);
       this.onExchange?.("request", prompt, peerId, agentAid);
-      const content = await this.complete(prompt, abort.signal);
+      const content = await this.complete(prompt, abort.signal, typeof session === "string" ? { sessionId: session, peerId, agentAid } : undefined);
       this.onExchange?.("reply", content, peerId, agentAid);
       if (abort.signal.aborted || res.destroyed) return;
       const now = Math.floor(Date.now() / 1000);

@@ -17,6 +17,38 @@ test("飞书插件把入站消息投递到绑定 Agent 并支持回复", async (
   await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true });
 });
 
+test("飞书新建会话失败向原对端和话题回信", async () => {
+  let handler!: (event: any) => Promise<void>;
+  const sent: Array<{ peer: string; text: string; thread?: string }> = [];
+  const state = await mkdtemp(join(tmpdir(), "feishu-session-error-"));
+  const client = {
+    async start(value: any) { handler = value; },
+    close() {},
+    async send(peer: string, text: string, thread?: string) { sent.push({ peer, text, ...(thread ? { thread } : {}) }); },
+  };
+  const plugin = new FeishuPlugin({ client: client as any, ingress: { publish: async () => { throw new Error("桌面任务忙"); } } });
+  try {
+    await plugin.activate({ dataDir: state, config: { app_id: "cli_1", app_secret: "secret" }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    await handler({ messageId: "om_1", peerId: "ou_1", chatId: "oc_1", threadId: "thread_1", text: "/new" });
+    assert.deepEqual(sent, [{ peer: "ou_1", text: "新建会话失败，请等待当前任务结束后重试；如仍失败请检查后台日志", thread: "thread_1" }]);
+    await handler({ messageId: "om_2", peerId: "ou_1", chatId: "oc_1", text: "/new \n正文" });
+    assert.equal(sent.length, 1);
+  } finally { await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
+});
+
+test("飞书 /new 回复发送失败时不重复发送错误回信", async () => {
+  let handler!: (event: any) => Promise<void>;
+  let sends = 0;
+  const state = await mkdtemp(join(tmpdir(), "feishu-session-reply-error-"));
+  const client = { async start(value: any) { handler = value; }, close() {}, async send() { sends++; throw new Error("网络失败"); } };
+  const plugin = new FeishuPlugin({ client: client as any, ingress: { publish: async (message) => { await message.reply("已新建"); } } });
+  try {
+    await plugin.activate({ dataDir: state, config: { app_id: "cli_1", app_secret: "secret" }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    await handler({ messageId: "om_1", peerId: "ou_1", text: "/new" });
+    assert.equal(sends, 1);
+  } finally { await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
+});
+
 test("未配置凭据时仍注册机器人创建和配置路由", async () => {
   const routes = new Map<string, any>(); const state = await mkdtemp(join(tmpdir(), "feishu-setup-"));
   const plugin = new FeishuPlugin({ client: { async start() {}, close() {} } as any, ingress: { publish: async () => undefined } });

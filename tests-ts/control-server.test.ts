@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Readable } from "node:stream";
+import { EventEmitter } from "node:events";
 import { createServer as createNetServer } from "node:net";
 import { ControlServer, listExistingAids } from "../src-ts/control-server";
 import { configureAidForPlugin } from "../src-ts/plugins/aun/evolcore";
@@ -309,4 +311,51 @@ test("根路径 302 跳转到 abweb 管理页面", async () => {
     assert.equal(response.headers.get("location"), "/abweb/");
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/health`)).status, 200);
   } finally { await server.stop(); }
+});
+
+test("OpenAI 会话键按调用方、插件、本端 AID 和对端隔离并保持稳定", async () => {
+  const calls: Array<{ id: string; request: any }> = [];
+  const exchanges: unknown[][] = [];
+  const manager = { handle: async (id: string, request: any) => { calls.push({ id, request }); return { text: "回复" }; }, recordMessage: (...args: unknown[]) => exchanges.push(args) } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "primary-secret" });
+  (server as any).pairedTokens.set(createHash("sha256").update("paired-secret").digest("hex"), Date.now() + 60_000);
+  const address = await server.start();
+  try {
+    const send = async (id = "workbuddy", extra: Record<string, string> = {}) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/agents/${id}/v1/chat/completions`, {
+        method: "POST", headers: { authorization: "Bearer primary-secret", "x-evolcore-session-id": "client-id", "x-evolcore-agent-aid": "local.agentid.cn", "x-aun-peer": "peer.agentid.cn", ...extra },
+        body: JSON.stringify({ messages: [{ role: "user", content: "测试" }] }),
+      });
+      assert.equal(response.status, 200);
+      return calls.at(-1)!.request.sessionId;
+    };
+    const first = await send();
+    assert.match(first, /^openai:[a-f0-9]{64}$/);
+    assert.equal(await send(), first);
+    for (const scoped of [
+      await send("doubao"),
+      await send("workbuddy", { "x-evolcore-agent-aid": "other.agentid.cn" }),
+      await send("workbuddy", { "x-aun-peer": "other-peer.agentid.cn" }),
+      await send("workbuddy", { authorization: "Bearer paired-secret" }),
+      await send("workbuddy", { "x-evolcore-session-id": "next-session" }),
+    ]) assert.notEqual(scoped, first);
+    assert.ok(!JSON.stringify(calls).includes("secret"));
+    assert.deepEqual(exchanges[0], ["workbuddy", "request", "测试", "peer.agentid.cn", "local.agentid.cn"]);
+    await fetch(`http://127.0.0.1:${address.port}/api/agents/workbuddy/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "旧请求" }] }) });
+    assert.deepEqual(calls.at(-1)!.request, { task: "旧请求" });
+  } finally { await server.stop(); }
+});
+
+test("未认证远程调用不能使用会话身份，旧请求仍兼容", async () => {
+  const calls: any[] = [];
+  const server = new ControlServer({ manager: { handle: async (_id: string, request: any) => { calls.push(request); return { text: "回复" }; }, recordMessage() {} } as any });
+  for (const headers of [{ "x-evolcore-session-id": "client-id" }, { "x-evolcore-session-id": "client-id", authorization: "Bearer undefined" }, {}]) {
+    const req = Object.assign(Readable.from([JSON.stringify({ messages: [{ role: "user", content: "测试" }] })]), {
+      method: "POST", url: "/api/agents/workbuddy/v1/chat/completions", headers, socket: { remoteAddress: "192.168.31.10" },
+    });
+    const res = Object.assign(new EventEmitter(), { statusCode: 0, writableEnded: false, setHeader() {}, end() { this.writableEnded = true; } });
+    await (server as any).handle(req, res);
+    assert.equal(res.statusCode, "x-evolcore-session-id" in headers ? 401 : 200);
+  }
+  assert.deepEqual(calls, [{ task: "测试" }]);
 });

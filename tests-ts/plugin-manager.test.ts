@@ -392,6 +392,53 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });
 
+test("通道 /new 调用插件控制协议且旧插件明确不支持", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-channel-new-"));
+  try {
+    const dir = join(root, "agent"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "agent", version: "1.0.0", type: "agent", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),sessionOperations:['new'],activate:async(c)=>{globalThis.newIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>({text:'任务:'+r.task,sessionId:r.sessionId}),controlSession:async(r)=>({text:'已新建:'+r.name,sessionId:r.sessionId})};`);
+    const source = join(root, "source"); await mkdir(source, { recursive: true });
+    await writeFile(join(source, "plugin.json"), JSON.stringify({ id: "source", version: "1.0.0", type: "channel", entry: "index.js", apiVersion: "1", capabilities: ["channel"] }));
+    await writeFile(join(source, "index.js"), "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.newIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};");
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover(); await manager.start("agent"); await manager.start("source");
+    const ingress = (globalThis as any).newIngress;
+    const replies: string[] = [];
+    const message = (text: string) => ({ channel: "aun", peerId: "peer", text, agentPlugin: "agent", reply: async (value: string) => { replies.push(value); } });
+    await ingress.publish(message("hello"));
+    await ingress.publish(message("/new 新会话"));
+    await ingress.publish(message("again"));
+    assert.equal(replies[1], "已新建:新会话");
+    assert.match(replies[2], /^任务:again/);
+    assert.notEqual((await manager.sessions.list())[0].sessionId, "");
+
+    const legacy = join(root, "legacy"); await mkdir(legacy, { recursive: true });
+    await writeFile(join(legacy, "plugin.json"), JSON.stringify({ id: "legacy", version: "1.0.0", type: "agent", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(legacy, "index.js"), "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>({text:'收到:'+r.task,sessionId:r.sessionId})};");
+    await manager.discover(); await manager.start("legacy");
+    await ingress.publish({ ...message("/new"), agentPlugin: "legacy" });
+    assert.match(replies.at(-1)!, /不支持.*新建会话/);
+    assert.equal((await manager.sessions.list()).find((entry) => entry.agentPlugin === "legacy"), undefined);
+    await manager.stop("source"); await manager.stop("agent"); await manager.stop("legacy");
+  } finally { delete (globalThis as any).newIngress; await rm(root, { recursive: true, force: true }); }
+});
+
+test("插件控制协议拒绝非字符串或空白的新会话标识", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-invalid-new-"));
+  try {
+    const dir = join(root, "agent"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "agent", version: "1.0.0", type: "agent", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), "module.exports={manifest:require('./plugin.json'),sessionOperations:['new'],activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),controlSession:async(r)=>({text:'已新建',sessionId:JSON.parse(r.name)})};");
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover(); await manager.start("agent");
+    for (const sessionId of [123, "   "]) {
+      await assert.rejects(manager.controlSession("agent", { operation: "new", sessionId: "requested", name: JSON.stringify(sessionId) }), /会话标识/);
+    }
+    await manager.stop("agent");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("plugin manager rejects path traversal and duplicate routes", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-plugin-"));
   try {

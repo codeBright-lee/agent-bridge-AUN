@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { AgentRequest, AgentResponse } from "../../agent";
+import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
@@ -15,6 +16,7 @@ export const workbuddyManifest = {
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number }
 type Transport = "auto" | "cli" | "cdp";
+type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime"> & Partial<Pick<PluginContext, "dataDir">>;
 
 export function extractExpertQuery(task: string): string | undefined {
   const text = task.normalize("NFKC");
@@ -38,12 +40,20 @@ export class WorkbuddyPlugin {
   private transport: Transport = "auto";
   private timeoutMs = 240_000;
   private queue: Promise<unknown> = Promise.resolve();
+  private pending = 0;
+  private activeSessionId?: string;
+  private desktopSessionValid = true;
+  private readonly knownSessions = new Set<string>();
+  private sessionDataDir?: string;
+  private sessionWrites: Promise<void> = Promise.resolve();
   private failure?: string;
   private expertSession = false;
+  private activeExpert?: string | null;
+  sessionOperations: readonly string[] = [];
 
   constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
 
-  async activate(context: Pick<PluginContext, "config" | "logger" | "runtime">): Promise<void> {
+  async activate(context: WorkbuddyActivationContext): Promise<void> {
     const config = context.config;
     if (config.transport !== undefined && !["auto", "cli", "cdp"].includes(String(config.transport))) throw new Error("transport 只能是 auto、cli 或 cdp");
     this.transport = (config.transport as Transport | undefined) ?? "auto";
@@ -51,6 +61,16 @@ export class WorkbuddyPlugin {
     this.model = typeof config.model === "string" && config.model.trim() ? config.model : undefined;
     this.cliPath = findCli(typeof config.cliPath === "string" ? config.cliPath : undefined);
     this.failure = undefined;
+    this.activeSessionId = undefined;
+    this.activeExpert = undefined;
+    this.expertSession = false;
+    this.desktopSessionValid = true;
+    this.knownSessions.clear();
+    this.sessionDataDir = context.dataDir;
+    if (this.sessionDataDir) {
+      for (const sessionId of await this.loadKnownSessions(this.sessionDataDir)) this.knownSessions.add(sessionId);
+    }
+    this.sessionOperations = [];
     if (this.transport === "cli") {
       if (!this.cliPath) throw new Error("未找到 CodeBuddy CLI，请配置 cliPath");
       return;
@@ -63,10 +83,12 @@ export class WorkbuddyPlugin {
       this.client.close(); this.client = undefined;
       if (this.transport === "cdp" || !this.cliPath) throw error;
     }
+    this.sessionOperations = (this.transport === "cdp" || !this.cliPath) && this.client?.createTask ? ["new"] : [];
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     await this.queue;
+    await this.sessionWrites.catch(() => {});
     this.client?.close(); this.client = undefined;
     // WorkBuddy 是用户桌面应用，插件停止时不结束桌面进程。
     this.process = undefined;
@@ -80,24 +102,102 @@ export class WorkbuddyPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
-    const run = this.queue.then(() => this.complete(request), () => this.complete(request));
-    this.queue = run.then(() => undefined, () => undefined);
+    const run = this.enqueue(() => this.complete(request));
     return { text: await run, sessionId: request.sessionId };
+  }
+
+  async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
+    if (this.pending) throw new Error("WorkBuddy 当前忙，无法创建新会话");
+    if (request.operation !== "new") throw new Error(`WorkBuddy 不支持会话操作：${String(request.operation)}`);
+    const sessionId = request.sessionId?.trim();
+    if (!sessionId) throw new Error("WorkBuddy 新会话缺少 sessionId");
+    if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask) throw new Error("WorkBuddy 当前传输不支持新建会话");
+    if (!this.client.connected()) throw new Error("WorkBuddy CDP 未连接");
+    return this.enqueue(async () => {
+      if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+      await this.createSession(sessionId, request.name);
+      return { text: "WorkBuddy 已创建新会话", sessionId };
+    });
   }
 
   private async complete(request: AgentRequest): Promise<string> {
     const timeout = request.timeoutMs ?? this.timeoutMs;
     const expert = extractExpertQuery(request.task);
+    const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
+    if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
+    if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
+    if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
+    if (!usesCli) await this.ensureSession(request.sessionId);
     if (expert) {
       if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
+      if (request.sessionId && this.activeExpert !== undefined && this.activeExpert !== expert) throw new Error("WorkBuddy 切换专家需要先执行 /new，避免丢失当前会话历史");
+      const select = request.sessionId && this.activeExpert === expert ? undefined : expert;
+      if (request.sessionId) this.activeExpert = expert;
       this.expertSession = true;
-      return this.client.direct(request.task, timeout, expert);
+      try { return await this.client.direct(request.task, timeout, select); }
+      catch (error) { if (select) this.desktopSessionValid = false; throw error; }
     }
-    if (this.cliPath && this.transport !== "cdp") return callCli(this.cliPath, request.task, request.sessionId ?? "local-test", timeout, this.model);
+    if (usesCli) return callCli(this.cliPath!, request.task, "local-test", timeout, this.model);
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
-    const reset = this.expertSession;
+    const reset = !request.sessionId && this.expertSession;
+    if (!request.sessionId) this.expertSession = false;
+    if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
+    try { return await this.client.direct(request.task, timeout, undefined, reset); }
+    catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
+  }
+
+  private async ensureSession(sessionId?: string): Promise<void> {
+    if (!sessionId) return;
+    if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
+    if (!this.client.createTask) throw new Error("WorkBuddy 客户端不支持新建会话");
+    if (this.activeSessionId === sessionId && this.desktopSessionValid) return;
+    if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+    await this.createSession(sessionId);
+  }
+
+  private async createSession(sessionId: string, name?: string): Promise<void> {
+    // 点击失败时桌面可能已经切换，保留逻辑绑定但禁止向未知任务续发。
+    this.desktopSessionValid = false;
+    this.knownSessions.add(sessionId);
+    await this.persistKnownSessions();
+    await this.client!.createTask!(name);
+    this.desktopSessionValid = true;
     this.expertSession = false;
-    return this.client.direct(request.task, timeout, undefined, reset);
+    this.activeExpert = undefined;
+    this.activeSessionId = sessionId;
+  }
+
+  private async loadKnownSessions(directory: string): Promise<Set<string>> {
+    try {
+      const parsed: unknown = JSON.parse(await readFile(join(directory, "known-sessions.json"), "utf8"));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("记录根节点无效");
+      const sessionIds = (parsed as { sessionIds?: unknown }).sessionIds;
+      if (!Array.isArray(sessionIds) || sessionIds.some((sessionId) => typeof sessionId !== "string" || !sessionId.trim())) throw new Error("sessionIds 无效");
+      return new Set(sessionIds);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+      if (error instanceof SyntaxError || error instanceof Error) throw new Error(`WorkBuddy 已知会话记录无效：${error.message}`);
+      throw new Error("WorkBuddy 已知会话记录无效");
+    }
+  }
+
+  private async persistKnownSessions(): Promise<void> {
+    if (!this.sessionDataDir) return;
+    const write = this.sessionWrites.catch(() => {}).then(async () => {
+      await mkdir(this.sessionDataDir!, { recursive: true });
+      const file = join(this.sessionDataDir!, "known-sessions.json");
+      await writeFile(`${file}.tmp`, `${JSON.stringify({ sessionIds: [...this.knownSessions].sort() })}\n`, { mode: 0o600 });
+      await rename(`${file}.tmp`, file);
+    });
+    this.sessionWrites = write;
+    await write;
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    this.pending++;
+    const run = this.queue.then(work, work);
+    this.queue = run.then(() => { this.pending--; }, () => { this.pending--; });
+    return run;
   }
 
   private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number): Promise<void> {

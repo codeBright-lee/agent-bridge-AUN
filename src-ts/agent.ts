@@ -10,6 +10,12 @@ export interface AgentResponse {
   sessionId?: string;
 }
 
+export interface SessionControlRequest {
+  operation: "new";
+  sessionId: string;
+  name?: string;
+}
+
 export interface Agent {
   readonly name: string;
   send(request: AgentRequest): Promise<AgentResponse>;

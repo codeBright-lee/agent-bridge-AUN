@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
+import { Readable } from "node:stream";
+import { EventEmitter } from "node:events";
 import { OpenAIAdapter } from "../src-ts/plugins/qwenwork/openai-adapter";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 
@@ -110,4 +112,47 @@ test("QwenWork 中继入口把 HTTP 请求原样交给 DSH", async () => {
     await plugin.deactivate("stop");
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("OpenAI 会话身份通过可选第三参数透传，旧请求不增加会话", async () => {
+  const received: unknown[] = [];
+  const adapter = new OpenAIAdapter(async (...args: any[]) => { received.push(args[2]); return "回复"; });
+  const server = adapter.createServer();
+  const port = await listen(server);
+  try {
+    for (const headers of [{ "x-evolcore-session-id": "logical-session", "x-aun-peer": "peer.agentid.cn", "x-evolcore-agent-aid": "local.agentid.cn" }, {}] as Array<Record<string, string>>) {
+      const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+        method: "POST", headers,
+        body: JSON.stringify({ messages: [{ role: "user", content: "测试" }] }),
+      });
+      assert.equal(response.status, 200);
+    }
+    assert.deepEqual(received, [{ sessionId: "logical-session", peerId: "peer.agentid.cn", agentAid: "local.agentid.cn" }, undefined]);
+  } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+});
+
+test("OpenAI 拒绝非法会话身份和范围字段且不调用后端", async () => {
+  let calls = 0;
+  const adapter = new OpenAIAdapter(async () => { calls++; return "不应执行"; });
+  const invalidHeaders = [
+    { "x-evolcore-session-id": "" },
+    { "x-evolcore-session-id": " " },
+    { "x-evolcore-session-id": "s".repeat(257) },
+    { "x-evolcore-session-id": ["s1", "s2"] },
+    { "x-evolcore-session-id": "bad\nvalue" },
+    { "x-evolcore-session-id": "bad\tvalue" },
+    { "x-evolcore-session-id": 123 },
+    { "x-evolcore-session-id": "bad\u007fvalue" },
+    { "x-evolcore-session-id": "s", "x-evolcore-agent-aid": "a".repeat(257) },
+    { "x-evolcore-session-id": "s", "x-aun-peer": ["p1", "p2"] },
+  ];
+  for (const headers of invalidHeaders) {
+    const req = Object.assign(Readable.from([JSON.stringify({ messages: [{ role: "user", content: "测试" }] })]), { method: "POST", url: "/v1/chat/completions", headers });
+    let body = "";
+    const res = Object.assign(new EventEmitter(), { statusCode: 0, writableEnded: false, setHeader() {}, end(value: string) { body = value; this.writableEnded = true; } });
+    await adapter.handle(req as any, res as any);
+    assert.equal(res.statusCode, 400, JSON.stringify(headers));
+    assert.equal(JSON.parse(body).error.type, "invalid_request_error");
+  }
+  assert.equal(calls, 0);
 });

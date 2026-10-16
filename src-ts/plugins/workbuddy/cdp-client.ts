@@ -1,7 +1,7 @@
 function sleep(ms: number): Promise<void> { return new Promise((resolve) => setTimeout(resolve, ms)); }
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
-export interface WorkbuddyClient { connect(): Promise<void>; close(): void; direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>; connected(): boolean; }
+export interface WorkbuddyClient { connect(): Promise<void>; close(): void; direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>; connected(): boolean; createTask?(name?: string): Promise<void>; }
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
@@ -21,11 +21,16 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     try { await new Promise<void>((resolve, reject) => { const socket = this.socket!; socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("WorkBuddy CDP WebSocket 连接失败")); }); } catch (error) { this.close(); throw error; }
   }
   close(): void { this.socket?.close(); this.socket = undefined; for (const pending of this.pending.values()) pending.reject(new Error("WorkBuddy CDP 已关闭")); this.pending.clear(); }
+  async createTask(): Promise<void> {
+    const snapshot = `(() => { const selected = [...document.querySelectorAll('[data-conversation-id]')].find((item) => String(item.className).includes('_selected_')); return { url: location.href, conversationId: selected?.getAttribute('data-conversation-id') ?? null, messages: document.querySelectorAll('.cr-agent[data-message-id]').length, editor: document.querySelector(${JSON.stringify(editorSelector)})?.innerText ?? null }; })()`;
+    const before = await this.evaluate(snapshot) as { url: string; conversationId: string | null; messages: number; editor: string | null };
+    if (!await this.evaluate(`(() => { const button = [...document.querySelectorAll('button,[role="button"]')].find((item) => item.textContent?.trim() === '新建任务'); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`)) throw new Error("WorkBuddy 新建任务入口未找到或不可用");
+    // 空白编辑器和消息清空本身无法证明已离开旧任务，必须观察新任务 ID 或地址变化。
+    await this.waitFor(`(() => { const state = ${snapshot}; return state.editor !== null && state.editor.trim() === '' && state.messages === 0 && ((state.conversationId && state.conversationId !== ${JSON.stringify(before.conversationId)}) || state.url !== ${JSON.stringify(before.url)}); })()`, "WorkBuddy 新任务状态校验失败");
+  }
   async direct(text: string, timeoutMs = 240_000, expert?: string, newTask = false): Promise<string> {
     if (expert) await this.selectExpert(expert);
-    else if (newTask) {
-      if (!await this.evaluate(`(() => { const button = [...document.querySelectorAll('button,[role="button"]')].find((item) => item.textContent?.trim() === '新建任务'); button?.click(); return Boolean(button); })()`)) throw new Error("WorkBuddy 新建任务入口未找到");
-    }
+    else if (newTask) await this.createTask();
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "WorkBuddy 输入框未就绪");
     const before = JSON.parse(String(await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantSelector)})].map(element => ({ id: element.closest('.cr-agent')?.getAttribute('data-message-id'), text: element.innerText })))`))) as Array<{ id: string | null; text: string }>;
     const beforeIds = new Set(before.map((item) => item.id).filter((id): id is string => Boolean(id)));
