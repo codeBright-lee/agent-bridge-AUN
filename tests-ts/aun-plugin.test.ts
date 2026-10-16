@@ -18,6 +18,35 @@ async function runAunCommand(routes: Map<string, any>, response: ReturnType<type
   return response as ReturnType<typeof commandResponse> & { body: any };
 }
 
+test("AUN 新建会话失败向原对端和话题回信", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-session-error-"));
+  let receive!: (payload: unknown) => void | Promise<void>;
+  const sent: Array<Record<string, unknown>> = [];
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() {} }; }
+      async connect() {}
+      async close() {}
+      async call(_method: string, params: Record<string, unknown>) { sent.push(params); }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => { throw new Error("桌面任务忙"); } } });
+  try {
+    await plugin.activate({ dataDir: root, config: { allow_from: "peer.agentid.cn" }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await receive({ from: "peer.agentid.cn", message_id: "new-1", payload: { text: "/new", thread_id: "topic-1" } });
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "新建会话失败：桌面任务忙", thread_id: "topic-1" }, encrypt: true }]);
+    await receive({ from: "peer.agentid.cn", message_id: "new-3", payload: { text: "/new \n正文" } });
+    assert.equal(sent.length, 1);
+    await receive({ from: "other.agentid.cn", message_id: "new-2", payload: { text: "/new" } });
+    assert.equal(sent.length, 1);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN create 复用已存在的本地身份和连接，不重复注册", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-cli-existing-"));
   const routes = new Map<string, any>();

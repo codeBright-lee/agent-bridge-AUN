@@ -262,7 +262,11 @@ export class PluginManager {
             const target = message.agentPlugin || "qwenwork";
             this.recordMessage(target, "request", message.text, message.peerId);
             try {
-              const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task: message.text, sessionId }));
+              const instance = this.plugins.get(target)?.instance;
+              const control = instance?.sessionOperations?.includes("new") && instance.controlSession
+                ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request)
+                : undefined;
+              const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task: message.text, sessionId }), control);
               await message.reply(response.text);
               this.recordMessage(target, "reply", response.text, message.peerId);
             } catch (error) {
@@ -344,6 +348,14 @@ export class PluginManager {
       throw new AgentError(`插件“${name}”无法调用，插件未就绪：${processText}${reason}`);
     }
     return loaded.instance.handle(request);
+  }
+  async controlSession(id: string, request: import("./agent").SessionControlRequest) {
+    const loaded = this.plugins.get(id);
+    if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`插件 ${id} 未就绪，无法控制会话`);
+    if (!loaded.instance.sessionOperations?.includes(request.operation) || !loaded.instance.controlSession) throw new AgentError(`插件 ${id} 不支持新建会话`);
+    const response = await loaded.instance.controlSession(request);
+    if (typeof response.sessionId !== "string" || !response.sessionId.trim()) throw new AgentError("插件未返回有效的新会话标识，原会话绑定保持不变");
+    return response;
   }
   async dispatchHttp(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
     const method = (request.method ?? "GET").toUpperCase();

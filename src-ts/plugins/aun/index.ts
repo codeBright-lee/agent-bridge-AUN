@@ -35,6 +35,7 @@ const manifest: PluginManifest = {
   configSchema: "config.schema.json",
   managementPage: "/abweb/channels/aun",
 };
+const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
   const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<AunSdk>;
@@ -602,11 +603,13 @@ export class AunPlugin implements Plugin {
   private async onMessage(payload: unknown, aid: string): Promise<void> {
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
+    let replyAttempted = false;
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
       reply: async (text) => {
         if (!text.trim()) return;
+        replyAttempted = true;
         const payload: Record<string, unknown> = { type: "text", text };
         if (message.threadId) payload.thread_id = message.threadId;
         const params = { to: message.peerId, payload, encrypt: true };
@@ -618,7 +621,13 @@ export class AunPlugin implements Plugin {
       },
     };
     try { await this.ingress!.publish(channelMessage); }
-    catch (error) { this.context?.logger.warn("AUN 消息处理失败", { error: safeError(error) }); }
+    catch (error) {
+      this.context?.logger.warn("AUN 消息处理失败", { error: safeError(error) });
+      if (!replyAttempted && newSessionCommand.test(message.text.trim())) {
+        try { await channelMessage.reply(`新建会话失败：${safeError(error)}`); }
+        catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(replyError) }); }
+      }
+    }
   }
 
   private isE2eeError(error: unknown): boolean {
