@@ -189,7 +189,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     await routes.get(`GET ${commandPath}`)({}, manifestResponse);
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
-    assert.equal(manifestResponse.body.version, "1.0.21");
+    assert.equal(manifestResponse.body.version, "1.0.22");
     assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "default-owner", "create", "bind", "unbind"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);
