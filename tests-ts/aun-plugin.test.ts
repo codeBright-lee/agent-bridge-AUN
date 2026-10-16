@@ -506,7 +506,7 @@ test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", a
     await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     assert.deepEqual(connects, ["existing.agentid.cn"]);
     assert.deepEqual(subscriptions, ["existing.agentid.cn"]);
-    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: ["existing.agentid.cn"], localMuAgentBridge: [] });
+    assert.deepEqual(await plugin.identity.list(), { evolcore: ["existing.agentid.cn"], muAgentBridge: [], localMuAgentBridge: [] });
     await plugin.deactivate("stop");
   } finally {
     if (before === undefined) delete process.env.EVOLCORE_HOME; else process.env.EVOLCORE_HOME = before;
@@ -532,7 +532,7 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     assert.equal(response.statusCode, 200);
     assert.match(String(response.body), /AUN 身份/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
-    assert.deepEqual(JSON.parse(response.body).groups.muAgentBridge, ["external.agentid.cn"]);
+    assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
     await routes.get("POST /api/plugins/aun/settings")((async function* () { yield Buffer.from(JSON.stringify({ agent_plugin: "dsh", allow_from: "peer.agentid.cn", aun_path: "" })); })(), response);
     const saved = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
@@ -544,7 +544,7 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("密钥库中的全部 AID 自动连接并归入本工程", async () => {
+test("共享密钥库中的 AID 自动连接并保留 EvolCore 来源", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-origin-"));
   const dataDir = join(root, "aun"); await mkdir(dataDir);
   const storeIds = ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"];
@@ -553,8 +553,31 @@ test("密钥库中的全部 AID 自动连接并归入本工程", async () => {
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
     await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
-    // 全部 AID 自动连接并归入本工程分组。
-    assert.deepEqual(await plugin.identity.list(), { evolcore: [], muAgentBridge: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"], localMuAgentBridge: [] });
+    // 连接行为不改变创建来源。
+    assert.deepEqual(await plugin.identity.list(), { evolcore: ["doubao-lih.agentid.cn", "dshlihui.agentid.cn", "external.agentid.cn"], muAgentBridge: [], localMuAgentBridge: [] });
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 身份来源区分本工程创建和共享 EvolCore 密钥库", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-origin-groups-"));
+  const dataDir = join(root, "aun"); await mkdir(dataDir);
+  await writeFile(join(root, "created-aids.json"), JSON.stringify(["legacy.agentid.cn"]));
+  const storeIds = ["created.agentid.cn", "legacy.agentid.cn", "shared.agentid.cn"];
+  const subscriptions: string[] = [];
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: storeIds.map((aid) => ({ aid })) } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class { constructor(private aid: string) {} on() { subscriptions.push(this.aid); return { unsubscribe() {} }; } async connect() {} async close() {} async call() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir, config: { created_aids: ["created.agentid.cn"] }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    assert.deepEqual(await plugin.identity.list(), { evolcore: ["shared.agentid.cn"], muAgentBridge: ["created.agentid.cn", "legacy.agentid.cn"], localMuAgentBridge: [] });
+    assert.deepEqual(subscriptions, storeIds);
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -574,7 +597,7 @@ test("默认密钥库指向共享 AUN 目录并自动连接其中全部 AID", as
       await plugin.activate({ dataDir, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
       assert.equal((plugin as any).path(), root);
       // 密钥库中的全部 AID 在启动时自动连接，无需 ec 或手动关联
-      assert.deepEqual((await plugin.identity.list()).muAgentBridge, ["devwin.agentid.cn", "qwenwork.agentid.cn"]);
+      assert.deepEqual((await plugin.identity.list()).evolcore, ["devwin.agentid.cn", "qwenwork.agentid.cn"]);
       assert.equal(clients.length, 2);
     } finally { delete process.env.AUN_HOME; }
     await plugin.deactivate("stop");

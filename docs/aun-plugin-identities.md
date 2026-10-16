@@ -38,7 +38,7 @@ SDK 返回注册成功且本地身份可加载后，才返回“已创建”；A
 
 插件支持多个自己创建的 AID，各身份拥有独立 AUN 客户端和 Agent 关联。关联保存在 AUN 插件数据目录的 `config.json` 中，重启后恢复。来信由指定 Agent 处理，回复通过原 AUN 身份发回来源 Peer；请求、回复和错误进入通信记录。
 
-本地 AID 的连接和状态由 AUN 插件自己负责：插件使用配置的 AUN keystore（默认 `~/.evolcore`，也可用 `aun_path`、`AUN_HOME` 或 `EVOLCORE_HOME` 指定），通过 SDK 密钥库枚举 AID，并为每个身份建立独立 `AUNClient`。只有客户端连接成功的身份才会显示为“已连接”，连接状态不调用 `ec agent list/show`。所有本地身份由插件直接订阅消息，关联到 Agent 时在插件内保存绑定，不再执行 `ec agent set/reload`。目标 Agent 必须已启动。关联成功或失败，以及插件输出的日志，都进入 ABWeb 运行日志；失败记录包含 AID、插件 ID 和原因。
+本地 AID 的连接和状态由 AUN 插件自己负责：插件使用配置的 AUN keystore（默认 `~/.evolcore`，也可用 `aun_path`、`AUN_HOME` 或 `EVOLCORE_HOME` 指定），通过 SDK 密钥库枚举 AID，并为每个身份建立独立 `AUNClient`。只有客户端连接成功的身份才会显示为“已连接”，连接状态不调用 `ec agent list/show`。来源分组按插件创建记录判断：AUN 插件成功注册并保存到 `created_aids` 的 AID，以及旧版 `created-aids.json` 中的 AID，归入“本工程”；共享密钥库中其余 AID 归入“EvolCore”。来源只用于展示，连接和关联仍由 AUN 插件直接管理；关联到 Agent 时不执行 `ec agent set/reload`。目标 Agent 必须已启动。关联成功或失败，以及插件输出的日志，都进入 ABWeb 运行日志；失败记录包含 AID、插件 ID 和原因。
 
 ABWeb 创建成功后立即刷新；页面可见时每 10 秒刷新身份、插件和通信状态，定时刷新不重复查询 npm 插件目录。创建操作期间暂停定时刷新，提交按钮禁止重复点击。
 

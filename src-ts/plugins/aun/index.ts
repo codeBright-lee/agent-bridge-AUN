@@ -29,7 +29,7 @@ export interface AunSdk {
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.21", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.22", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -76,6 +76,7 @@ export class AunPlugin implements Plugin {
   private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void } }>();
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
+  private readonly createdAids = new Set<string>();
   private bindings: Record<string, string> = {};
   private bindingTimes: Record<string, string> = {};
   private creating = false;
@@ -91,10 +92,11 @@ export class AunPlugin implements Plugin {
 
   readonly identity: ChannelIdentity = {
     list: async () => {
+      const own = new Set([...this.createdAids, ...this.legacyCreatedAids]);
       return {
-        evolcore: [],
-        muAgentBridge: [...this.clients.keys()].sort(),
-        localMuAgentBridge: [...this.identities].filter((aid) => !this.clients.has(aid)).sort(),
+        evolcore: [...this.clients.keys()].filter((aid) => !own.has(aid)).sort(),
+        muAgentBridge: [...this.clients.keys()].filter((aid) => own.has(aid)).sort(),
+        localMuAgentBridge: [...own].filter((aid) => !this.clients.has(aid)).sort(),
       };
     },
     create: async (aid, owner) => {
@@ -108,6 +110,8 @@ export class AunPlugin implements Plugin {
             await this.prepareTrustRoots(aid);
             const result = await this.store!.register(aid);
             if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
+            this.createdAids.add(aid);
+            await this.persist();
           }
           const loaded = this.store!.load(aid);
           if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "注册后未能加载本地身份");
@@ -159,6 +163,7 @@ export class AunPlugin implements Plugin {
 
   private async persist(): Promise<void> {
     this.config.identities = [...this.identities].sort();
+    this.config.created_aids = [...new Set([...this.createdAids, ...this.legacyCreatedAids])].sort();
     this.config.bindings = this.bindings;
     this.config.binding_times = this.bindingTimes;
     await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
@@ -168,11 +173,15 @@ export class AunPlugin implements Plugin {
     this.context = context;
     this.config = { ...context.config };
     this.legacyCreatedAids.clear();
+    this.createdAids.clear();
     try {
       const created = JSON.parse(await readFile(join(context.dataDir, "..", "created-aids.json"), "utf8"));
       if (Array.isArray(created)) for (const aid of created) if (typeof aid === "string" && aidPattern.test(aid)) this.legacyCreatedAids.add(aid);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger.warn("读取旧版身份创建记录失败", { error: safeError(error) });
+    }
+    for (const aid of Array.isArray(this.config.created_aids) ? this.config.created_aids : []) {
+      if (typeof aid === "string" && aidPattern.test(aid)) this.createdAids.add(aid);
     }
     for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from", "agent_plugin"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
