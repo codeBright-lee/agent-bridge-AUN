@@ -15,13 +15,15 @@ test("随包插件检查独立 npm 更新，升级后重启仍选新副本，失
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "package.json"), JSON.stringify({ name: packageName, version, agentBridge: { plugin: "./plugin.json" } }));
     await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
-    await writeFile(join(dir, "index.js"), `module.exports = { activate: async()=>{${failed ? 'throw new Error("升级测试失败")' : ''}}, deactivate: async()=>{}, health: async()=>({status:"ready"}) };`);
+    await writeFile(join(dir, "index.js"), `let config; module.exports = { activate: async(context)=>{config=context.config;${failed ? 'throw new Error("升级测试失败")' : ''}}, deactivate: async()=>{}, health: async()=>({status:"ready",details:config}) };`);
   };
   try {
     await writePlugin(join(pluginsDir, "demo"), "1.0.0");
     const versions = new VersionManager({ stateDir, npm: async () => JSON.stringify({ version: "1.0.1" }) });
     const options = { pluginsDir, stateDir, versions, publisherResolver: async () => "m2lihui" };
     const manager = new PluginManager(options); await manager.discover(); await manager.start("demo");
+    const config = { executablePath: "C:\\Programs\\QwenWorkCN\\1.2.5\\QwenWorkCN.exe", aid: "existing.agentid.cn", cdpPort: 9228 };
+    await manager.saveConfig("demo", config);
     assert.equal((await manager.checkPackageUpdates()).find((item) => item.packageName === packageName)?.state, "update-available");
     assert.equal(manager.list()[0].autoUpdate, true);
     const downloaded = join(root, "downloaded");
@@ -29,12 +31,17 @@ test("随包插件检查独立 npm 更新，升级后重启仍选新副本，失
     (manager as any).downloadPackage = async () => downloaded;
     await assert.rejects(manager.upgradePackage("demo", packageName, "1.0.1"), /升级测试失败/);
     assert.equal(manager.list()[0].version, "1.0.0"); assert.equal(manager.list()[0].status, "ready");
+    assert.deepEqual((await manager.health("demo") as { details?: unknown }).details, config);
     await writePlugin(join(downloaded, "node_modules", packageName), "1.0.1");
     assert.equal((await manager.upgradePackage("demo", packageName, "1.0.1")).version, "1.0.1");
+    assert.deepEqual((await manager.health("demo") as { details?: unknown }).details, config);
     await manager.stop("demo");
     const restarted = new PluginManager(options); await restarted.discover();
     assert.equal(restarted.list()[0].version, "1.0.1");
     assert.equal(restarted.packageInfo("demo").managed, true);
+    await restarted.start("demo");
+    assert.deepEqual((await restarted.health("demo") as { details?: unknown }).details, config);
+    await restarted.stop("demo");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -273,7 +280,9 @@ test("现有六个插件配置兼容且局部更新保留旧字段", async () =>
     await manager.discover();
     for (const id of ["abweb", "aun", "doubao", "dsh", "qwenwork", "workbuddy"]) {
       await manager.install(join(process.cwd(), "plugins", id));
-      const config = id === "abweb" ? { publicPath: "/abweb" } : { aid: "existing.agentid.cn" };
+      const config = id === "abweb" ? { publicPath: "/abweb" } : id === "qwenwork"
+        ? { aid: "existing.agentid.cn", executablePath: "C:\\Programs\\QwenWorkCN\\1.2.5\\QwenWorkCN.exe", autoStart: true, startupTimeoutMs: 30000 }
+        : { aid: "existing.agentid.cn" };
       await manager.saveConfig(id, config);
       await manager.saveConfig(id, {});
       assert.deepEqual(await manager.config(id), config, id);
@@ -492,6 +501,8 @@ test("manager limits recent messages and rejects arbitrary npm package names", a
     assert.equal(manager.recentMessages()[0].text, "204");
     manager.recordMessage("qwenwork", "error", "连接超时", "peer.agentid.cn", "qwenbg.agentid.cn");
     assert.deepEqual({ peer: manager.recentMessages()[0].peer, agentAid: manager.recentMessages()[0].agentAid, direction: manager.recentMessages()[0].direction }, { peer: "peer.agentid.cn", agentAid: "qwenbg.agentid.cn", direction: "error" });
+    manager.recordMessage("qwenwork", "error", "千问生成接口不可用，已触发后台恢复", "peer.agentid.cn", "qwenbg.agentid.cn");
+    assert.equal(manager.recentMessages()[0].text, "连接超时");
     await assert.rejects(() => manager.installPackage("left-pad"), /agent-bridge/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

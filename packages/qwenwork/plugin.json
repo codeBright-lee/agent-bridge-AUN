@@ -1,6 +1,6 @@
 {
   "id": "qwenwork",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "agent",
   "displayName": "千问办公",
   "entry": "dist/src-ts/plugins/qwenwork/index.js",
@@ -12,5 +12,5 @@
     "health"
   ],
   "configSchema": "config.schema.json",
-  "clientDownloadUrl": "https://tongyi.aliyun.com/"
+  "clientDownloadUrl": "https://qwenwork.cn/download"
 }

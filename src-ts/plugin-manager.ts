@@ -1,3 +1,4 @@
+import { agentAvailability } from "./agent-availability";
 import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -183,6 +184,7 @@ export class PluginManager {
   get(id: string): Loaded | undefined { return this.plugins.get(id); }
   recentMessages(id?: string): MessageRecord[] { return this.messages.filter((item) => !id || item.pluginId === id).slice(-200).reverse(); }
   recordMessage(pluginId: string, direction: MessageRecord["direction"], text: string, peer?: string, agentAid?: string): void {
+    if (direction === "error" && isNoisyAgentError(text)) return;
     this.messages.push({ pluginId, direction, text: text.slice(0, 10000), time: new Date().toISOString(), ...(peer ? { peer } : {}), ...(agentAid ? { agentAid } : {}) });
     if (this.messages.length > 200) this.messages.shift();
   }
@@ -337,6 +339,12 @@ export class PluginManager {
   async config(id: string): Promise<Record<string, unknown>> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); try { return JSON.parse(await readFile(join(this.options.stateDir, id, "config.json"), "utf8")); } catch { return {}; } }
   private async reloadStrategy(record: PluginRecord): Promise<"hot" | "reload" | "restart"> { if (!record.manifest.configSchema) return "reload"; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")) as { "x-agent-bridge"?: { reload?: string } }; const value = schema["x-agent-bridge"]?.reload; return value === "hot" || value === "restart" ? value : "reload"; } catch { return "reload"; } }
   private async validateConfig(record: PluginRecord, config: Record<string, unknown>): Promise<void> { if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象"); if (!record.manifest.configSchema) return; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")); const { ["x-agent-bridge"]: _metadata, ...validationSchema } = schema; const ajv = new Ajv2020({ allErrors: true, strict: false }); const validator = ajv.compile(validationSchema); if (!validator(config)) throw new AgentError(`插件配置无效：${ajv.errorsText(validator.errors)}`); } catch (error) { if (error instanceof AgentError) throw error; throw new AgentError(`插件配置校验失败：${error instanceof Error ? error.message : String(error)}`); } }
+  async availableAgents() {
+    return Promise.all(this.list().filter((plugin) => plugin.type === "agent").map(async (plugin) => ({
+      id: plugin.id, displayName: plugin.displayName, status: plugin.status,
+      ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
+    })));
+  }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);
@@ -551,6 +559,11 @@ export class PluginManager {
   }
   private async exists(path: string): Promise<boolean> { try { await readFile(join(path, "plugin.json")); return true; } catch { return false; } }
   private async existsDir(path: string): Promise<boolean> { try { await readdir(path); return true; } catch { return false; } }
+}
+
+function isNoisyAgentError(text: string): boolean {
+  const value = text.trim();
+  return /^(?:千问生成接口不可用(?:，已触发后台恢复)?|千问办公 UI 超时未返回回复|(?:API|接口)\s*(?:暂时)?不可用[。.!！]?)$/i.test(value);
 }
 
 function isUpdatePolicy(value: unknown): value is UpdatePolicy { return Boolean(value && typeof value === "object" && ["auto-install", "download-only", "manual"].includes((value as { mode?: unknown }).mode as string)); }
