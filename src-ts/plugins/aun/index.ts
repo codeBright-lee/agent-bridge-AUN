@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { createHash, randomUUID, X509Certificate } from "node:crypto";
+import { X509Certificate } from "node:crypto";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
@@ -20,7 +20,6 @@ export interface AunSdk {
     close(): void | Promise<void>;
   };
   AUNClient: new (aid: unknown) => {
-    storage: { writeBytes(path: string, data: Uint8Array, options: { contentType: string; public: boolean; overwrite: boolean }): Promise<{ contentType?: string }> };
     on(event: string, handler: (payload: unknown) => void | Promise<void>): { unsubscribe(): void };
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;

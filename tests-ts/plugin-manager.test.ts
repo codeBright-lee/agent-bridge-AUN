@@ -388,7 +388,7 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: source ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: source ? ["channel"] : ["chat"] }));
       const code = source
         ? "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.testIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};"
-        : "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>({text:'回复:'+r.task,...(r.task==='画猫'?{images:[{data:Buffer.from('图片'),filename:'cat.png',contentType:'image/png'}]}:{})})};";
+        : "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>({text:'回复:'+r.task,...(r.task==='画猫'?{images:[{data:Buffer.from([137,80,78,71,13,10,26,10]),filename:'cat.png',contentType:'image/png'}]}:{})})};";
       await writeFile(join(dir, "index.js"), code);
     }
     const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
@@ -398,9 +398,9 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
     await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
     assert.equal(reply, "回复:你好");
     const images: any[] = [];
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyImages: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
-    assert.equal(images[0].filename, "cat.png"); assert.equal(Buffer.from(images[0].data).toString(), "图片");
-    await assert.rejects(ingress.publish({ channel: "feishu", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持图片回传/); } }), /不支持图片回传/);
+    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
+    assert.equal(images[0].filename, "cat.png"); assert.deepEqual([...images[0].data], [137, 80, 78, 71, 13, 10, 26, 10]);
+    await assert.rejects(ingress.publish({ channel: "feishu", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
     await manager.stop("aun"); await manager.stop("qwenwork");
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });
