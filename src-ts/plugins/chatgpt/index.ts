@@ -1,11 +1,11 @@
-import type { AgentRequest, AgentResponse } from "../../agent";
+import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import type { PluginContext, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.1",
+  version: "1.0.5",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
@@ -25,6 +25,7 @@ function port(value: unknown, fallback: number): number {
 
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
+  sessionOperations: readonly string[] = [];
   private client?: ChatgptClient;
   private failure?: string;
   private remote = false;
@@ -66,9 +67,11 @@ export class ChatgptPlugin {
     this.failure = undefined;
     this.client = this.options.client ?? new ChatgptCdpClient({
       port: port(config.localCdpPort, 9230),
+      dataDir: context.dataDir,
       timeoutMs: typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 30_000,
       ssh,
     });
+    this.sessionOperations = this.client.createSession ? ["new"] : [];
     try {
       await this.client.connect();
     } catch (error) {
@@ -98,6 +101,28 @@ export class ChatgptPlugin {
     const run = this.queue.then(() => this.run(request));
     this.queue = run.then(() => undefined, () => undefined);
     return { text: await run, sessionId: request.sessionId };
+  }
+
+  async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
+    if (request.operation !== "new") throw new Error(`ChatGPT 不支持会话操作：${String(request.operation)}`);
+    const sessionId = request.sessionId?.trim();
+    if (!sessionId) throw new Error("ChatGPT 新会话缺少 sessionId");
+    if (!this.client?.createSession || !this.client.listSessions || !this.store) throw new Error("ChatGPT 当前传输不支持新建会话");
+    const run = this.queue.then(async () => {
+      const existing = new Set((await this.client!.listSessions!()).map(item => JSON.stringify([item.host, item.id])));
+      const created = await this.client!.createSession!(request.name);
+      if (created) {
+        this.store!.remember(created, "", "");
+        this.store!.bindings[sessionId] = created;
+      } else {
+        delete this.store!.bindings[sessionId];
+        this.store!.pendingBindings[sessionId] = [...existing];
+      }
+      this.persist();
+      return { text: "ChatGPT 已创建新会话", sessionId };
+    });
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
   }
 
   private persist(): void {
@@ -165,6 +190,14 @@ export class ChatgptPlugin {
     selected ??= await this.client!.activeSession?.();
     const message = explicit?.[2]?.trim() || request.task;
     const reply = await this.client!.direct(message, request.timeoutMs);
+    const baseline = request.sessionId ? store.pendingBindings[request.sessionId] : undefined;
+    if (baseline) {
+      const existing = new Set(baseline);
+      const created = (await this.client!.listSessions?.() ?? []).filter(item => !existing.has(JSON.stringify([item.host, item.id])));
+      if (created.length !== 1) throw new Error(`ChatGPT 新消息已发送，但新会话标识无法唯一确认（找到 ${created.length} 个）`);
+      selected = created[0];
+      delete store.pendingBindings[request.sessionId!];
+    }
     if (selected) {
       const current = await this.client!.activeSession?.().catch(() => undefined);
       const entry = current?.id === selected.id && current.host === selected.host ? current : selected;
