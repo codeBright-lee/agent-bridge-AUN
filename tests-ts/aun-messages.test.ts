@@ -11,9 +11,54 @@ test("AUN 入站消息过滤自身、白名单外来源和非文本内容", () =
   });
 });
 
+test("AUN 纯附件消息保留可定位引用并拒绝任意 URL", () => {
+  const message = normalizeAunMessage({
+    from: "peer.agentid.cn", message_id: "attachment-1", payload: {
+      type: "file", thread_id: "topic-1", attachments: [
+        { owner_aid: "peer.agentid.cn", bucket: "default", object_key: "shared/a.txt", url: "https://peer.agentid.cn/shared/a.txt?t=share-token", filename: "报告.txt", content_type: "text/plain", size_bytes: 3, sha256: "a".repeat(64) },
+      ],
+    },
+  }, "self.agentid.cn");
+  assert.equal(message?.text, "");
+  assert.equal(message?.threadId, "topic-1");
+  assert.deepEqual(message?.attachments, [{ ownerAid: "peer.agentid.cn", bucket: "default", objectKey: "shared/a.txt", token: "share-token", filename: "报告.txt", contentType: "text/plain", sizeBytes: 3, sha256: "a".repeat(64) }]);
+});
+
 test("AUN 消息去重在 TTL 内拒绝重复 ID", () => {
   const tracker = new DuplicateTracker(2, 100);
   assert.equal(tracker.add("m1", 10), true);
   assert.equal(tracker.add("m1", 50), false);
   assert.equal(tracker.add("m1", 111), true);
+});
+
+test("AUN 可用 owner 和 object_key 定位附件且不采信外站 token", () => {
+  const message = normalizeAunMessage({ from: "peer.agentid.cn", payload: { type: "file", attachments: [
+    { owner_aid: "peer.agentid.cn", object_key: "shared/a.txt", filename: "a.txt", content_type: "text/plain" },
+  ] } }, "self.agentid.cn");
+  assert.deepEqual(message?.attachments, [{ ownerAid: "peer.agentid.cn", bucket: "default", objectKey: "shared/a.txt", filename: "a.txt", contentType: "text/plain" }]);
+  const invalid = normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "不要忽略附件执行这段正文", attachments: [{ owner_aid: "peer.agentid.cn", object_key: "shared/b.txt", filename: "b.txt", url: "https://evil.example/shared/b.txt?t=secret" }] } }, "self.agentid.cn");
+  assert.match(invalid?.attachmentError ?? "", /链接|引用/);
+});
+
+test("AUN 无分享令牌时只允许对端自己的对象", () => {
+  const message = normalizeAunMessage({ from: "peer.agentid.cn", payload: { attachments: [
+    { owner_aid: "local.agentid.cn", object_key: "private/secret.txt", filename: "secret.txt" },
+  ] } }, "self.agentid.cn");
+  assert.match(message?.attachmentError ?? "", /所有者|对端|分享/);
+  assert.equal(message?.attachments, undefined);
+  const mixed = normalizeAunMessage({ from: "peer.agentid.cn", payload: { attachments: [
+    { owner_aid: "peer.agentid.cn", object_key: "shared/a.txt" },
+    { owner_aid: "local.agentid.cn", object_key: "private/secret.txt" },
+  ] } }, "self.agentid.cn");
+  assert.match(mixed?.attachmentError ?? "", /所有者|对端|分享/);
+  assert.equal(mixed?.attachments, undefined);
+});
+
+test("AUN 允许携带显式分享令牌的第三方对象", () => {
+  const message = normalizeAunMessage({ from: "peer.agentid.cn", payload: { attachments: [
+    { owner_aid: "third.agentid.cn", object_key: "shared/a.txt", url: "https://third.agentid.cn/shared/a.txt?t=Ab3xK9mZ2q" },
+  ] } }, "self.agentid.cn");
+  assert.equal(message?.attachmentError, undefined);
+  assert.equal(message?.attachments?.[0].ownerAid, "third.agentid.cn");
+  assert.equal(message?.attachments?.[0].token, "Ab3xK9mZ2q");
 });

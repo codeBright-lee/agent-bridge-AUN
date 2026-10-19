@@ -9,7 +9,8 @@ import type { AgentRequest, AgentResponse } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
-import { DuplicateTracker, normalizeAunMessage } from "./messages";
+import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
+import { downloadAunAttachments, uploadAunAttachments, type AunStorage } from "./attachments";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -23,6 +24,7 @@ export interface AunSdk {
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;
     call(method: string, params: Record<string, unknown>): Promise<unknown>;
+    storage?: AunStorage;
   };
   E2EEError?: new (...args: never[]) => Error;
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
@@ -87,6 +89,8 @@ export class AunPlugin implements Plugin {
   private status: PluginHealth["status"] = "degraded";
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
+  private readonly pendingMessages = new Map<string, Promise<void>>();
+  private acceptingMessages = false;
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
@@ -211,6 +215,7 @@ export class AunPlugin implements Plugin {
       if (typeof aid === "string" && aidPattern.test(aid)) this.identities.add(aid);
     }
     if (this.aid) this.identities.add(this.aid);
+    this.acceptingMessages = true;
     for (const aid of this.identities) await this.connectAid(aid);
     // 密钥库中的其余 AID 也自动连接：不再依赖 ec 或 EvolCore 进程
     for (const aid of this.listStoreAids()) {
@@ -243,7 +248,10 @@ export class AunPlugin implements Plugin {
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
-    for (const { client, subscription } of this.clients.values()) { subscription?.unsubscribe(); await client.close(); }
+    this.acceptingMessages = false;
+    for (const { subscription } of this.clients.values()) subscription?.unsubscribe();
+    await Promise.allSettled(this.pendingMessages.values());
+    for (const { client } of this.clients.values()) await client.close();
     this.clients.clear();
     await this.store?.close();
     this.store = undefined;
@@ -610,32 +618,99 @@ export class AunPlugin implements Plugin {
   };
 
   private async onMessage(payload: unknown, aid: string): Promise<void> {
+    if (!this.acceptingMessages) return;
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
+    const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
+    const pending = this.pendingMessages.get(sourceKey);
+    if (pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
+      try { await this.sendText(aid, message.peerId, "新建会话失败：当前会话正在执行任务，请等待完成后再新建会话", message.threadId); }
+      catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
+      return;
+    }
+    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => this.processMessage(message, aid));
+    this.pendingMessages.set(sourceKey, current);
+    try { await current; }
+    finally {
+      if (this.pendingMessages.get(sourceKey) === current) this.pendingMessages.delete(sourceKey);
+    }
+  }
+
+  private async processMessage(message: NormalizedAunMessage, aid: string): Promise<void> {
     let replyAttempted = false;
+    const client = this.clients.get(aid)?.client;
+    let attachments = [] as import("../../agent").AgentAttachment[];
+    let uploadedItems: readonly import("../../agent").AgentAttachment[] | undefined;
+    let uploadedRefs: Array<Record<string, unknown>> | undefined;
+    try {
+      if (message.attachmentError) throw new Error(message.attachmentError);
+      if (message.attachments?.length) {
+        if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
+        attachments = await downloadAunAttachments({ storage: client.storage }, message.attachments);
+      }
+    } catch (error) {
+      this.context?.logger.warn("AUN 附件下载失败", { error: safeError(error) });
+      try { await this.sendText(aid, message.peerId, `附件接收失败：${safeError(error)}`, message.threadId); } catch { /* 尽力反馈 */ }
+      return;
+    }
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
+      ...(attachments.length ? { attachments } : {}),
       agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
       reply: async (text) => {
         if (!text.trim()) return;
         replyAttempted = true;
-        const payload: Record<string, unknown> = { type: "text", text };
-        if (message.threadId) payload.thread_id = message.threadId;
-        const params = { to: message.peerId, payload, encrypt: true };
-        try { await this.clients.get(aid)!.client.call("message.send", params); }
-        catch (error) {
-          if (!this.isE2eeError(error)) throw error;
-          await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
+        await this.sendText(aid, message.peerId, text, message.threadId);
+      },
+      replyAttachments: async (items, text) => {
+        if (!items.length) return;
+        replyAttempted = true;
+        let sent = 0;
+        let groupsCount = 0;
+        let sending = false;
+        try {
+          if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
+          const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
+          if (!uploadedRefs || uploadedItems !== items) { uploadedItems = items; uploadedRefs = refs; }
+          const groups = new Map<string, typeof refs>();
+          for (const [index, item] of items.entries()) { const kind = item.kind; const ref = refs[index]; const group = groups.get(kind) ?? []; group.push(ref); groups.set(kind, group); }
+          groupsCount = groups.size;
+          for (const [kind, group] of groups) {
+            const payload: Record<string, unknown> = { type: kind, text: text || (kind === "image" ? "图片已生成。" : "文件已生成。"), attachments: group };
+            if (message.threadId) payload.thread_id = message.threadId;
+            if (message.messageId) payload.ref_message_id = message.messageId;
+            sending = true;
+            // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
+            await client.call("message.send", { to: message.peerId, payload, encrypt: true });
+            sending = false;
+            sent++;
+          }
+        } catch (error) {
+          const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(error)}`, message.threadId); } catch { /* 尽力反馈 */ }
+          throw error;
         }
       },
     };
     try { await this.ingress!.publish(channelMessage); }
     catch (error) {
       this.context?.logger.warn("AUN 消息处理失败", { error: safeError(error) });
-      if (!replyAttempted && newSessionCommand.test(message.text.trim())) {
-        try { await channelMessage.reply(`新建会话失败：${safeError(error)}`); }
+      if (!replyAttempted) {
+        const action = attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
+        try { await channelMessage.reply(`${action}：${safeError(error)}`); }
         catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(replyError) }); }
       }
+    }
+  }
+
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string): Promise<void> {
+    const payload: Record<string, unknown> = { type: "text", text };
+    if (threadId) payload.thread_id = threadId;
+    const params = { to: peerId, payload, encrypt: true };
+    try { await this.clients.get(aid)!.client.call("message.send", params); }
+    catch (error) {
+      if (!this.isE2eeError(error)) throw error;
+      await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
     }
   }
 
@@ -680,5 +755,6 @@ async function readResponse(response: Response, limit: number): Promise<string> 
 }
 
 function redact(message: string): string {
-  return message.replace(/(private[_ -]?key|seed|token|certificate)\s*[:=]\s*[^\s,;]+/gi, "$1=[已隐藏]");
+  return message.replace(/https?:\/\/[^\s"'<>]+/gi, (value) => value.includes("?") ? `${value.slice(0, value.indexOf("?"))}?[已隐藏]` : value)
+    .replace(/(private[_ -]?key|seed|token|share_id|certificate)["']?\s*[:=]\s*["']?[^\s,;"'}]+/gi, "$1=[已隐藏]");
 }

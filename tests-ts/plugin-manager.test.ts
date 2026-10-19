@@ -401,6 +401,49 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });
 
+test("直接调用不支持附件的插件时在执行前明确拒绝", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-attachment-capability-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    const dir = join(root, "legacy"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "legacy", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{throw new Error('不应执行')}};");
+    await manager.discover(); await manager.start("legacy");
+    await assert.rejects(() => manager.handle("legacy", { task: "处理", attachments: [{ kind: "file", data: new Uint8Array([1]), filename: "a.txt", contentType: "text/plain" }] }), /不支持接收附件/);
+  } finally { if (manager.get("legacy")?.instance) await manager.stop("legacy"); await rm(root, { recursive: true, force: true }); }
+});
+
+test("通道完整转发附件并兼容旧 images，缺少回复能力时明确反馈", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-attachment-forward-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    for (const id of ["source", "agent"]) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: id === "agent" ? ["chat"] : ["channel"] }));
+      await writeFile(join(dir, "index.js"), id === "source"
+        ? "module.exports={activate:async(c)=>{globalThis.attachmentIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
+        : "module.exports={attachmentInput:true,activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{globalThis.attachmentRequest=r;return globalThis.attachmentResponse}};");
+    }
+    await manager.discover(); await manager.start("agent"); await manager.start("source");
+    const item = { kind: "file" as const, data: new Uint8Array([1]), filename: "资料.txt", contentType: "text/plain" };
+    const png = { data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图.png", contentType: "image/png" };
+    (globalThis as any).attachmentResponse = { text: "生成结果", images: [png] };
+    let received: unknown;
+    const message = { channel: "aun", peerId: "peer", text: "原文", attachments: [item], agentPlugin: "agent", reply: async () => { throw new Error("不应退回纯文本"); }, replyAttachments: async (items: unknown, text?: string) => { received = { items, text }; } };
+    await (globalThis as any).attachmentIngress.publish(message);
+    assert.equal((globalThis as any).attachmentRequest.task, "原文");
+    assert.deepEqual((globalThis as any).attachmentRequest.attachments, [item]);
+    assert.deepEqual(received, { items: [{ ...png, kind: "image" }], text: "生成结果" });
+    let failureText = "";
+    await assert.rejects(() => (globalThis as any).attachmentIngress.publish({ ...message, replyAttachments: undefined, reply: async (text: string) => { failureText = text; } }), /不支持附件回传/);
+    assert.match(failureText, /不支持附件回传/);
+  } finally {
+    for (const id of ["source", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const name of ["attachmentIngress", "attachmentRequest", "attachmentResponse"]) delete (globalThis as any)[name];
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("通道 /new 调用插件控制协议且旧插件明确不支持", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-channel-new-"));
   try {

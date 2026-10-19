@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { X509Certificate } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,10 +41,191 @@ test("AUN 新建会话失败向原对端和话题回信", async () => {
     await receive({ from: "peer.agentid.cn", message_id: "new-1", payload: { text: "/new", thread_id: "topic-1" } });
     assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "新建会话失败：桌面任务忙", thread_id: "topic-1" }, encrypt: true }]);
     await receive({ from: "peer.agentid.cn", message_id: "new-3", payload: { text: "/new \n正文" } });
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 2);
+    assert.equal((sent[1].payload as any).text, "消息处理失败：桌面任务忙");
     await receive({ from: "other.agentid.cn", message_id: "new-2", payload: { text: "/new" } });
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 2);
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
+async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Promise<void>, sent: any[], storage: any, logs: string[]) => Promise<void>, publish: (message: ChannelMessage) => Promise<void>) {
+  const root = await mkdtemp(join(tmpdir(), "aun-attachments-plugin-"));
+  let handler!: (payload: unknown) => void | Promise<void>;
+  const sent: any[] = [];
+  const logs: string[] = [];
+  const storage = {
+    writes: [] as any[], shares: [] as any[],
+    async writeBytes(path: string, data: Uint8Array, options: Record<string, unknown>) { this.writes.push({ path, data, options }); return { size: data.byteLength, contentType: options.contentType, sha256: createHash("sha256").update(data).digest("hex") }; },
+    async stat() { throw new Error("不应读取未配置的公开对象"); },
+    async readBytes() { throw new Error("不应读取未配置的公开对象"); },
+    lowlevel: {
+      async createShareLink(options: Record<string, unknown>) { storage.shares.push(options); return { share_id: "Ab3xK9mZ2q", path_url: `https://local.agentid.cn/${options.objectKey}?t=Ab3xK9mZ2q`, allowed_aids: options.allowedAids }; },
+      async getByShare(_options: { shareId: string }): Promise<Record<string, unknown>> { throw new Error("不应读取未配置的分享"); },
+    },
+  };
+  const sdk = {
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class {
+      storage = storage;
+      on(_event: string, receive: typeof handler) { handler = receive; return { unsubscribe() {} }; }
+      async connect() {} async close() {}
+      async call(_method: string, params: any) { sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } }
+    },
+  } as unknown as AunSdk;
+  const logger = { info() {}, warn(message: string, fields?: Record<string, unknown>) { logs.push(JSON.stringify([message, fields])); }, error() {} };
+  const plugin = new AunPlugin({ sdk, ingress: { publish } });
+  try {
+    await plugin.activate({ dataDir: root, config: { allow_from: "peer.agentid.cn" }, logger, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await run(async (payload) => { await handler(payload); }, sent, storage, logs);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+}
+
+test("AUN 混合附件私有上传并按原话题、原消息分别发送图片和文件", async () => {
+  const items = [
+    { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图片.png", contentType: "image/png" },
+    { kind: "file" as const, data: new Uint8Array([1, 2, 3]), filename: "报告.txt", contentType: "text/plain" },
+  ];
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    await receive({ from: "peer.agentid.cn", message_id: "request-1", payload: { text: "生成产物", thread_id: "topic-1" } });
+    assert.deepEqual(sent.map((item) => item.payload.type), ["image", "file"]);
+    assert.deepEqual(sent.map((item) => [item.to, item.encrypt, item.payload.thread_id, item.payload.ref_message_id]), [["peer.agentid.cn", true, "topic-1", "request-1"], ["peer.agentid.cn", true, "topic-1", "request-1"]]);
+    assert.deepEqual(sent.map((item) => item.payload.attachments[0].filename), ["图片.png", "报告.txt"]);
+    assert.ok(storage.writes.every((item: any) => /^[A-Za-z0-9._/-]+$/.test(item.path) && item.options.public === false && item.options.overwrite === false));
+    assert.ok(storage.shares.every((item: any) => item.expireInSeconds === 86400 && item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
+  }, async (message) => { await message.replyAttachments!(items, "结果"); });
+});
+
+test("AUN 纯分享附件下载后发布，白名单外消息不触碰附件", async () => {
+  const seen: ChannelMessage[] = [];
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    let downloads = 0;
+    storage.lowlevel.getByShare = async () => { downloads++; return { object_key: "shared/a.txt", size_bytes: 3, content_type: "text/plain", content: "AQID" }; };
+    const payload = { message_id: "pure-1", payload: { type: "file", thread_id: "topic-1", attachments: [{ owner_aid: "peer.agentid.cn", object_key: "shared/a.txt", url: "https://peer.agentid.cn/shared/a.txt?t=Ab3xK9mZ2q", filename: "资料.txt" }] } };
+    await receive({ ...payload, from: "other.agentid.cn" });
+    assert.equal(downloads, 0);
+    await receive({ ...payload, from: "peer.agentid.cn" });
+    assert.equal(downloads, 1);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].text, "");
+    assert.equal(seen[0].threadId, "topic-1");
+    assert.deepEqual(seen[0].attachments?.[0].data, new Uint8Array([1, 2, 3]));
+    assert.equal(sent.length, 0);
+  }, async (message) => { seen.push(message); });
+});
+
+test("AUN 错误附件不能丢弃后继续执行正文，错误回原话题", async () => {
+  let published = false;
+  await withAunAttachmentPlugin(async (receive, sent) => {
+    await receive({ from: "peer.agentid.cn", message_id: "invalid-1", payload: { text: "不要丢附件执行正文", thread_id: "topic-2", attachments: [{ owner_aid: "peer.agentid.cn", object_key: "a.txt", url: "https://evil.example/a.txt?t=secret", filename: "a.txt" }] } });
+    assert.equal(published, false);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].payload.text, /附件接收失败/);
+    assert.equal(sent[0].payload.thread_id, "topic-2");
+    assert.equal(sent[0].to, "peer.agentid.cn");
+  }, async () => { published = true; });
+});
+
+test("AUN 普通文本任务读取产物失败回原话题，已回复任务不重复反馈", async () => {
+  await withAunAttachmentPlugin(async (receive, sent) => {
+    await receive({ from: "peer.agentid.cn", message_id: "artifact-error", payload: { text: "生成文件", thread_id: "topic-artifact" } });
+    assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "消息处理失败：产物文件已消失", thread_id: "topic-artifact" }, encrypt: true }]);
+    await receive({ from: "peer.agentid.cn", message_id: "after-reply", payload: { text: "已回复", thread_id: "topic-artifact" } });
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].payload.text, "已反馈");
+  }, async (message) => {
+    if (message.text === "已回复") await message.reply("已反馈");
+    throw new Error("产物文件已消失");
+  });
+});
+
+test("AUN 同话题下载和任务按到达顺序执行，其他话题可并行", async () => {
+  const published: string[] = [];
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    let releaseDownload!: () => void;
+    let startedDownload!: () => void;
+    const started = new Promise<void>((resolve) => { startedDownload = resolve; });
+    const blocked = new Promise<void>((resolve) => { releaseDownload = resolve; });
+    storage.lowlevel.getByShare = async () => { startedDownload(); await blocked; return { object_key: "a.txt", size_bytes: 1, content_type: "text/plain", content: "AQ==" }; };
+    const first = receive({ from: "peer.agentid.cn", message_id: "fifo-1", payload: { text: "先到附件", thread_id: "fifo", attachments: [{ owner_aid: "peer.agentid.cn", object_key: "a.txt", url: "https://peer.agentid.cn/a.txt?t=Ab3xK9mZ2q", filename: "a.txt" }] } });
+    await started;
+    const second = receive({ from: "peer.agentid.cn", message_id: "fifo-2", payload: { text: "后到正文", thread_id: "fifo" } });
+    try {
+      await receive({ from: "peer.agentid.cn", message_id: "fifo-other", payload: { text: "其他话题", thread_id: "other" } });
+      assert.deepEqual(published, ["其他话题"]);
+      await receive({ from: "peer.agentid.cn", message_id: "fifo-new", payload: { text: "/new", thread_id: "fifo" } });
+      assert.match(sent.at(-1)?.payload.text, /新建会话失败.*正在执行/);
+    } finally { releaseDownload(); await Promise.all([first, second]); }
+    assert.deepEqual(published, ["其他话题", "先到附件", "后到正文"]);
+  }, async (message) => { published.push(message.text); });
+});
+
+test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-stop-drain-"));
+  const events: string[] = [];
+  let receive!: (payload: unknown) => Promise<void>;
+  let releaseFirst!: () => void;
+  let startFirst!: () => void;
+  const firstStarted = new Promise<void>((resolve) => { startFirst = resolve; });
+  const firstBlocked = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() { events.push("关闭密钥库"); }
+    },
+    AUNClient: class {
+      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() { events.push("取消订阅"); } }; }
+      async connect() {}
+      async close() { events.push("关闭客户端"); }
+      async call(_method: string, params: any) { events.push(`回复${params.payload.text}`); }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async (message) => {
+    events.push(`执行${message.text}`);
+    if (message.text === "任务一") { startFirst(); await firstBlocked; }
+    await message.reply(message.text);
+  } } });
+  let first: Promise<void> | undefined;
+  let second: Promise<void> | undefined;
+  let stopped: Promise<void> | undefined;
+  try {
+    await plugin.activate({ dataDir: root, config: { allow_from: "peer.agentid.cn" }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() { events.push("注销路由"); } } });
+    events.length = 0;
+    first = receive({ from: "peer.agentid.cn", message_id: "drain-1", payload: { text: "任务一" } });
+    await firstStarted;
+    second = receive({ from: "peer.agentid.cn", message_id: "drain-2", payload: { text: "任务二" } });
+    stopped = plugin.deactivate("stop");
+    assert.deepEqual(events, ["执行任务一", "取消订阅"]);
+    await receive({ from: "peer.agentid.cn", message_id: "drain-late", payload: { text: "停用后的任务", thread_id: "other" } });
+    assert.deepEqual(events, ["执行任务一", "取消订阅"]);
+    releaseFirst();
+    await Promise.all([first, second, stopped]);
+    assert.deepEqual(events, ["执行任务一", "取消订阅", "回复任务一", "执行任务二", "回复任务二", "关闭客户端", "关闭密钥库", "注销路由"]);
+  } finally {
+    releaseFirst();
+    await Promise.allSettled([first, second, stopped]);
+    await plugin.deactivate("stop");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("AUN 附件发送部分失败不降级明文，重入不重复上传且错误脱敏", async () => {
+  const items = [
+    { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图.png", contentType: "image/png" },
+    { kind: "file" as const, data: new Uint8Array([1]), filename: "资料.txt", contentType: "text/plain" },
+  ];
+  await withAunAttachmentPlugin(async (receive, sent, storage, logs) => {
+    storage.sendFailure = (params: any) => params.payload.type === "file";
+    await receive({ from: "peer.agentid.cn", message_id: "partial-1", payload: { text: "生成", thread_id: "topic-1" } });
+    assert.equal(storage.writes.length, 2);
+    assert.ok(sent.filter((item) => item.payload.type === "file").every((item) => item.encrypt === true));
+    const errorReply = sent.find((item) => item.payload.type === "text");
+    assert.match(errorReply.payload.text, /1\/2.*未确认/);
+    assert.doesNotMatch(JSON.stringify([sent.filter((item) => item.payload.type === "text"), logs]), /private-token/);
+  }, async (message) => {
+    await assert.rejects(() => message.replyAttachments!(items), /不能发送/);
+    await assert.rejects(() => message.replyAttachments!(items), /不能发送/);
+  });
 });
 
 test("AUN create 复用已存在的本地身份和连接，不重复注册", async () => {
@@ -611,7 +792,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   let loadOk = true;
   let connectError = "";
   let loadFailAid = "";
-  const clients: Array<{ handler?: (payload: unknown) => void; emit(payload: unknown): void }> = [];
+  const clients: Array<{ handler?: (payload: unknown) => Promise<void>; emit(payload: unknown): Promise<void> | undefined }> = [];
   const sdk = {
     AIDStore: class {
       registered: string[] = [];
@@ -622,7 +803,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     },
     AUNClient: class {
       constructor() { const current = this as unknown as (typeof clients)[number]; current.emit = (payload) => current.handler?.(payload); clients.push(current); }
-      on(_event: string, handler: (payload: unknown) => void) { (this as any).handler = handler; return { unsubscribe() {} }; }
+      on(_event: string, handler: (payload: unknown) => Promise<void>) { (this as any).handler = handler; return { unsubscribe() {} }; }
       async connect() { calls.push("client.connect"); if (connectError) throw new Error(connectError); }
       async close() { calls.push("client.close"); }
       async call(method: string, params: { to: string; encrypt: boolean }) { calls.push(`${method}:${params.to}:${params.encrypt}`); }
@@ -661,14 +842,14 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     assert.equal(clients.length, 3);
     // 自动连接时 offline-store 先建立连接，bridge 是第二个客户端
     const bridgeClient = clients[1];
-    bridgeClient.emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
+    await bridgeClient.emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "你好" } });
     assert.equal(received[0].agentPlugin, "dsh");
     await received[0].reply("收到");
     assert.ok(calls.includes("message.send:peer.agentid.pub:true"));
-    bridgeClient.emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息一" } });
-    bridgeClient.emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息二" } });
+    await bridgeClient.emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息一" } });
+    await bridgeClient.emit({ from: "peer.agentid.pub", payload: { text: "无 ID 消息二" } });
     assert.equal(received.length, 3);
-    bridgeClient.emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "重复消息" } });
+    await bridgeClient.emit({ from: "peer.agentid.pub", message_id: "m1", payload: { text: "重复消息" } });
     assert.equal(received.length, 3);
     await plugin.deactivate("stop");
     assert.equal(calls.filter((call) => call === "client.close").length, 3);
