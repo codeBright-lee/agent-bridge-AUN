@@ -16,6 +16,12 @@ export interface AgentRequest {
   attachments?: AgentAttachment[];
 }
 
+export interface AgentImage {
+  data: Uint8Array;
+  contentType: string;
+  filename: string;
+}
+
 export interface AgentResponse {
   text: string;
   sessionId?: string;

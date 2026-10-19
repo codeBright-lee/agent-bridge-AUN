@@ -1,6 +1,100 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import * as doubao from "../src-ts/plugins/doubao/cdp-client";
+import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
+
+const imageUrl = "https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc_gen_image/test.png?signature=test";
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+
+test("豆包只提取生成完成的图片并去重，排除会话头像", () => {
+  const extract = new Function(`return (${(doubao as any).responseImagesScript})`)();
+  const image = { status: 2, image_ori: { url: imageUrl, width: 2048, height: 2048 } };
+  const block = { block_type: 2074, content: { creation_block: { creations: [{ image }, { image }, { image: { ...image, status: 1 } }] } } };
+  assert.deepEqual(extract({ avatar: { image_ori: { url: "avatar" } }, patch_op: [{ patch_value: { content_block: [block] } }] }), [imageUrl]);
+  assert.deepEqual(extract(null), []);
+});
+
+test("豆包图片结果仍清理回复中重复的用户问题", () => {
+  assert.equal((doubao as any).cleanDoubaoReply("生成宇航员橘猫图片已为你生成。", "生成宇航员橘猫图片"), "已为你生成。");
+  assert.equal((doubao as any).cleanDoubaoReply("已生成图片。", "生成宇航员橘猫图片"), "已生成图片。");
+});
+
+test("豆包流式合并不吞掉正文中重复出现的词", () => {
+  assert.equal(
+    (doubao as any).mergeDoubaoReply("天空是蓝色。海水也是", "蓝色"),
+    "天空是蓝色。海水也是蓝色",
+  );
+});
+
+test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", async () => {
+  const original = globalThis.WebSocket;
+  const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
+  let stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
+  const page: any = { window: {}, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder, fetch: async () => new Response(stream) };
+  class TestWebSocket {
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    send(raw: string) {
+      const request = JSON.parse(raw);
+      let result: any;
+      try { result = { result: { value: runInNewContext(request.params.expression, page) } }; }
+      catch (error) { result = { exceptionDetails: { text: String(error) } }; }
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result }) }));
+    }
+    close() {}
+  }
+  globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
+  let downloads = 0;
+  const client = new DoubaoCdpClient({ fetchImpl: async (input) => {
+    if (String(input).endsWith("/json")) return new Response(JSON.stringify([{ type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: "ws://test" }]));
+    assert.equal(String(input), imageUrl); downloads++;
+    return new Response(png, { headers: { "content-type": "image/png" } });
+  } });
+  try {
+    await client.connect();
+    assert.equal(typeof (client as any).complete, "function");
+    const result = await (client as any).complete("生成宇航员橘猫图片");
+    assert.equal(result.text, "已为你生成。");
+    assert.equal(result.images.length, 1);
+    assert.deepEqual(Buffer.from(result.images[0].data), png);
+    assert.equal(result.images[0].contentType, "image/png");
+    assert.equal(downloads, 1);
+    const chunks = ["天空是蓝色。海水也是", "蓝色", "，这是光散射的结果。"];
+    for (const event of ["CHUNK_DELTA", "STREAM_CHUNK"]) {
+      stream = chunks.map(text => `event: ${event}\ndata: ${JSON.stringify(event === "CHUNK_DELTA" ? { text } : { patch_op: [{ patch_value: { tts_content: text } }] })}\n\n`).join("");
+      stream += `event: FULL_MSG_NOTIFY\ndata: ${JSON.stringify({ content_block: [block, { content: { text_block: { text: chunks.join("") } } }] })}\n\n`;
+      const reply = await client.complete("请继续");
+      assert.equal(reply.text, chunks.join(""), event);
+      assert.equal(reply.images?.length, 1);
+    }
+  } finally { await client.close(); globalThis.WebSocket = original; }
+});
+
+test("豆包图片下载拒绝内部地址、伪图片和超大流", async () => {
+  assert.equal(typeof (doubao as any).downloadDoubaoImage, "function");
+  const download = (doubao as any).downloadDoubaoImage;
+  for (const url of ["http://127.0.0.1/private", "https://example.com/image.png", "https://user:pass@p3-flow-imagex-sign.byteimg.com/image.png"]) {
+    await assert.rejects(download(url, async () => { assert.fail("非法地址不得发起请求"); }), /图片地址/);
+  }
+  await assert.rejects(download(imageUrl, async () => new Response("<html>", { headers: { "content-type": "image/png" } })), /图片内容/);
+  await assert.rejects(download(imageUrl, async () => new Response(png, { headers: { "content-type": "text/html" } })), /图片类型/);
+  const stream = new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(33 * 1024 * 1024)); controller.close(); } });
+  await assert.rejects(download(imageUrl, async () => new Response(stream, { headers: { "content-type": "image/png" } })), /图片过大/);
+});
+
+test("豆包插件保留完整图片结果并兼容旧的纯文本客户端", async () => {
+  const image = { data: png, contentType: "image/png", filename: "test.png" };
+  const client = { async connect() {}, async close() {}, connected: () => true, direct: async () => "旧文本", complete: async () => ({ text: "图片已生成", images: [image] }) } as any;
+  const plugin = new DoubaoPlugin(client);
+  try { await plugin.activate({ config: {} }); assert.deepEqual(await plugin.handle({ task: "画猫" }), { text: "图片已生成", images: [image] }); }
+  finally { await plugin.deactivate(); }
+  const legacy = new DoubaoPlugin({ ...client, complete: undefined });
+  try { await legacy.activate({ config: {} }); assert.deepEqual(await legacy.handle({ task: "你好" }), { text: "旧文本" }); }
+  finally { await legacy.deactivate(); }
+});
 
 test("未配置豆包参数时保留默认 CDP 端口", async () => {
   let url = "";
@@ -19,6 +113,18 @@ test("豆包新版 FULL_MSG_NOTIFY 事件可提取回复文本", () => {
   const extract = new Function(`return (${responseTextScript})`)() as (value: unknown) => string[];
   assert.deepEqual(extract(message), ["测试回复"]);
   assert.deepEqual(extract(null), []);
+});
+
+test("豆包合并流式回复时不重复包含用户问题或完整回复", () => {
+  assert.equal((doubao as any).mergeDoubaoReply("只回答：你很好", "你很好"), "只回答：你很好");
+  assert.equal((doubao as any).mergeDoubaoReply("你很好", "你很好"), "你很好");
+  assert.equal((doubao as any).mergeDoubaoReply("你好", "你好，世界"), "你好，世界");
+});
+
+test("豆包回复清理掉流式结果前置的用户问题", () => {
+  assert.equal((doubao as any).cleanDoubaoReply("只回答：你很好你很好", "只回答：你很好"), "你很好");
+  assert.equal((doubao as any).cleanDoubaoReply("ONLY_REPLY:DEDUP_TOKEN_20261016DEDUP_TOKEN_20261016", "ONLY_REPLY:DEDUP_TOKEN_20261016"), "DEDUP_TOKEN_20261016");
+  assert.equal((doubao as any).cleanDoubaoReply("你很好", "只回答：你很好"), "你很好");
 });
 
 test("豆包流式错误返回平台错误码和公开错误消息", () => {
