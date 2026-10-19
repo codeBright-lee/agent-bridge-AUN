@@ -5,7 +5,7 @@ import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.12",
+  version: "1.0.14",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",

@@ -10,7 +10,7 @@ import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.2", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.6", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
