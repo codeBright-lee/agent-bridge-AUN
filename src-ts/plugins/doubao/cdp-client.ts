@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { AgentImage, AgentResponse } from "../../agent";
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal): Promise<AgentResponse>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; fetchImpl?: typeof fetch; timeoutMs?: number; }
 
 export function doubaoStreamErrorMessage(data: string): string {
@@ -34,6 +35,49 @@ export function requestBody(text: string, conversationId: string, botId: string,
 }
 
 export const responseTextScript = `(value) => { const texts = []; const visit = (item) => { if (Array.isArray(item)) { for (const child of item) visit(child); return; } if (!item || typeof item !== 'object') return; if (item.text_block && typeof item.text_block.text === 'string') texts.push(item.text_block.text); for (const child of Object.values(item)) visit(child); }; visit(value); return texts; }`;
+
+export const responseImagesScript = `(value) => {
+  const urls = new Set();
+  const visit = (item) => {
+    if (Array.isArray(item)) { for (const child of item) visit(child); return; }
+    if (!item || typeof item !== 'object') return;
+    for (const creation of item.creation_block?.creations || []) {
+      const image = creation.image;
+      if (image?.status === 2 && typeof image.image_ori?.url === 'string' && image.image_ori.url) urls.add(image.image_ori.url);
+    }
+    for (const child of Object.values(item)) visit(child);
+  };
+  visit(value); return [...urls];
+}`;
+
+export async function downloadDoubaoImage(address: string, fetchImpl: typeof fetch = fetch, signal?: AbortSignal): Promise<AgentImage> {
+  const url = new URL(address);
+  if (url.protocol !== "https:" || !/^p\d+-flow-imagex-sign\.byteimg\.com$/.test(url.hostname) || url.username || url.password || (url.port && url.port !== "443")) throw new Error("豆包图片地址无效");
+  const response = await fetchImpl(url.href, { redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) });
+  if (!response.ok) throw new Error(`下载豆包图片 HTTP ${response.status}`);
+  const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
+  const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as Record<string, string>)[contentType];
+  if (!extension) throw new Error("豆包图片类型不支持");
+  const limit = 32 * 1024 * 1024;
+  if (Number(response.headers.get("content-length")) > limit) { await response.body?.cancel(); throw new Error("豆包图片过大（上限 32 MiB）"); }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("豆包图片内容为空");
+  const chunks: Uint8Array[] = []; let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      size += value.byteLength;
+      if (size > limit) { await reader.cancel(); throw new Error("豆包图片过大（上限 32 MiB）"); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const data = Buffer.concat(chunks);
+  const valid = contentType === "image/png" ? data.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+    : contentType === "image/jpeg" ? data.subarray(0, 3).toString("hex") === "ffd8ff"
+    : data.subarray(0, 4).toString() === "RIFF" && data.subarray(8, 12).toString() === "WEBP";
+  if (!valid) throw new Error("豆包图片内容与类型不符");
+  return { data, contentType, filename: `doubao-${randomUUID()}.${extension}` };
+}
 
 export class DoubaoCdpClient implements DoubaoClient {
   private socket?: WebSocket;
@@ -66,10 +110,21 @@ export class DoubaoCdpClient implements DoubaoClient {
     this.pending.clear();
   }
   async direct(text: string, signal?: AbortSignal): Promise<string> {
+    return (await this.complete(text, signal)).text;
+  }
+  async complete(text: string, signal?: AbortSignal): Promise<AgentResponse> {
     await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList)));
     const deadline = Date.now() + this.options.timeoutMs;
     const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
-    while (Date.now() < deadline) { await sleep(1000, requestSignal); const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue; const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string }; if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`); if (parsed.reply?.trim()) return parsed.reply.trim(); }
+    while (Date.now() < deadline) {
+      await sleep(1000, requestSignal);
+      const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue;
+      const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string; images?: string[] };
+      if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`);
+      const images: AgentImage[] = [];
+      for (const address of new Set(parsed.images ?? [])) images.push(await downloadDoubaoImage(address, this.options.fetchImpl, requestSignal));
+      if (images.length || parsed.reply?.trim()) return { text: parsed.reply?.trim() || "图片已生成。", ...(images.length ? { images } : {}) };
+    }
     throw new Error("等待豆包回复超时");
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
@@ -94,11 +149,11 @@ function buildInjection(body: string): string {
         const response = await fetch(requestUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)}, signal: window.__mab_doubao_controller.signal });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const reader = response.body?.getReader(); if (!reader) throw new Error('响应无 body');
-        const decoder = new TextDecoder(); let buffer = '', reply = '', events = [];
-        const consume = (block) => { const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || ''; const data = (block.match(/^data:\s*(.+)$/m) || [])[1] || ''; if (event) events.push(event); if (event === 'STREAM_ERROR') throw new Error((${doubaoStreamErrorMessage.toString()})(data)); if (!data) return; try { const json = JSON.parse(data); if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || ''); if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text); if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text); if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''); } catch {} };
+        const decoder = new TextDecoder(); let buffer = '', reply = '', events = []; const images = new Set();
+        const consume = (block) => { const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || ''; const data = (block.match(/^data:\s*(.+)$/m) || [])[1] || ''; if (event) events.push(event); if (event === 'STREAM_ERROR') throw new Error((${doubaoStreamErrorMessage.toString()})(data)); if (!data) return; try { const json = JSON.parse(data); if (['STREAM_CHUNK', 'STREAM_MSG_NOTIFY', 'FULL_MSG_NOTIFY'].includes(event)) for (const url of (${responseImagesScript})(json)) images.add(url); if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || ''); if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text); if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text); if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''); } catch {} };
         for (;;) { const item = await reader.read(); if (item.done) break; buffer += decoder.decode(item.value, { stream: true }).replace(/\r\n/g, '\n'); let index; while ((index = buffer.indexOf('\n\n')) >= 0) { consume(buffer.slice(0, index)); buffer = buffer.slice(index + 2); } }
         if (buffer.trim()) consume(buffer);
-        window.__mab_doubao_result = JSON.stringify({ ok: Boolean(reply.trim()), reply, reason: reply.trim() ? '' : 'SSE 未提取到文本; events=' + events.slice(0, 20).join(',') });
+        window.__mab_doubao_result = JSON.stringify({ ok: Boolean(reply.trim() || images.size), reply, images: [...images], reason: reply.trim() || images.size ? '' : 'SSE 未提取到文本或图片; events=' + events.slice(0, 20).join(',') });
       } catch (error) { window.__mab_doubao_result = JSON.stringify({ ok: false, reason: String(error) }); }
     })(); return 'started';
   })()`;

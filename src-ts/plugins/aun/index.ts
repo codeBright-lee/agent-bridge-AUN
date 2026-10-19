@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { X509Certificate } from "node:crypto";
+import { createHash, randomUUID, X509Certificate } from "node:crypto";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
@@ -19,6 +19,7 @@ export interface AunSdk {
     close(): void | Promise<void>;
   };
   AUNClient: new (aid: unknown) => {
+    storage: { writeBytes(path: string, data: Uint8Array, options: { contentType: string; public: boolean; overwrite: boolean }): Promise<{ contentType?: string }> };
     on(event: string, handler: (payload: unknown) => void | Promise<void>): { unsubscribe(): void };
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;
@@ -613,19 +614,39 @@ export class AunPlugin implements Plugin {
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
     let replyAttempted = false;
+    const send = async (payload: Record<string, unknown>) => {
+      replyAttempted = true;
+      if (message.threadId) payload.thread_id = message.threadId;
+      const params = { to: message.peerId, payload, encrypt: true };
+      try { await this.clients.get(aid)!.client.call("message.send", params); }
+      catch (error) {
+        if (!this.isE2eeError(error)) throw error;
+        await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
+      }
+    };
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
       reply: async (text) => {
         if (!text.trim()) return;
-        replyAttempted = true;
-        const payload: Record<string, unknown> = { type: "text", text };
-        if (message.threadId) payload.thread_id = message.threadId;
-        const params = { to: message.peerId, payload, encrypt: true };
-        try { await this.clients.get(aid)!.client.call("message.send", params); }
-        catch (error) {
-          if (!this.isE2eeError(error)) throw error;
-          await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
+        await send({ type: "text", text });
+      },
+      replyImages: async (images, text) => {
+        if (!images.length) return;
+        try {
+          const attachments = [];
+          for (const image of images) {
+            if (!(image.data instanceof Uint8Array) || !image.data.byteLength || image.data.byteLength > 32 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(image.contentType)) throw new Error("图片内容、类型或大小无效");
+            const filename = basename(image.filename.replaceAll("\\", "/"));
+            if (!filename.trim() || filename === "." || filename === "..") throw new Error("图片文件名无效");
+            const objectKey = `shared/${randomUUID()}/${filename.replace(/[^A-Za-z0-9._-]/g, "_")}`;
+            const uploaded = await this.clients.get(aid)!.client.storage.writeBytes(`/${objectKey}`, image.data, { contentType: image.contentType, public: true, overwrite: false });
+            attachments.push({ owner_aid: aid, object_key: objectKey, filename, content_type: uploaded.contentType || image.contentType, size_bytes: image.data.byteLength, sha256: createHash("sha256").update(image.data).digest("hex") });
+          }
+          await send({ type: "image", text: text || "图片已生成。", attachments, ...(message.messageId ? { ref_message_id: message.messageId } : {}) });
+        } catch (error) {
+          await send({ type: "text", text: `图片回传失败：${safeError(error)}` });
+          throw error;
         }
       },
     };

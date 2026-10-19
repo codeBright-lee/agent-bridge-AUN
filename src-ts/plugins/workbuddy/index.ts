@@ -25,7 +25,7 @@ export function extractExpertQuery(task: string): string | undefined {
   return match?.[1]?.trim() || undefined;
 }
 
-function findExecutable(configured?: string): string | undefined {
+export function findExecutable(configured?: string): string | undefined {
   if (configured) return existsSync(resolve(configured)) ? resolve(configured) : undefined;
   const local = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
   return [join(local, "Programs", "WorkBuddy", "WorkBuddy.exe"), "D:\\Programs\\WorkBuddy\\WorkBuddy.exe"].find(existsSync);

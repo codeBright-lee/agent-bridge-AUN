@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { X509Certificate } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,56 @@ import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
 
 const commandPath = "/api/plugins/aun/commands";
+
+test("AUN 图片回复上传原字节，并向原 Peer 和话题发送标准附件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-image-"));
+  let receive!: (payload: unknown) => void | Promise<void>;
+  const sent: any[] = []; const uploaded: any[] = [];
+  let uploadError = false; let e2eeError = false;
+  const image = { data: Buffer.from("图片字节"), filename: "doubao.png", contentType: "image/png" };
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid: "doubao-lih.agentid.cn" }] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; } close() {}
+    },
+    AUNClient: class {
+      storage = { writeBytes: async (path: string, data: Uint8Array, options: unknown) => {
+        uploaded.push({ path, data, options }); if (uploadError) throw new Error("上传服务不可用"); return { contentType: "image/png" };
+      } };
+      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() {} }; }
+      async connect() {} async close() {}
+      async call(method: string, params: any) {
+        assert.equal(method, "message.send");
+        sent.push(params);
+        if (e2eeError) { e2eeError = false; throw Object.assign(new Error("需降级"), { name: "E2EEError" }); }
+      }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {
+    assert.equal(typeof (message as any).replyImages, "function");
+    await (message as any).replyImages([image], "生成完成");
+  } } });
+  try {
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await receive({ from: "devproj.agentid.cn", message_id: "pic-1", payload: { text: "画猫", thread_id: "test-topic" } });
+    assert.equal(uploaded.length, 1); assert.deepEqual(uploaded[0].data, image.data);
+    assert.match(uploaded[0].path, /^\/shared\/[a-f0-9-]+\/doubao\.png$/);
+    assert.equal(uploaded[0].options.public, true);
+    assert.deepEqual(sent[0], { to: "devproj.agentid.cn", encrypt: true, payload: {
+      type: "image", text: "生成完成", thread_id: "test-topic", ref_message_id: "pic-1",
+      attachments: [{ owner_aid: "doubao-lih.agentid.cn", object_key: uploaded[0].path.slice(1), filename: "doubao.png", content_type: "image/png", size_bytes: image.data.length, sha256: createHash("sha256").update(image.data).digest("hex") }],
+    } });
+    uploadError = true;
+    await receive({ from: "devproj.agentid.cn", message_id: "pic-2", payload: { text: "画猫" } });
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].payload.type, "text"); assert.match(sent[1].payload.text, /图片回传失败/);
+    uploadError = false; e2eeError = true;
+    await receive({ from: "devproj.agentid.cn", message_id: "pic-3", payload: { text: "画猫" } });
+    assert.equal(sent.length, 4); assert.equal(sent[2].encrypt, true); assert.equal(sent[3].encrypt, false);
+    assert.deepEqual(sent[2].payload, sent[3].payload);
+    assert.equal(uploaded.length, 3);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
 const commandRequest = (body: unknown) => (async function* () { yield Buffer.from(JSON.stringify(body)); })();
 const rawCommandRequest = (body: string) => (async function* () { yield Buffer.from(body); })();
 const commandResponse = () => ({ statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } });

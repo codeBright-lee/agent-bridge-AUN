@@ -269,7 +269,10 @@ export class PluginManager {
                 ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request)
                 : undefined;
               const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task: message.text, sessionId }), control);
-              await message.reply(response.text);
+              if (response.images?.length) {
+                if (!message.replyImages) { await message.reply("当前通道不支持图片回传，请使用 AUN 接收生成图片"); throw new AgentError("当前通道不支持图片回传"); }
+                await message.replyImages(response.images, response.text);
+              } else await message.reply(response.text);
               this.recordMessage(target, "reply", response.text, message.peerId);
             } catch (error) {
               this.recordMessage(target, "error", error instanceof Error ? error.message : String(error), message.peerId);

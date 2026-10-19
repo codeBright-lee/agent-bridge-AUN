@@ -1,3 +1,5 @@
+import type { AgentImage } from "./agent";
+
 export interface ChannelMessage {
   channel: string;
   peerId: string;
@@ -8,6 +10,7 @@ export interface ChannelMessage {
   threadId?: string;
   agentPlugin?: string;
   reply: (text: string) => Promise<void>;
+  replyImages?: (images: AgentImage[], text?: string) => Promise<void>;
 }
 
 export interface ChannelIngress {

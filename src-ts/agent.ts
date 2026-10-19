@@ -5,9 +5,16 @@ export interface AgentRequest {
   timeoutMs?: number;
 }
 
+export interface AgentImage {
+  data: Uint8Array;
+  contentType: string;
+  filename: string;
+}
+
 export interface AgentResponse {
   text: string;
   sessionId?: string;
+  images?: AgentImage[];
 }
 
 export interface SessionControlRequest {
