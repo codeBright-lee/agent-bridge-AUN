@@ -1,8 +1,13 @@
+import { parseAunAttachment, type AunAttachmentReference } from "./attachments";
+import { MAX_ATTACHMENTS } from "../../attachments";
+
 export interface NormalizedAunMessage {
   peerId: string;
   messageId?: string;
   text: string;
   threadId?: string;
+  attachments?: AunAttachmentReference[];
+  attachmentError?: string;
 }
 
 export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom?: string): NormalizedAunMessage | undefined {
@@ -13,12 +18,27 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
   if (!peerId || peerId === selfAid || (rules.length > 0 && !rules.includes(peerId))) return undefined;
   const body = data.payload && typeof data.payload === "object" ? data.payload as Record<string, unknown> : {};
   const text = typeof data.payload === "string" ? data.payload : typeof body.text === "string" ? body.text : "";
-  if (!text.trim()) return undefined;
+  let attachments: AunAttachmentReference[] = [];
+  let attachmentError: string | undefined;
+  if (body.attachments !== undefined) {
+    try {
+      if (!Array.isArray(body.attachments)) throw new Error("AUN 附件列表无效");
+      if (body.attachments.length > MAX_ATTACHMENTS) throw new Error("单条消息最多包含 8 个附件");
+      attachments = body.attachments.map((item) => {
+        const ref = parseAunAttachment(item);
+        if (!ref.token && ref.ownerAid !== peerId) throw new Error("AUN 附件所有者必须是消息对端，第三方对象需要显式分享令牌");
+        return ref;
+      });
+    } catch (error) { attachments = []; attachmentError = error instanceof Error ? error.message : "AUN 附件引用无效"; }
+  }
+  if (!text.trim() && !attachments.length && !attachmentError) return undefined;
   return {
     peerId,
     ...(typeof data.message_id === "string" ? { messageId: data.message_id } : {}),
     text,
     ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}),
+    ...(attachments.length ? { attachments } : {}),
+    ...(attachmentError ? { attachmentError } : {}),
   };
 }
 

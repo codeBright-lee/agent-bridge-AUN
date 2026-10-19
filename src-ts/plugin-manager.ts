@@ -16,6 +16,7 @@ import { searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 import { ChannelSessions } from "./channel-sessions";
 import Ajv2020 from "ajv/dist/2020";
+import { asAttachments, validateAttachments } from "./attachments";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; dependencyStatus?: string[]; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
@@ -268,8 +269,14 @@ export class PluginManager {
               const control = instance?.sessionOperations?.includes("new") && instance.controlSession
                 ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request)
                 : undefined;
-              const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task: message.text, sessionId }), control);
-              await message.reply(response.text);
+              const task = !message.text.trim() && message.attachments?.length ? "请处理收到的附件" : message.text;
+              const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task, sessionId, ...(message.attachments ? { attachments: message.attachments } : {}) }), control);
+              const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
+              validateAttachments(attachments);
+              if (attachments.length) {
+                if (!message.replyAttachments) { await message.reply("当前通道不支持附件回传"); throw new AgentError("当前通道不支持附件回传"); }
+                await message.replyAttachments(attachments, response.text);
+              } else await message.reply(response.text);
               this.recordMessage(target, "reply", response.text, message.peerId);
             } catch (error) {
               this.recordMessage(target, "error", error instanceof Error ? error.message : String(error), message.peerId);
@@ -355,6 +362,8 @@ export class PluginManager {
       const reason = loaded?.record.error ? `启动错误：${loaded.record.error}` : `当前状态：${loaded?.record.status ?? "未发现"}`;
       throw new AgentError(`插件“${name}”无法调用，插件未就绪：${processText}${reason}`);
     }
+    validateAttachments(request.attachments);
+    if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
     return loaded.instance.handle(request);
   }
   async controlSession(id: string, request: import("./agent").SessionControlRequest) {
