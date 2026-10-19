@@ -78,7 +78,7 @@ export class ChatgptCdpClient implements ChatgptClient {
       }));
     })()`);
     if (!Array.isArray(entries)) throw new Error("ChatGPT 侧栏会话列表格式无效");
-    return entries.filter(validSession);
+    return [...new Map(entries.filter(validSession).map(item => [JSON.stringify([item.host, item.id]), item])).values()];
   }
 
   async activeSession(): Promise<ChatgptSession | undefined> {

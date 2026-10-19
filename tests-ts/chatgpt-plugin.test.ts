@@ -72,6 +72,59 @@ test("ChatGPT 一个来源待确认的新会话不阻塞其他来源", async () 
   } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
 });
 
+test("ChatGPT /new 后多个新条目时绑定活动会话并返回已生成回复", async () => {
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "chatgpt-active-new-"));
+  const old = { id: "old", host: "h", title: "旧会话" };
+  const first = { id: "new-a", host: "h", title: "新增会话 A" };
+  const active = { id: "new-b", host: "h", title: "新增会话 B" };
+  let sessions = [old];
+  let current: typeof old | undefined = old;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    listSessions: async () => sessions,
+    activeSession: async () => current,
+    createSession: async () => { current = undefined; return undefined; },
+    direct: async () => { sessions = [old, first, active]; current = active; return "桌面端已生成的回复"; },
+  };
+  const plugin = new ChatgptPlugin({ client });
+  try {
+    await plugin.activate({ config: {}, dataDir, logger: { info() {}, warn() {}, error() {} } });
+    await plugin.controlSession({ operation: "new", sessionId: "peer-session" });
+    assert.deepEqual(await plugin.handle({ task: "你好", sessionId: "peer-session" }), { text: "桌面端已生成的回复", sessionId: "peer-session" });
+    await plugin.deactivate();
+    const snapshot = JSON.parse(await readFile(join(dataDir, "chatgpt-sessions.json"), "utf8"));
+    assert.equal(snapshot.bindings["peer-session"].id, "new-b");
+    assert.deepEqual(snapshot.pendingBindings, {});
+  } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 会话仍无法确认时保留回复和待绑定状态", async () => {
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "chatgpt-unresolved-new-"));
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    listSessions: async () => [{ id: "old", host: "h", title: "旧会话" }],
+    activeSession: async () => undefined,
+    createSession: async () => undefined,
+    direct: async () => "桌面端已生成的回复",
+  };
+  const plugin = new ChatgptPlugin({ client });
+  try {
+    await plugin.activate({ config: {}, dataDir, logger: { info() {}, warn() {}, error() {} } });
+    await plugin.controlSession({ operation: "new", sessionId: "peer-session" });
+    assert.deepEqual(await plugin.handle({ task: "你好", sessionId: "peer-session" }), { text: "桌面端已生成的回复", sessionId: "peer-session" });
+    await plugin.deactivate();
+    const snapshot = JSON.parse(await readFile(join(dataDir, "chatgpt-sessions.json"), "utf8"));
+    assert.equal(snapshot.bindings["peer-session"], undefined);
+    assert.ok(snapshot.pendingBindings["peer-session"]);
+  } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
+});
+
 test("ChatGPT CDP 客户端选择 ChatGPT 页面并建立 WebSocket", async () => {
   let connectedUrl = "";
   const fakeSocket = {
@@ -250,7 +303,7 @@ test("ChatGPT 固定 CDP 操作读取侧栏并按主机和 ID 切换，正在生
   let selected = 0;
   let generating = false;
   const editor = { innerText: "" };
-  const nodes = entries.map((entry, index) => ({
+  const nodes = [...entries, entries[1]].map((entry, index) => ({
     getAttribute: (key: string) => key.endsWith("selected") ? String(index === selected)
       : key.endsWith("host-id") ? entry.host : key.endsWith("thread-id") ? entry.id : entry.title,
     click: () => { selected = index; },

@@ -5,7 +5,7 @@ import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./sess
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.5",
+  version: "1.0.6",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
@@ -192,10 +192,19 @@ export class ChatgptPlugin {
     const reply = await this.client!.direct(message, request.timeoutMs);
     const baseline = request.sessionId ? store.pendingBindings[request.sessionId] : undefined;
     if (baseline) {
-      const existing = new Set(baseline);
-      const created = (await this.client!.listSessions?.() ?? []).filter(item => !existing.has(JSON.stringify([item.host, item.id])));
-      if (created.length !== 1) throw new Error(`ChatGPT 新消息已发送，但新会话标识无法唯一确认（找到 ${created.length} 个）`);
-      selected = created[0];
+      try {
+        const existing = new Set(baseline);
+        const created = (await this.client!.listSessions?.() ?? []).filter(item => !existing.has(JSON.stringify([item.host, item.id])));
+        const active = created.length === 1 ? created[0] : await this.client!.activeSession?.();
+        if (!active || !created.some(item => item.id === active.id && item.host === active.host)) {
+          this.logger?.warn("ChatGPT 已生成回复，但新会话仍待确认", { created: created.length });
+          return reply;
+        }
+        selected = active;
+      } catch (error) {
+        this.logger?.warn("ChatGPT 已生成回复，但新会话状态读取失败", { error: error instanceof Error ? error.message : String(error) });
+        return reply;
+      }
       delete store.pendingBindings[request.sessionId!];
     }
     if (selected) {
