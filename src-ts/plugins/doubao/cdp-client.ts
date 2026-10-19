@@ -36,6 +36,24 @@ export function requestBody(text: string, conversationId: string, botId: string,
 
 export const responseTextScript = `(value) => { const texts = []; const visit = (item) => { if (Array.isArray(item)) { for (const child of item) visit(child); return; } if (!item || typeof item !== 'object') return; if (item.text_block && typeof item.text_block.text === 'string') texts.push(item.text_block.text); for (const child of Object.values(item)) visit(child); }; visit(value); return texts; }`;
 
+export function mergeDoubaoReply(current: string, next: string): string {
+  if (!next) return current;
+  if (!current) return next;
+  if (current.includes(next)) return current;
+  if (next.includes(current)) return next;
+  const limit = Math.min(current.length, next.length);
+  let overlap = 0;
+  for (let size = 1; size <= limit; size++) if (current.endsWith(next.slice(0, size))) overlap = size;
+  return current + (overlap >= 2 ? next.slice(overlap) : next);
+}
+
+export function cleanDoubaoReply(reply: string, prompt: string): string {
+  const value = reply.trim();
+  const input = prompt.trim();
+  if (input && value.startsWith(input) && value.length > input.length) return value.slice(input.length).trim();
+  return value;
+}
+
 export const responseImagesScript = `(value) => {
   const urls = new Set();
   const visit = (item) => {
@@ -123,7 +141,8 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`);
       const images: AgentImage[] = [];
       for (const address of new Set(parsed.images ?? [])) images.push(await downloadDoubaoImage(address, this.options.fetchImpl, requestSignal));
-      if (images.length || parsed.reply?.trim()) return { text: parsed.reply?.trim() || "图片已生成。", ...(images.length ? { images } : {}) };
+      const reply = cleanDoubaoReply(parsed.reply ?? "", text);
+      if (images.length || reply) return { text: reply || "图片已生成。", ...(images.length ? { images } : {}) };
     }
     throw new Error("等待豆包回复超时");
   }
@@ -138,7 +157,7 @@ function buildInjection(body: string): string {
     window.__mab_doubao_result = null;
     window.__mab_doubao_controller?.abort();
     window.__mab_doubao_controller = new AbortController();
-    const merge = (a, b) => { if (!b || a.endsWith(b)) return a; const n = Math.min(a.length, b.length); let k = 0; for (let i = 1; i <= n; i++) if (a.endsWith(b.slice(0, i))) k = i; return a + (k >= 4 ? b.slice(k) : b); };
+    const merge = ${mergeDoubaoReply.toString()};
     (async () => {
       try {
         let webId = '', tabId = '';

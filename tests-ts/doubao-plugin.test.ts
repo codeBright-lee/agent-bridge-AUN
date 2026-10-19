@@ -16,10 +16,15 @@ test("豆包只提取生成完成的图片并去重，排除会话头像", () =>
   assert.deepEqual(extract(null), []);
 });
 
+test("豆包图片结果仍清理回复中重复的用户问题", () => {
+  assert.equal((doubao as any).cleanDoubaoReply("生成宇航员橘猫图片已为你生成。", "生成宇航员橘猫图片"), "已为你生成。");
+  assert.equal((doubao as any).cleanDoubaoReply("已生成图片。", "生成宇航员橘猫图片"), "已生成图片。");
+});
+
 test("豆包完整回复解析真实 SSE 图片结构并下载图片字节", async () => {
   const original = globalThis.WebSocket;
   const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
-  const stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block] } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
+  const stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
   const page: any = { window: {}, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder, fetch: async () => new Response(stream) };
   class TestWebSocket {
     onopen?: () => void;
@@ -45,6 +50,7 @@ test("豆包完整回复解析真实 SSE 图片结构并下载图片字节", asy
     await client.connect();
     assert.equal(typeof (client as any).complete, "function");
     const result = await (client as any).complete("生成宇航员橘猫图片");
+    assert.equal(result.text, "已为你生成。");
     assert.equal(result.images.length, 1);
     assert.deepEqual(Buffer.from(result.images[0].data), png);
     assert.equal(result.images[0].contentType, "image/png");
@@ -92,6 +98,18 @@ test("豆包新版 FULL_MSG_NOTIFY 事件可提取回复文本", () => {
   const extract = new Function(`return (${responseTextScript})`)() as (value: unknown) => string[];
   assert.deepEqual(extract(message), ["测试回复"]);
   assert.deepEqual(extract(null), []);
+});
+
+test("豆包合并流式回复时不重复包含用户问题或完整回复", () => {
+  assert.equal((doubao as any).mergeDoubaoReply("只回答：你很好", "你很好"), "只回答：你很好");
+  assert.equal((doubao as any).mergeDoubaoReply("你很好", "你很好"), "你很好");
+  assert.equal((doubao as any).mergeDoubaoReply("你好", "你好，世界"), "你好，世界");
+});
+
+test("豆包回复清理掉流式结果前置的用户问题", () => {
+  assert.equal((doubao as any).cleanDoubaoReply("只回答：你很好你很好", "只回答：你很好"), "你很好");
+  assert.equal((doubao as any).cleanDoubaoReply("ONLY_REPLY:DEDUP_TOKEN_20261016DEDUP_TOKEN_20261016", "ONLY_REPLY:DEDUP_TOKEN_20261016"), "DEDUP_TOKEN_20261016");
+  assert.equal((doubao as any).cleanDoubaoReply("你很好", "只回答：你很好"), "你很好");
 });
 
 test("豆包流式错误返回平台错误码和公开错误消息", () => {
