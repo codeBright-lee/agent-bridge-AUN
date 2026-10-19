@@ -39,7 +39,7 @@ export const responseTextScript = `(value) => { const texts = []; const visit = 
 export function mergeDoubaoReply(current: string, next: string): string {
   if (!next) return current;
   if (!current) return next;
-  if (current.includes(next)) return current;
+  if (current.endsWith(next)) return current;
   if (next.includes(current)) return next;
   const limit = Math.min(current.length, next.length);
   let overlap = 0;

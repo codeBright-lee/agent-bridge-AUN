@@ -21,10 +21,17 @@ test("豆包图片结果仍清理回复中重复的用户问题", () => {
   assert.equal((doubao as any).cleanDoubaoReply("已生成图片。", "生成宇航员橘猫图片"), "已生成图片。");
 });
 
-test("豆包完整回复解析真实 SSE 图片结构并下载图片字节", async () => {
+test("豆包流式合并不吞掉正文中重复出现的词", () => {
+  assert.equal(
+    (doubao as any).mergeDoubaoReply("天空是蓝色。海水也是", "蓝色"),
+    "天空是蓝色。海水也是蓝色",
+  );
+});
+
+test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", async () => {
   const original = globalThis.WebSocket;
   const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
-  const stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
+  let stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
   const page: any = { window: {}, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder, fetch: async () => new Response(stream) };
   class TestWebSocket {
     onopen?: () => void;
@@ -55,6 +62,14 @@ test("豆包完整回复解析真实 SSE 图片结构并下载图片字节", asy
     assert.deepEqual(Buffer.from(result.images[0].data), png);
     assert.equal(result.images[0].contentType, "image/png");
     assert.equal(downloads, 1);
+    const chunks = ["天空是蓝色。海水也是", "蓝色", "，这是光散射的结果。"];
+    for (const event of ["CHUNK_DELTA", "STREAM_CHUNK"]) {
+      stream = chunks.map(text => `event: ${event}\ndata: ${JSON.stringify(event === "CHUNK_DELTA" ? { text } : { patch_op: [{ patch_value: { tts_content: text } }] })}\n\n`).join("");
+      stream += `event: FULL_MSG_NOTIFY\ndata: ${JSON.stringify({ content_block: [block, { content: { text_block: { text: chunks.join("") } } }] })}\n\n`;
+      const reply = await client.complete("请继续");
+      assert.equal(reply.text, chunks.join(""), event);
+      assert.equal(reply.images?.length, 1);
+    }
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
 
