@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
@@ -25,7 +26,7 @@ export function extractExpertQuery(task: string): string | undefined {
   return match?.[1]?.trim() || undefined;
 }
 
-function findExecutable(configured?: string): string | undefined {
+export function findExecutable(configured?: string): string | undefined {
   if (configured) return existsSync(resolve(configured)) ? resolve(configured) : undefined;
   const local = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
   return [join(local, "Programs", "WorkBuddy", "WorkBuddy.exe"), "D:\\Programs\\WorkBuddy\\WorkBuddy.exe"].find(existsSync);
@@ -52,6 +53,8 @@ export class WorkbuddyPlugin {
   sessionOperations: readonly string[] = [];
 
   constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
+
+  get attachmentInput(): boolean { return Boolean(this.client?.attachmentInput && this.client.complete && this.transport !== "cli" && (!this.cliPath || this.transport === "cdp")); }
 
   async activate(context: WorkbuddyActivationContext): Promise<void> {
     const config = context.config;
@@ -102,8 +105,10 @@ export class WorkbuddyPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
+    validateAttachments(request.attachments);
     const run = this.enqueue(() => this.complete(request));
-    return { text: await run, sessionId: request.sessionId };
+    const response = await run;
+    return { ...response, sessionId: request.sessionId ?? response.sessionId };
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
@@ -120,10 +125,12 @@ export class WorkbuddyPlugin {
     });
   }
 
-  private async complete(request: AgentRequest): Promise<string> {
+  private async complete(request: AgentRequest): Promise<AgentResponse> {
     const timeout = request.timeoutMs ?? this.timeoutMs;
     const expert = extractExpertQuery(request.task);
     const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
+    const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
+    if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
     if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
     if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
     if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
@@ -134,15 +141,21 @@ export class WorkbuddyPlugin {
       const select = request.sessionId && this.activeExpert === expert ? undefined : expert;
       if (request.sessionId) this.activeExpert = expert;
       this.expertSession = true;
-      try { return await this.client.direct(request.task, timeout, select); }
+      try {
+        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false);
+        return { text: await this.client.direct(request.task, timeout, select) };
+      }
       catch (error) { if (select) this.desktopSessionValid = false; throw error; }
     }
-    if (usesCli) return callCli(this.cliPath!, request.task, "local-test", timeout, this.model);
+    if (usesCli) return { text: await callCli(this.cliPath!, request.task, "local-test", timeout, this.model) };
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
     const reset = !request.sessionId && this.expertSession;
     if (!request.sessionId) this.expertSession = false;
     if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
-    try { return await this.client.direct(request.task, timeout, undefined, reset); }
+    try {
+      if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset);
+      return { text: await this.client.direct(request.task, timeout, undefined, reset) };
+    }
     catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
   }
 

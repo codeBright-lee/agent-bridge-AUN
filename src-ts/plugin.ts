@@ -40,5 +40,5 @@ export interface ChannelIdentity {
   create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; connectionError?: string; operation_id?: unknown }>;
   bind(pluginId: string, aid: string, port: number): Promise<void>;
 }
-export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; readonly identity?: ChannelIdentity; readonly sessionOperations?: readonly string[]; controlSession?(request: SessionControlRequest): Promise<AgentResponse>; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }
+export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; readonly identity?: ChannelIdentity; readonly sessionOperations?: readonly string[]; readonly attachmentInput?: boolean; controlSession?(request: SessionControlRequest): Promise<AgentResponse>; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }
 export type PluginConfigReload = (config: Readonly<Record<string, unknown>>) => Promise<void>;
