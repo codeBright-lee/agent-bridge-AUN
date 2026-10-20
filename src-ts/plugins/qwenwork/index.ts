@@ -22,7 +22,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.12",
+  version: "1.0.15",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -196,8 +196,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (this.recovery) await this.recovery;
     if (this.state === "stopped" || (!this.relayTarget && !this.client)) throw new Error("qwenwork 插件未就绪");
-    const text = await this.enqueueTask(() => this.complete(request.task, request.timeoutMs ?? 240_000));
-    return { text };
+    return this.enqueueTask(() => this.completeRequest(request));
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
@@ -233,6 +232,29 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         this.failures = this.client.connected() ? 0 : 2;
         this.state = "degraded";
       }
+      throw error;
+    }
+  }
+
+  private async completeRequest(request: AgentRequest): Promise<AgentResponse> {
+    if (this.relayTarget) {
+      return this.callPlugin!(this.relayTarget, request);
+    }
+    if (!this.client) throw new Error("qwenwork 插件未就绪");
+    try {
+      if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
+      const response = this.client.complete
+        ? await this.client.complete(request.task, request.timeoutMs ?? 240_000)
+        : { text: await this.complete(request.task, request.timeoutMs ?? 240_000) };
+      if (isQwenApiUnavailableReply(response.text)) throw new Error("千问生成接口不可用");
+      this.failures = 0;
+      this.state = "ready";
+      this.message = "";
+      return response;
+    } catch (error) {
+      this.message = error instanceof Error ? error.message : String(error);
+      this.failures = this.client.connected() ? 0 : 2;
+      this.state = "degraded";
       throw error;
     }
   }

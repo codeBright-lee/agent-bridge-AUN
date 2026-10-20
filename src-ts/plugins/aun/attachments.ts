@@ -135,8 +135,20 @@ export async function downloadAunAttachments(client: StorageClient, refs: readon
   return result;
 }
 
+export class AunDownloadUrlError extends Error {
+  readonly diagnostic: { protocol: string; hostname: string; port: string; reason: string };
+
+  constructor(url: URL, reason: string) {
+    super("AUN 下载地址无效");
+    this.name = "AunDownloadUrlError";
+    this.diagnostic = { protocol: url.protocol, hostname: url.hostname, port: url.port, reason };
+  }
+}
+
 function checkedDownloadUrl(url: URL): URL {
-  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash || !url.hostname.includes(".") || /^(?:localhost|127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(url.hostname) || url.hostname.includes(":")) throw new Error("AUN 下载地址无效");
+  const storagePort = url.port === "9470" && /^storage\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(url.hostname);
+  const reason = url.protocol !== "https:" ? "协议" : url.username || url.password ? "凭据" : url.port && !storagePort ? "端口" : url.hash ? "片段" : !url.hostname.includes(".") ? "主机名" : /^(?:localhost|127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(url.hostname) ? "本机地址" : url.hostname.includes(":") ? "主机名" : undefined;
+  if (reason) throw new AunDownloadUrlError(url, reason);
   return url;
 }
 

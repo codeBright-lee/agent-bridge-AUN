@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { recoverCdpDraft } from "../cdp-draft";
+import type { AgentAttachment, AgentResponse } from "../../agent";
+import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"]';
@@ -31,6 +33,28 @@ export function isQwenBridgeHealthPrompt(text: string): boolean {
   return /^这是后台健康检测。请只回复 MAB_QWEN_[A-Z0-9]+，不要添加任何其它文字。$/.test(text.trim());
 }
 
+/** 千问返回的 file://D:%5C... 链接不是标准 URL，统一转换为本地文件 URL。 */
+export function normalizeQwenImageUrl(address: string): string | undefined {
+  if (typeof address !== "string" || !address.toLowerCase().startsWith("file://")) return undefined;
+  const raw = address.slice(7);
+  let decoded: string;
+  try { decoded = decodeURIComponent(raw); } catch { return undefined; }
+  if (/^\/\//.test(decoded) || /^[\\/]{2}/.test(decoded)) return undefined;
+  const path = decoded.replaceAll("\\", "/").replace(/^\/+/, "");
+  if (!/^[A-Za-z]:\//.test(path)) return undefined;
+  const url = new URL(`file:///${path}`);
+  if (url.hostname || url.search || url.hash) return undefined;
+  return url.href;
+}
+
+export function decodeQwenDataImage(address: string): { data: Uint8Array; contentType: "image/png" | "image/jpeg" | "image/webp" } | undefined {
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(address);
+  if (!match) return undefined;
+  const data = new Uint8Array(Buffer.from(match[2], "base64"));
+  const contentType = detectImageContentType(data);
+  return contentType && contentType === match[1].toLowerCase() ? { data, contentType } : undefined;
+}
+
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
@@ -48,6 +72,7 @@ export interface QwenClient {
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<AgentResponse>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
   healthCheck?(): Promise<void>;
@@ -166,6 +191,10 @@ export class QwenCdpClient implements QwenClient {
   }
 
   async direct(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string): Promise<string> {
+    return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
+  }
+
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string): Promise<AgentResponse> {
     if (expectedReply) {
       const draft = await this.evaluate(`document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? ''`);
       if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
@@ -199,9 +228,71 @@ export class QwenCdpClient implements QwenClient {
       stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
       previousReply = reply;
       if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("千问生成接口不可用");
-      if (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3) return reply;
+      if (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3) {
+        const attachments = expectedReply ? [] : await this.readImages(beforeIds);
+        return { text: reply, ...(attachments.length ? { attachments } : {}) };
+      }
     }
     throw new Error("千问办公 UI 超时未返回回复");
+  }
+
+  private async readImages(beforeIds: ReadonlySet<string>): Promise<AgentAttachment[]> {
+    const collectImages = `(() => {
+      const before = new Set(${JSON.stringify([...beforeIds])}); const files = [];
+      for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
+        if (before.has(part.getAttribute('data-message-id'))) continue;
+        const message = part.closest?.('[data-assistant-message-id]') || part;
+        for (const image of (message.querySelectorAll?.('img[src^="data:image/"]') ?? [])) files.push({ address: image.getAttribute('src'), filename: image.getAttribute('alt') || '' });
+        for (const link of (message.querySelectorAll?.('a[href^="file://"]') ?? [])) files.push({ address: link.getAttribute('href'), filename: link.innerText || '' });
+      }
+      return JSON.stringify(files);
+    })()`;
+    // 工具区域由 React 异步展开，点击和读取必须分开执行。
+    await this.evaluate(`(() => {
+      const before = new Set(${JSON.stringify([...beforeIds])});
+      for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
+        if (before.has(part.getAttribute('data-message-id'))) continue;
+        const message = part.closest?.('[data-assistant-message-id]') || part;
+        for (const button of (message.querySelectorAll?.('button') ?? [])) {
+          if (button.innerText.includes('已展示最终文件') && button.getAttribute('aria-expanded') !== 'true') button.click();
+        }
+      }
+      return true;
+    })()`);
+    let encoded = "[]";
+    for (let attempt = 0; attempt < 12; attempt++) {
+      encoded = String(await this.evaluate(collectImages) ?? "[]");
+      if (encoded !== "[]") break;
+      await wait(250);
+    }
+    const files = [...new Map((JSON.parse(encoded || "[]") as Array<{ address?: string; filename?: string }>)
+      .map((item) => [item.address, item] as const).filter(([address]) => typeof address === "string")).values()];
+    const dataImages = files.map((item) => ({ ...item, image: decodeQwenDataImage(item.address!) })).filter((item) => Boolean(item.image));
+    const addresses = files.map((item) => normalizeQwenImageUrl(item.address!)).filter((value): value is string => Boolean(value)).slice(0, Math.max(0, MAX_ATTACHMENTS - dataImages.length));
+    const attachments: AgentAttachment[] = dataImages.map((item) => ({ kind: "image", data: item.image!.data, filename: attachmentFilename(item.filename || `qwen-${randomUUID()}.jpg`), contentType: item.image!.contentType }));
+    if (!addresses.length) { validateAttachments(attachments); return attachments; }
+    const downloaded = await this.evaluate(`(async () => {
+      const urls = ${JSON.stringify(addresses)}; const result = []; let total = 0;
+      for (const url of urls) {
+        const response = await fetch(url); if (!response.ok || !response.body) continue;
+        const reader = response.body.getReader(); const chunks = []; let size = 0;
+        try { for (;;) { const item = await reader.read(); if (item.done) break; size += item.value.byteLength; total += item.value.byteLength; if (size > ${MAX_ATTACHMENT_BYTES} || total > ${MAX_TOTAL_ATTACHMENT_BYTES}) throw new Error('千问图片过大'); chunks.push(item.value); } }
+        finally { reader.releaseLock(); }
+        const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+        let binary = ''; for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+        result.push({ url, data: btoa(binary), contentType: response.headers.get('content-type')?.split(';')[0] || '' });
+      }
+      return result;
+    })()`);
+    for (const item of downloaded as Array<{ url: string; data: string; contentType: string }>) {
+      const data = new Uint8Array(Buffer.from(item.data, "base64"));
+      const contentType = detectImageContentType(data);
+      if (!contentType) continue;
+      const filename = attachmentFilename(decodeURIComponent(new URL(item.url).pathname.split("/").pop() || `qwen-${randomUUID()}.jpg`));
+      attachments.push({ kind: "image", data, filename, contentType });
+    }
+    validateAttachments(attachments);
+    return attachments;
   }
 
   private onMessage(raw: string): void {

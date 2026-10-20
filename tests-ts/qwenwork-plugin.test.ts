@@ -486,3 +486,15 @@ test("CDP 仍连接但页面失效时心跳失败，断线后清理连接并可�
     assert.equal(client.connected(), true);
   } finally { client.close(); globalThis.WebSocket = original; }
 });
+
+test("千问结构化回复保留图片附件并经同一任务队列返回", async () => {
+  const response = { text: "图片已生成", attachments: [{ kind: "image" as const, filename: "猫捉鱼.jpg", contentType: "image/jpeg", data: new Uint8Array([255, 216, 255]) }] };
+  const plugin = new QwenworkPlugin({ httpPort: 0, client: {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    send: async () => undefined, direct: async () => { throw new Error("不应退回纯文本接口"); },
+    complete: async () => response,
+  } as any });
+  await plugin.activate({ config: {}, dataDir: "." });
+  try { assert.deepEqual(await plugin.handle({ task: "生成图片" }), response); }
+  finally { await plugin.deactivate("stop"); }
+});

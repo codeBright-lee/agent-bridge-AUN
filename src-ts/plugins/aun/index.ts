@@ -10,7 +10,7 @@ import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
-import { downloadAunAttachments, uploadAunAttachments, type AunStorage } from "./attachments";
+import { AunDownloadUrlError, downloadAunAttachments, uploadAunAttachments, type AunStorage } from "./attachments";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -31,7 +31,7 @@ export interface AunSdk {
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.23", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.27", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -649,7 +649,7 @@ export class AunPlugin implements Plugin {
         attachments = await downloadAunAttachments({ storage: client.storage }, message.attachments);
       }
     } catch (error) {
-      this.context?.logger.warn("AUN 附件下载失败", { error: safeError(error) });
+      this.context?.logger.warn("AUN 附件下载失败", { error: safeError(error), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
       try { await this.sendText(aid, message.peerId, `附件接收失败：${safeError(error)}`, message.threadId); } catch { /* 尽力反馈 */ }
       return;
     }

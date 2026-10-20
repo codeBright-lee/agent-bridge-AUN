@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { AgentResponse, SessionControlRequest } from "./agent";
 import type { ChannelMessage } from "./channel";
 
-interface Session { source: string; agentPlugin: string; sessionId: string; updatedAt: string; }
+interface Session { source: string; agentPlugin: string; sessionId: string; updatedAt: string; newSession?: boolean; }
 const unsupportedCommands = /^(?:\/(?:s|session|slist|name|rename|del|status|stop|pause|resume|compact|fork|rewind|rw|repair|renew))(?:[ \t]+[^\r\n]*)?$/;
 
 export class ChannelSessions {
@@ -21,7 +21,7 @@ export class ChannelSessions {
         if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("通道会话文件格式无效");
         for (const [key, value] of Object.entries(data)) {
           const entry = value as Session;
-          if (!entry || typeof entry.sessionId !== "string" || typeof entry.source !== "string" || typeof entry.agentPlugin !== "string" || typeof entry.updatedAt !== "string") throw new Error("通道会话记录无效");
+          if (!entry || typeof entry.sessionId !== "string" || typeof entry.source !== "string" || typeof entry.agentPlugin !== "string" || typeof entry.updatedAt !== "string" || (entry.newSession !== undefined && typeof entry.newSession !== "boolean")) throw new Error("通道会话记录无效");
           this.sessions[key] = entry;
         }
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -31,7 +31,7 @@ export class ChannelSessions {
 
   async list(): Promise<Session[]> { await this.load(); return Object.values(this.sessions).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }
 
-  async run(message: ChannelMessage, agentPlugin: string, call: (sessionId: string) => Promise<AgentResponse>, control?: (request: SessionControlRequest) => Promise<AgentResponse>): Promise<AgentResponse> {
+  async run(message: ChannelMessage, agentPlugin: string, call: (sessionId: string, newSession: boolean) => Promise<AgentResponse>, control?: (request: SessionControlRequest) => Promise<AgentResponse>): Promise<AgentResponse> {
     const source = JSON.stringify([message.channel, message.recipientId || "", message.chatId || "", message.peerId, message.threadId || ""]);
     const hasAttachments = Boolean(message.attachments?.length);
     const command = hasAttachments ? undefined : message.text?.trim().match(/^\/new(?:[ \t]+([^\r\n]+))?$/);
@@ -53,9 +53,9 @@ export class ChannelSessions {
       const sessionId = !command && entry?.agentPlugin === agentPlugin ? entry.sessionId : randomUUID();
       const response = command
         ? await control!({ operation: "new", sessionId, ...(command[1]?.trim() ? { name: command[1].trim() } : {}) })
-        : await call(sessionId);
+        : await call(sessionId, !entry || entry.agentPlugin !== agentPlugin || entry.newSession === true);
       if (command && (typeof response.sessionId !== "string" || !response.sessionId.trim())) throw new Error("插件未返回有效的新会话标识，原会话绑定保持不变");
-      const next = { source, agentPlugin, sessionId: response.sessionId || sessionId, updatedAt: new Date().toISOString() };
+      const next = { source, agentPlugin, sessionId: response.sessionId || sessionId, updatedAt: new Date().toISOString(), ...(command ? { newSession: true } : {}) };
       const save = this.writes.catch(() => {}).then(async () => {
         const snapshot = { ...this.sessions, [source]: next };
         await mkdir(this.directory, { recursive: true });

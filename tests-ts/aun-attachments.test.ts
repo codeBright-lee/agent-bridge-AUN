@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { downloadAunAttachment, downloadAunAttachments, parseAunAttachment, uploadAunAttachments } from "../src-ts/plugins/aun/attachments";
+import { AunDownloadUrlError, downloadAunAttachment, downloadAunAttachments, parseAunAttachment, uploadAunAttachments } from "../src-ts/plugins/aun/attachments";
 
 const data = new Uint8Array([1, 2, 3]);
 const sha256 = createHash("sha256").update(data).digest("hex");
@@ -22,7 +22,7 @@ test("AUN 出站上传保持私有并按对端创建 24 小时分享", async () 
   const calls: Array<[string, unknown]> = [];
   const storage = {
     async writeBytes(path: string, bytes: Uint8Array, options: Record<string, unknown>) { calls.push(["write", { path, bytes, options }]); return { contentType: "text/plain", size_bytes: 3, sha256 }; },
-    lowlevel: { async createShareLink(options: Record<string, unknown>) { calls.push(["share", options]); return { owner_aid: "self.agentid.cn", bucket: "default", object_key: options.objectKey, share_id: "Ab3xK9mZ2q", path_url: `https://self.agentid.cn/${options.objectKey}?t=Ab3xK9mZ2q` }; } },
+    lowlevel: { async createShareLink(options: Record<string, unknown>) { calls.push(["share", options]); return { owner_aid: "self.agentid.cn", bucket: "default", object_key: options.objectKey, share_id: "Ab3xK9mZ2q", path_url: `https://self.agentid.cn/${options.objectKey}?t=Ab3xK9mZ2q`, allowed_aids: options.allowedAids }; } },
   };
   const result = await uploadAunAttachments({ storage } as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "报告.txt", contentType: "text/plain" }]);
   assert.equal(result[0].url, "https://self.agentid.cn/" + result[0].object_key + "?t=Ab3xK9mZ2q");
@@ -130,6 +130,14 @@ test("AUN 拒绝 SDK 返回的非 HTTPS、本机和带凭据下载地址", async
   }
 });
 
+test("AUN 下载地址拒绝时保留脱敏诊断信息", async () => {
+  const storage = { lowlevel: { async getByShare() { return { object_key: "shared/a.txt", size_bytes: 3, download_url: "https://storage.agentid.cn:8443/a?secret=hidden" }; } } };
+  await assert.rejects(
+    () => downloadAunAttachment({ storage } as any, { ownerAid: "peer.agentid.cn", bucket: "default", objectKey: "shared/a.txt", token: "Ab3xK9mZ2q", filename: "a.txt" }),
+    (error: unknown) => error instanceof AunDownloadUrlError && error.message === "AUN 下载地址无效" && error.diagnostic.hostname === "storage.agentid.cn" && error.diagnostic.port === "8443" && error.diagnostic.reason === "端口",
+  );
+});
+
 test("AUN 公开大对象仅在 inline 限制时使用 SDK 下载票据", async () => {
   const original = globalThis.fetch;
   let tickets = 0;
@@ -156,7 +164,7 @@ test("AUN 下载票据允许有限的 HTTPS AID 重定向", async () => {
   globalThis.fetch = (async (input, init) => {
     const url = String(input); requests.push({ url, redirect: init?.redirect, signal: init?.signal });
     assert.equal(init?.headers, undefined);
-    if (requests.length === 1) return new Response(new ReadableStream({ cancel() { cancelled++; } }), { status: 302, headers: { location: "https://storage.agentid.cn/blob?t=short" } });
+    if (requests.length === 1) return new Response(new ReadableStream({ cancel() { cancelled++; } }), { status: 302, headers: { location: "https://storage.agentid.cn:9470/blob?t=short" } });
     return new Response(data);
   }) as typeof fetch;
   try {
@@ -164,7 +172,7 @@ test("AUN 下载票据允许有限的 HTTPS AID 重定向", async () => {
     const result = await downloadAunAttachment({ storage } as any, { ownerAid: "peer.agentid.cn", bucket: "default", objectKey: "shared/a.txt", token: "Ab3xK9mZ2q", filename: "a.txt" });
     assert.deepEqual(result.data, data);
     assert.deepEqual(requests.map((item) => item.redirect), ["manual", "manual"]);
-    assert.deepEqual(requests.map((item) => item.url), ["https://peer.agentid.cn/shared/a.txt?t=share", "https://storage.agentid.cn/blob?t=short"]);
+    assert.deepEqual(requests.map((item) => item.url), ["https://peer.agentid.cn/shared/a.txt?t=share", "https://storage.agentid.cn:9470/blob?t=short"]);
     assert.equal(requests[0].signal, requests[1].signal);
     assert.equal(cancelled, 1);
   } finally { globalThis.fetch = original; }
