@@ -396,3 +396,17 @@ test("ChatGPT 远程断开后仍可查询已保存索引，刷新失败不覆盖
     await offline.deactivate();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("ChatGPT 转发输入附件并保留结构化输出附件", async () => {
+  const attachment = { kind: "file" as const, data: new TextEncoder().encode("回归标记"), filename: "附件.txt", contentType: "text/plain" };
+  let received: unknown;
+  const client = { connect: async () => undefined, close() {}, connected: () => true, attachmentInput: true,
+    direct: async (_text: string, _timeout?: number, attachments?: readonly unknown[]) => { received = attachments; return { text: "完成", attachments: [attachment] }; } };
+  const plugin = new ChatgptPlugin({ client });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    assert.equal(plugin.attachmentInput, true);
+    assert.deepEqual(await plugin.handle({ task: "复制附件", attachments: [attachment], sessionId: "media" }), { text: "完成", attachments: [attachment], sessionId: "media" });
+    assert.deepEqual(received, [attachment]);
+  } finally { await plugin.deactivate(); }
+});

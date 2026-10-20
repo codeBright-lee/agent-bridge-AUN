@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { AgentAttachment, AgentResponse } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
 import { validSession, type ChatgptSession } from "./session-store";
 import { recoverCdpDraft } from "../cdp-draft";
 
@@ -9,7 +12,8 @@ export interface ChatgptClient {
   connect(): Promise<void>;
   close(): void;
   connected(): boolean;
-  direct(text: string, timeoutMs?: number): Promise<string>;
+  readonly attachmentInput?: boolean;
+  direct(text: string, timeoutMs?: number, attachments?: readonly AgentAttachment[]): Promise<string | AgentResponse>;
   listSessions?(): Promise<ChatgptSession[]>;
   activeSession?(): Promise<ChatgptSession | undefined>;
   switchSession?(session: ChatgptSession): Promise<void>;
@@ -47,6 +51,7 @@ const sidebarSelector = "[data-app-action-sidebar-thread-id]";
 const newSessionSelector = 'button,[role="button"]';
 
 export class ChatgptCdpClient implements ChatgptClient {
+  readonly attachmentInput = true;
   private socket?: WebSocket;
   private tunnel?: ChildProcess;
   private sequence = 0;
@@ -223,7 +228,22 @@ export class ChatgptCdpClient implements ChatgptClient {
     this.rejectPending(new Error("ChatGPT CDP 已关闭"));
   }
 
-  async direct(text: string, timeoutMs = 240_000): Promise<string> {
+  async direct(text: string, timeoutMs = 240_000, attachments?: readonly AgentAttachment[]): Promise<string | AgentResponse> {
+    validateAttachments(attachments);
+    const slot = `__agentBridgeChatgpt_${randomUUID().replaceAll("-", "")}`;
+    try {
+      return await this.directTurn(text, timeoutMs, attachments, slot);
+    } finally {
+      if (attachments?.length) await this.evaluate(`(async () => {
+        const state = globalThis[${JSON.stringify(slot)}];
+        if (!state) return;
+        try { await Promise.all(state.paths.map(path => state.services.workspaceFiles.releaseTemporaryFile({ path }))); }
+        finally { delete globalThis[${JSON.stringify(slot)}]; }
+      })()`);
+    }
+  }
+
+  private async directTurn(text: string, timeoutMs: number, attachments: readonly AgentAttachment[] | undefined, slot: string): Promise<string | AgentResponse> {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
     await this.recoverDraft();
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
@@ -247,6 +267,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     })()`);
     if (!ready) throw new Error("ChatGPT 输入框含有未发送内容，或桌面端发送按钮未就绪");
 
+    if (attachments?.length) await this.injectAttachments(attachments, slot);
     await this.cdp("Input.insertText", { text });
     const inputMatches = await this.evaluate(`document.querySelector(${JSON.stringify(editorSelector)})?.innerText.trim() === ${JSON.stringify(text.trim())}`);
     if (!inputMatches) throw new Error("ChatGPT 输入内容校验失败，未发送消息");
@@ -347,6 +368,37 @@ export class ChatgptCdpClient implements ChatgptClient {
 
   private recoverDraft(): Promise<void> {
     return recoverCdpDraft(this.evaluate.bind(this), editorSelector, stopButtonSelector, this.dataDir);
+  }
+
+  private async injectAttachments(items: readonly AgentAttachment[], slot: string): Promise<void> {
+    const files = items.map(item => ({ filename: attachmentFilename(item.filename), contentType: item.contentType, data: Buffer.from(item.data).toString("base64") }));
+    await this.evaluate(`(async () => {
+      const editor = document.querySelector(${JSON.stringify(editorSelector)});
+      if (!editor || document.querySelector('button[aria-label^="Remove "]')) throw new Error('ChatGPT 输入框已有附件或未就绪，未发送消息');
+      const entry = [...document.scripts].find(script => /\/assets\/index-[^/]+\.js$/.test(script.src));
+      if (!entry) throw new Error('ChatGPT 桌面原生接口入口未找到');
+      const source = await (await fetch(entry.src)).text();
+      const rpc = source.match(/["'](\.\/rpc-[\w-]+\.js)["']/);
+      if (!rpc) throw new Error('ChatGPT 桌面原生附件接口未找到');
+      const { appServices: services } = await import(new URL(rpc[1], entry.src).href);
+      const state = { services, paths: [] }; globalThis[${JSON.stringify(slot)}] = state;
+      const transfer = new DataTransfer();
+      for (const item of ${JSON.stringify(files)}) {
+        const binary = atob(item.data); const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        const result = await services.workspaceFiles.createTemporaryFile({ bytes, fileName: item.filename });
+        if (!result?.path) throw new Error('ChatGPT 临时附件创建失败');
+        state.paths.push(result.path);
+        const file = new File([bytes], item.filename, { type: item.contentType });
+        Object.defineProperty(file, 'path', { value: result.path }); transfer.items.add(file);
+      }
+      editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+    })()`);
+    await this.waitFor(`(() => {
+      const names = ${JSON.stringify(files.map(file => `Remove ${file.filename}`))};
+      const current = [...document.querySelectorAll('button[aria-label^="Remove "]')].map(node => node.getAttribute('aria-label'));
+      return current.length === names.length && names.every(name => current.filter(value => value === name).length === names.filter(value => value === name).length);
+    })()`, "ChatGPT 附件上传未确认");
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {

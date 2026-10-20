@@ -5,7 +5,7 @@ import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./sess
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.6",
+  version: "1.0.7",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
@@ -26,6 +26,7 @@ function port(value: unknown, fallback: number): number {
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
   sessionOperations: readonly string[] = [];
+  get attachmentInput(): boolean { return this.client?.attachmentInput === true; }
   private client?: ChatgptClient;
   private failure?: string;
   private remote = false;
@@ -100,7 +101,8 @@ export class ChatgptPlugin {
     if (!this.client || !this.store) throw new Error("ChatGPT 插件未启动");
     const run = this.queue.then(() => this.run(request));
     this.queue = run.then(() => undefined, () => undefined);
-    return { text: await run, sessionId: request.sessionId };
+    const result = await run;
+    return { ...(typeof result === "string" ? { text: result } : result), sessionId: request.sessionId };
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
@@ -152,7 +154,7 @@ export class ChatgptPlugin {
     }
   }
 
-  private async run(request: AgentRequest): Promise<string> {
+  private async run(request: AgentRequest): Promise<string | AgentResponse> {
     const store = this.store!;
     const text = request.task.trim();
     const refresh = /^(?:刷新最近任务|刷新任务列表|刷新最近会话)$/.test(text);
@@ -189,7 +191,7 @@ export class ChatgptPlugin {
     if (!this.client!.connected()) await this.client!.connect();
     selected ??= await this.client!.activeSession?.();
     const message = explicit?.[2]?.trim() || request.task;
-    const reply = await this.client!.direct(message, request.timeoutMs);
+    const reply = await this.client!.direct(message, request.timeoutMs, request.attachments);
     const baseline = request.sessionId ? store.pendingBindings[request.sessionId] : undefined;
     if (baseline) {
       try {
@@ -210,7 +212,7 @@ export class ChatgptPlugin {
     if (selected) {
       const current = await this.client!.activeSession?.().catch(() => undefined);
       const entry = current?.id === selected.id && current.host === selected.host ? current : selected;
-      store.remember(entry, message, reply);
+      store.remember(entry, message, typeof reply === "string" ? reply : reply.text);
       if (request.sessionId) store.bindings[request.sessionId] = entry;
       this.persist();
     }
