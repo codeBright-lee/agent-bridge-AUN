@@ -433,6 +433,8 @@ test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查
   ]);
   const calls: Array<{ name: string; path: string }> = [];
   let oversized = false;
+  let changedSize = false;
+  const requestIds = new Set<string>();
   const listeners = new Set<(event: unknown) => void>();
   const nativeWindow = {
     addEventListener: (_name: string, receive: (event: unknown) => void) => listeners.add(receive),
@@ -440,11 +442,21 @@ test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查
     electronBridge: { sendMessageFromView(request: { requestId: string; url: string; body: string }) {
       const name = request.url.split("/").at(-1)!;
       const params = JSON.parse(request.body);
+      assert.equal(name, "read-file-metadata");
+      assert.match(request.requestId, /^[a-f0-9-]{36}$/);
+      assert.equal(requestIds.has(request.requestId), false);
+      requestIds.add(request.requestId);
       calls.push({ name, path: params.path });
       assert.equal(params.hostId, "h");
       const data = files.get(params.path)!;
-      const result = name === "read-file-metadata" ? { isFile: true, createdAtMs: Date.now(), sizeBytes: oversized ? 33 * 1024 * 1024 : data.length } : { contentsBase64: data.toString("base64") };
-      queueMicrotask(() => listeners.forEach(receive => receive({ source: nativeWindow, data: { type: "fetch-response", requestId: request.requestId, responseType: "success", status: 200, bodyJsonString: JSON.stringify(result) } })));
+      const result = { isFile: true, createdAtMs: Date.now(), sizeBytes: oversized ? 33 * 1024 * 1024 : data.length };
+      queueMicrotask(() => listeners.forEach(receive => {
+        const rejected = { type: "fetch-response", requestId: request.requestId, responseType: "error", status: 432 };
+        receive({ source: {}, origin: "", data: rejected });
+        receive({ source: null, origin: "https://other.test", data: rejected });
+        receive({ source: null, origin: "", data: { ...rejected, requestId: "other-request" } });
+        receive({ source: requestIds.size % 2 ? null : nativeWindow, origin: "", data: { type: "fetch-response", requestId: request.requestId, responseType: "success", status: 200, bodyJsonString: JSON.stringify(result) } });
+      }));
     } },
   };
   const node = (conversation: string, id: string, hrefs: Array<string | { prompt: string }>) => ({
@@ -452,20 +464,36 @@ test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查
     querySelectorAll: (selector: string) => hrefs.filter(href => typeof href === "string" || selector.includes("[data-file-reference][data-prompt-link-href]")).map(href => ({ getAttribute: (key: string) => typeof href === "string" ? key === "href" ? href : null : key === "data-prompt-link-href" ? href.prompt : null })),
   });
   const active = { id: "local:current", host: "h", title: "当前会话" };
-  const client = new ChatgptCdpClient();
+  const client = new ChatgptCdpClient({ timeoutMs: 100 });
   client.activeSession = async () => active;
   let selectedId = active.id;
   let switchOnChunk = false;
   const scope = {
-    window: nativeWindow, crypto, setTimeout, clearTimeout,
+    window: nativeWindow, crypto, setTimeout, clearTimeout, URL,
+    fetch: async (url: string) => {
+      assert.equal(url, "https://chatgpt.test/assets/index-test.js");
+      return { text: async () => 'import "./rpc-test.js"' };
+    },
+    nativeImport: async (url: string) => {
+      assert.equal(url, "https://chatgpt.test/assets/rpc-test.js");
+      return { appServices: { workspaceFiles: { read: async (params: { hostId: string; path: string; representation: string }) => {
+        calls.push({ name: "workspaceFiles.read", path: params.path });
+        assert.equal(params.hostId, "h");
+        assert.equal(params.representation, "blob");
+        const data = files.get(params.path)!;
+        return { blob: (changedSize ? Buffer.concat([data, Buffer.alloc(3)]) : data).toString("base64") };
+      } } } };
+    },
     document: {
+      scripts: [{ src: "https://chatgpt.test/assets/index-test.js" }],
       querySelector: () => ({ getAttribute: (key: string) => key.endsWith("host-id") ? "h" : selectedId }),
       querySelectorAll: () => [node("current", "old", ["file:///tmp/history.txt"]), node("other", "new", ["file:///tmp/wrong-session.txt"]), node("current", "new", ["https://example.test/file", "file:///tmp/agent-bridge-chatgpt-test/result.txt", { prompt: pngPath }, "file:///tmp/agent-bridge-chatgpt-test/result.mp4"])],
     },
   };
   let chunks = 0;
   Object.assign(client, { evaluate: async (expression: string) => {
-    const result = await runInNewContext(expression, scope);
+    new Function(expression);
+    const result = await runInNewContext(expression.replace("await import(", "await nativeImport("), scope);
     if (typeof result === "string") {
       chunks++; assert.ok(result.length <= 256 * 1024);
       if (switchOnChunk && result.length === 256 * 1024) selectedId = "local:other";
@@ -476,11 +504,13 @@ test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查
   const output = await read();
   assert.deepEqual(output.map(item => [item.filename, item.kind, item.contentType]), [["result.txt", "file", "text/plain"], ["result.png", "image", "image/png"], ["result.mp4", "file", "video/mp4"]]);
   assert.deepEqual(output.map(item => Buffer.from(item.data)), [...files.values()]);
-  assert.deepEqual(calls.map(call => call.name), Array(3).fill(["read-file-metadata", "read-file-binary"]).flat());
+  assert.deepEqual(calls.map(call => call.name), Array(3).fill(["read-file-metadata", "workspaceFiles.read"]).flat());
   calls.length = 0; oversized = true;
   await assert.rejects(read(), /32 MiB/);
   assert.deepEqual(calls.map(call => call.name), ["read-file-metadata"]);
-  oversized = false; switchOnChunk = true;
+  oversized = false; changedSize = true;
+  await assert.rejects(read(), /内容无效|大小或编码不一致/);
+  changedSize = false; switchOnChunk = true;
   await assert.rejects(read(), /会话已变化/);
   assert.equal(listeners.size, 0);
   assert.ok(chunks > 20);

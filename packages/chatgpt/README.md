@@ -34,7 +34,7 @@ Start-Process -FilePath $candidate.Executable -ArgumentList '--remote-debugging-
 
 ```json
 {
-  "sshHost": "192.168.31.151",
+  "sshHost": "100.98.44.120",
   "sshUser": "m2lih",
   "sshKeyPath": "/本机/SSH/私钥路径",
   "remoteCdpPort": 9230,
