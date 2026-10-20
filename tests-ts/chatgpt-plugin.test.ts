@@ -535,6 +535,47 @@ test("ChatGPT 首轮占位会话仅在本轮消息已提交且助手会话唯一
   await assert.rejects(read([{ conversationId: first, messageId: "new" }], true), /会话已变化/);
 });
 
+test("ChatGPT 折叠长用户消息只按正文确认提交，忽略展开控件且拒绝其他正文", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const client = new ChatgptCdpClient();
+  const origin = { id: "local:client-new-thread:test", host: "local", title: "验收" };
+  let sentText = "", polling = "", userText = "";
+  const bubble = {
+    get innerText() { return `${userText}\n\n…\nShow more`; },
+    querySelector: (selector: string) => selector === '[data-markdown-text-tone="user-message"]' ? { get innerText() { return userText; } } : null,
+  };
+  const scope = { document: {
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => {
+      if (selector === '[data-user-message-bubble]') return [bubble];
+      if (selector === '[data-markdown-text-style="assistant-message"]') return [{
+        innerText: "本轮完成",
+        closest: () => ({ getAttribute: (key: string) => key.endsWith("conversation") ? "01a1590b-7a2a-7022-981c-34668be9ad8e" : "new" }),
+        querySelector: () => ({}),
+      }];
+      return [];
+    },
+  } };
+  Object.assign(client, {
+    cdp: async (_method: string, params: { text: string }) => { sentText = params.text; userText = sentText; },
+    activeSession: async () => origin,
+    readArtifacts: async (_messages: unknown, _origin: unknown, _directory: string, _startedAt: number, submitted: boolean) => {
+      assert.equal(submitted, true, "折叠控件不能影响本轮正文的精确匹配");
+      return [];
+    },
+    evaluate: async (expression: string) => {
+      if (expression.includes("findLast((item, index)")) { polling = expression; return runInNewContext(expression, scope); }
+      if (expression.startsWith("JSON.stringify(")) return "[]";
+      if (expression.endsWith(".length")) return 0;
+      return true;
+    },
+  });
+  assert.equal(await client.direct("这是需要折叠的长消息", 5000), "本轮完成");
+  assert.ok(sentText.includes("附件回传约定"));
+  userText = `${sentText} 其他内容`;
+  assert.equal(JSON.parse(runInNewContext(polling, scope)).submitted, false);
+});
+
 test("ChatGPT 输出附件拒绝异常分块长度且清理失败不遮蔽读取错误", async () => {
   const active = { id: "local:current", host: "h", title: "当前会话" };
   const client = new ChatgptCdpClient();
