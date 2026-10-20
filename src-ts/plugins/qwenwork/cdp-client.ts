@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { recoverCdpDraft } from "../cdp-draft";
 import type { AgentAttachment, AgentResponse } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
@@ -40,7 +40,7 @@ export function normalizeQwenImageUrl(address: string): string | undefined {
   let decoded: string;
   try { decoded = decodeURIComponent(raw); } catch { return undefined; }
   if (/^\/\//.test(decoded) || /^[\\/]{2}/.test(decoded)) return undefined;
-  const path = decoded.replaceAll("\\", "/").replace(/^\/+/, "");
+  const path = decoded.replaceAll("\\", "/").replace(/\/{2,}/g, "/").replace(/^\/+/, "");
   if (!/^[A-Za-z]:\//.test(path)) return undefined;
   const url = new URL(`file:///${path}`);
   if (url.hostname || url.search || url.hash) return undefined;
@@ -53,6 +53,22 @@ export function decodeQwenDataImage(address: string): { data: Uint8Array; conten
   const data = new Uint8Array(Buffer.from(match[2], "base64"));
   const contentType = detectImageContentType(data);
   return contentType && contentType === match[1].toLowerCase() ? { data, contentType } : undefined;
+}
+
+/** 只解析“已展示最终文件”工具自己的 JSON 参数，不读取消息正文中的路径。 */
+export function parseQwenFinalFileDetails(value: string): Array<{ address: string; filename: string }> {
+  try {
+    const parsed = JSON.parse(value) as { files?: Array<{ file_path?: unknown }> };
+    if (!Array.isArray(parsed.files)) return [];
+    return parsed.files.flatMap((item) => {
+      if (typeof item?.file_path !== "string") return [];
+      const path = item.file_path.trim();
+      if (!/^[A-Za-z]:[\\/][^\0]*$/.test(path)) return [];
+      const filename = path.replaceAll("\\", "/").split("/").pop() ?? "";
+      const address = normalizeQwenImageUrl(`file://${path}`);
+      return address && filename ? [{ address, filename }] : [];
+    });
+  } catch { return []; }
 }
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
@@ -69,10 +85,11 @@ export interface QwenCdpClientOptions {
 }
 
 export interface QwenClient {
+  readonly attachmentInput?: boolean;
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
-  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<AgentResponse>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[]): Promise<AgentResponse>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
   healthCheck?(): Promise<void>;
@@ -93,6 +110,7 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 
 /** 千问桌面客户端的 CDP/tRPC 通信。 */
 export class QwenCdpClient implements QwenClient {
+  readonly attachmentInput = true;
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
@@ -194,14 +212,15 @@ export class QwenCdpClient implements QwenClient {
     return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
   }
 
-  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string): Promise<AgentResponse> {
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[]): Promise<AgentResponse> {
+    validateAttachments(attachments);
     if (expectedReply) {
       const draft = await this.evaluate(`document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? ''`);
       if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
     }
     await this.ensureVisible();
     await this.recoverDraft();
-    const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
+    const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
     if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
     const snapshot = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
     const before = JSON.parse(snapshot || "[]") as AssistantMessage[];
@@ -213,10 +232,18 @@ export class QwenCdpClient implements QwenClient {
       return true;
     })()`);
     if (!focused) throw new Error("千问输入框未找到");
-    await this.cdp("Input.insertText", { text });
-    const sent = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); const button = document.querySelector('button[aria-label="发送消息"]'); if (!input || input.innerText.trim() !== ${JSON.stringify(text.trim())} || !button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
-    if (sent !== true) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
-    await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
+    const addedIds = attachments?.length ? await this.injectAttachments(attachments) : [];
+    try {
+      await this.cdp("Input.insertText", { text });
+      const sent = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); const button = document.querySelector('button[aria-label="发送消息"]'); if (!input || input.innerText.trim() !== ${JSON.stringify(text.trim())} || !button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+      if (sent !== true) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
+      await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
+    } catch (error) {
+      // CDP 断开时清理也可能失败，保留最初的发送错误。
+      try { await this.cleanupAttachments(addedIds); } catch { /* 清理失败不能覆盖原错。 */ }
+      throw error;
+    }
+    const sessionUrl = String(await this.evaluate("location.href"));
     let previousReply = "";
     let stablePolls = 0;
     const deadline = Date.now() + timeoutMs;
@@ -228,27 +255,102 @@ export class QwenCdpClient implements QwenClient {
       stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
       previousReply = reply;
       if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("千问生成接口不可用");
-      if (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3) {
-        const attachments = expectedReply ? [] : await this.readImages(beforeIds);
+      const generating = await this.evaluate(`Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]'))`);
+      if (!generating && (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3)) {
+        const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl);
         return { text: reply, ...(attachments.length ? { attachments } : {}) };
       }
     }
     throw new Error("千问办公 UI 超时未返回回复");
   }
 
-  private async readImages(beforeIds: ReadonlySet<string>): Promise<AgentAttachment[]> {
-    const collectImages = `(() => {
+  private async injectAttachments(items: readonly AgentAttachment[]): Promise<string[]> {
+    const files = items.map(item => {
+      const original = attachmentFilename(item.filename);
+      const dot = original.lastIndexOf(".");
+      const suffix = `-mab-${randomUUID()}`;
+      const filename = dot > 0 ? `${original.slice(0, dot)}${suffix}${original.slice(dot)}` : `${original}${suffix}`;
+      return { filename, contentType: item.contentType, data: Buffer.from(item.data).toString("base64") };
+    });
+    const result = await this.evaluate(`(async () => {
+      const editor = document.querySelector(${JSON.stringify(inputSelector)});
+      if (!editor) throw new Error('千问附件输入框未找到');
+      const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
+      let props;
+      for (let fiber = editor[key]; fiber; fiber = fiber.return) {
+        if (typeof fiber.memoizedProps?.onAddAttachments === 'function') { props = fiber.memoizedProps; break; }
+      }
+      if (!props) throw new Error('千问当前页面不支持附件输入');
+      const existing = [...(props.files ?? []), ...(props.images ?? []), ...(props.slashAddedFiles ?? [])];
+      if (existing.length) throw new Error('千问输入框已有附件，未发送消息');
+      const cleanupAdded = (ids, names = []) => {
+        const currentEditor = document.querySelector(${JSON.stringify(inputSelector)});
+        const currentKey = Object.keys(currentEditor ?? {}).find(key => key.startsWith('__reactFiber'));
+        let current;
+        for (let fiber = currentKey && currentEditor ? currentEditor[currentKey] : null; fiber; fiber = fiber.return) {
+          if (typeof fiber.memoizedProps?.onAddAttachments === 'function') { current = fiber.memoizedProps; break; }
+        }
+        if (!current) return;
+        for (const item of current.images ?? []) if (ids.includes(item.id) || names.includes(item.filename)) current.onRemoveImage?.(item.id);
+        for (const item of current.files ?? []) if (ids.includes(item.id) || names.includes(item.filename)) current.onRemoveFile?.(item.id);
+      };
+      const files = ${JSON.stringify(files)}.map(item => {
+        const binary = atob(item.data); const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        return new File([bytes], item.filename, { type: item.contentType });
+      });
+      let uploaded;
+      try { uploaded = await props.onAddAttachments(files); }
+      catch (error) {
+        try { cleanupAdded([], files.map(file => file.name)); } catch { /* 保留原生上传错误。 */ }
+        throw error;
+      }
+      const added = [...(uploaded?.images ?? []), ...(uploaded?.files ?? [])];
+      const ids = added.map(item => item.id).filter(id => typeof id === 'string');
+      if (added.length !== files.length || ids.length !== files.length || added.some(item => item.isLoading)) {
+        try { cleanupAdded(ids, files.map(file => file.name)); } catch { /* 保留附件确认错误。 */ }
+        throw new Error('千问附件上传未确认，未发送消息');
+      }
+      return ids;
+    })()`);
+    if (!Array.isArray(result)) throw new Error("千问附件上传未确认，未发送消息");
+    return result as string[];
+  }
+
+  private async cleanupAttachments(ids: readonly string[]): Promise<void> {
+    if (!ids.length) return;
+    await this.evaluate(`(() => {
+      const editor = document.querySelector(${JSON.stringify(inputSelector)}); if (!editor) return;
+      const key = Object.keys(editor).find(key => key.startsWith('__reactFiber')); const ids = ${JSON.stringify(ids)};
+      for (let fiber = editor[key]; fiber; fiber = fiber.return) {
+        const props = fiber.memoizedProps; if (typeof props?.onAddAttachments !== 'function') continue;
+        for (const item of props.images ?? []) if (ids.includes(item.id)) props.onRemoveImage?.(item.id);
+        for (const item of props.files ?? []) if (ids.includes(item.id)) props.onRemoveFile?.(item.id);
+        break;
+      }
+    })()`);
+  }
+
+  private async readArtifacts(beforeIds: ReadonlySet<string>, sessionUrl: string): Promise<AgentAttachment[]> {
+    const collectArtifacts = `(() => {
+      if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])}); const files = [];
       for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
         const message = part.closest?.('[data-assistant-message-id]') || part;
         for (const image of (message.querySelectorAll?.('img[src^="data:image/"]') ?? [])) files.push({ address: image.getAttribute('src'), filename: image.getAttribute('alt') || '' });
-        for (const link of (message.querySelectorAll?.('a[href^="file://"]') ?? [])) files.push({ address: link.getAttribute('href'), filename: link.innerText || '' });
+        for (const button of (message.querySelectorAll?.('button') ?? [])) {
+          if (!button.innerText.includes('已展示最终文件')) continue;
+          for (const detail of (button.parentElement?.parentElement?.querySelectorAll?.('pre[data-slot="tool-input-details"]') ?? [])) {
+            files.push({ details: detail.textContent || '' });
+          }
+        }
       }
       return JSON.stringify(files);
     })()`;
     // 工具区域由 React 异步展开，点击和读取必须分开执行。
     await this.evaluate(`(() => {
+      if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])});
       for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
@@ -261,22 +363,24 @@ export class QwenCdpClient implements QwenClient {
     })()`);
     let encoded = "[]";
     for (let attempt = 0; attempt < 12; attempt++) {
-      encoded = String(await this.evaluate(collectImages) ?? "[]");
+      encoded = String(await this.evaluate(collectArtifacts) ?? "[]");
       if (encoded !== "[]") break;
       await wait(250);
     }
-    const files = [...new Map((JSON.parse(encoded || "[]") as Array<{ address?: string; filename?: string }>)
+    const files = [...new Map((JSON.parse(encoded || "[]") as Array<{ address?: string; filename?: string; details?: string }>)
+      .flatMap<{ address?: string; filename?: string }>((item) => item.details ? parseQwenFinalFileDetails(item.details) : [item])
       .map((item) => [item.address, item] as const).filter(([address]) => typeof address === "string")).values()];
     const dataImages = files.map((item) => ({ ...item, image: decodeQwenDataImage(item.address!) })).filter((item) => Boolean(item.image));
     const addresses = files.map((item) => normalizeQwenImageUrl(item.address!)).filter((value): value is string => Boolean(value)).slice(0, Math.max(0, MAX_ATTACHMENTS - dataImages.length));
     const attachments: AgentAttachment[] = dataImages.map((item) => ({ kind: "image", data: item.image!.data, filename: attachmentFilename(item.filename || `qwen-${randomUUID()}.jpg`), contentType: item.image!.contentType }));
     if (!addresses.length) { validateAttachments(attachments); return attachments; }
     const downloaded = await this.evaluate(`(async () => {
+      if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
       const urls = ${JSON.stringify(addresses)}; const result = []; let total = 0;
       for (const url of urls) {
         const response = await fetch(url); if (!response.ok || !response.body) continue;
         const reader = response.body.getReader(); const chunks = []; let size = 0;
-        try { for (;;) { const item = await reader.read(); if (item.done) break; size += item.value.byteLength; total += item.value.byteLength; if (size > ${MAX_ATTACHMENT_BYTES} || total > ${MAX_TOTAL_ATTACHMENT_BYTES}) throw new Error('千问图片过大'); chunks.push(item.value); } }
+        try { for (;;) { const item = await reader.read(); if (item.done) break; size += item.value.byteLength; total += item.value.byteLength; if (size > ${MAX_ATTACHMENT_BYTES} || total > ${MAX_TOTAL_ATTACHMENT_BYTES}) throw new Error('千问附件过大'); chunks.push(item.value); } }
         finally { reader.releaseLock(); }
         const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
         let binary = ''; for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
@@ -287,10 +391,16 @@ export class QwenCdpClient implements QwenClient {
     for (const item of downloaded as Array<{ url: string; data: string; contentType: string }>) {
       const data = new Uint8Array(Buffer.from(item.data, "base64"));
       const contentType = detectImageContentType(data);
-      if (!contentType) continue;
       const filename = attachmentFilename(decodeURIComponent(new URL(item.url).pathname.split("/").pop() || `qwen-${randomUUID()}.jpg`));
-      attachments.push({ kind: "image", data, filename, contentType });
+      const mime = contentType ?? (item.contentType.startsWith("image/") ? "application/octet-stream" : item.contentType || "application/octet-stream");
+      attachments.push({ kind: contentType ? "image" : "file", data, filename, contentType: mime });
     }
+    const unique = new Map<string, AgentAttachment>();
+    for (const item of attachments) {
+      const hash = createHash("sha256").update(item.data).digest("hex");
+      unique.set(`${item.kind}:${hash}`, item);
+    }
+    attachments.splice(0, attachments.length, ...unique.values());
     validateAttachments(attachments);
     return attachments;
   }
@@ -307,14 +417,14 @@ export class QwenCdpClient implements QwenClient {
 
   private async ensureVisible(): Promise<void> {
     await this.evaluate(`(async () => {
-      if (document.querySelector('button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
+      if (document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
       // 隐藏窗口会暂停消息渲染，使桌面端的提交前检查一直等不到确认。
       if (document.hidden && typeof window.desktopApi?.focusMainWindow === 'function') await window.desktopApi.focusMainWindow();
     })()`);
   }
 
   private recoverDraft(): Promise<void> {
-    return recoverCdpDraft(this.evaluate.bind(this), inputSelector, 'button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir);
+    return recoverCdpDraft(this.evaluate.bind(this), inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir);
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {
