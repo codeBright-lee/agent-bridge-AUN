@@ -31,7 +31,7 @@ for (const id of ids) {
   await cp(join(root, "packages", id, "plugin.json"), join(bundled, "plugin.json"));
   await cp(join(root, "packages", id, "package.json"), join(bundled, "package.json"));
   const sourceSchema = join(root, "plugins", id, "config.schema.json");
-  const targetSchema = join(bundled, "config.schema.json");
-  if (sourceSchema !== targetSchema) await cp(sourceSchema, targetSchema);
+  const targetSchema = join(root, "packages", id, "config.schema.json");
+  await cp(sourceSchema, targetSchema);
   await cp(join(root, "packages", id, "dist"), join(bundled, "dist"), { recursive: true });
 }

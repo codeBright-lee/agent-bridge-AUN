@@ -2,14 +2,17 @@
   "type": "object",
   "properties": {
     "app_id": {
-      "type": "string"
+      "type": "string",
+      "description": "飞书应用 App ID"
     },
     "app_secret": {
       "type": "string",
-      "secret": true
+      "secret": true,
+      "description": "飞书应用 App Secret"
     },
     "agent_plugin": {
-      "type": "string"
+      "type": "string",
+      "description": "默认关联的本地 Agent 插件"
     },
     "bindings": {
       "type": "object",
@@ -18,16 +21,20 @@
       }
     },
     "allow_from": {
-      "type": "string"
+      "type": "string",
+      "description": "允许的 open_id，逗号分隔"
     },
     "allow_chats": {
-      "type": "string"
+      "type": "string",
+      "description": "允许的 chat_id，逗号分隔"
     },
     "ws_url": {
-      "type": "string"
+      "type": "string",
+      "description": "可选的长连接地址"
     },
     "api_base": {
-      "type": "string"
+      "type": "string",
+      "description": "可选的飞书 API 地址"
     },
     "bots": {
       "type": "array",
