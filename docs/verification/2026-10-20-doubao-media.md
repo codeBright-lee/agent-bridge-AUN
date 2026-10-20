@@ -10,6 +10,8 @@
 - 文件使用原生 `10052` 附件块中的 `type=3`，图片为 `type=1`，文本保留独立消息。不会把文件内容拼入提示词。
 - 出站只接受原生 `2074` 图片/视频块和 `10020` 文件块；正文链接、本地路径、头像和封面不会当作附件。异步视频必须通过本轮问题 ID 或回复引用 ID 精确关联。
 - 图片、文件和视频下载均限制可信 HTTPS 域名、MIME、魔数和大小；每条最多 8 项，单项 32 MiB，总计 64 MiB。文件和视频地址缺失时通过页面原生只读接口解析，不拼接外部凭据。
+- 同一客户端从上传到媒体下载完整串行执行；并发连接复用同一次页面发现和 WebSocket。页面成功或失败回调只写入对应控制器的结果，前轮超时后的晚回调不会覆盖下一轮；产物地址解析固定使用本轮控制器和请求地址。
+- SSE 问题 ID 从原始 JSON 文本提取，兼容超过 JavaScript 安全整数范围的数字字段，避免异步视频引用因精度损失无法匹配。
 - 网页原生上传 accept 包含文档、文本、源码和 PNG/JPEG/WEBP，不包含视频。`video/*` 输入在访问 CDP 前返回“豆包桌面端不支持视频附件输入”，不会静默丢弃。
 
 ## 原生前端产物协议核对
@@ -33,7 +35,7 @@
 | 新客户端图片生成 | 提示词“请生成一张简单图片：纯白背景中央一个蓝色圆形，没有文字。”；豆包实际返回 8 张 PNG，客户端均提取并下载。 |
 | 首张生成图下载 | MIME `image/png`，828595 字节，SHA-256 `c0b67a076e69934a301913836821f7a9125bd603a0133424fa4fab08e3ce87ea`；通过既有 HTTPS 域名、MIME、魔数和大小校验。 |
 | 真实 MP4 输入拒绝 | 只读复制现成 4 秒 MP4，5287422 字节，SHA-256 `3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427`。调用返回“豆包桌面端不支持视频附件输入”；未触发视频生成。 |
-| 真实异步视频出站 | 仅复用本轮已生成的 4 秒 MP4，不重新生成；原问题 ID 精确关联视频消息，`vid=v0269cg10004dbblc727dld5ec042230`，下载 89320 字节，MIME `video/mp4`，SHA-256 `ab3c62b9f4698a6e9fbd8ff4dceb7b4f61e97fd6fade3da4cef5b2d52f49d38`。 |
+| 真实异步视频出站 | 仅复用本轮已生成的 4 秒 MP4，不重新生成；原问题 ID 精确关联视频消息，`vid=v0269cg10004dbblc727dld5ec042230`，下载 89320 字节，MIME `video/mp4`，SHA-256 `ab3c62b9f4698a6e9fbd8ff8d4ceb7b4f61e97fd6fade3da4cef5b2d52f49d38`。 |
 | 普通文件地址解析 | 已核对原生 `10020` 文件结构并调用 `/alice/message/get_file_url`；测试 TXT 下载 27 字节，内容 `DOUBAO_MEDIA_PROBE_20261020`，SHA-256 `5ca3b399ce5f417b6f4ea60d4e95da48f265a6fcb95061806a5fc8da988dcdf1`。平台限流前未诱发模型新的真实文件卡片。 |
 
 后续可复用脚本的一次 TXT 再测，AUN 上传下载已成功（39 字节、SHA-256 `16b370a94463c87d3d7a77aaa16f381da4ff90d70f400308b735c14a571024df`），但豆包返回原生错误 `710022004 rate limited`。该次不计为成功的桌面输入验证；此前成功的随机 TXT、PNG 和图片生成均为真实 CDP 结果。
@@ -46,12 +48,15 @@
 2. 经主任务确认，独占现有测试身份 `agentbridge-a.agentid.cn`；没有使用 qwen 独占的 `agentbridge-b.agentid.cn`。
 3. 话题 `doubao-media-4de61c12-4c5b-4764-ae1a-f9f2ee6db0a7`：`devproj.agentid.cn` 发真实加密附件消息给 `agentbridge-a.agentid.cn`。接收端通过附件引用下载随机 TXT（49 字节、SHA-256 `40d71f7629c1aca1d3fa9f935de62758ff807910acbbf9f73865798e2303110d`）和上述红蓝 PNG，两者字节与发送前完全一致。
 4. 同一话题中 `agentbridge-a.agentid.cn` 回传前面真实生成的首张豆包图片；`devproj.agentid.cn` 实际收到附件引用、下载得到 828595 字节，SHA-256 仍为 `c0b67a076e69934a301913836821f7a9125bd603a0133424fa4fab08e3ce87ea`。
+5. SDK 固定为仓库的 `@agentunion/fastaun` 0.5.18，在独立话题 `doubao-media-28e6dca5-4224-454a-812b-c2177e9659d0` 中复用上述 PNG（828595 字节）、MP4（89320 字节）和原生 URI 解析下载的 TXT（27 字节），完成 `devproj.agentid.cn → agentbridge-a.agentid.cn → devproj.agentid.cn` 双向附件消息传输；两方向三项附件的 MIME、字节数和 SHA-256 全部一致。未再生成媒体。
 
 跨身份测试验证了真实附件消息和下载；桌面读取、生成在此前独立 CDP 测试中完成。由于后续平台限流，未把它们描述为本次同一条生产 AID 消息的完整闭环。正式 `doubao-lih.agentid.cn` 的入口配置及部署后闭环由主任务验证。
 
 ## 本地验证和复现
 
-先红测试，确认纯文本请求缺少附件块、插件没有附件能力、视频误走 CDP。实现后另补草稿保护、精确清理、上传与清理同时失败、启动阶段失败清理测试。最终 `npm test`（编译、打包及全部 TypeScript 测试）341 项全部通过，`git diff --check` 通过，`node --check scripts/verify-doubao-media.mjs` 通过。豆包 1.0.16 的打包目录包含公共 `attachments.js` 和豆包专用 `plugins/doubao/attachments.js`。
+先红测试，确认纯文本请求缺少附件块、插件没有附件能力、视频误走 CDP。实现后另补草稿保护、精确清理、上传与清理同时失败、启动阶段失败清理测试。并发审查修复后 `npm test`（编译、打包及全部 TypeScript 测试）345 项全部通过，`git diff --check` 通过，`node --check scripts/verify-doubao-media.mjs` 通过。豆包 1.0.16 的打包目录包含公共 `attachments.js` 和豆包专用 `plugins/doubao/attachments.js`。
+
+并发审查补充了完整上传/发送/下载串行、前轮超时晚成功、前轮超时晚失败和连接去重四项回归；旧实现四项均失败。数字问题 ID 使用会发生舍入的 `59158521582734851`，旧实现因视频关联失败超时。修复后五项定向回归通过，审查独立 VM 复现脚本也确认两轮回复各自正确且只创建一次连接。
 
 可复用脚本：`scripts/verify-doubao-media.mjs`。先构建，显式设置 `DOUBAO_CDP_PORT` 和 `DOUBAO_CONVERSATION_ID`，再运行：
 
