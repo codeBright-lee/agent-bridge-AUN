@@ -177,7 +177,7 @@ test("豆包完整回复等待本轮异步视频，并将图片、文件、视�
   ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
   const calls: string[] = [];
   const message = { message_id: "later", conversation_id: "own", ext: { reference_info: '{"referenced_message_id":123}' }, content_block: [video] };
-  const page: any = { window: {}, location: { pathname: "/chat/own" }, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder,
+  const page: any = { window: {}, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, location: { pathname: "/chat/own" }, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder,
     document: { querySelectorAll: () => [{ __reactFiberTest: { memoizedProps: { message } } }] },
     fetch: async (input: string, init: RequestInit) => {
       const path = new URL(input).pathname;
@@ -189,6 +189,7 @@ test("豆包完整回复等待本轮异步视频，并将图片、文件、视�
     },
   };
   const client = new DoubaoCdpClient({ conversationId: "own", timeoutMs: 5000, fetchImpl: async (input) => new Response(String(input) === imageUrl ? png : String(input) === videoUrl ? mp4 : "marker", { headers: { "content-type": String(input) === imageUrl ? "image/png" : String(input) === videoUrl ? "video/mp4" : "text/plain" } }) }) as any;
+  client.connect = async () => {};
   client.evaluate = async (expression: string) => runInNewContext(expression, page);
   const result = await client.complete("生成产物");
   assert.equal(result.images.length, 1);
@@ -212,8 +213,19 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   const original = globalThis.WebSocket;
   const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
   let stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
-  const page: any = { window: {}, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder, fetch: async () => new Response(stream) };
+  const requests: URL[] = [];
+  const page: any = {
+    window: {}, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" },
+    performance: { getEntriesByType: () => [
+      { name: "https://www.doubao.com/settings?pc_version=2.32.6&device_id=current-device&tea_uuid=current-device&web_id=current-web&web_tab_id=current-tab" },
+      { name: "https://www.doubao.com/chat/completion?pc_version=2.30.4&device_id=old-device" },
+      { name: "https://evil.example/chat/completion?device_id=untrusted" },
+    ] },
+    URL, AbortController, TextDecoder,
+    fetch: async (address: string) => { requests.push(new URL(address)); return new Response(stream); },
+  };
   class TestWebSocket {
+    readyState = 1;
     onopen?: () => void;
     onmessage?: (event: { data: string }) => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -242,6 +254,12 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
     assert.deepEqual(Buffer.from(result.images[0].data), png);
     assert.equal(result.images[0].contentType, "image/png");
     assert.equal(downloads, 1);
+    assert.equal(requests[0].origin, "https://www.doubao.com");
+    assert.equal(requests[0].searchParams.get("pc_version"), "2.32.6");
+    assert.equal(requests[0].searchParams.get("doubao_pc_version"), "2.32.6");
+    assert.equal(requests[0].searchParams.get("device_id"), "current-device");
+    assert.equal(requests[0].searchParams.get("web_id"), "current-web");
+    page.navigator.userAgent = "Chrome/148.0.1.2 SamanthaDoubao/2.33.0";
     const chunks = ["天空是蓝色。海水也是", "蓝色", "，这是光散射的结果。"];
     for (const event of ["CHUNK_DELTA", "STREAM_CHUNK"]) {
       stream = chunks.map(text => `event: ${event}\ndata: ${JSON.stringify(event === "CHUNK_DELTA" ? { text } : { patch_op: [{ patch_value: { tts_content: text } }] })}\n\n`).join("");
@@ -249,6 +267,8 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
       const reply = await client.complete("请继续");
       assert.equal(reply.text, chunks.join(""), event);
       assert.equal(reply.images?.length, 1);
+      assert.equal(requests.at(-1)?.searchParams.get("pc_version"), "2.33.0");
+      assert.equal(requests.at(-1)?.searchParams.get("chromium_version"), "148.0.1.2");
     }
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
@@ -321,6 +341,7 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
   const original = globalThis.WebSocket;
   const messages: string[] = [];
   class TestWebSocket {
+    readyState = 1;
     onopen?: () => void;
     onmessage?: (event: { data: string }) => void;
     constructor(_url: string) { queueMicrotask(() => this.onopen?.()); }
@@ -343,4 +364,64 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
     assert.match(await pending, /请求已取消/);
     client.close();
   } finally { globalThis.WebSocket = original; }
+});
+
+test("豆包更新断开 CDP 后清理待响应命令，下次请求连接新页面", async () => {
+  const original = globalThis.WebSocket;
+  const sockets: TestWebSocket[] = [];
+  const prompts: string[] = [];
+  class TestWebSocket {
+    readyState = 0;
+    onopen?: () => void;
+    onclose?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(readonly url: string) {
+      sockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(raw: string) {
+      const request = JSON.parse(raw);
+      const expression = request.params.expression;
+      if (expression === "等待旧页面") return;
+      if (expression.includes("new AbortController()")) prompts.push(expression);
+      const value = expression === "window.__mab_doubao_result" ? JSON.stringify({ ok: true, reply: "连接已恢复" }) : "started";
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value } } }) }));
+    }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
+  let discoveries = 0;
+  const client = new DoubaoCdpClient({ timeoutMs: 2000, fetchImpl: async () => new Response(JSON.stringify([
+    { type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: `ws://page-${++discoveries}` },
+  ])) });
+  try {
+    await client.connect();
+    const pending = (client as any).evaluate("等待旧页面");
+    const rejected = assert.rejects(pending, /豆包 CDP 已断开/);
+    sockets[0].close();
+    assert.equal(client.connected(), false);
+    await rejected;
+    assert.equal(await client.direct("更新后验证"), "连接已恢复");
+    assert.equal(sockets[1].url, "ws://page-2");
+    assert.equal(client.connected(), true);
+    assert.equal(prompts.length, 1);
+  } finally { await client.close(); globalThis.WebSocket = original; }
+});
+
+test("豆包插件在下一次任务前重新执行连接和启动流程", async () => {
+  let connected = false, connections = 0;
+  const client = {
+    async connect() { connections++; connected = true; },
+    async close() { connected = false; }, connected: () => connected,
+    async direct() { assert.ok(connected, "发送前应恢复连接"); return "新版已连接"; },
+  };
+  const plugin = new DoubaoPlugin(client);
+  try {
+    await plugin.activate({ config: {} });
+    connected = false;
+    assert.equal((await plugin.health()).status, "degraded");
+    assert.deepEqual(await plugin.handle({ task: "升级后测试" }), { text: "新版已连接" });
+    assert.equal(connections, 2);
+    assert.equal((await plugin.health()).status, "ready");
+  } finally { await plugin.deactivate(); }
 });

@@ -182,16 +182,29 @@ export class DoubaoCdpClient implements DoubaoClient {
   private readonly pending = new Map<number, Pending>();
   private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList">> & Pick<DoubaoClientOptions, "fetchImpl">;
   constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; }
-  connected(): boolean { return Boolean(this.socket); }
+  connected(): boolean { return this.socket?.readyState === 1; }
   async connect(): Promise<void> {
-    if (this.socket) return;
+    if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
+    if (this.connected()) return;
     const response = await (this.options.fetchImpl ?? fetch)(`http://127.0.0.1:${this.options.port}/json`);
     if (!response.ok) throw new Error(`豆包 CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
     const page = targets.find(t => t.type === "page" && (t.url ?? "").includes(`/chat/${this.options.conversationId}`)) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("doubao-chat/chat")) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("/chat/"));
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到豆包 chat 页面（CDP ${this.options.port}）`);
     const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket; socket.onmessage = event => this.onMessage(String(event.data));
-    await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("豆包 CDP WebSocket 连接失败")); });
+    await new Promise<void>((resolve, reject) => {
+      const disconnect = (error: Error) => {
+        if (this.socket === socket) {
+          this.socket = undefined;
+          for (const pending of this.pending.values()) pending.reject(error);
+          this.pending.clear();
+        }
+        reject(error);
+      };
+      socket.onopen = () => resolve();
+      socket.onclose = () => disconnect(new Error("豆包 CDP 已断开"));
+      socket.onerror = () => { disconnect(new Error("豆包 CDP WebSocket 连接失败")); socket.close(); };
+    });
   }
   async cancel(): Promise<void> {
     this.closeController.abort();
@@ -215,6 +228,8 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (!/\.(pdf|txt|csv|docx?|xlsx?|pptx?|md|mobi|epub|png|jpe?g|webp|py|java|js|ts|c|cpp|h|hpp|cc|cxx|html|css|php|rb|pl|sh|bash|swift|kt|kts|ktm|go|dart|scala|cs|aspx|xaml|vue|mod|proto|tsx|jsx|rs|json|yaml|yml|xml|env|config|properties|ini|toml|plist|markdown|adoc|feature|sum|bat|cmd|ps1|vbs|lua|vmx|vbox|dockerfile)$/i.test(attachmentFilename(item.filename))) throw new Error("豆包桌面端不支持此文件类型");
     }
     const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
+    if (requestSignal.aborted) throw new Error("请求已取消");
+    await this.connect();
     if (requestSignal.aborted) throw new Error("请求已取消");
     const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
     await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList, uploaded)));
@@ -277,7 +292,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
-  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { if (!this.socket) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { this.socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
+  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { const socket = this.socket; if (!socket || !this.connected()) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
   private async evaluate(expression: string, awaitPromise = false): Promise<unknown> { const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }); if (response.result?.exceptionDetails) throw new Error(`豆包页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`); return response.result?.result?.value; }
 }
 
@@ -305,7 +320,7 @@ function buildResolveArtifactsInjection(artifacts: DoubaoArtifact[]): string {
 }
 
 function buildInjection(body: string): string {
-  const url = "https://www.doubao.com/chat/completion?aid=582478&channel=win&chromium_version=147.0.7727.149&client_platform=pc_client&device_id=2750296938275162&device_platform=web&doubao_device_platform=desktop&doubao_pc_version=2.30.4&fp=verify_2750296938275162&language=zh&pc_version=2.30.4&pkg_type=release_version&real_aid=582478&region=CN&runtime=web&runtime_version=3.37.7&samantha_web=1&sys_region=CN&tea_uuid=2750296938275162&tz_name=Asia%2FShanghai&use-olympus-account=1&version_code=20800&web_platform=desktop";
+  const url = "https://www.doubao.com/chat/completion?aid=582478&channel=win&client_platform=pc_client&device_platform=web&doubao_device_platform=desktop&language=zh&pkg_type=release_version&real_aid=582478&region=CN&runtime=web&samantha_web=1&sys_region=CN&tz_name=Asia%2FShanghai&use-olympus-account=1&version_code=20800&web_platform=desktop";
   return String.raw`(() => {
     window.__mab_doubao_result = null;
     window.__mab_doubao_controller?.abort();
@@ -313,13 +328,23 @@ function buildInjection(body: string): string {
     const merge = ${mergeDoubaoReply.toString()};
     (async () => {
       try {
-        let webId = '', tabId = '';
-        for (const entry of performance.getEntriesByType('resource')) { try { const u = new URL(entry.name); if (u.host === 'www.doubao.com') { webId ||= u.searchParams.get('web_id') || ''; tabId ||= u.searchParams.get('web_tab_id') || ''; } } catch {} if (webId && tabId) break; }
-        webId ||= '7689385646880933426'; tabId ||= '98f6fc8e-a1f7-4585-aa08-89b9a10aa451';
-        let requestUrl = ${JSON.stringify(url)} + '&web_id=' + encodeURIComponent(webId) + '&web_tab_id=' + encodeURIComponent(tabId);
-        for (const entry of performance.getEntriesByType('resource')) if (entry.name.includes('/chat/completion?')) requestUrl = entry.name;
-        window.__mab_doubao_request_url = requestUrl;
-        const response = await fetch(requestUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)}, signal: window.__mab_doubao_controller.signal });
+        const requestUrl = new URL(${JSON.stringify(url)});
+        const resources = [];
+        for (const entry of performance.getEntriesByType('resource')) { try { const u = new URL(entry.name); if (u.origin === requestUrl.origin) resources.push(u); } catch {} }
+        resources.reverse();
+        // 优先读取客户端原生请求，避免复用插件上次注入的旧版参数。
+        const sources = [...resources.filter(u => u.pathname !== '/chat/completion'), ...resources.filter(u => u.pathname === '/chat/completion')];
+        for (const key of [...requestUrl.searchParams.keys(), 'device_id', 'tea_uuid', 'fp', 'pc_version', 'doubao_pc_version', 'chromium_version', 'runtime_version', 'web_id', 'web_tab_id']) {
+          const value = sources.find(u => u.searchParams.get(key))?.searchParams.get(key);
+          if (value) requestUrl.searchParams.set(key, value);
+        }
+        const userAgent = navigator.userAgent;
+        const version = userAgent.match(/SamanthaDoubao\/([\d.]+)/i)?.[1];
+        const chromium = userAgent.match(/Chrome\/([\d.]+)/i)?.[1];
+        if (version) { requestUrl.searchParams.set('pc_version', version); requestUrl.searchParams.set('doubao_pc_version', version); }
+        if (chromium) requestUrl.searchParams.set('chromium_version', chromium);
+        window.__mab_doubao_request_url = requestUrl.href;
+        const response = await fetch(requestUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)}, signal: window.__mab_doubao_controller.signal });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const reader = response.body?.getReader(); if (!reader) throw new Error('响应无 body');
         const decoder = new TextDecoder(); let buffer = '', reply = '', events = [], expectVideo = false;

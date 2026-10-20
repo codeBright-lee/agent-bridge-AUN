@@ -2,10 +2,18 @@ import { readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
+const versionDirectory = /^(?:app[-_ ]?)?v?\d+(?:[.-]\d+)+$/i;
+
 /** 在 Windows 常见安装目录中查找桌面程序，避免依赖单一盘符。 */
 export async function findWindowsExecutable(fileName: string, configured?: string): Promise<string | undefined> {
   if (configured?.trim()) {
     const configuredPath = resolve(configured);
+    if (fileName.toLowerCase() === "doubao.exe") {
+      let root = dirname(configuredPath);
+      while (/^app$/i.test(basename(root)) || versionDirectory.test(basename(root))) root = dirname(root);
+      const latest = await findExecutableInTree(root, fileName, /^/, 3);
+      if (latest) return latest;
+    }
     // 千问升级会保留或删除旧版本目录，从同一安装位置重新定位新版。
     if (fileName.toLowerCase() === "qwenworkcn.exe" && /^v?\d+(?:[.-]\d+)+$/i.test(basename(dirname(configuredPath)))) {
       const latest = await findExecutableInTree(dirname(dirname(configuredPath)), fileName, /^/, 1);
@@ -35,6 +43,15 @@ export async function findExecutableInTree(directory: string, fileName: string, 
 async function search(directory: string, fileName: string, pattern: RegExp, depth: number, insideProduct: boolean): Promise<string | undefined> {
   try {
     const entries = await readdir(directory, { withFileTypes: true });
+    // 豆包上层文件是启动器，优先查找新版目录或 app 中的实际程序。
+    if (insideProduct && depth > 0 && fileName.toLowerCase() === "doubao.exe") {
+      const versions = entries.filter(entry => entry.isDirectory() && (versionDirectory.test(entry.name) || /^app$/i.test(entry.name)));
+      versions.sort((left, right) => right.name.replace(/^\D+/, "").localeCompare(left.name.replace(/^\D+/, ""), "en", { numeric: true }));
+      for (const entry of versions) {
+        const found = await search(join(directory, entry.name), fileName, pattern, depth - 1, true);
+        if (found) return found;
+      }
+    }
     for (const entry of entries) if (entry.isFile() && insideProduct && entry.name.toLowerCase() === fileName.toLowerCase()) return join(directory, entry.name);
     if (depth <= 0) return undefined;
     // 按数字比较版本目录，避免 1.2.5 排在 1.2.10 之前。
