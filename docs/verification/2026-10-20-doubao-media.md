@@ -50,6 +50,18 @@
 4. 同一话题中 `agentbridge-a.agentid.cn` 回传前面真实生成的首张豆包图片；`devproj.agentid.cn` 实际收到附件引用、下载得到 828595 字节，SHA-256 仍为 `c0b67a076e69934a301913836821f7a9125bd603a0133424fa4fab08e3ce87ea`。
 5. SDK 固定为仓库的 `@agentunion/fastaun` 0.5.18，在独立话题 `doubao-media-28e6dca5-4224-454a-812b-c2177e9659d0` 中复用上述 PNG（828595 字节）、MP4（89320 字节）和原生 URI 解析下载的 TXT（27 字节），完成 `devproj.agentid.cn → agentbridge-a.agentid.cn → devproj.agentid.cn` 双向附件消息传输；两方向三项附件的 MIME、字节数和 SHA-256 全部一致。未再生成媒体。
 
+## 正式 AUN 路由验收
+
+最终候选部署后，使用 SDK 0.5.18、正式接收端 `doubao-lih.agentid.cn` 和唯一话题前缀 `doubao-formal-17daa2f7-c659-4817-8ed8-aebfbce57587`，从 `devproj.agentid.cn` 各发送一次。发送前核对部署版本 `1.0.16` 及已部署 `cdp-client.js` SHA-256 `f7df26834c451ad84d0f9de181161402dc709b65c0f56a771442ed0d7af063c2`；提示词不包含 TXT 随机标记。结果如下：
+
+| 验证 | 结果 |
+| --- | --- |
+| TXT 真实识别 | `formal-marker.txt`，46 字节，SHA-256 `059aee4ea434cb794d54006dd4e1f5bb4b215f044571f528998b9c3b97ec32f5`；正式路由回复随机标记 `DOUBAO_FORMAL_c2e7266dbb30494b9cf7a4ccc0ba1298`，校验通过，无附件产物。 |
+| PNG 真实识别 | `formal-colors.png`，281 字节，SHA-256 `fcf86cbb536156cc21228ca4829647c0a9d59aa99da9363ff6336f54293b0d39`；正式路由回复“左边红色，右边蓝色”，校验通过，无附件产物。 |
+| 视频输入边界 | 复用现成 `formal-existing.mp4`，89320 字节，SHA-256 `ab3c62b9f4698a6e9fbd8ff8d4ceb7b4f61e97fd6fade3da4cef5b2d52f49d38`；正式路由回复“附件处理失败：豆包桌面端不支持视频附件输入”，校验通过，未触发视频生成。 |
+
+本次正式三项均未返回自然图片、文件或视频 artifact；现成 MP4 的原生解析、下载及 SDK 双向传输属于前述独立证据，不计作正式请求产物。验证脚本遇到一次 AUN 过期 ACK 日志，三项消息均已按精确话题收到，未自动重试或继续发送。
+
 跨身份测试验证了真实附件消息和下载；桌面读取、生成在此前独立 CDP 测试中完成。由于后续平台限流，未把它们描述为本次同一条生产 AID 消息的完整闭环。正式 `doubao-lih.agentid.cn` 的入口配置及部署后闭环由主任务验证。
 
 ## 本地验证和复现
