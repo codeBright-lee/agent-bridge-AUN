@@ -5,7 +5,7 @@ import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.14",
+  version: "1.0.15",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -16,6 +16,7 @@ export const doubaoManifest = {
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
+  readonly attachmentInput = true;
   private client?: DoubaoClient;
   private state: "stopped" | "ready" | "failed" = "stopped";
   private message = "";
@@ -61,7 +62,8 @@ export class DoubaoPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (this.state !== "ready" || !this.client) throw new Error("豆包插件未就绪");
-    return this.client.complete ? this.client.complete(request.task) : { text: await this.client.direct(request.task) };
+    if (request.attachments?.length && !this.client.complete) throw new Error("当前豆包客户端不支持附件输入");
+    return this.client.complete ? this.client.complete(request.task, undefined, request.attachments) : { text: await this.client.direct(request.task) };
   }
 
   private async handleHttp(request: { on(event: string, listener: (...args: any[]) => void): void }, response: { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void }): Promise<void> {

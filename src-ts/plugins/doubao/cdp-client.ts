@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { AgentImage, AgentResponse } from "../../agent";
+import type { AgentAttachment, AgentImage, AgentResponse } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
+import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal): Promise<AgentResponse>; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<AgentResponse>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; fetchImpl?: typeof fetch; timeoutMs?: number; }
 
 export function doubaoStreamErrorMessage(data: string): string {
@@ -28,10 +30,17 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => { const timer = setTimeout(resolve, ms); signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("请求已取消")); }, { once: true }); });
 }
 
-export function requestBody(text: string, conversationId: string, botId: string, pluginList: string[] = []): string {
+export function requestBody(text: string, conversationId: string, botId: string, pluginList: string[] = [], attachments: DoubaoUploadedAttachment[] = []): string {
   const general = { runtime_type: 0, agent_task_param: {}, agent_task_param_change: { runtime_changed: false, device_changed: false, sandbox_auth_type_changed: false }, project_id: "", need_modify_conversation: false };
   const block = { block_type: 10000, content: { text_block: { text, icon_url: "", icon_url_dark: "", summary: "" }, pc_event_block: "" }, block_id: randomUUID(), parent_id: "", meta_info: [], append_fields: [] };
-  return JSON.stringify({ client_meta: { conversation_id: conversationId, bot_id: botId, last_section_id: "", last_message_index: null, local_permissions: [{ permission_name: "ACCESS_COARSE_LOCATION", status: 1 }, { permission_name: "ACCESS_FINE_LOCATION", status: 1 }, { permission_name: "ACCESS_BACKGROUND_LOCATION", status: 1 }] }, messages: [{ local_message_id: randomUUID(), content_block: [block], message_status: 0 }], option: { send_message_scene: "", create_time_ms: Date.now(), collect_id: "", is_audio: false, answer_with_suggest: false, agent_mode: 2, tts_switch: false, need_deep_think: 0, click_clear_context: false, is_regen: false, is_replace: false, is_from_click_option: false, is_from_click_softlink: false, disable_sse_cache: false, scene_type: 0, unique_key: randomUUID(), start_seq: 0, need_create_conversation: false, regen_query_id: [], edit_query_id: [], message_from: 0, sse_recv_event_options: { support_chunk_delta: true }, support_lazy_fetch_stream: true, is_ai_playground: false, is_old_user: true, general_task_param: general, recovery_option: { is_recovery: false, req_create_time_sec: Math.floor(Date.now() / 1000), append_sse_event_scene: 0 }, message_storage_type: 0, related_deleted_message_ids: {}, connector_info_list: [], model_config: { model_item_key: "0", model_extra_params: {}, reasoning_effort: 5 }, aggregate_params: { mention_skill_list: "[]", mention_plugin_list: JSON.stringify(pluginList), mention_ext: "[{}]", conversation_mode: "", mode_id: "1", model_item_key: "0", agent_mode: "2", reasoning_effort: "5", provider_id: "" } }, user_context: [], ext: { agent_mode: "2", use_deep_think: "0", general_task_param: JSON.stringify(general), collection_id: "", is_finish: "1", commerce_credit_config_enable: "0" } });
+  const messages: { local_message_id: string; content_block: Record<string, unknown>[]; message_status: number }[] = [{ local_message_id: randomUUID(), content_block: [block], message_status: 0 }];
+  if (attachments.length) messages.unshift({ local_message_id: randomUUID(), content_block: [{ ...block, block_type: 10052, block_id: randomUUID(), content: { attachment_block: { attachments: attachments.map(item => ({
+    type: item.type === "image" ? 1 : 3, identifier: item.localKey,
+    ...(item.type === "image" ? { image: { name: item.fileName, uri: item.fileKey, image_ori: { url: "", width: item.imageWidth, height: item.imageHeight, format: item.fileName.split(".").pop()?.toLowerCase(), url_formats: {} } } }
+      : { file: { uri: item.fileKey, url: "", file_type: 0, name: item.fileName, size: item.size } }),
+    parse_state: item.type === "image" ? 0 : 1, review_state: 1, upload_status: 1, progress: 100, src: "",
+  })) }, pc_event_block: "" } }], message_status: 0 });
+  return JSON.stringify({ client_meta: { conversation_id: conversationId, bot_id: botId, last_section_id: "", last_message_index: null, local_permissions: [{ permission_name: "ACCESS_COARSE_LOCATION", status: 1 }, { permission_name: "ACCESS_FINE_LOCATION", status: 1 }, { permission_name: "ACCESS_BACKGROUND_LOCATION", status: 1 }] }, messages, option: { send_message_scene: "", create_time_ms: Date.now(), collect_id: "", is_audio: false, answer_with_suggest: false, agent_mode: 2, tts_switch: false, need_deep_think: 0, click_clear_context: false, is_regen: false, is_replace: false, is_from_click_option: false, is_from_click_softlink: false, disable_sse_cache: false, scene_type: 0, unique_key: randomUUID(), start_seq: 0, need_create_conversation: false, regen_query_id: [], edit_query_id: [], message_from: 0, sse_recv_event_options: { support_chunk_delta: true }, support_lazy_fetch_stream: true, is_ai_playground: false, is_old_user: true, general_task_param: general, recovery_option: { is_recovery: false, req_create_time_sec: Math.floor(Date.now() / 1000), append_sse_event_scene: 0 }, message_storage_type: 0, related_deleted_message_ids: {}, connector_info_list: [], model_config: { model_item_key: "0", model_extra_params: {}, reasoning_effort: 5 }, aggregate_params: { mention_skill_list: "[]", mention_plugin_list: JSON.stringify(pluginList), mention_ext: "[{}]", conversation_mode: "", mode_id: "1", model_item_key: "0", agent_mode: "2", reasoning_effort: "5", provider_id: "" } }, user_context: [], ext: { agent_mode: "2", use_deep_think: "0", general_task_param: JSON.stringify(general), collection_id: "", is_finish: "1", commerce_credit_config_enable: "0" } });
 }
 
 export const responseTextScript = `(value) => { const texts = []; const visit = (item) => { if (Array.isArray(item)) { for (const child of item) visit(child); return; } if (!item || typeof item !== 'object') return; if (item.text_block && typeof item.text_block.text === 'string') texts.push(item.text_block.text); for (const child of Object.values(item)) visit(child); }; visit(value); return texts; }`;
@@ -130,10 +139,17 @@ export class DoubaoCdpClient implements DoubaoClient {
   async direct(text: string, signal?: AbortSignal): Promise<string> {
     return (await this.complete(text, signal)).text;
   }
-  async complete(text: string, signal?: AbortSignal): Promise<AgentResponse> {
-    await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList)));
-    const deadline = Date.now() + this.options.timeoutMs;
+  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<AgentResponse> {
+    validateAttachments(attachments);
+    for (const item of attachments ?? []) {
+      if (item.contentType.toLowerCase().startsWith("video/")) throw new Error("豆包桌面端不支持视频附件输入");
+      if (!/\.(pdf|txt|csv|docx?|xlsx?|pptx?|md|mobi|epub|png|jpe?g|webp|py|java|js|ts|c|cpp|h|hpp|cc|cxx|html|css|php|rb|pl|sh|bash|swift|kt|kts|ktm|go|dart|scala|cs|aspx|xaml|vue|mod|proto|tsx|jsx|rs|json|yaml|yml|xml|env|config|properties|ini|toml|plist|markdown|adoc|feature|sum|bat|cmd|ps1|vbs|lua|vmx|vbox|dockerfile)$/i.test(attachmentFilename(item.filename))) throw new Error("豆包桌面端不支持此文件类型");
+    }
     const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
+    if (requestSignal.aborted) throw new Error("请求已取消");
+    const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
+    await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList, uploaded)));
+    const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
       await sleep(1000, requestSignal);
       const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue;
@@ -145,6 +161,35 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (images.length || reply) return { text: reply || "图片已生成。", ...(images.length ? { images } : {}) };
     }
     throw new Error("等待豆包回复超时");
+  }
+  private async uploadAttachments(attachments: AgentAttachment[], signal: AbortSignal): Promise<DoubaoUploadedAttachment[]> {
+    const token = randomUUID();
+    const items = attachments.map((item, index) => ({ name: attachmentFilename(item.filename), uploadName: `${token}-${index}-${attachmentFilename(item.filename)}`, type: item.contentType, size: item.data.byteLength, base64: Buffer.from(item.data).toString("base64") }));
+    let uploadError: unknown;
+    try {
+      const started = await this.evaluate(buildUploadInjection(items));
+      if (started !== "started") throw new Error(String(started));
+      const deadline = Date.now() + Math.min(this.options.timeoutMs, 90_000);
+      while (Date.now() < deadline) {
+        await sleep(500, signal);
+        const states = await this.evaluate(`(${uploadStateScript})()`) as DoubaoUploadedAttachment[];
+        const own = items.map(item => states.find(state => state.fileName === item.uploadName && state.size === item.size));
+        if (own.some(item => item && /error|fail/i.test(item.status ?? ""))) throw new Error("豆包附件上传或解析失败");
+        if (own.every(item => item?.fileKey && item.status === "Normal" && (item.type === "image" || item.parseState === 1))) {
+          return own.map((item, index) => ({ ...item!, fileName: items[index].name }));
+        }
+      }
+      throw new Error("等待豆包附件上传或解析超时");
+    } catch (error) {
+      uploadError = error;
+      throw error;
+    } finally {
+      try { await this.evaluate(`(${cleanupUploadScript})(${JSON.stringify(items.map(item => item.uploadName))})`); }
+      catch (cleanupError) {
+        if (uploadError) throw new AggregateError([uploadError, cleanupError], "豆包附件上传失败，且清理附件草稿失败");
+        throw cleanupError;
+      }
+    }
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { if (!this.socket) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { this.socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
