@@ -49,6 +49,20 @@
 
 本机原始证据为 `/tmp/chatgpt-aid-formal-yufRh2/result.json`、`dom-observation.json`、`desktop-readback.json`；输入及补取输出分别落盘于该目录的 `input/`、`desktop-output/`。仓库保留不含随机串、分享令牌或地址的结构化记录：[正式 AID 证据](2026-10-20-chatgpt-aid-formal.json)。
 
-## 尚未证实的链路
+## 修复后正式 AID 闭环通过
 
-正式 AID 已确认三附件上传、入站、模型读取及复制，但首次请求在会话确认处失败，尚未完成最终附件回传与生产 helper 下载闭环。上面的只读补取不代表完整 AID 端到端链路。MP4 字节往返一致只证明文件传输，本次没有验证模型理解视频画面或音频内容。全程没有生成图片或视频。
+修复通过回归后，整合流程通过官方 API 热更新 ChatGPT 候选 1.0.8，未重启桌面。远端实际 `cdp-client.js` SHA-256 为 `bfd37052625c1732224838087edfdf279855635734f356006249734effdeb0dc`，`index.js` 为 `03428457ca7eee05b4d6f43a0fe422d252443d9971f93486c3390fba544c7e66`，与最终独立包一致。运行时清单、npm 清单及插件 JSON 均为 1.0.8。
+
+只执行一次授权复验，逐字节复用首次输入的 TXT、PNG、MP4，使用新的唯一话题 `chatgpt-aid-formal-b17cf905-0a78-4ee7-8ec0-58e63055e605`。`2026-10-20T12:35:43.536Z` 经正式 SDK 发往 `codexapp.agentid.cn`，消息 ID 为 `m-383497e73c534965a22a1104c4a708f6`。`12:36:12Z` 起从该来源、该话题收到三条正式回传，SDK `payload.type` 分别为 `file`、`image`、`video`；三个实际文件名也都与输入相同。TXT 校验串在回复中匹配，提示词始终未包含该串。
+
+使用整合区生产 `normalizeAunMessage` 解析引用、`downloadAunAttachments` 下载，在独立 `output/` 目录落盘后重新读取，逐个计算 SHA-256 并执行 `Buffer.equals`，全部一致。5 MiB MP4 触发 SDK `storage.get_object` 的 65,536 字节内联限制后，生产 helper 自动使用下载票据成功获取完整文件，没有手动替换引用、绕过校验或单独补传文件。`2026-10-20T12:36:13.684Z` 正式闭环验收通过；完成后仍在同一 `local` 验收会话，输入框无草稿、无附件、无 Stop 按钮、无残留验收缓存。
+
+| 文件 | SDK 回传类型 | 输入/输出字节数 | 输入与落盘输出 SHA-256 | 逐字节比较 |
+| --- | --- | ---: | --- | --- |
+| `chatgpt-formal.txt` | `file` | 53 / 53 | `dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0` | 相同 |
+| `chatgpt-formal.png` | `image` | 97 / 97 | `becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98` | 相同 |
+| `chatgpt-formal.mp4` | `video` | 5,287,422 / 5,287,422 | `3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427` | 相同 |
+
+完整本机复验证据为 `/tmp/chatgpt-aid-formal-tBZvT3/result.json`，输入及正式 AID 回传落盘分别位于同目录 `input/`、`output/`；仓库结构化证据同时保留首次失败和修复后成功记录。闭环覆盖 `devproj.agentid.cn → codexapp.agentid.cn → devproj.agentid.cn` 的正式 SDK 发送、生产入站、桌面文件复制、生产产物读取、正式回传、生产下载和独立落盘校验。
+
+MP4 字节往返一致只证明文件传输，本次没有验证模型理解视频画面或音频内容。全程没有生成图片或视频。
