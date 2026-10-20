@@ -363,7 +363,7 @@ export class QwenCdpClient implements QwenClient {
     })()`);
     let encoded = "[]";
     for (let attempt = 0; attempt < 12; attempt++) {
-      encoded = String(await this.evaluate(collectArtifacts) ?? "[]");
+      encoded = String(await this.evaluateArtifactResult(collectArtifacts, sessionUrl) ?? "[]");
       if (encoded !== "[]") break;
       await wait(250);
     }
@@ -374,7 +374,7 @@ export class QwenCdpClient implements QwenClient {
     const addresses = files.map((item) => normalizeQwenImageUrl(item.address!)).filter((value): value is string => Boolean(value)).slice(0, Math.max(0, MAX_ATTACHMENTS - dataImages.length));
     const attachments: AgentAttachment[] = dataImages.map((item) => ({ kind: "image", data: item.image!.data, filename: attachmentFilename(item.filename || `qwen-${randomUUID()}.jpg`), contentType: item.image!.contentType }));
     if (!addresses.length) { validateAttachments(attachments); return attachments; }
-    const downloaded = await this.evaluate(`(async () => {
+    const downloaded = await this.evaluateArtifactResult(`(async () => {
       if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
       const urls = ${JSON.stringify(addresses)}; const result = []; let total = 0;
       for (const url of urls) {
@@ -387,8 +387,8 @@ export class QwenCdpClient implements QwenClient {
         result.push({ url, data: btoa(binary), contentType: response.headers.get('content-type')?.split(';')[0] || '' });
       }
       return result;
-    })()`);
-    for (const item of downloaded as Array<{ url: string; data: string; contentType: string }>) {
+    })()`, sessionUrl) as Array<{ url: string; data: string; contentType: string }>;
+    for (const item of downloaded) {
       const data = new Uint8Array(Buffer.from(item.data, "base64"));
       const contentType = detectImageContentType(data);
       const filename = attachmentFilename(decodeURIComponent(new URL(item.url).pathname.split("/").pop() || `qwen-${randomUUID()}.jpg`));
@@ -403,6 +403,35 @@ export class QwenCdpClient implements QwenClient {
     attachments.splice(0, attachments.length, ...unique.values());
     validateAttachments(attachments);
     return attachments;
+  }
+
+  /** 将页面结果留在本轮临时缓存，避免图片或视频超过 CDP 单条响应上限。 */
+  private async evaluateArtifactResult(expression: string, sessionUrl: string): Promise<unknown> {
+    const cacheKey = `__mab_qwen_artifacts_${randomUUID()}`;
+    const maxLength = Math.ceil(MAX_TOTAL_ATTACHMENT_BYTES / 3) * 4 + 1_048_576;
+    try {
+      const length = await this.evaluate(`(async () => {
+        if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+        const encoded = JSON.stringify(await (${expression}));
+        if (typeof encoded !== 'string' || encoded.length > ${maxLength}) throw new Error('千问附件结果过大或无效');
+        window[${JSON.stringify(cacheKey)}] = encoded;
+        return encoded.length;
+      })()`);
+      if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0 || length > maxLength) throw new Error("千问附件编码长度无效");
+      const parts: string[] = [];
+      for (let offset = 0; offset < length; offset += 262_144) {
+        const end = Math.min(offset + 262_144, length);
+        const part = await this.evaluate(`(() => {
+          if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+          return window[${JSON.stringify(cacheKey)}]?.slice(${offset}, ${end});
+        })()`);
+        if (typeof part !== "string" || part.length !== end - offset) throw new Error("千问附件分块读取不完整");
+        parts.push(part);
+      }
+      return JSON.parse(parts.join(""));
+    } finally {
+      try { await this.evaluate(`delete window[${JSON.stringify(cacheKey)}]`); } catch { /* 断连时保留原始错误。 */ }
+    }
   }
 
   private onMessage(raw: string): void {
