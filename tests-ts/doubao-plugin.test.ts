@@ -4,9 +4,102 @@ import { runInNewContext } from "node:vm";
 import * as doubao from "../src-ts/plugins/doubao/cdp-client";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
+import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/doubao/attachments";
 
 const imageUrl = "https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc_gen_image/test.png?signature=test";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+
+test("豆包原生上传保护已有草稿，并只清理本次唯一文件名", () => {
+  const items = [{ name: "marker.txt", uploadName: "unique-marker.txt", type: "text/plain", size: 6, base64: "bWFya2Vy" }];
+  const input: any = { dispatchEvent() { assert.equal(this.files[0].name, "unique-marker.txt"); } };
+  let draft = "未发送正文";
+  let area: any;
+  const page = { document: { querySelector(selector: string) { return selector.includes("contenteditable") ? { textContent: draft } : selector.includes("attachment_area") ? area : input; } },
+    atob, Uint8Array, Event, File: class { constructor(_parts: unknown, readonly name: string) {} },
+    DataTransfer: class { files: any[] = []; items = { add: (file: any) => this.files.push(file) }; },
+    MouseEvent: class {},
+  };
+  assert.match(runInNewContext(buildUploadInjection(items), page), /未发送草稿/);
+  draft = "";
+  assert.equal(runInNewContext(buildUploadInjection(items), page), "started");
+  assert.equal(Object.hasOwn(input, "files"), false);
+  const deleted: number[] = [];
+  area = { __reactFiberTest: { memoizedProps: { attachmentStates: [{ fileName: "unique-marker.txt" }, { fileName: "用户新上传.txt" }] } }, querySelectorAll: () => [0, 1].map(index => ({ dispatchEvent() { deleted.push(index); } })) };
+  assert.match(runInNewContext(buildUploadInjection(items), page), /未发送草稿/);
+  runInNewContext(`(${cleanupUploadScript})(["unique-marker.txt"])`, page);
+  assert.deepEqual(deleted, [0]);
+});
+
+test("豆包附件按原生附件块传递文件和图片，保留独立文本消息", () => {
+  const uploaded = [
+    { type: "file", fileName: "marker.txt", fileKey: "tos/file.txt", localKey: "file-key", size: 27, parseState: 1 },
+    { type: "image", fileName: "colors.png", fileKey: "tos/image.png", localKey: "image-key", size: 100, imageWidth: 64, imageHeight: 64 },
+  ];
+  const body = JSON.parse((requestBody as any)("读取附件", "conversation", "bot", [], uploaded));
+  assert.equal(body.messages.length, 2);
+  const block = body.messages[0].content_block[0];
+  assert.equal(block.block_type, 10052);
+  const [file, image] = block.content.attachment_block.attachments;
+  assert.deepEqual(file.file, { uri: "tos/file.txt", url: "", file_type: 0, name: "marker.txt", size: 27 });
+  assert.equal(file.type, 3);
+  assert.equal(file.parse_state, 1);
+  assert.equal(image.type, 1);
+  assert.equal(image.image.uri, "tos/image.png");
+  assert.equal(image.image.image_ori.width, 64);
+  assert.equal(body.messages[1].content_block[0].content.text_block.text, "读取附件");
+});
+
+test("豆包插件声明附件输入并向完整客户端传递附件，旧客户端明确拒绝", async () => {
+  const attachment = { kind: "file" as const, data: Buffer.from("marker"), filename: "marker.txt", contentType: "text/plain" };
+  let received: unknown;
+  const client = { async connect() {}, async close() {}, connected: () => true, direct: async () => "文本", complete: async (_text: string, _signal?: unknown, items?: unknown) => { received = items; return { text: "已读取" }; } };
+  const plugin = new DoubaoPlugin(client);
+  try {
+    await plugin.activate({ config: {} });
+    assert.equal((plugin as any).attachmentInput, true);
+    await plugin.handle({ task: "读取附件", attachments: [attachment] });
+    assert.deepEqual(received, [attachment]);
+  } finally { await plugin.deactivate(); }
+  const legacy = new DoubaoPlugin({ ...client, complete: undefined });
+  try {
+    await legacy.activate({ config: {} });
+    await assert.rejects(legacy.handle({ task: "读取附件", attachments: [attachment] }), /不支持附件/);
+  } finally { await legacy.deactivate(); }
+});
+
+test("豆包在访问页面前明确拒绝视频与不支持的文件类型", async () => {
+  const client = new DoubaoCdpClient();
+  for (const [filename, contentType, error] of [["clip.mp4", "video/mp4", /不支持视频/], ["archive.zip", "application/zip", /不支持.*文件类型/]] as const) {
+    await assert.rejects((client.complete as any)("读取附件", undefined, [{ kind: "file", data: Buffer.from("data"), filename, contentType }]), error);
+  }
+});
+
+test("豆包上传和清理同时失败时保留两个错误", async () => {
+  const client = new DoubaoCdpClient({ timeoutMs: 3000 }) as any;
+  let uploadName = "";
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("const transfer = new DataTransfer")) { uploadName = expression.match(/"uploadName":"([^"]+)"/)![1]; return "started"; }
+    if (expression.includes("names.includes")) throw new Error("清理测试失败");
+    return [{ fileName: uploadName, size: 6, status: "Error" }];
+  };
+  await assert.rejects(client.uploadAttachments([{ kind: "file", data: Buffer.from("marker"), filename: "marker.txt", contentType: "text/plain" }], new AbortController().signal), (error: unknown) => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(String(error.errors[0]), /上传或解析失败/);
+    assert.match(String(error.errors[1]), /清理测试失败/);
+    return true;
+  });
+});
+
+test("豆包上传启动阶段异常也清理本次附件", async () => {
+  const client = new DoubaoCdpClient() as any;
+  let cleaned = false;
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("names.includes")) { cleaned = true; return "cleaned"; }
+    throw new Error("上传启动失败");
+  };
+  await assert.rejects(client.uploadAttachments([{ kind: "file", data: Buffer.from("marker"), filename: "marker.txt", contentType: "text/plain" }], new AbortController().signal), /上传启动失败/);
+  assert.equal(cleaned, true);
+});
 
 test("豆包只提取生成完成的图片并去重，排除会话头像", () => {
   const extract = new Function(`return (${(doubao as any).responseImagesScript})`)();
