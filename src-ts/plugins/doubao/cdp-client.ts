@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentAttachment, AgentImage, AgentResponse } from "../../agent";
-import { attachmentFilename, validateAttachments } from "../../attachments";
+import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
@@ -77,33 +77,102 @@ export const responseImagesScript = `(value) => {
   visit(value); return [...urls];
 }`;
 
-export async function downloadDoubaoImage(address: string, fetchImpl: typeof fetch = fetch, signal?: AbortSignal): Promise<AgentImage> {
-  const url = new URL(address);
-  if (url.protocol !== "https:" || !/^p\d+-flow-imagex-sign\.byteimg\.com$/.test(url.hostname) || url.username || url.password || (url.port && url.port !== "443")) throw new Error("豆包图片地址无效");
+export interface DoubaoArtifact { kind: "image" | "video" | "file"; url?: string; vid?: string; uri?: string; filename?: string; }
+
+// 只读取平台原生产物块，不将正文链接、封面或本地路径当作附件。
+export const responseArtifactsScript = `(value) => {
+  const artifacts = [], seen = new Set(); let pending = false, failed = false;
+  const add = (item) => { const key = JSON.stringify(item); if (!seen.has(key)) { seen.add(key); artifacts.push(item); } };
+  const visit = (item) => {
+    if (Array.isArray(item)) { for (const child of item) visit(child); return; }
+    if (!item || typeof item !== 'object') return;
+    const type = Number(item.block_type), content = item.content || item.content_obj;
+    if (type === 2074) {
+      for (const creation of (content?.creation_block || content)?.creations || []) {
+        const image = creation.image, video = creation.video;
+        if (image?.status === 2 && item.is_finish === true && image.image_ori?.url) add({ kind: 'image', url: image.image_ori.url });
+        if (image && (image.status === 1 || item.is_finish === false)) pending = true;
+        if (video?.status === 3 && item.is_finish === true) {
+          if (video.vid || video.download_url) add({ kind: 'video', ...(video.vid ? { vid: video.vid } : {}), ...(video.download_url ? { url: video.download_url } : {}) });
+        } else if (video && (video.status === 1 || video.status === 2 || item.is_finish === false)) pending = true;
+        if (video?.status === 4) failed = true;
+      }
+    }
+    if (type === 10020) {
+      const file = content?.file_block || content;
+      if (file?.name && (file.uri || file.url)) {
+        if (item.is_finish === true) add({ kind: 'file', filename: file.name, ...(file.uri ? { uri: file.uri } : {}), ...(file.url ? { url: file.url } : {}) });
+        else pending = true;
+      }
+    }
+    for (const child of Object.values(item)) visit(child);
+  };
+  visit(value); return { artifacts, pending, ...(failed ? { failed: true } : {}) };
+}`;
+
+// 异步生成会另发消息，必须通过本轮问题引用关联，不能拿当前页面最近的任意媒体。
+export const currentResponseArtifactsScript = String.raw`(conversationId, questionIds, messageIds) => {
+  if (location.pathname !== '/chat/' + conversationId) return { artifacts: [], pending: true };
+  const messages = new Map();
+  for (const el of document.querySelectorAll('[data-testid=receive_message]')) {
+    const key = Object.keys(el).find(key => key.startsWith('__reactFiber'));
+    for (let fiber = el[key], index = 0; fiber && index < 18; fiber = fiber.return, index++) {
+      const props = fiber.memoizedProps;
+      const message = [props?.message, props?.data, props?.item, props?.value].find(value => value?.message_id && value.conversation_id === conversationId);
+      if (!message) continue;
+      // 原生引用 ID 可能超出安全整数范围，从原始字符串提取以免 JSON.parse 舍入。
+      const reference = message.ext?.reference_info;
+      const match = typeof reference === 'string' ? reference.match(/"referenced_message_id"\s*:\s*(?:"([^"\n]+)"|(\d+))/) : null;
+      const questionId = match?.[1] || match?.[2];
+      if (messageIds.includes(message.message_id) || questionIds.includes(questionId)) messages.set(message.message_id, message.content_blocks_v2 || message.content_blocks || message.content_block || []);
+      break;
+    }
+  }
+  return (${responseArtifactsScript})([...messages.values()]);
+}`;
+
+export async function downloadDoubaoArtifact(item: DoubaoArtifact, fetchImpl: typeof fetch = fetch, signal?: AbortSignal, budget = MAX_ATTACHMENT_BYTES): Promise<AgentAttachment> {
+  const label = item.kind === "image" ? "图片" : item.kind === "video" ? "视频" : "文件";
+  let url: URL;
+  try { url = new URL(item.url ?? ""); } catch { throw new Error(`豆包${label}地址无效`); }
+  const trusted = item.kind === "image" ? /^p\d+-flow-imagex-sign\.byteimg\.com$/.test(url.hostname)
+    : item.kind === "video" ? /^v\d+-(?:vdl\.doubao\.com|show\.douyinvod\.com)$/.test(url.hostname)
+    : /^p\d+-flow-sign\.byteimg\.com$/.test(url.hostname);
+  if (url.protocol !== "https:" || !trusted || url.username || url.password || (url.port && url.port !== "443")) throw new Error(`豆包${label}地址无效`);
+  const filename = item.kind === "file" ? attachmentFilename(item.filename ?? "") : "";
+  const limit = Math.min(MAX_ATTACHMENT_BYTES, budget);
+  if (limit <= 0) throw new Error("豆包附件总大小过大（上限 64 MiB）");
   const response = await fetchImpl(url.href, { redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`下载豆包图片 HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`下载豆包${label} HTTP ${response.status}`);
   const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
   const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as Record<string, string>)[contentType];
-  if (!extension) throw new Error("豆包图片类型不支持");
-  const limit = 32 * 1024 * 1024;
-  if (Number(response.headers.get("content-length")) > limit) { await response.body?.cancel(); throw new Error("豆包图片过大（上限 32 MiB）"); }
+  if ((item.kind === "image" && !extension) || (item.kind === "video" && contentType !== "video/mp4") || !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(contentType)) {
+    await response.body?.cancel(); throw new Error(`豆包${label}类型不支持`);
+  }
+  const oversized = () => new Error(`豆包${label}过大（单项上限 32 MiB，总计上限 64 MiB）`);
+  if (Number(response.headers.get("content-length")) > limit) { await response.body?.cancel(); throw oversized(); }
   const reader = response.body?.getReader();
-  if (!reader) throw new Error("豆包图片内容为空");
+  if (!reader) throw new Error(`豆包${label}内容为空`);
   const chunks: Uint8Array[] = []; let size = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read(); if (done) break;
       size += value.byteLength;
-      if (size > limit) { await reader.cancel(); throw new Error("豆包图片过大（上限 32 MiB）"); }
+      if (size > limit) { await reader.cancel(); throw oversized(); }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
   const data = Buffer.concat(chunks);
-  const valid = contentType === "image/png" ? data.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-    : contentType === "image/jpeg" ? data.subarray(0, 3).toString("hex") === "ffd8ff"
-    : data.subarray(0, 4).toString() === "RIFF" && data.subarray(8, 12).toString() === "WEBP";
-  if (!valid) throw new Error("豆包图片内容与类型不符");
-  return { data, contentType, filename: `doubao-${randomUUID()}.${extension}` };
+  if (item.kind === "image" && detectImageContentType(data) !== contentType) throw new Error("豆包图片内容与类型不符");
+  if (contentType === "video/mp4" && (data.length < 12 || data.subarray(4, 8).toString() !== "ftyp")) throw new Error("豆包视频内容与类型不符");
+  const result: AgentAttachment = { kind: item.kind === "image" ? "image" : "file", data, contentType, filename: filename || `doubao-${randomUUID()}.${item.kind === "image" ? extension : "mp4"}` };
+  validateAttachments([result]);
+  return result;
+}
+
+export async function downloadDoubaoImage(address: string, fetchImpl: typeof fetch = fetch, signal?: AbortSignal): Promise<AgentImage> {
+  const { kind: _kind, ...image } = await downloadDoubaoArtifact({ kind: "image", url: address }, fetchImpl, signal);
+  return image;
 }
 
 export class DoubaoCdpClient implements DoubaoClient {
@@ -113,16 +182,29 @@ export class DoubaoCdpClient implements DoubaoClient {
   private readonly pending = new Map<number, Pending>();
   private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList">> & Pick<DoubaoClientOptions, "fetchImpl">;
   constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; }
-  connected(): boolean { return Boolean(this.socket); }
+  connected(): boolean { return this.socket?.readyState === 1; }
   async connect(): Promise<void> {
-    if (this.socket) return;
+    if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
+    if (this.connected()) return;
     const response = await (this.options.fetchImpl ?? fetch)(`http://127.0.0.1:${this.options.port}/json`);
     if (!response.ok) throw new Error(`豆包 CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
     const page = targets.find(t => t.type === "page" && (t.url ?? "").includes(`/chat/${this.options.conversationId}`)) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("doubao-chat/chat")) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("/chat/"));
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到豆包 chat 页面（CDP ${this.options.port}）`);
     const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket; socket.onmessage = event => this.onMessage(String(event.data));
-    await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("豆包 CDP WebSocket 连接失败")); });
+    await new Promise<void>((resolve, reject) => {
+      const disconnect = (error: Error) => {
+        if (this.socket === socket) {
+          this.socket = undefined;
+          for (const pending of this.pending.values()) pending.reject(error);
+          this.pending.clear();
+        }
+        reject(error);
+      };
+      socket.onopen = () => resolve();
+      socket.onclose = () => disconnect(new Error("豆包 CDP 已断开"));
+      socket.onerror = () => { disconnect(new Error("豆包 CDP WebSocket 连接失败")); socket.close(); };
+    });
   }
   async cancel(): Promise<void> {
     this.closeController.abort();
@@ -147,18 +229,36 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
     const requestSignal = signal ? AbortSignal.any([signal, this.closeController.signal]) : this.closeController.signal;
     if (requestSignal.aborted) throw new Error("请求已取消");
+    await this.connect();
+    if (requestSignal.aborted) throw new Error("请求已取消");
     const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
     await this.evaluate(buildInjection(requestBody(text, this.options.conversationId, this.options.botId, this.options.pluginList, uploaded)));
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
       await sleep(1000, requestSignal);
       const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue;
-      const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string; images?: string[] };
+      const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[] };
+      if (parsed.failed) throw new Error("豆包媒体生成失败");
       if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`);
-      const images: AgentImage[] = [];
-      for (const address of new Set(parsed.images ?? [])) images.push(await downloadDoubaoImage(address, this.options.fetchImpl, requestSignal));
+      let artifacts = parsed.artifacts ?? [];
+      if (parsed.pending || parsed.expectVideo) {
+        const current = await this.evaluate(`(${currentResponseArtifactsScript})(${JSON.stringify(this.options.conversationId)}, ${JSON.stringify(parsed.questionIds ?? [])}, ${JSON.stringify(parsed.messageIds ?? [])})`) as { artifacts: DoubaoArtifact[]; pending: boolean; failed?: boolean };
+        if (current.failed) throw new Error("豆包媒体生成失败");
+        if (current.pending || !current.artifacts.length || (parsed.expectVideo && !current.artifacts.some(item => item.kind === "video"))) continue;
+        artifacts = [...artifacts, ...current.artifacts];
+      }
+      const unique = [...new Map(artifacts.map(item => [`${item.kind}:${item.vid || item.uri || item.url}`, item])).values()];
+      if (unique.length > MAX_ATTACHMENTS) throw new Error("豆包单条消息最多返回 8 个附件");
+      const resolved = unique.some(item => !item.url) ? await this.evaluate(buildResolveArtifactsInjection(unique), true) as DoubaoArtifact[] : unique;
+      const output: AgentAttachment[] = []; let total = 0;
+      for (const item of resolved) {
+        const downloaded = await downloadDoubaoArtifact(item, this.options.fetchImpl, requestSignal, MAX_TOTAL_ATTACHMENT_BYTES - total);
+        total += downloaded.data.byteLength; output.push(downloaded);
+      }
+      validateAttachments(output);
+      const images = output.filter(item => item.kind === "image").map(({ kind: _kind, ...image }) => image);
       const reply = cleanDoubaoReply(parsed.reply ?? "", text);
-      if (images.length || reply) return { text: reply || "图片已生成。", ...(images.length ? { images } : {}) };
+      if (output.length || reply) return { text: reply || "附件已生成。", ...(output.length ? { attachments: output } : {}), ...(images.length ? { images } : {}) };
     }
     throw new Error("等待豆包回复超时");
   }
@@ -192,12 +292,35 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
   }
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
-  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { if (!this.socket) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { this.socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
-  private async evaluate(expression: string): Promise<unknown> { const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: false }); if (response.result?.exceptionDetails) throw new Error(`豆包页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`); return response.result?.result?.value; }
+  private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { const socket = this.socket; if (!socket || !this.connected()) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
+  private async evaluate(expression: string, awaitPromise = false): Promise<unknown> { const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }); if (response.result?.exceptionDetails) throw new Error(`豆包页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`); return response.result?.result?.value; }
+}
+
+function buildResolveArtifactsInjection(artifacts: DoubaoArtifact[]): string {
+  return `(async () => {
+    const result = [];
+    for (const item of ${JSON.stringify(artifacts)}) {
+      if (item.url) { result.push(item); continue; }
+      const path = item.kind === 'video' ? '/samantha/video/get_play_info' : '/alice/message/get_file_url';
+      const url = new URL(window.__mab_doubao_request_url);
+      if (url.origin !== 'https://www.doubao.com') throw new Error('豆包产物接口地址无效');
+      url.pathname = path; url.hash = '';
+      const body = item.kind === 'video' ? { vid: item.vid } : { uris: [item.uri], type: 'file' };
+      const response = await fetch(url.href, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify(body), signal: window.__mab_doubao_controller.signal });
+      if (!response.ok) throw new Error('豆包产物地址解析 HTTP ' + response.status);
+      const parsed = await response.json();
+      if (parsed.code !== 0) throw new Error('豆包产物地址解析失败');
+      const info = item.kind === 'video' ? parsed.data?.play_infos?.[0] : parsed.data?.file_urls?.find(value => value.uri === item.uri);
+      const address = item.kind === 'video' ? info?.main || info?.backup : info?.main_url || info?.back_url;
+      if (typeof address !== 'string' || !address) throw new Error('豆包产物缺少下载地址');
+      result.push({ ...item, url: address });
+    }
+    return result;
+  })()`;
 }
 
 function buildInjection(body: string): string {
-  const url = "https://www.doubao.com/chat/completion?aid=582478&channel=win&chromium_version=147.0.7727.149&client_platform=pc_client&device_id=2750296938275162&device_platform=web&doubao_device_platform=desktop&doubao_pc_version=2.30.4&fp=verify_2750296938275162&language=zh&pc_version=2.30.4&pkg_type=release_version&real_aid=582478&region=CN&runtime=web&runtime_version=3.37.7&samantha_web=1&sys_region=CN&tea_uuid=2750296938275162&tz_name=Asia%2FShanghai&use-olympus-account=1&version_code=20800&web_platform=desktop";
+  const url = "https://www.doubao.com/chat/completion?aid=582478&channel=win&client_platform=pc_client&device_platform=web&doubao_device_platform=desktop&language=zh&pkg_type=release_version&real_aid=582478&region=CN&runtime=web&samantha_web=1&sys_region=CN&tz_name=Asia%2FShanghai&use-olympus-account=1&version_code=20800&web_platform=desktop";
   return String.raw`(() => {
     window.__mab_doubao_result = null;
     window.__mab_doubao_controller?.abort();
@@ -205,19 +328,59 @@ function buildInjection(body: string): string {
     const merge = ${mergeDoubaoReply.toString()};
     (async () => {
       try {
-        let webId = '', tabId = '';
-        for (const entry of performance.getEntriesByType('resource')) { try { const u = new URL(entry.name); if (u.host === 'www.doubao.com') { webId ||= u.searchParams.get('web_id') || ''; tabId ||= u.searchParams.get('web_tab_id') || ''; } } catch {} if (webId && tabId) break; }
-        webId ||= '7689385646880933426'; tabId ||= '98f6fc8e-a1f7-4585-aa08-89b9a10aa451';
-        let requestUrl = ${JSON.stringify(url)} + '&web_id=' + encodeURIComponent(webId) + '&web_tab_id=' + encodeURIComponent(tabId);
-        for (const entry of performance.getEntriesByType('resource')) if (entry.name.includes('/chat/completion?')) requestUrl = entry.name;
-        const response = await fetch(requestUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)}, signal: window.__mab_doubao_controller.signal });
+        const requestUrl = new URL(${JSON.stringify(url)});
+        const resources = [];
+        for (const entry of performance.getEntriesByType('resource')) { try { const u = new URL(entry.name); if (u.origin === requestUrl.origin) resources.push(u); } catch {} }
+        resources.reverse();
+        // 优先读取客户端原生请求，避免复用插件上次注入的旧版参数。
+        const sources = [...resources.filter(u => u.pathname !== '/chat/completion'), ...resources.filter(u => u.pathname === '/chat/completion')];
+        for (const key of [...requestUrl.searchParams.keys(), 'device_id', 'tea_uuid', 'fp', 'pc_version', 'doubao_pc_version', 'chromium_version', 'runtime_version', 'web_id', 'web_tab_id']) {
+          const value = sources.find(u => u.searchParams.get(key))?.searchParams.get(key);
+          if (value) requestUrl.searchParams.set(key, value);
+        }
+        const userAgent = navigator.userAgent;
+        const version = userAgent.match(/SamanthaDoubao\/([\d.]+)/i)?.[1];
+        const chromium = userAgent.match(/Chrome\/([\d.]+)/i)?.[1];
+        if (version) { requestUrl.searchParams.set('pc_version', version); requestUrl.searchParams.set('doubao_pc_version', version); }
+        if (chromium) requestUrl.searchParams.set('chromium_version', chromium);
+        window.__mab_doubao_request_url = requestUrl.href;
+        const response = await fetch(requestUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: ${JSON.stringify(body)}, signal: window.__mab_doubao_controller.signal });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const reader = response.body?.getReader(); if (!reader) throw new Error('响应无 body');
-        const decoder = new TextDecoder(); let buffer = '', reply = '', events = []; const images = new Set();
-        const consume = (block) => { const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || ''; const data = (block.match(/^data:\s*(.+)$/m) || [])[1] || ''; if (event) events.push(event); if (event === 'STREAM_ERROR') throw new Error((${doubaoStreamErrorMessage.toString()})(data)); if (!data) return; try { const json = JSON.parse(data); if (['STREAM_CHUNK', 'STREAM_MSG_NOTIFY', 'FULL_MSG_NOTIFY'].includes(event)) for (const url of (${responseImagesScript})(json)) images.add(url); if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || ''); if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text); if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text); if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''); } catch {} };
+        const decoder = new TextDecoder(); let buffer = '', reply = '', events = [], expectVideo = false;
+        const blocks = new Map(), questionIds = new Set(), messageIds = new Set();
+        const collect = (value) => {
+          if (!value || typeof value !== 'object') return;
+          if (value.ext?.has_video_gen === '1' || value.ext?.has_video_gen === 1) expectVideo = true;
+          if ([2074, 10020].includes(Number(value.block_type))) {
+            const key = value.block_id || value.id || value.block_type + ':' + JSON.stringify(value.content || value.content_obj);
+            const previous = blocks.get(key) || {};
+            blocks.set(key, { ...previous, ...value, ...(value.content ? { content: { ...previous.content, ...value.content } } : {}) });
+          }
+          for (const child of Object.values(value)) collect(child);
+        };
+        const consume = (block) => {
+          const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || '', data = (block.match(/^data:\s*(.+)$/m) || [])[1] || '';
+          if (event) events.push(event);
+          if (event === 'STREAM_ERROR') throw new Error((${doubaoStreamErrorMessage.toString()})(data));
+          if (!data) return;
+          let json; try { json = JSON.parse(data); } catch { return; }
+          const conversation = json.meta?.conversation_id || json.message?.conversation_id || json.ack_client_meta?.conversation_id;
+          if (conversation && conversation !== ${JSON.stringify(JSON.parse(body).client_meta.conversation_id)}) return;
+          collect(json);
+          if (event === 'SSE_ACK' && json.ack_client_meta?.conversation_id === ${JSON.stringify(JSON.parse(body).client_meta.conversation_id)}) for (const query of json.query_list || []) if (query.question_id) questionIds.add(String(query.question_id));
+          const meta = json.meta || json.message;
+          if (meta?.conversation_id === ${JSON.stringify(JSON.parse(body).client_meta.conversation_id)} && meta.user_type === 2 && meta.message_id) messageIds.add(String(meta.message_id));
+          if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || '');
+          if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text);
+          if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text);
+          if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || '');
+        };
         for (;;) { const item = await reader.read(); if (item.done) break; buffer += decoder.decode(item.value, { stream: true }).replace(/\r\n/g, '\n'); let index; while ((index = buffer.indexOf('\n\n')) >= 0) { consume(buffer.slice(0, index)); buffer = buffer.slice(index + 2); } }
         if (buffer.trim()) consume(buffer);
-        window.__mab_doubao_result = JSON.stringify({ ok: Boolean(reply.trim() || images.size), reply, images: [...images], reason: reply.trim() || images.size ? '' : 'SSE 未提取到文本或图片; events=' + events.slice(0, 20).join(',') });
+        const media = (${responseArtifactsScript})([...blocks.values()]);
+        const ok = Boolean(reply.trim() || media.artifacts.length || media.pending || expectVideo);
+        window.__mab_doubao_result = JSON.stringify({ ok, reply, ...media, expectVideo, questionIds: [...questionIds], messageIds: [...messageIds], reason: ok ? '' : 'SSE 未提取到文本或附件; events=' + events.slice(0, 20).join(',') });
       } catch (error) { window.__mab_doubao_result = JSON.stringify({ ok: false, reason: String(error) }); }
     })(); return 'started';
   })()`;

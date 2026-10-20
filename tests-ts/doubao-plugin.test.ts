@@ -109,6 +109,94 @@ test("豆包只提取生成完成的图片并去重，排除会话头像", () =>
   assert.deepEqual(extract(null), []);
 });
 
+test("豆包只收集本轮原生块中完成的图片、文件和视频，不读取正文地址或本地路径", () => {
+  const extract = new Function(`return (${(doubao as any).responseArtifactsScript})`)();
+  const image = { type: 1, id: "image-1", image: { status: 2, image_ori: { url: imageUrl } } };
+  const video = { type: 2, id: "video-1", video: { status: 3, vid: "video-id", download_url: "" } };
+  const imageBlock = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [image, video, video, { ...video, id: "pending", video: { status: 2, vid: "pending-id" } }] } } };
+  const fileBlock = { block_type: 10020, block_id: "file-1", is_finish: true, content: { file_block: { name: "output.txt", uri: "tos/output.txt", url: "", path: "C:/private/output.txt", type: "txt" } } };
+  const result = extract({ patch_op: [{ patch_value: { content_block: [imageBlock, fileBlock, fileBlock, { ...fileBlock, is_finish: false }, { ...fileBlock, content: { file_block: { name: "private.txt", path: "C:/private/private.txt" } } }, { block_type: 10000, content: { text_block: { text: "https://example.com/fake.mp4" } } }] } }] });
+  assert.deepEqual(result, {
+    artifacts: [{ kind: "image", url: imageUrl }, { kind: "video", vid: "video-id" }, { kind: "file", filename: "output.txt", uri: "tos/output.txt" }],
+    pending: true,
+  });
+  assert.deepEqual(extract({ block_type: 10020, is_finish: true, content_obj: { name: "second.csv", url: "https://example.com/second.csv", type: "csv" } }).artifacts, [{ kind: "file", filename: "second.csv", url: "https://example.com/second.csv" }]);
+  assert.deepEqual(extract({ ...imageBlock, is_finish: false }).artifacts, []);
+  assert.deepEqual(extract({ ...fileBlock, is_finish: false }), { artifacts: [], pending: true });
+  assert.deepEqual(extract({ block_type: 2074, is_finish: true, content_obj: { creations: [{ type: 2, video: { status: 4, vid: "failed" } }] } }), { artifacts: [], pending: false, failed: true });
+  assert.deepEqual(extract(null), { artifacts: [], pending: false });
+});
+
+test("豆包异步产物只匹配同会话、本轮回复或原始问题引用", () => {
+  const file = { block_type: 10020, is_finish: true, content_obj: { name: "result.txt", uri: "own-file" } };
+  const question = "59158521582734851";
+  const messages = [
+    { message_id: "old", conversation_id: "own", ext: { reference_info: '{"referenced_message_id":1}' }, content_block: [file] },
+    { message_id: "other", conversation_id: "other", ext: { reference_info: `{"referenced_message_id":${question}}` }, content_block: [file] },
+    { message_id: "later", conversation_id: "own", ext: { reference_info: `{"referenced_message_id":${question}}` }, content_block: [file] },
+  ];
+  const page = { location: { pathname: "/chat/own" }, document: { querySelectorAll: () => messages.map(message => ({ __reactFiberTest: { memoizedProps: { message } } })) } };
+  const result = runInNewContext(`(${(doubao as any).currentResponseArtifactsScript})("own", ["${question}"], [])`, page);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { artifacts: [{ kind: "file", filename: "result.txt", uri: "own-file" }], pending: false });
+  const unmatched = runInNewContext(`(${(doubao as any).currentResponseArtifactsScript})("own", ["different"], [])`, page);
+  assert.deepEqual(JSON.parse(JSON.stringify(unmatched)), { artifacts: [], pending: false });
+});
+
+test("豆包文件与视频下载限制可信域名、类型、字节和总预算", async () => {
+  const download = (doubao as any).downloadDoubaoArtifact;
+  assert.equal(typeof download, "function");
+  const videoUrl = "https://v11-vdl.doubao.com/test.mp4";
+  const fileUrl = "https://p3-flow-sign.byteimg.com/test.txt";
+  const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d6d703431", "hex");
+  const fetchVideo = async (_url: unknown, init: RequestInit) => { assert.equal(init.redirect, "error"); return new Response(mp4, { headers: { "content-type": "video/mp4" } }); };
+  const video = await download({ kind: "video", url: videoUrl }, fetchVideo);
+  assert.equal(video.kind, "file"); assert.equal(video.contentType, "video/mp4"); assert.deepEqual(video.data, mp4);
+  assert.match(video.filename, /\.mp4$/);
+  const file = await download({ kind: "file", url: fileUrl, filename: "../result.txt" }, async () => new Response("marker", { headers: { "content-type": "text/plain;charset=utf-8" } }));
+  assert.equal(file.filename, "result.txt"); assert.equal(file.contentType, "text/plain");
+  for (const url of ["http://127.0.0.1/test", "https://example.com/test", "https://v11-vdl.doubao.com.evil.com/test", "https://user:pass@p3-flow-sign.byteimg.com/test", "https://p3-flow-sign.byteimg.com:444/test"]) {
+    await assert.rejects(download({ kind: "file", url, filename: "result.txt" }, () => { assert.fail("非法地址不得请求"); }), /地址/);
+  }
+  await assert.rejects(download({ kind: "video", url: videoUrl }, async () => new Response("html", { headers: { "content-type": "video/mp4" } })), /内容与类型/);
+  await assert.rejects(download({ kind: "video", url: videoUrl }, async () => new Response(mp4, { headers: { "content-type": "text/html" } })), /类型/);
+  await assert.rejects(download({ kind: "file", url: fileUrl, filename: "result.txt" }, async () => new Response("marker", { headers: { "content-type": "text/plain", "content-length": "40000000" } })), /过大/);
+  await assert.rejects(download({ kind: "file", url: fileUrl, filename: "result.txt" }, async () => new Response("marker", { headers: { "content-type": "text/plain" } }), undefined, 3), /过大/);
+});
+
+test("豆包完整回复等待本轮异步视频，并将图片、文件、视频统一回传", async () => {
+  const videoUrl = "https://v26-show.douyinvod.com/video.mp4", fileUrl = "https://p3-flow-sign.byteimg.com/output.txt";
+  const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d6d703431", "hex");
+  const image = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ type: 1, image: { status: 2, image_ori: { url: imageUrl } } }] } } };
+  const file = { block_type: 10020, is_finish: true, content: { file_block: { uri: "own-file", name: "output.txt" } } };
+  const video = { block_type: 2074, is_finish: true, content_obj: { creations: [{ type: 2, video: { status: 3, vid: "own-video" } }] } };
+  const stream = [
+    ["STREAM_MSG_NOTIFY", { meta: { conversation_id: "other" }, content: { content_block: [{ ...file, content: { file_block: { uri: "other-file", name: "other.txt" } } }] } }],
+    ["SSE_ACK", { ack_client_meta: { conversation_id: "own" }, query_list: [{ question_id: "123" }] }],
+    ["STREAM_MSG_NOTIFY", { meta: { message_id: "reply", conversation_id: "own", user_type: 2 }, content: { content_block: [image, file], ext: { has_video_gen: "1" }, tts_content: "已提交生成" } }],
+    ["SSE_REPLY_END", {}],
+  ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+  const calls: string[] = [];
+  const message = { message_id: "later", conversation_id: "own", ext: { reference_info: '{"referenced_message_id":123}' }, content_block: [video] };
+  const page: any = { window: {}, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, location: { pathname: "/chat/own" }, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder,
+    document: { querySelectorAll: () => [{ __reactFiberTest: { memoizedProps: { message } } }] },
+    fetch: async (input: string, init: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/chat/completion") return new Response(stream);
+      calls.push(path);
+      if (path === "/alice/message/get_file_url") { assert.deepEqual(JSON.parse(String(init.body)), { uris: ["own-file"], type: "file" }); return new Response(JSON.stringify({ code: 0, data: { file_urls: [{ uri: "own-file", main_url: fileUrl }] } })); }
+      assert.equal(path, "/samantha/video/get_play_info"); assert.deepEqual(JSON.parse(String(init.body)), { vid: "own-video" });
+      return new Response(JSON.stringify({ code: 0, data: { play_infos: [{ main: videoUrl }] } }));
+    },
+  };
+  const client = new DoubaoCdpClient({ conversationId: "own", timeoutMs: 5000, fetchImpl: async (input) => new Response(String(input) === imageUrl ? png : String(input) === videoUrl ? mp4 : "marker", { headers: { "content-type": String(input) === imageUrl ? "image/png" : String(input) === videoUrl ? "video/mp4" : "text/plain" } }) }) as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, page);
+  const result = await client.complete("生成产物");
+  assert.equal(result.images.length, 1);
+  assert.deepEqual(result.attachments.map((item: any) => item.contentType).sort(), ["image/png", "text/plain", "video/mp4"]);
+  assert.deepEqual(calls.sort(), ["/alice/message/get_file_url", "/samantha/video/get_play_info"]);
+});
+
 test("豆包图片结果仍清理回复中重复的用户问题", () => {
   assert.equal((doubao as any).cleanDoubaoReply("生成宇航员橘猫图片已为你生成。", "生成宇航员橘猫图片"), "已为你生成。");
   assert.equal((doubao as any).cleanDoubaoReply("已生成图片。", "生成宇航员橘猫图片"), "已生成图片。");
@@ -125,8 +213,19 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   const original = globalThis.WebSocket;
   const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
   let stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
-  const page: any = { window: {}, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder, fetch: async () => new Response(stream) };
+  const requests: URL[] = [];
+  const page: any = {
+    window: {}, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" },
+    performance: { getEntriesByType: () => [
+      { name: "https://www.doubao.com/settings?pc_version=2.32.6&device_id=current-device&tea_uuid=current-device&web_id=current-web&web_tab_id=current-tab" },
+      { name: "https://www.doubao.com/chat/completion?pc_version=2.30.4&device_id=old-device" },
+      { name: "https://evil.example/chat/completion?device_id=untrusted" },
+    ] },
+    URL, AbortController, TextDecoder,
+    fetch: async (address: string) => { requests.push(new URL(address)); return new Response(stream); },
+  };
   class TestWebSocket {
+    readyState = 1;
     onopen?: () => void;
     onmessage?: (event: { data: string }) => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -155,6 +254,12 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
     assert.deepEqual(Buffer.from(result.images[0].data), png);
     assert.equal(result.images[0].contentType, "image/png");
     assert.equal(downloads, 1);
+    assert.equal(requests[0].origin, "https://www.doubao.com");
+    assert.equal(requests[0].searchParams.get("pc_version"), "2.32.6");
+    assert.equal(requests[0].searchParams.get("doubao_pc_version"), "2.32.6");
+    assert.equal(requests[0].searchParams.get("device_id"), "current-device");
+    assert.equal(requests[0].searchParams.get("web_id"), "current-web");
+    page.navigator.userAgent = "Chrome/148.0.1.2 SamanthaDoubao/2.33.0";
     const chunks = ["天空是蓝色。海水也是", "蓝色", "，这是光散射的结果。"];
     for (const event of ["CHUNK_DELTA", "STREAM_CHUNK"]) {
       stream = chunks.map(text => `event: ${event}\ndata: ${JSON.stringify(event === "CHUNK_DELTA" ? { text } : { patch_op: [{ patch_value: { tts_content: text } }] })}\n\n`).join("");
@@ -162,6 +267,8 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
       const reply = await client.complete("请继续");
       assert.equal(reply.text, chunks.join(""), event);
       assert.equal(reply.images?.length, 1);
+      assert.equal(requests.at(-1)?.searchParams.get("pc_version"), "2.33.0");
+      assert.equal(requests.at(-1)?.searchParams.get("chromium_version"), "148.0.1.2");
     }
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
@@ -234,6 +341,7 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
   const original = globalThis.WebSocket;
   const messages: string[] = [];
   class TestWebSocket {
+    readyState = 1;
     onopen?: () => void;
     onmessage?: (event: { data: string }) => void;
     constructor(_url: string) { queueMicrotask(() => this.onopen?.()); }
@@ -256,4 +364,64 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
     assert.match(await pending, /请求已取消/);
     client.close();
   } finally { globalThis.WebSocket = original; }
+});
+
+test("豆包更新断开 CDP 后清理待响应命令，下次请求连接新页面", async () => {
+  const original = globalThis.WebSocket;
+  const sockets: TestWebSocket[] = [];
+  const prompts: string[] = [];
+  class TestWebSocket {
+    readyState = 0;
+    onopen?: () => void;
+    onclose?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(readonly url: string) {
+      sockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(raw: string) {
+      const request = JSON.parse(raw);
+      const expression = request.params.expression;
+      if (expression === "等待旧页面") return;
+      if (expression.includes("new AbortController()")) prompts.push(expression);
+      const value = expression === "window.__mab_doubao_result" ? JSON.stringify({ ok: true, reply: "连接已恢复" }) : "started";
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value } } }) }));
+    }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
+  let discoveries = 0;
+  const client = new DoubaoCdpClient({ timeoutMs: 2000, fetchImpl: async () => new Response(JSON.stringify([
+    { type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: `ws://page-${++discoveries}` },
+  ])) });
+  try {
+    await client.connect();
+    const pending = (client as any).evaluate("等待旧页面");
+    const rejected = assert.rejects(pending, /豆包 CDP 已断开/);
+    sockets[0].close();
+    assert.equal(client.connected(), false);
+    await rejected;
+    assert.equal(await client.direct("更新后验证"), "连接已恢复");
+    assert.equal(sockets[1].url, "ws://page-2");
+    assert.equal(client.connected(), true);
+    assert.equal(prompts.length, 1);
+  } finally { await client.close(); globalThis.WebSocket = original; }
+});
+
+test("豆包插件在下一次任务前重新执行连接和启动流程", async () => {
+  let connected = false, connections = 0;
+  const client = {
+    async connect() { connections++; connected = true; },
+    async close() { connected = false; }, connected: () => connected,
+    async direct() { assert.ok(connected, "发送前应恢复连接"); return "新版已连接"; },
+  };
+  const plugin = new DoubaoPlugin(client);
+  try {
+    await plugin.activate({ config: {} });
+    connected = false;
+    assert.equal((await plugin.health()).status, "degraded");
+    assert.deepEqual(await plugin.handle({ task: "升级后测试" }), { text: "新版已连接" });
+    assert.equal(connections, 2);
+    assert.equal((await plugin.health()).status, "ready");
+  } finally { await plugin.deactivate(); }
 });

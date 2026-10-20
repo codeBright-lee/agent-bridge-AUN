@@ -56,15 +56,15 @@ try {
   const result = await client.complete(prompt, undefined, attachments);
   if (marker) assert.ok(result.text.includes(marker), "回复未包含附件中的随机标记");
   if (mode === "image") assert.match(result.text, /左.*红.*右.*蓝/, "需要使用左红右蓝的验证图片");
-  const images = (result.images ?? []).map(image => ({ ...image, kind: "image" }));
-  if (mode === "generate") assert.ok(images.length, "平台未返回生成图片");
-  if (images.length) {
+  const outputs = result.attachments ?? (result.images ?? []).map(image => ({ ...image, kind: "image" }));
+  if (mode === "generate") assert.ok(outputs.some(item => item.kind === "image"), "平台未返回生成图片");
+  if (outputs.length) {
     const outputDir = resolve(process.env.DOUBAO_TEST_OUTPUT_DIR ?? "/tmp/doubao-media-verification");
     await mkdir(outputDir, { recursive: true });
-    for (const image of images) await writeFile(join(outputDir, image.filename), image.data);
-    await roundtrip(images.slice(0, 1));
+    for (const item of outputs) await writeFile(join(outputDir, basename(item.filename)), item.data);
+    await roundtrip(outputs.slice(0, 1));
   }
-  console.log(JSON.stringify({ phase: "结果", mode, text: result.text, images: images.map(describe) }));
+  console.log(JSON.stringify({ phase: "结果", mode, text: result.text, attachments: outputs.map(describe) }));
 } finally {
   await client.close();
   await storageClient?.close();
