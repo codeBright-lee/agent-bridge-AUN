@@ -33,11 +33,12 @@ export class ChannelSessions {
 
   async run(message: ChannelMessage, agentPlugin: string, call: (sessionId: string) => Promise<AgentResponse>, control?: (request: SessionControlRequest) => Promise<AgentResponse>): Promise<AgentResponse> {
     const source = JSON.stringify([message.channel, message.recipientId || "", message.chatId || "", message.peerId, message.threadId || ""]);
-    const command = message.text?.trim().match(/^\/new(?:[ \t]+([^\r\n]+))?$/);
-    const unsupported = message.text?.trim().match(unsupportedCommands);
+    const hasAttachments = Boolean(message.attachments?.length);
+    const command = hasAttachments ? undefined : message.text?.trim().match(/^\/new(?:[ \t]+([^\r\n]+))?$/);
+    const unsupported = hasAttachments ? undefined : message.text?.trim().match(unsupportedCommands);
     if (unsupported) return { text: `会话命令 ${unsupported[0].split(/[ \t]/, 1)[0]} 本期暂不支持` };
-    if (/^\/clear(?:[ \t]+[^\r\n]*)?$/.test(message.text?.trim() ?? "")) return { text: "/clear 已移除，请使用 /new 新建会话" };
-    if (message.text?.trim() === "/help") return { text: [
+    if (!hasAttachments && /^\/clear(?:[ \t]+[^\r\n]*)?$/.test(message.text?.trim() ?? "")) return { text: "/clear 已移除，请使用 /new 新建会话" };
+    if (!hasAttachments && message.text?.trim() === "/help") return { text: [
       control ? "/new [名称]：新建并切换会话" : "/new [名称]：当前 Agent 插件不支持新建会话",
       "话题中不支持 /new；/renew 及其他会话命令当前暂不支持",
       "/clear 已移除，请使用 /new",

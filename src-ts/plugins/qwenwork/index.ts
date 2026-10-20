@@ -6,6 +6,8 @@ import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
+const CHAT_HEARTBEAT_INTERVAL_MS = 2 * 60 * 60_000;
+
 export interface QwenworkManifest {
   id: "qwenwork";
   version: string;
@@ -20,7 +22,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.4",
+  version: "1.0.12",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -92,9 +94,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private context?: PluginContext;
   private checking = false;
   private failures = 0;
+  private lastHeartbeatAttempt?: string;
   private lastHeartbeat?: string;
   private restarts = 0;
   private busy = false;
+  private taskCount = 0;
   private stopped = true;
 
   constructor(options: QwenworkPluginOptions = {}) {
@@ -109,6 +113,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.state === "ready") return;
     this.state = "starting";
     this.stopped = false;
+    this.lastHeartbeatAttempt = undefined;
+    this.lastHeartbeat = undefined;
     this.context = context;
     try {
       const config = context.config;
@@ -122,6 +128,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (!this.relayTarget) {
         const client = this.injectedClient ?? new QwenCdpClient({
           port: this.activeCdpPort,
+          dataDir: context.dataDir,
           subChatId: typeof config.subChatId === "string" ? config.subChatId : undefined,
           chatId: typeof config.chatId === "string" ? config.chatId : undefined,
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
@@ -135,7 +142,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           context.logger?.info("正在自动重启千问办公", { executablePath: executable });
           await promisify(execFile)("taskkill", ["/IM", "QwenWorkCN.exe", "/T", "/F"], { timeout: 10_000 }).catch(() => undefined);
           await launchAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], async () => {
-            try { await client.connect(); await client.healthCheck?.(); }
+            try { await client.connect(); }
             catch (error) { client.close(); throw error; }
           }, asNumber(config.startupTimeoutMs, 60_000));
         };
@@ -149,7 +156,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           catch (error) { throw new Error(`已启动千问办公，但 CDP ${this.activeCdpPort} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
         }
       }
-      this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueue(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
+      this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueueTask(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
         onLog: (message) => context.logger?.info(message),
         onExchange: (direction, text, peer, agentAid) => context.logger?.info("千问通信", { direction, text, peer, agentAid }),
       });
@@ -160,7 +167,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         this.configuredHttpPort = asNumber(config.httpPort, this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort);
         if (this.configuredHttpPort > 0) await this.adapter.listen(this.configuredHttpPort);
       }
-      this.state = this.client?.chatHeartbeat ? "starting" : "ready";
+      this.state = "ready";
       this.message = "";
       this.startHealthWatch();
       void this.checkHealth();
@@ -189,7 +196,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (this.recovery) await this.recovery;
     if (this.state === "stopped" || (!this.relayTarget && !this.client)) throw new Error("qwenwork 插件未就绪");
-    const text = await this.enqueue(() => this.complete(request.task, request.timeoutMs ?? 240_000));
+    const text = await this.enqueueTask(() => this.complete(request.task, request.timeoutMs ?? 240_000));
     return { text };
   }
 
@@ -200,7 +207,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.busy || this.recovery) throw new Error("千问办公当前忙，无法创建新会话");
     if (!this.client?.createSession) throw new Error("千问办公当前传输不支持新建会话");
     if (!this.client.connected()) throw new Error("千问办公 CDP 未连接");
-    return this.enqueue(async () => {
+    return this.enqueueTask(async () => {
       await this.client!.createSession!(request.name);
       return { text: "千问办公已创建新会话", sessionId };
     });
@@ -212,26 +219,22 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       return response.text;
     }
     if (!this.client) throw new Error("qwenwork 插件未就绪");
-    if (this.recovery) await this.recovery;
-    this.busy = true;
     try {
-      if (this.state !== "ready") await this.recover();
-      if (this.state !== "ready") throw new Error(this.message || "千问正在恢复");
+      if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
       const reply = await this.client.direct(prompt, timeoutMs, signal);
-      if (isQwenApiUnavailableReply(reply)) throw new Error("千问生成接口不可用，已触发后台恢复");
+      if (isQwenApiUnavailableReply(reply)) throw new Error("千问生成接口不可用");
       this.failures = 0;
       this.state = "ready";
       this.message = "";
       return reply;
     } catch (error) {
       if (!signal?.aborted) {
-        this.failures = 2;
         this.message = error instanceof Error ? error.message : String(error);
+        this.failures = this.client.connected() ? 0 : 2;
         this.state = "degraded";
-        await this.recover();
       }
       throw error;
-    } finally { this.busy = false; }
+    }
   }
 
   private registerRoutes(http: PluginHttpRegistry): void {
@@ -248,6 +251,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.healthTimer = undefined;
     this.state = "stopped";
     this.stopped = true;
+    await this.requestQueue;
     if (this.recovery) await this.recovery;
     for (const dispose of this.disposers.splice(0)) dispose();
     await this.adapter?.close();
@@ -260,60 +264,59 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   private startHealthWatch(): void {
-    if (this.relayTarget || !this.client?.healthCheck || this.healthTimer) return;
+    if (this.relayTarget || (!this.client?.healthCheck && !this.client?.chatHeartbeat) || this.healthTimer) return;
     this.healthTimer = setInterval(() => { void this.checkHealth(); }, this.healthIntervalMs);
     this.healthTimer.unref();
   }
 
   private async checkHealth(): Promise<void> {
-    if (this.checking || this.busy || this.recovery || this.state === "stopped" || !this.client?.healthCheck) return;
+    if (this.checking || this.busy || this.recovery || this.state === "stopped" || (!this.client?.healthCheck && !this.client?.chatHeartbeat)) return;
     const client = this.client;
     this.checking = true;
     await this.enqueue(async () => { try {
-      if (this.stopped) return;
-      if (this.failures >= 2) { await this.recover(); return; }
-      if (client.chatHeartbeat && this.state === "ready" && this.lastHeartbeat && Date.now() - Date.parse(this.lastHeartbeat) < 30 * 60_000) {
+      if (this.stopped || this.busy) return;
+      if (!client.connected()) { await this.recover(); return; }
+      if (client.chatHeartbeat && (!this.lastHeartbeatAttempt || Date.now() - Date.parse(this.lastHeartbeatAttempt) >= CHAT_HEARTBEAT_INTERVAL_MS)) {
+        this.lastHeartbeatAttempt = new Date().toISOString();
+        await client.chatHeartbeat();
+        this.lastHeartbeat = new Date().toISOString();
+        this.state = "ready";
+        this.message = "";
+      } else {
         await client.healthCheck?.();
-        return;
       }
-      if (client.chatHeartbeat) await client.chatHeartbeat();
-      else await client.healthCheck?.();
       if (this.stopped) return;
-      this.lastHeartbeat = new Date().toISOString();
       this.failures = 0;
-      this.state = "ready";
-      this.message = "";
-      if (client.chatHeartbeat) this.context?.logger?.info("千问真实对话心跳通过", { verifiedAt: this.lastHeartbeat });
     }
     catch (error) {
       if (this.stopped) return;
       this.state = "degraded";
       this.message = error instanceof Error ? error.message : String(error);
       this.context?.logger?.error(`千问心跳失败：${this.message}`);
-      if (++this.failures >= 2) await this.recover();
+      if (++this.failures >= 2 && !client.connected()) await this.recover();
     } finally { this.checking = false; } });
   }
 
   private async recover(): Promise<void> {
     if (this.recovery) return this.recovery;
-    if (this.stopped) return;
+    if (this.stopped || this.busy) return;
+    const client = this.client;
+    if (!client || client.connected()) return;
     this.recovery = (async () => {
       this.state = "starting";
       this.context?.logger?.info("千问自动恢复开始", { reason: this.message });
-      this.client?.close();
+      client.close();
       if (this.restartDesktop) await this.restartDesktop();
       else if (this.restart) await this.restart();
-      const client = this.client;
-      if (!client) throw new Error("千问客户端未初始化");
       await client.connect();
-      if (client.chatHeartbeat) await client.chatHeartbeat();
-      else await client.healthCheck?.();
+      if (client.chatHeartbeat) this.lastHeartbeatAttempt = new Date().toISOString();
+      await this.verifyConnection(client);
       if (this.stopped) { client.close(); return; }
       this.state = "ready";
       this.message = "";
       this.failures = 0;
+      if (client.chatHeartbeat) this.lastHeartbeat = new Date().toISOString();
       this.restarts += 1;
-      this.lastHeartbeat = new Date().toISOString();
       this.context?.logger?.info("千问自动恢复成功", { restarts: this.restarts });
     })().catch((error) => {
       if (this.stopped) return;
@@ -324,10 +327,24 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     return this.recovery;
   }
 
+  private async verifyConnection(client: QwenClient): Promise<void> {
+    if (client.chatHeartbeat) await client.chatHeartbeat();
+    else await client.healthCheck?.();
+  }
+
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const run = this.requestQueue.then(operation, operation);
     this.requestQueue = run.then(() => undefined, () => undefined);
     return run;
+  }
+
+  private enqueueTask<T>(operation: () => Promise<T>): Promise<T> {
+    this.taskCount += 1;
+    this.busy = true;
+    return this.enqueue(operation).finally(() => {
+      this.taskCount -= 1;
+      this.busy = this.taskCount > 0;
+    });
   }
 }
 

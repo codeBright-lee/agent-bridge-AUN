@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recoverCdpDraft } from "../cdp-draft";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"]';
@@ -25,6 +26,11 @@ export function isQwenApiUnavailableReply(reply: string): boolean {
   return /^(?:API|接口)\s*(?:暂时)?不可用[。.!！]?$/i.test(reply.trim());
 }
 
+/** 只识别桥接自己生成的健康检测提示，避免删除用户草稿。 */
+export function isQwenBridgeHealthPrompt(text: string): boolean {
+  return /^这是后台健康检测。请只回复 MAB_QWEN_[A-Z0-9]+，不要添加任何其它文字。$/.test(text.trim());
+}
+
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
@@ -35,6 +41,7 @@ export interface QwenCdpClientOptions {
   workspace?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  dataDir?: string;
 }
 
 export interface QwenClient {
@@ -64,7 +71,7 @@ export class QwenCdpClient implements QwenClient {
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
-  private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl">;
+  private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
     this.options = {
@@ -74,6 +81,7 @@ export class QwenCdpClient implements QwenClient {
       workspace: options.workspace ?? `${process.env.APPDATA ?? ""}\\QwenWorkCN\\workspace`,
       timeoutMs: options.timeoutMs ?? 30_000,
       fetchImpl: options.fetchImpl,
+      dataDir: options.dataDir,
     };
   }
 
@@ -93,11 +101,15 @@ export class QwenCdpClient implements QwenClient {
   }
 
   async createSession(_name?: string): Promise<void> {
-    const snapshot = `(() => ({ url: location.href, messages: document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length, input: Boolean(document.querySelector(${JSON.stringify(inputSelector)})) }))()`;
-    const before = await this.evaluate(snapshot) as { url: string; messages: number; input: boolean };
+    await this.ensureVisible();
+    await this.recoverDraft();
+    const snapshot = `(() => ({ url: location.href, messages: document.querySelectorAll('[data-message-id]').length, input: document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? null, blank: Boolean(document.querySelector('.new-task-model-selector')) }))()`;
+    const before = await this.evaluate(snapshot) as { url: string; messages: number; input: string | null; blank: boolean };
+    if (before.input?.trim()) throw new Error("千问输入框含有未发送内容，不能新建会话");
+    if (before.input !== null && before.messages === 0 && before.blank) return;
     const clicked = await this.evaluate(`(() => { const button = document.querySelector('button[aria-label="新任务"]'); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
     if (clicked !== true) throw new Error("千问新任务入口未找到或不可用");
-    await this.waitFor(`(() => { const state = ${snapshot}; return state.input && state.messages === 0 && state.url !== ${JSON.stringify(before.url)}; })()`, "千问新会话状态校验失败");
+    await this.waitFor(`(() => { const state = ${snapshot}; return state.input !== null && state.input.trim() === '' && state.messages === 0 && state.url !== ${JSON.stringify(before.url)}; })()`, "千问新会话状态校验失败");
   }
 
   async connect(): Promise<void> {
@@ -154,6 +166,14 @@ export class QwenCdpClient implements QwenClient {
   }
 
   async direct(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string): Promise<string> {
+    if (expectedReply) {
+      const draft = await this.evaluate(`document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? ''`);
+      if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
+    }
+    await this.ensureVisible();
+    await this.recoverDraft();
+    const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
+    if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
     const snapshot = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
     const before = JSON.parse(snapshot || "[]") as AssistantMessage[];
     const beforeIds = new Set(before.map((message) => message.id).filter((id): id is string => Boolean(id)));
@@ -165,12 +185,9 @@ export class QwenCdpClient implements QwenClient {
     })()`);
     if (!focused) throw new Error("千问输入框未找到");
     await this.cdp("Input.insertText", { text });
-    for (const type of ["keyDown", "keyUp"] as const) {
-      await this.cdp("Input.dispatchKeyEvent", {
-        type, key: "Enter", code: "Enter", text: type === "keyDown" ? "\r" : "", unmodifiedText: type === "keyDown" ? "\r" : "",
-        windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
-      });
-    }
+    const sent = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); const button = document.querySelector('button[aria-label="发送消息"]'); if (!input || input.innerText.trim() !== ${JSON.stringify(text.trim())} || !button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+    if (sent !== true) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
+    await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
     let previousReply = "";
     let stablePolls = 0;
     const deadline = Date.now() + timeoutMs;
@@ -195,6 +212,18 @@ export class QwenCdpClient implements QwenClient {
     if (!pending) return;
     this.pending.delete(message.id);
     pending.resolve(message);
+  }
+
+  private async ensureVisible(): Promise<void> {
+    await this.evaluate(`(async () => {
+      if (document.querySelector('button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
+      // 隐藏窗口会暂停消息渲染，使桌面端的提交前检查一直等不到确认。
+      if (document.hidden && typeof window.desktopApi?.focusMainWindow === 'function') await window.desktopApi.focusMainWindow();
+    })()`);
+  }
+
+  private recoverDraft(): Promise<void> {
+    return recoverCdpDraft(this.evaluate.bind(this), inputSelector, 'button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir);
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {

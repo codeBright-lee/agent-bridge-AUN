@@ -15,6 +15,7 @@ interface Snapshot {
   updatedAt: string;
   sessions: ChatgptSession[];
   bindings: Record<string, ChatgptSession>;
+  pendingBindings?: Record<string, string[]>;
 }
 
 export function validSession(value: unknown): value is ChatgptSession {
@@ -27,6 +28,7 @@ export function validSession(value: unknown): value is ChatgptSession {
 export class ChatgptSessionStore {
   sessions: ChatgptSession[] = [];
   bindings: Record<string, ChatgptSession> = {};
+  pendingBindings: Record<string, string[]> = {};
   updatedAt = "";
   private writes: Promise<void> = Promise.resolve();
   constructor(private readonly directory: string | undefined, private readonly endpoint: string) {}
@@ -38,9 +40,12 @@ export class ChatgptSessionStore {
       if (value.version !== 1 || value.endpoint !== this.endpoint || !Array.isArray(value.sessions)
         || !value.sessions.every(validSession) || typeof value.updatedAt !== "string"
         || !value.bindings || typeof value.bindings !== "object" || Array.isArray(value.bindings)
-        || !Object.values(value.bindings).every(validSession)) return;
+        || !Object.values(value.bindings).every(validSession)
+        || (value.pendingBindings !== undefined && (!value.pendingBindings || typeof value.pendingBindings !== "object" || Array.isArray(value.pendingBindings)
+          || !Object.values(value.pendingBindings).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string"))))) return;
       this.sessions = value.sessions.slice(0, 20);
       this.bindings = Object.fromEntries(Object.entries(value.bindings));
+      this.pendingBindings = Object.fromEntries(Object.entries(value.pendingBindings ?? {}));
       this.updatedAt = value.updatedAt;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
@@ -74,7 +79,7 @@ export class ChatgptSessionStore {
   }
 
   save(): Promise<void> {
-    const snapshot: Snapshot = { version: 1, endpoint: this.endpoint, updatedAt: this.updatedAt, sessions: this.sessions, bindings: this.bindings };
+    const snapshot: Snapshot = { version: 1, endpoint: this.endpoint, updatedAt: this.updatedAt, sessions: this.sessions, bindings: this.bindings, pendingBindings: this.pendingBindings };
     const text = `${JSON.stringify(snapshot, null, 2)}\n`;
     const write = this.writes.catch(() => {}).then(async () => {
       if (!this.directory) return;
