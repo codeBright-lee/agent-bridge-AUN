@@ -444,7 +444,10 @@ test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查
       assert.equal(params.hostId, "h");
       const data = files.get(params.path)!;
       const result = name === "read-file-metadata" ? { isFile: true, createdAtMs: Date.now(), sizeBytes: oversized ? 33 * 1024 * 1024 : data.length } : { contentsBase64: data.toString("base64") };
-      queueMicrotask(() => listeners.forEach(receive => receive({ source: nativeWindow, data: { type: "fetch-response", requestId: request.requestId, responseType: "success", status: 200, bodyJsonString: JSON.stringify(result) } })));
+      queueMicrotask(() => {
+        for (const receive of listeners) receive({ source: null, origin: "https://other.example", data: { type: "fetch-response", requestId: request.requestId, responseType: "error", status: 403 } });
+        for (const receive of listeners) receive({ source: null, origin: "", data: { type: "fetch-response", requestId: request.requestId, responseType: "success", status: 200, bodyJsonString: JSON.stringify(result) } });
+      });
     } },
   };
   const node = (conversation: string, id: string, hrefs: Array<string | { prompt: string }>) => ({
@@ -452,7 +455,7 @@ test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查
     querySelectorAll: (selector: string) => hrefs.filter(href => typeof href === "string" || selector.includes("[data-file-reference][data-prompt-link-href]")).map(href => ({ getAttribute: (key: string) => typeof href === "string" ? key === "href" ? href : null : key === "data-prompt-link-href" ? href.prompt : null })),
   });
   const active = { id: "local:current", host: "h", title: "当前会话" };
-  const client = new ChatgptCdpClient();
+  const client = new ChatgptCdpClient({ timeoutMs: 500 });
   client.activeSession = async () => active;
   let selectedId = active.id;
   let switchOnChunk = false;

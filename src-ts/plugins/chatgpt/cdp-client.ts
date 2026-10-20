@@ -518,7 +518,7 @@ export class ChatgptCdpClient implements ChatgptClient {
           const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };
           const receive = event => {
             const response = event.data;
-            if (event.source !== window || response?.type !== 'fetch-response' || response.requestId !== requestId) return;
+            if ((event.source !== window && !(event.source === null && event.origin === '')) || response?.type !== 'fetch-response' || response.requestId !== requestId) return;
             finish();
             if (response.responseType !== 'success' || response.status !== 200) { reject(new Error('ChatGPT 输出附件读取失败')); return; }
             try { resolve(JSON.parse(response.bodyJsonString)); } catch { reject(new Error('ChatGPT 输出附件响应无效')); }
