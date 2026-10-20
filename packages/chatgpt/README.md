@@ -4,13 +4,27 @@
 
 ## 远程桌面准备
 
-在远程 Windows 的已登录桌面会话中，先正常退出 ChatGPT，再打开 PowerShell 执行以下命令：
+在远程 Windows 的已登录桌面会话中，先正常退出 ChatGPT，再打开 PowerShell 执行以下脚本。脚本每次启动都会按安装版本排序并定位当前的 `ChatGPT.exe`，因此 Windows Store 更新后不需要修改版本目录：
 
 ```powershell
-$package = Get-AppxPackage -Name OpenAI.CodexBeta
-$executable = Join-Path $package.InstallLocation 'app\ChatGPT (Beta).exe'
-Start-Process -FilePath $executable -ArgumentList '--remote-debugging-port=9230'
+$ErrorActionPreference = 'Stop'
+$candidates = foreach ($package in (Get-AppxPackage | Where-Object { $_.Name -like 'OpenAI.Codex*' })) {
+  $appDir = Join-Path $package.InstallLocation 'app'
+  $executable = Join-Path $appDir 'ChatGPT.exe'
+  if (-not (Test-Path -LiteralPath $executable)) {
+    $executable = Get-ChildItem -LiteralPath $appDir -Filter 'ChatGPT*.exe' -File -ErrorAction SilentlyContinue |
+      Select-Object -First 1 -ExpandProperty FullName
+  }
+  if ($executable) {
+    [pscustomobject]@{ Version = [version]$package.Version; Executable = $executable }
+  }
+}
+$candidate = $candidates | Sort-Object Version -Descending | Select-Object -First 1
+if (-not $candidate) { throw '未找到已安装的 ChatGPT/Codex' }
+Start-Process -FilePath $candidate.Executable -ArgumentList '--remote-debugging-port=9230'
 ```
+
+如需开机或登录后自动恢复，请让 Windows 计划任务的操作指向这个脚本（`powershell.exe -NoProfile -ExecutionPolicy Bypass -File <脚本路径>`），不要把操作直接写成带版本号的 `WindowsApps` 路径。这样任务下次运行时会自动使用更新后的安装目录。
 
 启动后在桌面端确认账号仍处于登录状态。CDP 端口由 SSH 隧道访问，不需要开放到局域网。
 
