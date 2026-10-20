@@ -513,12 +513,13 @@ export class ChatgptCdpClient implements ChatgptClient {
       try {
         const metadata = await this.evaluate(`(async () => {
         ${sessionGuard}
+        globalThis[${JSON.stringify(fileSlot)}] = '';
         const call = (name, params) => new Promise((resolve, reject) => {
           const requestId = crypto.randomUUID();
           const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };
           const receive = event => {
             const response = event.data;
-            if (event.source !== window || response?.type !== 'fetch-response' || response.requestId !== requestId) return;
+            if ((event.source !== window && !(event.source === null && event.origin === '')) || response?.type !== 'fetch-response' || response.requestId !== requestId) return;
             finish();
             if (response.responseType !== 'success' || response.status !== 200) { reject(new Error('ChatGPT 输出附件读取失败')); return; }
             try { resolve(JSON.parse(response.bodyJsonString)); } catch { reject(new Error('ChatGPT 输出附件响应无效')); }
@@ -534,10 +535,20 @@ export class ChatgptCdpClient implements ChatgptClient {
         if (!Number.isFinite(metadata.createdAtMs) || metadata.createdAtMs < ${startedAt - 5000}) throw new Error('ChatGPT 输出附件不是本轮创建的文件');
         if (metadata.sizeBytes > ${MAX_ATTACHMENT_BYTES}) throw new Error('单个附件不能超过 32 MiB');
         if (metadata.sizeBytes > ${MAX_TOTAL_ATTACHMENT_BYTES - total}) throw new Error('单条消息附件总大小不能超过 64 MiB');
-        const file = await call('read-file-binary', { ...params, maxBytes: ${Math.min(MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES - total)} });
-        if (typeof file.contentsBase64 !== 'string' || file.contentsBase64.length > ${Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4}) throw new Error('ChatGPT 输出附件内容无效');
-        globalThis[${JSON.stringify(fileSlot)}] = file.contentsBase64;
-        return { length: file.contentsBase64.length, size: metadata.sizeBytes, mimeType: file.mimeType };
+        { ${sessionGuard} }
+        const entry = [...document.scripts].find(script => /\\/assets\\/index-[^/]+\\.js$/.test(script.src));
+        if (!entry) throw new Error('ChatGPT 桌面原生接口入口未找到');
+        const source = await (await fetch(entry.src)).text();
+        const rpc = source.match(/["'](\\.\\/rpc-[\\w-]+\\.js)["']/);
+        if (!rpc) throw new Error('ChatGPT 桌面原生附件接口未找到');
+        const { appServices: services } = await import(new URL(rpc[1], entry.src).href);
+        { ${sessionGuard} }
+        const file = await services.workspaceFiles.read({ ...params, representation: 'blob' });
+        { ${sessionGuard} }
+        if (globalThis[${JSON.stringify(fileSlot)}] !== '') throw new Error('ChatGPT 输出附件读取已取消');
+        if (typeof file.blob !== 'string' || file.blob.length !== Math.ceil(metadata.sizeBytes / 3) * 4) throw new Error('ChatGPT 输出附件内容无效');
+        globalThis[${JSON.stringify(fileSlot)}] = file.blob;
+        return { length: file.blob.length, size: metadata.sizeBytes };
       })()`) as { length: number; size: number; mimeType?: string };
         if (!Number.isSafeInteger(metadata.length) || metadata.length <= 0 || metadata.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4) throw new Error("ChatGPT 输出附件内容无效");
         const chunks: string[] = [];
