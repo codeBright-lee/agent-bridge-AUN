@@ -11,6 +11,16 @@
 - 普通文件和视频出站尚未支持：当前验证到的原生生成产物为 `creation_block` 图片；未获得可验证的原生普通文件或视频产物协议，也未新增付费视频生成。文本里的“已生成文件”等描述不能证明附件已传输。
 - 网页原生上传 accept 包含文档、文本、源码和 PNG/JPEG/WEBP，不包含视频。`video/*` 输入在访问 CDP 前返回“豆包桌面端不支持视频附件输入”，不会静默丢弃。
 
+## 原生前端产物协议核对
+
+只读检查同一豆包桌面页面的 `chat.824b947ed6.js` 及其静态模块，未发起新的生成。前端确实包含视频和文件相关能力：
+
+- `s2-canvas-video-generation-composer.346152f84b.js`（67850 字符）含 `video_generation_prompt`、`creation_video_upload_file_tool` 和 `AttachmentTypeVideo`，说明另有专用视频生成及附件流程。
+- `async-canvas-video.95a22584eb.js`（1025 字符）导出 `videoArtifactPreviewCanvasPluginMatcher({creation})`，画布名称为 `video-artifact-preview`，说明存在视频产物预览入口。
+- `s2-markdown-file-artifact-card.038cc3ce1d.js`（110435 字符）和 `module_block_file.513ea240fb.js`（18111 字符）表明原生前端也包含文件卡片模块；前者读取 `content.creation_block.creations`，也兼容 `content_obj.creations`。
+
+这些静态模块不足以确认普通文件或视频的完整产物结构、完成状态及可信下载地址。当前真实会话只获得过图片产物，没有已验证的文件或视频产物可供解析和下载测试，因此未添加推测性的 fixture 或正文 URL 抓取。这里的“未支持”仅描述本桥接的当前能力，不能据此判断豆包平台本身不支持文件或视频生成；普通聊天上传入口不接收视频，也不能代表专用视频流程不接收视频。
+
 ## 真实桌面验证
 
 远程连接使用 `m2lih@100.98.44.120`；通过本机 SSH 转发端口 19227 连接远端豆包 CDP 9227。使用独立测试会话 `38448206756488706`，未修改正式会话配置。
