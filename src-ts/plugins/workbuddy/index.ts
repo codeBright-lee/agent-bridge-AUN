@@ -10,7 +10,7 @@ import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.2", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.12", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -39,10 +39,11 @@ export class WorkbuddyPlugin {
   private cliPath?: string;
   private model?: string;
   private transport: Transport = "auto";
-  private timeoutMs = 240_000;
+  private timeoutMs = 3_600_000;
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private activeSessionId?: string;
+  private activeDesktopConversationId?: string;
   private desktopSessionValid = true;
   private readonly knownSessions = new Set<string>();
   private sessionDataDir?: string;
@@ -60,18 +61,22 @@ export class WorkbuddyPlugin {
     const config = context.config;
     if (config.transport !== undefined && !["auto", "cli", "cdp"].includes(String(config.transport))) throw new Error("transport 只能是 auto、cli 或 cdp");
     this.transport = (config.transport as Transport | undefined) ?? "auto";
-    this.timeoutMs = typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 240_000;
+    this.timeoutMs = typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 3_600_000;
     this.model = typeof config.model === "string" && config.model.trim() ? config.model : undefined;
     this.cliPath = findCli(typeof config.cliPath === "string" ? config.cliPath : undefined);
     this.failure = undefined;
     this.activeSessionId = undefined;
+    this.activeDesktopConversationId = undefined;
     this.activeExpert = undefined;
     this.expertSession = false;
     this.desktopSessionValid = true;
     this.knownSessions.clear();
     this.sessionDataDir = context.dataDir;
+    let savedBinding: { sessionId: string; conversationId: string; expert?: string | null } | undefined;
     if (this.sessionDataDir) {
-      for (const sessionId of await this.loadKnownSessions(this.sessionDataDir)) this.knownSessions.add(sessionId);
+      const saved = await this.loadKnownSessions(this.sessionDataDir);
+      for (const sessionId of saved.sessionIds) this.knownSessions.add(sessionId);
+      savedBinding = saved.active;
     }
     this.sessionOperations = [];
     if (this.transport === "cli") {
@@ -87,6 +92,11 @@ export class WorkbuddyPlugin {
       if (this.transport === "cdp" || !this.cliPath) throw error;
     }
     this.sessionOperations = (this.transport === "cdp" || !this.cliPath) && this.client?.createTask ? ["new"] : [];
+    if (savedBinding && this.sessionOperations.length && await this.client?.conversationId?.() === savedBinding.conversationId) {
+      this.activeSessionId = savedBinding.sessionId;
+      this.activeDesktopConversationId = savedBinding.conversationId;
+      this.activeExpert = savedBinding.expert;
+    }
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
@@ -106,7 +116,15 @@ export class WorkbuddyPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     validateAttachments(request.attachments);
-    const run = this.enqueue(() => this.complete(request));
+    const run = this.enqueue(async () => {
+      try { return await this.complete(request); }
+      finally {
+        if (this.activeSessionId && this.desktopSessionValid && this.client?.conversationId) {
+          this.activeDesktopConversationId = await this.client.conversationId();
+          await this.persistKnownSessions();
+        }
+      }
+    });
     const response = await run;
     return { ...response, sessionId: request.sessionId ?? response.sessionId };
   }
@@ -131,6 +149,8 @@ export class WorkbuddyPlugin {
     const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
     const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
     if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
+    const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
+    if (!usesCli && pendingInteractionSessionId && pendingInteractionSessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
     if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
     if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
     if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
@@ -163,7 +183,13 @@ export class WorkbuddyPlugin {
     if (!sessionId) return;
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
     if (!this.client.createTask) throw new Error("WorkBuddy 客户端不支持新建会话");
-    if (this.activeSessionId === sessionId && this.desktopSessionValid) return;
+    if (this.activeSessionId === sessionId && this.desktopSessionValid) {
+      if (this.activeDesktopConversationId && await this.client.conversationId?.() !== this.activeDesktopConversationId) {
+        this.desktopSessionValid = false;
+        throw new Error("WorkBuddy 桌面任务已切换，请先创建新会话");
+      }
+      return;
+    }
     if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
     await this.createSession(sessionId);
   }
@@ -171,6 +197,8 @@ export class WorkbuddyPlugin {
   private async createSession(sessionId: string, name?: string): Promise<void> {
     // 点击失败时桌面可能已经切换，保留逻辑绑定但禁止向未知任务续发。
     this.desktopSessionValid = false;
+    this.activeSessionId = undefined;
+    this.activeDesktopConversationId = undefined;
     this.knownSessions.add(sessionId);
     await this.persistKnownSessions();
     await this.client!.createTask!(name);
@@ -180,15 +208,17 @@ export class WorkbuddyPlugin {
     this.activeSessionId = sessionId;
   }
 
-  private async loadKnownSessions(directory: string): Promise<Set<string>> {
+  private async loadKnownSessions(directory: string): Promise<{ sessionIds: Set<string>; active?: { sessionId: string; conversationId: string; expert?: string | null } }> {
     try {
       const parsed: unknown = JSON.parse(await readFile(join(directory, "known-sessions.json"), "utf8"));
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("记录根节点无效");
       const sessionIds = (parsed as { sessionIds?: unknown }).sessionIds;
       if (!Array.isArray(sessionIds) || sessionIds.some((sessionId) => typeof sessionId !== "string" || !sessionId.trim())) throw new Error("sessionIds 无效");
-      return new Set(sessionIds);
+      const active = (parsed as { active?: { sessionId?: unknown; conversationId?: unknown; expert?: unknown } }).active;
+      if (active !== undefined && (!active || typeof active.sessionId !== "string" || !sessionIds.includes(active.sessionId) || typeof active.conversationId !== "string" || !active.conversationId.trim() || (active.expert !== undefined && active.expert !== null && typeof active.expert !== "string"))) throw new Error("活动会话绑定无效");
+      return { sessionIds: new Set(sessionIds), ...(active ? { active: active as { sessionId: string; conversationId: string; expert?: string | null } } : {}) };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { sessionIds: new Set() };
       if (error instanceof SyntaxError || error instanceof Error) throw new Error(`WorkBuddy 已知会话记录无效：${error.message}`);
       throw new Error("WorkBuddy 已知会话记录无效");
     }
@@ -199,7 +229,8 @@ export class WorkbuddyPlugin {
     const write = this.sessionWrites.catch(() => {}).then(async () => {
       await mkdir(this.sessionDataDir!, { recursive: true });
       const file = join(this.sessionDataDir!, "known-sessions.json");
-      await writeFile(`${file}.tmp`, `${JSON.stringify({ sessionIds: [...this.knownSessions].sort() })}\n`, { mode: 0o600 });
+      const active = this.desktopSessionValid && this.activeSessionId && this.activeDesktopConversationId ? { sessionId: this.activeSessionId, conversationId: this.activeDesktopConversationId, expert: this.activeExpert } : undefined;
+      await writeFile(`${file}.tmp`, `${JSON.stringify({ sessionIds: [...this.knownSessions].sort(), active })}\n`, { mode: 0o600 });
       await rename(`${file}.tmp`, file);
     });
     this.sessionWrites = write;

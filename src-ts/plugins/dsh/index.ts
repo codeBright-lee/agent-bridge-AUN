@@ -18,6 +18,7 @@ type Status = "failed" | "ready" | "degraded";
 
 export class DshPlugin {
   readonly manifest = dshManifest;
+  readonly sessionOperations = ["new"] as const;
   private agent?: DshAgent;
   private status: Status = "failed";
   private message = "插件尚未启动";

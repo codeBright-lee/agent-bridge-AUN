@@ -7,6 +7,62 @@ import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 
+test("插件重载同时刷新内部依赖，其他插件的缓存保持不变", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-reload-dependency-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    for (const id of ["demo", "other"]) {
+      const dir = join(root, "plugins", id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+      await writeFile(join(dir, "client.js"), "module.exports = { text: '旧版' };");
+      await writeFile(join(dir, "index.js"), "const client=require('./client');module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:client.text})};");
+    }
+    await manager.discover();
+    await manager.start("demo");
+    await manager.start("other");
+    assert.equal((await manager.handle("demo", { task: "请求" })).text, "旧版");
+    for (const id of ["demo", "other"]) await writeFile(join(root, "plugins", id, "client.js"), "module.exports = { text: '新版' };");
+    await manager.reload("demo");
+    assert.equal((await manager.handle("demo", { task: "请求" })).text, "新版");
+    assert.equal((await manager.handle("other", { task: "请求" })).text, "旧版");
+  } finally {
+    for (const id of ["demo", "other"]) if (manager.get(id)?.instance) await manager.stop(id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("相同插件版本的并发升级只下载和重载一次", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-concurrent-update-"));
+  const name = "agent-bridge-demo";
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"),
+    versions: new VersionManager({ stateDir: join(root, "state"), npm: async () => '"1.0.1"' }), publisherResolver: async () => "m2lihui" });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let downloads = 0;
+  let results: Promise<PromiseSettledResult<unknown>[]> | undefined;
+  try {
+    for (const [dir, version] of [[join(root, "plugins", "demo"), "1.0.0"], [join(root, "download", "node_modules", name), "1.0.1"]]) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name, version, agentBridge: { plugin: "./plugin.json" } }));
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+      await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+    }
+    await manager.discover(); await manager.start("demo");
+    (manager as any).downloadPackage = async () => { downloads++; await gate; return join(root, "download"); };
+    results = Promise.allSettled([manager.upgradePackage("demo", name, "1.0.1"), manager.upgradePackage("demo", name, "1.0.1")]);
+    for (let i = 0; i < 100 && downloads === 0; i++) await new Promise(resolve => setTimeout(resolve, 1));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(downloads, 1);
+    release();
+    assert.ok((await results).every(result => result.status === "fulfilled"));
+  } finally {
+    release(); await results;
+    if (manager.get("demo")?.instance) await manager.stop("demo");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("随包插件检查独立 npm 更新，升级后重启仍选新副本，失败恢复内置版本", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-bundled-update-"));
   const stateDir = join(root, "state"); const pluginsDir = join(root, "plugins");
@@ -388,7 +444,7 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: source ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: source ? ["channel"] : ["chat"] }));
       const code = source
         ? "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.testIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};"
-        : "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>({text:'回复:'+r.task})};";
+        : "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{if(r.task==='中间消息'){await r.onMessage('请补充视频时长');await r.onMessage('请补充视频时长');return {text:'已完成'}}return {text:'回复:'+r.task,...(r.task==='画猫'?{images:[{data:Buffer.from([137,80,78,71,13,10,26,10]),filename:'cat.png',contentType:'image/png'}]}:{})}}};";
       await writeFile(join(dir, "index.js"), code);
     }
     const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
@@ -397,6 +453,13 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
     const ingress = (globalThis as any).testIngress;
     await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
     assert.equal(reply, "回复:你好");
+    const forwarded: string[] = [];
+    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "中间消息", reply: async (text: string) => { forwarded.push(text); } });
+    assert.deepEqual(forwarded, ["请补充视频时长", "已完成"]);
+    const images: any[] = [];
+    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
+    assert.equal(images[0].filename, "cat.png"); assert.deepEqual([...images[0].data], [137, 80, 78, 71, 13, 10, 26, 10]);
+    await assert.rejects(ingress.publish({ channel: "feishu", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
     await manager.stop("aun"); await manager.stop("qwenwork");
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });
@@ -474,6 +537,31 @@ test("通道 /new 调用插件控制协议且旧插件明确不支持", async ()
     assert.equal((await manager.sessions.list()).find((entry) => entry.agentPlugin === "legacy"), undefined);
     await manager.stop("source"); await manager.stop("agent"); await manager.stop("legacy");
   } finally { delete (globalThis as any).newIngress; await rm(root, { recursive: true, force: true }); }
+});
+
+test("DSH 式插件由通用层创建新会话并把后续消息绑定到新逻辑 ID", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-generic-new-"));
+  try {
+    const agent = join(root, "dsh"); await mkdir(agent, { recursive: true });
+    await writeFile(join(agent, "plugin.json"), JSON.stringify({ id: "dsh", version: "1.0.0", type: "agent", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(agent, "index.js"), `let count=0;const known=new Set();module.exports={manifest:require('./plugin.json'),sessionOperations:['new'],activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{const id=r.newSession?'backend-'+(++count):r.sessionId;if(!r.newSession&&!known.has(id))throw Error('后端会话不存在');known.add(id);return {text:id,sessionId:id}}};`);
+    const channel = join(root, "aun"); await mkdir(channel, { recursive: true });
+    await writeFile(join(channel, "plugin.json"), JSON.stringify({ id: "aun", version: "1.0.0", type: "channel", entry: "index.js", apiVersion: "1", capabilities: ["channel"] }));
+    await writeFile(join(channel, "index.js"), "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.genericNewIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};");
+    const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+    await manager.discover(); await manager.start("dsh"); await manager.start("aun");
+    const replies: string[] = [];
+    const ingress = (globalThis as any).genericNewIngress;
+    const message = (text: string) => ({ channel: "aun", peerId: "peer", text, agentPlugin: "dsh", reply: async (value: string) => { replies.push(value); } });
+    await ingress.publish(message("before"));
+    const previous = replies[0];
+    await ingress.publish(message("/new"));
+    await ingress.publish(message("after"));
+    assert.equal(replies[1], "dsh 已创建新会话");
+    assert.notEqual(replies[2], previous);
+    assert.equal(replies[2], (await manager.sessions.list())[0].sessionId);
+    await manager.stop("aun"); await manager.stop("dsh");
+  } finally { delete (globalThis as any).genericNewIngress; await rm(root, { recursive: true, force: true }); }
 });
 
 test("插件控制协议拒绝非字符串或空白的新会话标识", async () => {

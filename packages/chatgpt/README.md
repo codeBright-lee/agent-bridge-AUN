@@ -4,13 +4,27 @@
 
 ## 远程桌面准备
 
-在远程 Windows 的已登录桌面会话中，先正常退出 ChatGPT，再打开 PowerShell 执行以下命令：
+在远程 Windows 的已登录桌面会话中，先正常退出 ChatGPT，再打开 PowerShell 执行以下脚本。脚本每次启动都会按安装版本排序并定位当前的 `ChatGPT.exe`，因此 Windows Store 更新后不需要修改版本目录：
 
 ```powershell
-$package = Get-AppxPackage -Name OpenAI.CodexBeta
-$executable = Join-Path $package.InstallLocation 'app\ChatGPT (Beta).exe'
-Start-Process -FilePath $executable -ArgumentList '--remote-debugging-port=9230'
+$ErrorActionPreference = 'Stop'
+$candidates = foreach ($package in (Get-AppxPackage | Where-Object { $_.Name -like 'OpenAI.Codex*' })) {
+  $appDir = Join-Path $package.InstallLocation 'app'
+  $executable = Join-Path $appDir 'ChatGPT.exe'
+  if (-not (Test-Path -LiteralPath $executable)) {
+    $executable = Get-ChildItem -LiteralPath $appDir -Filter 'ChatGPT*.exe' -File -ErrorAction SilentlyContinue |
+      Select-Object -First 1 -ExpandProperty FullName
+  }
+  if ($executable) {
+    [pscustomobject]@{ Version = [version]$package.Version; Executable = $executable }
+  }
+}
+$candidate = $candidates | Sort-Object Version -Descending | Select-Object -First 1
+if (-not $candidate) { throw '未找到已安装的 ChatGPT/Codex' }
+Start-Process -FilePath $candidate.Executable -ArgumentList '--remote-debugging-port=9230'
 ```
+
+如需开机或登录后自动恢复，请让 Windows 计划任务的操作指向这个脚本（`powershell.exe -NoProfile -ExecutionPolicy Bypass -File <脚本路径>`），不要把操作直接写成带版本号的 `WindowsApps` 路径。这样任务下次运行时会自动使用更新后的安装目录。
 
 启动后在桌面端确认账号仍处于登录状态。CDP 端口由 SSH 隧道访问，不需要开放到局域网。
 
@@ -42,6 +56,6 @@ Start-Process -FilePath $executable -ArgumentList '--remote-debugging-port=9230'
 
 缓存默认有效期为 10 分钟，可跨插件重启恢复，并按远程连接隔离。列表覆盖当前已加载的侧栏项目，不代表全部历史会话，也无法推断远程所有任务的精确更新时间。需要其他项目时，先在桌面侧栏展开后刷新列表。
 
-`切换会话：任务标题` 只切换；`切换会话：任务标题；检查进度` 会切换并发送后半句；`继续处理任务标题` 会切换并向该会话发送这条继续指令。也可用列表中的完整会话 ID 指定目标。当前会话有未发送草稿或正在生成回复时，插件拒绝切换。
+`切换会话：任务标题` 只切换；`切换会话：任务标题；检查进度` 会切换并发送后半句；`继续处理任务标题` 会切换并向该会话发送这条继续指令。也可用列表中的完整会话 ID 指定目标。远程消息、会话切换和 `/new` 遇到输入框残留时，先将原文、页面地址和时间追加到插件数据目录的 `draft-recovery.jsonl`，再通过编辑器原生删除操作清理。备份失败、内容发生变化或正在生成回复时不清理、不切换；备份文件包含原始草稿，应按本机用户数据保管。
 
 索引文件为插件数据目录下的 `chatgpt-sessions.json`，记录最近使用时间和最多 500 字符的最近消息/回复片段。它用于检索会话，不自动生成 Skill；远程暂时不可用时仍可查询已有缓存。

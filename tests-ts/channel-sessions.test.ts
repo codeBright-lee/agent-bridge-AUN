@@ -10,6 +10,26 @@ const message = (text: string, extra: Record<string, unknown> = {}) => ({
   channel: "aun", recipientId: "local.agentid.cn", peerId: "peer.agentid.cn", text, reply: async () => undefined, ...extra,
 });
 
+test("新会话首轮标记跨重启保留，收到真实后端 ID 后用于续聊", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-first-turn-"));
+  try {
+    let sessions = new ChannelSessions(root);
+    const calls: Array<[string, boolean | undefined]> = [];
+    const call = async (id: string, first?: boolean) => {
+      calls.push([id, first]);
+      return { text: "回复", sessionId: first ? "backend-new" : id };
+    };
+    await sessions.run(message("首次"), "dsh", call);
+    assert.equal(calls[0][1], true);
+    await sessions.run(message("/new"), "dsh", call, async r => ({ text: "已新建", sessionId: r.sessionId }));
+    sessions = new ChannelSessions(root);
+    await sessions.run(message("新会话首条"), "dsh", call);
+    await sessions.run(message("继续"), "dsh", call);
+    assert.equal(calls[1][1], true);
+    assert.deepEqual(calls[2], ["backend-new", false]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("/new 创建新会话且后续消息使用新绑定", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-session-new-"));
   try {

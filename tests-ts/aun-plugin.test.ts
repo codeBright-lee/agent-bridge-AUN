@@ -10,6 +10,28 @@ import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
 
 const commandPath = "/api/plugins/aun/commands";
+
+test("AUN 图片回复使用标准附件并回到原 Peer 和话题", async () => {
+  const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    await receive({ from: "peer.agentid.cn", message_id: "pic-1", payload: { text: "画猫", thread_id: "topic-1" } });
+    assert.equal(storage.writes.length, 1);
+    assert.deepEqual(storage.writes[0].data, image.data);
+    assert.equal(storage.writes[0].options.public, false);
+    assert.equal(storage.writes[0].options.overwrite, false);
+    assert.deepEqual(storage.shares[0].allowedAids, ["peer.agentid.cn"]);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "peer.agentid.cn");
+    assert.equal(sent[0].encrypt, true);
+    assert.deepEqual(sent[0].payload, {
+      type: "image", text: "生成完成", thread_id: "topic-1", ref_message_id: "pic-1",
+      attachments: [{
+        owner_aid: "local.agentid.cn", bucket: "default", object_key: storage.writes[0].path.slice(1), url: `https://local.agentid.cn/${storage.writes[0].path.slice(1)}?t=Ab3xK9mZ2q`, filename: "生成图.png", content_type: "image/png",
+        size_bytes: image.data.length, sha256: createHash("sha256").update(image.data).digest("hex"),
+      }],
+    });
+  }, async (message) => { await message.replyAttachments?.([image], "生成完成"); });
+});
 const commandRequest = (body: unknown) => (async function* () { yield Buffer.from(JSON.stringify(body)); })();
 const rawCommandRequest = (body: string) => (async function* () { yield Buffer.from(body); })();
 const commandResponse = () => ({ statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } });
@@ -80,7 +102,7 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 
-test("AUN 混合附件私有上传并按原话题、原消息分别发送图片和文件", async () => {
+test("AUN 混合附件按 EvolCore 标准格式发送图片和文件", async () => {
   const items = [
     { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图片.png", contentType: "image/png" },
     { kind: "file" as const, data: new Uint8Array([1, 2, 3]), filename: "报告.txt", contentType: "text/plain" },
@@ -93,6 +115,30 @@ test("AUN 混合附件私有上传并按原话题、原消息分别发送图片�
     assert.ok(storage.writes.every((item: any) => /^[A-Za-z0-9._/-]+$/.test(item.path) && item.options.public === false && item.options.overwrite === false));
     assert.ok(storage.shares.every((item: any) => item.expireInSeconds === 86400 && item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
   }, async (message) => { await message.replyAttachments!(items, "结果"); });
+});
+
+test("AUN 视频按可预览消息发送，与普通文件分组并保留原会话", async () => {
+  const items = [
+    { kind: "file" as const, data: new Uint8Array([1]), filename: "视频.mp4", contentType: "video/mp4" },
+    { kind: "file" as const, data: new Uint8Array([2]), filename: "报告.txt", contentType: "text/plain" },
+    { kind: "file" as const, data: new Uint8Array([3]), filename: "视频.webm", contentType: "VIDEO/WEBM" },
+  ];
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    await receive({ from: "peer.agentid.cn", message_id: "video-1", payload: { text: "返回产物", thread_id: "topic-video" } });
+    assert.deepEqual(sent.map((item) => item.payload.type), ["video", "file"]);
+    assert.deepEqual(sent.map((item) => item.payload.text), ["视频已生成。", "文件已生成。"]);
+    assert.deepEqual(sent.map((item) => item.payload.attachments.map((ref: any) => ref.filename)), [["视频.mp4", "视频.webm"], ["报告.txt"]]);
+    for (const item of sent) {
+      assert.equal(item.to, "peer.agentid.cn");
+      assert.equal(item.encrypt, true);
+      assert.equal(item.payload.thread_id, "topic-video");
+      assert.equal(item.payload.ref_message_id, "video-1");
+    }
+    assert.equal(storage.writes.length, 3);
+    assert.deepEqual(storage.writes.map((item: any) => item.options.public), [true, false, true]);
+    assert.equal(storage.shares.length, 1);
+    assert.ok(storage.shares.every((item: any) => item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
+  }, async (message) => { await message.replyAttachments!(items); });
 });
 
 test("AUN 纯分享附件下载后发布，白名单外消息不触碰附件", async () => {
@@ -370,7 +416,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     await routes.get(`GET ${commandPath}`)({}, manifestResponse);
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
-    assert.equal(manifestResponse.body.version, "1.0.22");
+    assert.equal(manifestResponse.body.version, "1.0.29");
     assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "default-owner", "create", "bind", "unbind"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);

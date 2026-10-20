@@ -9,7 +9,7 @@
     "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9229 },
     "autoStart": { "type": "boolean", "default": true, "description": "未连接时自动启动 WorkBuddy" },
     "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000 },
-    "timeoutMs": { "type": "integer", "minimum": 1, "default": 240000, "description": "单次回复超时时间（毫秒）" }
+    "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "单次回复等待时间（毫秒），默认一小时；超时不终止桌面任务" }
   },
   "additionalProperties": false
 }

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { validSession, type ChatgptSession } from "./session-store";
+import { recoverCdpDraft } from "../cdp-draft";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
@@ -12,11 +13,13 @@ export interface ChatgptClient {
   listSessions?(): Promise<ChatgptSession[]>;
   activeSession?(): Promise<ChatgptSession | undefined>;
   switchSession?(session: ChatgptSession): Promise<void>;
+  createSession?(name?: string): Promise<ChatgptSession | undefined>;
 }
 
 export interface ChatgptCdpOptions {
   port?: number;
   timeoutMs?: number;
+  dataDir?: string;
   fetchImpl?: typeof fetch;
   webSocketFactory?: (url: URL) => WebSocket;
   ssh?: SshOptions;
@@ -41,6 +44,7 @@ const sendButtonSelector = 'button[aria-label="Send"], button[aria-label="发送
 const stopButtonSelector = 'button[aria-label="Stop"], button[aria-label="停止"]';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const sidebarSelector = "[data-app-action-sidebar-thread-id]";
+const newSessionSelector = 'button,[role="button"]';
 
 export class ChatgptCdpClient implements ChatgptClient {
   private socket?: WebSocket;
@@ -52,6 +56,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   private readonly fetchImpl: typeof fetch;
   private readonly webSocketFactory: (url: URL) => WebSocket;
   private readonly ssh?: SshOptions;
+  private readonly dataDir?: string;
 
   constructor(options: ChatgptCdpOptions = {}) {
     this.port = options.port ?? options.ssh?.localPort ?? 9230;
@@ -59,6 +64,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
     this.ssh = options.ssh;
+    this.dataDir = options.dataDir;
   }
 
   connected(): boolean { return Boolean(this.socket); }
@@ -72,12 +78,12 @@ export class ChatgptCdpClient implements ChatgptClient {
       }));
     })()`);
     if (!Array.isArray(entries)) throw new Error("ChatGPT 侧栏会话列表格式无效");
-    return entries.filter(validSession);
+    return [...new Map(entries.filter(validSession).map(item => [JSON.stringify([item.host, item.id]), item])).values()];
   }
 
   async activeSession(): Promise<ChatgptSession | undefined> {
     const entry = await this.evaluate(`(() => {
-      const item = document.querySelector('[data-app-action-sidebar-thread-selected="true"]');
+      const item = document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]');
       return item ? {
         id: item.getAttribute('data-app-action-sidebar-thread-id'),
         host: item.getAttribute('data-app-action-sidebar-thread-host-id'),
@@ -88,6 +94,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   async switchSession(session: ChatgptSession): Promise<void> {
+    await this.recoverDraft();
     const locate = `[...document.querySelectorAll(${JSON.stringify(sidebarSelector)})].find(item =>
       item.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(session.id)}
       && item.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(session.host)})`;
@@ -104,9 +111,37 @@ export class ChatgptCdpClient implements ChatgptClient {
     if (!clicked) throw new Error("ChatGPT 侧栏中找不到目标会话");
     await this.waitFor(`(() => {
       const item = ${locate};
-      return item?.getAttribute('data-app-action-sidebar-thread-selected') === 'true'
+      return (item?.getAttribute('data-app-action-sidebar-thread-selected') === 'true' || item?.getAttribute('data-app-action-sidebar-thread-active') === 'true')
         && Boolean(document.querySelector(${JSON.stringify(editorSelector)}));
     })()`, "ChatGPT 会话切换未确认，未发送消息");
+  }
+
+  async createSession(_name?: string): Promise<ChatgptSession | undefined> {
+    await this.recoverDraft();
+    const before = await this.activeSession();
+    const state = await this.evaluate(`JSON.stringify({ editor: document.querySelector(${JSON.stringify(editorSelector)})?.innerText ?? null, turns: document.querySelectorAll(${JSON.stringify(turnSelector)}).length, generating: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) })`);
+    const initial = JSON.parse(String(state)) as { editor: string | null; turns: number; generating: boolean };
+    if (initial.editor?.trim() || initial.generating) throw new Error("ChatGPT 当前有未发送内容或正在生成回复，不能新建会话");
+    const clicked = await this.evaluate(`(() => {
+      const labels = /^(?:新聊天|新对话|new chat|new conversation)$/i;
+      const item = [...document.querySelectorAll(${JSON.stringify(newSessionSelector)})].find((node) => {
+        const label = [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent].filter(Boolean).join(' ').trim();
+        return labels.test(label);
+      });
+      if (!item || item.getAttribute('disabled') !== null || item.getAttribute('aria-disabled') === 'true') return false;
+      item.click();
+      return true;
+    })()`);
+    if (!clicked) throw new Error("ChatGPT 新聊天入口未找到或不可用");
+    await this.waitFor(`(() => {
+      const selected = document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]');
+      const id = selected?.getAttribute('data-app-action-sidebar-thread-id');
+      const beforeId = ${JSON.stringify(before?.id ?? null)};
+      const editor = document.querySelector(${JSON.stringify(editorSelector)});
+      const turns = document.querySelectorAll(${JSON.stringify(turnSelector)}).length;
+      return Boolean(editor && !editor.innerText.trim() && turns === 0 && (!beforeId || id !== beforeId));
+    })()`, "ChatGPT 新会话状态校验失败");
+    return this.activeSession();
   }
 
   async connect(): Promise<void> {
@@ -190,6 +225,7 @@ export class ChatgptCdpClient implements ChatgptClient {
 
   async direct(text: string, timeoutMs = 240_000): Promise<string> {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
+    await this.recoverDraft();
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
     const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length`));
@@ -307,6 +343,10 @@ export class ChatgptCdpClient implements ChatgptClient {
         fail(new Error("SSH CDP 隧道已关闭，请检查远程连接"));
       });
     });
+  }
+
+  private recoverDraft(): Promise<void> {
+    return recoverCdpDraft(this.evaluate.bind(this), editorSelector, stopButtonSelector, this.dataDir);
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {

@@ -26,7 +26,7 @@ export class DshAgent implements Agent {
   async send(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new AgentError("DSH task must not be empty");
     const args = ["--expose-internals", this.paths.cli, "--profile", "headless", "--patch", this.paths.patch, "--json"];
-    if (request.sessionId) args.push("--session-id", request.sessionId);
+    if (request.sessionId && !request.newSession) args.push("--session-id", request.sessionId);
     args.push("-");
     const child = this.spawnProcess(this.paths.executable, args, {
       cwd: request.cwd,
@@ -37,7 +37,7 @@ export class DshAgent implements Agent {
 
     let output = "";
     let errors = "";
-    let sessionId = request.sessionId;
+    let sessionId = request.newSession ? undefined : request.sessionId;
     let finalText = "";
     child.stdout.setEncoding?.("utf8");
     child.stderr.setEncoding?.("utf8");
@@ -67,6 +67,7 @@ export class DshAgent implements Agent {
       });
     });
     if (!finalText) throw new AgentError("DSH returned no final text");
+    if (request.newSession && !sessionId) throw new AgentError("DSH 未返回真实新会话标识，无法确认后续续聊目标");
     return { text: finalText, sessionId };
   }
 }

@@ -34,6 +34,7 @@ const execFileAsync = promisify(execFile);
 export class PluginManager {
   private controlUrl?: string;
   private readonly plugins = new Map<string, Loaded>();
+  private readonly upgrades = new Map<string, { packageName: string; version?: string; task: Promise<PluginRecord> }>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
   private readonly messages: MessageRecord[] = [];
@@ -132,6 +133,16 @@ export class PluginManager {
     })]);
   }
   async upgradePackage(id: string, packageName = `agent-bridge-${id}`, version?: string): Promise<PluginRecord> {
+    const pending = this.upgrades.get(id);
+    if (pending) {
+      if (pending.packageName === packageName && pending.version === version) return pending.task;
+      throw new AgentError("插件正在升级，请等待完成后再请求其他版本");
+    }
+    const task = this.performUpgrade(id, packageName, version);
+    this.upgrades.set(id, { packageName, version, task });
+    try { return await task; } finally { this.upgrades.delete(id); }
+  }
+  private async performUpgrade(id: string, packageName: string, version?: string): Promise<PluginRecord> {
     if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
     if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
@@ -266,18 +277,25 @@ export class PluginManager {
             this.recordMessage(target, "request", message.text, message.peerId);
             try {
               const instance = this.plugins.get(target)?.instance;
-              const control = instance?.sessionOperations?.includes("new") && instance.controlSession
+              const control = instance?.sessionOperations?.includes("new")
                 ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request)
                 : undefined;
               const task = !message.text.trim() && message.attachments?.length ? "请处理收到的附件" : message.text;
-              const response = await this.sessions.run(message, target, (sessionId) => this.handle(target, { task, sessionId, ...(message.attachments ? { attachments: message.attachments } : {}) }), control);
+              const forwarded = new Set<string>();
+              const onMessage = async (text: string) => {
+                if (!text.trim() || forwarded.has(text)) return;
+                await message.reply(text);
+                forwarded.add(text);
+                this.recordMessage(target, "reply", text, message.peerId);
+              };
+              const response = await this.sessions.run(message, target, (sessionId, newSession) => this.handle(target, { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}) }), control);
               const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
               validateAttachments(attachments);
               if (attachments.length) {
                 if (!message.replyAttachments) { await message.reply("当前通道不支持附件回传"); throw new AgentError("当前通道不支持附件回传"); }
                 await message.replyAttachments(attachments, response.text);
-              } else await message.reply(response.text);
-              this.recordMessage(target, "reply", response.text, message.peerId);
+                this.recordMessage(target, "reply", response.text, message.peerId);
+              } else await onMessage(response.text);
             } catch (error) {
               this.recordMessage(target, "error", error instanceof Error ? error.message : String(error), message.peerId);
               throw error;
@@ -369,8 +387,10 @@ export class PluginManager {
   async controlSession(id: string, request: import("./agent").SessionControlRequest) {
     const loaded = this.plugins.get(id);
     if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`插件 ${id} 未就绪，无法控制会话`);
-    if (!loaded.instance.sessionOperations?.includes(request.operation) || !loaded.instance.controlSession) throw new AgentError(`插件 ${id} 不支持新建会话`);
-    const response = await loaded.instance.controlSession(request);
+    if (!loaded.instance.sessionOperations?.includes(request.operation)) throw new AgentError(`插件 ${id} 不支持新建会话`);
+    const response = loaded.instance.controlSession
+      ? await loaded.instance.controlSession(request)
+      : { text: `${loaded.record.displayName} 已创建新会话`, sessionId: request.sessionId };
     if (typeof response.sessionId !== "string" || !response.sessionId.trim()) throw new AgentError("插件未返回有效的新会话标识，原会话绑定保持不变");
     return response;
   }
@@ -428,8 +448,10 @@ export class PluginManager {
     const packagedFile = join(record.path, record.manifest.entry);
     const developmentFile = resolve(__dirname, "plugins", record.id, basename(record.manifest.entry));
     const file = existsSync(packagedFile) ? packagedFile : developmentFile;
-    // CommonJS is the platform's compiled format; evict the module cache for reload.
-    const req = createRequire(file); const resolved = req.resolve(file); delete req.cache[resolved];
+    // 同时刷新插件内部依赖，避免升级后仍运行旧版 CDP 客户端。
+    const req = createRequire(file); const resolved = req.resolve(file);
+    const moduleRoot = existsSync(packagedFile) ? resolve(record.path) : dirname(file);
+    for (const cached of Object.keys(req.cache)) if (cached === resolved || cached.startsWith(`${moduleRoot}${sep}`)) delete req.cache[cached];
     const mod = req(resolved); let value = mod.default ?? mod.plugin ?? mod;
     // Entries may export a ready instance, a factory, or a class. Supporting all
     // three keeps packaged plugins simple while still allowing config-free tests.

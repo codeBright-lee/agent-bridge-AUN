@@ -110,6 +110,40 @@ test("workbuddy CDP 产物下载失败不能伪装为纯文本成功", async () 
   await assert.rejects(() => internal.readArtifacts(new Set(["new"])), /产物读取失败/);
 });
 
+test("workbuddy 不回传视频产物，保留图片和普通附件", async () => {
+  const client = new WorkbuddyCdpClient();
+  const fetched: string[] = [];
+  let cancelled = false;
+  const cards = ["file:///C:/movie.MP4", "file:///C:/movie.bin", "file:///C:/image.png"].map(url => ({ getAttribute: () => url }));
+  const message = { getAttribute: () => "new", querySelector: () => null, querySelectorAll: () => cards };
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(ids: Set<string>): Promise<Array<{ filename: string }>> };
+  internal.evaluate = async expression => runInNewContext(expression, {
+    document: { querySelectorAll: () => [message] }, URL, Uint8Array, btoa,
+    fetch: async (url: string) => {
+      fetched.push(url);
+      if (url.endsWith('.bin')) return { ok: true, headers: { get: () => 'video/mp4' }, body: { cancel: async () => { cancelled = true; }, getReader() { throw new Error('不应读取视频'); } } };
+      return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]));
+    },
+  });
+  assert.deepEqual((await internal.readArtifacts(new Set(['new']))).map(item => item.filename), ['image.png']);
+  assert.deepEqual(fetched, ['file:///C:/movie.bin', 'file:///C:/image.png']);
+  assert.equal(cancelled, true);
+});
+
+test("workbuddy 默认允许长任务等待一小时并遵守显式超时", async () => {
+  const timeouts: Array<number | undefined> = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    direct: async () => '', complete: async request => { timeouts.push(request.timeoutMs); return { text: '已完成' }; },
+  } });
+  await plugin.activate({ config: { transport: 'cdp' }, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    await plugin.handle({ task: '生成视频' });
+    await plugin.handle({ task: '继续', timeoutMs: 1234 });
+    assert.deepEqual(timeouts, [3_600_000, 1234]);
+  } finally { await plugin.deactivate('stop'); }
+});
+
 test("workbuddy CDP 读取当前产物面板隐藏文件时排除旧轮次与其他任务", async () => {
   const client = new WorkbuddyCdpClient();
   const fetched: string[] = [];
@@ -184,6 +218,193 @@ test("workbuddy CDP 等待附件处理完成才点击发送", async () => {
   assert.deepEqual(await client.complete({ task: "读取附件", attachments: [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: new Uint8Array([1]) }] }), { text: "已读取" });
   assert.equal(clicks, 1);
   assert.ok(readinessChecks >= 3);
+});
+
+test("workbuddy CDP 页面已停止但没有完成标记时仍回传可见文本", async () => {
+  const client = new WorkbuddyCdpClient();
+  let polls = 0;
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; cdp(): Promise<unknown>; readArtifacts(): Promise<unknown> };
+  internal.cdp = async () => undefined;
+  internal.readArtifacts = async () => [];
+  internal.evaluate = async (expression) => {
+    if (expression.includes("finished:")) {
+      polls++;
+      return JSON.stringify([{ id: "new", text: "视频已停止", finished: false, stopped: true }]);
+    }
+    if (expression.includes("conversation-input-area")) return "[]";
+    if (expression.includes('button[aria-label="发送"]')) return true;
+    if (expression.includes("JSON.stringify")) return "[]";
+    return true;
+  };
+  assert.deepEqual(await client.complete({ task: "继续", timeoutMs: 2_200 }), { text: "视频已停止" });
+  assert.ok(polls >= 2);
+});
+
+test("workbuddy CDP 选择后仍在处理时不能把工具状态当成最终回复", async () => {
+  const client = new WorkbuddyCdpClient();
+  let polls = 0;
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(): Promise<unknown>; waitForReply(ids: Set<string>, timeoutMs: number): Promise<unknown> };
+  internal.readArtifacts = async () => [];
+  const message = {
+    getAttribute: (name: string) => name === "data-message-id" ? "new" : name === "data-message-processing" && polls < 3 ? "true" : null,
+    querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: polls < 3 ? "执行中\nSensitiveProtection" : "图片已收到：1024×768" } : polls >= 3 ? {} : null,
+  };
+  internal.evaluate = async (expression) => {
+    if (expression.includes("finished:")) polls++;
+    return runInNewContext(expression, { document: {
+      querySelectorAll: (selector: string) => selector === ".cr-agent[data-message-id]" ? [message] : [],
+      querySelector: (selector: string) => selector.includes('button[aria-label="停止"]') && polls < 3 ? {} : null,
+    } });
+  };
+  assert.deepEqual(await internal.waitForReply(new Set(), 4_000), { text: "图片已收到：1024×768" });
+  assert.equal(polls, 3);
+});
+
+test("workbuddy CDP 选择框先回传选项，收到序号后点击并继续等待", async () => {
+  const client = new WorkbuddyCdpClient();
+  let polls = 0;
+  let clicks = 0;
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; cdp(): Promise<unknown>; readArtifacts(): Promise<unknown> };
+  internal.cdp = async () => undefined;
+  internal.readArtifacts = async () => [];
+  internal.evaluate = async (expression) => {
+    if (expression.includes("finished:")) {
+      polls++;
+      return JSON.stringify(polls === 1
+        ? [{ id: "new", text: "", finished: false, stopped: false }]
+        : [{ id: "new", text: "视频已开始", finished: true, stopped: true }]);
+    }
+    if (expression.includes("option.click")) { clicks++; return true; }
+    if (expression.includes("conversation-input-area")) {
+      assert.match(expression, /conversation-input-area/);
+      return polls === 1 ? JSON.stringify({ prompt: "确认开始生成视频？", options: ["确认", "本次会话始终允许", "拒绝"], messageId: "new", initialText: "" }) : "[]";
+    }
+    if (expression.includes('button[aria-label="发送"]')) return true;
+    if (expression.includes("JSON.stringify")) return "[]";
+    return true;
+  };
+  assert.equal((await client.complete({ task: "生成视频", timeoutMs: 2_200 })).text, "确认开始生成视频？\n1. 确认\n2. 本次会话始终允许\n3. 拒绝");
+  assert.deepEqual(await client.complete({ task: "1", timeoutMs: 2_200 }), { text: "视频已开始" });
+  assert.equal(clicks, 1);
+});
+
+test("workbuddy CDP 回传敏感凭证选择框并按同一组选项继续", async () => {
+  const client = new WorkbuddyCdpClient();
+  let clicked = -1;
+  const labels = ["允许访问", "允许加密访问（推荐）", "禁止访问"];
+  const root = { innerText: `是否允许模型访问敏感凭证？\n${labels.map((text, index) => `${index + 1}\n${text}`).join("\n")}` };
+  const nodes = labels.map((text, index) => ({
+    innerText: `${index + 1}\n${text}`, textContent: `${index + 1}${text}`,
+    parentElement: { innerText: "只有选项" },
+    closest: (selector: string) => selector.includes("pending-sandbox-panel") ? root : null,
+    getAttribute: () => null, click: () => { clicked = index; },
+  }));
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readInteraction(): Promise<unknown>; pendingInteraction: unknown; waitForReply(): Promise<unknown> };
+  internal.evaluate = async (expression) => runInNewContext(expression, { document: { querySelectorAll: (selector: string) => selector.includes(".pending-sandbox-panel button") ? nodes : [] } });
+  const interaction = await internal.readInteraction();
+  assert.deepEqual(interaction, { prompt: "是否允许模型访问敏感凭证？", options: labels, initialText: "" });
+  internal.pendingInteraction = interaction;
+  internal.waitForReply = async () => ({ text: "已继续" });
+  assert.deepEqual(await client.complete({ task: "2" }), { text: "已继续" });
+  assert.equal(clicked, 1);
+});
+
+test("workbuddy CDP 高额确认框只读取按钮选项", async () => {
+  const client = new WorkbuddyCdpClient();
+  const labels = ["确认", "本次会话始终允许", "拒绝"];
+  const root = { innerText: `确认开始生成视频？\n积分消耗较高\n${labels.map((text, index) => `${index + 1}\n${text}`).join("\n")}` };
+  const nodes = labels.map((text, index) => ({
+    tagName: "BUTTON", className: "conversation-high-credit-approval__option", innerText: `${index + 1}\n${text}`, textContent: `${index + 1}${text}`,
+    closest: (selector: string) => selector.includes("conversation-high-credit-approval") ? root : null,
+    getAttribute: (name: string) => name === "data-message-id" ? "new" : null,
+    querySelector: () => ({ innerText: "" }), click: () => undefined,
+  }));
+  const descendants = nodes.flatMap((node, index) => [node,
+    { ...node, tagName: "SPAN", className: "conversation-high-credit-approval__option-num", innerText: String(index + 1) },
+    { ...node, tagName: "SPAN", className: "conversation-high-credit-approval__option-text", innerText: labels[index] },
+  ]);
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readInteraction(): Promise<unknown> };
+  internal.evaluate = async (expression) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => {
+      return descendants.filter(node => selector.split(",").some(part => {
+        if (part.startsWith(".")) return part.slice(1) === node.className;
+        if (part.startsWith("button") && node.tagName !== "BUTTON") return false;
+        const classes = [...part.matchAll(/\[class\*=['"]([^'"]+)['"]\]/g)].map(match => match[1]);
+        return classes.length > 0 && classes.every(value => node.className.includes(value));
+      }));
+    },
+  } });
+  assert.deepEqual(await internal.readInteraction(), { prompt: "确认开始生成视频？\n积分消耗较高", options: labels, initialText: "" });
+});
+
+test("workbuddy CDP 执行中的可见消息也回传，不等待最终答案", async () => {
+  const client = new WorkbuddyCdpClient();
+  const forwarded: string[] = [];
+  let polls = 0;
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(): Promise<unknown>; waitForReply(ids: Set<string>, timeout: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: (text: string) => Promise<void>): Promise<unknown> };
+  internal.readArtifacts = async () => [];
+  internal.evaluate = async expression => {
+    if (expression.includes("finished:")) {
+      polls++;
+      return JSON.stringify([{ id: "new", text: polls < 3 ? "请补充视频时长" : "视频已生成", finished: polls >= 3, stopped: false }]);
+    }
+    return "null";
+  };
+  assert.deepEqual(await internal.waitForReply(new Set(), 4_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "视频已生成" });
+  assert.deepEqual(forwarded, ["请补充视频时长"]);
+});
+
+test("workbuddy CDP 多条可见消息逐条回传，不只取最新一条", async () => {
+  const client = new WorkbuddyCdpClient();
+  const forwarded: string[] = [];
+  let polls = 0;
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(): Promise<unknown>; waitForReply(ids: Set<string>, timeout: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: (text: string) => Promise<void>): Promise<unknown> };
+  internal.readArtifacts = async () => [];
+  internal.evaluate = async expression => {
+    if (expression.includes("finished:")) {
+      polls++;
+      return JSON.stringify([
+        { id: "first", text: "第一条结果", finished: true, stopped: true },
+        { id: "second", text: polls < 3 ? "第二条处理中" : "第二条结果", finished: polls >= 3, stopped: polls >= 3 },
+      ]);
+    }
+    return "null";
+  };
+  assert.deepEqual(await internal.waitForReply(new Set(), 4_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "第二条结果" });
+  assert.deepEqual(forwarded, ["第一条结果", "第二条处理中"]);
+});
+
+test("workbuddy CDP 只过滤思考区域，保留全部可见正文", async () => {
+  const client = new WorkbuddyCdpClient();
+  const content = { innerText: "深度思考\n内部推理\n请确认是否继续\n生成结果已保存", querySelectorAll: () => [{ innerText: "深度思考\n内部推理\n" }] };
+  const message = { getAttribute: () => "new", querySelector: (selector: string) => selector === "[data-assistant-content]" ? content : {} };
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(): Promise<unknown>; waitForReply(ids: Set<string>, timeout: number): Promise<unknown> };
+  internal.readArtifacts = async () => [];
+  internal.evaluate = async expression => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === ".cr-agent[data-message-id]" ? [message] : [],
+    querySelector: () => null,
+  } });
+  assert.deepEqual(await internal.waitForReply(new Set(), 2_000), { text: "请确认是否继续\n生成结果已保存" });
+});
+
+test("workbuddy CDP 选择框不截断同轮可见正文", async () => {
+  const client = new WorkbuddyCdpClient();
+  const forwarded: string[] = [];
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; waitForReply(ids: Set<string>, timeout: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: (text: string) => Promise<void>): Promise<unknown> };
+  internal.evaluate = async expression => expression.includes("finished:")
+    ? JSON.stringify([{ id: "new", text: "已准备好，请选择项目", finished: false, stopped: false }])
+    : JSON.stringify({ prompt: "选择项目", options: ["项目甲", "项目乙"] });
+  assert.deepEqual(await internal.waitForReply(new Set(), 2_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "选择项目\n1. 项目甲\n2. 项目乙" });
+  assert.deepEqual(forwarded, ["已准备好，请选择项目"]);
+});
+
+test("workbuddy CDP 重载后从当前会话恢复选择框，不重复发送任务", async () => {
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; cdp(): Promise<unknown> };
+  internal.cdp = async () => { throw new Error("不应重新输入任务"); };
+  internal.evaluate = async expression => expression.includes("conversation-input-area") ? JSON.stringify({ prompt: "确认开始生成视频？", options: ["确认", "拒绝"] }) : "[]";
+  assert.deepEqual(await client.complete({ task: "查看待选项", sessionId: "session-a" }), { text: "确认开始生成视频？\n1. 确认\n2. 拒绝" });
+  assert.equal(client.pendingInteractionSessionId(), "session-a");
 });
 
 test("workbuddy CDP 附件改变正文时拒绝发送", async () => {
@@ -475,20 +696,40 @@ test("workbuddy auto 选择 CLI 时不会创建无关桌面任务", async () => 
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
-test("workbuddy CDP 新建必须同时核验新任务身份和空白界面", async () => {
-  for (const [clearsMessages, changesIdentity] of [[true, true], [false, true], [true, false]]) {
-    let messages = 1;
+test("workbuddy CDP 新建核验新身份或空白首页，拒绝旧任务和残留草稿", async () => {
+  for (const [initialMessages, clearsMessages, changesIdentity, home, draft, succeeds] of [
+    [1, true, true, false, "", true],
+    [1, false, true, false, "", false],
+    [1, true, false, false, "", false],
+    [1, true, false, true, "", true],
+    [0, true, false, true, "", true],
+    [1, true, false, true, "未发送草稿", false],
+  ] as const) {
+    let messages = initialMessages;
     let conversationId = "old-conversation";
-    const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { if (clearsMessages) messages = 0; if (changesIdentity) conversationId = "new-conversation"; } };
+    let clicked = false;
+    const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { clicked = true; if (clearsMessages) messages = 0; if (changesIdentity) conversationId = "new-conversation"; } };
+    const editor = {
+      innerText: home ? `\uFEFF\n今天帮你做些什么？${draft}` : draft,
+      querySelector: () => home && clicked ? { textContent: "今天帮你做些什么？@ 添加上下文，/调用技能与指令" } : null,
+      cloneNode: () => ({ textContent: draft, querySelectorAll: () => [{ remove() {} }] }),
+    };
     const document = {
-      querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [button],
-      querySelector: () => ({ innerText: "", cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) }),
+      querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? home && clicked ? [] : [{ className: "_selected_old", getAttribute: () => conversationId }] : [button],
+      querySelector: () => editor,
     };
     const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
-    const evaluator = client as unknown as { evaluate(expression: string): Promise<unknown> };
+    const evaluator = client as unknown as { evaluate(expression: string): Promise<unknown>; pendingInteraction: unknown; pendingInteractionCleanup?: string[]; cleanupTemporaryFiles(paths: readonly string[]): Promise<void> };
     evaluator.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
-    if (clearsMessages && changesIdentity) await client.createTask();
+    evaluator.pendingInteraction = { prompt: "请选择项目", options: ["项目甲"], sessionId: "old-session" };
+    evaluator.pendingInteractionCleanup = ["C:/Temp/旧附件.png"];
+    const cleaned: string[] = [];
+    evaluator.cleanupTemporaryFiles = async (paths) => { cleaned.push(...paths); };
+    if (succeeds) await client.createTask();
     else await assert.rejects(() => client.createTask(), /新任务状态校验失败/);
+    assert.equal(client.pendingInteractionSessionId(), succeeds ? undefined : "old-session");
+    assert.deepEqual(cleaned, succeeds ? ["C:/Temp/旧附件.png"] : []);
+    assert.deepEqual(evaluator.pendingInteractionCleanup, succeeds ? undefined : ["C:/Temp/旧附件.png"]);
   }
 });
 
@@ -498,7 +739,7 @@ test("workbuddy CDP 新建接受旧任务退回无 ID 落地页及已在落地�
     let messages = initialId ? 1 : 0;
     let placeholderRemoved = false;
     const clone = { get textContent() { return placeholderRemoved ? "\uFEFF\u200B\n" : "\uFEFF\u200B\n今天帮你做些什么？"; }, querySelectorAll: () => [{ remove: () => { placeholderRemoved = true; } }] };
-    const editor = { innerText: "\uFEFF\u200B\n今天帮你做些什么？", cloneNode: () => { placeholderRemoved = false; return clone; } };
+    const editor = { innerText: "\uFEFF\u200B\n今天帮你做些什么？", querySelector: () => conversationId === null ? {} : null, cloneNode: () => { placeholderRemoved = false; return clone; } };
     const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { conversationId = null; messages = 0; } };
     const document = {
       querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [] : [button],
@@ -516,7 +757,7 @@ test("workbuddy CDP 新建不接受缺少任务身份的旧消息界面直接清
   const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { messages = 0; } };
   const document = {
     querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? [] : [button],
-    querySelector: () => ({ innerText: "", cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) }),
+    querySelector: () => ({ innerText: "", querySelector: () => null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) }),
   };
   const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
   const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
@@ -618,6 +859,34 @@ test("workbuddy 跨插件重启持久化已使用的会话 ID", async () => {
     await assert.rejects(() => second.handle({ task: "恢复旧会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
     assert.equal(creates, 1);
     await second.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("workbuddy 重载只恢复仍指向同一桌面任务的绑定", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-active-session-"));
+  let creates = 0;
+  let desktopId = "desktop-a";
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    conversationId: async () => desktopId,
+    createTask: async () => { creates++; }, direct: async (task: string) => task,
+  };
+  const context = { dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate(context);
+    await first.handle({ task: "首次", sessionId: "session-a" });
+    await first.deactivate("reload");
+    const second = new WorkbuddyPlugin({ client });
+    await second.activate(context);
+    assert.equal((await second.handle({ task: "继续", sessionId: "session-a" })).text, "继续");
+    assert.equal(creates, 1);
+    await second.deactivate("reload");
+    desktopId = "desktop-b";
+    const third = new WorkbuddyPlugin({ client });
+    await third.activate(context);
+    await assert.rejects(() => third.handle({ task: "不应串会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+    await third.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 

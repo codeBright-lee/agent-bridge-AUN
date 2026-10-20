@@ -11,9 +11,19 @@ export interface AgentAttachment extends AgentImage {
 export interface AgentRequest {
   task: string;
   sessionId?: string;
+  /** 首轮由后端分配真实会话 ID，不能把逻辑 ID 当作续聊目标。 */
+  newSession?: boolean;
   cwd?: string;
   timeoutMs?: number;
   attachments?: AgentAttachment[];
+  /** 将执行中用户可见的消息送回原通道；不包含思考过程。 */
+  onMessage?: (text: string) => Promise<void>;
+}
+
+export interface AgentImage {
+  data: Uint8Array;
+  contentType: string;
+  filename: string;
 }
 
 export interface AgentResponse {
