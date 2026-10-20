@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as doubao from "../src-ts/plugins/doubao/cdp-client";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
@@ -220,7 +223,7 @@ test("豆包并发请求串行完成上传、回复和下载后再开始下一�
       return new Response(`event: STREAM_MSG_NOTIFY\ndata: ${JSON.stringify({ content: { content_block: text === "请求甲" ? [block] : [{ content: { text_block: { text: "第二轮回复" } } }] } })}\n\nevent: CHUNK_DELTA\ndata: ${JSON.stringify({ text: text === "请求甲" ? "第一轮回复" : "" })}\n\n`);
     },
   };
-  const client = new DoubaoCdpClient({ timeoutMs: 5000, fetchImpl: async () => {
+  const client = new DoubaoCdpClient({ conversationId: "test", timeoutMs: 5000, fetchImpl: async () => {
     downloadStarted.resolve(); await downloadGate.promise;
     return new Response(png, { headers: { "content-type": "image/png" } });
   } }) as any;
@@ -258,7 +261,7 @@ for (const late of ["成功", "失败"]) {
       navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] },
       fetch: () => { if (++requests === 1) return firstResponse.promise; nextStarted.resolve(); return nextResponse.promise; },
     };
-    const client = new DoubaoCdpClient({ timeoutMs: 20 }) as any;
+    const client = new DoubaoCdpClient({ conversationId: "test", timeoutMs: 20 }) as any;
     client.connect = async () => {};
     client.evaluate = async (expression: string) => runInNewContext(expression, page);
     await assert.rejects(client.complete("请求甲"), /等待豆包回复超时/);
@@ -291,7 +294,16 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
   let stream = `event: STREAM_CHUNK\ndata: ${JSON.stringify({ patch_op: [{ patch_value: { content_block: [block], tts_content: "生成宇航员橘猫图片已为你生成。" } }] })}\n\nevent: SSE_REPLY_END\ndata: {}\n\n`;
   const requests: URL[] = [];
+  const bodies: any[] = [];
+  let draft = "", messages = 2;
   const page: any = {
+    location: { pathname: "/chat/123", href: "chrome://doubao-chat/chat/123" },
+    document: {
+      querySelector: (selector: string) => selector.includes("create_conversation_button")
+        ? { getAttribute() { return null; }, click() { page.location.pathname = "/chat"; messages = 0; } }
+        : { get innerText() { return draft; } },
+      querySelectorAll: () => Array.from({ length: messages }),
+    },
     window: {}, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" },
     performance: { getEntriesByType: () => [
       { name: "https://www.doubao.com/settings?pc_version=2.32.6&device_id=current-device&tea_uuid=current-device&web_id=current-web&web_tab_id=current-tab" },
@@ -299,7 +311,7 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
       { name: "https://evil.example/chat/completion?device_id=untrusted" },
     ] },
     URL, AbortController, TextDecoder,
-    fetch: async (address: string) => { requests.push(new URL(address)); return new Response(stream); },
+    fetch: async (address: string, options: { body: string }) => { requests.push(new URL(address)); bodies.push(JSON.parse(options.body)); return new Response(stream); },
   };
   class TestWebSocket {
     readyState = 1;
@@ -347,6 +359,24 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
       assert.equal(requests.at(-1)?.searchParams.get("pc_version"), "2.33.0");
       assert.equal(requests.at(-1)?.searchParams.get("chromium_version"), "148.0.1.2");
     }
+    assert.equal(typeof (client as any).createSession, "function");
+    draft = "用户尚未发送的内容";
+    await assert.rejects((client as any).createSession(), /未发送内容/);
+    draft = "";
+    const count = bodies.length;
+    await (client as any).createSession();
+    assert.equal(page.location.pathname, "/chat");
+    assert.equal(bodies.length, count, "新建入口不发送占位消息");
+    stream = 'event: SSE_ACK\ndata: {"ack_client_meta":{"conversation_id":"456"}}\n\nevent: CHUNK_DELTA\ndata: {"text":"新会话已回复"}\n\n';
+    const fresh = await client.complete("新会话首条消息", undefined, undefined, "");
+    assert.equal(fresh.sessionId, "456");
+    assert.equal(bodies.at(-1).client_meta.conversation_id, "");
+    assert.match(bodies.at(-1).client_meta.local_conversation_id, /^local_/);
+    assert.equal(bodies.at(-1).option.need_create_conversation, true);
+    assert.equal(bodies.at(-1).option.conversation_init_option.need_ack_conversation, true);
+    await client.complete("继续回复", undefined, undefined, fresh.sessionId);
+    assert.equal(bodies.at(-1).client_meta.conversation_id, "456");
+    assert.equal(bodies.at(-1).option.need_create_conversation, false);
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
 
@@ -412,6 +442,27 @@ test("豆包流式错误返回平台错误码和公开错误消息", () => {
 
 test("豆包错误兼容旧版 code 字段", () => {
   assert.equal(doubaoStreamErrorMessage(JSON.stringify({ code: "E_LIMIT" })), "豆包平台返回流式错误（错误码 E_LIMIT）");
+});
+
+test("豆包风控滑块验证优先于 rate limited 文案，且不泄露验证令牌", () => {
+  const decision = { type: "verify", subtype: "slide", detail: "private-challenge", log_id: "private-log" };
+  for (const value of [decision, JSON.stringify(decision)]) {
+    const message = doubaoStreamErrorMessage(JSON.stringify({ error_code: 710022004, error_msg: "rate limited", extra: { decision: value } }));
+    assert.match(message, /710022004.*滑块验证.*豆包桌面端/);
+    assert.doesNotMatch(message, /限流|rate limited|private-/);
+  }
+  assert.doesNotThrow(() => doubaoStreamErrorMessage('{"extra":{"decision":"无效 JSON"}}'));
+});
+
+test("豆包新建会话协议区分空会话和已有会话", () => {
+  const fresh = JSON.parse(requestBody("你好", "", "bot"));
+  assert.equal(fresh.option.need_create_conversation, true);
+  assert.equal(fresh.option.conversation_init_option.need_ack_conversation, true);
+  assert.match(fresh.client_meta.local_conversation_id, /^local_/);
+  assert.notEqual(fresh.client_meta.local_conversation_id, JSON.parse(requestBody("你好", "", "bot")).client_meta.local_conversation_id);
+  const existing = JSON.parse(requestBody("继续", "123", "bot"));
+  assert.equal(existing.option.need_create_conversation, false);
+  assert.equal(existing.client_meta.local_conversation_id, undefined);
 });
 
 test("停止豆包客户端时向页面发送请求取消指令", async () => {
@@ -541,4 +592,67 @@ test("豆包插件在下一次任务前重新执行连接和启动流程", async
     assert.equal(connections, 2);
     assert.equal((await plugin.health()).status, "ready");
   } finally { await plugin.deactivate(); }
+});
+
+test("豆包 /new 切换独立会话，重载后仍使用服务端会话标识", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "doubao-sessions-"));
+  const targets: Array<string | undefined> = [];
+  let created = 0, failCreate = false;
+  const client = {
+    async connect() {}, async close() {}, connected: () => true, async direct() { return "旧接口"; },
+    async createSession() { if (failCreate) throw new Error("未发送内容"); created++; },
+    async complete(_text: string, _signal?: AbortSignal, _attachments?: unknown[], conversationId?: string) {
+      targets.push(conversationId);
+      return { text: "回复", sessionId: conversationId || String(100 + targets.length) };
+    },
+  };
+  let plugin = new DoubaoPlugin(client);
+  try {
+    await plugin.activate({ config: {}, dataDir });
+    assert.deepEqual(plugin.sessionOperations, ["new"]);
+    const first = await plugin.handle({ task: "首条消息", sessionId: "peer-a" });
+    assert.equal(first.sessionId, "peer-a");
+    assert.equal(targets.at(-1), "");
+    await plugin.handle({ task: "继续", sessionId: "peer-a" });
+    assert.equal(targets.at(-1), "101");
+    assert.deepEqual(await plugin.controlSession({ operation: "new", sessionId: "peer-b", name: "新会话" }), { text: "豆包已创建新会话", sessionId: "peer-b" });
+    assert.equal(created, 1);
+    await plugin.deactivate();
+    plugin = new DoubaoPlugin(client);
+    await plugin.activate({ config: {}, dataDir });
+    await plugin.handle({ task: "新会话消息", sessionId: "peer-b", newSession: true });
+    assert.equal(targets.at(-1), "");
+    await plugin.handle({ task: "继续新会话", sessionId: "peer-b" });
+    assert.equal(targets.at(-1), "103");
+    await plugin.handle({ task: "回到旧会话", sessionId: "peer-a" });
+    assert.equal(targets.at(-1), "101");
+    failCreate = true;
+    await assert.rejects(plugin.controlSession({ operation: "new", sessionId: "peer-c" }), /未发送内容/);
+    await plugin.handle({ task: "失败后继续原会话", sessionId: "peer-b" });
+    assert.equal(targets.at(-1), "103");
+    const saved = await readFile(join(dataDir, "sessions.json"), "utf8");
+    assert.doesNotMatch(saved, /首条消息|新会话消息|回到旧会话/);
+  } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("豆包跨来源请求串行执行，忙时不允许新建会话", async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const running = new Promise<void>(resolve => { started = resolve; });
+  let calls = 0, active = 0, peak = 0;
+  const plugin = new DoubaoPlugin({
+    async connect() {}, async close() {}, connected: () => true, async direct() { return ""; }, async createSession() {},
+    async complete() { calls++; active++; peak = Math.max(peak, active); started(); if (calls === 1) await blocked; active--; return { text: "回复", sessionId: String(calls) }; },
+  });
+  try {
+    await plugin.activate({ config: {} });
+    const first = plugin.handle({ task: "一", sessionId: "a" });
+    const second = plugin.handle({ task: "二", sessionId: "b" });
+    await running;
+    await assert.rejects(plugin.controlSession({ operation: "new", sessionId: "c" }), /当前忙/);
+    release(); await Promise.all([first, second]);
+    assert.equal(peak, 1);
+    assert.equal(calls, 2);
+  } finally { release(); await plugin.deactivate(); }
 });
