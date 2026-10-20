@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { MIMEType } from "node:util";
 import { attachmentFilename, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import type { AgentAttachment } from "../../agent";
 
@@ -28,6 +29,17 @@ function digest(data: Uint8Array): string { return createHash("sha256").update(d
 function validKey(key: string): boolean { return /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(key) && !key.split("/").some((part) => part === "." || part === ".."); }
 function validHash(value: string): boolean { return /^[a-f0-9]{64}$/i.test(value); }
 
+function normalizedMime(value: unknown): string | undefined {
+  if (value === undefined) return;
+  if (typeof value !== "string" || /[\u0000-\u001f\u007f]/.test(value)) throw new Error("AUN 附件 MIME 类型无效");
+  if (!value.trim()) return;
+  try {
+    const type = new MIMEType(value).essence;
+    if (mimePattern.test(type)) return type;
+  } catch { /* 统一报告无效类型。 */ }
+  throw new Error("AUN 附件 MIME 类型无效");
+}
+
 function validateReference(ref: AunAttachmentReference): void {
   if (!aidPattern.test(ref.ownerAid) || !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(ref.bucket) || !validKey(ref.objectKey)) throw new Error("AUN 附件引用路径无效");
   attachmentFilename(ref.filename);
@@ -53,7 +65,8 @@ export function parseAunAttachment(value: unknown): AunAttachmentReference {
   const bucket = item.bucket === undefined ? "default" : typeof item.bucket === "string" ? item.bucket : "";
   const filename = attachmentFilename(typeof item.filename === "string" ? item.filename : objectKey);
   const ref: AunAttachmentReference = { ownerAid, bucket, objectKey, filename };
-  if (item.content_type !== undefined) { if (typeof item.content_type !== "string") throw new Error("AUN 附件 MIME 类型无效"); ref.contentType = item.content_type.toLowerCase(); }
+  const contentType = normalizedMime(item.content_type);
+  if (contentType) ref.contentType = contentType;
   if (item.size_bytes !== undefined) { if (typeof item.size_bytes !== "number") throw new Error("AUN 附件大小无效"); ref.sizeBytes = item.size_bytes; }
   if (item.sha256 !== undefined) { if (typeof item.sha256 !== "string") throw new Error("AUN 附件哈希无效"); ref.sha256 = item.sha256.toLowerCase(); }
   validateReference(ref);
@@ -75,9 +88,8 @@ function checkedMetadata(meta: Record<string, unknown>, ref: AunAttachmentRefere
   if (meta.type && meta.type !== "file") throw new Error("AUN 附件对象不是文件");
   if ([meta.owner, meta.owner_aid].some((owner) => owner && owner !== ref.ownerAid) || meta.bucket && meta.bucket !== ref.bucket
     || [meta.path, meta.object_key].some((path) => path && path !== `/${ref.objectKey}` && path !== ref.objectKey)) throw new Error("AUN 附件元数据引用不一致");
-  const rawType = metadataValue(meta, "contentType", "content_type");
-  if (rawType && (typeof rawType !== "string" || !mimePattern.test(rawType))) throw new Error("AUN 附件元数据 MIME 类型无效");
-  const contentType = typeof rawType === "string" && rawType ? rawType.toLowerCase() : ref.contentType ?? "application/octet-stream";
+  const rawType = normalizedMime(metadataValue(meta, "contentType", "content_type"));
+  const contentType = rawType ?? ref.contentType ?? "application/octet-stream";
   if (ref.contentType && rawType && ref.contentType.toLowerCase() !== contentType) throw new Error("AUN 附件 MIME 类型校验失败");
   const sha256 = typeof meta.sha256 === "string" && meta.sha256 ? meta.sha256.toLowerCase() : undefined;
   if (sha256 && !validHash(sha256)) throw new Error("AUN 附件元数据哈希无效");
