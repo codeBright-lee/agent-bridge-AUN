@@ -280,7 +280,8 @@ test("千问点击发送按钮并确认提交，Enter 无效时仍能得到本�
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('aria-label="发送消息"') ? { disabled: false, getAttribute() { return null; }, click() { sent = true; editor.innerText = ""; } } : null,
     querySelectorAll: () => sent ? [reply] : [],
   };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, location: { href: "file:///index.html?chat=current" } });
+  const window = {};
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, window, location: { href: "file:///index.html?chat=current" } });
   (client as any).cdp = async (method: string, params: { text?: string }) => {
     if (method === "Input.insertText") { inserted++; editor.innerText += params.text; }
   };

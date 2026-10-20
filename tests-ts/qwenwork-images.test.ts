@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext, runInNewContext } from "node:vm";
 import { decodeQwenDataImage, normalizeQwenImageUrl, parseQwenFinalFileDetails } from "../src-ts/plugins/qwenwork/cdp-client";
 import { detectImageContentType } from "../src-ts/attachments";
 
@@ -37,10 +37,11 @@ test("只从最终文件工具参数提取 Windows 文件路径", () => {
 test("千问实际文件产物保留普通文件和视频 MIME，不局限于图片", async () => {
   const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
   const client = new QwenCdpClient() as any;
+  const encoded = [Buffer.from("校验内容").toString("base64"), Buffer.from([0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109]).toString("base64")];
   client.evaluate = async (expression: string) => {
     if (expression.includes("const urls =")) return [
-      { url: "file:///D:/result.txt", data: Buffer.from("校验内容").toString("base64"), contentType: "text/plain" },
-      { url: "file:///D:/result.mp4", data: Buffer.from([0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109]).toString("base64"), contentType: "video/mp4" },
+      { url: "file:///D:/result.txt", data: encoded[0], contentType: "text/plain" },
+      { url: "file:///D:/result.mp4", data: encoded[1], contentType: "video/mp4" },
     ];
     if (expression.includes("const files =")) {
       assert.ok(!expression.includes('a[href^="file://"]'), "不能读取消息正文的本地文件链接");
@@ -49,6 +50,7 @@ test("千问实际文件产物保留普通文件和视频 MIME，不局限于图
     }
     return true;
   };
+  client.evaluateArtifactResult = client.evaluate;
   const result = await client.readArtifacts(new Set(), "file:///D:/qwen/index.html?chat=验收");
   assert.deepEqual(result.map((item: any) => [item.kind, item.filename, item.contentType]), [["file", "result.txt", "text/plain"], ["file", "result.mp4", "video/mp4"]]);
 });
@@ -85,5 +87,42 @@ test("千问发送确认失败会清理本轮附件，清理失败保留原错",
     client.cleanupAttachments = async (ids: string[]) => { cleaned = ids; if (cleanupFails) throw new Error("CDP 已断开"); };
     await assert.rejects(client.complete("任务", 1, undefined, undefined, [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: Buffer.from("内容") }]), /提交确认失败/);
     assert.deepEqual(cleaned, ["bridge-only"]);
+  }
+});
+
+test("千问大视频和内联图片分块读取，正常与失败均清理页面缓存", async () => {
+  for (const media of ["video", "image"]) {
+    for (const mode of ["normal", "truncated", "switched"]) {
+      const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+      const client = new QwenCdpClient() as any;
+      const video = Buffer.alloc(5_287_422, 37);
+      if (media === "image") Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(video);
+      const inline = { getAttribute: (name: string) => name === "src" ? `data:image/png;base64,${video.toString("base64")}` : "result.png" };
+      const button = { innerText: "已展示最终文件", getAttribute: () => "true", parentElement: { parentElement: { querySelectorAll: () => [{ textContent: JSON.stringify({ files: [{ file_path: "D:/result.mp4" }] }) }] } } };
+      const part = { getAttribute: () => "new", closest() { return this; }, querySelectorAll: (selector: string) => media === "image" ? selector.startsWith("img") ? [inline] : [] : selector === "button" ? [button] : [] };
+      const window: Record<string, unknown> = {};
+      const context = createContext({ window, location: { href: "file:///index.html?chat=验收" }, document: { querySelectorAll: () => [part] }, fetch: async () => new Response(video, { headers: { "content-type": "video/mp4" } }), Uint8Array, btoa });
+      let chunks = 0;
+      client.evaluate = async (expression: string) => {
+        const readingChunk = expression.includes("?.slice(");
+        if (readingChunk) {
+          chunks++;
+          if (mode === "switched" && chunks > 1) context.location.href = "file:///index.html?chat=其他任务";
+        }
+        const value = await runInContext(expression, context);
+        if (readingChunk && chunks > 1 && mode === "truncated") return value.slice(1);
+        if (Buffer.byteLength(JSON.stringify(value) ?? "") > 1_000_000) throw new Error("模拟CDP响应超过上限");
+        return value;
+      };
+      if (mode === "normal") {
+        const result = await client.readArtifacts(new Set(), "file:///index.html?chat=验收");
+        assert.equal(result.length, 1);
+        assert.deepEqual(Buffer.from(result[0].data), video);
+        assert.ok(chunks > 1);
+      } else {
+        await assert.rejects(client.readArtifacts(new Set(), "file:///index.html?chat=验收"), mode === "truncated" ? /不完整/ : /会话已切换/);
+      }
+      assert.deepEqual(Object.keys(window), []);
+    }
   }
 });
