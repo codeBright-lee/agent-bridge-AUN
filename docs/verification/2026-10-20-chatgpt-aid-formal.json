@@ -1,0 +1,190 @@
+{
+  "description": "正式 AID 首次请求失败与同轮桌面只读补取；正式端到端闭环尚未通过",
+  "sdkVersion": "0.5.18",
+  "coreVersion": "1.0.35",
+  "pluginVersion": "1.0.8",
+  "initialRemoteCdpClientSha256": "1a3103cada58f2e499beb5e792488477d3d6e0654488c23d69ce8a1b91d3e7da",
+  "formalAttempt": {
+    "identity": "devproj.agentid.cn",
+    "remote": "codexapp.agentid.cn",
+    "thread": "chatgpt-aid-formal-783321a4-31f5-4eb6-be03-58e86020f2ea",
+    "sentAt": "2026-10-20T12:17:39.196Z",
+    "sentMessageId": "m-fb682b41caae459d816c62b687f29a22",
+    "sendAccepted": true,
+    "before": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local",
+      "editorReady": true,
+      "hasDraft": false,
+      "attachmentButtons": 0,
+      "busy": false,
+      "cacheSlots": 0,
+      "assistantCount": 8
+    },
+    "beforeSend": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local",
+      "editorReady": true,
+      "hasDraft": false,
+      "attachmentButtons": 0,
+      "busy": false,
+      "cacheSlots": 0,
+      "assistantCount": 8
+    },
+    "input": [
+      {
+        "filename": "chatgpt-formal.txt",
+        "kind": "file",
+        "contentType": "text/plain",
+        "sizeBytes": 53,
+        "sha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0"
+      },
+      {
+        "filename": "chatgpt-formal.png",
+        "kind": "image",
+        "contentType": "image/png",
+        "sizeBytes": 97,
+        "sha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98"
+      },
+      {
+        "filename": "chatgpt-formal.mp4",
+        "kind": "file",
+        "contentType": "video/mp4",
+        "sizeBytes": 5287422,
+        "sha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427"
+      }
+    ],
+    "reply": {
+      "receivedAt": "2026-10-20T12:18:08.447Z",
+      "messageId": "m-d68bf1ee498d4f54977c79389e1b9790",
+      "type": "text",
+      "text": "附件处理失败：ChatGPT 新会话身份尚未确认，未读取输出附件",
+      "markerRead": false,
+      "attachments": []
+    },
+    "failure": {
+      "layer": "远端处理反馈",
+      "message": "附件处理失败：ChatGPT 新会话身份尚未确认，未读取输出附件"
+    },
+    "afterFailure": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local",
+      "editorReady": true,
+      "hasDraft": false,
+      "attachmentButtons": 0,
+      "busy": false,
+      "cacheSlots": 0,
+      "assistantCount": 9
+    },
+    "verified": false
+  },
+  "regression": {
+    "test": "ChatGPT 折叠长用户消息只按正文确认提交，忽略展开控件且拒绝其他正文",
+    "red": "生产轮询脚本对气泡整体文本比较，submitted 为 false，断言失败",
+    "green": "修复后正文精确匹配为 true，追加其他正文仍为 false；占位会话拒绝分支保留",
+    "command": "npm run build && node --test --test-name-pattern='折叠长用户消息|首轮占位会话' dist/tests-ts/chatgpt-plugin.test.js"
+  },
+  "desktopReadback": {
+    "checkedAt": "2026-10-20T12:27:56.561Z",
+    "thread": "chatgpt-aid-formal-783321a4-31f5-4eb6-be03-58e86020f2ea",
+    "originalSendMessageId": "m-fb682b41caae459d816c62b687f29a22",
+    "source": "仅补取同轮已生成文件，未发送模型任务，未声明 AID 回传成功",
+    "outputDirectory": "agent-bridge-chatgpt-d6b49b20-259d-4d94-bc99-0b0796a9e9e3",
+    "session": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local"
+    },
+    "message": {
+      "conversationId": "01a1590b-7a2a-7022-981c-34668be9ad8e",
+      "messageId": "msg_091ee90347995c1a016ad75bf7b6a88190968f983f9df958cb"
+    },
+    "phases": [
+      {
+        "kind": "检查消息",
+        "elapsedMs": 6
+      },
+      {
+        "kind": "检查消息",
+        "elapsedMs": 5
+      },
+      {
+        "kind": "原生文件回读",
+        "elapsedMs": 68,
+        "metadata": {
+          "length": 72,
+          "size": 53
+        }
+      },
+      {
+        "kind": "清理缓存",
+        "elapsedMs": 11
+      },
+      {
+        "kind": "原生文件回读",
+        "elapsedMs": 17,
+        "metadata": {
+          "length": 132,
+          "size": 97
+        }
+      },
+      {
+        "kind": "清理缓存",
+        "elapsedMs": 4
+      },
+      {
+        "kind": "原生文件回读",
+        "elapsedMs": 65,
+        "metadata": {
+          "length": 7049896,
+          "size": 5287422
+        }
+      },
+      {
+        "kind": "清理缓存",
+        "elapsedMs": 6
+      }
+    ],
+    "chunks": 29,
+    "maxChunkChars": 262144,
+    "verified": true,
+    "guard": {
+      "submitted": true,
+      "assistantCount": 1,
+      "markerRead": true,
+      "busy": false,
+      "draftLength": 0,
+      "attachments": 0,
+      "cacheSlots": 0
+    },
+    "output": [
+      {
+        "filename": "chatgpt-formal.txt",
+        "contentType": "text/plain",
+        "sizeBytes": 53,
+        "sha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0",
+        "byteEqual": true,
+        "outputPath": "/tmp/chatgpt-aid-formal-yufRh2/desktop-output/chatgpt-formal.txt"
+      },
+      {
+        "filename": "chatgpt-formal.png",
+        "contentType": "image/png",
+        "sizeBytes": 97,
+        "sha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98",
+        "byteEqual": true,
+        "outputPath": "/tmp/chatgpt-aid-formal-yufRh2/desktop-output/chatgpt-formal.png"
+      },
+      {
+        "filename": "chatgpt-formal.mp4",
+        "contentType": "video/mp4",
+        "sizeBytes": 5287422,
+        "sha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427",
+        "byteEqual": true,
+        "outputPath": "/tmp/chatgpt-aid-formal-yufRh2/desktop-output/chatgpt-formal.mp4"
+      }
+    ],
+    "finishedAt": "2026-10-20T12:27:58.230Z"
+  },
+  "aidEndToEndVerified": false,
+  "videoSemanticUnderstandingVerified": false,
+  "generatedMedia": false
+}

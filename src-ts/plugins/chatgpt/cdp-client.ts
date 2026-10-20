@@ -351,20 +351,22 @@ export class ChatgptCdpClient implements ChatgptClient {
         });
         const before = ${JSON.stringify(beforeTurns)};
         const turns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
+        const userText = node => (node?.querySelector('[data-markdown-text-tone="user-message"]') ?? node)?.innerText.trim().replace(/\\s+/g, ' ');
+        const expectedUserText = ${JSON.stringify(text.trim().replace(/\s+/g, " "))};
         const turn = turns.findLast((item, index) => {
           const id = item.getAttribute(${JSON.stringify(turnIdAttribute)});
           const oldIndex = before.findIndex(entry => entry.id === id);
           const old = oldIndex < 0 ? undefined : before[oldIndex];
           const users = item.querySelectorAll(${JSON.stringify(userBubbleSelector)});
           const fresh = oldIndex < 0 || index >= before.length || users.length > (old?.users ?? 0);
-          return fresh && users.item(users.length - 1)?.innerText.trim() === ${JSON.stringify(text.trim())};
+          return fresh && userText(users.item(users.length - 1)) === expectedUserText;
         });
         if (!turn) {
           const assistants = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
           const fallback = assistants.length > ${beforeAssistantCount}
             ? assistants.at(-1)?.innerText.trim() ?? ""
             : "";
-          const submitted = [...document.querySelectorAll(${JSON.stringify(userBubbleSelector)})].some(node => node.innerText.trim().replace(/\\s+/g, ' ') === ${JSON.stringify(text.trim().replace(/\s+/g, " "))});
+          const submitted = [...document.querySelectorAll(${JSON.stringify(userBubbleSelector)})].some(node => userText(node) === expectedUserText);
           return JSON.stringify({ reply: fallback, artifacts, hasArtifacts, submitted, active: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) });
         }
         const user = turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).item(turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length - 1);

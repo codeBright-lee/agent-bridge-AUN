@@ -1,12 +1,12 @@
 # ChatGPT/Codex 附件传输验证
 
-验证日期：2026-10-20。只连接 `m2lih@100.98.44.120` 的现有桌面 CDP，不更新生产插件、不重启桌面或守护进程，不调用收费生成接口。
+验证日期：2026-10-20。只连接 `m2lih@100.98.44.120` 的现有桌面 CDP，不重启桌面，不调用收费生成接口。早期桌面验证未更新插件；正式 AID 验证前由整合流程通过官方接口安装候选核心 1.0.35、ChatGPT 插件 1.0.8，并核对实际 `cdp-client.js` 哈希。
 
 ## 自动验证
 
-本次 `npm test` 完成 TypeScript 编译、插件打包和全量 336 项测试，全部通过；`git diff --check` 通过。
+本次 `npm test` 完成 TypeScript 编译、插件打包和全量 337 项测试，全部通过；`git diff --check` 通过。
 
-`tests-ts/chatgpt-plugin.test.ts` 的 23 项测试覆盖附件输入透传、结构化输出保留、文件/图片/视频字节回读、空正文附件回复、原生投递脚本编译、路径和会话隔离、读取前检查大小、失败清理及原始错误保留。原生输出脚本在隔离 VM 中执行，模拟 IPC 元数据与桌面文件服务；视频使用 5 MiB 测试字节，检查每次 CDP 返回的 Base64 不超过 256 KiB、分块重组完整以及读取中切换会话立即失败。另验证 `source: null`、空 `origin` 的桌面原生回应兼容，拒绝其他来源、非空来源域及错误请求 ID，且每次使用不同的随机请求 ID。
+`tests-ts/chatgpt-plugin.test.ts` 的 24 项测试覆盖附件输入透传、结构化输出保留、文件/图片/视频字节回读、空正文附件回复、原生投递脚本编译、路径和会话隔离、读取前检查大小、失败清理及原始错误保留。原生输出脚本在隔离 VM 中执行，模拟 IPC 元数据与桌面文件服务；视频使用 5 MiB 测试字节，检查每次 CDP 返回的 Base64 不超过 256 KiB、分块重组完整以及读取中切换会话立即失败。另验证 `source: null`、空 `origin` 的桌面原生回应兼容，拒绝其他来源、非空来源域及错误请求 ID，且每次使用不同的随机请求 ID。
 
 输出先限定本轮随机目录和精确助手消息，再读取原生元数据，要求 `isFile`、正整数大小及本轮创建时间；超过限额不会读取二进制。二进制由 `appServices.workspaceFiles.read` 的 `blob` 表示读取，接口自身没有大小限制参数，因此读取前检查元数据，缓存前检查精确 Base64 长度，分块重组后检查字节数、编码与通用附件规则。文件在元数据检查后发生大小变化时拒绝返回。打包脚本同时复制 `attachments.js`，独立插件包可加载附件校验依赖。
 
@@ -35,6 +35,20 @@
 
 本机验证脚本为 `/tmp/chatgpt-media-output-readback.cjs`，完整结果为 `/tmp/chatgpt-media-output-readback-evidence.json`，其中 `sha256Match: true`。会话为 `local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b`，助手会话 UUID 为 `01a1590b-7a2a-7022-981c-34668be9ad8e`，最终消息为 `msg_091ee90347995c1a016ad74ff1bff48190ae9713c466879d3d`，输出目录为 `agent-bridge-chatgpt-a78c9f6b-29df-4557-888f-d05cdec51a7c`。
 
+## 正式 AID 首次验证与失败定位
+
+正式脚本使用仓库 SDK 0.5.18 和整合区编译后的 `uploadAunAttachments`、`normalizeAunMessage`、`downloadAunAttachments`；只接受来源 `codexapp.agentid.cn` 且 `thread_id` 精确匹配的回传，按消息 ID、文件名和真实 SHA-256 去重。随机串仅存在于 TXT 附件中，PNG 和 5,287,422 字节 MP4 均复用既有文件，不生成媒体。
+
+`2026-10-20T12:17:39.196Z` 已通过 `devproj.agentid.cn → codexapp.agentid.cn` 发送一次三附件，话题为 `chatgpt-aid-formal-783321a4-31f5-4eb6-be03-58e86020f2ea`，发送消息 ID 为 `m-fb682b41caae459d816c62b687f29a22`。发送前桌面同一 `local` 验收会话空闲、无草稿、无附件及缓存。`12:18:08.447Z` 正式 AID 收到文本失败反馈“附件处理失败：ChatGPT 新会话身份尚未确认，未读取输出附件”，未收到附件，未重发。
+
+只读检查确认本轮模型已准确读出 TXT 校验串，并把三个附件复制到本轮目录 `agent-bridge-chatgpt-d6b49b20-259d-4d94-bc99-0b0796a9e9e3`。精确助手消息为 `msg_091ee90347995c1a016ad75bf7b6a88190968f983f9df958cb`，会话 UUID 仍为 `01a1590b-7a2a-7022-981c-34668be9ad8e`。失败根因是长用户气泡在正文之外追加 `…` 和 `Show more` 展开按钮文字；原来的整个 `innerText` 精确比较把已提交消息误判为未提交。
+
+修复只从 `[data-markdown-text-tone="user-message"]` 读取正文，无该节点时兼容旧气泡；去掉空白差异后仍精确比较完整提示词。主机、侧栏占位 ID、唯一会话 UUID、精确消息和随机目录检查均保留。新增回归测试实际执行生产轮询脚本：修复前因 `submitted: false` 失败，修复后长气泡提交判定通过，追加其他正文仍判为未提交。回归命令为 `npm run build && node --test --test-name-pattern='折叠长用户消息|首轮占位会话' dist/tests-ts/chatgpt-plugin.test.js`。
+
+`2026-10-20T12:27:58.230Z` 在精确正文、会话及消息确认后，使用生产 `readArtifacts` 只读补取同轮三个文件，独立落盘后逐字节和 SHA-256 均相同，仍为 29 块、单块最多 262,144 个 Base64 字符。TXT 为 53 字节、哈希 `dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0`；PNG、MP4 哈希与上表相同。此补取没有发送模型请求，也没有补传 AID，不视为正式闭环成功。
+
+本机原始证据为 `/tmp/chatgpt-aid-formal-yufRh2/result.json`、`dom-observation.json`、`desktop-readback.json`；输入及补取输出分别落盘于该目录的 `input/`、`desktop-output/`。仓库保留不含随机串、分享令牌或地址的结构化记录：[正式 AID 证据](2026-10-20-chatgpt-aid-formal.json)。
+
 ## 尚未证实的链路
 
-尚未完成真实 AID 请求的附件载荷类型、最终附件回传及输入输出 SHA-256 一致性验证；上面的通过结果仅覆盖桌面附件输入、模型复制及生产客户端读取输出，不代表完整 AID 端到端链路。MP4 字节往返一致只证明文件传输，本次没有验证模型理解视频画面或音频内容。全程没有生成图片或视频。
+正式 AID 已确认三附件上传、入站、模型读取及复制，但首次请求在会话确认处失败，尚未完成最终附件回传与生产 helper 下载闭环。上面的只读补取不代表完整 AID 端到端链路。MP4 字节往返一致只证明文件传输，本次没有验证模型理解视频画面或音频内容。全程没有生成图片或视频。

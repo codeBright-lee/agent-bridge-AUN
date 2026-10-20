@@ -5,7 +5,7 @@ import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./sess
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.7",
+  version: "1.0.8",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
