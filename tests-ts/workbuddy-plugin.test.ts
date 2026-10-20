@@ -110,6 +110,40 @@ test("workbuddy CDP 产物下载失败不能伪装为纯文本成功", async () 
   await assert.rejects(() => internal.readArtifacts(new Set(["new"])), /产物读取失败/);
 });
 
+test("workbuddy 不回传视频产物，保留图片和普通附件", async () => {
+  const client = new WorkbuddyCdpClient();
+  const fetched: string[] = [];
+  let cancelled = false;
+  const cards = ["file:///C:/movie.MP4", "file:///C:/movie.bin", "file:///C:/image.png"].map(url => ({ getAttribute: () => url }));
+  const message = { getAttribute: () => "new", querySelector: () => null, querySelectorAll: () => cards };
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(ids: Set<string>): Promise<Array<{ filename: string }>> };
+  internal.evaluate = async expression => runInNewContext(expression, {
+    document: { querySelectorAll: () => [message] }, URL, Uint8Array, btoa,
+    fetch: async (url: string) => {
+      fetched.push(url);
+      if (url.endsWith('.bin')) return { ok: true, headers: { get: () => 'video/mp4' }, body: { cancel: async () => { cancelled = true; }, getReader() { throw new Error('不应读取视频'); } } };
+      return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]));
+    },
+  });
+  assert.deepEqual((await internal.readArtifacts(new Set(['new']))).map(item => item.filename), ['image.png']);
+  assert.deepEqual(fetched, ['file:///C:/movie.bin', 'file:///C:/image.png']);
+  assert.equal(cancelled, true);
+});
+
+test("workbuddy 默认允许长任务等待一小时并遵守显式超时", async () => {
+  const timeouts: Array<number | undefined> = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    direct: async () => '', complete: async request => { timeouts.push(request.timeoutMs); return { text: '已完成' }; },
+  } });
+  await plugin.activate({ config: { transport: 'cdp' }, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    await plugin.handle({ task: '生成视频' });
+    await plugin.handle({ task: '继续', timeoutMs: 1234 });
+    assert.deepEqual(timeouts, [3_600_000, 1234]);
+  } finally { await plugin.deactivate('stop'); }
+});
+
 test("workbuddy CDP 读取当前产物面板隐藏文件时排除旧轮次与其他任务", async () => {
   const client = new WorkbuddyCdpClient();
   const fetched: string[] = [];

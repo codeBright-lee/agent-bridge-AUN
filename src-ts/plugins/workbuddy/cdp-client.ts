@@ -65,13 +65,13 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     this.pendingInteractionCleanup = undefined;
     if (temporaryPaths?.length) await this.cleanupTemporaryFiles(temporaryPaths);
   }
-  async direct(text: string, timeoutMs = 240_000, expert?: string, newTask = false): Promise<string> {
+  async direct(text: string, timeoutMs = 3_600_000, expert?: string, newTask = false): Promise<string> {
     return (await this.complete({ task: text, timeoutMs }, expert, newTask)).text;
   }
   async complete(request: AgentRequest, expert?: string, newTask = false): Promise<AgentResponse> {
     validateAttachments(request.attachments);
     const text = request.task;
-    const timeoutMs = request.timeoutMs ?? 240_000;
+    const timeoutMs = request.timeoutMs ?? 3_600_000;
     if (!this.pendingInteraction && request.sessionId && !newTask && !expert) {
       const interaction = await this.readInteraction();
       if (interaction) this.pendingInteraction = { ...interaction, sessionId: request.sessionId };
@@ -304,8 +304,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         if (typeof value !== 'string' || !value.startsWith('file:///')) continue;
         const url = new URL(value);
         if (url.hostname || url.pathname.startsWith('//') || url.search || url.hash || seen.has(url.href)) continue;
+        if (/\\.(?:mp4|webm|mov|m4v|avi|mkv|wmv|flv|mpeg|mpg|3gp)$/i.test(decodeURIComponent(url.pathname))) continue;
         seen.add(url.href); if (seen.size > ${MAX_ATTACHMENTS}) throw new Error('单条消息最多包含 8 个附件');
         const response = await fetch(url.href); if (!response.ok || !response.body) throw new Error('WorkBuddy 产物读取失败');
+        if (response.headers.get('content-type')?.trim().toLowerCase().startsWith('video/')) { await response.body.cancel(); seen.delete(url.href); continue; }
         if (Number(response.headers.get('content-length')) > ${MAX_ATTACHMENT_BYTES}) { await response.body.cancel(); throw new Error('单个附件不能超过 32 MiB'); }
         const reader = response.body.getReader(); let size = 0; let binary = '';
         try {
