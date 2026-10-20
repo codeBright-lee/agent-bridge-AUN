@@ -31,7 +31,7 @@ export interface AunSdk {
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.27", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.28", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -673,10 +673,15 @@ export class AunPlugin implements Plugin {
           const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
           if (!uploadedRefs || uploadedItems !== items) { uploadedItems = items; uploadedRefs = refs; }
           const groups = new Map<string, typeof refs>();
-          for (const [index, item] of items.entries()) { const kind = item.kind; const ref = refs[index]; const group = groups.get(kind) ?? []; group.push(ref); groups.set(kind, group); }
+          for (const [index, item] of items.entries()) {
+            const kind = item.kind === "file" && item.contentType.toLowerCase().startsWith("video/") ? "video" : item.kind;
+            const group = groups.get(kind) ?? [];
+            group.push(refs[index]);
+            groups.set(kind, group);
+          }
           groupsCount = groups.size;
           for (const [kind, group] of groups) {
-            const payload: Record<string, unknown> = { type: kind, text: text || (kind === "image" ? "图片已生成。" : "文件已生成。"), attachments: group };
+            const payload: Record<string, unknown> = { type: kind, text: text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), attachments: group };
             if (message.threadId) payload.thread_id = message.threadId;
             if (message.messageId) payload.ref_message_id = message.messageId;
             sending = true;

@@ -117,6 +117,28 @@ test("AUN 混合附件按 EvolCore 标准格式发送图片和文件", async () 
   }, async (message) => { await message.replyAttachments!(items, "结果"); });
 });
 
+test("AUN 视频按可预览消息发送，与普通文件分组并保留原会话", async () => {
+  const items = [
+    { kind: "file" as const, data: new Uint8Array([1]), filename: "视频.mp4", contentType: "video/mp4" },
+    { kind: "file" as const, data: new Uint8Array([2]), filename: "报告.txt", contentType: "text/plain" },
+    { kind: "file" as const, data: new Uint8Array([3]), filename: "视频.webm", contentType: "VIDEO/WEBM" },
+  ];
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    await receive({ from: "peer.agentid.cn", message_id: "video-1", payload: { text: "返回产物", thread_id: "topic-video" } });
+    assert.deepEqual(sent.map((item) => item.payload.type), ["video", "file"]);
+    assert.deepEqual(sent.map((item) => item.payload.text), ["视频已生成。", "文件已生成。"]);
+    assert.deepEqual(sent.map((item) => item.payload.attachments.map((ref: any) => ref.filename)), [["视频.mp4", "视频.webm"], ["报告.txt"]]);
+    for (const item of sent) {
+      assert.equal(item.to, "peer.agentid.cn");
+      assert.equal(item.encrypt, true);
+      assert.equal(item.payload.thread_id, "topic-video");
+      assert.equal(item.payload.ref_message_id, "video-1");
+    }
+    assert.equal(storage.writes.length, 3);
+    assert.ok(storage.shares.every((item: any) => item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
+  }, async (message) => { await message.replyAttachments!(items); });
+});
+
 test("AUN 纯分享附件下载后发布，白名单外消息不触碰附件", async () => {
   const seen: ChannelMessage[] = [];
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
@@ -392,7 +414,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     await routes.get(`GET ${commandPath}`)({}, manifestResponse);
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
-    assert.equal(manifestResponse.body.version, "1.0.27");
+    assert.equal(manifestResponse.body.version, "1.0.28");
     assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "default-owner", "create", "bind", "unbind"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);
