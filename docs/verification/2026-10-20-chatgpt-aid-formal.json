@@ -1,5 +1,5 @@
 {
-  "description": "正式 AID 首次请求失败与同轮桌面只读补取；正式端到端闭环尚未通过",
+  "description": "正式 AID 三附件闭环通过；同时保留首次失败与同轮桌面补取证据",
   "sdkVersion": "0.5.18",
   "coreVersion": "1.0.35",
   "pluginVersion": "1.0.8",
@@ -184,7 +184,239 @@
     ],
     "finishedAt": "2026-10-20T12:27:58.230Z"
   },
-  "aidEndToEndVerified": false,
+  "aidEndToEndVerified": true,
   "videoSemanticUnderstandingVerified": false,
-  "generatedMedia": false
+  "generatedMedia": false,
+  "formalRetest": {
+    "description": "修复后仅一次正式复验，复用首次三个附件，经过生产 AUN 完整回传，无单独补传",
+    "remoteCdpClientSha256": "bfd37052625c1732224838087edfdf279855635734f356006249734effdeb0dc",
+    "remoteIndexSha256": "03428457ca7eee05b4d6f43a0fe422d252443d9971f93486c3390fba544c7e66",
+    "identity": "devproj.agentid.cn",
+    "remote": "codexapp.agentid.cn",
+    "thread": "chatgpt-aid-formal-b17cf905-0a78-4ee7-8ec0-58e63055e605",
+    "retryOfThread": "chatgpt-aid-formal-783321a4-31f5-4eb6-be03-58e86020f2ea",
+    "sdkVersion": "0.5.18",
+    "coreVersion": "1.0.35",
+    "pluginVersion": "1.0.8",
+    "sentAt": "2026-10-20T12:35:43.536Z",
+    "sentMessageId": "m-383497e73c534965a22a1104c4a708f6",
+    "finishedAt": "2026-10-20T12:36:13.684Z",
+    "acceptance": {
+      "exactFrom": "codexapp.agentid.cn",
+      "exactThread": "chatgpt-aid-formal-b17cf905-0a78-4ee7-8ec0-58e63055e605",
+      "deduplicateBy": [
+        "messageId",
+        "filename+actualSha256"
+      ],
+      "productionHelpers": [
+        "uploadAunAttachments",
+        "normalizeAunMessage",
+        "downloadAunAttachments"
+      ],
+      "independentDiskRead": true,
+      "sha256Comparison": true,
+      "bufferEqualsComparison": true
+    },
+    "before": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local",
+      "editorReady": true,
+      "hasDraft": false,
+      "attachmentButtons": 0,
+      "busy": false,
+      "cacheSlots": 0,
+      "assistantCount": 9
+    },
+    "beforeSend": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local",
+      "editorReady": true,
+      "hasDraft": false,
+      "attachmentButtons": 0,
+      "busy": false,
+      "cacheSlots": 0,
+      "assistantCount": 9
+    },
+    "input": [
+      {
+        "filename": "chatgpt-formal.txt",
+        "kind": "file",
+        "contentType": "text/plain",
+        "sizeBytes": 53,
+        "sha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0"
+      },
+      {
+        "filename": "chatgpt-formal.png",
+        "kind": "image",
+        "contentType": "image/png",
+        "sizeBytes": 97,
+        "sha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98"
+      },
+      {
+        "filename": "chatgpt-formal.mp4",
+        "kind": "file",
+        "contentType": "video/mp4",
+        "sizeBytes": 5287422,
+        "sha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427"
+      }
+    ],
+    "replies": [
+      {
+        "receivedAt": "2026-10-20T12:36:12.249Z",
+        "messageId": "m-446d0a70fa7147aab5e6100c447cec32",
+        "type": "file",
+        "text": "文本附件完整内容：\n\nPlain text\n[TXT附件校验串]\n\n三个文件已原样复制，SHA-256 校验全部一致。\n\nchatgpt-formal.txt\nchatgpt-formal.png\nchatgpt-formal.mp4",
+        "markerRead": true,
+        "attachments": [
+          {
+            "filename": "chatgpt-formal.txt",
+            "kind": "file",
+            "contentType": "text/plain",
+            "sizeBytes": 53,
+            "sha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0",
+            "inputFilename": "chatgpt-formal.txt",
+            "outputPath": "/tmp/chatgpt-aid-formal-tBZvT3/output/chatgpt-formal.txt",
+            "diskSha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0",
+            "byteEqual": true,
+            "filenameMatches": true
+          }
+        ],
+        "references": [
+          {
+            "ownerAid": "codexapp.agentid.cn",
+            "bucket": "default",
+            "objectKey": "shared/b3d6e971-d321-4e84-b9d0-d55a0f718995/chatgpt-formal.txt",
+            "filename": "chatgpt-formal.txt",
+            "contentType": "text/plain",
+            "sizeBytes": 53,
+            "sha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0",
+            "hasToken": true
+          }
+        ]
+      },
+      {
+        "receivedAt": "2026-10-20T12:36:12.714Z",
+        "messageId": "m-ec565dbb7ea148d9b2a9dfec548dfefc",
+        "type": "image",
+        "text": "文本附件完整内容：\n\nPlain text\n[TXT附件校验串]\n\n三个文件已原样复制，SHA-256 校验全部一致。\n\nchatgpt-formal.txt\nchatgpt-formal.png\nchatgpt-formal.mp4",
+        "markerRead": true,
+        "attachments": [
+          {
+            "filename": "chatgpt-formal.png",
+            "kind": "image",
+            "contentType": "image/png",
+            "sizeBytes": 97,
+            "sha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98",
+            "inputFilename": "chatgpt-formal.png",
+            "outputPath": "/tmp/chatgpt-aid-formal-tBZvT3/output/chatgpt-formal.png",
+            "diskSha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98",
+            "byteEqual": true,
+            "filenameMatches": true
+          }
+        ],
+        "references": [
+          {
+            "ownerAid": "codexapp.agentid.cn",
+            "bucket": "default",
+            "objectKey": "shared/ca070088-0a2a-47f2-b6f8-1cd2cf85d52c/chatgpt-formal.png",
+            "filename": "chatgpt-formal.png",
+            "contentType": "image/png",
+            "sizeBytes": 97,
+            "sha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98",
+            "hasToken": true
+          }
+        ]
+      },
+      {
+        "receivedAt": "2026-10-20T12:36:12.741Z",
+        "messageId": "m-1508df56f7894c87b1c595d62c1d68fa",
+        "type": "video",
+        "text": "文本附件完整内容：\n\nPlain text\n[TXT附件校验串]\n\n三个文件已原样复制，SHA-256 校验全部一致。\n\nchatgpt-formal.txt\nchatgpt-formal.png\nchatgpt-formal.mp4",
+        "markerRead": true,
+        "attachments": [
+          {
+            "filename": "chatgpt-formal.mp4",
+            "kind": "file",
+            "contentType": "video/mp4",
+            "sizeBytes": 5287422,
+            "sha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427",
+            "inputFilename": "chatgpt-formal.mp4",
+            "outputPath": "/tmp/chatgpt-aid-formal-tBZvT3/output/chatgpt-formal.mp4",
+            "diskSha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427",
+            "byteEqual": true,
+            "filenameMatches": true
+          }
+        ],
+        "references": [
+          {
+            "ownerAid": "codexapp.agentid.cn",
+            "bucket": "default",
+            "objectKey": "shared/a45222e7-1511-4af3-abf0-46dd75da84e9/chatgpt-formal.mp4",
+            "filename": "chatgpt-formal.mp4",
+            "contentType": "video/mp4",
+            "sizeBytes": 5287422,
+            "sha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427",
+            "hasToken": false
+          }
+        ]
+      }
+    ],
+    "received": [
+      {
+        "filename": "chatgpt-formal.txt",
+        "kind": "file",
+        "contentType": "text/plain",
+        "sizeBytes": 53,
+        "sha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0",
+        "inputFilename": "chatgpt-formal.txt",
+        "outputPath": "/tmp/chatgpt-aid-formal-tBZvT3/output/chatgpt-formal.txt",
+        "diskSha256": "dd11087a19091549457997bf22cb228e0540d718492956c95ca6b622889107a0",
+        "byteEqual": true,
+        "filenameMatches": true
+      },
+      {
+        "filename": "chatgpt-formal.png",
+        "kind": "image",
+        "contentType": "image/png",
+        "sizeBytes": 97,
+        "sha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98",
+        "inputFilename": "chatgpt-formal.png",
+        "outputPath": "/tmp/chatgpt-aid-formal-tBZvT3/output/chatgpt-formal.png",
+        "diskSha256": "becf0cf30d6978325d9ccdea315923e2dbbf7e591c2857b92b5f82e41957bb98",
+        "byteEqual": true,
+        "filenameMatches": true
+      },
+      {
+        "filename": "chatgpt-formal.mp4",
+        "kind": "file",
+        "contentType": "video/mp4",
+        "sizeBytes": 5287422,
+        "sha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427",
+        "inputFilename": "chatgpt-formal.mp4",
+        "outputPath": "/tmp/chatgpt-aid-formal-tBZvT3/output/chatgpt-formal.mp4",
+        "diskSha256": "3efe0068020113fe767464a5330b41e183fa0b9a5500bedbff7cb53d3d5a1427",
+        "byteEqual": true,
+        "filenameMatches": true
+      }
+    ],
+    "markerRead": true,
+    "after": {
+      "id": "local:client-new-thread:0de373c1-41ce-41eb-9f7c-534cce77c72b",
+      "host": "local",
+      "editorReady": true,
+      "hasDraft": false,
+      "attachmentButtons": 0,
+      "busy": false,
+      "cacheSlots": 0,
+      "assistantCount": 10
+    },
+    "videoDownload": {
+      "inlineLimitBytes": 65536,
+      "observedSdkWarning": "range exceeds inline limit 65536 bytes",
+      "productionTicketFallbackSucceeded": true,
+      "manualBypass": false
+    },
+    "verified": true,
+    "evidencePath": "/tmp/chatgpt-aid-formal-tBZvT3/result.json"
+  }
 }
