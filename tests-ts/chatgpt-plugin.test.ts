@@ -208,7 +208,7 @@ test("ChatGPT CDP 只返回本轮新用户消息之后的回复", async () => {
           states++;
           value = JSON.stringify(states === 1
             ? { reply: "", active: true }
-            : { reply: "本轮回复", active: false });
+            : { reply: "本轮回复", active: false, artifacts: [{ conversationId: "current", messageId: "new" }], hasArtifacts: false });
         } else if (expression.includes("data-chatgpt-conversation-turn-id") && expression.startsWith("JSON.stringify")) value = "[]";
         else if (expression.startsWith("Boolean(document.querySelector")) value = true;
         else if (expression.includes("editor.focus()")) value = true;
@@ -228,7 +228,7 @@ test("ChatGPT CDP 只返回本轮新用户消息之后的回复", async () => {
   await client.connect();
   try {
     assert.equal(await client.direct("你好", 5_000), "本轮回复");
-    assert.equal(sentText, "你好");
+    assert.ok(sentText.startsWith("你好 附件回传约定："));
     assert.ok(expressions.some((expression) => expression.includes("data-codex-composer")));
     assert.ok(expressions.some((expression) => expression.includes("data-chatgpt-conversation-turn-id")));
     assert.ok(expressions.some((expression) => expression.includes("data-user-message-bubble")));
@@ -395,4 +395,201 @@ test("ChatGPT 远程断开后仍可查询已保存索引，刷新失败不覆盖
     assert.match((await offline.handle({ task: "最近任务" })).text, /记住的任务/);
     await offline.deactivate();
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 转发输入附件并保留结构化输出附件", async () => {
+  const attachment = { kind: "file" as const, data: new TextEncoder().encode("回归标记"), filename: "附件.txt", contentType: "text/plain" };
+  let received: unknown;
+  const client = { connect: async () => undefined, close() {}, connected: () => true, attachmentInput: true,
+    direct: async (_text: string, _timeout?: number, attachments?: readonly unknown[]) => { received = attachments; return { text: "完成", attachments: [attachment] }; } };
+  const plugin = new ChatgptPlugin({ client });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    assert.equal(plugin.attachmentInput, true);
+    assert.deepEqual(await plugin.handle({ task: "复制附件", attachments: [attachment], sessionId: "media" }), { text: "完成", attachments: [attachment], sessionId: "media" });
+    assert.deepEqual(received, [attachment]);
+  } finally { await plugin.deactivate(); }
+});
+
+test("ChatGPT 附件链接只接受绝对本地路径并拒绝路径穿越", async () => {
+  const { chatgptAttachmentPath: parse } = await import("../src-ts/plugins/chatgpt/cdp-client");
+  const chatgptAttachmentPath = (href: string) => parse(href, "agent-bridge-chatgpt-test");
+  assert.equal(chatgptAttachmentPath("file:///tmp/agent-bridge-chatgpt-test/中文%20附件.mp4"), "/tmp/agent-bridge-chatgpt-test/中文 附件.mp4");
+  assert.equal(chatgptAttachmentPath("file:///C:/Users/test/AppData/Local/Temp/agent-bridge-chatgpt-test/output.png"), "C:/Users/test/AppData/Local/Temp/agent-bridge-chatgpt-test/output.png");
+  assert.equal(chatgptAttachmentPath("C:/Users/test/AppData/Local/Temp/agent-bridge-chatgpt-test/output.png"), "C:/Users/test/AppData/Local/Temp/agent-bridge-chatgpt-test/output.png");
+  assert.equal(chatgptAttachmentPath("sandbox:/tmp/agent-bridge-chatgpt-test/result.txt"), "/tmp/agent-bridge-chatgpt-test/result.txt");
+  for (const href of ["https://example.test/file", "file://server/share/file", "file:///tmp/../secret", "file:///tmp/%2e%2e/secret", "/tmp/%252e%252e/secret", "file:///tmp/file?token=secret", "file:///tmp/secret%00.txt", "file:///etc/passwd", "file:///home/user/.ssh/id_rsa", "../secret", "//server/file"]) {
+    assert.equal(chatgptAttachmentPath(href), undefined, href);
+  }
+});
+
+test("ChatGPT 按本轮会话和消息读取文件、图片、视频，先检查大小", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const pngPath = "C:/Users/test/AppData/Local/Temp/agent-bridge-chatgpt-test/result.png";
+  const files = new Map([
+    ["/tmp/agent-bridge-chatgpt-test/result.txt", Buffer.from("附件标记")],
+    [pngPath, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64")],
+    ["/tmp/agent-bridge-chatgpt-test/result.mp4", Buffer.alloc(5 * 1024 * 1024, 0x5a)],
+  ]);
+  const calls: Array<{ name: string; path: string }> = [];
+  let oversized = false;
+  const listeners = new Set<(event: unknown) => void>();
+  const nativeWindow = {
+    addEventListener: (_name: string, receive: (event: unknown) => void) => listeners.add(receive),
+    removeEventListener: (_name: string, receive: (event: unknown) => void) => listeners.delete(receive),
+    electronBridge: { sendMessageFromView(request: { requestId: string; url: string; body: string }) {
+      const name = request.url.split("/").at(-1)!;
+      const params = JSON.parse(request.body);
+      calls.push({ name, path: params.path });
+      assert.equal(params.hostId, "h");
+      const data = files.get(params.path)!;
+      const result = name === "read-file-metadata" ? { isFile: true, createdAtMs: Date.now(), sizeBytes: oversized ? 33 * 1024 * 1024 : data.length } : { contentsBase64: data.toString("base64") };
+      queueMicrotask(() => listeners.forEach(receive => receive({ source: nativeWindow, data: { type: "fetch-response", requestId: request.requestId, responseType: "success", status: 200, bodyJsonString: JSON.stringify(result) } })));
+    } },
+  };
+  const node = (conversation: string, id: string, hrefs: Array<string | { prompt: string }>) => ({
+    closest: () => ({ getAttribute: (key: string) => key === "data-response-annotation-target" ? id : conversation }),
+    querySelectorAll: (selector: string) => hrefs.filter(href => typeof href === "string" || selector.includes("[data-file-reference][data-prompt-link-href]")).map(href => ({ getAttribute: (key: string) => typeof href === "string" ? key === "href" ? href : null : key === "data-prompt-link-href" ? href.prompt : null })),
+  });
+  const active = { id: "local:current", host: "h", title: "当前会话" };
+  const client = new ChatgptCdpClient();
+  client.activeSession = async () => active;
+  let selectedId = active.id;
+  let switchOnChunk = false;
+  const scope = {
+    window: nativeWindow, crypto, setTimeout, clearTimeout,
+    document: {
+      querySelector: () => ({ getAttribute: (key: string) => key.endsWith("host-id") ? "h" : selectedId }),
+      querySelectorAll: () => [node("current", "old", ["file:///tmp/history.txt"]), node("other", "new", ["file:///tmp/wrong-session.txt"]), node("current", "new", ["https://example.test/file", "file:///tmp/agent-bridge-chatgpt-test/result.txt", { prompt: pngPath }, "file:///tmp/agent-bridge-chatgpt-test/result.mp4"])],
+    },
+  };
+  let chunks = 0;
+  Object.assign(client, { evaluate: async (expression: string) => {
+    const result = await runInNewContext(expression, scope);
+    if (typeof result === "string") {
+      chunks++; assert.ok(result.length <= 256 * 1024);
+      if (switchOnChunk && result.length === 256 * 1024) selectedId = "local:other";
+    }
+    return result;
+  } });
+  const read = () => (client as unknown as { readArtifacts(messages: { conversationId: string; messageId: string }[], origin: typeof active, directory: string, startedAt: number): Promise<import("../src-ts/agent").AgentAttachment[]> }).readArtifacts([{ conversationId: "current", messageId: "new" }], active, "agent-bridge-chatgpt-test", Date.now());
+  const output = await read();
+  assert.deepEqual(output.map(item => [item.filename, item.kind, item.contentType]), [["result.txt", "file", "text/plain"], ["result.png", "image", "image/png"], ["result.mp4", "file", "video/mp4"]]);
+  assert.deepEqual(output.map(item => Buffer.from(item.data)), [...files.values()]);
+  assert.deepEqual(calls.map(call => call.name), Array(3).fill(["read-file-metadata", "read-file-binary"]).flat());
+  calls.length = 0; oversized = true;
+  await assert.rejects(read(), /32 MiB/);
+  assert.deepEqual(calls.map(call => call.name), ["read-file-metadata"]);
+  oversized = false; switchOnChunk = true;
+  await assert.rejects(read(), /会话已变化/);
+  assert.equal(listeners.size, 0);
+  assert.ok(chunks > 20);
+  assert.equal(Object.keys(scope).some(key => key.startsWith("__agentBridgeChatgptOutput_")), false);
+});
+
+test("ChatGPT 首轮占位会话仅在本轮消息已提交且助手会话唯一时读取附件", async () => {
+  const origin = { id: "local:client-new-thread:test", host: "h", title: "新会话" };
+  const first = "01a1590b-7a2a-7022-981c-34668be9ad8e";
+  const second = "11a1590b-7a2a-7022-981c-34668be9ad8e";
+  let active = origin;
+  const client = new ChatgptCdpClient();
+  client.activeSession = async () => active;
+  Object.assign(client, { evaluate: async () => [] });
+  const read = (messages: { conversationId: string; messageId: string }[], submitted: boolean) => (client as unknown as {
+    readArtifacts(messages: { conversationId: string; messageId: string }[], session: typeof origin, directory: string, startedAt: number, submitted: boolean): Promise<import("../src-ts/agent").AgentAttachment[]>;
+  }).readArtifacts(messages, origin, "agent-bridge-chatgpt-test", Date.now(), submitted);
+  assert.deepEqual(await read([{ conversationId: first, messageId: "new" }], true), []);
+  await assert.rejects(read([{ conversationId: first, messageId: "new" }], false), /身份尚未确认/);
+  await assert.rejects(read([{ conversationId: first, messageId: "new" }, { conversationId: second, messageId: "other" }], true), /身份尚未确认/);
+  active = { id: `local:${first}`, host: "h", title: "已切换会话" };
+  await assert.rejects(read([{ conversationId: first, messageId: "new" }], true), /会话已变化/);
+});
+
+test("ChatGPT 输出附件拒绝异常分块长度且清理失败不遮蔽读取错误", async () => {
+  const active = { id: "local:current", host: "h", title: "当前会话" };
+  const client = new ChatgptCdpClient();
+  client.activeSession = async () => active;
+  let metadataCalls = 0;
+  Object.assign(client, { evaluate: async (expression: string) => {
+    if (expression.includes("const references = []")) return ["/tmp/agent-bridge-chatgpt-test/result.txt"];
+    if (expression.startsWith("(async () =>")) { metadataCalls++; return { length: Number.MAX_SAFE_INTEGER, size: 1 }; }
+    if (expression.startsWith("delete globalThis")) throw new Error("清理失败");
+    throw new Error("不应读取分块");
+  } });
+  const read = () => (client as unknown as {
+    readArtifacts(messages: { conversationId: string; messageId: string }[], origin: typeof active, directory: string, startedAt: number): Promise<import("../src-ts/agent").AgentAttachment[]>;
+  }).readArtifacts([{ conversationId: "current", messageId: "new" }], active, "agent-bridge-chatgpt-test", Date.now());
+  await assert.rejects(read(), error => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(String(error.cause), /内容无效/);
+    assert.deepEqual(error.errors.map(String), ["Error: ChatGPT 输出附件内容无效", "Error: 清理失败"]);
+    return true;
+  });
+  assert.equal(metadataCalls, 1);
+});
+
+test("ChatGPT 原生附件投递脚本有效且保留临时文件路径", async () => {
+  const client = new ChatgptCdpClient();
+  let expression = "";
+  Object.assign(client, { evaluate: async (value: string) => { expression ||= value; new Function(value); return true; } });
+  await (client as unknown as { injectAttachments(items: unknown[], slot: string): Promise<void> }).injectAttachments([{ kind: "file", filename: "中文.txt", contentType: "text/plain", data: Buffer.from("文件") }], "testSlot");
+  assert.match(expression, /createTemporaryFile/);
+  assert.match(expression, /Object\.defineProperty\(file, 'path'/);
+  assert.match(expression, /ClipboardEvent\('paste'/);
+});
+
+test("ChatGPT 同时发送和清理失败时保留原发送错误", async () => {
+  const client = new ChatgptCdpClient();
+  const primary = new Error("发送失败");
+  const cleanup = new Error("清理失败");
+  Object.assign(client, { directTurn: async () => { throw primary; }, evaluate: async () => { throw cleanup; } });
+  await assert.rejects(client.direct("测试", 100, [{ kind: "file", filename: "test.txt", contentType: "text/plain", data: Buffer.from("test") }]), error => {
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.cause, primary);
+    assert.deepEqual(error.errors, [primary, cleanup]);
+    return true;
+  });
+});
+
+test("ChatGPT 发送失败只清理本轮记录的附件按钮和临时文件", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const client = new ChatgptCdpClient();
+  const removed: string[] = [];
+  const released: string[] = [];
+  let disconnected = false;
+  const scope: Record<string, unknown> = {};
+  Object.assign(client, {
+    directTurn: async (_text: string, _timeout: number, _items: unknown, slot: string) => {
+      scope[slot] = {
+        observer: { disconnect() { disconnected = true; } },
+        buttons: new Set([{ isConnected: true, click() { removed.push("本轮附件"); } }, { isConnected: false, click() { removed.push("已发送附件"); } }]),
+        paths: ["/tmp/本轮附件"],
+        services: { workspaceFiles: { releaseTemporaryFile: async ({ path }: { path: string }) => released.push(path) } },
+      };
+      throw new Error("上传后发送失败");
+    },
+    evaluate: (expression: string) => runInNewContext(expression, scope),
+  });
+  await assert.rejects(client.direct("测试", 100, [{ kind: "file", filename: "test.txt", contentType: "text/plain", data: Buffer.from("test") }]), /上传后发送失败/);
+  assert.deepEqual(removed, ["本轮附件"]);
+  assert.deepEqual(released, ["/tmp/本轮附件"]);
+  assert.equal(disconnected, true);
+  assert.equal(Object.keys(scope).length, 0);
+});
+
+test("ChatGPT 仅包含附件的回复也能结束等待", async () => {
+  const client = new ChatgptCdpClient();
+  const attachment = { kind: "file" as const, filename: "result.mp4", contentType: "video/mp4", data: Buffer.from("视频") };
+  Object.assign(client, {
+    cdp: async () => undefined,
+    activeSession: async () => ({ id: "local:current", host: "h", title: "当前" }),
+    readArtifacts: async () => [attachment],
+    evaluate: async (expression: string) => {
+      if (expression.includes("findLast((item, index)")) return JSON.stringify({ reply: "", active: false, artifacts: [{ conversationId: "current", messageId: "new" }], hasArtifacts: true });
+      if (expression.startsWith("JSON.stringify(")) return "[]";
+      if (expression.endsWith(".length")) return 0;
+      return true;
+    },
+  });
+  assert.deepEqual(await client.direct("返回附件", 5000), { text: "", attachments: [attachment] });
 });
