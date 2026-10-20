@@ -31,6 +31,18 @@ test("AUN 出站上传保持私有并按对端创建 24 小时分享", async () 
   assert.equal((calls.find(([kind]) => kind === "write")?.[1] as any).options.public, false);
 });
 
+test("AUN 视频上传遵循 EvolCore 标准对象引用，不创建私有分享", async () => {
+  const writes: any[] = [];
+  const storage = {
+    async writeBytes(path: string, bytes: Uint8Array, options: Record<string, unknown>) { writes.push({ path, bytes, options }); return { contentType: "video/mp4", size_bytes: 3, sha256 }; },
+    lowlevel: { async createShareLink() { throw new Error("标准视频附件不应创建私有分享"); } },
+  };
+  const result = await uploadAunAttachments({ storage } as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "视频.mp4", contentType: "VIDEO/MP4" }]);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].options, { contentType: "video/mp4", public: true, overwrite: true });
+  assert.deepEqual(result, [{ owner_aid: "self.agentid.cn", object_key: writes[0].path.slice(1), filename: "视频.mp4", content_type: "video/mp4", size_bytes: 3, sha256 }]);
+});
+
 test("AUN 分享失败不会回退为公开上传", async () => {
   let writeOptions: Record<string, unknown> | undefined;
   const storage = {

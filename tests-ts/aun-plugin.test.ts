@@ -135,6 +135,8 @@ test("AUN 视频按可预览消息发送，与普通文件分组并保留原会�
       assert.equal(item.payload.ref_message_id, "video-1");
     }
     assert.equal(storage.writes.length, 3);
+    assert.deepEqual(storage.writes.map((item: any) => item.options.public), [true, false, true]);
+    assert.equal(storage.shares.length, 1);
     assert.ok(storage.shares.every((item: any) => item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
   }, async (message) => { await message.replyAttachments!(items); });
 });
@@ -414,7 +416,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     await routes.get(`GET ${commandPath}`)({}, manifestResponse);
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
-    assert.equal(manifestResponse.body.version, "1.0.28");
+    assert.equal(manifestResponse.body.version, "1.0.29");
     assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "default-owner", "create", "bind", "unbind"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);

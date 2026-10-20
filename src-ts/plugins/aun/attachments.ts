@@ -195,9 +195,16 @@ export async function uploadAunAttachments(client: { storage: Pick<AunStorage, "
     const filename = attachmentFilename(item.filename);
     const objectKey = `shared/${randomUUID()}/${filename.replace(/[^A-Za-z0-9._-]/g, "_")}`;
     const sha256 = digest(item.data);
-    const ref = { ownerAid, bucket: "default", objectKey, filename, contentType: item.contentType.toLowerCase(), sizeBytes: item.data.byteLength, sha256 };
-    const uploaded = await client.storage.writeBytes(`/${objectKey}`, item.data, { contentType: item.contentType, public: false, overwrite: false });
+    const contentType = item.contentType.toLowerCase();
+    // 视频播放器不携带 AID 凭据，沿用 EvolCore 的标准可读对象上传方式。
+    const video = contentType.startsWith("video/");
+    const ref = { ownerAid, bucket: "default", objectKey, filename, contentType, sizeBytes: item.data.byteLength, sha256 };
+    const uploaded = await client.storage.writeBytes(`/${objectKey}`, item.data, { contentType, public: video, overwrite: video });
     checkedMetadata({ ...uploaded, size: uploaded.size ?? uploaded.size_bytes ?? item.data.byteLength }, ref);
+    if (video) {
+      result.push({ owner_aid: ownerAid, object_key: objectKey, filename, content_type: contentType, size_bytes: item.data.byteLength, sha256 });
+      continue;
+    }
     const share = await client.storage.lowlevel.createShareLink({ owner: ownerAid, bucket: "default", objectKey, allowedAids: [peerAid], expireInSeconds: 86400 });
     if (share.owner_aid && share.owner_aid !== ownerAid || share.bucket && share.bucket !== "default" || share.object_key && share.object_key !== objectKey) throw new Error("AUN 附件分享对象不一致");
     if (share.allowed_aids !== undefined && (!Array.isArray(share.allowed_aids) || share.allowed_aids.length !== 1 || share.allowed_aids[0] !== peerAid)) throw new Error("AUN 附件分享授权不一致");
