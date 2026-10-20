@@ -22,6 +22,7 @@ export class DoubaoPlugin {
   constructor(private readonly injectedClient?: DoubaoClient) {}
 
   private disposer?: () => void;
+  private reconnect?: () => Promise<void>;
   async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
     this.client = this.injectedClient ?? new DoubaoCdpClient({
       port: resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227),
@@ -30,27 +31,32 @@ export class DoubaoPlugin {
       pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
     });
+    this.reconnect = async () => {
+      try { await this.client!.connect(); }
+      catch (first) {
+        if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+          const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
+          const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
+          if (executable) {
+            context.logger?.warn?.(`正在启动豆包：${executable}，等待 CDP ${port}`);
+            try { await launchAndWait(executable, [`--remote-debugging-port=${port}`], () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000); return; }
+            catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+          } else first = new Error("未找到 Doubao.exe，请配置 executablePath");
+        }
+        throw first;
+      }
+    };
     try {
-      await this.client.connect();
+      await this.reconnect();
       if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
       this.state = "ready"; this.message = "";
-    }
-    catch (first) {
-      if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
-        const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
-        const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-        if (executable) {
-          context.logger?.warn?.(`豆包已启动，等待 CDP ${port}`);
-          try { await launchAndWait(executable, [`--remote-debugging-port=${port}`], () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000); this.state = "ready"; this.message = ""; return; }
-          catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
-        } else first = new Error("未找到 Doubao.exe，请配置 executablePath");
-      }
-      this.state = "failed"; this.message = first instanceof Error ? first.message : String(first); context.logger?.warn?.(this.message); throw first;
+    } catch (error) {
+      this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;
     }
   }
 
   async deactivate(): Promise<void> {
-    this.disposer?.(); this.disposer = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
+    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {
@@ -61,6 +67,7 @@ export class DoubaoPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (this.state !== "ready" || !this.client) throw new Error("豆包插件未就绪");
+    if (!this.client.connected()) await this.reconnect?.();
     return this.client.complete ? this.client.complete(request.task) : { text: await this.client.direct(request.task) };
   }
 
