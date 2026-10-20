@@ -9,6 +9,13 @@ import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/dou
 const imageUrl = "https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc_gen_image/test.png?signature=test";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 test("豆包原生上传保护已有草稿，并只清理本次唯一文件名", () => {
   const items = [{ name: "marker.txt", uploadName: "unique-marker.txt", type: "text/plain", size: 6, base64: "bWFya2Vy" }];
   const input: any = { dispatchEvent() { assert.equal(this.files[0].name, "unique-marker.txt"); } };
@@ -171,12 +178,12 @@ test("豆包完整回复等待本轮异步视频，并将图片、文件、视�
   const video = { block_type: 2074, is_finish: true, content_obj: { creations: [{ type: 2, video: { status: 3, vid: "own-video" } }] } };
   const stream = [
     ["STREAM_MSG_NOTIFY", { meta: { conversation_id: "other" }, content: { content_block: [{ ...file, content: { file_block: { uri: "other-file", name: "other.txt" } } }] } }],
-    ["SSE_ACK", { ack_client_meta: { conversation_id: "own" }, query_list: [{ question_id: "123" }] }],
+    ["SSE_ACK", { ack_client_meta: { conversation_id: "own" }, query_list: [{ question_id: "59158521582734851" }] }],
     ["STREAM_MSG_NOTIFY", { meta: { message_id: "reply", conversation_id: "own", user_type: 2 }, content: { content_block: [image, file], ext: { has_video_gen: "1" }, tts_content: "已提交生成" } }],
     ["SSE_REPLY_END", {}],
-  ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+  ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data).replace(/"question_id":"(\d+)"/g, '"question_id":$1')}\n\n`).join("");
   const calls: string[] = [];
-  const message = { message_id: "later", conversation_id: "own", ext: { reference_info: '{"referenced_message_id":123}' }, content_block: [video] };
+  const message = { message_id: "later", conversation_id: "own", ext: { reference_info: '{"referenced_message_id":59158521582734851}' }, content_block: [video] };
   const page: any = { window: {}, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, location: { pathname: "/chat/own" }, performance: { getEntriesByType: () => [] }, URL, AbortController, TextDecoder,
     document: { querySelectorAll: () => [{ __reactFiberTest: { memoizedProps: { message } } }] },
     fetch: async (input: string, init: RequestInit) => {
@@ -196,6 +203,76 @@ test("豆包完整回复等待本轮异步视频，并将图片、文件、视�
   assert.deepEqual(result.attachments.map((item: any) => item.contentType).sort(), ["image/png", "text/plain", "video/mp4"]);
   assert.deepEqual(calls.sort(), ["/alice/message/get_file_url", "/samantha/video/get_play_info"]);
 });
+
+test("豆包并发请求串行完成上传、回复和下载后再开始下一轮", { timeout: 10_000 }, async () => {
+  const uploadStarted = deferred<void>(), uploadGate = deferred<void>();
+  const requestStarted = deferred<void>(), requestGate = deferred<void>();
+  const downloadStarted = deferred<void>(), downloadGate = deferred<void>();
+  const uploads: string[] = [], requests: string[] = [];
+  const block = { block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ image: { status: 2, image_ori: { url: imageUrl } } }] } } };
+  const page = {
+    window: {}, URL, AbortController, TextDecoder,
+    navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] },
+    fetch: async (_url: string, init: RequestInit) => {
+      const text = JSON.parse(String(init.body)).messages.at(-1).content_block[0].content.text_block.text;
+      requests.push(text);
+      if (text === "请求甲") { requestStarted.resolve(); await requestGate.promise; }
+      return new Response(`event: STREAM_MSG_NOTIFY\ndata: ${JSON.stringify({ content: { content_block: text === "请求甲" ? [block] : [{ content: { text_block: { text: "第二轮回复" } } }] } })}\n\nevent: CHUNK_DELTA\ndata: ${JSON.stringify({ text: text === "请求甲" ? "第一轮回复" : "" })}\n\n`);
+    },
+  };
+  const client = new DoubaoCdpClient({ timeoutMs: 5000, fetchImpl: async () => {
+    downloadStarted.resolve(); await downloadGate.promise;
+    return new Response(png, { headers: { "content-type": "image/png" } });
+  } }) as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, page);
+  client.uploadAttachments = async (items: { filename: string }[]) => {
+    uploads.push(items[0].filename);
+    if (items[0].filename === "甲.txt") { uploadStarted.resolve(); await uploadGate.promise; }
+    return [];
+  };
+  const attachment = (filename: string) => [{ kind: "file", data: Buffer.from("marker"), contentType: "text/plain", filename }];
+  const first = client.complete("请求甲", undefined, attachment("甲.txt"));
+  await uploadStarted.promise;
+  const second = client.complete("请求乙", undefined, attachment("乙.txt"));
+  await new Promise(setImmediate);
+  const duringUpload = { uploads: [...uploads], requests: [...requests] };
+  uploadGate.resolve(); await requestStarted.promise;
+  requestGate.resolve(); await downloadStarted.promise;
+  const duringDownload = { uploads: [...uploads], requests: [...requests] };
+  downloadGate.resolve();
+  const results = await Promise.all([first, second]);
+  assert.deepEqual(duringUpload, { uploads: ["甲.txt"], requests: [] });
+  assert.deepEqual(duringDownload, { uploads: ["甲.txt"], requests: ["请求甲"] });
+  assert.deepEqual(results.map(item => item.text), ["第一轮回复", "第二轮回复"]);
+  assert.equal(results[0].attachments.length, 1);
+  assert.equal(results[1].attachments, undefined);
+});
+
+for (const late of ["成功", "失败"]) {
+  test(`豆包前轮超时后的晚${late}回调不覆盖下一轮结果`, { timeout: 10_000 }, async () => {
+    const firstResponse = deferred<Response>(), nextResponse = deferred<Response>(), nextStarted = deferred<void>();
+    let requests = 0;
+    const page: any = {
+      window: {}, URL, AbortController, TextDecoder,
+      navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] },
+      fetch: () => { if (++requests === 1) return firstResponse.promise; nextStarted.resolve(); return nextResponse.promise; },
+    };
+    const client = new DoubaoCdpClient({ timeoutMs: 20 }) as any;
+    client.connect = async () => {};
+    client.evaluate = async (expression: string) => runInNewContext(expression, page);
+    await assert.rejects(client.complete("请求甲"), /等待豆包回复超时/);
+    const next = client.complete("请求乙"); await nextStarted.promise;
+    if (late === "成功") firstResponse.resolve(new Response('event: CHUNK_DELTA\ndata: {"text":"过期回复"}\n\n'));
+    else firstResponse.reject(new Error("过期错误"));
+    await new Promise(setImmediate);
+    const resultAfterLateCallback = page.window.__mab_doubao_result;
+    nextResponse.resolve(new Response('event: CHUNK_DELTA\ndata: {"text":"本轮回复"}\n\n'));
+    const result = await next;
+    assert.equal(resultAfterLateCallback, null);
+    assert.equal(result.text, "本轮回复");
+  });
+}
 
 test("豆包图片结果仍清理回复中重复的用户问题", () => {
   assert.equal((doubao as any).cleanDoubaoReply("生成宇航员橘猫图片已为你生成。", "生成宇航员橘猫图片"), "已为你生成。");
@@ -359,11 +436,51 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
     const pending = client.direct("停止测试").catch((error: unknown) => String(error));
     await new Promise((resolve) => setImmediate(resolve));
     await client.cancel();
-    assert.match(messages.map((message) => JSON.parse(message).params?.expression ?? "").join("\n"), /new AbortController\(\).*signal: window\.__mab_doubao_controller\.signal/s);
+    assert.match(messages.map((message) => JSON.parse(message).params?.expression ?? "").join("\n"), /new AbortController\(\).*signal: controller\.signal/s);
     assert.match(messages.at(-1) ?? "", /__mab_doubao_controller\?\.abort\(\)/);
     assert.match(await pending, /请求已取消/);
     client.close();
   } finally { globalThis.WebSocket = original; }
+});
+
+test("豆包并发连接复用同一次页面发现和 WebSocket，活动命令保持可用", async () => {
+  const original = globalThis.WebSocket;
+  const sockets: TestWebSocket[] = [], secondDiscovery = deferred<void>();
+  let discoveries = 0, finishActive!: () => void;
+  class TestWebSocket {
+    readyState = 0;
+    onopen?: () => void;
+    onclose?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(_url: string) { sockets.push(this); if (sockets.length === 1) queueMicrotask(() => this.open()); }
+    open() { this.readyState = 1; this.onopen?.(); }
+    send(raw: string) {
+      const request = JSON.parse(raw);
+      const reply = () => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value: "活动页面回复" } } }) });
+      if (request.params.expression === "活动命令") finishActive = reply;
+      else queueMicrotask(reply);
+    }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
+  const client = new DoubaoCdpClient({ fetchImpl: async () => {
+    if (++discoveries === 2) await secondDiscovery.promise;
+    return new Response(JSON.stringify([{ type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: "ws://test" }]));
+  } });
+  try {
+    const first = client.connect(), second = client.connect();
+    await first;
+    const active = (client as any).evaluate("活动命令");
+    secondDiscovery.resolve(); await new Promise(setImmediate);
+    const readyDuringReconnect = client.connected();
+    const followup = (client as any).evaluate("后续命令").catch((error: Error) => error.message);
+    sockets[1]?.open(); await second; finishActive();
+    assert.equal(await active, "活动页面回复");
+    assert.equal(await followup, "活动页面回复");
+    assert.equal(readyDuringReconnect, true);
+    assert.equal(discoveries, 1);
+    assert.equal(sockets.length, 1);
+  } finally { await client.close(); globalThis.WebSocket = original; }
 });
 
 test("豆包更新断开 CDP 后清理待响应命令，下次请求连接新页面", async () => {
