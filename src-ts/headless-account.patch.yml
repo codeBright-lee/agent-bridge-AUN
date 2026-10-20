@@ -1,5 +1,12 @@
-# Select the account-backed model used by the DeepSeek Harness desktop login.
+# 复用 DeepSeek Harness 桌面端登录账号的模型。
 - id: agent-default-model
   config:
     provider: deepseek-account
     model: deepseek-chat
+
+# headless 默认未挂载交付工具，显式启用真实文件交付事件。
+- insert:
+    - id: tool-present
+      name: '@deepseek-ai/dsh-tool-present'
+      config:
+        maxFiles: 8
