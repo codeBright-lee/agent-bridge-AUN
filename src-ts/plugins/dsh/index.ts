@@ -5,7 +5,7 @@ import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.4",
+  version: "1.0.6",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -18,6 +18,7 @@ type Status = "failed" | "ready" | "degraded";
 
 export class DshPlugin {
   readonly manifest = dshManifest;
+  readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
   private agent?: DshAgent;
   private status: Status = "failed";

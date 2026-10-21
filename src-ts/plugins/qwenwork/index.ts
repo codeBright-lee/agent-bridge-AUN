@@ -22,7 +22,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.15",
+  version: "1.0.16",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -72,6 +72,7 @@ function asNumber(value: unknown, fallback: number): number {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
+  get attachmentInput(): boolean { return Boolean(this.relayTarget || this.client?.attachmentInput); }
   sessionOperations: readonly string[] = [];
   private readonly injectedClient?: QwenClient;
   private client?: QwenClient;
@@ -243,8 +244,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (!this.client) throw new Error("qwenwork 插件未就绪");
     try {
       if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
+      if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const response = this.client.complete
-        ? await this.client.complete(request.task, request.timeoutMs ?? 240_000)
+        ? await this.client.complete(request.task, request.timeoutMs ?? 240_000, undefined, undefined, request.attachments)
         : { text: await this.complete(request.task, request.timeoutMs ?? 240_000) };
       if (isQwenApiUnavailableReply(response.text)) throw new Error("千问生成接口不可用");
       this.failures = 0;

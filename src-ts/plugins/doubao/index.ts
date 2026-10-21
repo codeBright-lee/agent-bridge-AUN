@@ -1,11 +1,13 @@
-import type { AgentRequest, AgentResponse } from "../../agent";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.14",
+  version: "1.0.17",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -16,13 +18,29 @@ export const doubaoManifest = {
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
+  readonly attachmentInput = true;
+  sessionOperations: readonly string[] = [];
   private client?: DoubaoClient;
   private state: "stopped" | "ready" | "failed" = "stopped";
   private message = "";
+  private queue: Promise<unknown> = Promise.resolve();
+  private pending = 0;
+  private bindings = new Map<string, string>();
+  private dataDir?: string;
   constructor(private readonly injectedClient?: DoubaoClient) {}
 
   private disposer?: () => void;
-  async activate(context: { config: Readonly<Record<string, unknown>>; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+  private reconnect?: () => Promise<void>;
+  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+    this.dataDir = context.dataDir;
+    this.bindings.clear();
+    if (this.dataDir) {
+      try {
+        const saved = JSON.parse(await readFile(join(this.dataDir, "sessions.json"), "utf8"));
+        if (!saved || typeof saved !== "object" || Array.isArray(saved) || Object.values(saved).some(value => typeof value !== "string" || !/^\d*$/.test(value))) throw new Error("豆包会话绑定记录无效");
+        this.bindings = new Map(Object.entries(saved));
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    }
     this.client = this.injectedClient ?? new DoubaoCdpClient({
       port: resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227),
       conversationId: typeof context.config.conversationId === "string" ? context.config.conversationId : undefined,
@@ -30,27 +48,34 @@ export class DoubaoPlugin {
       pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
     });
+    this.sessionOperations = this.client.createSession && this.client.complete ? ["new"] : [];
+    this.reconnect = async () => {
+      try { await this.client!.connect(); }
+      catch (first) {
+        if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+          const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
+          const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
+          if (executable) {
+            context.logger?.warn?.(`正在启动豆包：${executable}，等待 CDP ${port}`);
+            try { await launchAndWait(executable, [`--remote-debugging-port=${port}`], () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000); return; }
+            catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+          } else first = new Error("未找到 Doubao.exe，请配置 executablePath");
+        }
+        throw first;
+      }
+    };
     try {
-      await this.client.connect();
+      await this.reconnect();
       if (context.http) this.disposer = context.http.register({ method: "POST", path: "/doubao/v1/chat/completions", handler: (request, response) => this.handleHttp(request, response) }) || undefined;
       this.state = "ready"; this.message = "";
-    }
-    catch (first) {
-      if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
-        const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
-        const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-        if (executable) {
-          context.logger?.warn?.(`豆包已启动，等待 CDP ${port}`);
-          try { await launchAndWait(executable, [`--remote-debugging-port=${port}`], () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000); this.state = "ready"; this.message = ""; return; }
-          catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
-        } else first = new Error("未找到 Doubao.exe，请配置 executablePath");
-      }
-      this.state = "failed"; this.message = first instanceof Error ? first.message : String(first); context.logger?.warn?.(this.message); throw first;
+    } catch (error) {
+      this.state = "failed"; this.message = error instanceof Error ? error.message : String(error); context.logger?.warn?.(this.message); throw error;
     }
   }
 
   async deactivate(): Promise<void> {
-    this.disposer?.(); this.disposer = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
+    await this.queue;
+    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {
@@ -59,9 +84,55 @@ export class DoubaoPlugin {
       : { status: "degraded", message: this.message || "豆包 CDP 未连接", details: { adapter: "doubao", cdp: false } };
   }
 
-  async handle(request: AgentRequest): Promise<AgentResponse> {
+  async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
+    if (request.operation !== "new") throw new Error(`豆包不支持会话操作：${String(request.operation)}`);
+    if (!request.sessionId?.trim()) throw new Error("豆包新会话缺少 sessionId");
+    if (this.pending) throw new Error("豆包当前忙，无法创建新会话");
+    if (!this.sessionOperations.includes("new")) throw new Error("豆包当前传输不支持新建会话");
+    return this.enqueue(async () => {
+      await this.ensureConnected();
+      await this.client!.createSession!(request.name);
+      await this.remember(request.sessionId, "");
+      return { text: "豆包已创建新会话", sessionId: request.sessionId };
+    });
+  }
+
+  private async ensureConnected(): Promise<void> {
     if (this.state !== "ready" || !this.client) throw new Error("豆包插件未就绪");
-    return this.client.complete ? this.client.complete(request.task) : { text: await this.client.direct(request.task) };
+    if (!this.client.connected()) await this.reconnect?.();
+  }
+
+  async handle(request: AgentRequest): Promise<AgentResponse> {
+    return this.enqueue(async () => {
+      await this.ensureConnected();
+      const client = this.client!;
+      if (request.attachments?.length && !client.complete) throw new Error("当前豆包客户端不支持附件输入");
+      if (!client.complete) return { text: await client.direct(request.task) };
+      const conversationId = request.sessionId ? this.bindings.get(request.sessionId) ?? "" : undefined;
+      const response = await client.complete(request.task, undefined, request.attachments, conversationId);
+      if (!request.sessionId) return response;
+      if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");
+      await this.remember(request.sessionId, response.sessionId);
+      return { ...response, sessionId: request.sessionId };
+    });
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    this.pending++;
+    const run = this.queue.then(task);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run.finally(() => { this.pending--; });
+  }
+
+  private async remember(sessionId: string, conversationId: string): Promise<void> {
+    const next = new Map(this.bindings).set(sessionId, conversationId);
+    if (this.dataDir) {
+      await mkdir(this.dataDir, { recursive: true });
+      const file = join(this.dataDir, "sessions.json");
+      await writeFile(`${file}.tmp`, `${JSON.stringify(Object.fromEntries(next), null, 2)}\n`, { mode: 0o600 });
+      await rename(`${file}.tmp`, file);
+    }
+    this.bindings = next;
   }
 
   private async handleHttp(request: { on(event: string, listener: (...args: any[]) => void): void }, response: { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void }): Promise<void> {

@@ -20,7 +20,7 @@ for (const id of ids) {
     await cp(join(compiled, "plugins", "qwenwork", "openai-adapter.js"), join(target, "plugins", "qwenwork", "openai-adapter.js"));
   }
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
-  if (id === "aun" || id === "workbuddy" || id === "qwenwork") await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
+  if (["aun", "workbuddy", "qwenwork", "dsh", "doubao", "chatgpt"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
   if (id === "doubao" || id === "qwenwork") await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
   if (id === "qwenwork" || id === "chatgpt") await cp(join(compiled, "plugins", "cdp-draft.js"), join(target, "plugins", "cdp-draft.js"));
   if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
@@ -31,7 +31,7 @@ for (const id of ids) {
   await cp(join(root, "packages", id, "plugin.json"), join(bundled, "plugin.json"));
   await cp(join(root, "packages", id, "package.json"), join(bundled, "package.json"));
   const sourceSchema = join(root, "plugins", id, "config.schema.json");
-  const targetSchema = join(bundled, "config.schema.json");
-  if (sourceSchema !== targetSchema) await cp(sourceSchema, targetSchema);
+  const targetSchema = join(root, "packages", id, "config.schema.json");
+  await cp(sourceSchema, targetSchema);
   await cp(join(root, "packages", id, "dist"), join(bundled, "dist"), { recursive: true });
 }

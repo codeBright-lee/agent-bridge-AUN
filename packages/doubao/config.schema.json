@@ -3,11 +3,12 @@
   "properties": {
     "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
     "cdpPort": { "type": "integer", "minimum": 1, "description": "豆包桌面端 CDP 调试端口，默认 9227" },
-    "executablePath": { "type": "string", "description": "Doubao.exe 路径，省略时自动查找" },
-    "autoStart": { "type": "boolean", "default": true, "description": "CDP 未连接时自动启动豆包" },
-    "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000 },
+    "executablePath": { "type": "string", "description": "Doubao.exe 安装路径，自动查找同一安装位置的最新版本，省略时扫描常见安装目录" },
+    "autoStart": { "type": "boolean", "default": true, "description": "CDP 未连接时自动查找并启动豆包" },
+    "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000, "description": "等待豆包启动的超时时间（毫秒）" },
     "conversationId": { "type": "string", "description": "豆包会话 ID" },
     "botId": { "type": "string", "description": "豆包 bot ID" },
+    "pluginList": { "type": "array", "items": { "type": "string" }, "description": "请求时显式启用的豆包伙伴标识，例如飞书伙伴" },
     "timeoutMs": { "type": "integer", "minimum": 1000, "description": "等待回复超时时间（毫秒）" },
     "token": { "type": "string", "secret": true }
   },

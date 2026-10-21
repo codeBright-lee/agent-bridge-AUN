@@ -62,3 +62,37 @@ test("启动桌面程序后持续重试连接直至成功", async () => {
   assert.equal(launches, 1);
   assert.equal(attempts, 3);
 });
+
+test("豆包模糊查找版本目录，升级后自动避开旧版和上层启动器", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-upgrade-"));
+  try {
+    const launcher = join(root, "Doubao.exe");
+    const oldPath = join(root, "app-2.32.6", "Doubao.exe");
+    const newPath = join(root, "app-2.32.10", "Doubao.exe");
+    const app = join(root, "app", "Doubao.exe");
+    for (const dir of ["app-2.32.6", "app-2.32.10"]) await mkdir(join(root, dir));
+    await mkdir(join(root, "app"));
+    for (const file of [launcher, oldPath, newPath, app]) await writeFile(file, "");
+    assert.equal(await findWindowsExecutable("Doubao.exe", oldPath), newPath);
+    assert.equal(await findWindowsExecutable("Doubao.exe", launcher), newPath);
+    await rm(oldPath);
+    assert.equal(await findWindowsExecutable("Doubao.exe", oldPath), newPath);
+    await rm(newPath);
+    assert.equal(await findWindowsExecutable("Doubao.exe", oldPath), app);
+    assert.equal(await findExecutableInTree(root, "Doubao.exe", /doubao/i, 3), app);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("豆包旧配置包含版本和 app 两层时仍查找同安装位置的新版", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-nested-upgrade-"));
+  try {
+    const oldPath = join(root, "2.32.6", "app", "Doubao.exe");
+    const newPath = join(root, "v2.32.10", "app", "Doubao.exe");
+    await mkdir(join(root, "2.32.6", "app"), { recursive: true });
+    await mkdir(join(root, "v2.32.10", "app"), { recursive: true });
+    await writeFile(oldPath, ""); await writeFile(newPath, "");
+    assert.equal(await findWindowsExecutable("Doubao.exe", oldPath), newPath);
+    await rm(oldPath);
+    assert.equal(await findWindowsExecutable("Doubao.exe", oldPath), newPath);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

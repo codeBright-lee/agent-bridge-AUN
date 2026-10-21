@@ -6,6 +6,31 @@ import { AunDownloadUrlError, downloadAunAttachment, downloadAunAttachments, par
 const data = new Uint8Array([1, 2, 3]);
 const sha256 = createHash("sha256").update(data).digest("hex");
 
+test("AUN 空 MIME 文件引用使用存储类型或通用二进制类型", async () => {
+  const ref = parseAunAttachment({ owner_aid: "peer.agentid.cn", object_key: "shared/a.txt", filename: "报告.txt", content_type: "" });
+  assert.equal(ref.contentType, undefined);
+  for (const type of ["text/plain", ""]) {
+    const storage = { async stat() { return { size: 3, content_type: type, sha256 }; }, async readBytes() { return data; } };
+    const result = await downloadAunAttachment({ storage }, ref);
+    assert.equal(result.contentType, type || "application/octet-stream");
+    assert.deepEqual(result.data, data);
+  }
+});
+
+test("AUN 带参数的 MIME 按媒体类型比较，继续校验类型与哈希", async () => {
+  const ref = parseAunAttachment({ owner_aid: "peer.agentid.cn", object_key: "shared/a.txt", filename: "报告.txt", content_type: "Text/Plain; charset=UTF-8" });
+  assert.equal(ref.contentType, "text/plain");
+  const storage = { async stat() { return { size: 3, content_type: "text/plain; charset=utf-8", sha256 }; }, async readBytes() { return data; } };
+  assert.equal((await downloadAunAttachment({ storage }, ref)).contentType, "text/plain");
+  storage.stat = async () => ({ size: 3, content_type: "application/pdf", sha256 });
+  await assert.rejects(downloadAunAttachment({ storage }, ref), /MIME 类型校验失败/);
+  storage.stat = async () => ({ size: 3, content_type: "text/plain", sha256: "0".repeat(64) });
+  await assert.rejects(downloadAunAttachment({ storage }, ref), /哈希/);
+  for (const content_type of [null, 12, "invalid", "text/plain\r\nX-Injected: yes", "text/*"]) {
+    assert.throws(() => parseAunAttachment({ owner_aid: "peer.agentid.cn", object_key: "shared/a.txt", content_type }), /MIME/);
+  }
+});
+
 test("AUN 入站下载先 stat、限制读取并校验哈希", async () => {
   const calls: string[] = [];
   const storage = {

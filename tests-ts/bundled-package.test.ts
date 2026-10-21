@@ -26,7 +26,9 @@ test("核心插件目录包含全部默认插件及其可加载入口", async ()
     assert.equal(manifest.id, id);
     const packageManifest = JSON.parse(await readFile(join(process.cwd(), "packages", id, "plugin.json"), "utf8"));
     assert.deepEqual(manifest, packageManifest);
-    await access(join(directory, "config.schema.json"));
+    const schema = JSON.parse(await readFile(join(directory, "config.schema.json"), "utf8"));
+    const packageSchema = JSON.parse(await readFile(join(process.cwd(), "packages", id, "config.schema.json"), "utf8"));
+    assert.deepEqual(packageSchema, schema, `${id} 独立包与内置插件的配置声明必须一致`);
     await access(join(directory, manifest.entry));
     const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
     assert.equal(meta.name, `agent-bridge-${id}`);

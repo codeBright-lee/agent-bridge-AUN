@@ -280,7 +280,8 @@ test("千问点击发送按钮并确认提交，Enter 无效时仍能得到本�
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('aria-label="发送消息"') ? { disabled: false, getAttribute() { return null; }, click() { sent = true; editor.innerText = ""; } } : null,
     querySelectorAll: () => sent ? [reply] : [],
   };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document });
+  const window = {};
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, window, location: { href: "file:///index.html?chat=current" } });
   (client as any).cdp = async (method: string, params: { text?: string }) => {
     if (method === "Input.insertText") { inserted++; editor.innerText += params.text; }
   };
@@ -497,4 +498,23 @@ test("千问结构化回复保留图片附件并经同一任务队列返回", as
   await plugin.activate({ config: {}, dataDir: "." });
   try { assert.deepEqual(await plugin.handle({ task: "生成图片" }), response); }
   finally { await plugin.deactivate("stop"); }
+});
+
+test("千问将入站附件透传给桌面客户端，不能静默降为纯文本", async () => {
+  const attachments = [{ kind: "file" as const, filename: "校验.txt", contentType: "text/plain", data: new TextEncoder().encode("随机内容") }];
+  let received: unknown;
+  const client = { connect: async () => undefined, close: () => undefined, connected: () => true, send: async () => undefined, direct: async () => "", complete: async (...args: unknown[]) => { received = args[4]; return { text: "已读取" }; }, attachmentInput: true };
+  const plugin = new QwenworkPlugin({ httpPort: 0, client });
+  await plugin.activate({ config: {}, dataDir: "." });
+  try { assert.equal(plugin.attachmentInput, true); await plugin.handle({ task: "读取附件", attachments }); assert.deepEqual(received, attachments); }
+  finally { await plugin.deactivate("stop"); }
+});
+
+test("千问新版停止按钮出现时禁止新建会话或发送，避免打断媒体生成", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const client = new QwenCdpClient() as any;
+  let clicked = false;
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelector: (selector: string) => selector.includes('aria-label="停止"') ? {} : selector.includes('aria-label="新任务"') ? { click() { clicked = true; } } : null }, window: {} });
+  await assert.rejects(client.createSession(), /正在生成回复/);
+  assert.equal(clicked, false);
 });

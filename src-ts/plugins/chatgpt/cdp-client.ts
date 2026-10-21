@@ -1,15 +1,42 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { AgentAttachment, AgentResponse } from "../../agent";
+import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { validSession, type ChatgptSession } from "./session-store";
 import { recoverCdpDraft } from "../cdp-draft";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+type ArtifactMessage = { conversationId: string; messageId: string };
+
+export function chatgptAttachmentPath(href: string, outputDirectory: string): string | undefined {
+  let path: string;
+  try {
+    if (decodeURIComponent(href).split(/[\\/]/).some(part => part === "." || part === "..")) return;
+    if (href.startsWith("file://")) {
+      const url = new URL(href);
+      if (url.hostname || url.search || url.hash || url.username || url.password) return;
+      path = decodeURIComponent(url.pathname);
+    } else if (href.startsWith("sandbox:/")) path = decodeURIComponent(href.slice("sandbox:".length));
+    else if (href.startsWith("/") || /^[a-z]:\//i.test(href)) path = decodeURIComponent(href);
+    else return;
+  } catch { return; }
+  if (/[%?#\u0000-\u001f\u007f]/.test(path) || path.startsWith("//") || path.includes("\\")) return;
+  if (path.split("/").some(part => part === "." || part === "..")) return;
+  const normalized = /^\/[a-z]:\//i.test(path) ? path.slice(1) : path;
+  const unixRoot = `/tmp/${outputDirectory}/`;
+  const windowsRoot = normalized.match(/^[a-z]:\/Users\/[^/]+\/AppData\/Local\/Temp\//i)?.[0];
+  const prefix = normalized.startsWith(unixRoot) ? unixRoot : windowsRoot && normalized.startsWith(`${windowsRoot}${outputDirectory}/`) ? `${windowsRoot}${outputDirectory}/` : undefined;
+  if (!prefix || normalized.slice(prefix.length).split("/").some(part => !part || part.startsWith("."))) return;
+  return normalized;
+}
 
 export interface ChatgptClient {
   connect(): Promise<void>;
   close(): void;
   connected(): boolean;
-  direct(text: string, timeoutMs?: number): Promise<string>;
+  readonly attachmentInput?: boolean;
+  direct(text: string, timeoutMs?: number, attachments?: readonly AgentAttachment[]): Promise<string | AgentResponse>;
   listSessions?(): Promise<ChatgptSession[]>;
   activeSession?(): Promise<ChatgptSession | undefined>;
   switchSession?(session: ChatgptSession): Promise<void>;
@@ -47,6 +74,7 @@ const sidebarSelector = "[data-app-action-sidebar-thread-id]";
 const newSessionSelector = 'button,[role="button"]';
 
 export class ChatgptCdpClient implements ChatgptClient {
+  readonly attachmentInput = true;
   private socket?: WebSocket;
   private tunnel?: ChildProcess;
   private sequence = 0;
@@ -223,16 +251,52 @@ export class ChatgptCdpClient implements ChatgptClient {
     this.rejectPending(new Error("ChatGPT CDP 已关闭"));
   }
 
-  async direct(text: string, timeoutMs = 240_000): Promise<string> {
+  async direct(text: string, timeoutMs = 240_000, attachments?: readonly AgentAttachment[]): Promise<string | AgentResponse> {
+    validateAttachments(attachments);
+    const slot = `__agentBridgeChatgpt_${randomUUID().replaceAll("-", "")}`;
+    const outputDirectory = `agent-bridge-chatgpt-${randomUUID()}`;
+    const startedAt = Date.now();
+    const instruction = `附件回传约定：如果本轮需要返回文件、图片或视频，请把要返回的文件副本写入本轮新建的临时目录（Linux/macOS：/tmp/${outputDirectory}；Windows：C:/Users/<当前用户>/AppData/Local/Temp/${outputDirectory}），并在最终回复给出文件链接。仅需文字时无需创建目录。`;
+    let failure: unknown;
+    try {
+      return await this.directTurn(`${text} ${instruction}`, timeoutMs, attachments, slot, outputDirectory, startedAt);
+    } catch (error) {
+      failure = error;
+      throw error;
+    } finally {
+      if (attachments?.length) {
+        try { await this.evaluate(`(async () => {
+          const state = globalThis[${JSON.stringify(slot)}];
+          if (!state) return;
+          state.observer?.disconnect();
+          for (const button of state.buttons ?? []) if (button.isConnected) button.click();
+          try { await Promise.all(state.paths.map(path => state.services.workspaceFiles.releaseTemporaryFile({ path }))); }
+          finally { delete globalThis[${JSON.stringify(slot)}]; }
+        })()`); }
+        catch (cleanupError) {
+          if (failure === undefined) throw cleanupError;
+          throw new AggregateError([failure, cleanupError], `${failure instanceof Error ? failure.message : String(failure)}；临时附件清理失败`, { cause: failure });
+        }
+      }
+    }
+  }
+
+  private async directTurn(text: string, timeoutMs: number, attachments: readonly AgentAttachment[] | undefined, slot: string, outputDirectory: string, startedAt: number): Promise<string | AgentResponse> {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
     await this.recoverDraft();
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
     const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length`));
+    const baseline = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(node => {
+      const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
+      return message ? [message.getAttribute('data-response-annotation-conversation'), message.getAttribute('data-response-annotation-target')] : null;
+    }).filter(Boolean))`);
+    const beforeMessages = JSON.parse(String(baseline || "[]"));
+    const origin = await this.activeSession();
 
     const ready = await this.evaluate(`(() => {
       const editor = document.querySelector(${JSON.stringify(editorSelector)});
-      if (!editor || editor.innerText.trim()) return false;
+      if (!editor || editor.innerText.trim() || document.querySelector('button[aria-label^="Remove "]')) return false;
       const findButton = () => {
         for (let parent = editor; parent && parent !== document.body; parent = parent.parentElement) {
           const buttons = [...parent.querySelectorAll(${JSON.stringify(sendButtonSelector)})];
@@ -247,6 +311,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     })()`);
     if (!ready) throw new Error("ChatGPT 输入框含有未发送内容，或桌面端发送按钮未就绪");
 
+    if (attachments?.length) await this.injectAttachments(attachments, slot);
     await this.cdp("Input.insertText", { text });
     const inputMatches = await this.evaluate(`document.querySelector(${JSON.stringify(editorSelector)})?.innerText.trim() === ${JSON.stringify(text.trim())}`);
     if (!inputMatches) throw new Error("ChatGPT 输入内容校验失败，未发送消息");
@@ -273,22 +338,36 @@ export class ChatgptCdpClient implements ChatgptClient {
     while (Date.now() < deadline) {
       await sleep(800);
       const raw = await this.evaluate(`(() => {
+        const previous = new Set(${JSON.stringify(Array.isArray(beforeMessages) ? beforeMessages : [])}.map(item => JSON.stringify(item)));
+        let hasArtifacts = false;
+        const artifacts = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].flatMap(node => {
+          const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
+          if (!message) return [];
+          const conversationId = message.getAttribute('data-response-annotation-conversation');
+          const messageId = message.getAttribute('data-response-annotation-target');
+          if (!conversationId || !messageId || previous.has(JSON.stringify([conversationId, messageId]))) return [];
+          hasArtifacts ||= Boolean(node.querySelector('a[href], img[src], video[src], source[src], [data-file-reference][data-prompt-link-href]'));
+          return [{ conversationId, messageId }];
+        });
         const before = ${JSON.stringify(beforeTurns)};
         const turns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
+        const userText = node => (node?.querySelector('[data-markdown-text-tone="user-message"]') ?? node)?.innerText.trim().replace(/\\s+/g, ' ');
+        const expectedUserText = ${JSON.stringify(text.trim().replace(/\s+/g, " "))};
         const turn = turns.findLast((item, index) => {
           const id = item.getAttribute(${JSON.stringify(turnIdAttribute)});
           const oldIndex = before.findIndex(entry => entry.id === id);
           const old = oldIndex < 0 ? undefined : before[oldIndex];
           const users = item.querySelectorAll(${JSON.stringify(userBubbleSelector)});
           const fresh = oldIndex < 0 || index >= before.length || users.length > (old?.users ?? 0);
-          return fresh && users.item(users.length - 1)?.innerText.trim() === ${JSON.stringify(text.trim())};
+          return fresh && userText(users.item(users.length - 1)) === expectedUserText;
         });
         if (!turn) {
           const assistants = [...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
           const fallback = assistants.length > ${beforeAssistantCount}
             ? assistants.at(-1)?.innerText.trim() ?? ""
             : "";
-          return JSON.stringify({ reply: fallback, active: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) });
+          const submitted = [...document.querySelectorAll(${JSON.stringify(userBubbleSelector)})].some(node => userText(node) === expectedUserText);
+          return JSON.stringify({ reply: fallback, artifacts, hasArtifacts, submitted, active: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) });
         }
         const user = turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).item(turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length - 1);
         const unit = user?.closest(${JSON.stringify(contentUnitSelector)});
@@ -298,13 +377,18 @@ export class ChatgptCdpClient implements ChatgptClient {
         const legacyReplies = [...turn.querySelectorAll('[data-message-author-role="assistant"]')].map(item => item.innerText.trim()).filter(Boolean);
         const reply = replies.at(-1) ?? legacyReplies.at(-1) ?? "";
         const active = Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}));
-        return JSON.stringify({ reply, active });
+        return JSON.stringify({ reply, active, artifacts, hasArtifacts, submitted: true });
       })()`);
-      const state = JSON.parse(String(raw)) as { reply: string; active: boolean };
+      const state = JSON.parse(String(raw)) as { reply: string; active: boolean; artifacts?: ArtifactMessage[]; hasArtifacts?: boolean; submitted?: boolean };
       const reply = state.reply.trim();
-      stable = reply && reply === previous ? stable + 1 : 0;
-      previous = reply;
-      if (reply && stable >= 2 && !state.active) return reply;
+      const signature = JSON.stringify([reply, state.artifacts, state.hasArtifacts]);
+      stable = (reply || state.hasArtifacts) && signature === previous ? stable + 1 : 0;
+      previous = signature;
+      if ((reply || state.hasArtifacts) && stable >= 2 && !state.active) {
+        const output = state.hasArtifacts && state.artifacts?.length ? await this.readArtifacts(state.artifacts, origin, outputDirectory, startedAt, state.submitted) : [];
+        if (output.length) return { text: reply, attachments: output };
+        if (reply) return reply;
+      }
     }
     throw new Error("ChatGPT UI 回复超时");
   }
@@ -347,6 +431,157 @@ export class ChatgptCdpClient implements ChatgptClient {
 
   private recoverDraft(): Promise<void> {
     return recoverCdpDraft(this.evaluate.bind(this), editorSelector, stopButtonSelector, this.dataDir);
+  }
+
+  private async injectAttachments(items: readonly AgentAttachment[], slot: string): Promise<void> {
+    const files = items.map(item => ({ filename: attachmentFilename(item.filename), contentType: item.contentType, data: Buffer.from(item.data).toString("base64") }));
+    await this.evaluate(String.raw`(async () => {
+      const editor = document.querySelector(${JSON.stringify(editorSelector)});
+      if (!editor || document.querySelector('button[aria-label^="Remove "]')) throw new Error('ChatGPT 输入框已有附件或未就绪，未发送消息');
+      const entry = [...document.scripts].find(script => /\/assets\/index-[^/]+\.js$/.test(script.src));
+      if (!entry) throw new Error('ChatGPT 桌面原生接口入口未找到');
+      const source = await (await fetch(entry.src)).text();
+      const rpc = source.match(/["'](\.\/rpc-[\w-]+\.js)["']/);
+      if (!rpc) throw new Error('ChatGPT 桌面原生附件接口未找到');
+      const { appServices: services } = await import(new URL(rpc[1], entry.src).href);
+      const state = { services, paths: [], buttons: new Set(), observer: null }; globalThis[${JSON.stringify(slot)}] = state;
+      const transfer = new DataTransfer();
+      for (const item of ${JSON.stringify(files)}) {
+        const binary = atob(item.data); const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        const result = await services.workspaceFiles.createTemporaryFile({ bytes, fileName: item.filename });
+        if (!result?.path) throw new Error('ChatGPT 临时附件创建失败');
+        state.paths.push(result.path);
+        const file = new File([bytes], item.filename, { type: item.contentType });
+        Object.defineProperty(file, 'path', { value: result.path }); transfer.items.add(file);
+      }
+      const names = ${JSON.stringify(files.map(file => `Remove ${file.filename}`))};
+      const capture = () => {
+        for (const button of document.querySelectorAll('button[aria-label^="Remove "]')) {
+          if (names.includes(button.getAttribute('aria-label'))) state.buttons.add(button);
+        }
+      };
+      state.observer = new MutationObserver(capture);
+      state.observer.observe(document.body, { childList: true, subtree: true });
+      editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+      capture();
+    })()`);
+    await this.waitFor(`(() => {
+      const names = ${JSON.stringify(files.map(file => `Remove ${file.filename}`))};
+      const current = [...document.querySelectorAll('button[aria-label^="Remove "]')].map(node => node.getAttribute('aria-label'));
+      const ready = current.length === names.length && names.every(name => current.filter(value => value === name).length === names.filter(value => value === name).length);
+      if (ready) globalThis[${JSON.stringify(slot)}]?.observer?.disconnect();
+      return ready;
+    })()`, "ChatGPT 附件上传未确认");
+  }
+
+  private async readArtifacts(messages: ArtifactMessage[], origin: ChatgptSession | undefined, outputDirectory: string, startedAt: number, submitted = false): Promise<AgentAttachment[]> {
+    const active = await this.activeSession();
+    if (!origin || !active || active.host !== origin.host) throw new Error("ChatGPT 附件所属会话无法确认");
+    if (active.id !== origin.id) throw new Error("ChatGPT 会话已变化，未读取输出附件");
+    let conversationId = active.id.replace(/^local:/, "");
+    if (conversationId.startsWith("client-new-thread:")) {
+      const ids = [...new Set(messages.map(message => message.conversationId))];
+      if (active.id !== origin.id || !submitted || ids.length !== 1 || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ids[0])) throw new Error("ChatGPT 新会话身份尚未确认，未读取输出附件");
+      conversationId = ids[0];
+    }
+    const scoped = messages.filter(message => typeof message.conversationId === "string" && typeof message.messageId === "string"
+      && message.conversationId === conversationId);
+    const sessionGuard = `const selected = document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]');
+      if (selected?.getAttribute('data-app-action-sidebar-thread-id') !== ${JSON.stringify(active.id)}
+        || selected?.getAttribute('data-app-action-sidebar-thread-host-id') !== ${JSON.stringify(active.host)}) throw new Error('ChatGPT 会话已变化，未读取输出附件');`;
+    const references = await this.evaluate(`(() => {
+      ${sessionGuard}
+      const messages = ${JSON.stringify(scoped)};
+      const references = [];
+      for (const node of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
+        const message = node.closest('[data-response-annotation-target][data-response-annotation-conversation]');
+        if (!message || !messages.some(item => item.conversationId === message.getAttribute('data-response-annotation-conversation') && item.messageId === message.getAttribute('data-response-annotation-target'))) continue;
+        for (const link of node.querySelectorAll('a[href], img[src], video[src], source[src], [data-file-reference][data-prompt-link-href]')) {
+          const href = link.getAttribute('href') ?? link.getAttribute('src') ?? link.getAttribute('data-prompt-link-href');
+          if (href) references.push(href);
+        }
+      }
+      return references;
+    })()`) as string[];
+    const paths = [...new Set(references.map(href => chatgptAttachmentPath(href, outputDirectory)).filter((path): path is string => Boolean(path)))];
+    if (paths.length > MAX_ATTACHMENTS) throw new Error("单条消息最多包含 8 个附件");
+    const output: AgentAttachment[] = [];
+    let total = 0;
+    for (const path of paths) {
+      const fileSlot = `__agentBridgeChatgptOutput_${randomUUID().replaceAll("-", "")}`;
+      let file: { contentsBase64: string; size: number; mimeType?: string };
+      let readFailure: unknown;
+      try {
+        const metadata = await this.evaluate(`(async () => {
+        ${sessionGuard}
+        globalThis[${JSON.stringify(fileSlot)}] = '';
+        const call = (name, params) => new Promise((resolve, reject) => {
+          const requestId = crypto.randomUUID();
+          const finish = () => { clearTimeout(timer); window.removeEventListener('message', receive); };
+          const receive = event => {
+            const response = event.data;
+            if ((event.source !== window && !(event.source === null && event.origin === '')) || response?.type !== 'fetch-response' || response.requestId !== requestId) return;
+            finish();
+            if (response.responseType !== 'success' || response.status !== 200) { reject(new Error('ChatGPT 输出附件读取失败')); return; }
+            try { resolve(JSON.parse(response.bodyJsonString)); } catch { reject(new Error('ChatGPT 输出附件响应无效')); }
+          };
+          const timer = setTimeout(() => { finish(); reject(new Error('ChatGPT 输出附件读取超时')); }, ${this.timeoutMs});
+          window.addEventListener('message', receive);
+          try { window.electronBridge.sendMessageFromView({ type: 'fetch', requestId, method: 'POST', url: 'vscode://codex/' + name, body: JSON.stringify(params) }); }
+          catch (error) { finish(); reject(error); }
+        });
+        const params = { hostId: ${JSON.stringify(active.host)}, path: ${JSON.stringify(path)} };
+        const metadata = await call('read-file-metadata', params);
+        if (!metadata.isFile || !Number.isSafeInteger(metadata.sizeBytes) || metadata.sizeBytes <= 0) throw new Error('ChatGPT 输出附件元数据无效');
+        if (!Number.isFinite(metadata.createdAtMs) || metadata.createdAtMs < ${startedAt - 5000}) throw new Error('ChatGPT 输出附件不是本轮创建的文件');
+        if (metadata.sizeBytes > ${MAX_ATTACHMENT_BYTES}) throw new Error('单个附件不能超过 32 MiB');
+        if (metadata.sizeBytes > ${MAX_TOTAL_ATTACHMENT_BYTES - total}) throw new Error('单条消息附件总大小不能超过 64 MiB');
+        { ${sessionGuard} }
+        const entry = [...document.scripts].find(script => /\\/assets\\/index-[^/]+\\.js$/.test(script.src));
+        if (!entry) throw new Error('ChatGPT 桌面原生接口入口未找到');
+        const source = await (await fetch(entry.src)).text();
+        const rpc = source.match(/["'](\\.\\/rpc-[\\w-]+\\.js)["']/);
+        if (!rpc) throw new Error('ChatGPT 桌面原生附件接口未找到');
+        const { appServices: services } = await import(new URL(rpc[1], entry.src).href);
+        { ${sessionGuard} }
+        const file = await services.workspaceFiles.read({ ...params, representation: 'blob' });
+        { ${sessionGuard} }
+        if (globalThis[${JSON.stringify(fileSlot)}] !== '') throw new Error('ChatGPT 输出附件读取已取消');
+        if (typeof file.blob !== 'string' || file.blob.length !== Math.ceil(metadata.sizeBytes / 3) * 4) throw new Error('ChatGPT 输出附件内容无效');
+        globalThis[${JSON.stringify(fileSlot)}] = file.blob;
+        return { length: file.blob.length, size: metadata.sizeBytes };
+      })()`) as { length: number; size: number; mimeType?: string };
+        if (!Number.isSafeInteger(metadata.length) || metadata.length <= 0 || metadata.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4) throw new Error("ChatGPT 输出附件内容无效");
+        const chunks: string[] = [];
+        for (let offset = 0; offset < metadata.length; offset += 256 * 1024) {
+          const chunk = await this.evaluate(`(() => { ${sessionGuard} return globalThis[${JSON.stringify(fileSlot)}]?.slice(${offset}, ${offset + 256 * 1024}); })()`);
+          if (typeof chunk !== "string" || chunk.length !== Math.min(256 * 1024, metadata.length - offset)) throw new Error("ChatGPT 输出附件分块读取失败");
+          chunks.push(chunk);
+        }
+        file = { ...metadata, contentsBase64: chunks.join("") };
+      } catch (error) {
+        readFailure = error;
+        throw error;
+      } finally {
+        try { await this.evaluate(`delete globalThis[${JSON.stringify(fileSlot)}]`); }
+        catch (cleanupError) {
+          if (readFailure === undefined) throw cleanupError;
+          throw new AggregateError([readFailure, cleanupError], `${readFailure instanceof Error ? readFailure.message : String(readFailure)}；输出附件缓存清理失败`, { cause: readFailure });
+        }
+      }
+      if (typeof file.contentsBase64 !== "string" || file.contentsBase64.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4) throw new Error("ChatGPT 输出附件内容无效");
+      const data = Buffer.from(file.contentsBase64, "base64");
+      if (data.toString("base64") !== file.contentsBase64 || data.byteLength !== file.size) throw new Error("ChatGPT 输出附件大小或编码不一致");
+      const filename = attachmentFilename(path);
+      const imageType = detectImageContentType(data);
+      const types: Record<string, string> = { txt: "text/plain", md: "text/markdown", pdf: "application/pdf", json: "application/json", zip: "application/zip", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mp3: "audio/mpeg", wav: "audio/wav" };
+      const contentType = imageType ?? file.mimeType ?? types[filename.split(".").at(-1)?.toLowerCase() ?? ""] ?? "application/octet-stream";
+      output.push({ kind: imageType ? "image" : "file", data, filename, contentType });
+      total += data.byteLength;
+      validateAttachments(output);
+    }
+    return output;
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {
