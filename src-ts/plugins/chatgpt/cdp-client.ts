@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { AgentAttachment, AgentResponse } from "../../agent";
+import type { SessionHistoryTurn } from "../../session-history";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { validSession, type ChatgptSession } from "./session-store";
 import { recoverCdpDraft } from "../cdp-draft";
@@ -41,6 +42,8 @@ export interface ChatgptClient {
   activeSession?(): Promise<ChatgptSession | undefined>;
   switchSession?(session: ChatgptSession): Promise<void>;
   createSession?(name?: string): Promise<ChatgptSession | undefined>;
+  historyBusy?(): Promise<boolean>;
+  readSessionHistory?(session: ChatgptSession): Promise<{ supported: true; turns: SessionHistoryTurn[]; complete: boolean; missingReasons: string[] } | { supported: false; reason: string }>;
 }
 
 export interface ChatgptCdpOptions {
@@ -119,6 +122,73 @@ export class ChatgptCdpClient implements ChatgptClient {
       } : null;
     })()`);
     return validSession(entry) ? entry : undefined;
+  }
+
+  async historyBusy(): Promise<boolean> {
+    return Boolean(await this.evaluate(`Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}))`));
+  }
+
+  async readSessionHistory(session: ChatgptSession): Promise<{ supported: true; turns: SessionHistoryTurn[]; complete: boolean; missingReasons: string[] } | { supported: false; reason: string }> {
+    if (!this.connected()) return { supported: false, reason: "ChatGPT CDP 当前未连接" };
+    const before = await this.activeSession();
+    if (!before || before.id !== session.id || before.host !== session.host) return { supported: false, reason: "当前活动会话身份与请求不一致" };
+    if (await this.historyBusy()) return { supported: false, reason: "ChatGPT 正在生成回复，暂不读取历史" };
+    const raw = await this.evaluate(`(() => {
+      const selected = document.querySelector('[data-app-action-sidebar-thread-selected="true"], [data-app-action-sidebar-thread-active="true"]');
+      if (selected?.getAttribute('data-app-action-sidebar-thread-id') !== ${JSON.stringify(session.id)}
+        || selected?.getAttribute('data-app-action-sidebar-thread-host-id') !== ${JSON.stringify(session.host)}) return { supported: false, reason: '读取期间活动会话身份发生变化' };
+      if (document.querySelector(${JSON.stringify(stopButtonSelector)})) return { supported: false, reason: 'ChatGPT 正在生成回复，暂不读取历史' };
+      const turns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
+      const output = [];
+      const missingReasons = [];
+      let chars = 0;
+      const collect = (role, text) => {
+        chars += text.length;
+        if (chars > 60000) throw new Error('ChatGPT 会话正文超过 60,000 字符上限');
+        output.push({ role, text });
+      };
+      for (const turn of turns) {
+        const turnId = turn.getAttribute(${JSON.stringify(turnIdAttribute)});
+        if (!turnId) {
+          missingReasons.push('部分消息缺少可验证的 turn 身份');
+          continue;
+        }
+        const users = [...turn.querySelectorAll(${JSON.stringify(userBubbleSelector)})];
+        for (const item of users) {
+          const body = item.querySelector('[data-markdown-text-tone="user-message"]');
+          if (!body) {
+            missingReasons.push('部分用户消息缺少专用正文标记，已跳过');
+            continue;
+          }
+          const text = body.innerText?.trim();
+          if (text) collect('user', text);
+        }
+        const assistants = [...turn.querySelectorAll(${JSON.stringify(assistantMessageSelector)})];
+        for (const item of assistants) {
+          const marker = item.closest('[data-response-annotation-target][data-response-annotation-conversation]');
+          const excluded = item.closest('[data-message-author-role="tool"], [data-message-author-role="system"], [data-message-channel="analysis"], [data-message-channel="commentary"], [data-reasoning], [data-is-streaming="true"], [data-streaming="true"], [aria-busy="true"]');
+          const text = item.innerText?.trim();
+          if (marker?.getAttribute('data-response-annotation-conversation') === ${JSON.stringify(session.id.replace(/^local:/, ""))}
+            && marker.getAttribute('data-response-annotation-target') && !excluded && text) collect('assistant', text);
+        }
+      }
+      return { supported: true, turns: output, missingReasons };
+    })()`);
+    const after = await this.activeSession();
+    if (!after || after.id !== session.id || after.host !== session.host) return { supported: false, reason: "读取期间活动会话身份发生变化" };
+    if (await this.historyBusy()) return { supported: false, reason: "ChatGPT 正在生成回复，暂不读取历史" };
+    const result = raw as { supported?: unknown; reason?: unknown; turns?: unknown; missingReasons?: unknown } | null;
+    if (result?.supported === false && typeof result.reason === "string") return { supported: false, reason: result.reason };
+    if (!result || !Array.isArray(result.turns) || !result.turns.every((turn: unknown) => {
+      if (!turn || typeof turn !== "object") return false;
+      const value = turn as Record<string, unknown>;
+      return (value.role === "user" || value.role === "assistant") && typeof value.text === "string";
+    })) {
+      return { supported: false, reason: "ChatGPT 会话正文格式无法验证" };
+    }
+    const missingReasons = Array.isArray(result.missingReasons) ? result.missingReasons.filter((item): item is string => typeof item === "string") : [];
+    missingReasons.push("仅包含当前页面已加载的可验证正文，页面虚拟化或未加载历史导致完整性无法确认");
+    return { supported: true, turns: result.turns as SessionHistoryTurn[], complete: false, missingReasons };
   }
 
   async switchSession(session: ChatgptSession): Promise<void> {

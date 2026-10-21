@@ -1,5 +1,7 @@
 import { AgentRequest, AgentResponse, SessionControlRequest } from "./agent";
 import { IncomingMessage, ServerResponse } from "node:http";
+import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
+import type { SessionHistoryProvider } from "./session-history";
 
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
@@ -40,5 +42,18 @@ export interface ChannelIdentity {
   create(aid: string, ownerAid: string): Promise<{ aid: string; status: string; connection?: string; connectionError?: string; operation_id?: unknown }>;
   bind(pluginId: string, aid: string, port: number): Promise<void>;
 }
-export interface Plugin { readonly manifest: import("./plugin-manifest").PluginManifest; readonly identity?: ChannelIdentity; readonly sessionOperations?: readonly string[]; readonly attachmentInput?: boolean; controlSession?(request: SessionControlRequest): Promise<AgentResponse>; activate(context: PluginContext): Promise<void>; deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>; health(): Promise<PluginHealth>; handle(request: AgentRequest): Promise<AgentResponse>; }
+export interface Plugin {
+  readonly manifest: import("./plugin-manifest").PluginManifest;
+  readonly identity?: ChannelIdentity;
+  readonly sessionOperations?: readonly string[];
+  readonly attachmentInput?: boolean;
+  controlSession?(request: SessionControlRequest): Promise<AgentResponse>;
+  /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
+  summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;
+  readonly sessionHistory?: SessionHistoryProvider;
+  activate(context: PluginContext): Promise<void>;
+  deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>;
+  health(): Promise<PluginHealth>;
+  handle(request: AgentRequest): Promise<AgentResponse>;
+}
 export type PluginConfigReload = (config: Readonly<Record<string, unknown>>) => Promise<void>;

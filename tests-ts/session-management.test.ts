@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import test from "node:test";
+import { SessionManagement } from "../src-ts/session-management";
+
+const source = (peer: string) => JSON.stringify(["aun", "local", "", peer, ""]);
+
+test("归档默认关闭，配置私有持久化且密钥读取脱敏", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-"));
+  try {
+    const service = new SessionManagement(root);
+    assert.deepEqual(await service.config(), { enabled: false, grants: [] });
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint: "https://example.test/v1", model: "summary", apiKey: "secret" } });
+    const config = await new SessionManagement(root).config();
+    assert.equal(config.enabled, true);
+    assert.deepEqual(config.summarizer, { endpoint: "https://example.test/v1", model: "summary", hasApiKey: true });
+    assert.equal((await stat(join(root, "session-management.json"))).mode & 0o777, 0o600);
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint: "https://example.test/v1", model: "summary" } });
+    assert.equal(JSON.parse(await readFile(join(root, "session-management.json"), "utf8")).summarizer.apiKey, "secret");
+    await assert.rejects(service.saveConfig({ enabled: true, grants: [{ managerSource: source("admin"), managerSessionId: "session", sources: ["*"] }] }), /来源/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("命令精确拦截，跨来源授权绑定当前逻辑会话并且快照不会串用", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-auth-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [] });
+    for (const peer of ["admin", "other"]) await service.archive.recordTurn({ sessionId: `old-${peer}`, agentPlugin: "demo", channel: "aun", source: source(peer), principal: source(peer), role: "user", text: `秘密-${peer}`, time: new Date().toISOString(), completed: true });
+    const context = { source: source("admin"), sessionId: "current" };
+    assert.equal(await service.command("引用 /sessions list", context), undefined);
+    assert.match((await service.command("/sessions invalid", context))!, /用法/);
+    let listing = (await service.command("/sessions list", context))!;
+    assert.ok(!listing.includes("old-other"));
+    await service.saveConfig({ enabled: true, grants: [{ managerSource: source("admin"), managerSessionId: "current", sources: [source("other")] }] });
+    listing = (await service.command("/sessions list", context))!;
+    assert.match(listing, /old-other/);
+    const ref = listing.split("\n").find(line => line.includes("old-other"))!.split(" ")[0];
+    assert.match((await service.command(`/sessions show ${ref}`, context))!, /秘密-other/);
+    assert.match((await service.command(`/sessions show ${ref}`, { ...context, sessionId: "after-new" }))!, /编号|重新/);
+    assert.ok(!(await service.command("/sessions list", { ...context, sessionId: "after-new" }))!.includes("old-other"));
+    assert.match((await service.command(`/sessions summary --from ${ref}`, context))!, /不支持只读总结/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("修改总结地址不会继承旧密钥，授权字段严格校验", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-config-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint: "https://old.example/v1", model: "m", apiKey: "old-secret" } });
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint: "https://new.example/v1", model: "m" } });
+    assert.equal((await service.config()).summarizer?.hasApiKey, false);
+    await assert.rejects(service.saveConfig({ enabled: true, grants: [], unexpected: true }), /字段/);
+    await assert.rejects(service.saveConfig({ enabled: true, grants: [{ managerSource: source("a"), managerSessionId: "id", sources: [source("b")], wildcard: true }] }), /字段/);
+    await assert.rejects(service.saveConfig({ enabled: true, grants: [{ managerSource: '["aun", "", "", "a", ""]', managerSessionId: "id", sources: [] }] }), /来源/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("目录每页50项使用固定快照，读取100条与总结10项均有限额", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-limit-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [] });
+    const identity = { source: source("peer"), principal: source("peer"), agentPlugin: "demo", channel: "aun", completed: true, role: "user" as const, time: new Date().toISOString() };
+    for (let index = 0; index < 51; index++) await service.archive.recordTurn({ ...identity, sessionId: `history-${index}`, text: `内容-${index}`, time: new Date(Date.now() - index * 1000).toISOString() });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const page1 = (await service.command("/sessions list", context))!;
+    const refs = page1.split("\n").filter(line => /^[a-f0-9]{12}\./.test(line)).map(line => line.split(" ")[0]);
+    assert.equal(refs.length, 50);
+    await service.archive.recordTurn({ ...identity, sessionId: "later-added", text: "后加入的记录" });
+    const token = page1.match(/下一页：\/sessions list --page 2 --snapshot ([a-f0-9]{12})/)![1];
+    const page2 = (await service.command(`/sessions list --page 2 --snapshot ${token}`, context))!;
+    assert.ok(!page2.includes("later-added"));
+    assert.equal(page2.split("\n").filter(line => /^[a-f0-9]{12}\./.test(line)).length, 1);
+    assert.match((await service.command(`/sessions summary --from ${refs.slice(0, 11).join(",")}`, context))!, /10/);
+    const selectedId = page1.split("\n")[0].split(" ")[1];
+    for (let index = 0; index < 101; index++) await service.archive.recordTurn({ ...identity, sessionId: selectedId, text: `追加-${index}` });
+    const shown = (await service.command(`/sessions show ${refs[0]}`, context))!;
+    assert.match(shown, /不完整.*100/);
+    assert.equal(shown.split("\n").length, 101);
+    assert.match((await service.command(`/sessions summary --from ${refs[0]}`, context))!, /超过100条/);
+    assert.match((await service.command(`/sessions show ${refs[0]}`, { ...context, source: source("other") }))!, /编号/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("归档列表续页绑定显式快照及插件过滤条件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-pages-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [] });
+    for (let index = 0; index < 51; index++) await service.archive.recordTurn({ sessionId: `demo-${index}`, agentPlugin: "demo", channel: "aun", source: source("peer"), principal: source("peer"), role: "user", text: "demo", time: new Date().toISOString(), completed: true });
+    await service.archive.recordTurn({ sessionId: "other", agentPlugin: "other", channel: "aun", source: source("peer"), principal: source("peer"), role: "user", text: "other", time: new Date().toISOString(), completed: true });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const demo = (await service.command("/sessions list demo", context))!;
+    const other = (await service.command("/sessions list other", context))!;
+    assert.match((await service.command("/sessions list other --page 2", context))!, /快照/);
+    assert.match((await service.command("/sessions list demo --page 2 --snapshot 000000000000", context))!, /快照/);
+    const demoToken = demo.match(/下一页：\/sessions list demo --page 2 --snapshot ([a-f0-9]{12})/)![1];
+    const otherToken = other.match(/快照: ([a-f0-9]{12})/)?.[1];
+    assert.ok(!otherToken || otherToken !== demoToken);
+    assert.match((await service.command(`/sessions list other --page 2 --snapshot ${demoToken}`, context))!, /过滤条件/);
+    const first = (await service.command("/sessions list", context))!;
+    const second = (await service.command("/sessions list demo", context))!;
+    const firstToken = first.match(/快照: ([a-f0-9]{12})/)?.[1];
+    assert.ok(firstToken);
+    assert.match((await service.command(`/sessions list --page 2 --snapshot ${firstToken}`, context))!, /编号5分钟/);
+    assert.match(second, /demo/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("读取期间撤销授权会阻止旧快照发往总结端点", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-revoke-"));
+  try {
+    const service = new SessionManagement(root);
+    const config = { enabled: true, grants: [{ managerSource: source("admin"), managerSessionId: "manager", sources: [source("other")] }], summarizer: { endpoint: "http://127.0.0.1:9/v1/chat/completions", model: "m" } };
+    await service.saveConfig(config);
+    await service.archive.recordTurn({ sessionId: "history", source: source("other"), principal: source("other"), agentPlugin: "demo", channel: "aun", completed: true, role: "user", time: new Date().toISOString(), text: "撤销后不能发送" });
+    const context = { source: source("admin"), sessionId: "manager" };
+    const ref = (await service.command("/sessions list", context))!.split(" ")[0];
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const read = service.archive.readSession.bind(service.archive);
+    service.archive.readSession = async (...args) => { entered(); await gate; return read(...args); };
+    const summary = service.command(`/sessions summary --from ${ref}`, context);
+    await reading;
+    await service.saveConfig({ ...config, grants: [] });
+    release();
+    assert.match((await summary)!, /权限或归档设置已变更/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("读取正文与总结均拒绝超过60000字符且不静默截断", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-text-limit-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [] });
+    await service.archive.recordTurn({ sessionId: "large", source: source("peer"), principal: source("peer"), agentPlugin: "demo", channel: "aun", completed: true, role: "user", time: new Date().toISOString(), text: "x".repeat(60_001) });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const ref = (await service.command("/sessions list", context))!.split(" ")[0];
+    assert.match((await service.command(`/sessions show ${ref}`, context))!, /超过60000字符/);
+    assert.match((await service.command(`/sessions summary --from ${ref}`, context))!, /超过60000字符/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("未启用归档时仍列绑定元数据，当前管理会话排除且显示忙状态", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-binding-"));
+  try {
+    const binding = { source: source("peer"), agentPlugin: "demo", updatedAt: new Date().toISOString() };
+    const service = new SessionManagement(root, undefined, { list: async () => [{ ...binding, logicalSessionId: "current" }, { ...binding, logicalSessionId: "previous" }], isBusy: () => true });
+    const context = { source: source("peer"), sessionId: "current" };
+    const listing = (await service.command("/sessions list", context))!;
+    assert.match(listing, /previous/);
+    assert.ok(!listing.includes("current"));
+    assert.match(listing, /正在运行/);
+    const ref = listing.split(" ")[0];
+    assert.match((await service.command(`/sessions show ${ref}`, context))!, /仅有绑定元数据/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("总结限额提示不会被模型故障掩盖，审计仅记录稳定引用与模型标识", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-audit-"));
+  const audits: Array<{ operation: string; fields: Record<string, unknown> }> = [];
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests++;
+    if (requests > 1) response.statusCode = 500;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ choices: [{ message: { content: "已总结" }, finish_reason: "stop" }] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const service = new SessionManagement(root, (operation, fields) => { audits.push({ operation, fields }); });
+    const endpoint = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/v1/chat/completions`;
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint, model: "audit-model", apiKey: "audit-secret" } });
+    const identity = { source: source("peer"), principal: source("peer"), agentPlugin: "demo", channel: "aun", completed: true, role: "user" as const, time: new Date().toISOString() };
+    await service.archive.recordTurn({ ...identity, sessionId: "large", text: "x".repeat(59_999) });
+    await service.archive.recordTurn({ ...identity, sessionId: "small", text: "不应写入审计的正文" });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const listing = (await service.command("/sessions list", context))!;
+    const ref = (id: string) => listing.split("\n").find(line => line.includes(` ${id} `))!.split(" ")[0];
+    assert.match((await service.command(`/sessions summary --from ${ref("large")}`, context))!, /60,000.*缩小范围/);
+    assert.match((await service.command(`/sessions summary --from ${ref("small")} ${"主".repeat(2001)}`, context))!, /主题.*上限/);
+    assert.equal(requests, 0);
+    await service.command(`/sessions show ${ref("small")}`, context);
+    assert.match((await service.command(`/sessions summary --from ${ref("small")}`, context))!, /已总结/);
+    assert.equal(requests, 1);
+    const read = audits.find(item => item.operation === "会话读取")!;
+    const summary = audits.find(item => item.operation === "会话总结")!;
+    assert.deepEqual(read.fields.refs, ["small"]);
+    assert.deepEqual(summary.fields.refs, ["small"]);
+    assert.equal(summary.fields.summarizer, "audit-model");
+    assert.match((await service.command(`/sessions summary --from ${ref("small")}`, context))!, /只读总结失败/);
+    const failure = audits.at(-1)!;
+    assert.equal(failure.fields.status, "failed");
+    assert.deepEqual(failure.fields.refs, ["small"]);
+    assert.equal(failure.fields.summarizer, "audit-model");
+    assert.ok(!JSON.stringify(audits).includes("不应写入审计的正文"));
+    assert.ok(!JSON.stringify(audits).includes("audit-secret"));
+    assert.ok(!JSON.stringify(audits).includes(endpoint));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});

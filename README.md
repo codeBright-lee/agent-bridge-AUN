@@ -44,6 +44,8 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 `AGENT_BRIDGE_PLUGINS_DIR`、`AGENT_BRIDGE_STATE_DIR`。默认插件目录是仓库的 `plugins/`，状态目录
 是 Windows 的 `%APPDATA%\agent-bridge\state`。
 
+跨会话读取支持按来源授权的 AUN/飞书托管记录，以及另外授权的 ChatGPT、WorkBuddy 受限原生历史，并通过独立无工具端点总结。归档默认关闭，千问办公暂不支持原生历史。配置与 `/sessions` 命令见[跨会话读取说明](docs/cross-session-reading.md)。
+
 ## npm 插件
 
 默认包 `mu-agent-bridge` 已内置 abweb、AUN、千问办公、DSH、豆包、飞书、WorkBuddy 和 ChatGPT/Codex 八个插件，直接安装即可使用：

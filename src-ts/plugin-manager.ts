@@ -14,7 +14,9 @@ import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus, satisfiesVersion } from "./version-manager";
 import { searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
-import { ChannelSessions } from "./channel-sessions";
+import { ChannelSessions, channelSourceKey } from "./channel-sessions";
+import { SessionManagement } from "./session-management";
+import type { AgentAttachment } from "./agent";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
 
@@ -38,6 +40,7 @@ export class PluginManager {
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
   private readonly messages: MessageRecord[] = [];
+  private readonly activeIngress = new Map<string, number>();
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
   private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
@@ -45,7 +48,8 @@ export class PluginManager {
   readonly versions: VersionManager;
   readonly logs: LogStore;
   readonly sessions: ChannelSessions;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); }
+  readonly sessionManagement: SessionManagement;
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   setControlUrl(url: string): void { this.controlUrl = url; }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
@@ -273,8 +277,22 @@ export class PluginManager {
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
         ingress: {
           publish: async (message) => {
+            if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
+            const trustedChannel = loaded.record.type === "channel" && (id === "aun" || id === "feishu");
+            if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
             const target = message.agentPlugin || "qwenwork";
+            if (/^\/sessions(?:\s|$)/.test(message.text.trimStart())) {
+              if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
+              const current = await this.sessions.current(message, target);
+              const result = await this.sessionManagement.command(message.text, { source: current.source, sessionId: current.logicalSessionId });
+              await message.reply(result!);
+              return;
+            }
+            if (trustedChannel) await this.sessionManagement.ready();
+            const archiveToken = trustedChannel ? this.sessionManagement.archiveWriteToken(channelSourceKey(message)) : undefined;
             this.recordMessage(target, "request", message.text, message.peerId);
+            const source = channelSourceKey(message);
+            if (trustedChannel) this.activeIngress.set(source, (this.activeIngress.get(source) ?? 0) + 1);
             try {
               const instance = this.plugins.get(target)?.instance;
               const control = instance?.sessionOperations?.includes("new")
@@ -282,10 +300,12 @@ export class PluginManager {
                 : undefined;
               const task = !message.text.trim() && message.attachments?.length ? "请处理收到的附件" : message.text;
               const forwarded = new Set<string>();
+              const sent: Array<{ text: string; attachments?: AgentAttachment[] }> = [];
               const onMessage = async (text: string) => {
                 if (!text.trim() || forwarded.has(text)) return;
                 await message.reply(text);
                 forwarded.add(text);
+                sent.push({ text });
                 this.recordMessage(target, "reply", text, message.peerId);
               };
               const response = await this.sessions.run(message, target, (sessionId, newSession) => this.handle(target, { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}) }), control);
@@ -294,11 +314,29 @@ export class PluginManager {
               if (attachments.length) {
                 if (!message.replyAttachments) { await message.reply("当前通道不支持附件回传"); throw new AgentError("当前通道不支持附件回传"); }
                 await message.replyAttachments(attachments, response.text);
+                sent.push({ text: response.text, attachments });
                 this.recordMessage(target, "reply", response.text, message.peerId);
               } else await onMessage(response.text);
+              if (trustedChannel && response.source && response.logicalSessionId) {
+                const identity = { sessionId: response.logicalSessionId, source: response.source, principal: response.source, channel: message.channel, agentPlugin: target, completed: true, time: new Date().toISOString() };
+                const requestId = message.messageId || randomUUID();
+                const metadata = (items?: AgentAttachment[]) => items?.map(item => ({ filename: item.filename, contentType: item.contentType, sizeBytes: item.data.byteLength }));
+                try {
+                  await this.sessionManagement.recordIngressTurns(source, archiveToken!, [
+                    { ...identity, role: "user", text: message.text, requestId, messageId: message.messageId ? `${message.messageId}:user` : undefined, attachments: metadata(message.attachments) },
+                    ...sent.map((item, index) => ({ ...identity, role: "assistant" as const, text: item.text, requestId, messageId: message.messageId ? `${message.messageId}:assistant:${index}` : undefined, attachments: metadata(item.attachments) })),
+                  ]);
+                } catch {
+                  this.log("warn", "会话归档失败", { sessionId: identity.sessionId, status: "failed" }, "会话管理");
+                }
+              }
             } catch (error) {
               this.recordMessage(target, "error", error instanceof Error ? error.message : String(error), message.peerId);
               throw error;
+            } finally {
+              const remaining = (this.activeIngress.get(source) ?? 1) - 1;
+              if (remaining) this.activeIngress.set(source, remaining);
+              else this.activeIngress.delete(source);
             }
           },
         },

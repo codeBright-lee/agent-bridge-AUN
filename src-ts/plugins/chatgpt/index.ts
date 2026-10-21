@@ -1,11 +1,13 @@
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import { createHash } from "node:crypto";
+import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQuery, SessionHistoryPage, SessionHistoryReadPage, SessionHistorySession } from "../../session-history";
 import type { PluginContext, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.8",
+  version: "1.0.9",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
@@ -31,10 +33,27 @@ export class ChatgptPlugin {
   private failure?: string;
   private remote = false;
   private queue: Promise<unknown> = Promise.resolve();
+  private queuedOperations = 0;
   private store?: ChatgptSessionStore;
   private logger?: PluginLogger;
+  private historyScope = "";
+  private historyGeneration = 0;
+  private historyProvider?: SessionHistoryProvider;
 
   constructor(private readonly options: ChatgptPluginOptions = {}) {}
+
+  get sessionHistory(): SessionHistoryProvider {
+    const client = this.client;
+    const unsupported = !client?.listSessions || !client.activeSession || !client.readSessionHistory;
+    const generation = this.historyGeneration;
+    return this.historyProvider ??= {
+      scope: this.historyScope,
+      mode: unsupported ? "unsupported" : "sidebar",
+      limitation: unsupported ? "当前 ChatGPT 客户端不提供只读历史接口" : "仅列举已加载侧栏；仅读取当前活动会话中已加载且可验证的正文，完整性可能受页面虚拟化影响",
+      listSessions: query => generation === this.historyGeneration ? this.listNativeSessions(query) : Promise.resolve({ supported: false, reason: "ChatGPT 插件实例已变化，请重新列举历史" }),
+      readSession: query => generation === this.historyGeneration ? this.readNativeSession(query) : Promise.resolve({ supported: false, reason: "ChatGPT 插件实例已变化，请重新列举历史" }),
+    };
+  }
 
   async activate(context: Pick<PluginContext, "config" | "logger"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
     const config = context.config;
@@ -60,6 +79,11 @@ export class ChatgptPlugin {
     } : undefined;
 
     this.remote = Boolean(ssh);
+    this.historyGeneration++;
+    this.historyProvider = undefined;
+    this.historyScope = createHash("sha256").update(JSON.stringify(ssh
+      ? [ssh.host, ssh.user, ssh.port, ssh.remotePort]
+      : ["local", port(config.localCdpPort, 9230)])).digest("hex").slice(0, 24);
     this.logger = context.logger;
     this.store = new ChatgptSessionStore(context.dataDir, JSON.stringify(ssh
       ? [ssh.host, ssh.user, ssh.port, ssh.remotePort]
@@ -99,8 +123,7 @@ export class ChatgptPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     if (!this.client || !this.store) throw new Error("ChatGPT 插件未启动");
-    const run = this.queue.then(() => this.run(request));
-    this.queue = run.then(() => undefined, () => undefined);
+    const run = this.enqueue(() => this.run(request));
     const result = await run;
     return { ...(typeof result === "string" ? { text: result } : result), sessionId: request.sessionId };
   }
@@ -110,7 +133,7 @@ export class ChatgptPlugin {
     const sessionId = request.sessionId?.trim();
     if (!sessionId) throw new Error("ChatGPT 新会话缺少 sessionId");
     if (!this.client?.createSession || !this.client.listSessions || !this.store) throw new Error("ChatGPT 当前传输不支持新建会话");
-    const run = this.queue.then(async () => {
+    const run = this.enqueue(async () => {
       const existing = new Set((await this.client!.listSessions!()).map(item => JSON.stringify([item.host, item.id])));
       const created = await this.client!.createSession!(request.name);
       if (created) {
@@ -123,8 +146,78 @@ export class ChatgptPlugin {
       this.persist();
       return { text: "ChatGPT 已创建新会话", sessionId };
     });
+    return run;
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    this.queuedOperations++;
+    const run = this.queue.then(work).finally(() => { this.queuedOperations--; });
     this.queue = run.then(() => undefined, () => undefined);
     return run;
+  }
+
+  private async listNativeSessions(query: SessionHistoryQuery): Promise<SessionHistoryPage | { supported: false; reason: string }> {
+    const client = this.client;
+    const reject = (reason: string) => ({ supported: false as const, reason });
+    if (!client?.listSessions || !client.activeSession || !client.readSessionHistory) return reject("当前 ChatGPT 客户端不支持只读历史");
+    const listSessions = client.listSessions.bind(client);
+    if (!client.connected()) return reject("ChatGPT CDP 当前未连接");
+    if (this.queuedOperations) return reject("ChatGPT 正在处理其他操作，历史读取已拒绝");
+    if (!Number.isInteger(query.limit) || query.limit < 1) throw new Error("ChatGPT 历史页条数无效");
+    if (query.cursor !== undefined && !/^list:[a-f0-9]{64}:\d+$/.test(query.cursor)) throw new Error("ChatGPT 历史游标无效");
+    return this.enqueue(async () => {
+      if (!client.connected()) return reject("ChatGPT CDP 当前未连接");
+      if (await client.historyBusy?.()) return reject("ChatGPT 正在生成回复，暂不读取历史");
+      const entries = await listSessions();
+      const fingerprint = createHash("sha256").update(JSON.stringify([this.historyScope, this.historyGeneration, entries.map(({ host, id, title }) => [host, id, title])])).digest("hex");
+      const offset = query.cursor ? Number(query.cursor.split(":").at(-1)) : 0;
+      if (query.cursor !== undefined && !query.cursor.startsWith(`list:${fingerprint}:`)) throw new Error("ChatGPT 侧栏已变化，历史游标失效");
+      if (!Number.isSafeInteger(offset) || (query.cursor !== undefined && offset >= entries.length)) throw new Error("ChatGPT 历史游标位置无效");
+      const limit = Math.min(query.limit, 50);
+      const sessions: SessionHistorySession[] = entries.slice(offset, offset + limit).map(item => ({ id: JSON.stringify([item.host, item.id]), title: item.title, ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}) }));
+      return { supported: true, sessions, ...(offset + limit < entries.length ? { nextCursor: `list:${fingerprint}:${offset + limit}` } : {}), complete: false, missingReasons: ["仅包含 ChatGPT 当前已加载的侧栏项目，不代表全部历史会话"], readAt: new Date().toISOString() };
+    });
+  }
+
+  private async readNativeSession(query: SessionHistoryReadQuery): Promise<SessionHistoryReadPage | { supported: false; reason: string }> {
+    const client = this.client;
+    const reject = (reason: string) => ({ supported: false as const, reason });
+    if (!client?.listSessions || !client.activeSession || !client.readSessionHistory) return reject("当前 ChatGPT 客户端不支持只读历史");
+    const listSessions = client.listSessions.bind(client);
+    const activeSession = client.activeSession.bind(client);
+    const readSessionHistory = client.readSessionHistory.bind(client);
+    if (!client.connected()) return reject("ChatGPT CDP 当前未连接");
+    if (this.queuedOperations) return reject("ChatGPT 正在处理其他操作，历史读取已拒绝");
+    if (!Number.isInteger(query.limit) || query.limit < 1) throw new Error("ChatGPT 历史页条数无效");
+    if (query.cursor !== undefined && !/^read:[a-f0-9]{64}:\d+$/.test(query.cursor)) throw new Error("ChatGPT 历史游标无效");
+    let requested: [string, string];
+    try { requested = JSON.parse(query.sessionId); } catch { return reject("ChatGPT 会话 ID 无效"); }
+    if (!Array.isArray(requested) || requested.length !== 2 || requested.some(part => typeof part !== "string" || !part)) return reject("ChatGPT 会话 ID 无效");
+    return this.enqueue(async () => {
+      if (!client.connected()) return reject("ChatGPT CDP 当前未连接");
+      if (await client.historyBusy?.()) return reject("ChatGPT 正在生成回复，暂不读取历史");
+      const sessions = await listSessions();
+      const session = sessions.find(item => item.host === requested[0] && item.id === requested[1]);
+      if (!session) return reject("目标会话不在当前 ChatGPT 侧栏中");
+      const active = await activeSession();
+      if (!active || active.host !== session.host || active.id !== session.id) return reject("ChatGPT 只支持读取当前活动会话");
+      if (await client.historyBusy?.()) return reject("ChatGPT 正在生成回复，暂不读取历史");
+      const result = await readSessionHistory(session);
+      if (!result.supported) return reject(result.reason);
+      const after = await activeSession();
+      if (!after || after.host !== session.host || after.id !== session.id) return reject("读取期间活动会话身份发生变化");
+      const fingerprint = createHash("sha256").update(JSON.stringify([this.historyScope, this.historyGeneration, session.host, session.id, result.turns])).digest("hex");
+      const offset = query.cursor ? Number(query.cursor.split(":").at(-1)) : 0;
+      if (query.cursor !== undefined && !query.cursor.startsWith(`read:${fingerprint}:`)) throw new Error("ChatGPT 会话内容已变化，历史游标失效");
+      if (!Number.isSafeInteger(offset) || (query.cursor !== undefined && offset >= result.turns.length)) throw new Error("ChatGPT 历史游标位置无效");
+      const turns = result.turns.map(turn => ({ ...turn }));
+      const chars = turns.reduce((total, turn) => total + turn.text.length, 0);
+      if (chars > 60_000) throw new Error("ChatGPT 会话正文超过 60,000 字符上限");
+      const limit = Math.min(query.limit, 100);
+      const pageTurns = turns.slice(offset, offset + limit);
+      const reasons = [...result.missingReasons, "仅包含当前页面已加载的可验证正文，页面虚拟化或未加载历史导致完整性无法确认"];
+      return { supported: true, session: { id: query.sessionId, title: session.title, ...(session.updatedAt ? { updatedAt: session.updatedAt } : {}) }, turns: pageTurns, ...(offset + limit < turns.length ? { nextCursor: `read:${fingerprint}:${offset + limit}` } : {}), complete: false, missingReasons: reasons, readAt: new Date().toISOString() };
+    });
   }
 
   private persist(): void {

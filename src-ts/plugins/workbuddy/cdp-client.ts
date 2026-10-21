@@ -1,6 +1,7 @@
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { randomUUID } from "node:crypto";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
+import type { WorkbuddyHistorySnapshot } from "./session-history";
 function sleep(ms: number): Promise<void> { return new Promise((resolve) => setTimeout(resolve, ms)); }
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
@@ -24,6 +25,8 @@ export interface WorkbuddyClient {
   complete?(request: AgentRequest, expert?: string, newTask?: boolean): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
+  readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
+  historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean }>;
   connected(): boolean;
   createTask?(name?: string): Promise<void>;
 }
@@ -42,6 +45,39 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async conversationId(): Promise<string | undefined> {
     const value = await this.evaluate(`([...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_')))?.getAttribute('data-conversation-id')`);
     return typeof value === "string" && value.trim() ? value : undefined;
+  }
+  async readHistorySnapshot(): Promise<WorkbuddyHistorySnapshot> {
+    return await this.evaluate(`(() => {
+      const selected = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
+      const conversationId = selected?.getAttribute('data-conversation-id') || undefined;
+      const messages = [...document.querySelectorAll('.cr-agent[data-message-id]')].flatMap(element => {
+        const id = element.getAttribute('data-message-id');
+        const user = element.querySelector('[data-user-content]');
+        const assistant = element.querySelector('[data-assistant-content]');
+        if (!id || (!user && !assistant)) return [];
+        const content = (user || assistant).cloneNode(true);
+        content.querySelectorAll('.cr-reasoning,[class*="reasoning"],[data-testid*="reasoning"],[class*="tool"],[data-testid*="tool"],[class*="artifact"],[data-testid*="artifact"],[class*="attachment"],[data-testid*="attachment"],[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(node => node.remove());
+        const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]'));
+        const text = content.innerText?.trim() || content.textContent?.trim() || '';
+        if (!user && !finished) return [];
+        return [{ id, role: user ? 'user' : 'assistant', text, complete: true }];
+      });
+      const first = document.querySelector('.cr-agent[data-message-id]');
+      const scroll = first?.parentElement;
+      const missingReasons = [];
+      const waitingChoice = document.querySelector(${JSON.stringify(interactionOptionSelector)});
+      if (waitingChoice) return { conversationId, messages: [], missingReasons, unavailableReason: 'WorkBuddy 正在等待用户选择，暂不读取历史' };
+      if (scroll && scroll.scrollHeight > scroll.clientHeight && scroll.scrollTop > 0) missingReasons.push('消息容器当前不在顶部，较早消息可能未加载。');
+      else if (scroll && scroll.scrollHeight > scroll.clientHeight && scroll.scrollTop === 0) missingReasons.push('消息容器可能采用虚拟列表，无法证实未渲染消息范围。');
+      if (!messages.length) missingReasons.push('当前 DOM 没有带稳定 ID 的用户或助手消息。');
+      return { conversationId, messages, missingReasons };
+    })()` ) as WorkbuddyHistorySnapshot;
+  }
+  async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean }> {
+    return await this.evaluate(`(() => ({
+      conversationId: [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || undefined,
+      waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
+    }))()` ) as { conversationId?: string; waiting: boolean };
   }
   async connect(): Promise<void> {
     if (this.socket) return;
