@@ -66,3 +66,19 @@
 完整本机复验证据为 `/tmp/chatgpt-aid-formal-tBZvT3/result.json`，输入及正式 AID 回传落盘分别位于同目录 `input/`、`output/`；仓库结构化证据同时保留首次失败和修复后成功记录。闭环覆盖 `devproj.agentid.cn → codexapp.agentid.cn → devproj.agentid.cn` 的正式 SDK 发送、生产入站、桌面文件复制、生产产物读取、正式回传、生产下载和独立落盘校验。
 
 MP4 字节往返一致只证明文件传输，本次没有验证模型理解视频画面或音频内容。全程没有生成图片或视频。
+## 普通文件 MIME 兼容与往返验证
+
+- `devproj.agentid.cn` 向 `codexapp.agentid.cn` 发送普通文件时，曾因附件引用的 `content_type` 为空而报 `AUN 附件 MIME 类型无效`。修复后从存储元数据读取 MIME，缺失时使用 `application/octet-stream`；带 `charset` 的 MIME 按基础类型比较，大小和哈希校验仍保留。
+- ChatGPT 文件回读兼容 Electron 原生 `fetch-response` 的 `source: null`、空 `origin` 响应，并继续按本次随机请求 ID 匹配，拒绝其他来源。
+- 该修复此前已部署并重载 AUN 1.0.30、ChatGPT 1.0.8；部署备份目录为远端 `C:\Users\M2LIH\.mab\chatgpt-file-backup-20261020-200217`。
+- 2026-10-20 20:15（北京时间），通过 `devproj.agentid.cn → codexapp.agentid.cn → devproj.agentid.cn` 完成普通文件往返。输入引用的 MIME 故意留空，校验串仅放在文件正文；模型正确读出校验串，并以 `type: file`、`content_type: text/plain` 回传文件。
+
+| 项目 | 发送与接收结果 |
+| --- | --- |
+| 文件名 | `文件传输验证.txt`，一致 |
+| 大小 | 50 字节，一致 |
+| SHA-256 | `4a7c4252047f7d4b9c7aa47246fdb2c5a7e62acaa84400e0bd8e6b0b67e8cb1d`，一致 |
+
+当时的 `npm test` 通过 338 项，覆盖空 MIME、带参数 MIME、类型及哈希不一致拒绝、Electron 原生响应兼容和外站响应拒绝。该次验证证明 AUN 会话附件字节往返一致；未人工验证前端文件卡片显示，也未重新测试图片和视频往返。
+
+2026-10-21 11:31（北京时间）再次经 `devproj.agentid.cn → codexapp.agentid.cn → devproj.agentid.cn` 验证普通文件。只发送 93 字节 TXT，在既有本地 ChatGPT 会话中执行，不创建或生成媒体；回传正文包含附件内随机校验串，收到的 `type: file` 附件文件名、MIME、字节数和 SHA-256 均匹配，逐字节比较一致。测试话题为 `chatgpt-ordinary-file-5c8fd7da-5224-492a-9e19-820a20131ca5`，SHA-256 为 `f5e5417481656a54a186e586a102ac602f7cdb1c0dd08946dccc5305123d62ac`。结束后恢复并确认原会话仍空闲、无草稿、无附件及缓存。
