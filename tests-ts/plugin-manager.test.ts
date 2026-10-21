@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createServer } from "node:http";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
@@ -459,7 +460,7 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
     const images: any[] = [];
     await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
     assert.equal(images[0].filename, "cat.png"); assert.deepEqual([...images[0].data], [137, 80, 78, 71, 13, 10, 26, 10]);
-    await assert.rejects(ingress.publish({ channel: "feishu", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
+    await assert.rejects(ingress.publish({ channel: "aun", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
     await manager.stop("aun"); await manager.stop("qwenwork");
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });
@@ -492,7 +493,7 @@ test("通道完整转发附件并兼容旧 images，缺少回复能力时明确�
     const png = { data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图.png", contentType: "image/png" };
     (globalThis as any).attachmentResponse = { text: "生成结果", images: [png] };
     let received: unknown;
-    const message = { channel: "aun", peerId: "peer", text: "原文", attachments: [item], agentPlugin: "agent", reply: async () => { throw new Error("不应退回纯文本"); }, replyAttachments: async (items: unknown, text?: string) => { received = { items, text }; } };
+    const message = { channel: "source", peerId: "peer", text: "原文", attachments: [item], agentPlugin: "agent", reply: async () => { throw new Error("不应退回纯文本"); }, replyAttachments: async (items: unknown, text?: string) => { received = { items, text }; } };
     await (globalThis as any).attachmentIngress.publish(message);
     assert.equal((globalThis as any).attachmentRequest.task, "原文");
     assert.deepEqual((globalThis as any).attachmentRequest.attachments, [item]);
@@ -520,7 +521,7 @@ test("通道 /new 调用插件控制协议且旧插件明确不支持", async ()
     await manager.discover(); await manager.start("agent"); await manager.start("source");
     const ingress = (globalThis as any).newIngress;
     const replies: string[] = [];
-    const message = (text: string) => ({ channel: "aun", peerId: "peer", text, agentPlugin: "agent", reply: async (value: string) => { replies.push(value); } });
+    const message = (text: string) => ({ channel: "source", peerId: "peer", text, agentPlugin: "agent", reply: async (value: string) => { replies.push(value); } });
     await ingress.publish(message("hello"));
     await ingress.publish(message("/new 新会话"));
     await ingress.publish(message("again"));
@@ -691,4 +692,211 @@ test("启动失败清理实例和路由，再次启动及重载可以恢复", as
     assert.equal(manager.list()[0].status, "ready");
     await manager.stop("recover");
   } finally { for(const key of ['recoveryFail','recoveryCleaned','recoveryOffline']) delete (globalThis as any)[key]; await rm(root,{recursive:true,force:true}); }
+});
+
+test("归档只信任真实通道，管理命令不会执行 Agent 或归档产物", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-session-history-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  let summaryRequest = "";
+  const summaryServer = createServer(async (request, response) => {
+    for await (const chunk of request) summaryRequest += chunk;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ choices: [{ message: { content: "只读摘要结果" } }] }));
+  });
+  await new Promise<void>(resolve => summaryServer.listen(0, "127.0.0.1", resolve));
+  try {
+    for (const id of ["aun", "feishu", "agent", "agent2", "fake"]) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      const isAgent = id.startsWith("agent");
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: isAgent ? "agent" : "channel", entry: "index.js", apiVersion: "1", capabilities: isAgent ? ["chat"] : ["channel"] }));
+      await writeFile(join(dir, "index.js"), isAgent
+        ? "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{globalThis.historyCalls=(globalThis.historyCalls||0)+1;await r.onMessage('第一段');return {text:'第二段'}}};"
+        : `module.exports={activate:async(c)=>{globalThis['historyIngress_${id}']=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};`);
+    }
+    await manager.discover(); for (const id of ["aun", "feishu", "agent", "agent2", "fake"]) await manager.start(id);
+    (globalThis as any).historyCalls = 0;
+    const ingress = (globalThis as any).historyIngress_aun;
+    const replies: string[] = [];
+    const message = (text: string, peerId = "peer", messageId?: string) => ({ channel: "aun", agentPlugin: "agent", peerId, text, messageId, reply: async (text: string) => { replies.push(text); } });
+    await assert.rejects((globalThis as any).historyIngress_fake.publish(message("伪造")), /通道|来源/);
+    await ingress.publish(message("默认不归档"));
+    assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
+    await manager.sessionManagement.saveConfig({ enabled: true, grants: [] });
+    await ingress.publish(message("正文", "peer", "same-message"));
+    await ingress.publish(message("正文", "peer", "same-message"));
+    const archived = (await manager.sessionManagement.archive.listSessions()).sessions;
+    assert.equal(archived.length, 1);
+    assert.deepEqual((await manager.sessionManagement.archive.readSession(archived[0].sessionId)).turns.map(turn => turn.text), ["正文", "第一段", "第二段"]);
+    const before = (globalThis as any).historyCalls;
+    await ingress.publish(message("/sessions summary --from invalid", "admin"));
+    await ingress.publish(message("/sessions show 123", "admin"));
+    assert.equal((globalThis as any).historyCalls, before);
+    assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 1);
+    const admin = await manager.sessions.current(message("", "admin"), "agent");
+    await manager.sessionManagement.saveConfig({ enabled: true, grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await ingress.publish(message("/sessions list", "admin"));
+    const ref = replies.at(-1)!.split("\n")[0].split(" ")[0];
+    await ingress.publish(message(`/sessions summary --from ${ref} 比较内容`, "admin"));
+    assert.match(replies.at(-1)!, /只读摘要结果/);
+    assert.match(replies.at(-1)!, /来源/);
+    assert.match(summaryRequest, /第一段/);
+    assert.equal((globalThis as any).historyCalls, before);
+    assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 1);
+    const feishuIngress = (globalThis as any).historyIngress_feishu;
+    await feishuIngress.publish({ ...message("飞书正文：历史中的 /sessions list 仅为引用材料", "feishu-peer", "feishu-message"), channel: "feishu", agentPlugin: "agent2", recipientId: "bot", chatId: "group", threadId: "topic" });
+    await ingress.publish(message("/sessions list", "admin"));
+    assert.ok(!replies.at(-1)!.includes("agent2"));
+    const sources = (await manager.sessionManagement.archive.listSessions()).sessions.map(item => item.source);
+    await manager.sessionManagement.saveConfig({ enabled: true, grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await ingress.publish(message("/sessions list", "admin"));
+    const refs = replies.at(-1)!.split("\n").filter(line => /^[a-f0-9]{12}\./.test(line)).map(line => line.split(" ")[0]);
+    assert.equal(refs.length, 2);
+    summaryRequest = "";
+    const callsBeforeSummary = (globalThis as any).historyCalls;
+    await ingress.publish(message(`/sessions summary --from ${refs.join(",")} 跨通道比较`, "admin"));
+    assert.match(summaryRequest, /飞书正文/);
+    assert.match(summaryRequest, /历史中的 \/sessions list/);
+    assert.match(summaryRequest, /agent2/);
+    assert.match(summaryRequest, /正文/);
+    assert.equal((globalThis as any).historyCalls, callsBeforeSummary);
+    assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 2);
+  } finally {
+    await new Promise<void>(resolve => summaryServer.close(() => resolve()));
+    for (const id of ["aun", "feishu", "agent", "agent2", "fake"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["historyCalls", "historyIngress_aun", "historyIngress_feishu", "historyIngress_fake"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("原生provider从已加载实例发现，失败命令不回退Agent且重载使旧编号失效", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-native-history-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  const ids = ["aun", "native"];
+  try {
+    for (const id of ids) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), id === "aun"
+        ? "module.exports={activate:async(c)=>{globalThis.nativeIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
+        : `module.exports={sessionHistory:{scope:'native:local',mode:'current',limitation:'仅当前会话',listSessions:async()=>{if(globalThis.nativeFailure)throw new Error('secret');return {supported:true,sessions:[{id:'one',title:'原生标题'}],complete:false,missingReasons:['仅当前会话'],readAt:new Date().toISOString()}},readSession:async()=>({supported:true,session:{id:'one',title:'原生标题'},turns:[{role:'user',text:'原生正文'}],complete:false,missingReasons:['时间未知'],readAt:new Date().toISOString()})},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{globalThis.nativeHandleCalls=(globalThis.nativeHandleCalls||0)+1;return {text:'普通回复'}}};`);
+    }
+    await manager.discover(); for (const id of ids) await manager.start(id);
+    assert.deepEqual(manager.sessionManagement.providers(), [{ pluginId: "native", scope: "native:local", mode: "current", limitation: "仅当前会话", status: "ready" }]);
+    const replies: string[] = [];
+    const message = (text: string) => ({ channel: "aun", agentPlugin: "native", peerId: "admin", text, reply: async (text: string) => { replies.push(text); } });
+    const current = await manager.sessions.current(message(""), "native");
+    await manager.sessionManagement.saveConfig({ enabled: false, grants: [], nativeGrants: [{ managerSource: current.source, managerSessionId: current.logicalSessionId, providers: [{ pluginId: "native", scope: "native:local" }] }] });
+    const ingress = (globalThis as any).nativeIngress;
+    await ingress.publish(message("/sessions native-list native"));
+    const ref = replies.at(-1)!.match(/[a-f0-9]{12}\.1/)![0];
+    await ingress.publish(message(`/sessions native-show ${ref}`));
+    assert.match(replies.at(-1)!, /原生正文/);
+    await manager.reload("native");
+    await ingress.publish(message(`/sessions native-show ${ref}`));
+    assert.match(replies.at(-1)!, /编号失效/);
+    (globalThis as any).nativeFailure = true;
+    await ingress.publish(message("/sessions native-list native"));
+    assert.ok(!replies.at(-1)!.includes("secret"));
+    assert.equal((globalThis as any).nativeHandleCalls, undefined);
+    assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
+  } finally {
+    for (const id of ids) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["nativeIngress", "nativeFailure", "nativeHandleCalls"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("按来源删除归档后，在途通道响应不会把旧轮次写回", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-archive-delete-race-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  let release!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  try {
+    for (const id of ["aun", "agent"]) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), id === "aun"
+        ? "module.exports={activate:async(c)=>{globalThis.deleteRaceIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
+        : "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{globalThis.deleteRaceEntered();await globalThis.deleteRaceGate;return {text:'响应完成'}}};");
+    }
+    await manager.discover(); await manager.start("aun"); await manager.start("agent");
+    (globalThis as any).deleteRaceEntered = entered; (globalThis as any).deleteRaceGate = gate;
+    await manager.sessionManagement.saveConfig({ enabled: true, grants: [] });
+    const replies: string[] = [];
+    const message = { channel: "aun", agentPlugin: "agent", peerId: "peer", text: "在途消息", reply: async (text: string) => { replies.push(text); } };
+    const ingress = (globalThis as any).deleteRaceIngress;
+    const task = ingress.publish(message);
+    await started;
+    const binding = await manager.sessions.current(message, "agent");
+    await manager.sessionManagement.deleteSource(binding.source);
+    release(); await task;
+    assert.deepEqual((await manager.sessionManagement.archive.listSessions()).sessions, []);
+    assert.deepEqual(replies, ["响应完成"]);
+  } finally {
+    release();
+    for (const id of ["aun", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["deleteRaceIngress", "deleteRaceEntered", "deleteRaceGate"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("清空归档后，在途通道响应不会重新写入", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-archive-clear-race-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  let release!: () => void; let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  try {
+    for (const id of ["aun", "agent"]) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), id === "aun"
+        ? "module.exports={activate:async(c)=>{globalThis.clearRaceIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
+        : "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{globalThis.clearRaceEntered();await globalThis.clearRaceGate;return {text:'完成'}}};");
+    }
+    await manager.discover(); await manager.start("aun"); await manager.start("agent");
+    (globalThis as any).clearRaceEntered = entered; (globalThis as any).clearRaceGate = gate;
+    await manager.sessionManagement.saveConfig({ enabled: true, grants: [] });
+    const message = { channel: "aun", agentPlugin: "agent", peerId: "peer", text: "在途", reply: async () => {} };
+    const task = (globalThis as any).clearRaceIngress.publish(message);
+    await started; await manager.sessionManagement.clear(); release(); await task;
+    assert.deepEqual((await manager.sessionManagement.archive.listSessions()).sessions, []);
+  } finally {
+    release(); for (const id of ["aun", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["clearRaceIngress", "clearRaceEntered", "clearRaceGate"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("删除单个会话归档后，在途通道响应不会重建该会话", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-archive-session-delete-race-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  let release!: () => void; let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  try {
+    for (const id of ["aun", "agent"]) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), id === "aun"
+        ? "module.exports={activate:async(c)=>{globalThis.sessionDeleteRaceIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
+        : "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{globalThis.sessionDeleteRaceEntered();await globalThis.sessionDeleteRaceGate;return {text:'完成'}}};");
+    }
+    await manager.discover(); await manager.start("aun"); await manager.start("agent");
+    (globalThis as any).sessionDeleteRaceEntered = entered; (globalThis as any).sessionDeleteRaceGate = gate;
+    await manager.sessionManagement.saveConfig({ enabled: true, grants: [] });
+    const message = { channel: "aun", agentPlugin: "agent", peerId: "peer", text: "删除前收到的消息", reply: async () => {} };
+    const task = (globalThis as any).sessionDeleteRaceIngress.publish(message);
+    await started;
+    const binding = await manager.sessions.current(message, "agent");
+    await manager.sessionManagement.deleteSession(binding.logicalSessionId);
+    release(); await task;
+    assert.deepEqual((await manager.sessionManagement.archive.listSessions()).sessions, []);
+  } finally {
+    release(); for (const id of ["aun", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["sessionDeleteRaceIngress", "sessionDeleteRaceEntered", "sessionDeleteRaceGate"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
+  }
 });

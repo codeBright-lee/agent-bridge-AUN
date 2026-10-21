@@ -104,6 +104,29 @@ export class ControlServer {
       const authorization = req.headers.authorization;
       const authorized = (Boolean(this.options.token) && authorization === `Bearer ${this.options.token}`) || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(createHash("sha256").update(authorization.slice(7)).digest("hex")) ?? 0) > Date.now());
       if (this.options.token && !isLoopback(req.socket.remoteAddress) && !authorized && !(method === "GET" && url.pathname.startsWith("/abweb"))) return this.json(res, 401, { error: "unauthorized" });
+      if (parts[0] === "api" && parts[1] === "session-history") {
+        if (!isLoopback(req.socket.remoteAddress) && !authorized) return this.json(res, 401, { error: "会话归档管理仅允许本机或已认证调用方" });
+        const history = this.options.manager.sessionManagement;
+        const actor = authorized ? "authenticated" : "local";
+        if (method === "GET" && parts.length === 3 && parts[2] === "providers") return this.json(res, 200, history.providers());
+        if (method === "GET" && parts.length === 3 && parts[2] === "config") return this.json(res, 200, await history.config());
+        if (method === "PATCH" && parts.length === 3 && parts[2] === "config") {
+          await history.saveConfig(await this.body(req, 64 * 1024), actor);
+          return this.json(res, 200, { ok: true });
+        }
+        if (method === "DELETE" && parts.length === 2) { await history.clear(actor); return this.json(res, 200, { ok: true }); }
+        if (method === "DELETE" && parts.length === 4 && parts[2] === "sessions") {
+          await history.deleteSession(decodeURIComponent(parts[3]), actor);
+          return this.json(res, 200, { ok: true });
+        }
+        if (method === "POST" && parts.length === 3 && parts[2] === "delete-source") {
+          const body = await this.body(req, 64 * 1024) as { source?: unknown };
+          if (typeof body.source !== "string") return this.json(res, 400, { error: "需要有效的完整来源键" });
+          await history.deleteSource(body.source, actor);
+          return this.json(res, 200, { ok: true });
+        }
+        return this.json(res, 404, { error: "会话归档接口不存在" });
+      }
       if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
         const id = decodeURIComponent(parts[2]);
         if (req.headers["x-evolcore-session-id"] !== undefined && !authorized && !isLoopback(req.socket.remoteAddress)) return this.json(res, 401, { error: "会话身份仅允许已认证或本机调用方使用" });
@@ -215,7 +238,17 @@ export class ControlServer {
     const loaded = this.options.manager.get("aun");
     return loaded?.record.status === "ready" ? loaded.instance?.identity : undefined;
   }
-  private async body(req: IncomingMessage): Promise<any> { let raw = ""; for await (const chunk of req) raw += chunk; if (!raw) return {}; try { return JSON.parse(raw); } catch { throw new Error("invalid JSON body"); } }
+  private async body(req: IncomingMessage, maxBytes = Infinity): Promise<any> {
+    const chunks: Buffer[] = []; let size = 0;
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buffer.length;
+      if (size > maxBytes) throw Object.assign(new Error("请求正文不能超过 64 KiB"), { statusCode: 413 });
+      chunks.push(buffer);
+    }
+    if (!size) return {};
+    try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new Error("请求正文必须是有效 JSON"); }
+  }
   private json(res: ServerResponse, status: number, value: unknown): void { res.statusCode = status; res.setHeader("content-type", "application/json; charset=utf-8"); res.end(JSON.stringify(value)); }
 }
 

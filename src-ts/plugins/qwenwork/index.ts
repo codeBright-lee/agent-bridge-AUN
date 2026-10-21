@@ -5,6 +5,8 @@ import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
+import { QwenworkSessionHistoryProvider } from "./session-history";
+import type { SessionHistoryProvider } from "../../session-history";
 
 const CHAT_HEARTBEAT_INTERVAL_MS = 2 * 60 * 60_000;
 
@@ -22,7 +24,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.16",
+  version: "1.0.17",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -72,6 +74,7 @@ function asNumber(value: unknown, fallback: number): number {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
+  sessionHistory?: SessionHistoryProvider;
   get attachmentInput(): boolean { return Boolean(this.relayTarget || this.client?.attachmentInput); }
   sessionOperations: readonly string[] = [];
   private readonly injectedClient?: QwenClient;
@@ -126,6 +129,10 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.callPlugin = context.callPlugin;
       this.pluginStatus = context.pluginStatus;
       this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
+      this.sessionHistory = new QwenworkSessionHistoryProvider({
+        scope: `qwenwork:cdp:${this.activeCdpPort}`,
+        unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "千问办公客户端没有经过验证的只读历史接口",
+      });
       if (!this.relayTarget) {
         const client = this.injectedClient ?? new QwenCdpClient({
           port: this.activeCdpPort,

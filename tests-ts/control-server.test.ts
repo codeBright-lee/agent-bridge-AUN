@@ -359,3 +359,43 @@ test("未认证远程调用不能使用会话身份，旧请求仍兼容", async
   }
   assert.deepEqual(calls, [{ task: "测试" }]);
 });
+
+test("会话归档接口只允许本机或认证调用方，并限制配置请求大小", async () => {
+  const calls: unknown[][] = [];
+  const sessionManagement = {
+    providers: () => [{ pluginId: "demo", scope: "local:one", mode: "current", limitation: "仅当前会话", status: "ready" }],
+    config: async () => ({ enabled: false, grants: [] }),
+    saveConfig: async (...args: unknown[]) => { calls.push(["config", ...args]); },
+    deleteSession: async (...args: unknown[]) => { calls.push(["session", ...args]); },
+    deleteSource: async (...args: unknown[]) => { calls.push(["source", ...args]); },
+    clear: async (...args: unknown[]) => { calls.push(["clear", ...args]); },
+  };
+  const server = new ControlServer({ manager: { sessionManagement, dispatchHttp: async () => false } as any, token: "local-secret" });
+  const invoke = async (method: string, path: string, body?: unknown, remote = false, token?: string) => {
+    const req = Object.assign(Readable.from(body === undefined ? [] : [JSON.stringify(body)]), {
+      method, url: path, headers: token ? { authorization: `Bearer ${token}` } : {},
+      socket: { remoteAddress: remote ? "192.168.31.10" : "127.0.0.1" },
+    });
+    let result = "";
+    const res = { statusCode: 0, setHeader() {}, end(text: string) { result = text; } };
+    await (server as any).handle(req, res);
+    return { status: res.statusCode, body: JSON.parse(result) };
+  };
+  assert.equal((await invoke("GET", "/api/session-history/providers", undefined, true)).status, 401);
+  assert.deepEqual((await invoke("GET", "/api/session-history/providers")).body, sessionManagement.providers());
+  assert.deepEqual((await invoke("GET", "/api/session-history/providers", undefined, true, "local-secret")).body, sessionManagement.providers());
+  assert.equal((await invoke("GET", "/api/session-history/config", undefined, true)).status, 401);
+  assert.deepEqual((await invoke("GET", "/api/session-history/config")).body, { enabled: false, grants: [] });
+  assert.equal((await invoke("PATCH", "/api/session-history/config", { enabled: true, grants: [] }, true, "local-secret")).status, 200);
+  assert.equal((await invoke("DELETE", "/api/session-history/sessions/session-1")).status, 200);
+  assert.equal((await invoke("POST", "/api/session-history/delete-source", { source: "source-1" })).status, 200);
+  assert.equal((await invoke("DELETE", "/api/session-history")).status, 200);
+  assert.equal((await invoke("POST", "/api/session-history/delete-source", { source: 42 })).status, 400);
+  assert.equal((await invoke("PATCH", "/api/session-history/config", { payload: "字".repeat(30_000) })).status, 413);
+  assert.deepEqual(calls.map((call) => call[0]), ["config", "session", "source", "clear"]);
+  assert.ok(!JSON.stringify(calls).includes("local-secret"));
+  const anonymousServer = new ControlServer({ manager: { sessionManagement } as any });
+  const response: any = { setHeader() {}, end() {} };
+  await (anonymousServer as any).handle({ method: "DELETE", url: "/api/session-history", headers: {}, socket: { remoteAddress: "192.168.31.10" } }, response);
+  assert.equal(response.statusCode, 401);
+});

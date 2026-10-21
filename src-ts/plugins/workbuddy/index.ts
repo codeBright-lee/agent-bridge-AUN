@@ -8,9 +8,11 @@ import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
+import { WorkbuddySessionHistoryProvider } from "./session-history";
+import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.12", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.13", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -52,6 +54,7 @@ export class WorkbuddyPlugin {
   private expertSession = false;
   private activeExpert?: string | null;
   sessionOperations: readonly string[] = [];
+  sessionHistory?: SessionHistoryProvider;
 
   constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
 
@@ -79,6 +82,20 @@ export class WorkbuddyPlugin {
       savedBinding = saved.active;
     }
     this.sessionOperations = [];
+    this.sessionHistory = new WorkbuddySessionHistoryProvider({
+      scope: `workbuddy:cdp:${resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", this.options.cdpPort ?? 9229)}`,
+      supported: () => this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && Boolean(this.client?.connected() && this.client.conversationId && this.client.readHistorySnapshot && this.client.historyAvailability),
+      client: () => this.client,
+      run: async <T>(work: () => Promise<T>): Promise<T | SessionHistoryUnsupported> => {
+        if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath)) return { supported: false, reason: "WorkBuddy CLI 模式不支持原生历史读取" };
+        if (!this.client?.connected() || !this.client.conversationId || !this.client.readHistorySnapshot || !this.client.historyAvailability) return { supported: false, reason: "WorkBuddy 当前客户端未连接或不提供只读历史接口" };
+        if (this.pending || this.client?.pendingInteractionSessionId?.()) return { supported: false, reason: "WorkBuddy 当前忙或正在等待交互，暂不读取历史" };
+        return this.enqueue(async () => {
+          if (this.client?.pendingInteractionSessionId?.()) return { supported: false, reason: "WorkBuddy 正在等待交互，暂不读取历史" };
+          return work();
+        });
+      },
+    });
     if (this.transport === "cli") {
       if (!this.cliPath) throw new Error("未找到 CodeBuddy CLI，请配置 cliPath");
       return;
