@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
+import { findWindowsExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { homedir } from "node:os";
 
 export const doubaoManifest = {
   id: "doubao",
@@ -31,6 +32,7 @@ export class DoubaoPlugin {
 
   private disposer?: () => void;
   private reconnect?: () => Promise<void>;
+  private ownedProcess?: ManagedDesktopProcess;
   async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
     this.dataDir = context.dataDir;
     this.bindings.clear();
@@ -53,13 +55,12 @@ export class DoubaoPlugin {
       try { await this.client!.connect(); }
       catch (first) {
         if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
-          const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
           const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-          if (executable) {
-            context.logger?.warn?.(`正在启动豆包：${executable}，等待 CDP ${port}`);
-            try { await launchAndWait(executable, [`--remote-debugging-port=${port}`], () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000); return; }
-            catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
-          } else first = new Error("未找到 Doubao.exe，请配置 executablePath");
+          if (!executable) throw new Error("未找到 Doubao.exe，请配置 executablePath");
+          const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
+          context.logger?.warn?.(`正在恢复豆包：${executable}，等待 CDP ${port}`);
+          try { await restartOwnedAndWait(this.ownedProcess, executable, [`--remote-debugging-port=${port}`], join(this.dataDir ?? join(homedir(), ".agent-bridge", "doubao"), "desktop-profile"), () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; }); return; }
+          catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
         }
         throw first;
       }
@@ -75,7 +76,7 @@ export class DoubaoPlugin {
 
   async deactivate(): Promise<void> {
     await this.queue;
-    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close(); this.client = undefined; this.state = "stopped";
+    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close(); await terminateOwnedProcess(this.ownedProcess).catch(() => undefined); this.ownedProcess = undefined; this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {

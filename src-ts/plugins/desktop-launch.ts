@@ -1,6 +1,11 @@
-import { readdir } from "node:fs/promises";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { mkdir, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+export type ManagedDesktopProcess = Pick<ChildProcess, "pid" | "unref" | "exitCode" | "signalCode">;
 
 const versionDirectory = /^(?:app[-_ ]?)?v?\d+(?:[.-]\d+)+$/i;
 
@@ -73,6 +78,47 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
   return waitFor(connect, timeoutMs, 250);
 }
 
+export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
+  await mkdir(profileDirectory, { recursive: true });
+  const child = launch(executable, [...args, `--user-data-dir=${profileDirectory}`]);
+  child.unref();
+  onProcess(child);
+  try { return await waitFor(connect, timeoutMs, 250); }
+  catch (error) {
+    await terminateOwnedProcess(child).catch(() => undefined);
+    onProcess(undefined);
+    throw error;
+  }
+}
+
+export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void): Promise<T> {
+  await terminateOwnedProcess(child);
+  onProcess(undefined);
+  return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess);
+}
+
+export async function terminateOwnedProcess(child?: ManagedDesktopProcess, platform = process.platform, run: (file: string, args: string[]) => Promise<unknown> = async (file, args) => execFileAsync(file, args, { timeout: 10_000 })): Promise<void> {
+  const pid = child?.pid;
+  if (!Number.isSafeInteger(pid) || !pid || child?.exitCode !== null && child?.exitCode !== undefined || child?.signalCode) return;
+  if (platform === "win32") {
+    try { await run("taskkill.exe", ["/PID", String(pid), "/T", "/F"]); }
+    catch (error) { if (!child.exitCode && !child.signalCode && (error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+  } else {
+    try { process.kill(pid, "SIGTERM"); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+  }
+}
+
+export async function findChatgptExecutable(configured?: string): Promise<string | undefined> {
+  if (configured?.trim() && existsSync(resolve(configured))) return resolve(configured);
+  if (process.platform !== "win32") return undefined;
+  const script = "$candidates = foreach ($package in (Get-AppxPackage | Where-Object { $_.Name -like 'OpenAI.Codex*' })) { $appDir = Join-Path $package.InstallLocation 'app'; $path = Join-Path $appDir 'ChatGPT.exe'; if (-not (Test-Path -LiteralPath $path)) { $path = Get-ChildItem -LiteralPath $appDir -Filter 'ChatGPT*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }; if ($path) { [pscustomobject]@{ Version = [version]$package.Version; Executable = $path } } }; $candidate = $candidates | Sort-Object Version -Descending | Select-Object -First 1; if ($candidate) { $candidate.Executable }";
+  try {
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeout: 10_000 });
+    return stdout.trim().split(/\r?\n/).at(-1)?.trim() || undefined;
+  } catch { return undefined; }
+}
+
 export async function waitFor<T>(action: () => Promise<T>, timeoutMs: number, intervalMs = 500): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   let last: unknown;
@@ -81,4 +127,3 @@ export async function waitFor<T>(action: () => Promise<T>, timeoutMs: number, in
   }
   throw last instanceof Error ? last : new Error("桌面程序启动超时");
 }
-import { spawn, type ChildProcess } from "node:child_process";

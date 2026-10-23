@@ -4,6 +4,9 @@ import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQue
 import type { PluginContext, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
+import { findChatgptExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { join } from "node:path";
+import { homedir } from "node:os";
 
 export const chatgptManifest = {
   id: "chatgpt",
@@ -39,6 +42,8 @@ export class ChatgptPlugin {
   private historyScope = "";
   private historyGeneration = 0;
   private historyProvider?: SessionHistoryProvider;
+  private ownedProcess?: ManagedDesktopProcess;
+  private reconnect?: () => Promise<void>;
 
   constructor(private readonly options: ChatgptPluginOptions = {}) {}
 
@@ -96,13 +101,34 @@ export class ChatgptPlugin {
       timeoutMs: typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 30_000,
       ssh,
     });
+    const desktopExecutable = !ssh && config.autoStart !== false && !this.options.client && process.platform === "win32"
+      ? await findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined)
+      : undefined;
+    const desktopProfile = join(context.dataDir ?? join(homedir(), ".agent-bridge", "chatgpt"), "desktop-profile");
+    const desktopArgs = [`--remote-debugging-port=${port(config.localCdpPort, 9230)}`];
+    const startupTimeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
+    this.reconnect = async () => {
+      try { await this.client!.connect(); return; }
+      catch (first) {
+        if (!desktopExecutable) throw first;
+        await restartOwnedAndWait(this.ownedProcess, desktopExecutable, desktopArgs, desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
+      }
+    };
     this.sessionOperations = this.client.createSession ? ["new"] : [];
     try {
       await this.client.connect();
     } catch (error) {
-      this.failure = error instanceof Error ? error.message : String(error);
+      let connectionError = error;
+      if (desktopExecutable) {
+        try {
+          await launchManagedAndWait(desktopExecutable, desktopArgs, desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
+          this.failure = undefined;
+          return;
+        } catch (launchError) { connectionError = launchError; }
+      }
+      this.failure = connectionError instanceof Error ? connectionError.message : String(connectionError);
       context.logger.warn(this.failure);
-      if (!this.store.sessions.length) throw error;
+      if (!this.store.sessions.length) throw connectionError;
     }
   }
 
@@ -110,6 +136,9 @@ export class ChatgptPlugin {
     await this.queue;
     await this.store?.drain();
     this.client?.close();
+    await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    this.ownedProcess = undefined;
+    this.reconnect = undefined;
     this.client = undefined;
     this.remote = false;
   }
@@ -225,14 +254,14 @@ export class ChatgptPlugin {
   }
 
   private async synchronize(): Promise<void> {
-    if (!this.client!.connected()) await this.client!.connect();
+    if (!this.client!.connected()) await (this.reconnect?.() ?? this.client!.connect());
     if (!this.client!.listSessions) throw new Error("当前 ChatGPT 客户端不支持会话列表");
     this.store!.synchronize(await this.client!.listSessions());
     this.persist();
   }
 
   private async select(session: ChatgptSession): Promise<void> {
-    if (!this.client!.connected()) await this.client!.connect();
+    if (!this.client!.connected()) await (this.reconnect?.() ?? this.client!.connect());
     if (!this.client!.switchSession) throw new Error("当前 ChatGPT 客户端不支持会话切换");
     const active = await this.client!.activeSession?.();
     if (active?.id === session.id && active.host === session.host) return;
@@ -281,7 +310,7 @@ export class ChatgptPlugin {
       selected = store.bindings[request.sessionId];
       await this.select(selected);
     }
-    if (!this.client!.connected()) await this.client!.connect();
+    if (!this.client!.connected()) await (this.reconnect?.() ?? this.client!.connect());
     selected ??= await this.client!.activeSession?.();
     const message = explicit?.[2]?.trim() || request.task;
     const reply = await this.client!.direct(message, request.timeoutMs, request.attachments);

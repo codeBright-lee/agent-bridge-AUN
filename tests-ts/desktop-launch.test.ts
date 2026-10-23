@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { findExecutableInTree, findWindowsExecutable, launchAndWait } from "../src-ts/plugins/desktop-launch";
+import { findExecutableInTree, findWindowsExecutable, launchAndWait, terminateOwnedProcess } from "../src-ts/plugins/desktop-launch";
 
 test("桌面程序发现支持版本子目录和安装器子目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-"));
@@ -61,6 +61,34 @@ test("启动桌面程序后持续重试连接直至成功", async () => {
   assert.equal(result, "connected");
   assert.equal(launches, 1);
   assert.equal(attempts, 3);
+});
+
+test("结束桌面程序时只按插件保存的 PID 结束进程树", async () => {
+  const calls: Array<{ file: string; args: string[] }> = [];
+  await terminateOwnedProcess({ pid: 3210, exitCode: null, signalCode: null, unref() {} }, "win32", async (file, args) => { calls.push({ file, args }); });
+  await terminateOwnedProcess(undefined, "win32", async (file, args) => { calls.push({ file, args }); });
+  assert.deepEqual(calls, [{ file: "taskkill.exe", args: ["/PID", "3210", "/T", "/F"] }]);
+});
+
+test("管理式启动增加独立用户目录并只记录本次启动进程", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-profile-"));
+  let ownedPid: number | undefined;
+  let launchArgs: string[] = [];
+  try {
+    const result = await (await import("../src-ts/plugins/desktop-launch")).launchManagedAndWait("client.exe", ["--remote-debugging-port=9229"], join(root, "profile"), async () => "connected", 1000, child => { ownedPid = child?.pid; }, (_file, args) => { launchArgs = args; return { pid: 4567, exitCode: null, signalCode: null, unref() {} }; });
+    assert.equal(result, "connected");
+    assert.equal(ownedPid, 4567);
+    assert.deepEqual(launchArgs, ["--remote-debugging-port=9229", `--user-data-dir=${join(root, "profile")}`]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 可执行文件支持显式配置路径", async () => {
+  const root = await mkdtemp(join(tmpdir(), "chatgpt-executable-"));
+  try {
+    const executable = join(root, "ChatGPT.exe");
+    await writeFile(executable, "");
+    assert.equal(await (await import("../src-ts/plugins/desktop-launch")).findChatgptExecutable(executable), executable);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("豆包模糊查找版本目录，升级后自动避开旧版和上层启动器", async () => {

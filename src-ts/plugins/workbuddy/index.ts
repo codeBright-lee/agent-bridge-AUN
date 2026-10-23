@@ -1,4 +1,3 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -10,6 +9,7 @@ import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
+import { launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 
 export const workbuddyManifest = {
   id: "workbuddy", version: "1.1.13", displayName: "WorkBuddy", type: "agent" as const,
@@ -37,7 +37,8 @@ export function findExecutable(configured?: string): string | undefined {
 export class WorkbuddyPlugin {
   readonly manifest = workbuddyManifest;
   private client?: WorkbuddyClient;
-  private process?: ChildProcess;
+  private process?: ManagedDesktopProcess;
+  private reconnect?: () => Promise<void>;
   private cliPath?: string;
   private model?: string;
   private transport: Transport = "auto";
@@ -102,7 +103,7 @@ export class WorkbuddyPlugin {
     }
     const port = resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", this.options.cdpPort ?? 9229);
     this.client = this.options.client ?? new WorkbuddyCdpClient({ port });
-    try { await this.connectOrStart(config, context.logger, port); }
+    try { await this.connectOrStart(config, context.logger, port, context.dataDir); }
     catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
       this.client.close(); this.client = undefined;
@@ -119,9 +120,10 @@ export class WorkbuddyPlugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     await this.queue;
     await this.sessionWrites.catch(() => {});
+    await terminateOwnedProcess(this.process).catch(() => undefined);
     this.client?.close(); this.client = undefined;
-    // WorkBuddy 是用户桌面应用，插件停止时不结束桌面进程。
     this.process = undefined;
+    this.reconnect = undefined;
   }
 
   async health(): Promise<PluginHealth> {
@@ -152,6 +154,7 @@ export class WorkbuddyPlugin {
     const sessionId = request.sessionId?.trim();
     if (!sessionId) throw new Error("WorkBuddy 新会话缺少 sessionId");
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask) throw new Error("WorkBuddy 当前传输不支持新建会话");
+    if (!this.client.connected()) await this.reconnect?.();
     if (!this.client.connected()) throw new Error("WorkBuddy CDP 未连接");
     return this.enqueue(async () => {
       if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
@@ -166,6 +169,7 @@ export class WorkbuddyPlugin {
     const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
     const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
     if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
+    if (!usesCli && !this.client?.connected()) await this.reconnect?.();
     const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
     if (!usesCli && pendingInteractionSessionId && pendingInteractionSessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
     if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
@@ -261,22 +265,22 @@ export class WorkbuddyPlugin {
     return run;
   }
 
-  private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number): Promise<void> {
+  private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string): Promise<void> {
+    const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
+    const profile = join(dataDir ?? join(homedir(), ".agent-bridge"), "workbuddy-desktop-profile");
+    const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
+    this.reconnect = async () => {
+      try { await this.client!.connect(); return; } catch (first) {
+        if (config.autoStart === false || this.options.client || !executable) throw first;
+        await restartOwnedAndWait(this.process, executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; });
+      }
+    };
     try { await this.client!.connect(); return; }
     catch (first) {
       if (config.autoStart === false || this.options.client) throw first;
-      const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
       if (!executable) throw new Error("未找到 WorkBuddy.exe，请配置 executablePath");
-      this.process = spawn(executable, [`--remote-debugging-port=${port}`], { detached: true, stdio: "ignore", windowsHide: false });
-      this.process.unref();
       logger.info(`WorkBuddy 已启动，等待 CDP ${port}`);
-      const deadline = Date.now() + (typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000);
-      let last: unknown = first;
-      while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        try { await this.client!.connect(); return; } catch (error) { last = error; }
-      }
-      throw last instanceof Error ? last : new Error("WorkBuddy CDP 启动超时");
+      await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; });
     }
   }
 }
