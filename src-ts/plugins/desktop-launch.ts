@@ -22,8 +22,11 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     if (existsSync(configuredPath)) return configuredPath;
   }
   if (process.platform !== "win32") return undefined;
-  const pattern = /doubao|豆包|qwen|qwwork|千问/i;
+  const pattern = /doubao|豆包|qwen|qwwork|千问|deepseek|harness|dsh/i;
   const roots = [...new Set([
+    process.env.DSH_INSTALL_DIR,
+    "D:\\Programs\\DeepSeek Harness",
+    "D:\\DSH",
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs"),
     process.env.ProgramFiles,
     process.env["ProgramFiles(x86)"],

@@ -9,6 +9,7 @@
   },
   "files": [
     "dist/",
+    "!dist/installer/**",
     "plugins/",
     "README.md"
   ],
@@ -30,6 +31,7 @@
   "scripts": {
     "build": "tsc && node scripts/build-web.mjs",
     "build:packages": "npm run build && node scripts/build-packages.mjs",
+    "build:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1",
     "publish:packages": "node scripts/publish-packages.mjs",
     "test": "npm run build:packages && node --test dist/tests-ts/*.test.js",
     "self-test": "npm run build && node dist/src-ts/cli.js --self-test",

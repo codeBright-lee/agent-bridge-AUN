@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+test("Windows 安装向导隔离旧后台并固定 AUN 请求端口", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer.test.ps1"]);
+  assert.match(stdout, /验证通过/);
+});
+
+test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定义", async () => {
+  const [wxs, setup, launcher, build, qwenPlugin, workbuddyPlugin] = await Promise.all([
+    readFile("installer/Product.wxs", "utf8"),
+    readFile("installer/setup.ps1", "utf8"),
+    readFile("installer/launch.cmd", "utf8"),
+    readFile("scripts/build-installer.ps1", "utf8"),
+    readFile("plugins/qwenwork/plugin.json", "utf8"),
+    readFile("plugins/workbuddy/plugin.json", "utf8"),
+  ]);
+  assert.match(wxs, /Scope="perUser"/);
+  assert.match(wxs, /On="uninstall"/);
+  assert.match(wxs, /LaunchWizard/);
+  assert.match(launcher, /setup\.ps1/);
+  assert.match(build, /ProductVersion=\$installerVersion/);
+  assert.match(build, /\$packageVersion\.Build \+ 1/);
+  assert.match(setup, /22\.16\.0/);
+  assert.match(setup, /\$activeNodeVersion -lt \[version\]'22\.16\.0'/);
+  assert.match(setup, /node-v\$version-win-x64\.zip/);
+  assert.match(setup, /Environment\]::SetEnvironmentVariable\('Path', \$userPath, 'User'\)/);
+  assert.match(setup, /Get-Command npm\.cmd/);
+  assert.match(setup, /\$npmCommand\.Source prefix --global/);
+  assert.match(setup, /@\(\$nodeDirectory, \$npmDirectory, \$npmPrefix\)/);
+  assert.match(setup, /mu-agent-bridge@latest --engine-strict/);
+  assert.doesNotMatch(setup, /mu-agent-bridge@\d+\.\d+\.\d+/);
+  assert.match(setup, /api\/agents\/availability/);
+  assert.match(setup, /function Find-AgentExecutable/);
+  assert.match(setup, /Get-ChildItem -LiteralPath \$root -Filter \$app\.File -File -Recurse/);
+  assert.match(setup, /api\/plugins\/\$agent\/config/);
+  assert.match(setup, /TopMost = \$true/);
+  assert.match(setup, /BringToFront\(\)/);
+  assert.match(setup, /Invoke-AunCommand @\('list'\)/);
+  for (const id of ["qwenwork", "doubao", "workbuddy", "dsh"]) assert.ok(setup.includes(id), "缺少 Agent " + id);
+  assert.match(setup, /choices\[0\]\.message\.content/);
+  assert.match(setup, /existingBinding/);
+  assert.match(qwenPlugin, /https:\/\/qwenwork\.cn\/download/);
+  assert.match(workbuddyPlugin, /"displayName": "WorkBuddy"/);
+  assert.match(workbuddyPlugin, /https:\/\/www\.workbuddy\.ai\//);
+});
+
+test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async () => {
+  const wxs = await readFile("installer/Product.wxs", "utf8");
+  const condition = wxs.match(/<Custom Action="LaunchWizard"[^>]*Condition="([^"]+)"/);
+  assert.ok(condition, "缺少启动向导的执行条件");
+  assert.equal(condition[1], "NOT REMOVE AND NOT UPGRADINGPRODUCTCODE");
+  assert.match(wxs, /<InstallUISequence>\s*<Custom Action="LaunchWizard" After="ExecuteAction"/);
+});
+
+test("向导后台启动服务并提供缺失客户端的下载和重试入口", async () => {
+  const setup = await readFile("installer/setup.ps1", "utf8");
+  assert.doesNotMatch(setup, /& mab\.cmd start/);
+  assert.match(setup, /Start-Process/);
+  assert.match(setup, /AddSeconds\(180\)/);
+  assert.match(setup, /System.Windows.Forms.LinkLabel/);
+  assert.match(setup, /重新检测/);
+  for (const domain of ["qwenwork.cn/download", "www.doubao.com", "www.workbuddy.ai", "github.com/deepseek-ai/deepseek-harness"]) assert.ok(setup.includes(domain));
+});
+
+test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", async () => {
+  const setup = await readFile("installer/setup.ps1", "utf8");
+  const selectAid = setup.indexOf("$aid = Resolve-SetupAid");
+  const detect = setup.indexOf("$agents = Invoke-RestMethod");
+  const bind = setup.indexOf("Invoke-AunCommand @('bind'");
+  assert.ok(detect > 0 && detect < selectAid && selectAid < bind);
+  assert.match(setup, /新 AID（示例：workbuddy11\.agentid\.cn）/);
+  assert.match(setup, /Owner AID（示例：lihui7\.agentid\.cn）/);
+  assert.match(setup, /\$readyAgents.Count -lt 4/);
+  assert.match(setup, /\$InstalledIds -contains \$_.Id/);
+  assert.match(setup, /尚未就绪/);
+  assert.match(setup, /AID 关联失败/);
+  assert.match(setup, /setup\.log/);
+  assert.match(setup, /Write-SetupLog/);
+  assert.match(setup, /WorkBuddy 正在运行但未开启 CDP/);
+  assert.match(setup, /taskkill\.exe \/PID/);
+  assert.match(setup, /function Stop-BridgeDaemons/);
+  assert.match(setup, /api\/plugins\/aun\/commands/);
+  assert.doesNotMatch(setup, /Invoke-Mab/);
+  assert.match(setup, /Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启'\)\.Trim\(\) -ne 'YES'/);
+  assert.match(setup, /确认改为 \$agent？输入 YES 继续\"\)\.Trim\(\) -ne 'YES'/);
+  assert.doesNotMatch(setup, /-cne 'YES'/);
+  assert.match(setup, /qwenwork\.cn\/download/);
+  assert.match(setup, /检测到本机已有 AID/);
+  assert.match(setup, /IdentityConflictError/);
+  assert.match(setup, /返回 AID 输入步骤/);
+  assert.match(setup, /transport = 'cdp'/);
+  assert.match(setup, /workbuddy\/stop/);
+});

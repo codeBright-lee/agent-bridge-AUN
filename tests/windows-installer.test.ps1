@@ -1,0 +1,266 @@
+﻿# 只执行向导中的函数和后台等待逻辑，不安装软件、不结束真实进程。
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+$setupPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\setup.ps1'
+$source = [IO.File]::ReadAllText($setupPath).Replace("`r`n", "`n")
+$tokens = $null
+$parseErrors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+foreach ($name in @('Stop-BridgeDaemons', 'Invoke-AunCommand', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+    $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    if (-not $definition) { throw "缺少向导函数：$name" }
+    Invoke-Expression $definition.Extent.Text
+}
+function Write-SetupLog { param($Message) }
+
+$previousLocalAppData = $env:LOCALAPPDATA
+$previousProgramFiles = $env:ProgramFiles
+$previousProgramFilesX86 = ${env:ProgramFiles(x86)}
+$previousDshInstallDir = $env:DSH_INSTALL_DIR
+$fixtureRoot = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+try {
+    $env:LOCALAPPDATA = $fixtureRoot
+    $env:ProgramFiles = Join-Path $fixtureRoot 'Program Files'
+    ${env:ProgramFiles(x86)} = Join-Path $fixtureRoot 'Program Files (x86)'
+    $cases = @(
+        @{ Id = 'qwenwork'; Directory = 'QwenWorkCN'; File = 'QwenWorkCN.exe' },
+        @{ Id = 'doubao'; Directory = 'Doubao'; File = 'Doubao.exe' },
+        @{ Id = 'workbuddy'; Directory = 'WorkBuddy'; File = 'WorkBuddy.exe' },
+        @{ Id = 'dsh'; Directory = 'DeepSeek Harness'; File = 'DeepSeek Harness.exe' }
+    )
+    foreach ($case in $cases) {
+        $productRoot = Join-Path $fixtureRoot "Programs\$($case.Directory)"
+        $oldVersionDirectory = Join-Path $productRoot '1.3.9-26101801'
+        $middleVersionDirectory = Join-Path $productRoot '1.3.10-26101601'
+        $latestVersionDirectory = Join-Path $productRoot '1.3.10-26101704'
+        New-Item -ItemType Directory -Force $oldVersionDirectory | Out-Null
+        New-Item -ItemType Directory -Force $middleVersionDirectory | Out-Null
+        New-Item -ItemType Directory -Force $latestVersionDirectory | Out-Null
+        $oldExecutable = Join-Path $oldVersionDirectory $case.File
+        New-Item -ItemType File -Force $oldExecutable | Out-Null
+        New-Item -ItemType File -Force (Join-Path $middleVersionDirectory $case.File) | Out-Null
+        $latestExecutable = Join-Path $latestVersionDirectory $case.File
+        New-Item -ItemType File -Force $latestExecutable | Out-Null
+        [IO.File]::SetLastWriteTimeUtc($oldExecutable, [DateTime]::UtcNow)
+        [IO.File]::SetLastWriteTimeUtc($latestExecutable, [DateTime]::UtcNow.AddYears(-1))
+        $found = Find-AgentExecutable $case.Id $null
+        if ($found -ne $latestExecutable) { throw "未检测到最高版本目录中的客户端：$($case.Id)" }
+        $found = Find-AgentExecutable $case.Id $oldExecutable
+        if ($found -ne $latestExecutable) { throw "未从旧目录配置更新到最高版本客户端：$($case.Id)" }
+
+        Rename-Item -LiteralPath $oldVersionDirectory -NewName 'release-older'
+        Rename-Item -LiteralPath $latestVersionDirectory -NewName 'build-current'
+        Remove-Item -LiteralPath $middleVersionDirectory -Recurse -Force
+        $oldExecutable = Join-Path $productRoot "release-older\$($case.File)"
+        $latestExecutable = Join-Path $productRoot "build-current\$($case.File)"
+        [IO.File]::SetLastWriteTimeUtc($oldExecutable, [DateTime]::UtcNow.AddYears(-1))
+        [IO.File]::SetLastWriteTimeUtc($latestExecutable, [DateTime]::UtcNow)
+        if ((Find-AgentExecutable $case.Id $null) -ne $latestExecutable) { throw "未检测到任意目录名称的客户端：$($case.Id)" }
+        if ((Find-AgentExecutable $case.Id $oldExecutable) -ne $latestExecutable) { throw "未从任意目录名称的旧配置更新客户端：$($case.Id)" }
+        if ((Find-AgentExecutable $case.Id (Join-Path $productRoot "missing\$($case.File)")) -ne $latestExecutable) { throw "旧配置文件已删除时未重新检测客户端：$($case.Id)" }
+    }
+    function Invoke-RestMethod { param($Uri, $TimeoutSec) return @{ executablePath = '' } }
+    foreach ($case in $cases) {
+        if (-not (Test-AgentInstalled $case.Id 51111 @())) { throw "客户端安装检测未识别版本目录：$($case.Id)" }
+    }
+    function Invoke-RestMethod { param($Uri, $TimeoutSec) return @{ executablePath = '' } }
+    function Find-AgentExecutable { return $null }
+    if (Test-AgentInstalled 'dsh' 51111 @(@{ id = 'dsh'; available = $false; reason = '插件未就绪' })) { throw 'DSH 插件未就绪但桌面程序不存在时被误判为已安装。' }
+    if (Test-AgentInstalled 'dsh' 51111 @(@{ id = 'dsh'; available = $true; reason = '' })) { throw 'DSH 插件已就绪但桌面程序不存在时被误判为已安装。' }
+    $downloadList = @(Get-AgentDownloadList @('workbuddy'))
+    if (($downloadList | Where-Object Id -eq 'workbuddy').Installed -ne $true) { throw '下载列表没有显示已安装的 WorkBuddy 名称状态。' }
+    if (($downloadList | Where-Object Id -eq 'dsh').Installed -ne $false) { throw '下载列表没有显示缺失的 DSH 名称状态。' }
+    if (($downloadList.Name -join ',') -ne '千问办公,豆包,WorkBuddy,DeepSeek Harness（DSH）') { throw '下载列表没有完整显示四个办公客户端名称。' }
+    if (($downloadList | Where-Object Id -eq 'doubao').Url -ne 'https://www.doubao.com/download') { throw '豆包入口没有指向官方桌面客户端下载页。' }
+}
+finally {
+    $env:LOCALAPPDATA = $previousLocalAppData
+    $env:ProgramFiles = $previousProgramFiles
+    ${env:ProgramFiles(x86)} = $previousProgramFilesX86
+    $env:DSH_INSTALL_DIR = $previousDshInstallDir
+    Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$cli = 'C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js'
+$doubled = $cli.Replace('\', '\\')
+function Get-CimInstance {
+    @(
+        @{ ProcessId = 11; CommandLine = "node.exe `"$doubled`" start" },
+        @{ ProcessId = 12; CommandLine = "node.exe `"$cli`" --serve" },
+        @{ ProcessId = 13; CommandLine = "node.exe `"$cli`" stop" },
+        @{ ProcessId = 14; CommandLine = 'node.exe C:\other\cli.js start' },
+        @{ ProcessId = 15; CommandLine = 'node.exe C:\workbuddy\server.js' },
+        @{ ProcessId = 16; CommandLine = "node.exe -e `"$cli start`"" },
+        @{ ProcessId = 17; CommandLine = "node.exe `"$cli.backup`" start" },
+        @{ ProcessId = 18; CommandLine = $null }
+    ) | ForEach-Object { [pscustomobject]$_ }
+}
+$script:stopped = @()
+function taskkill.exe {
+    if ($args -contains '/T') { throw '关闭后台时不应关闭桌面子进程。' }
+    $script:stopped += [int]$args[1]
+    $global:LASTEXITCODE = 0
+}
+Stop-BridgeDaemons $cli
+if (($script:stopped -join ',') -ne '11,12') { throw '旧后台筛选结果错误。' }
+
+$script:failure = $false
+function Invoke-RestMethod {
+    param($Method, $Uri, $ContentType, $Body, $TimeoutSec)
+    if ($Uri -ne 'http://127.0.0.1:51111/api/plugins/aun/commands') { throw "请求了错误的后台：$Uri" }
+    if ($Method -ne 'Post' -or $ContentType -notmatch 'charset=utf-8') { throw '请求方法或编码错误。' }
+    $request = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+    if ($request.protocolVersion -ne 1 -or ($request.argv -join ',') -ne 'bind,test.agentid.cn,workbuddy') { throw 'AUN 命令参数错误。' }
+    if ($script:failure) {
+        $record = New-Object Management.Automation.ErrorRecord ([Exception]'HTTP 400'), 'TestHttpError', 'InvalidOperation', $null
+        $record.ErrorDetails = New-Object Management.Automation.ErrorDetails '{"ok":false,"message":"目标 Agent 不存在或尚未就绪"}'
+        throw $record
+    }
+    return @{ ok = $true; data = @{ aid = 'test.agentid.cn'; agent = 'workbuddy' } }
+}
+$result = Invoke-AunCommand @('bind', 'test.agentid.cn', 'workbuddy') 51111
+if (-not $result.ok -or $result.data.agent -ne 'workbuddy') { throw 'AUN 命令结果错误。' }
+$script:failure = $true
+$failed = $false
+try { Invoke-AunCommand @('bind', 'test.agentid.cn', 'workbuddy') 51111 | Out-Null }
+catch {
+    $failed = $true
+    if ($_.Exception.Message -notmatch '目标 Agent 不存在或尚未就绪' -or $_.Exception.Message -notmatch '51111') { throw '中文错误或请求端口丢失。' }
+}
+if (-not $failed) { throw 'HTTP 失败被错误标记为成功。' }
+
+# 地址文件仍指向旧进程时继续等待，并等待本次进程的 AUN 插件就绪。
+$start = $source.IndexOf("    Write-SetupLog '步骤：启动桥接后台。'")
+$end = $source.IndexOf('    $list = Invoke-AunCommand', $start)
+if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
+function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
+function Start-Process { [pscustomobject]@{ Id = 301 } }
+$script:addressReads = 0
+function Get-Content {
+    $script:addressReads++
+    if ($script:addressReads -eq 1) { return '{"pid":999,"port":50000}' }
+    return '{"pid":301,"port":51111}'
+}
+$script:healthReads = 0
+function Invoke-RestMethod {
+    param($Uri)
+    if ($Uri -ne 'http://127.0.0.1:51111/api/plugins') { throw '查询了旧进程的状态。' }
+    $script:healthReads++
+    $status = if ($script:healthReads -eq 1) { 'starting' } else { 'ready' }
+    return @{ plugins = @(@{ id = 'aun'; status = $status }) }
+}
+function Start-Sleep { }
+Invoke-Expression $source.Substring($start, $end - $start)
+if ($port -ne 51111 -or $script:addressReads -ne 3 -or $script:healthReads -ne 2) { throw '后台等待逻辑没有忽略旧进程或未等待 AUN 就绪。' }
+
+$script:aidChoice = '1'
+$script:aidChoiceReads = 0
+$script:promptIndex = 0
+function Read-Host {
+    param([string]$Prompt)
+    $script:aidChoiceReads++
+    return $script:aidChoice
+}
+function Read-Value {
+    param([string]$Prompt)
+    $value = $script:promptValues[$script:promptIndex]
+    $script:promptIndex++
+    return $value
+}
+$script:createAttempts = @()
+$script:conflictAid = 'taken.agentid.cn'
+$script:failOtherCreate = $false
+function Invoke-AunCommand {
+    param([string[]]$Arguments, [int]$Port)
+    if ($Arguments[0] -ne 'create') { throw '测试中收到非预期 AUN 命令。' }
+    $script:createAttempts += $Arguments[1]
+    if ($script:failOtherCreate) { throw 'Owner AID 格式无效。' }
+    if ($Arguments[1] -eq $script:conflictAid) { throw 'AUN 命令失败：IdentityConflictError: AID 已在服务器注册。' }
+    return @{ ok = $true }
+}
+$localAid = Resolve-SetupAid @{ data = @{ aids = @('local.agentid.cn') } } 51111
+if ($localAid -ne 'local.agentid.cn' -or $script:aidChoiceReads -ne 0 -or $script:promptIndex -ne 0 -or $script:createAttempts.Count -ne 0) { throw '本机已有 AID 未被自动复用。' }
+
+$script:aidChoice = ''
+$script:promptValues = @('taken.agentid.cn', 'owner.agentid.cn', 'new.agentid.cn', 'owner.agentid.cn')
+$script:promptIndex = 0
+$script:createAttempts = @()
+$selectedAid = Resolve-SetupAid @{ data = @{ aids = @() } } 51111
+if ($selectedAid -ne 'new.agentid.cn' -or ($script:createAttempts -join ',') -ne 'taken.agentid.cn,new.agentid.cn') { throw '远端 AID 冲突后没有返回输入步骤。' }
+
+$script:promptValues = @('invalid.agentid.cn', 'owner.agentid.cn')
+$script:promptIndex = 0
+$script:failOtherCreate = $true
+$failed = $false
+try { Resolve-SetupAid @{ data = @{ aids = @() } } 51111 | Out-Null }
+catch { $failed = $_.Exception.Message -match 'Owner AID 格式无效' }
+if (-not $failed) { throw '非重名创建错误没有保留并返回。' }
+
+$script:failOtherCreate = $false
+$script:promptIndex = 0
+$script:promptValues = @('local.agentid.cn', 'another.agentid.cn', 'owner.agentid.cn')
+$script:createAttempts = @()
+$selectedAid = Resolve-SetupAid @{ data = @{ aids = @('local.agentid.cn') } } 51111 -ExcludedAids @('local.agentid.cn')
+if ($selectedAid -ne 'another.agentid.cn' -or ($script:createAttempts -join ',') -ne 'another.agentid.cn' -or $script:promptIndex -ne 3) { throw '继续关联时复用了已绑定的 AID 或错误读取了 Owner。' }
+$script:promptIndex = 0
+$selectedAid = Resolve-SetupAid @{ data = @{ aids = @('local.agentid.cn', 'another.agentid.cn') } } 51111 -ExcludedAids @('local.agentid.cn')
+if ($selectedAid -ne 'another.agentid.cn' -or $script:promptIndex -ne 0) { throw '没有自动加载剩余可用的 AID。' }
+
+# 在实际配置流程中隔离验证会话，且单个客户端失败后仍能继续配置下一个客户端。
+$start = $source.IndexOf('    $remainingAgents = @($readyAgents)')
+$end = $source.LastIndexOf("`n}`ncatch {")
+if ($start -lt 0 -or $end -le $start) { throw '缺少多客户端连续关联流程。' }
+$bindingFlow = $source.Substring($start, $end - $start)
+function Initialize-WorkbuddyCdp { }
+function Find-AgentExecutable { return $null }
+$script:verificationSessions = @()
+function Invoke-RestMethod {
+    param($Method, $Uri, $ContentType, $Body, $TimeoutSec, $Headers)
+    if ($Uri -match '/v1/chat/completions$') {
+        $session = $Headers['x-evolcore-session-id']
+        if (-not $session -or $script:verificationSessions -contains $session) { throw '安装验证没有使用独立的新会话。' }
+        $script:verificationSessions += $session
+        if ($script:failFirstVerification -and $Uri -match '/workbuddy/') { throw '模拟 WorkBuddy 验证失败' }
+        return @{ choices = @(@{ message = @{ content = '安装验证成功' } }) }
+    }
+    if ($Uri -match '/api/plugins/aun/identities$') { return @{ bindings = $script:testBindings } }
+    if ($Uri -match '/api/plugins$') { return @{ plugins = @(@{ id = 'workbuddy'; status = 'ready' }, @{ id = 'qwenwork'; status = 'ready' }) } }
+    if ($Uri -match '/api/plugins/([^/]+)/config$') {
+        $id = $Matches[1]
+        $identity = @($script:testBindings.Keys | Where-Object { $script:testBindings[$_] -eq $id }) | Select-Object -First 1
+        return @{ aid = $identity }
+    }
+    return @{}
+}
+function Invoke-AunCommand {
+    param([string[]]$Arguments, [int]$Port)
+    if ($Arguments[0] -eq 'list') { return @{ data = @{ aids = @('first.agentid.cn', 'second.agentid.cn'); bindings = $script:testBindings } } }
+    if ($Arguments[0] -ne 'bind') { throw '非预期命令。' }
+    $script:testBindings[$Arguments[1]] = $Arguments[2]
+    return @{ ok = $true }
+}
+function Resolve-SetupAid {
+    param($ListResult, $Port, $ExcludedAids)
+    if ($ExcludedAids -notcontains 'first.agentid.cn') { throw '继续配置时未排除刚关联的 AID。' }
+    return 'second.agentid.cn'
+}
+function Read-Value { return '1' }
+function Read-Host { return 'YES' }
+foreach ($failFirst in @($false, $true)) {
+    $script:failFirstVerification = $failFirst
+    $script:testBindings = @{}
+    $readyAgents = @(@{ id = 'workbuddy'; displayName = 'WorkBuddy' }, @{ id = 'qwenwork'; displayName = '千问办公' })
+    $aid = 'first.agentid.cn'
+    $port = 51111
+    $caught = $false
+    try { Invoke-Expression $bindingFlow }
+    catch {
+        $caught = $true
+        if (-not $failFirst -or $_.Exception.Message -notmatch '验证未完成') { throw }
+    }
+    if ($caught -ne $failFirst) { throw '安装结果没有反映验证失败。' }
+    if ($script:testBindings['first.agentid.cn'] -ne 'workbuddy' -or $script:testBindings['second.agentid.cn'] -ne 'qwenwork') { throw '多个客户端未分别关联不同的 AID。' }
+}
+if ($script:verificationSessions.Count -ne 4) { throw '重复运行或失败后没有继续验证其它客户端。' }
+'Windows 安装向导回归验证通过。'
