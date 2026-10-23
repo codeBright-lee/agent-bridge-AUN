@@ -7,7 +7,7 @@ $tokens = $null
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Stop-BridgeDaemons', 'Invoke-AunCommand', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+foreach ($name in @('Stop-BridgeDaemons', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
@@ -60,6 +60,11 @@ try {
         if ((Find-AgentExecutable $case.Id $oldExecutable) -ne $latestExecutable) { throw "未从任意目录名称的旧配置更新客户端：$($case.Id)" }
         if ((Find-AgentExecutable $case.Id (Join-Path $productRoot "missing\$($case.File)")) -ne $latestExecutable) { throw "旧配置文件已删除时未重新检测客户端：$($case.Id)" }
     }
+    $workbuddyAiRoot = Join-Path $fixtureRoot 'Programs\WorkBuddyAI'
+    New-Item -ItemType Directory -Force $workbuddyAiRoot | Out-Null
+    $workbuddyAiExecutable = Join-Path $workbuddyAiRoot 'WorkBuddyAI.exe'
+    New-Item -ItemType File -Force $workbuddyAiExecutable | Out-Null
+    if ((Find-AgentExecutable 'workbuddy' $null) -ne $workbuddyAiExecutable) { throw '未识别 WorkBuddyAI.exe 客户端。' }
     function Invoke-RestMethod { param($Uri, $TimeoutSec) return @{ executablePath = '' } }
     foreach ($case in $cases) {
         if (-not (Test-AgentInstalled $case.Id 51111 @())) { throw "客户端安装检测未识别版本目录：$($case.Id)" }

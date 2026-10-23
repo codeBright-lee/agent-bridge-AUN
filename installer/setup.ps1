@@ -2,11 +2,260 @@
 $ProgressPreference = "SilentlyContinue"
 $script:SetupLog = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\setup.log'
 New-Item -ItemType Directory -Force (Split-Path $script:SetupLog) | Out-Null
+$script:WizardForm = $null
+$script:WizardDetails = $null
 function Write-SetupLog {
     param([string]$Message)
     $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Message"
     Add-Content -LiteralPath $script:SetupLog -Value $line -Encoding UTF8
-    Write-Host $Message
+    if ($script:WizardDetails -and -not $script:WizardDetails.IsDisposed) {
+        $script:WizardDetails.AppendText($line + [Environment]::NewLine)
+        [System.Windows.Forms.Application]::DoEvents()
+    }
+}
+
+function Initialize-WizardGui {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'mu-agent-bridge 配置向导'
+    $form.ClientSize = New-Object System.Drawing.Size(820, 540)
+    $form.MinimumSize = New-Object System.Drawing.Size(820, 540)
+    $form.StartPosition = 'CenterScreen'
+    $form.TopMost = $true
+    $steps = New-Object System.Windows.Forms.ListBox
+    $steps.Items.AddRange(@('1  环境与桥接服务', '2  办公客户端检测', '3  AID 身份选择', '4  关联与消息验证'))
+    $steps.SetBounds(16, 20, 205, 470)
+    $steps.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
+    $form.Controls.Add($steps)
+    $heading = New-Object System.Windows.Forms.Label
+    $heading.Text = '正在准备安装向导'
+    $heading.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 15, [System.Drawing.FontStyle]::Bold)
+    $heading.SetBounds(245, 24, 545, 34)
+    $form.Controls.Add($heading)
+    $status = New-Object System.Windows.Forms.Label
+    $status.Text = '正在启动…'
+    $status.SetBounds(246, 68, 540, 38)
+    $form.Controls.Add($status)
+    $detailsButton = New-Object System.Windows.Forms.Button
+    $detailsButton.Text = '显示详细信息'
+    $detailsButton.SetBounds(246, 112, 130, 30)
+    $form.Controls.Add($detailsButton)
+    $details = New-Object System.Windows.Forms.TextBox
+    $details.Multiline = $true
+    $details.ReadOnly = $true
+    $details.ScrollBars = 'Vertical'
+    $details.Font = New-Object System.Drawing.Font('Consolas', 9)
+    $details.SetBounds(246, 150, 550, 340)
+    $details.Visible = $false
+    $form.Controls.Add($details)
+    $detailsClick = {
+        $details.Visible = -not $details.Visible
+        $detailsButton.Text = if ($details.Visible) { '隐藏详细信息' } else { '显示详细信息' }
+    }.GetNewClosure()
+    $detailsButton.Add_Click($detailsClick)
+    $shown = { $form.Activate(); $form.BringToFront() }.GetNewClosure()
+    $form.Add_Shown($shown)
+    $form.Show()
+    $script:WizardForm = $form
+    $script:WizardDetails = $details
+    $script:WizardSteps = $steps
+    $script:WizardStatus = $status
+    [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Set-WizardStep {
+    param([int]$Index, [string]$Message)
+    if ($script:WizardSteps) { $script:WizardSteps.SelectedIndex = $Index }
+    if ($script:WizardStatus) { $script:WizardStatus.Text = $Message }
+    [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Show-WizardInput {
+    param([string]$Prompt, [string]$Default = '')
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = 'mu-agent-bridge 配置向导'
+    $dialog.ClientSize = New-Object System.Drawing.Size(470, 155)
+    $dialog.StartPosition = 'CenterParent'
+    $dialog.FormBorderStyle = 'FixedDialog'
+    $dialog.MinimizeBox = $false
+    $dialog.MaximizeBox = $false
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = $Prompt
+    $label.SetBounds(16, 16, 438, 42)
+    $dialog.Controls.Add($label)
+    $input = New-Object System.Windows.Forms.TextBox
+    $input.Text = $Default
+    $input.SetBounds(16, 60, 438, 26)
+    $dialog.Controls.Add($input)
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = '确定'
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $ok.SetBounds(270, 104, 85, 30)
+    $dialog.Controls.Add($ok)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = '取消'
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $cancel.SetBounds(365, 104, 85, 30)
+    $dialog.Controls.Add($cancel)
+    $dialog.AcceptButton = $ok
+    $dialog.CancelButton = $cancel
+    try {
+        if ($dialog.ShowDialog($script:WizardForm) -ne [System.Windows.Forms.DialogResult]::OK) { return '' }
+        return $input.Text.Trim()
+    } finally { $dialog.Dispose() }
+}
+
+function Show-WizardConfirm {
+    param([string]$Message, [string]$ConfirmText = '继续')
+    Add-Type -AssemblyName System.Windows.Forms
+    return [System.Windows.Forms.MessageBox]::Show($script:WizardForm, $Message, 'mu-agent-bridge 配置向导', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question) -eq [System.Windows.Forms.DialogResult]::Yes
+}
+
+function Show-AidChooser {
+    param([string[]]$Aids)
+    if (-not $script:WizardForm) {
+        $choice = Read-Host '输入序号自动加载已有 AID；直接回车创建新 AID'
+        if (-not $choice) { return '' }
+        $index = 0
+        if (-not [int]::TryParse($choice, [ref]$index) -or $index -lt 1 -or $index -gt $Aids.Count) { throw 'AID 序号无效。' }
+        return $Aids[$index - 1]
+    }
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = '选择本机已有 AID'
+    $dialog.ClientSize = New-Object System.Drawing.Size(480, 360)
+    $dialog.StartPosition = 'CenterParent'
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = '勾选一个已有身份；如需新建，请选择“新建 AID”。'
+    $label.SetBounds(16, 14, 445, 30)
+    $dialog.Controls.Add($label)
+    $items = New-Object System.Windows.Forms.CheckedListBox
+    $items.CheckOnClick = $true
+    $items.SetBounds(16, 50, 445, 235)
+    [void]$items.Items.AddRange([object[]]$Aids)
+    $dialog.Controls.Add($items)
+    $create = New-Object System.Windows.Forms.Button
+    $create.Text = '新建 AID'
+    $create.DialogResult = [System.Windows.Forms.DialogResult]::Ignore
+    $create.SetBounds(170, 310, 100, 32)
+    $dialog.Controls.Add($create)
+    $use = New-Object System.Windows.Forms.Button
+    $use.Text = '使用所选 AID'
+    $use.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $use.SetBounds(280, 310, 110, 32)
+    $dialog.Controls.Add($use)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = '取消'
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $cancel.SetBounds(400, 310, 60, 32)
+    $dialog.Controls.Add($cancel)
+    try {
+        $result = $dialog.ShowDialog($script:WizardForm)
+        if ($result -eq [System.Windows.Forms.DialogResult]::Ignore) { return '' }
+        if ($result -ne [System.Windows.Forms.DialogResult]::OK) { throw '用户取消了 AID 选择。' }
+        if ($items.CheckedItems.Count -ne 1) { throw '请勾选一个 AID 后继续。' }
+        return [string]$items.CheckedItems[0]
+    } finally { $dialog.Dispose() }
+}
+
+function Show-BindingPlan {
+    param([string[]]$Aids, [object[]]$Agents, [int]$Port)
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = '选择 AID 与办公客户端'
+    $dialog.ClientSize = New-Object System.Drawing.Size(760, 500)
+    $dialog.StartPosition = 'CenterParent'
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = '勾选要使用的 AID，并为每个 AID 选择一个已检测到的办公客户端。每个客户端使用独立 AID。'
+    $label.SetBounds(16, 14, 715, 36)
+    $dialog.Controls.Add($label)
+    $grid = New-Object System.Windows.Forms.DataGridView
+    $grid.AllowUserToAddRows = $false
+    $grid.AllowUserToDeleteRows = $false
+    $grid.MultiSelect = $false
+    $grid.RowHeadersVisible = $false
+    $grid.AutoSizeColumnsMode = 'Fill'
+    $grid.SetBounds(16, 58, 715, 330)
+    $selectedColumn = New-Object System.Windows.Forms.DataGridViewCheckBoxColumn
+    $selectedColumn.HeaderText = '选择'
+    $selectedColumn.FillWeight = 18
+    [void]$grid.Columns.Add($selectedColumn)
+    $aidColumn = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+    $aidColumn.HeaderText = 'AID'
+    $aidColumn.ReadOnly = $true
+    $aidColumn.FillWeight = 48
+    [void]$grid.Columns.Add($aidColumn)
+    $agentColumn = New-Object System.Windows.Forms.DataGridViewComboBoxColumn
+    $agentColumn.HeaderText = '关联办公客户端'
+    $agentColumn.FillWeight = 34
+    $agentLabels = @{}
+    foreach ($agent in $Agents) {
+        $labelText = "$($agent.displayName) [$($agent.id)]"
+        $agentLabels[$labelText] = $agent.id
+        [void]$agentColumn.Items.Add($labelText)
+    }
+    [void]$grid.Columns.Add($agentColumn)
+    foreach ($aid in @($Aids | Sort-Object -Unique)) { [void]$grid.Rows.Add($false, $aid, $null) }
+    $dialog.Controls.Add($grid)
+    $newAid = New-Object System.Windows.Forms.Button
+    $newAid.Text = '新建 AID'
+    $newAid.SetBounds(16, 408, 100, 32)
+    $dialog.Controls.Add($newAid)
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = '关联并验证'
+    $ok.SetBounds(525, 408, 105, 32)
+    $dialog.Controls.Add($ok)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = '取消'
+    $cancel.SetBounds(645, 408, 85, 32)
+    $dialog.Controls.Add($cancel)
+    $newAidClick = {
+        try {
+            $aid = Show-WizardInput '新 AID（示例：workbuddy11.agentid.cn）'
+            if (-not $aid) { return }
+            $owner = Show-WizardInput 'Owner AID（示例：lihui7.agentid.cn）'
+            if (-not $owner) { return }
+            Write-SetupLog "步骤：创建 AID $aid。"
+            Invoke-AunCommand @('create', $aid, '--owner', $owner) $Port | Out-Null
+            $rowIndex = $grid.Rows.Add($true, $aid, $null)
+            $grid.CurrentCell = $grid.Rows[$rowIndex].Cells[2]
+            Write-SetupLog "AID 创建完成：$aid。"
+        } catch { [System.Windows.Forms.MessageBox]::Show($dialog, $_.Exception.Message, 'AID 创建失败', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null }
+    }.GetNewClosure()
+    $newAid.Add_Click($newAidClick)
+    $okClick = {
+        [void]$grid.EndEdit()
+        $usedAgents = @{}
+        $plan = @()
+        foreach ($row in $grid.Rows) {
+            if (-not [bool]$row.Cells[0].Value) { continue }
+            $aid = [string]$row.Cells[1].Value
+            $agentLabel = [string]$row.Cells[2].Value
+            if (-not $agentLabel) { [System.Windows.Forms.MessageBox]::Show($dialog, "请选择 $aid 要关联的办公客户端。", '关联配置不完整') | Out-Null; return }
+            $agentId = $agentLabels[$agentLabel]
+            if ($usedAgents.ContainsKey($agentId)) { [System.Windows.Forms.MessageBox]::Show($dialog, "客户端 $agentLabel 只能关联一个 AID。", '关联配置重复') | Out-Null; return }
+            $usedAgents[$agentId] = $true
+            $plan += [pscustomobject]@{ Aid = $aid; Agent = $agentId }
+        }
+        if (-not $plan.Count) { [System.Windows.Forms.MessageBox]::Show($dialog, '请至少勾选一行 AID。', '关联配置不完整') | Out-Null; return }
+        $dialog.Tag = $plan
+        $dialog.DialogResult = [System.Windows.Forms.DialogResult]::OK
+        $dialog.Close()
+    }.GetNewClosure()
+    $ok.Add_Click($okClick)
+    $cancelClick = { $dialog.DialogResult = [System.Windows.Forms.DialogResult]::Cancel; $dialog.Close() }.GetNewClosure()
+    $cancel.Add_Click($cancelClick)
+    try {
+        if ($dialog.ShowDialog($script:WizardForm) -ne [System.Windows.Forms.DialogResult]::OK) { throw '用户取消了关联配置。' }
+        return @($dialog.Tag)
+    } finally { $dialog.Dispose() }
+}
+
+function Read-Host {
+    param([string]$Prompt)
+    if ($Prompt -match '输入 YES|确认改为') { return $(if (Show-WizardConfirm $Prompt 'YES') { 'YES' } else { '' }) }
+    return Show-WizardInput $Prompt
 }
 
 function Invoke-AunCommand {
@@ -25,7 +274,10 @@ function Invoke-AunCommand {
 
 function Read-Value {
     param([string]$Prompt)
-    do { $value = (Read-Host $Prompt).Trim() } while (-not $value)
+    do {
+        $value = (Read-Host $Prompt).Trim()
+        if (-not $value -and $script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, '此项不能为空。', 'mu-agent-bridge 配置向导') | Out-Null }
+    } while (-not $value)
     return $value
 }
 
@@ -37,21 +289,17 @@ function Resolve-SetupAid {
             Write-SetupLog "自动加载本机已有 AID：$($knownAids[0])。"
             return $knownAids[0]
         }
-        Write-Host ''
-        Write-Host '检测到本机已有 AID：'
-        for ($i = 0; $i -lt $knownAids.Count; $i++) { Write-Host "  $($i + 1). $($knownAids[$i])" }
-        $choice = Read-Host '输入序号自动加载已有 AID；直接回车创建新 AID'
+        $choice = Show-AidChooser $knownAids
         if ($choice) {
-            $index = 0
-            if (-not [int]::TryParse($choice, [ref]$index) -or $index -lt 1 -or $index -gt $knownAids.Count) { throw 'AID 序号无效。' }
-            Write-SetupLog "已选择本机已有 AID：$($knownAids[$index - 1])。"
-            return $knownAids[$index - 1]
+            Write-SetupLog "已选择本机已有 AID：$choice。"
+            return $choice
         }
     }
     while ($true) {
         $aid = Read-Value '新 AID（示例：workbuddy11.agentid.cn）'
         if ($ExcludedAids -contains $aid) {
-            Write-Host '这个 AID 已在本次向导中关联其它 App，请使用另一个 AID。'
+            $message = '这个 AID 已在本次向导中关联其它 App，请使用另一个 AID。'
+            if ($script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, $message, 'AID 已使用') | Out-Null } else { Write-Host $message }
             continue
         }
         if ($knownAids -contains $aid) {
@@ -69,7 +317,8 @@ function Resolve-SetupAid {
             $message = $_.Exception.Message
             if ($message -notmatch 'IdentityConflictError|already registered|已在服务器注册') { throw }
             Write-SetupLog "AID 创建冲突：$aid 已在远端注册；返回 AID 输入步骤。"
-            Write-Host "AID $aid 已在远端注册且本机没有对应密钥，请重新输入一个新的 AID。"
+            $message = "AID $aid 已在远端注册，但本机没有对应密钥。请重新输入一个新的 AID。"
+            if ($script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, $message, 'AID 已注册') | Out-Null } else { Write-Host $message }
         }
     }
 }
@@ -100,10 +349,10 @@ function Test-AgentInstalled {
 function Find-AgentExecutable {
     param([string]$Id, [string]$ConfiguredPath)
     $apps = @{
-        qwenwork = @{ File = 'QwenWorkCN.exe'; Pattern = 'qwen|qwwork|千问'; Roots = @("$env:LOCALAPPDATA\Programs\QwenWorkCN", "$env:LOCALAPPDATA\Programs\qwwork", "$env:ProgramFiles\QwenWorkCN", "${env:ProgramFiles(x86)}\QwenWorkCN") }
-        doubao = @{ File = 'Doubao.exe'; Pattern = 'doubao|豆包'; Roots = @("$env:LOCALAPPDATA\Programs\Doubao", "$env:LOCALAPPDATA\Programs\豆包", "$env:ProgramFiles\Doubao", "${env:ProgramFiles(x86)}\Doubao") }
-        workbuddy = @{ File = 'WorkBuddy.exe'; Pattern = 'workbuddy'; Roots = @("$env:LOCALAPPDATA\Programs\WorkBuddy", 'D:\Programs\WorkBuddy', "$env:ProgramFiles\WorkBuddy", "${env:ProgramFiles(x86)}\WorkBuddy") }
-        dsh = @{ File = 'DeepSeek Harness.exe'; Pattern = 'deepseek|harness|dsh'; Roots = @($env:DSH_INSTALL_DIR, "$env:LOCALAPPDATA\Programs\DeepSeek Harness", 'D:\Programs\DeepSeek Harness', 'D:\DSH', "$env:ProgramFiles\DeepSeek Harness", "${env:ProgramFiles(x86)}\DeepSeek Harness") }
+        qwenwork = @{ Files = @('QwenWorkCN.exe'); Pattern = 'qwen|qwwork|千问'; Roots = @("$env:LOCALAPPDATA\Programs\QwenWorkCN", "$env:LOCALAPPDATA\Programs\qwwork", "$env:ProgramFiles\QwenWorkCN", "${env:ProgramFiles(x86)}\QwenWorkCN") }
+        doubao = @{ Files = @('Doubao.exe'); Pattern = 'doubao|豆包'; Roots = @("$env:LOCALAPPDATA\Programs\Doubao", "$env:LOCALAPPDATA\Programs\豆包", "$env:ProgramFiles\Doubao", "${env:ProgramFiles(x86)}\Doubao") }
+        workbuddy = @{ Files = @('WorkBuddy.exe', 'WorkBuddyAI.exe'); Pattern = 'workbuddy'; Roots = @("$env:LOCALAPPDATA\Programs\WorkBuddy", "$env:LOCALAPPDATA\Programs\WorkBuddyAI", 'D:\Programs\WorkBuddy', 'D:\Programs\WorkBuddyAI', "$env:ProgramFiles\WorkBuddy", "$env:ProgramFiles\WorkBuddyAI", "${env:ProgramFiles(x86)}\WorkBuddy", "${env:ProgramFiles(x86)}\WorkBuddyAI") }
+        dsh = @{ Files = @('DeepSeek Harness.exe'); Pattern = 'deepseek|harness|dsh'; Roots = @($env:DSH_INSTALL_DIR, "$env:LOCALAPPDATA\Programs\DeepSeek Harness", 'D:\Programs\DeepSeek Harness', 'D:\DSH', "$env:ProgramFiles\DeepSeek Harness", "${env:ProgramFiles(x86)}\DeepSeek Harness") }
     }
     $app = $apps[$Id]
     if (-not $app) { return $null }
@@ -128,7 +377,8 @@ function Find-AgentExecutable {
     }
     $candidates = @()
     foreach ($root in @($roots | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -Unique)) {
-        foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter $app.File -File -Recurse -ErrorAction SilentlyContinue)) {
+        foreach ($fileName in $app.Files) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter $fileName -File -Recurse -ErrorAction SilentlyContinue)) {
             $version = [version]'0.0.0.0'
             $relativePath = $file.FullName.Substring($root.TrimEnd('\').Length).TrimStart('\')
             foreach ($segment in ($relativePath -split '[\\/]')) {
@@ -136,7 +386,8 @@ function Find-AgentExecutable {
                     try { $version = [version]($Matches[1] -replace '-', '.') } catch { }
                 }
             }
-            $candidates += [pscustomobject]@{ File = $file; Version = $version; LastWriteTimeUtc = $file.LastWriteTimeUtc }
+                $candidates += [pscustomobject]@{ File = $file; Version = $version; LastWriteTimeUtc = $file.LastWriteTimeUtc }
+            }
         }
     }
     return ($candidates | Sort-Object @{ Expression = 'Version'; Descending = $true }, @{ Expression = 'LastWriteTimeUtc'; Descending = $true } | Select-Object -First 1).File.FullName
@@ -150,7 +401,8 @@ function Show-AgentDownloads {
     $form.ClientSize = New-Object System.Drawing.Size(500, 300)
     $form.StartPosition = 'CenterScreen'
     $form.TopMost = $true
-    $form.Add_Shown({ $form.Activate(); $form.BringToFront() })
+    $shown = { $form.Activate(); $form.BringToFront() }.GetNewClosure()
+    $form.Add_Shown($shown)
     $heading = New-Object System.Windows.Forms.Label
     $heading.Text = '客户端检测结果：已安装项保留显示，未安装项可打开官方下载入口。'
     $heading.SetBounds(20, 16, 460, 36)
@@ -170,7 +422,8 @@ function Show-AgentDownloads {
             $link.Text = '官方下载入口'
             $link.Tag = $downloads[$i].Url
             $link.SetBounds(350, (58 + $i * 34), 125, 26)
-            $link.Add_LinkClicked({ param($sender, $eventArgs) Start-Process $sender.Tag })
+            $linkClicked = { param($sender, $eventArgs) Start-Process $sender.Tag }.GetNewClosure()
+            $link.Add_LinkClicked($linkClicked)
             $form.Controls.Add($link)
         }
         $status.SetBounds(265, (58 + $i * 34), 80, 26)
@@ -207,13 +460,14 @@ function Initialize-WorkbuddyCdp {
         $targets = @(Invoke-RestMethod -Uri 'http://127.0.0.1:9229/json' -TimeoutSec 2)
         $cdpReady = @($targets | Where-Object { "$($_.title) $($_.url)" -match 'WorkBuddy' }).Count -gt 0
     } catch { }
-    $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'WorkBuddy.exe'")
+    $processes = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('WorkBuddy.exe', 'WorkBuddyAI.exe') })
     $processIds = @($processes.ProcessId)
     $running = @($processes | Where-Object { $processIds -notcontains $_.ParentProcessId })
     if (-not $cdpReady -and $running.Count) {
         Write-SetupLog 'WorkBuddy 正在运行但未开启 CDP。'
-        Write-Host 'WorkBuddy 正在运行但未开启 CDP。请先保存工作；需要关闭并重启 WorkBuddy 才能连接。'
-        if ((Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启').Trim() -ne 'YES') { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
+        if ($script:WizardForm) {
+            if (-not (Show-WizardConfirm 'WorkBuddy 正在运行但未开启 CDP。请先保存工作，向导将关闭并以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
+        } elseif ((Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启').Trim() -ne 'YES') { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
         foreach ($process in $running) {
             & taskkill.exe /PID $process.ProcessId /T /F | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "无法关闭 WorkBuddy 进程 $($process.ProcessId)" }
@@ -222,7 +476,61 @@ function Initialize-WorkbuddyCdp {
     }
 }
 
+function Invoke-GuiBindingPlan {
+    param([string[]]$Aids, [object[]]$Agents, [int]$Port)
+    $plan = Show-BindingPlan $Aids $Agents $Port
+    $verified = @()
+    $failed = @()
+    foreach ($item in $plan) {
+        $agent = $item.Agent
+        $aid = $item.Aid
+        try {
+            $agentConfig = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -TimeoutSec 15
+            $executablePath = Find-AgentExecutable $agent $agentConfig.executablePath
+            Set-WizardStep 3 "正在配置 $agent：准备客户端和 AID $aid。"
+            if ($agent -eq 'workbuddy') {
+                Initialize-WorkbuddyCdp
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null
+                $workbuddyConfig = @{ transport = 'cdp' }
+                if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
+                $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
+                Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
+            } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
+                $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
+                Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
+            }
+            Write-SetupLog "步骤：启动 Agent $agent。"
+            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/$agent/start" -TimeoutSec 120 | Out-Null
+            $agentState = (Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $agent | Select-Object -First 1
+            if (-not $agentState -or $agentState.status -ne 'ready') { throw "$($agentState.displayName) 尚未就绪：$($agentState.message)" }
+            $list = Invoke-AunCommand @('list') $port
+            $existingBinding = $list.data.bindings.$aid
+            if ($existingBinding -and $existingBinding -ne $agent -and -not (Show-WizardConfirm "AID $aid 当前绑定到 $existingBinding，是否改为 $agent？")) { throw '用户取消了绑定变更。' }
+            Write-SetupLog "步骤：关联 AID $aid 到 $agent。"
+            Invoke-AunCommand @('bind', $aid, $agent) $port | Out-Null
+            $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
+            if ($bindings.bindings.$aid -ne $agent) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
+            Write-SetupLog '步骤：发送安装验证消息（独立新会话）。'
+            $sessionId = 'setup:' + [guid]::NewGuid().ToString('N')
+            $headers = @{ 'x-evolcore-session-id' = $sessionId; 'x-evolcore-agent-aid' = $aid }
+            $body = @{ model = $agent; messages = @(@{ role = 'user'; content = '请只回复：安装验证成功' }); temperature = 0 } | ConvertTo-Json -Depth 8
+            $response = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/agents/$agent/v1/chat/completions" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300
+            $reply = [string]$response.choices[0].message.content
+            if ($reply -notmatch '安装验证成功') { throw 'Agent 验证回复不符合预期。' }
+            Write-SetupLog "安装验证成功：$aid -> $agent。"
+            $verified += $agent
+        } catch {
+            $failed += $agent
+            Write-SetupLog "当前客户端配置或验证未完成：$($_.Exception.Message)"
+        }
+    }
+    if ($failed.Count) { throw "以下客户端配置或验证未完成：$($failed -join ', ')。已完成的关联已保留，请查看安装日志。" }
+    Write-SetupLog "本次向导验证通过的客户端：$($verified -join ', ')。"
+}
+
 try {
+    Initialize-WizardGui
+    Set-WizardStep 0 '检查 Node.js、npm 并准备桥接后台。'
     Write-SetupLog '开始安装配置向导。'
     Write-SetupLog '步骤：检查并安装 Node.js。'
     $owner = $null
@@ -231,6 +539,7 @@ try {
     $env:PATH = "$nodeHome;$npmDirectory;$env:PATH"
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     if (-not $node -or [version]((& node.exe --version) -replace '^v','') -lt [version]'22.16.0') {
+        Set-WizardStep 0 '正在下载并安装 Node.js 22.16.0。'
         $version = '22.16.0'
         $archive = Join-Path $env:TEMP "node-v$version-win-x64.zip"
         $extract = Join-Path $env:TEMP "node-v$version-win-x64"
@@ -267,11 +576,13 @@ try {
     $bridgeCli = Join-Path $modulesRoot 'mu-agent-bridge\dist\src-ts\cli.js'
     Write-SetupLog '步骤：清理本安装目录的旧桥接后台。'
     Stop-BridgeDaemons $bridgeCli
+    Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
     Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'
-    & $npmCommand.Source install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit
+    & $npmCommand.Source install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit 2>&1 | ForEach-Object { Write-SetupLog ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw 'agent-bridge 安装失败。' }
     Write-SetupLog 'npm 包安装完成。'
 
+    Set-WizardStep 0 '正在启动桥接后台并等待 AUN 就绪。'
     Write-SetupLog '步骤：启动桥接后台。'
     $daemon = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList ('"{0}" start' -f $bridgeCli) -WindowStyle Hidden -PassThru
     $stateRoot = if ($env:AGENT_BRIDGE_STATE_DIR) { $env:AGENT_BRIDGE_STATE_DIR } else { Join-Path $env:APPDATA 'agent-bridge\state' }
@@ -293,6 +604,7 @@ try {
     Write-SetupLog "后台服务已启动，端口：$port，进程：$($daemon.Id)。"
 
     $list = Invoke-AunCommand @('list') $port
+    Set-WizardStep 1 '检测桌面客户端并提供官方下载入口。'
     Write-SetupLog '步骤：检测办公客户端并显示缺失客户端下载入口。'
     $agents = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins" -TimeoutSec 15
     do {
@@ -304,6 +616,25 @@ try {
         if ($readyAgents.Count -lt 4) { $downloadChoice = Show-AgentDownloads @($readyAgents | ForEach-Object { $_.id }) }
     } while ($downloadChoice -eq [System.Windows.Forms.DialogResult]::Retry)
 
+    if ($script:WizardForm) {
+        if (-not $readyAgents.Count) {
+            Set-WizardStep 2 '没有检测到可关联的办公客户端，先选择或创建 AID。'
+            $aid = Resolve-SetupAid $list $port
+            [System.Windows.Forms.MessageBox]::Show($script:WizardForm, "AID 已配置：$aid。安装办公客户端并登录后，从开始菜单重新运行向导完成关联。", '配置已保存') | Out-Null
+            exit 0
+        }
+        Set-WizardStep 2 '选择 AID 并为客户端建立关联计划。'
+        if (-not @($list.data.aids).Count) {
+            [void](Resolve-SetupAid $list $port)
+            $list = Invoke-AunCommand @('list') $port
+        }
+        Invoke-GuiBindingPlan @($list.data.aids) $readyAgents $port
+        $script:WizardStatus.Text = '配置完成。所有已选择客户端均已通过消息验证。'
+        [System.Windows.Forms.MessageBox]::Show($script:WizardForm, '配置已完成，所选客户端均已通过消息验证。', 'mu-agent-bridge 配置向导', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        exit 0
+    }
+
+    Set-WizardStep 2 '选择已有 AID 或创建新身份。'
     Write-SetupLog '步骤：选择已有 AID 或创建新 AID。'
     $aid = Resolve-SetupAid $list $port
     Write-SetupLog "已选择 AID：$aid。"
@@ -407,14 +738,13 @@ try {
     } while ($remainingAgents.Count)
     Write-SetupLog "本次向导验证通过的客户端：$($verifiedAgents -join ', ')。"
     if ($failedAgents.Count) { throw "以下客户端配置或验证未完成：$($failedAgents -join ', ')。已完成的关联已保留，请查看安装日志。" }
-
+    if ($script:WizardStatus) { $script:WizardStatus.Text = '配置完成。所有已选择客户端均已通过消息验证。' }
+    if ($script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, '配置已完成，所选客户端均已通过消息验证。', 'mu-agent-bridge 配置向导', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null }
 }
 catch {
     if ($_.ErrorDetails.Message) { Write-SetupLog "服务端错误详情：$($_.ErrorDetails.Message)" }
     Write-SetupLog "安装配置失败：$($_.Exception.Message)"
     Write-SetupLog "错误位置：第 $($_.InvocationInfo.ScriptLineNumber) 行。"
-    Write-Host "安装日志：$script:SetupLog"
-    Write-Host ''
-    Write-Host "安装配置失败：$($_.Exception.Message)" -ForegroundColor Red
+    if ($script:WizardForm) { [System.Windows.Forms.MessageBox]::Show($script:WizardForm, "安装配置失败：$($_.Exception.Message)`r`n`r`n日志：$script:SetupLog", 'mu-agent-bridge 配置向导', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null }
     exit 1
 }

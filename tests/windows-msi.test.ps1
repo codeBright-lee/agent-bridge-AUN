@@ -10,7 +10,12 @@ $marker = Join-Path $installedRoot 'launches.log'
 $source = [IO.File]::ReadAllText((Join-Path $root 'installer\Product.wxs'))
 $source = $source.Replace('mu-agent-bridge', $name).Replace('28B171A4-6783-4AE7-ABCB-5A88BB740C83', [guid]::NewGuid().ToString()).Replace('A3783249-70FC-440B-A76D-C017DEB92095', [guid]::NewGuid().ToString())
 [IO.File]::WriteAllText((Join-Path $testRoot 'Product.wxs'), $source, [Text.Encoding]::UTF8)
-[IO.File]::WriteAllText((Join-Path $testRoot 'launch.cmd'), '@echo started>>"%~dp0launches.log"', [Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $testRoot 'launch.vbs'), @'
+Set shell = CreateObject("WScript.Shell")
+Set fs = CreateObject("Scripting.FileSystemObject")
+logPath = fs.BuildPath(fs.GetParentFolderName(WScript.ScriptFullName), "launches.log")
+shell.Run "cmd.exe /c echo started>>""" & logPath & """", 0, False
+'@, [Text.Encoding]::ASCII)
 [IO.File]::WriteAllText((Join-Path $testRoot 'setup.ps1'), '# MSI 生命周期测试占位文件', [Text.Encoding]::UTF8)
 $env:DOTNET_ROLL_FORWARD = 'Major'
 $installedMsi = $null
@@ -55,7 +60,7 @@ try {
     Invoke-TestMsi /x $installedMsi '卸载'
     $installedMsi = $null
     Assert-LaunchCount 5 '卸载不启动向导'
-    if (Test-Path (Join-Path $installedRoot 'launch.cmd')) { throw '卸载后启动器仍存在。' }
+    if (Test-Path (Join-Path $installedRoot 'launch.vbs')) { throw '卸载后启动器仍存在。' }
     $installedMsi = Join-Path $testRoot '1.0.1.msi'
     Invoke-TestMsi /i $installedMsi '静默安装' -Silent
     Assert-LaunchCount 5 '静默安装不启动向导'

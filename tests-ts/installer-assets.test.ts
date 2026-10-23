@@ -13,7 +13,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   const [wxs, setup, launcher, build, qwenPlugin, workbuddyPlugin] = await Promise.all([
     readFile("installer/Product.wxs", "utf8"),
     readFile("installer/setup.ps1", "utf8"),
-    readFile("installer/launch.cmd", "utf8"),
+    readFile("installer/launch.vbs", "utf8"),
     readFile("scripts/build-installer.ps1", "utf8"),
     readFile("plugins/qwenwork/plugin.json", "utf8"),
     readFile("plugins/workbuddy/plugin.json", "utf8"),
@@ -21,7 +21,9 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(wxs, /Scope="perUser"/);
   assert.match(wxs, /On="uninstall"/);
   assert.match(wxs, /LaunchWizard/);
+  assert.match(wxs, /launch\.vbs/);
   assert.match(launcher, /setup\.ps1/);
+  assert.match(launcher, /WindowStyle Hidden/);
   assert.match(build, /ProductVersion=\$installerVersion/);
   assert.match(build, /\$packageVersion\.Build \+ 1/);
   assert.match(setup, /22\.16\.0/);
@@ -35,7 +37,13 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.doesNotMatch(setup, /mu-agent-bridge@\d+\.\d+\.\d+/);
   assert.match(setup, /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
-  assert.match(setup, /Get-ChildItem -LiteralPath \$root -Filter \$app\.File -File -Recurse/);
+  assert.match(setup, /CheckedListBox/);
+  assert.match(setup, /DataGridViewComboBoxColumn/);
+  assert.match(setup, /\[void\]\$grid\.EndEdit\(\)/);
+  assert.match(setup, /\$grid\.Rows\.Add\(\$true, \$aid, \$null\)/);
+  assert.match(setup, /显示详细信息/);
+  assert.match(setup, /环境与桥接服务/);
+  assert.match(setup, /Get-ChildItem -LiteralPath \$root -Filter \$fileName -File -Recurse/);
   assert.match(setup, /api\/plugins\/\$agent\/config/);
   assert.match(setup, /TopMost = \$true/);
   assert.match(setup, /BringToFront\(\)/);
@@ -70,7 +78,7 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   const setup = await readFile("installer/setup.ps1", "utf8");
   const selectAid = setup.indexOf("$aid = Resolve-SetupAid");
   const detect = setup.indexOf("$agents = Invoke-RestMethod");
-  const bind = setup.indexOf("Invoke-AunCommand @('bind'");
+  const bind = setup.indexOf("Invoke-GuiBindingPlan @(");
   assert.ok(detect > 0 && detect < selectAid && selectAid < bind);
   assert.match(setup, /新 AID（示例：workbuddy11\.agentid\.cn）/);
   assert.match(setup, /Owner AID（示例：lihui7\.agentid\.cn）/);
@@ -89,9 +97,10 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.match(setup, /确认改为 \$agent？输入 YES 继续\"\)\.Trim\(\) -ne 'YES'/);
   assert.doesNotMatch(setup, /-cne 'YES'/);
   assert.match(setup, /qwenwork\.cn\/download/);
-  assert.match(setup, /检测到本机已有 AID/);
+  assert.match(setup, /选择本机已有 AID/);
   assert.match(setup, /IdentityConflictError/);
   assert.match(setup, /返回 AID 输入步骤/);
+  assert.match(setup, /MessageBox\]::Show\(\$script:WizardForm, \$message, 'AID 已注册'/);
   assert.match(setup, /transport = 'cdp'/);
   assert.match(setup, /workbuddy\/stop/);
 });
