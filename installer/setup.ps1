@@ -39,7 +39,7 @@ function Initialize-WizardGui {
     $status.SetBounds(246, 68, 540, 38)
     $form.Controls.Add($status)
     $detailsButton = New-Object System.Windows.Forms.Button
-    $detailsButton.Text = '显示详细信息'
+    $detailsButton.Text = '隐藏详细信息'
     $detailsButton.SetBounds(246, 112, 130, 30)
     $form.Controls.Add($detailsButton)
     $details = New-Object System.Windows.Forms.TextBox
@@ -48,7 +48,7 @@ function Initialize-WizardGui {
     $details.ScrollBars = 'Vertical'
     $details.Font = New-Object System.Drawing.Font('Consolas', 9)
     $details.SetBounds(246, 150, 550, 340)
-    $details.Visible = $false
+    $details.Visible = $true
     $form.Controls.Add($details)
     $detailsClick = {
         $details.Visible = -not $details.Visible
@@ -578,8 +578,12 @@ try {
     Stop-BridgeDaemons $bridgeCli
     Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
     Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'
-    & $npmCommand.Source install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit 2>&1 | ForEach-Object { Write-SetupLog ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw 'agent-bridge 安装失败。' }
+    # 在 cmd 内合并输出，避免 PowerShell 5.1 将 npm 的标准错误流警告提升为终止异常。
+    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit 2>&1' -f $npmCommand.Source
+    & $env:ComSpec /d /c $installCommand | ForEach-Object { Write-SetupLog ([string]$_) }
+    $npmExitCode = $LASTEXITCODE
+    Write-SetupLog "npm 安装退出码：$npmExitCode。"
+    if ($npmExitCode -ne 0) { throw "agent-bridge 安装失败，npm 退出码：$npmExitCode。" }
     Write-SetupLog 'npm 包安装完成。'
 
     Set-WizardStep 0 '正在启动桥接后台并等待 AUN 就绪。'

@@ -12,7 +12,32 @@ foreach ($name in @('Stop-BridgeDaemons', 'Invoke-AunCommand', 'Show-AidChooser'
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
 }
-function Write-SetupLog { param($Message) }
+function Write-SetupLog { param($Message) $script:setupMessages += [string]$Message }
+
+# 用真实 cmd 子进程验证 npm 标准错误流的警告不触发 PowerShell 提前中止。
+$installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'")
+$installEnd = $source.IndexOf("    Write-SetupLog 'npm 包安装完成。'", $installStart)
+if ($installStart -lt 0 -or $installEnd -lt 0) { throw '缺少 npm 安装流程。' }
+$installFlow = $source.Substring($installStart, $installEnd - $installStart)
+$npmFixtureRoot = Join-Path $env:TEMP ('npm 输出测试 ' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $npmFixtureRoot | Out-Null
+try {
+    $npmCommand = [pscustomobject]@{ Source = (Join-Path $npmFixtureRoot 'npm.cmd') }
+    foreach ($exitCode in @(0, 23)) {
+        $script:setupMessages = @()
+        [IO.File]::WriteAllText($npmCommand.Source, "@echo off`r`necho changed 92 packages`r`necho npm warn install-scripts test-warning 1>&2`r`necho warning-details 1>&2`r`nexit /b $exitCode`r`n", [Text.Encoding]::ASCII)
+        $installFailed = $false
+        try { Invoke-Expression $installFlow }
+        catch {
+            $installFailed = $true
+            if ($exitCode -eq 0) { throw "npm 警告导致成功安装被误判为失败：$($_.Exception.Message)" }
+            if ($_.Exception.Message -notmatch '23') { throw 'npm 安装失败没有保留真实退出码。' }
+        }
+        if ($installFailed -ne ($exitCode -ne 0)) { throw 'npm 安装结果与真实退出码不一致。' }
+        $messages = $script:setupMessages -join "`n"
+        if ($messages -notmatch 'changed 92 packages' -or $messages -notmatch 'test-warning' -or $messages -notmatch 'warning-details') { throw 'npm 输出没有完整写入详细日志。' }
+    }
+} finally { Remove-Item -LiteralPath $npmFixtureRoot -Recurse -Force }
 
 $previousLocalAppData = $env:LOCALAPPDATA
 $previousProgramFiles = $env:ProgramFiles
