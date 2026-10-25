@@ -1,4 +1,14 @@
 # 复用 DeepSeek Harness 桌面端登录账号的模型。
+# 新版 headless 默认禁用凭据及账号服务，桥接需要显式恢复才能复用桌面登录。
+- id: credentials
+  disabled: false
+
+- id: authorization
+  disabled: false
+
+- id: deepseek-account
+  disabled: false
+
 - id: agent-default-model
   config:
     provider: deepseek-account
