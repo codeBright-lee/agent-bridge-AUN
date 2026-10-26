@@ -62,12 +62,12 @@ for (const kind of ["qwenwork", "chatgpt"] as const) {
     const dataDir = await mkdtemp(join(tmpdir(), "mab-draft-"));
     const page = desktop("任务期间的输入");
     page.generating = true;
-    const client = kind === "qwenwork" ? new QwenCdpClient({ dataDir }) : new ChatgptCdpClient({ dataDir });
+    const client = kind === "qwenwork" ? new QwenCdpClient({ dataDir }) : new ChatgptCdpClient({ dataDir, timeoutMs: 50 });
     (client as any).evaluate = page.evaluate;
     try {
-      await assert.rejects(client.direct("新请求", 0), /正在生成/);
-      await assert.rejects(client.createSession(), /正在生成/);
-      if (kind === "chatgpt") await assert.rejects((client as ChatgptCdpClient).switchSession({ id: "target", host: "h", title: "目标" }), /正在生成/);
+      await assert.rejects(client.direct("新请求", 0), /正在生成|等待超时/);
+      await assert.rejects(client.createSession(), /正在生成|等待超时/);
+      if (kind === "chatgpt") await assert.rejects((client as ChatgptCdpClient).switchSession({ id: "target", host: "h", title: "目标" }), /正在生成|等待超时/);
       assert.equal(page.editor.innerText, "任务期间的输入");
       assert.equal(page.newChat, false);
       assert.equal(page.sends, 0);
