@@ -999,13 +999,14 @@ test("workbuddy 跨插件重启持久化已使用的会话 ID", async () => {
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("workbuddy 重载后活动桌面任务已变化时为原会话新建任务并继续", async () => {
+test("workbuddy 重载后恢复原桌面任务并继续同一会话", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-active-session-"));
   let creates = 0;
   let desktopId = "desktop-a";
   const client = {
     connect: async () => undefined, close() {}, connected: () => true,
     conversationId: async () => desktopId,
+    activateConversation: async (id: string) => { desktopId = id; },
     createTask: async () => { creates++; desktopId = `desktop-${creates}`; }, direct: async (task: string) => task,
   };
   const context = { dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } };
@@ -1022,8 +1023,9 @@ test("workbuddy 重载后活动桌面任务已变化时为原会话新建任务�
     desktopId = "desktop-b";
     const third = new WorkbuddyPlugin({ client });
     await third.activate(context);
-    assert.equal((await third.handle({ task: "桌面任务变化后继续", sessionId: "session-a" })).text, "桌面任务变化后继续");
-    assert.equal(creates, 2);
+    assert.equal((await third.handle({ task: "恢复原任务后继续", sessionId: "session-a" })).text, "恢复原任务后继续");
+    assert.equal(desktopId, "desktop-1");
+    assert.equal(creates, 1);
     await third.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });

@@ -52,8 +52,9 @@ export class WorkbuddyPlugin {
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private activeSessionId?: string;
-  /** 重载后桌面任务变化时，上一个活动会话可以在新任务中继续。 */
+  /** 重载后待恢复的会话身份。 */
   private recoverableSessionId?: string;
+  private recoverableConversationId?: string;
   private activeDesktopConversationId?: string;
   private desktopSessionValid = true;
   private readonly knownSessions = new Set<string>();
@@ -82,6 +83,7 @@ export class WorkbuddyPlugin {
     this.failure = undefined;
     this.activeSessionId = undefined;
     this.recoverableSessionId = undefined;
+    this.recoverableConversationId = undefined;
     this.activeDesktopConversationId = undefined;
     this.activeExpert = undefined;
     this.expertSession = false;
@@ -130,6 +132,7 @@ export class WorkbuddyPlugin {
       this.activeExpert = savedBinding.expert;
     } else if (savedBinding && this.sessionOperations.length) {
       this.recoverableSessionId = savedBinding.sessionId;
+      this.recoverableConversationId = savedBinding.conversationId;
     }
     if (config.dailyPoints !== false && this.client?.claimDailyPoints) {
       const hour = typeof config.dailyPointsHour === "number" ? config.dailyPointsHour : 9;
@@ -278,7 +281,16 @@ export class WorkbuddyPlugin {
       }
       return;
     }
-    if (this.knownSessions.has(sessionId) && this.recoverableSessionId !== sessionId) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+    if (this.knownSessions.has(sessionId)) {
+      if (this.recoverableSessionId !== sessionId || !this.recoverableConversationId || !this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+      await this.client.activateConversation(this.recoverableConversationId);
+      this.activeSessionId = sessionId;
+      this.activeDesktopConversationId = this.recoverableConversationId;
+      this.desktopSessionValid = true;
+      this.recoverableSessionId = undefined;
+      this.recoverableConversationId = undefined;
+      return;
+    }
     await this.createSession(sessionId);
   }
 
@@ -295,6 +307,7 @@ export class WorkbuddyPlugin {
     this.activeExpert = undefined;
     this.activeSessionId = sessionId;
     this.recoverableSessionId = undefined;
+    this.recoverableConversationId = undefined;
   }
 
   private async loadKnownSessions(directory: string): Promise<{ sessionIds: Set<string>; active?: { sessionId: string; conversationId: string; expert?: string | null } }> {

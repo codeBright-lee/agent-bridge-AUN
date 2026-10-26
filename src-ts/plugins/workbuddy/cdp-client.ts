@@ -25,6 +25,7 @@ export interface WorkbuddyClient {
   complete?(request: AgentRequest, expert?: string, newTask?: boolean): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
+  activateConversation?(conversationId: string): Promise<void>;
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
   historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean }>;
   connected(): boolean;
@@ -46,6 +47,18 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async conversationId(): Promise<string | undefined> {
     const value = await this.evaluate(`([...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_')))?.getAttribute('data-conversation-id')`);
     return typeof value === "string" && value.trim() ? value : undefined;
+  }
+  async activateConversation(conversationId: string): Promise<void> {
+    const id = conversationId.trim();
+    if (!id) throw new Error("WorkBuddy 会话标识不能为空");
+    const clicked = await this.evaluate(`(() => {
+      const item = [...document.querySelectorAll('[data-conversation-id]')].find(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)});
+      const button = item?.matches('[role="button"],button') ? item : item?.closest('[role="button"],button');
+      if (!button || button.getAttribute('aria-disabled') === 'true' || button.disabled) return false;
+      button.click(); return true;
+    })()`);
+    if (clicked !== true) throw new Error(`WorkBuddy 未找到会话 ${id}`);
+    await this.waitFor(`(() => [...document.querySelectorAll('[data-conversation-id]')].some(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)} && String(element.className).includes('_selected_')))()`, "WorkBuddy 原会话切换未完成");
   }
   async readHistorySnapshot(): Promise<WorkbuddyHistorySnapshot> {
     return await this.evaluate(`(() => {
