@@ -216,9 +216,10 @@ export class ControlServer {
           if (body.aid && (id === "dsh" || id === "qwenwork") && this.options.manager.get(id)?.record.status !== "ready") return this.json(res, 409, { error: "插件未启动" });
           const identity = this.identity();
           if (body.aid && !identity) return this.json(res, 409, { error: "请先安装并启动 AUN 插件，才能关联 AID" });
+          if (!body.aid && identity) return this.json(res, 400, { error: "请使用 AUN 身份页指定要解除关联的 AID" });
           try {
             if (identity) await identity.bind(id, body.aid, this.address!.port);
-            await this.options.manager.setAid(id, body.aid);
+            else await this.options.manager.setAid(id, body.aid);
             this.options.manager.log("info", "AID 关联已保存", { aid: body.aid, pluginId: id });
           } catch (error) { this.options.manager.log("error", "AID 关联失败", { aid: body.aid, pluginId: id, error: error instanceof Error ? error.message : String(error) }); throw error; }
           return this.json(res, 200, { ok: true });

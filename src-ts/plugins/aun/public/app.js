@@ -28,7 +28,6 @@
       const [identities, plugins, config] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config")]);
       agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent");
       if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
-      await Promise.all(agents.map(async (agent) => { agent.configAid = (await request(`/api/plugins/${encodeURIComponent(agent.id)}/config`)).aid || ""; }));
       if (refreshForm) {
         for (const key of ["allow_from", "aun_path"]) configForm.elements[key].value = config[key] || "";
         configForm.elements.encryption_seed.value = "";
@@ -40,7 +39,7 @@
         for (const aid of values) {
           if (seen.has(aid)) continue;
           seen.add(aid);
-          entries.push({ aid, label, group, bound: identities.bindings?.[aid] || agents.find((agent) => agent.id && agent.configAid === aid)?.id || "", time: Date.parse(identities.bindingTimes?.[aid] || "") || 0 });
+          entries.push({ aid, label, group, bound: identities.bindings?.[aid] || "", time: Date.parse(identities.bindingTimes?.[aid] || "") || 0 });
         }
       }
       entries.sort((a, b) => Number(Boolean(b.bound)) - Number(Boolean(a.bound)) || a.group - b.group || b.time - a.time || a.aid.localeCompare(b.aid));
@@ -49,7 +48,7 @@
           for (const value of [aid, label, bound || "未关联"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
           const cell = document.createElement("td"); const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
           select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
-          select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); };
+          select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
           cell.append(select); row.append(cell); list.append(row);
       }
       if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }
@@ -62,6 +61,12 @@
       await request(`/api/plugins/${encodeURIComponent(pluginId)}/aid`, "PATCH", { aid });
       await load(); notify("关联成功", `${aid} 已关联 ${pluginId}`);
     } catch (error) { notify("关联失败", errorMessage(error), true); }
+  }
+  async function unbind(aid) {
+    try {
+      await request("/api/plugins/aun/unbind", "POST", { aid });
+      await load(); notify("解除关联成功", `${aid} 已解除关联`);
+    } catch (error) { notify("解除关联失败", errorMessage(error), true); }
   }
   createForm.onsubmit = (event) => { event.preventDefault(); const aid = createForm.elements.aid.value.trim(); const owner = createForm.elements.ownerAid.value.trim();
     show("正在创建 AID 并连接，请稍候……");

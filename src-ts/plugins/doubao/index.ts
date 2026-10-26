@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.20",
+  version: "1.0.21",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",

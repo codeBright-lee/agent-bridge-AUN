@@ -49,6 +49,13 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /\[void\]\$grid\.EndEdit\(\)/);
   assert.match(setup, /\$grid\.Rows\.Add\(\$true, \$aid, \$null\)/);
   assert.match(setup, /显示详细信息/);
+  assert.match(setup, /WizardBusyTimer/);
+  assert.match(setup, /timer\.Interval = 120/);
+  assert.match(setup, /◴/);
+  assert.match(setup, /function Wait-WizardTask/);
+  assert.match(setup, /DownloadFileTaskAsync/);
+  assert.match(setup, /while \(-not \$process\.HasExited\)/);
+  assert.match(setup, /Application\]::DoEvents\(\)/);
   assert.match(setup, /环境与桥接服务/);
   assert.match(setup, /Get-ChildItem -LiteralPath \$root -Filter \$fileName -File -Recurse/);
   assert.match(setup, /api\/plugins\/\$agent\/config/);
@@ -104,6 +111,10 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.match(setup, /taskkill\.exe \/PID/);
   assert.match(setup, /function Stop-BridgeDaemons/);
   assert.match(setup, /api\/plugins\/aun\/commands/);
+  const bindingFlow = setup.slice(setup.indexOf('function Invoke-GuiBindingPlan'), setup.indexOf('\ntry {\n    Initialize-WizardGui'));
+  assert.match(bindingFlow, /api\/plugins\/aun\/identities/);
+  assert.match(bindingFlow, /Method Patch -Uri "http:\/\/127\.0\.0\.1:\$port\/api\/plugins\/\$agent\/aid"/);
+  assert.doesNotMatch(bindingFlow, /Invoke-AunCommand @\('(?:list|bind)'/);
   assert.doesNotMatch(setup, /Invoke-Mab/);
   assert.match(setup, /Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启'\)\.Trim\(\) -ne 'YES'/);
   assert.match(setup, /确认改为 \$agent？输入 YES 继续\"\)\.Trim\(\) -ne 'YES'/);

@@ -468,15 +468,16 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
     await manager.discover(); await manager.start("qwenwork"); await manager.start("aun");
     let reply = "";
     const ingress = (globalThis as any).testIngress;
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
+    await assert.rejects(ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "无目标", reply: async () => {} }), /必须明确关联 Agent/);
+    await ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
     assert.equal(reply, "回复:你好");
     const forwarded: string[] = [];
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "中间消息", reply: async (text: string) => { forwarded.push(text); } });
+    await ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer.agentid.pub", text: "中间消息", reply: async (text: string) => { forwarded.push(text); } });
     assert.deepEqual(forwarded, ["请补充视频时长", "已完成"]);
     const images: any[] = [];
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
+    await ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
     assert.equal(images[0].filename, "cat.png"); assert.deepEqual([...images[0].data], [137, 80, 78, 71, 13, 10, 26, 10]);
-    await assert.rejects(ingress.publish({ channel: "aun", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
+    await assert.rejects(ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
     await manager.stop("aun"); await manager.stop("qwenwork");
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });

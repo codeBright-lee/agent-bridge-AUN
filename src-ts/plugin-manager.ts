@@ -282,6 +282,7 @@ export class PluginManager {
             if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
             const trustedChannel = loaded.record.type === "channel" && (id === "aun" || id === "feishu");
             if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
+            if (id === "aun" && !message.agentPlugin) throw new AgentError("AUN 消息必须明确关联 Agent");
             const target = message.agentPlugin || "qwenwork";
             if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");

@@ -215,7 +215,9 @@ test("创建和关联身份由通道插件执行", async () => {
     const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }) });
     assert.equal(bound.status, 200);
     assert.deepEqual(calls[1], ["dsh", "new.agentid.cn", address.port]);
-    assert.deepEqual(calls[2], ["dsh", "new.agentid.cn"]);
+    assert.equal(calls.length, 2, "AUN 关联不得改写 Agent 插件的全局 AID 配置");
+    const broadUnbind = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "" }) });
+    assert.equal(broadUnbind.status, 400, "解绑必须指定 AID");
   } finally { await server.stop(); }
 });
 

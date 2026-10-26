@@ -4,6 +4,8 @@ $script:SetupLog = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\setup.log'
 New-Item -ItemType Directory -Force (Split-Path $script:SetupLog) | Out-Null
 $script:WizardForm = $null
 $script:WizardDetails = $null
+$script:WizardBusyTimer = $null
+$script:WizardBusyLabel = $null
 function Write-SetupLog {
     param([string]$Message)
     $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Message"
@@ -36,8 +38,15 @@ function Initialize-WizardGui {
     $form.Controls.Add($heading)
     $status = New-Object System.Windows.Forms.Label
     $status.Text = '正在启动…'
-    $status.SetBounds(246, 68, 540, 38)
+    $status.SetBounds(246, 68, 510, 38)
     $form.Controls.Add($status)
+    $busy = New-Object System.Windows.Forms.Label
+    $busy.Text = '⟳'
+    $busy.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 17, [System.Drawing.FontStyle]::Bold)
+    $busy.ForeColor = [System.Drawing.Color]::FromArgb(0, 120, 215)
+    $busy.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+    $busy.SetBounds(770, 65, 30, 34)
+    $form.Controls.Add($busy)
     $detailsButton = New-Object System.Windows.Forms.Button
     $detailsButton.Text = '隐藏详细信息'
     $detailsButton.SetBounds(246, 112, 130, 30)
@@ -62,6 +71,17 @@ function Initialize-WizardGui {
     $script:WizardDetails = $details
     $script:WizardSteps = $steps
     $script:WizardStatus = $status
+    $script:WizardBusyLabel = $busy
+    $timer = New-Object System.Windows.Forms.Timer
+    $timer.Interval = 120
+    $timer.Add_Tick({
+        if (-not $script:WizardBusyLabel -or $script:WizardBusyLabel.IsDisposed) { return }
+        $script:WizardBusyLabel.Text = @('◴', '◷', '◶', '◵')[$script:WizardBusyFrame % 4]
+        $script:WizardBusyFrame++
+    }.GetNewClosure())
+    $script:WizardBusyFrame = 0
+    $script:WizardBusyTimer = $timer
+    $timer.Start()
     [System.Windows.Forms.Application]::DoEvents()
 }
 
@@ -70,6 +90,54 @@ function Set-WizardStep {
     if ($script:WizardSteps) { $script:WizardSteps.SelectedIndex = $Index }
     if ($script:WizardStatus) { $script:WizardStatus.Text = $Message }
     [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Wait-WizardTask {
+    param([System.Threading.Tasks.Task]$Task)
+    while (-not $Task.IsCompleted) {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+    }
+    $Task.GetAwaiter().GetResult()
+}
+
+function Invoke-WizardDownloadFile {
+    param([string]$Url, [string]$Path)
+    $client = New-Object System.Net.WebClient
+    try { Wait-WizardTask ($client.DownloadFileTaskAsync([uri]$Url, $Path)) }
+    finally { $client.Dispose() }
+}
+
+function Invoke-WizardDownloadString {
+    param([string]$Url)
+    $client = New-Object System.Net.WebClient
+    try { return Wait-WizardTask ($client.DownloadStringTaskAsync([uri]$Url)) }
+    finally { $client.Dispose() }
+}
+
+function Invoke-WizardNpmInstall {
+    param([string]$NpmPath)
+    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit' -f $NpmPath
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $env:ComSpec
+    $startInfo.Arguments = "/d /c $installCommand"
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    if (-not $process.Start()) { throw '无法启动 npm 安装进程。' }
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    while (-not $process.HasExited) {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+        $process.Refresh()
+    }
+    $process.WaitForExit()
+    foreach ($line in (($stdout.GetAwaiter().GetResult() -split '\r?\n') + ($stderr.GetAwaiter().GetResult() -split '\r?\n') | Where-Object { $_ })) { Write-SetupLog $line }
+    return $process.ExitCode
 }
 
 function Show-WizardInput {
@@ -226,7 +294,6 @@ function Show-BindingPlan {
     $newAid.Add_Click($newAidClick)
     $okClick = {
         [void]$grid.EndEdit()
-        $usedAgents = @{}
         $plan = @()
         foreach ($row in $grid.Rows) {
             if (-not [bool]$row.Cells[0].Value) { continue }
@@ -234,8 +301,6 @@ function Show-BindingPlan {
             $agentLabel = [string]$row.Cells[2].Value
             if (-not $agentLabel) { [System.Windows.Forms.MessageBox]::Show($dialog, "请选择 $aid 要关联的办公客户端。", '关联配置不完整') | Out-Null; return }
             $agentId = $agentLabels[$agentLabel]
-            if ($usedAgents.ContainsKey($agentId)) { [System.Windows.Forms.MessageBox]::Show($dialog, "客户端 $agentLabel 只能关联一个 AID。", '关联配置重复') | Out-Null; return }
-            $usedAgents[$agentId] = $true
             $plan += [pscustomobject]@{ Aid = $aid; Agent = $agentId }
         }
         if (-not $plan.Count) { [System.Windows.Forms.MessageBox]::Show($dialog, '请至少勾选一行 AID。', '关联配置不完整') | Out-Null; return }
@@ -493,11 +558,12 @@ function Invoke-GuiBindingPlan {
             Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/$agent/start" -TimeoutSec 120 | Out-Null
             $agentState = (Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $agent | Select-Object -First 1
             if (-not $agentState -or $agentState.status -ne 'ready') { throw "$($agentState.displayName) 尚未就绪：$($agentState.message)" }
-            $list = Invoke-AunCommand @('list') $port
-            $existingBinding = $list.data.bindings.$aid
+            $aunState = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
+            $existingBinding = $aunState.bindings.$aid
             if ($existingBinding -and $existingBinding -ne $agent -and -not (Show-WizardConfirm "AID $aid 当前绑定到 $existingBinding，是否改为 $agent？")) { throw '用户取消了绑定变更。' }
             Write-SetupLog "步骤：关联 AID $aid 到 $agent。"
-            Invoke-AunCommand @('bind', $aid, $agent) $port | Out-Null
+            $bindingBody = @{ aid = $aid } | ConvertTo-Json -Depth 3
+            Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/aid" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bindingBody)) -TimeoutSec 120 | Out-Null
             $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
             if ($bindings.bindings.$aid -ne $agent) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
             Write-SetupLog '步骤：发送安装验证消息（独立新会话）。'
@@ -535,8 +601,8 @@ try {
         $version = '22.16.0'
         $archive = Join-Path $env:TEMP "node-v$version-win-x64.zip"
         $extract = Join-Path $env:TEMP "node-v$version-win-x64"
-        Invoke-WebRequest "https://nodejs.org/dist/v$version/node-v$version-win-x64.zip" -UseBasicParsing -OutFile $archive
-        $checksums = (Invoke-WebRequest "https://nodejs.org/dist/v$version/SHASUMS256.txt" -UseBasicParsing).Content
+        Invoke-WizardDownloadFile "https://nodejs.org/dist/v$version/node-v$version-win-x64.zip" $archive
+        $checksums = Invoke-WizardDownloadString "https://nodejs.org/dist/v$version/SHASUMS256.txt"
         $expected = ($checksums -split '\r?\n' | Where-Object { $_ -match "  node-v$([regex]::Escape($version))-win-x64\.zip$" }) -split '\s+'
         if (-not $expected[0] -or (Get-FileHash $archive -Algorithm SHA256).Hash -ine $expected[0]) { throw 'Node.js 安装包校验失败。' }
         Expand-Archive -Path $archive -DestinationPath $env:TEMP -Force
@@ -570,10 +636,7 @@ try {
     Stop-BridgeDaemons $bridgeCli
     Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
     Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'
-    # 在 cmd 内合并输出，避免 PowerShell 5.1 将 npm 的标准错误流警告提升为终止异常。
-    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit 2>&1' -f $npmCommand.Source
-    & $env:ComSpec /d /c $installCommand | ForEach-Object { Write-SetupLog ([string]$_) }
-    $npmExitCode = $LASTEXITCODE
+    $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source
     Write-SetupLog "npm 安装退出码：$npmExitCode。"
     if ($npmExitCode -ne 0) { throw "agent-bridge 安装失败，npm 退出码：$npmExitCode。" }
     Write-SetupLog 'npm 包安装完成。'
@@ -586,6 +649,7 @@ try {
     $deadline = (Get-Date).AddSeconds(180)
     $address = $null
     do {
+        [System.Windows.Forms.Application]::DoEvents()
         try {
             $candidate = Get-Content -Raw $addressPath | ConvertFrom-Json
             if ($candidate.pid -ne $daemon.Id) { throw '等待本次启动的后台写入地址。' }
@@ -688,17 +752,20 @@ try {
             if (-not $agentState -or $agentState.status -ne 'ready') { throw "$($agentState.displayName) 尚未就绪：$($agentState.message)" }
 
             if ($aid) {
-                $list = Invoke-AunCommand @('list') $port
-                $existingBinding = $list.data.bindings.$aid
+                $aunState = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
+                $existingBinding = $aunState.bindings.$aid
                 if ($existingBinding -and $existingBinding -ne $agent) {
                     if ((Read-Host "AID 当前绑定到 $existingBinding，确认改为 $agent？输入 YES 继续").Trim() -ne 'YES') { throw '用户取消了绑定变更。' }
                 }
                 Write-SetupLog "步骤：关联 AID $aid 到 $agent（后台端口：$port）。"
-                try { Invoke-AunCommand @('bind', $aid, $agent) $port | Out-Null }
-                catch { throw "AID 关联失败（$agent）：$($_.Exception.Message)" }
+                $bindingBody = @{ aid = $aid } | ConvertTo-Json -Depth 3
+                try { Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/aid" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bindingBody)) -TimeoutSec 120 | Out-Null }
+                catch {
+                    $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+                    throw "AID 关联失败（$agent）：$detail"
+                }
                 $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
-                $agentConfig = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -TimeoutSec 15
-                if ($bindings.bindings.$aid -ne $agent -or $agentConfig.aid -ne $aid) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
+                if ($bindings.bindings.$aid -ne $agent) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
                 $usedAids += $aid
                 Write-SetupLog "AID 已关联：$aid -> $agent。"
             }

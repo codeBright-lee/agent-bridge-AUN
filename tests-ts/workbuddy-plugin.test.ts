@@ -855,7 +855,7 @@ test("workbuddy CDP 新建核验新身份或空白首页，拒绝旧任务和残
       querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? home && clicked ? [] : [{ className: "_selected_old", getAttribute: () => conversationId }] : [button],
       querySelector: () => editor,
     };
-    const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+    const client = new WorkbuddyCdpClient({ timeoutMs: 50 });
     const evaluator = client as unknown as { evaluate(expression: string): Promise<unknown>; pendingInteraction: unknown; pendingInteractionCleanup?: string[]; cleanupTemporaryFiles(paths: readonly string[]): Promise<void> };
     evaluator.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
     evaluator.pendingInteraction = { prompt: "请选择项目", options: ["项目甲"], sessionId: "old-session" };
@@ -887,6 +887,23 @@ test("workbuddy CDP 新建接受旧任务退回无 ID 落地页及已在落地�
     internal.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "file:///D:/WorkBuddy/index.html?login=private#state" } });
     await client.createTask();
   }
+});
+
+test("workbuddy CDP 通过无障碍名称识别无可见文字的新建任务图标", async () => {
+  let conversationId: string | null = "old-conversation";
+  let messages = 1;
+  const button = { textContent: "", getAttribute: (name: string) => name === "aria-label" ? "新建任务" : null, disabled: false, click: () => { conversationId = null; messages = 0; }, getClientRects: () => [{}] };
+  const editor = { innerText: "今天帮你做些什么？", querySelector: () => conversationId === null ? {} : null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [] : [button],
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
+  await client.createTask();
+  assert.equal(conversationId, null);
+  assert.equal(messages, 0);
 });
 
 test("workbuddy CDP 新建不接受缺少任务身份的旧消息界面直接清空", async () => {
