@@ -308,6 +308,8 @@
             const status = document.createElement("span");
             status.className = `status status-${plugin.status}`;
             status.textContent = plugin.status;
+            if (plugin.type === "agent")
+                type.textContent += ` · ${{ cli: "CLI", cdp: "CDP" }[plugin.manifest?.executionMode ?? ""] ?? "未声明"}`;
             const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
             if (dependencies.length) {
                 const detail = document.createElement("small");
@@ -340,6 +342,8 @@
             }
             const controls = document.createElement("td");
             controls.className = "controls";
+            if (plugin.manifest?.executionMode === "cli")
+                controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
             if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) {
                 controlsUpgrade(plugin.id);
                 controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); }));
@@ -367,6 +371,36 @@
             pluginsNode.append(row);
         }
     }
+    let configuringCli = "";
+    async function configureCli(plugin) {
+        const config = await request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`);
+        configuringCli = plugin.id;
+        node("#cli-config-title").textContent = `${plugin.displayName} 配置`;
+        node("#cli-config-cwd").value = config.cwd ?? "";
+        node("#cli-config-executable").value = config.executablePath ?? "";
+        node("#cli-config-timeout").value = String(config.timeoutMs ?? 240000);
+        node("#cli-config-error").hidden = true;
+        node("#cli-config-dialog").showModal();
+    }
+    node("#cli-config-cancel").onclick = () => node("#cli-config-dialog").close();
+    node("#cli-config-form").onsubmit = event => {
+        event.preventDefault();
+        const save = node("#cli-config-save");
+        save.disabled = true;
+        void request(`/api/plugins/${encodeURIComponent(configuringCli)}/config`, "PATCH", {
+            cwd: node("#cli-config-cwd").value.trim(),
+            executablePath: node("#cli-config-executable").value.trim(),
+            timeoutMs: Number(node("#cli-config-timeout").value),
+        }).then(() => {
+            node("#cli-config-dialog").close();
+            showResult("CLI 配置已保存", "请启动插件，然后在 Channel 设置中关联 AID。", false);
+            return load(false);
+        }).catch(cause => {
+            const detail = node("#cli-config-error");
+            detail.textContent = String(cause);
+            detail.hidden = false;
+        }).finally(() => { save.disabled = false; });
+    };
     function renderMessages(messages) {
         messagesNode.replaceChildren();
         messagesEmpty.hidden = messages.length > 0;

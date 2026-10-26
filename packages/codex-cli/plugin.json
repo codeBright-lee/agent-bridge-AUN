@@ -1,0 +1,15 @@
+{
+  "id": "codex-cli",
+  "version": "1.0.0",
+  "type": "agent",
+  "executionMode": "cli",
+  "displayName": "Codex CLI",
+  "entry": "dist/src-ts/plugins/codex-cli/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json"
+}

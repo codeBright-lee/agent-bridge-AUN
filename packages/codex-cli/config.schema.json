@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "title": "Codex CLI 配置",
+  "required": [
+    "cwd"
+  ],
+  "properties": {
+    "executablePath": {
+      "type": "string",
+      "title": "CLI 程序路径",
+      "description": "可选；留空时从后台运行用户的 PATH 查找 codex。支持原生程序和 npm 安装入口。"
+    },
+    "cwd": {
+      "type": "string",
+      "minLength": 1,
+      "title": "工作目录",
+      "description": "必须填写已存在的绝对目录，例如 C:\\Users\\用户名\\projects\\demo；沿用该工程的 CLI 配置与权限。"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "default": 240000,
+      "title": "任务超时（毫秒）"
+    },
+    "aid": {
+      "type": "string",
+      "title": "关联 AID",
+      "description": "通过通道设置关联，例如 example.agentid.cn。"
+    }
+  },
+  "additionalProperties": false,
+  "x-agent-bridge": {
+    "reload": "reload"
+  }
+}

@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import CodexCliPlugin from "../src-ts/plugins/codex-cli";
+import ClaudeCliPlugin from "../src-ts/plugins/claude-cli";
+import { resolveWindowsCliShim } from "../src-ts/plugins/local-cli/agent";
+import { validateManifest } from "../src-ts/plugin-manifest";
+import type { PluginContext } from "../src-ts/plugin";
+
+const fixture = String.raw`
+const fs = require('node:fs'); const {randomUUID}=require('node:crypto');
+const args=process.argv.slice(2);
+if(args.includes('--version')) { console.log('1.0.0'); process.exit(0); }
+if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume'); process.exit(0); }
+let input=''; process.stdin.setEncoding('utf8'); process.stdin.on('data',x=>input+=x);
+process.stdin.on('end',()=>{
+ fs.appendFileSync('calls.jsonl',JSON.stringify({args,input})+'\n');
+ if(input==='hang') {setInterval(()=>{},1000); return;}
+ if(input==='login') {console.error('not logged in: TOKEN=secret-value'); process.exit(7);}
+ if(input==='permission') {console.error('permission denied EACCES'); process.exit(9);}
+ if(input==='structured-error') { if(args[0]==='exec') console.log(JSON.stringify({type:'turn.failed',error:{message:'E_AUTH_42 登录失败'}})); else console.log(JSON.stringify({type:'result',is_error:true,errors:['E_AUTH_42 登录失败']})); return; }
+ if(input==='malformed') {console.log('{}'); return;}
+ const codex=args[0]==='exec'; const resume=codex?args.indexOf('resume'):args.indexOf('--resume');
+ let id=resume>=0?args[resume+1]:randomUUID();
+ if(input==='wrong-session') id=randomUUID();
+ const file=id+'.json'; let memory=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):'';
+ if(input.startsWith('remember ')) memory=input.slice(9);
+ fs.writeFileSync(file,JSON.stringify(memory)); const text=input==='recall'?memory:input;
+ if(codex) {console.log(JSON.stringify({type:'thread.started',thread_id:id})); console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}})); console.log(JSON.stringify({type:'turn.completed'}));}
+ else console.log(JSON.stringify({type:'result',session_id:id,result:text,is_error:false}));
+});
+`;
+async function setup(t: { after(fn: () => Promise<void>): void }) {
+  const root = await mkdtemp(join(tmpdir(), "mab-cli-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const executablePath = join(root, "模拟 CLI.cjs"); await writeFile(executablePath, fixture);
+  const context = { config: { executablePath, cwd: root, timeoutMs: 2000 }, dataDir: join(root, "state"), logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext;
+  return { root, context };
+}
+for (const [name, Constructor] of [["Codex", CodexCliPlugin], ["Claude", ClaudeCliPlugin]] as const) {
+  test(`${name} 隔离双会话、精确恢复、重载和新建，不覆盖模型及权限`, async t => {
+    const { root, context } = await setup(t); let plugin = new Constructor();
+    await plugin.activate(context);
+    assert.equal((await plugin.health()).status, "ready");
+    assert.equal((await plugin.handle({ task: "remember 甲", sessionId: "peer-a", newSession: true })).sessionId, "peer-a");
+    await plugin.handle({ task: "remember 乙", sessionId: "peer-b", newSession: true });
+    await plugin.deactivate("reload"); plugin = new Constructor(); await plugin.activate(context);
+    assert.equal((await plugin.handle({ task: "recall", sessionId: "peer-a" })).text, "甲");
+    assert.equal((await plugin.handle({ task: "recall", sessionId: "peer-b" })).text, "乙");
+    const next = await plugin.controlSession({ operation: "new", sessionId: "peer-a" });
+    assert.notEqual(next.sessionId, "peer-a");
+    await plugin.handle({ task: "remember 新", sessionId: next.sessionId, newSession: true });
+    assert.equal((await plugin.handle({ task: "recall", sessionId: "peer-b" })).text, "乙");
+    const prompt = '你好 "$HOME" `whoami`\n第二行';
+    assert.equal((await plugin.handle({ task: prompt, sessionId: "peer-b" })).text, prompt);
+    const calls = (await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n").map(x => JSON.parse(x));
+    assert.equal(calls.at(-1).input, prompt);
+    for (const call of calls) assert.ok(!call.args.some((x: string) => /model|bypass|dangerously|--last|--continue/.test(x)));
+    assert.ok(calls[2].args.includes("resume") || calls[2].args.includes("--resume"));
+    await plugin.deactivate("stop");
+  });
+  test(`${name} 同会话串行、附件拒绝、原生错误码及存储校验`, async t => {
+    const { root, context } = await setup(t); let plugin = new Constructor(); await plugin.activate(context);
+    const [first, second] = await Promise.all([
+      plugin.handle({ task: "remember 串行", sessionId: "same" }),
+      plugin.handle({ task: "recall", sessionId: "same" }),
+    ]);
+    assert.equal(first.sessionId, second.sessionId); assert.equal(second.text, "串行");
+    await assert.rejects(plugin.handle({ task: "附件", attachments: [{ kind: "file", data: new Uint8Array([1]), filename: "a.txt", contentType: "text/plain" }] }), /不支持附件/);
+    await assert.rejects(plugin.handle({ task: "structured-error", sessionId: "same" }), /E_AUTH_42/);
+    assert.equal((await plugin.handle({ task: "recall", sessionId: "same" })).text, "串行");
+    await plugin.deactivate("reload");
+    await writeFile(join(context.dataDir, "cli-sessions.json"), JSON.stringify({ version: 1, sessions: [["same", "invalid-native-id"]] }));
+    plugin = new Constructor(); await assert.rejects(plugin.activate(context), /会话映射文件无效/);
+    assert.equal((await plugin.health()).status, "failed");
+    const calls = (await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n");
+    assert.equal(calls.length, 4, "启动探测及附件失败不能调用模型");
+  });
+  test(`${name} 失败信息、诊断脱敏、超时和停止`, async t => {
+    const { context } = await setup(t); const plugin = new Constructor(); await plugin.activate(context);
+    await assert.rejects(plugin.handle({ task: "login" }), error => /7.*登录|登录.*7/.test(String(error)) && !String(error).includes("secret-value"));
+    await assert.rejects(plugin.handle({ task: "permission" }), /EACCES/);
+    await assert.rejects(plugin.handle({ task: "malformed" }), /会话|输出/);
+    await plugin.handle({ task: "remember 保留", sessionId: "a" });
+    await assert.rejects(plugin.handle({ task: "wrong-session", sessionId: "a" }), /会话.*不一致/);
+    assert.equal((await plugin.handle({ task: "recall", sessionId: "a" })).text, "保留");
+    await assert.rejects(plugin.handle({ task: "hang", timeoutMs: 100 }), /超时/);
+    const running = assert.rejects(plugin.handle({ task: "hang" }), /停止/);
+    await new Promise(resolve => setTimeout(resolve, 100)); await plugin.deactivate("stop"); await running;
+    await assert.rejects(plugin.handle({ task: "recall" }), /未启动|停止/);
+  });
+}
+test("配置无效和 CLI 未安装时不冒充就绪", async t => {
+  const { context } = await setup(t); const plugin = new CodexCliPlugin();
+  await assert.rejects(plugin.activate({ ...context, config: {} }), /工作目录/);
+  await assert.rejects(plugin.activate({ ...context, config: { cwd: context.config.cwd, executablePath: "/不存在的程序" } }), /未找到|ENOENT/);
+  assert.equal((await plugin.health()).status, "failed");
+});
+test("Windows npm 包装解析到 Node 入口，保留空格中文路径", async t => {
+  const { root } = await setup(t); const file = join(root, "node_modules", "@openai", "codex", "bin", "codex.js");
+  await mkdir(join(root, "node_modules", "@openai", "codex", "bin"), { recursive: true }); await writeFile(file, "");
+  await writeFile(join(root, "node_modules", "@openai", "codex", "package.json"), JSON.stringify({ bin: { codex: "bin/codex.js" } }));
+  const result = await resolveWindowsCliShim(join(root, "codex.cmd"), "codex");
+  assert.deepEqual(result, { command: process.execPath, args: [file] });
+});
+test("运行方式保留并校验，旧清单不强制声明", () => {
+  const manifest = { id: "old-agent", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] };
+  assert.equal(validateManifest({ ...manifest, executionMode: "cli" }).executionMode, "cli");
+  assert.equal(validateManifest(manifest).executionMode, undefined);
+  assert.throws(() => validateManifest({ ...manifest, executionMode: "shell" }), /运行方式/);
+});
+test("Windows Claude 新版 npm 原生入口和包路径边界", async t => {
+  const { root } = await setup(t); const packageRoot = join(root, "node_modules", "@anthropic-ai", "claude-code");
+  await mkdir(join(packageRoot, "bin"), { recursive: true });
+  const file = join(packageRoot, "bin", "claude.exe"); await writeFile(file, "");
+  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ bin: { claude: "bin/claude.exe" } }));
+  assert.deepEqual(await resolveWindowsCliShim(join(root, "claude.cmd"), "claude"), { command: file, args: [] });
+  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ bin: { claude: "../escape.exe" } }));
+  await assert.rejects(resolveWindowsCliShim(join(root, "claude.cmd"), "claude"), /入口.*路径|路径.*入口/);
+});
+test("Windows 工程本地 node_modules/.bin 包装可定位同级 npm 包", async t => {
+  const { root } = await setup(t); const modules = join(root, "node_modules");
+  const packageRoot = join(modules, "@openai", "codex");
+  await mkdir(join(packageRoot, "bin"), { recursive: true }); await mkdir(join(modules, ".bin"));
+  const file = join(packageRoot, "bin", "codex.js"); await writeFile(file, "");
+  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ bin: { codex: "bin/codex.js" } }));
+  assert.deepEqual(await resolveWindowsCliShim(join(modules, ".bin", "codex.cmd"), "codex"), { command: process.execPath, args: [file] });
+});
+test("结构化失败诊断不能泄露 URL 路径中的 webhook 凭据", async () => {
+  const plugin = new ClaudeCliPlugin();
+  assert.throws(() => (plugin as any).parse(JSON.stringify({ type: "result", is_error: true, errors: ["E_HTTP: https://hooks.slack.com/services/T000/B000/FAKE_SECRET_VALUE?token=private"] })), error =>
+    String(error).includes("E_HTTP") && !String(error).includes("FAKE_SECRET_VALUE") && !String(error).includes("private"));
+});
+test("Codex 可恢复的错误事件以最终 turn.completed 判断成功", () => {
+  const plugin = new CodexCliPlugin();
+  const id = "10000000-0000-4000-8000-000000000001";
+  const events = [
+    { type: "thread.started", thread_id: id },
+    { type: "error", message: "Reconnecting... 1/5" },
+    { type: "item.completed", item: { type: "agent_message", text: "正确回复" } },
+    { type: "turn.completed" },
+  ];
+  assert.deepEqual((plugin as any).parse(events.map(event => JSON.stringify(event)).join("\n")), { id, text: "正确回复" });
+  assert.throws(() => (plugin as any).parse(events.slice(0, 2).map(event => JSON.stringify(event)).join("\n")), /Reconnecting/);
+});

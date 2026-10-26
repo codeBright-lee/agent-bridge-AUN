@@ -1,0 +1,233 @@
+import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { constants } from "node:fs";
+import { access, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
+import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import type { Plugin, PluginContext, PluginHealth } from "../../plugin";
+import type { PluginManifest } from "../../plugin-manifest";
+
+type Provider = "codex" | "claude";
+type Command = { command: string; args: string[] };
+const nativeId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const maximumOutput = 4 * 1024 * 1024;
+function diagnostic(value: string): string {
+  return value.replace(/\b(?:Bearer\s+)[^\s"']+/gi, "Bearer [已隐藏]")
+    .replace(/((?:[\w-]*(?:token|secret|password|api[_-]?key)[\w-]*)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, "$1[已隐藏]")
+    .replace(/\b(?:sk-|npm_)[A-Za-z0-9_-]+/g, "[已隐藏]")
+    .replace(/https?:\/\/[^\s"']+/g, text => { try { const url = new URL(text); return `${url.origin}/[路径已隐藏]`; } catch { return "[地址已隐藏]"; } })
+    .slice(0, 2000);
+}
+
+export async function resolveWindowsCliShim(file: string, provider: Provider): Promise<Command> {
+  const modules = basename(dirname(file)) === ".bin" ? dirname(dirname(file)) : join(dirname(file), "node_modules");
+  const root = join(modules, ...(provider === "codex" ? ["@openai", "codex"] : ["@anthropic-ai", "claude-code"]));
+  const metadata = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  const entry = typeof metadata.bin === "string" ? metadata.bin : metadata.bin?.[provider];
+  if (typeof entry !== "string" || !entry) throw new Error("npm CLI 包未声明可执行入口");
+  const target = resolve(root, entry), path = relative(root, target);
+  if (isAbsolute(entry) || path === ".." || path.startsWith(`..${sep}`)) throw new Error("npm CLI 入口路径超出包目录");
+  if (!(await stat(target)).isFile()) throw new Error("npm CLI 入口不是文件");
+  await access(target, constants.R_OK);
+  if ([".js", ".cjs", ".mjs"].includes(extname(target))) return { command: process.execPath, args: [target] };
+  if (extname(target).toLowerCase() !== ".exe") throw new Error("npm CLI 入口必须是原生 exe 或 Node 脚本");
+  return { command: target, args: [] };
+}
+async function executable(provider: Provider, configured?: string): Promise<Command> {
+  const candidates = configured ? [resolve(configured)] : (process.env.PATH ?? "").split(delimiter).filter(Boolean)
+    .flatMap(directory => (process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""]).map(extension => join(directory, provider + extension)));
+  for (const file of candidates) {
+    try {
+      if (!(await stat(file)).isFile()) continue;
+      if (process.platform === "win32" && [".cmd", ".bat"].includes(extname(file).toLowerCase())) return await resolveWindowsCliShim(file, provider);
+      if ([".js", ".cjs", ".mjs"].includes(extname(file))) { await access(file, constants.R_OK); return { command: process.execPath, args: [file] }; }
+      await access(file, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+      return { command: file, args: [] };
+    } catch (error) {
+      if (configured) throw new Error(`无法使用 ${provider} CLI 程序：${diagnostic(String(error))}；请检查路径、安装及 daemon 用户的执行权限`);
+    }
+  }
+  throw new Error(`未找到 ${provider} CLI 可执行程序，请安装并在 daemon 用户下登录，或配置 executablePath`);
+}
+
+export class LocalCliAgent implements Plugin {
+  readonly sessionOperations = ["new"] as const;
+  readonly attachmentInput = false;
+  private context?: PluginContext;
+  private command?: Command;
+  private cwd = "";
+  private timeoutMs = 240000;
+  private ready = false;
+  private message = "插件尚未启动";
+  private version = "";
+  private sessions = new Map<string, string>();
+  private writes: Promise<void> = Promise.resolve();
+  private pending = new Map<string, Promise<unknown>>();
+  private children = new Map<ChildProcess, { stop: () => void; done: Promise<unknown> }>();
+  constructor(readonly manifest: PluginManifest, private readonly provider: Provider) {}
+
+  async activate(context: PluginContext): Promise<void> {
+    this.context = context;
+    this.ready = false;
+    try {
+      const cwd = context.config.cwd;
+      if (typeof cwd !== "string" || !cwd.trim() || !isAbsolute(cwd)) throw new Error("请配置已存在的绝对工作目录 cwd");
+      if (!(await stat(cwd)).isDirectory()) throw new Error("工作目录 cwd 不是目录");
+      this.cwd = cwd;
+      const timeout = context.config.timeoutMs ?? 240000;
+      if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("timeoutMs 必须是有效的正整数毫秒数");
+      this.timeoutMs = timeout;
+      const configured = context.config.executablePath;
+      if (configured !== undefined && typeof configured !== "string") throw new Error("executablePath 必须是路径字符串");
+      this.command = await executable(this.provider, typeof configured === "string" && configured.trim() ? configured : undefined);
+      this.version = (await this.run(["--version"], "", 10000)).stdout.trim();
+      if (!/\d+\.\d+\.\d+/.test(this.version)) throw new Error("无法识别 CLI 版本");
+      const help = (await this.run(this.provider === "codex" ? ["exec", "--help"] : ["--help"], "", 10000)).stdout;
+      if (this.provider === "codex" ? !help.includes("--json") || !help.includes("resume") : !help.includes("--output-format") || !help.includes("--resume")) throw new Error("CLI 版本不支持所需的结构化输出和会话恢复，请升级 CLI");
+      this.sessions = new Map();
+      try {
+        const data = JSON.parse(await readFile(join(context.dataDir, "cli-sessions.json"), "utf8"));
+        if (data.version !== 1 || !Array.isArray(data.sessions) || data.sessions.some((entry: unknown) => !Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || typeof entry[1] !== "string" || !nativeId.test(entry[1]))) throw new Error("CLI 会话映射文件无效，请检查数据文件，不能安全恢复会话");
+        this.sessions = new Map(data.sessions);
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      this.ready = true; this.message = "";
+      context.logger.info("本地 CLI 插件已就绪", { plugin: this.manifest.id, version: diagnostic(this.version) });
+    } catch (error) { this.message = diagnostic(String(error)); throw new Error(this.message); }
+  }
+
+  private run(args: string[], input: string, timeout: number): Promise<{ stdout: string; stderr: string }> {
+    const command = this.command!;
+    let child: ChildProcess;
+    let stop!: () => void;
+    const done = new Promise<{ stdout: string; stderr: string }>((accept, reject) => {
+      let stdout = "", stderr = "", size = 0, failure = "";
+      child = spawn(command.command, [...command.args, ...args], { cwd: this.cwd, env: process.env, shell: false, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+      const terminate = (reason: string) => {
+        if (failure) return; failure = reason;
+        if (!child.pid) return;
+        if (process.platform === "win32") execFile("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {});
+        else { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } }
+      };
+      stop = () => terminate("插件已停止，当前 CLI 任务已终止");
+      const timer = setTimeout(() => terminate(`CLI 调用超时（${timeout}ms），请检查登录、网络或权限审批`), timeout);
+      const cleanup = () => { clearTimeout(timer); this.children.delete(child); };
+      child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");
+      const collect = (value: string, error: boolean) => {
+        size += Buffer.byteLength(value);
+        if (size > maximumOutput) { terminate("CLI 输出超过 4MB 限制"); return; }
+        if (error) stderr += value; else stdout += value;
+      };
+      child.stdout!.on("data", value => collect(value, false)); child.stderr!.on("data", value => collect(value, true));
+      child.on("error", error => { cleanup(); reject(new Error(`无法启动 ${this.provider} CLI：${diagnostic(String(error))}`)); });
+      child.on("close", (code, signal) => {
+        cleanup();
+        if (failure) { reject(new Error(failure)); return; }
+        if (code !== 0) {
+          const detail = diagnostic(stderr || stdout);
+          const hint = /login|authenticat|not logged|unauthorized|401/i.test(detail) ? "请检查 daemon 运行用户的 CLI 登录状态" : /permission|approval|denied|EACCES/i.test(detail) ? "权限审批受阻，请在本机 CLI 确认目录和工具权限" : "请检查 CLI 配置及网络";
+          reject(new Error(`${this.provider} CLI 退出码 ${code ?? signal}：${hint}；${detail}`));
+        } else accept({ stdout, stderr });
+      });
+      child.stdin!.on("error", () => {});
+      child.stdin!.end(input);
+    });
+    this.children.set(child!, { stop, done });
+    return done;
+  }
+
+  private save(session: string, id?: string): Promise<void> {
+    const operation = this.writes.catch(() => {}).then(async () => {
+      const next = new Map(this.sessions); if (id) next.set(session, id); else next.delete(session);
+      const directory = this.context!.dataDir;
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const file = join(directory, "cli-sessions.json"), temporary = `${file}.${randomUUID()}.tmp`;
+      try { await writeFile(temporary, JSON.stringify({ version: 1, sessions: [...next] }), { flag: "wx", mode: 0o600 }); await rename(temporary, file); }
+      finally { await rm(temporary, { force: true }); }
+      this.sessions = next;
+    });
+    this.writes = operation;
+    return operation;
+  }
+
+  private serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const next = (this.pending.get(key) ?? Promise.resolve()).catch(() => {}).then(operation);
+    this.pending.set(key, next);
+    return next.finally(() => { if (this.pending.get(key) === next) this.pending.delete(key); });
+  }
+  private requireReady(): void { if (!this.ready) throw new Error(`${this.manifest.displayName} 插件未启动或已停止：${this.message}`); }
+
+  async handle(request: AgentRequest): Promise<AgentResponse> {
+    this.requireReady();
+    if (request.attachments?.length) throw new Error(`${this.manifest.displayName} 本期不支持附件输入`);
+    if (!request.task?.trim()) throw new Error("CLI 任务文本不能为空");
+    const logical = request.sessionId || randomUUID();
+    return this.serial(logical, async () => {
+      this.requireReady();
+      const id = request.newSession ? undefined : this.sessions.get(logical);
+      const args = this.provider === "codex"
+        ? ["exec", ...(id ? ["resume", id] : []), "--json", "-"]
+        : ["--print", "--output-format", "json", ...(id ? ["--resume", id] : [])];
+      const timeout = request.timeoutMs ?? this.timeoutMs;
+      if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("任务超时必须是有效的正整数毫秒数");
+      const started = Date.now();
+      this.context!.logger.info("本地 CLI 任务开始", { plugin: this.manifest.id, sessionId: logical, resume: Boolean(id) });
+      try {
+        const output = await this.run(args, request.task, timeout);
+        const response = this.parse(output.stdout);
+        if (id && response.id !== id) throw new Error("CLI 恢复返回的会话 ID 与指定会话不一致，保留原会话绑定");
+        await this.save(logical, response.id);
+        this.context!.logger.info("本地 CLI 任务完成", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, exitCode: 0 });
+        return { text: response.text, sessionId: logical };
+      } catch (error) {
+        const detail = diagnostic(String(error));
+        this.context!.logger.error("本地 CLI 任务失败", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, error: detail });
+        throw new Error(`${this.manifest.displayName}：${detail}`);
+      }
+    });
+  }
+
+  private parse(stdout: string): { id: string; text: string } {
+    let id = "", text = "";
+    try {
+      if (this.provider === "codex") {
+        let completed = false, lastError = "";
+        const messages: string[] = [];
+        for (const line of stdout.split(/\r?\n/).filter(line => line.trim())) {
+          const event = JSON.parse(line);
+          if (event.type === "thread.started") id = event.thread_id;
+          if (event.type === "item.completed" && event.item?.type === "agent_message" && typeof event.item.text === "string") messages.push(event.item.text);
+          if (event.type === "turn.failed") throw new Error(JSON.stringify(event.error ?? event));
+          // 中途错误后仍可能恢复，必须以最终完成事件判定成功。
+          if (event.type === "error") { completed = false; lastError = JSON.stringify(event.error ?? event); }
+          if (event.type === "turn.completed") completed = true;
+        }
+        if (!completed) throw new Error(lastError || "缺少完成事件");
+        text = messages.join("\n\n");
+      } else {
+        const event = JSON.parse(stdout);
+        if (event.is_error || event.type !== "result") throw new Error(JSON.stringify(event.errors ?? event));
+        id = event.session_id; text = event.result;
+      }
+      if (typeof id !== "string" || !nativeId.test(id)) throw new Error("缺少有效原生会话 ID");
+      if (typeof text !== "string" || !text.trim()) throw new Error("未返回有效回复文本");
+      return { id, text };
+    } catch (error) { throw new Error(`CLI 输出或会话无效：${diagnostic(String(error))}`); }
+  }
+
+  async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
+    this.requireReady();
+    return this.serial(request.sessionId, async () => {
+      this.requireReady(); await this.save(request.sessionId);
+      return { text: "已新建会话，下条消息将使用新的 CLI 会话", sessionId: randomUUID() };
+    });
+  }
+  async health(): Promise<PluginHealth> {
+    return { status: this.ready ? "ready" : "failed", ...(this.message ? { message: this.message } : {}), details: { executionMode: "cli", version: diagnostic(this.version), activeRequests: this.children.size } };
+  }
+  async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
+    this.ready = false; this.message = "插件已停止";
+    const children = [...this.children.values()]; children.forEach(child => child.stop());
+    await Promise.allSettled([...children.map(child => child.done), ...this.pending.values()]);
+    await this.writes.catch(() => {});
+  }
+}

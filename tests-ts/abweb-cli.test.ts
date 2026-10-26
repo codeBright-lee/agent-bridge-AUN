@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import test from "node:test";
+
+class Element {
+  hidden = false; open = false; value = ""; textContent = ""; children: Element[] = []; options = []; selectedIndex = 0;
+  onclick?: () => Promise<void> | void;
+  onsubmit?: (event: { preventDefault(): void }) => void;
+  append(...children: Element[]) { this.children.push(...children); }
+  replaceChildren(...children: Element[]) { this.children = children; }
+  setAttribute() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+}
+test("abweb CLI 配置入口读取、保存配置且保留通道关联", async () => {
+  const nodes = new Map<string, Element>();
+  const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
+  let saved: any;
+  runInNewContext(await readFile("src-ts/plugins/abweb/public/app.js", "utf8"), {
+    document: { querySelector: node, createElement: () => new Element(), hidden: false },
+    localStorage: { getItem: () => null, removeItem() {} }, window: { addEventListener() {} },
+    structuredClone, setInterval() {}, confirm: () => false,
+    fetch: async (path: string, options: any) => {
+      let data: any = {};
+      if (path === "/api/plugins") data = { plugins: [{ id: "codex-cli", displayName: "Codex CLI", type: "agent", version: "1.0.0", status: "installed", path: "plugins/codex-cli", manifest: { executionMode: "cli" } }] };
+      if (path.endsWith("/config")) { if (options.method === "PATCH") saved = JSON.parse(options.body); data = { cwd: "/原目录", aid: "existing.agentid.cn" }; }
+      return { ok: true, status: 200, json: async () => data };
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const row = node("#plugins").children[0];
+  assert.match(row.children[1].textContent, /CLI/);
+  const configure = row.children.at(-1)!.children.find(child => child.textContent === "配置");
+  assert.ok(configure, "CLI 插件必须提供配置按钮");
+  await configure.onclick!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(node("#cli-config-cwd").value, "/原目录");
+  node("#cli-config-cwd").value = "/新目录";
+  node("#cli-config-executable").value = "/路径 空格/codex";
+  node("#cli-config-timeout").value = "240000";
+  node("#cli-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saved.cwd, "/新目录");
+  assert.equal(saved.executablePath, "/路径 空格/codex");
+  assert.equal(saved.timeoutMs, 240000);
+  assert.equal(saved.aid, undefined, "通过 PATCH 合并配置，不能改写通道关联 AID");
+  assert.equal(node("#cli-config-dialog").open, false);
+});
