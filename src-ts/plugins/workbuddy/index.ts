@@ -9,7 +9,8 @@ import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
-import { launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
   id: "workbuddy", version: "1.1.13", displayName: "WorkBuddy", type: "agent" as const,
@@ -272,12 +273,15 @@ export class WorkbuddyPlugin {
 
   private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string): Promise<void> {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
-    const profile = join(dataDir ?? join(homedir(), ".agent-bridge"), "workbuddy-desktop-profile");
+    const profile = join(dataDir ?? join(homedir(), ".agent-bridge", "workbuddy"), "desktop");
+    const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, port);
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     this.reconnect = async () => {
       try { await this.client!.connect(); return; } catch (first) {
         if (config.autoStart === false || this.options.client || !executable) throw first;
-        await restartOwnedAndWait(this.process, executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; });
+        await terminateOwnedProcess(this.process);
+        this.process = undefined;
+        await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
       }
     };
     try { await this.client!.connect(); return; }
@@ -285,7 +289,7 @@ export class WorkbuddyPlugin {
       if (config.autoStart === false || this.options.client) throw first;
       if (!executable) throw new Error("未找到 WorkBuddy.exe，请配置 executablePath");
       logger.info(`WorkBuddy 已启动，等待 CDP ${port}`);
-      await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; });
+      await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
     }
   }
 }

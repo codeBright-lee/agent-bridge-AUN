@@ -947,3 +947,24 @@ test("workbuddy 无法保存会话记录时不点击新建任务", async () => {
     await assert.rejects(() => plugin.handle({ task: "无身份续聊" }), /桌面任务状态未知/);
   } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
 });
+
+test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改父进程环境", async () => {
+  const cp = await import("node:child_process");
+  const { mock } = await import("node:test");
+  const { launchWorkbuddyDesktop } = await import("../src-ts/plugins/workbuddy/desktop-launch");
+  const inherited = process.env.WORKBUDDY_USER_DATA_DIR;
+  let launch: any;
+  const stub = mock.method(cp.default, "spawn", (file: string, args: string[], options: any) => {
+    launch = { file, args, options };
+    return { pid: 1234, exitCode: null, signalCode: null, unref() {} };
+  });
+  try {
+    launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], "bridge-profile", 19329);
+    assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, "bridge-profile");
+    assert.equal(launch.options.env.WORKBUDDY_REMOTE_DEBUGGING_PORT, "19329");
+    assert.equal(launch.options.env.ELECTRON_RUN_AS_NODE, undefined);
+    assert.equal(launch.options.env.PATH, process.env.PATH);
+    assert.equal(process.env.WORKBUDDY_USER_DATA_DIR, inherited);
+    assert.equal(launch.options.detached, true);
+  } finally { stub.mock.restore(); }
+});
