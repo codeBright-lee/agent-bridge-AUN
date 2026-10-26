@@ -52,6 +52,8 @@ export class WorkbuddyPlugin {
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private activeSessionId?: string;
+  /** 重载后桌面任务变化时，上一个活动会话可以在新任务中继续。 */
+  private recoverableSessionId?: string;
   private activeDesktopConversationId?: string;
   private desktopSessionValid = true;
   private readonly knownSessions = new Set<string>();
@@ -79,6 +81,7 @@ export class WorkbuddyPlugin {
     this.cliPath = findCli(typeof config.cliPath === "string" ? config.cliPath : undefined);
     this.failure = undefined;
     this.activeSessionId = undefined;
+    this.recoverableSessionId = undefined;
     this.activeDesktopConversationId = undefined;
     this.activeExpert = undefined;
     this.expertSession = false;
@@ -125,6 +128,8 @@ export class WorkbuddyPlugin {
       this.activeSessionId = savedBinding.sessionId;
       this.activeDesktopConversationId = savedBinding.conversationId;
       this.activeExpert = savedBinding.expert;
+    } else if (savedBinding && this.sessionOperations.length) {
+      this.recoverableSessionId = savedBinding.sessionId;
     }
     if (config.dailyPoints !== false && this.client?.claimDailyPoints) {
       const hour = typeof config.dailyPointsHour === "number" ? config.dailyPointsHour : 9;
@@ -273,7 +278,7 @@ export class WorkbuddyPlugin {
       }
       return;
     }
-    if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+    if (this.knownSessions.has(sessionId) && this.recoverableSessionId !== sessionId) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
     await this.createSession(sessionId);
   }
 
@@ -289,6 +294,7 @@ export class WorkbuddyPlugin {
     this.expertSession = false;
     this.activeExpert = undefined;
     this.activeSessionId = sessionId;
+    this.recoverableSessionId = undefined;
   }
 
   private async loadKnownSessions(directory: string): Promise<{ sessionIds: Set<string>; active?: { sessionId: string; conversationId: string; expert?: string | null } }> {

@@ -999,14 +999,14 @@ test("workbuddy 跨插件重启持久化已使用的会话 ID", async () => {
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("workbuddy 重载只恢复仍指向同一桌面任务的绑定", async () => {
+test("workbuddy 重载后活动桌面任务已变化时为原会话新建任务并继续", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-active-session-"));
   let creates = 0;
   let desktopId = "desktop-a";
   const client = {
     connect: async () => undefined, close() {}, connected: () => true,
     conversationId: async () => desktopId,
-    createTask: async () => { creates++; }, direct: async (task: string) => task,
+    createTask: async () => { creates++; desktopId = `desktop-${creates}`; }, direct: async (task: string) => task,
   };
   const context = { dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } };
   try {
@@ -1022,7 +1022,8 @@ test("workbuddy 重载只恢复仍指向同一桌面任务的绑定", async () =
     desktopId = "desktop-b";
     const third = new WorkbuddyPlugin({ client });
     await third.activate(context);
-    await assert.rejects(() => third.handle({ task: "不应串会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+    assert.equal((await third.handle({ task: "桌面任务变化后继续", sessionId: "session-a" })).text, "桌面任务变化后继续");
+    assert.equal(creates, 2);
     await third.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
