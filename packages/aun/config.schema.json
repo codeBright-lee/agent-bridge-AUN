@@ -7,7 +7,7 @@
     "binding_times": { "type": "object", "additionalProperties": { "type": "string" } },
     "aid": { "type": "string", "minLength": 1 },
     "owner_aid": { "type": "string", "minLength": 1 },
-    "agent_plugin": { "type": "string", "minLength": 1, "default": "qwenwork" },
+    "agent_plugin": { "type": "string", "description": "兼容旧配置；消息只按 AID 的显式关联路由。" },
     "aun_path": { "type": "string", "minLength": 1 },
     "encryption_seed": { "type": "string" },
     "verify_ssl": { "type": "boolean", "default": true },

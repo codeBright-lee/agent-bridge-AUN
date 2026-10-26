@@ -30,7 +30,7 @@ test("AUN 创建表单显示默认 Owner，刷新后按当前输入提交且不�
     if (!nodes.has(selector)) nodes.set(selector, new Element());
     return nodes.get(selector)!;
   };
-  for (const [selector, keys] of [["#create-form", ["aid", "ownerAid"]], ["#config-form", ["agent_plugin", "allow_from", "aun_path", "encryption_seed"]]] as const) {
+  for (const [selector, keys] of [["#create-form", ["aid", "ownerAid"]], ["#config-form", ["allow_from", "aun_path", "encryption_seed"]]] as const) {
     for (const key of keys) node(selector).elements[key] = new Element();
   }
   let owner = "first.agentid.cn";

@@ -187,7 +187,7 @@ export class AunPlugin implements Plugin {
     for (const aid of Array.isArray(this.config.created_aids) ? this.config.created_aids : []) {
       if (typeof aid === "string" && aidPattern.test(aid)) this.createdAids.add(aid);
     }
-    for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from", "agent_plugin"]) {
+    for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
     if (this.config.verify_ssl !== undefined && typeof this.config.verify_ssl !== "boolean") throw new Error("verify_ssl 必须是布尔值");
@@ -357,9 +357,9 @@ export class AunPlugin implements Plugin {
     try {
       let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
       const body = JSON.parse(raw || "{}");
-      for (const key of ["agent_plugin", "allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
+      for (const key of ["allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
       if (body.encryption_seed !== undefined && typeof body.encryption_seed !== "string") return this.json(response, 400, { error: "encryption_seed 必须是字符串" });
-      this.config = { ...this.config, agent_plugin: body.agent_plugin, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
+      this.config = { ...this.config, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
       await this.persist(); this.context?.logger.info("AUN 通道配置已保存"); this.json(response, 200, { ok: true });
     } catch (error) { this.context?.logger.warn("AUN 通道配置失败", { error: safeError(error) }); this.json(response, 400, { error: safeError(error) }); }
   };
@@ -566,7 +566,7 @@ export class AunPlugin implements Plugin {
         method,
         headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(method === "PATCH" ? 120_000 : 5000),
         redirect: "error",
       });
     } catch (error) { throw new AunCommandError(`本机控制 API 请求失败：${safeError(error)}`, 502); }
@@ -618,7 +618,7 @@ export class AunPlugin implements Plugin {
   };
 
   private async onMessage(payload: unknown, aid: string): Promise<void> {
-    if (!this.acceptingMessages) return;
+    if (!this.acceptingMessages || !this.bindings[aid]) return;
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
@@ -656,7 +656,7 @@ export class AunPlugin implements Plugin {
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       ...(attachments.length ? { attachments } : {}),
-      agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
+      agentPlugin: this.bindings[aid],
       reply: async (text) => {
         if (!text.trim()) return;
         replyAttempted = true;
