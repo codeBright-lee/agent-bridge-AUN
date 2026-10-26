@@ -297,7 +297,7 @@ test("ChatGPT 切换歧义或失败时不发送消息，普通消息不按标题
   await plugin.deactivate();
 });
 
-test("ChatGPT 固定 CDP 操作读取侧栏并按主机和 ID 切换，正在生成时阻止切换", async () => {
+test("ChatGPT 固定 CDP 操作按主机和 ID 切换，生成中等待且超时不切换", async () => {
   const { runInNewContext } = await import("node:vm");
   const entries = [{ id: 'a"\\', host: "h1", title: "旧会话" }, { id: 'a"\\', host: "h2", title: "目标会话" }];
   let selected = 0;
@@ -314,6 +314,7 @@ test("ChatGPT 固定 CDP 操作读取侧栏并按主机和 ID 切换，正在生
   };
   let onMessage: ((event: MessageEvent) => void) | null = null;
   const client = new ChatgptCdpClient({
+    timeoutMs: 300,
     fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "app://-/index.html", webSocketDebuggerUrl: "ws://localhost:9230/a" }])),
     webSocketFactory: () => ({
       set onmessage(fn: (event: MessageEvent) => void) { onMessage = fn; },
@@ -335,8 +336,9 @@ test("ChatGPT 固定 CDP 操作读取侧栏并按主机和 ID 切换，正在生
     assert.equal(selected, 1);
     assert.deepEqual(await client.activeSession(), entries[1]);
     generating = true;
-    await assert.rejects(client.switchSession(entries[0]), /正在生成/);
-    assert.equal(selected, 1);
+    setTimeout(() => { generating = false; }, 100);
+    await client.switchSession(entries[0]);
+    assert.equal(selected, 0);
   } finally { client.close(); }
 });
 

@@ -35,6 +35,16 @@ export interface WorkbuddyClient {
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
+export const chineseLocaleScript = `(() => {
+  const key = 'CODEBUDDY_IDE_STORAGE_LANG';
+  const legacyKey = 'workbuddy-language';
+  const locale = 'zh-CN';
+  const changed = localStorage.getItem(key) !== locale || localStorage.getItem(legacyKey) !== locale || /[?&]locale=en-US(?:&|$)/i.test(location.search);
+  localStorage.setItem(key, locale);
+  localStorage.setItem(legacyKey, locale);
+  if (changed) setTimeout(() => location.reload(), 0);
+  return changed;
+})()`;
 export class WorkbuddyCdpClient implements WorkbuddyClient {
   readonly attachmentInput = true;
   private socket?: WebSocket; private sequence = 0; private readonly pending = new Map<number, Pending>();
@@ -101,14 +111,17 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const page = targets.find((target) => target.type === "page" && /workbuddy/i.test(`${target.title} ${target.url}`));
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到 WorkBuddy 页面 target（端口 ${this.port}）`);
     this.socket = new WebSocket(page.webSocketDebuggerUrl); this.socket.onmessage = (event) => this.onMessage(String(event.data));
-    try { await new Promise<void>((resolve, reject) => { const socket = this.socket!; socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("WorkBuddy CDP WebSocket 连接失败")); }); } catch (error) { this.close(); throw error; }
+    try {
+      await new Promise<void>((resolve, reject) => { const socket = this.socket!; socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("WorkBuddy CDP WebSocket 连接失败")); });
+      if (await this.evaluate(chineseLocaleScript)) await this.waitFor("!/[?&]locale=en-US(?:&|$)/i.test(location.search)", "WorkBuddy 中文界面切换超时");
+    } catch (error) { this.close(); throw error; }
   }
   close(): void { this.socket?.close(); this.socket = undefined; for (const pending of this.pending.values()) pending.reject(new Error("WorkBuddy CDP 已关闭")); this.pending.clear(); }
   async createTask(): Promise<void> {
     const snapshot = `(() => { const selected = [...document.querySelectorAll('[data-conversation-id]')].find((item) => String(item.className).includes('_selected_')); const editor = document.querySelector(${JSON.stringify(editorSelector)}); const text = editor?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach((item) => item.remove()); return { url: location.href, conversationId: selected?.getAttribute('data-conversation-id') ?? null, selected: Boolean(selected), messages: document.querySelectorAll('.cr-agent[data-message-id]').length, editor: text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() ?? null, home: Boolean(editor?.querySelector('[data-slate-placeholder="true"]')) }; })()`;
     const before = await this.evaluate(`(() => { const state = ${snapshot}; const loginRequired = [...document.querySelectorAll('a,button,[role="button"]')].some(item => /^(?:登录|立即登录|sign in)$/i.test(item.textContent?.trim() ?? '')); return { ...state, loginRequired }; })()`) as { url: string; conversationId: string | null; messages: number; editor: string | null; selected: boolean; home: boolean; loginRequired: boolean };
     if (before.loginRequired) throw new Error("WorkBuddy 尚未登录，请先在桌面端登录后重试");
-    if (!await this.evaluate(`(() => { const button = [...document.querySelectorAll('button,[role="button"]')].find(item => { const label = [item.innerText, item.textContent, item.getAttribute('aria-label'), item.getAttribute('title'), item.getAttribute('data-testid')].filter(Boolean).map(value => String(value).normalize('NFKC').replace(/\\s+/g, ' ').trim().toLowerCase()); return label.some(value => /^(?:新建任务|新建会话|新建对话|开始新任务|new (?:task|chat|conversation))$/.test(value)) && (!item.getClientRects || item.getClientRects().length > 0); }); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`)) throw new Error("WorkBuddy 新建任务入口未找到或不可用");
+    if (!await this.evaluate(`(() => { const button = [...document.querySelectorAll('button,[role="button"],[role="tab"]')].find(item => { const label = [item.innerText, item.textContent, item.getAttribute('aria-label'), item.getAttribute('title'), item.getAttribute('data-testid')].filter(Boolean).map(value => String(value).normalize('NFKC').replace(/\\s+/g, ' ').trim().toLowerCase()); return label.some(value => /^(?:新建任务|新建会话|新建对话|开始新任务|new (?:task|chat|conversation))$/.test(value)) && (!item.getClientRects || item.getClientRects().length > 0); }); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`)) throw new Error("WorkBuddy 新建任务入口未找到或不可用");
     // WorkBuddy 首页不分配任务 ID；此时仅接受无选中任务的空白首页。
     await this.waitFor(`(() => { const state = ${snapshot}; const blank = state.editor !== null && state.editor.trim() === '' && state.messages === 0; return blank && ((state.conversationId && state.conversationId !== ${JSON.stringify(before.conversationId)}) || state.url !== ${JSON.stringify(before.url)} || (state.home && !state.selected)); })()`, "WorkBuddy 新任务状态校验失败");
     this.pendingInteraction = undefined;

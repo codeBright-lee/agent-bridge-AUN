@@ -13,7 +13,14 @@ test("WorkBuddy 登录页阻止新建验证任务并提示先登录", async () =
 });
 import { runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
-import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
+import { WorkbuddyCdpClient, chineseLocaleScript } from "../src-ts/plugins/workbuddy/cdp-client";
+
+test("WorkBuddy CDP 启动后固定中文语言偏好", () => {
+  assert.match(chineseLocaleScript, /CODEBUDDY_IDE_STORAGE_LANG/);
+  assert.match(chineseLocaleScript, /workbuddy-language/);
+  assert.match(chineseLocaleScript, /zh-CN/);
+  assert.match(chineseLocaleScript, /location\.reload/);
+});
 
 test("workbuddy CDP 拒绝连接其他应用的调试页面", async () => {
   const client = new WorkbuddyCdpClient({ fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "Other App", webSocketDebuggerUrl: "ws://127.0.0.1:9229/devtools/page/1" }])) });
@@ -906,6 +913,23 @@ test("workbuddy CDP 通过无障碍名称识别无可见文字的新建任务图
   assert.equal(messages, 0);
 });
 
+test("workbuddy CDP 识别新版侧栏 role=tab 新建任务入口", async () => {
+  let conversationId: string | null = "old-conversation";
+  let messages = 1;
+  const button = { innerText: "新建任务", disabled: false, getAttribute: () => null, getClientRects: () => [{}], click: () => { conversationId = null; messages = 0; } };
+  const editor = { innerText: "今天帮你做些什么？", querySelector: () => conversationId === null ? {} : null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [] : selector.includes('[role="tab"]') ? [button] : [],
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
+  await client.createTask();
+  assert.equal(conversationId, null);
+  assert.equal(messages, 0);
+});
+
 test("workbuddy CDP 新建不接受缺少任务身份的旧消息界面直接清空", async () => {
   let messages = 1;
   const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { messages = 0; } };
@@ -1047,6 +1071,40 @@ test("workbuddy 重载后恢复原桌面任务并继续同一会话", async () =
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
+test("workbuddy 多个 AUN 会话交替后重载仍分别恢复桌面会话", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-multiple-sessions-"));
+  let creates = 0;
+  let desktopId = "desktop-initial";
+  const calls: string[] = [];
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    conversationId: async () => desktopId,
+    activateConversation: async (id: string) => { desktopId = id; },
+    createTask: async () => { desktopId = `desktop-${++creates}`; },
+    direct: async (task: string) => { calls.push(`${desktopId}:${task}`); return task; },
+  };
+  const context = { dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate(context);
+    await first.handle({ task: "peer-a 首条", sessionId: "session-a" });
+    await first.handle({ task: "peer-b 首条", sessionId: "session-b" });
+    await first.handle({ task: "peer-a 续聊", sessionId: "session-a" });
+    await first.deactivate("reload");
+    desktopId = "desktop-after-restart";
+    const second = new WorkbuddyPlugin({ client });
+    await second.activate(context);
+    await second.handle({ task: "peer-b 重载后续聊", sessionId: "session-b" });
+    await second.handle({ task: "peer-a 重载后续聊", sessionId: "session-a" });
+    assert.deepEqual(calls, [
+      "desktop-1:peer-a 首条", "desktop-2:peer-b 首条", "desktop-1:peer-a 续聊",
+      "desktop-2:peer-b 重载后续聊", "desktop-1:peer-a 重载后续聊",
+    ]);
+    assert.equal(creates, 2);
+    await second.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
 test("workbuddy 新建失败的会话 ID 重启后仍禁止重试", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-failed-session-"));
   let creates = 0;
@@ -1117,6 +1175,7 @@ test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改�
   });
   try {
     launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], "bridge-profile", 19329);
+    assert.deepEqual(launch.args, ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"]);
     assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, "bridge-profile");
     assert.equal(launch.options.env.WORKBUDDY_REMOTE_DEBUGGING_PORT, "19329");
     assert.equal(launch.options.env.ELECTRON_RUN_AS_NODE, undefined);

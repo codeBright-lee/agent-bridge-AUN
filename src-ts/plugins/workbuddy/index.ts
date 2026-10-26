@@ -13,7 +13,7 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.16", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.19", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -55,6 +55,7 @@ export class WorkbuddyPlugin {
   /** 重载后待恢复的会话身份。 */
   private recoverableSessionId?: string;
   private recoverableConversationId?: string;
+  private readonly sessionBindings = new Map<string, { conversationId: string; expert?: string | null }>();
   private activeDesktopConversationId?: string;
   private desktopSessionValid = true;
   private readonly knownSessions = new Set<string>();
@@ -84,6 +85,7 @@ export class WorkbuddyPlugin {
     this.activeSessionId = undefined;
     this.recoverableSessionId = undefined;
     this.recoverableConversationId = undefined;
+    this.sessionBindings.clear();
     this.activeDesktopConversationId = undefined;
     this.activeExpert = undefined;
     this.expertSession = false;
@@ -96,6 +98,7 @@ export class WorkbuddyPlugin {
     if (this.sessionDataDir) {
       const saved = await this.loadKnownSessions(this.sessionDataDir);
       for (const sessionId of saved.sessionIds) this.knownSessions.add(sessionId);
+      for (const [sessionId, binding] of Object.entries(saved.bindings ?? {})) this.sessionBindings.set(sessionId, binding);
       savedBinding = saved.active;
     }
     this.sessionOperations = [];
@@ -282,10 +285,13 @@ export class WorkbuddyPlugin {
       return;
     }
     if (this.knownSessions.has(sessionId)) {
-      if (this.recoverableSessionId !== sessionId || !this.recoverableConversationId || !this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
-      await this.client.activateConversation(this.recoverableConversationId);
+      const binding = this.sessionBindings.get(sessionId);
+      const conversationId = binding?.conversationId ?? (this.recoverableSessionId === sessionId ? this.recoverableConversationId : undefined);
+      if (!conversationId || !this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+      await this.client.activateConversation(conversationId);
       this.activeSessionId = sessionId;
-      this.activeDesktopConversationId = this.recoverableConversationId;
+      this.activeDesktopConversationId = conversationId;
+      this.activeExpert = binding?.expert;
       this.desktopSessionValid = true;
       this.recoverableSessionId = undefined;
       this.recoverableConversationId = undefined;
@@ -310,7 +316,7 @@ export class WorkbuddyPlugin {
     this.recoverableConversationId = undefined;
   }
 
-  private async loadKnownSessions(directory: string): Promise<{ sessionIds: Set<string>; active?: { sessionId: string; conversationId: string; expert?: string | null } }> {
+  private async loadKnownSessions(directory: string): Promise<{ sessionIds: Set<string>; active?: { sessionId: string; conversationId: string; expert?: string | null }; bindings?: Record<string, { conversationId: string; expert?: string | null }> }> {
     try {
       const parsed: unknown = JSON.parse(await readFile(join(directory, "known-sessions.json"), "utf8"));
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("记录根节点无效");
@@ -318,7 +324,12 @@ export class WorkbuddyPlugin {
       if (!Array.isArray(sessionIds) || sessionIds.some((sessionId) => typeof sessionId !== "string" || !sessionId.trim())) throw new Error("sessionIds 无效");
       const active = (parsed as { active?: { sessionId?: unknown; conversationId?: unknown; expert?: unknown } }).active;
       if (active !== undefined && (!active || typeof active.sessionId !== "string" || !sessionIds.includes(active.sessionId) || typeof active.conversationId !== "string" || !active.conversationId.trim() || (active.expert !== undefined && active.expert !== null && typeof active.expert !== "string"))) throw new Error("活动会话绑定无效");
-      return { sessionIds: new Set(sessionIds), ...(active ? { active: active as { sessionId: string; conversationId: string; expert?: string | null } } : {}) };
+      const activeBinding = active as { sessionId: string; conversationId: string; expert?: string | null } | undefined;
+      const bindingsValue = (parsed as { bindings?: unknown }).bindings;
+      if (bindingsValue !== undefined && (!bindingsValue || typeof bindingsValue !== "object" || Array.isArray(bindingsValue) || Object.entries(bindingsValue).some(([sessionId, binding]) => !sessionIds.includes(sessionId) || !binding || typeof binding !== "object" || typeof (binding as { conversationId?: unknown }).conversationId !== "string" || !(binding as { conversationId: string }).conversationId.trim() || ((binding as { expert?: unknown }).expert !== undefined && (binding as { expert?: unknown }).expert !== null && typeof (binding as { expert?: unknown }).expert !== "string")))) throw new Error("会话绑定列表无效");
+      const bindings = (bindingsValue ?? {}) as Record<string, { conversationId: string; expert?: string | null }>;
+      if (activeBinding && !bindings[activeBinding.sessionId]) bindings[activeBinding.sessionId] = { conversationId: activeBinding.conversationId, expert: activeBinding.expert };
+      return { sessionIds: new Set(sessionIds as string[]), ...(activeBinding ? { active: activeBinding } : {}), bindings };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { sessionIds: new Set() };
       if (error instanceof SyntaxError || error instanceof Error) throw new Error(`WorkBuddy 已知会话记录无效：${error.message}`);
@@ -332,7 +343,8 @@ export class WorkbuddyPlugin {
       await mkdir(this.sessionDataDir!, { recursive: true });
       const file = join(this.sessionDataDir!, "known-sessions.json");
       const active = this.desktopSessionValid && this.activeSessionId && this.activeDesktopConversationId ? { sessionId: this.activeSessionId, conversationId: this.activeDesktopConversationId, expert: this.activeExpert } : undefined;
-      await writeFile(`${file}.tmp`, `${JSON.stringify({ sessionIds: [...this.knownSessions].sort(), active })}\n`, { mode: 0o600 });
+      if (active) this.sessionBindings.set(active.sessionId, { conversationId: active.conversationId, expert: active.expert });
+      await writeFile(`${file}.tmp`, `${JSON.stringify({ sessionIds: [...this.knownSessions].sort(), active, bindings: Object.fromEntries(this.sessionBindings) })}\n`, { mode: 0o600 });
       await rename(`${file}.tmp`, file);
     });
     this.sessionWrites = write;

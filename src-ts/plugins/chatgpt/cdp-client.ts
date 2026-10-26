@@ -193,6 +193,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   async switchSession(session: ChatgptSession): Promise<void> {
+    await this.waitForGeneration();
     await this.recoverDraft();
     const locate = `[...document.querySelectorAll(${JSON.stringify(sidebarSelector)})].find(item =>
       item.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(session.id)}
@@ -216,6 +217,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   async createSession(_name?: string): Promise<ChatgptSession | undefined> {
+    await this.waitForGeneration();
     await this.recoverDraft();
     const before = await this.activeSession();
     const state = await this.evaluate(`JSON.stringify({ editor: document.querySelector(${JSON.stringify(editorSelector)})?.innerText ?? null, turns: document.querySelectorAll(${JSON.stringify(turnSelector)}).length, generating: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) })`);
@@ -354,6 +356,7 @@ export class ChatgptCdpClient implements ChatgptClient {
 
   private async directTurn(text: string, timeoutMs: number, attachments: readonly AgentAttachment[] | undefined, slot: string, outputDirectory: string, startedAt: number): Promise<string | AgentResponse> {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
+    await this.waitForGeneration();
     await this.recoverDraft();
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
@@ -662,6 +665,10 @@ export class ChatgptCdpClient implements ChatgptClient {
       await sleep(200);
     }
     throw new Error(message);
+  }
+
+  private waitForGeneration(): Promise<void> {
+    return this.waitFor(`!Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)}))`, "ChatGPT 桌面端仍在生成回复，等待超时；未清理输入或切换会话");
   }
 
   private rejectPending(error: Error): void {
