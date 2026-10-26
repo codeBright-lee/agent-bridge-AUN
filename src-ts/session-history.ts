@@ -6,7 +6,7 @@ export interface SessionHistorySession {
 }
 
 export interface SessionHistoryQuery { cursor?: string; limit: number; }
-export interface SessionHistoryReadQuery extends SessionHistoryQuery { sessionId: string; }
+export interface SessionHistoryReadQuery extends SessionHistoryQuery { sessionId: string; since?: string; }
 export interface SessionHistoryTurn {
   id?: string;
   role: "user" | "assistant";
@@ -33,7 +33,7 @@ export interface SessionHistoryReadPage {
 }
 export interface SessionHistoryProvider {
   readonly scope: string;
-  readonly mode: "current" | "sidebar" | "unsupported";
+  readonly mode: "current" | "sidebar" | "all" | "unsupported";
   readonly limitation: string;
   listSessions(query: SessionHistoryQuery): Promise<SessionHistoryPage | SessionHistoryUnsupported>;
   readSession(query: SessionHistoryReadQuery): Promise<SessionHistoryReadPage | SessionHistoryUnsupported>;

@@ -192,3 +192,36 @@ test("ChatGPT 历史正文缺少专用用户正文或 turn 身份时跳过，不
   assert.ok(result.missingReasons.some(reason => /专用正文/.test(reason)), JSON.stringify(result.missingReasons));
   assert.ok(result.missingReasons.some(reason => /身份/.test(reason)));
 });
+
+test("ChatGPT 新版桌面通过搜索轮次身份读取用户正文与当前会话最终答复", async () => {
+  const client = new ChatgptCdpClient();
+  const user = { querySelector: () => ({ innerText: "回一句：你很帅" }) };
+  const assistant = {
+    innerText: "你很帅",
+    closest: (selector: string) => selector.includes("data-response-annotation") ? {
+      getAttribute: (name: string) => name.endsWith("conversation") ? "one" : "message-one",
+    } : null,
+  };
+  const turn = {
+    getAttribute: (name: string) => name === "data-content-search-turn-key" ? "turn-one" : null,
+    querySelectorAll: (selector: string) => selector === "[data-user-message-bubble]" ? [user]
+      : selector === '[data-markdown-text-style="assistant-message"]' ? [assistant] : [],
+  };
+  const document = {
+    querySelector: (selector: string) => selector.includes("sidebar-thread-selected") ? {
+      getAttribute: (name: string) => name.endsWith("host-id") ? active.host : name.endsWith("thread-id") ? active.id : active.title,
+    } : null,
+    querySelectorAll: (selector: string) => selector === "[data-content-search-turn-key]" ? [turn] : [],
+  };
+  Object.assign(client, { connected: () => true, evaluate: async (expression: string) => {
+    assert.doesNotMatch(expression, /\.click\(|\.focus\(|Input\.|fetch\(|import\(|innerText\s*=/);
+    return runInNewContext(expression, { document });
+  } });
+  const result = await client.readSessionHistory(active);
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.deepEqual(JSON.parse(JSON.stringify(result.turns)), [
+    { role: "user", text: "回一句：你很帅" },
+    { role: "assistant", text: "你很帅" },
+  ]);
+});

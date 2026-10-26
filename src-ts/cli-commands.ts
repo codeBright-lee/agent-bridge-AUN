@@ -1,11 +1,12 @@
+import { readSecret } from "./secret-input";
 import { request } from "node:http";
 
 export interface CommandResult { ok: boolean; message: string; data?: unknown; }
 export interface CliOutput { exitCode: number; stdout: string; stderr: string; }
-interface CommandDefinition { name: string; summary: string; usage: string; examples?: string[]; }
+interface CommandDefinition { name: string; summary: string; usage: string; examples?: string[]; secretPrompt?: string; }
 interface CommandManifest { protocolVersion: 1; plugin: string; version: string; commands: CommandDefinition[]; }
 interface PluginEntry { id: string; version: string; displayName: string; status: string; capabilities: string[]; }
-interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; }
+interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; readSecret?: (prompt: string) => Promise<string>; }
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
 const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "help"]);
@@ -92,6 +93,7 @@ function commandManifest(value: unknown, plugin: string): CommandManifest {
     || !Array.isArray(value.commands) || value.commands.some((command) => !object(command)
       || typeof command.name !== "string" || !/^[a-z][a-z0-9-]*$/.test(command.name)
       || typeof command.summary !== "string" || !command.summary.trim() || typeof command.usage !== "string" || !command.usage.trim()
+      || (command.secretPrompt !== undefined && (typeof command.secretPrompt !== "string" || !command.secretPrompt.trim()))
       || (command.examples !== undefined && (!Array.isArray(command.examples) || command.examples.some((example) => typeof example !== "string"))))) {
     throw new CliError("插件命令清单协议无效（需要 protocolVersion: 1）");
   }
@@ -107,7 +109,7 @@ export async function runPluginCommand(id: string, args: string[], port: number,
     const plugin = (await discover(port, options)).find((entry) => entry.id === id);
     if (!plugin) throw new CliError(`插件“${id}”未安装；请先到 ABWeb 安装插件`, 2);
     if (!plugin.capabilities.includes("cli")) throw new CliError(`插件“${plugin.displayName}”未提供 CLI 命令；请升级对应插件`, 2);
-    if (plugin.status !== "ready") throw new CliError(`插件“${plugin.displayName}”未就绪（${plugin.status}）`, 2);
+    if (!["ready", "degraded"].includes(plugin.status)) throw new CliError(`插件“${plugin.displayName}”未就绪（${plugin.status}）`, 2);
     const path = `/api/plugins/${id}/commands`;
     const response = await requestJson(port, path, options);
     if (response.status < 200 || response.status >= 300) throw new CliError(`插件命令清单读取失败（HTTP ${response.status}）`);
@@ -123,7 +125,9 @@ export async function runPluginCommand(id: string, args: string[], port: number,
       ])].join("\n");
       return output({ ok: true, message, data: { ...manifest, commands: selected } }, 0, json);
     }
-    const executed = await requestJson(port, path, options, { protocolVersion: 1, argv });
+    const prompt = manifest.commands.find((command) => command.name === argv[0])?.secretPrompt;
+    const secret = prompt ? await (options.readSecret ?? readSecret)(prompt) : undefined;
+    const executed = await requestJson(port, path, options, { protocolVersion: 1, argv, ...(secret === undefined ? {} : { secret }) });
     const result = executed.value;
     if (!object(result) || typeof result.ok !== "boolean" || typeof result.message !== "string"
       || (executed.status >= 200 && executed.status < 300 ? !result.ok : result.ok)

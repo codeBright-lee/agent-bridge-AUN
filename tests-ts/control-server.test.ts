@@ -11,6 +11,23 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { PluginManager } from "../src-ts/plugin-manager";
 
+test("桌面重启请求交给 mab 后台执行并保留失败原因", async () => {
+  const calls: string[] = [];
+  const manager = { restartDesktop: async (id: string) => { calls.push(id); if (id !== "workbuddy") throw new Error("不支持桌面重启"); } } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  const base = `http://${address.host}:${address.port}`;
+  try {
+    const response = await fetch(`${base}/api/plugins/workbuddy/restart-desktop`, { method: "POST" });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    const failed = await fetch(`${base}/api/plugins/other/restart-desktop`, { method: "POST" });
+    assert.equal(failed.status, 400);
+    assert.deepEqual(await failed.json(), { error: "不支持桌面重启" });
+    assert.deepEqual(calls, ["workbuddy", "other"]);
+  } finally { await server.stop(); }
+});
+
 test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
   const calls: string[][] = [];
   await configureAidForPlugin("dsh", "test.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });

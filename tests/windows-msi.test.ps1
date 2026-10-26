@@ -7,6 +7,7 @@ New-Item -ItemType Directory -Path $testRoot | Out-Null
 $name = Split-Path $testRoot -Leaf
 $installedRoot = Join-Path $env:LOCALAPPDATA $name
 $marker = Join-Path $installedRoot 'launches.log'
+$cleanupMarker = Join-Path $testRoot 'cleanups.log'
 $source = [IO.File]::ReadAllText((Join-Path $root 'installer\Product.wxs'))
 $source = $source.Replace('mu-agent-bridge', $name).Replace('28B171A4-6783-4AE7-ABCB-5A88BB740C83', [guid]::NewGuid().ToString()).Replace('A3783249-70FC-440B-A76D-C017DEB92095', [guid]::NewGuid().ToString())
 [IO.File]::WriteAllText((Join-Path $testRoot 'Product.wxs'), $source, [Text.Encoding]::UTF8)
@@ -17,6 +18,8 @@ logPath = fs.BuildPath(fs.GetParentFolderName(WScript.ScriptFullName), "launches
 shell.Run "cmd.exe /c echo started>>""" & logPath & """", 0, False
 '@, [Text.Encoding]::ASCII)
 [IO.File]::WriteAllText((Join-Path $testRoot 'setup.ps1'), '# MSI 生命周期测试占位文件', [Text.Encoding]::UTF8)
+$cleanupPathLiteral = $cleanupMarker.Replace("'", "''")
+[IO.File]::WriteAllText((Join-Path $testRoot 'uninstall.ps1'), ("Add-Content -LiteralPath ''{0}'' cleanup" -f $cleanupPathLiteral), [Text.Encoding]::UTF8)
 $env:DOTNET_ROLL_FORWARD = 'Major'
 $installedMsi = $null
 
@@ -55,11 +58,13 @@ try {
     $installedMsi = Join-Path $testRoot '1.0.1.msi'
     Invoke-TestMsi /i $installedMsi '升级'
     Assert-LaunchCount 4 '覆盖升级'
+    if (@(Get-Content $cleanupMarker).Count -ne 1) { throw '覆盖升级时没有先清理旧版后台。' }
     Invoke-TestMsi /i $installedMsi '升级后重复运行'
     Assert-LaunchCount 5 '升级后重复运行'
     Invoke-TestMsi /x $installedMsi '卸载'
     $installedMsi = $null
     Assert-LaunchCount 5 '卸载不启动向导'
+    if (@(Get-Content $cleanupMarker).Count -ne 2) { throw '卸载前没有执行后台清理操作。' }
     if (Test-Path (Join-Path $installedRoot 'launch.vbs')) { throw '卸载后启动器仍存在。' }
     $installedMsi = Join-Path $testRoot '1.0.1.msi'
     Invoke-TestMsi /i $installedMsi '静默安装' -Silent

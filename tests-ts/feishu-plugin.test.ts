@@ -192,7 +192,7 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     assert.equal(typeof postCommands, "function");
     await getCommands({}, response);
     const manifest = JSON.parse(response.body);
-    assert.deepEqual(manifest.commands.map((command: any) => command.name), ["status", "list", "agents", "bind", "unbind"]);
+    assert.deepEqual(manifest.commands.map((command: any) => command.name), ["status", "list", "agents", "configure", "bind", "unbind"]);
     assert.equal(manifest.protocolVersion, 1);
     assert.equal(manifest.version, "1.0.5");
 
@@ -333,4 +333,23 @@ test("飞书并发关联中一次保存失败不回滚另一台机器人的成�
     await plugin.deactivate("stop");
     await rm(state, { recursive: true, force: true });
   }
+});
+
+test("飞书 CLI 凭据配置保存密钥但不在响应中返回，并可同时关联 Agent", async () => {
+  const state = await mkdtemp(join(tmpdir(), "feishu-cli-configure-"));
+  const routes = new Map<string, any>();
+  const originalFetch = globalThis.fetch;
+  const plugin = new FeishuPlugin({ client: { async start() {}, close() {} } as any, ingress: { publish: async () => undefined } });
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ agents: [{ id: "workbuddy", available: true }] }), { status: 200 });
+    await plugin.activate({ dataDir: state, config: {}, logger: { info() {}, warn() {}, error() {} }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", runtime: { controlUrl: "http://127.0.0.1:1" } as any });
+    const handler = routes.get("POST /api/plugins/feishu/commands");
+    const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
+    await handler(Readable.from([JSON.stringify({ protocolVersion: 1, argv: ["configure", "cli_secretless", "--agent", "workbuddy"], secret: "never-return-this" })]), response);
+    assert.equal(response.statusCode, 200);
+    assert.doesNotMatch(response.body, /never-return-this/);
+    const saved = JSON.parse(await readFile(join(state, "config.json"), "utf8"));
+    assert.equal(saved.bots[0].app_secret, "never-return-this");
+    assert.equal(saved.bindings.cli_secretless, "workbuddy");
+  } finally { globalThis.fetch = originalFetch; await plugin.deactivate("stop"); await rm(state, { recursive: true, force: true }); }
 });

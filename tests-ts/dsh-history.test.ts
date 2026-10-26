@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
+import test from "node:test";
+import { decodeDshZstdFrames, DshSessionHistoryProvider } from "../src-ts/plugins/dsh/session-history";
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "dsh-history-"));
+  const provider = new DshSessionHistoryProvider({ sessionsRoot: join(root, "sessions") });
+  async function session(id: string, events: unknown[], options: { generation?: string; compressed?: boolean } = {}) {
+    const directory = join(root, "sessions", "--project--", `session-${id}`);
+    await mkdir(directory, { recursive: true });
+    const header = { type: "session", version: 4, id: `session-${id}`, createdAt: 1792512000000, cwd: "C:\\project", isSeeded: false, delegationDepth: 0 };
+    const content = [header, ...events].map(value => JSON.stringify(value)).join("\n") + "\n";
+    // DSH 的持久化器把头部和每次追加事件分别压成独立帧，不能只解首帧。
+    const bytes = options.compressed === false ? Buffer.from(content) : Buffer.concat(content.trimEnd().split("\n").map(line => zstdCompressSync(Buffer.from(`${line}\n`))));
+    await writeFile(join(directory, `session.v${options.generation ?? "4"}.jsonl${options.compressed === false ? "" : ".zstd"}`), bytes);
+  }
+  return { root, provider, session, close: () => rm(root, { recursive: true, force: true }) };
+}
+
+const event = (seq: number, type: string, data: unknown, time = "2026-10-21T02:00:00.000Z") => ({ seq, type, time: Date.parse(time), data });
+
+test("DSH 原生日志枚举全部持久会话并读取用户/助手正文与事件时间", async () => {
+  const f = await fixture();
+  try {
+    await f.session("one", [
+      event(0, "user/message", { content: [{ type: "text", text: "今天的问题" }] }),
+      event(1, "assistant/message", { message: { content: [{ type: "reasoning", text: "思考不回传" }, { type: "text", text: "已经解决" }] } }, "2026-10-21T02:01:00.000Z"),
+    ]);
+    await f.session("two", [event(0, "user/message", { content: [{ type: "text", text: "另一会话" }] })], { compressed: false });
+    const list = await f.provider.listSessions({ limit: 1 });
+    assert.equal(list.supported, true);
+    if (!list.supported) return;
+    assert.equal(f.provider.mode, "all");
+    assert.equal(list.complete, true);
+    assert.ok(list.nextCursor);
+    const page = await f.provider.listSessions({ limit: 10, cursor: list.nextCursor });
+    assert.equal(page.supported && page.sessions.length, 1);
+    const body = await f.provider.readSession({ sessionId: "session-one", limit: 10 });
+    assert.equal(body.supported, true);
+    if (!body.supported) return;
+    assert.deepEqual(body.turns.map(turn => [turn.role, turn.text, turn.time]), [
+      ["user", "今天的问题", "2026-10-21T02:00:00.000Z"],
+      ["assistant", "已经解决", "2026-10-21T02:01:00.000Z"],
+    ]);
+    assert.equal(body.complete, true);
+  } finally { await f.close(); }
+});
+
+test("DSH 遇到未知事件、未知代际或越界游标时显式报告不完整/拒绝", async () => {
+  const f = await fixture();
+  try {
+    await f.session("known", [event(0, "user/message", { content: [{ type: "text", text: "保留正文" }] })]);
+    await f.session("future", [event(0, "user/message", { content: [{ type: "text", text: "不读取" }] })], { generation: "5" });
+    const list = await f.provider.listSessions({ limit: 10 });
+    assert.equal(list.supported && list.complete, false);
+    assert.equal(list.supported && list.missingReasons.some(reason => /代际/.test(reason)), true);
+    const body = await f.provider.readSession({ sessionId: "session-known", limit: 10 });
+    assert.equal(body.supported && body.complete, true);
+    await assert.rejects(f.provider.listSessions({ limit: 1, cursor: "fake" }), /游标/);
+  } finally { await f.close(); }
+});
+
+test("DSH 拒绝损坏/超大/角色不明的日志，不静默声称完整", async () => {
+  const f = await fixture();
+  try {
+    await f.session("bad", [event(1, "user/message", { content: [{ type: "text", text: "错序" }] })]);
+    const list = await f.provider.listSessions({ limit: 10 });
+    assert.equal(list.supported && list.complete, true);
+    const body = await f.provider.readSession({ sessionId: "session-bad", limit: 10 });
+    assert.equal(body.supported, true);
+    if (body.supported) { assert.equal(body.complete, false); assert.equal(body.turns.length, 0); }
+  } finally { await f.close(); }
+});
+
+test("DSH 分页游标绑定日志快照，目录中的符号链接不会被读取", async () => {
+  const f = await fixture();
+  const outside = await mkdtemp(join(tmpdir(), "dsh-history-outside-"));
+  try {
+    await f.session("one", [event(0, "user/message", { content: [{ type: "text", text: "第一条" }] }), event(1, "assistant/message", { message: { role: "assistant", content: [{ type: "text", text: "第二条" }] } })]);
+    const first = await f.provider.readSession({ sessionId: "session-one", limit: 1 });
+    assert.ok(first.supported && first.nextCursor);
+    if (!first.supported) return;
+    await f.session("one", [event(0, "user/message", { content: [{ type: "text", text: "内容变化" }] })]);
+    await assert.rejects(f.provider.readSession({ sessionId: "session-one", limit: 1, cursor: first.nextCursor }), /游标/);
+    await symlink(outside, join(f.root, "sessions", "外部目录"), process.platform === "win32" ? "junction" : "dir");
+    const listed = await f.provider.listSessions({ limit: 100 });
+    assert.equal(listed.supported && listed.complete, false);
+    assert.ok(listed.supported && listed.missingReasons.some(reason => /符号链接/.test(reason)));
+    assert.equal((await f.provider.readSession({ sessionId: "../../外部目录", limit: 10 })).supported, false);
+  } finally { await f.close(); await rm(outside, { recursive: true, force: true }); }
+});
+
+test("DSH 多帧解压拒绝截断帧和非 zstd 尾部，避免只读首帧后声称完整", () => {
+  const first = zstdCompressSync(Buffer.from("第一帧\n")), second = zstdCompressSync(Buffer.from("第二帧\n"));
+  assert.equal(decodeDshZstdFrames(Buffer.concat([first, second])).toString(), "第一帧\n第二帧\n");
+  assert.throws(() => decodeDshZstdFrames(Buffer.concat([first, second.subarray(0, -1)])), /截断/);
+  assert.throws(() => decodeDshZstdFrames(Buffer.concat([first, Buffer.from("invalid")])), /魔数/);
+});
+
+test("DSH since 在完整解析后筛选正文，且游标绑定时间范围和读取类型", async () => {
+  const f = await fixture();
+  try {
+    await f.session("since", [
+      event(0, "user/message", { content: [{ type: "text", text: "较早消息" }] }, "2026-10-20T23:59:59.000Z"),
+      event(1, "assistant/message", { message: { content: [{ type: "text", text: "今天回复" }] } }, "2026-10-21T00:00:00.000Z"),
+      event(2, "user/message", { content: [{ type: "text", text: "今天问题" }] }, "2026-10-21T01:00:00.000Z"),
+    ]);
+    const page = await f.provider.readSession({ sessionId: "session-since", limit: 1, since: "2026-10-21T00:00:00+00:00" } as never);
+    assert.equal(page.supported, true);
+    if (!page.supported) return;
+    assert.deepEqual(page.turns.map(turn => turn.text), ["今天回复"]);
+    assert.ok(page.nextCursor);
+    await assert.rejects(f.provider.readSession({ sessionId: "session-since", limit: 1, since: "2026-10-21T00:00:01Z", cursor: page.nextCursor } as never), /游标/);
+    await assert.rejects(f.provider.listSessions({ limit: 1, cursor: page.nextCursor }), /游标/);
+    const all = await f.provider.readSession({ sessionId: "session-since", limit: 10 } as never);
+    assert.equal(all.supported && all.turns.length, 3);
+    const invalid = await f.provider.readSession({ sessionId: "session-since", limit: 10, since: "今天" } as never);
+    assert.equal(invalid.supported, false);
+    if (!invalid.supported) assert.match(invalid.reason, /ISO/);
+  } finally { await f.close(); }
+});
+
+test("DSH since 过滤旧消息后不足一页的末页不生成尾游标", async () => {
+  const f = await fixture();
+  try {
+    await f.session("since-last", [
+      event(0, "user/message", { content: [{ type: "text", text: "昨天的问题" }] }, "2026-10-20T23:59:59.000Z"),
+      event(1, "user/message", { content: [{ type: "text", text: "今天的问题" }] }, "2026-10-21T00:00:00.000Z"),
+    ]);
+    const page = await f.provider.readSession({ sessionId: "session-since-last", limit: 10, since: "2026-10-21T00:00:00Z" });
+    assert.equal(page.supported, true);
+    if (!page.supported) return;
+    assert.deepEqual(page.turns.map(turn => turn.text), ["今天的问题"]);
+    assert.equal(page.nextCursor, undefined);
+    assert.equal(page.complete, true);
+  } finally { await f.close(); }
+});

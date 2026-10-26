@@ -3,6 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+
+test("WorkBuddy 登录页阻止新建验证任务并提示先登录", async () => {
+  const client = new WorkbuddyCdpClient();
+  let calls = 0;
+  (client as any).evaluate = async () => { calls++; return { loginRequired: true }; };
+  await assert.rejects(() => client.createTask(), /尚未登录.*桌面端登录/);
+  assert.equal(calls, 1);
+});
 import { runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";

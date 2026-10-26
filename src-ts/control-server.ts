@@ -196,6 +196,7 @@ export class ControlServer {
         const result = await identity.create(body.aid, body.ownerAid);
         return this.json(res, result.status === "等待 Owner 确认" ? 202 : result.status === "existing" ? 200 : 201, result);
       }
+      if (method === "GET" && url.pathname === "/api/agents/availability") return this.json(res, 200, { agents: await this.options.manager.availableAgents() });
       if (method === "GET" && url.pathname === "/api/plugins") return this.json(res, 200, { ok: true, plugins: this.options.manager.list() });
       if (method === "GET" && url.pathname === "/api/plugins/catalog") return this.json(res, 200, { ok: true, plugins: await this.options.manager.searchPackages(url.searchParams.get("q") ?? "") });
       if (method === "GET" && url.pathname === "/api/routes") return this.json(res, 200, []);
@@ -204,6 +205,7 @@ export class ControlServer {
         if (method === "POST" && parts[3] === "start") { await this.options.manager.start(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "stop") { await this.options.manager.stop(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "reload") { await this.options.manager.reload(id); return this.json(res, 200, { ok: true }); }
+        if (method === "POST" && parts[3] === "restart-desktop") { await this.options.manager.restartDesktop(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "update") { const body = await this.body(req) as { packageName?: string; version?: string }; return this.json(res, 200, { ok: true, plugin: await this.options.manager.upgradePackage(id, body.packageName, body.version) }); }
         if (method === "POST" && parts[3] === "download") { const body = await this.body(req) as { packageName?: string; version?: string }; return this.json(res, 200, { ok: true, path: await this.options.manager.downloadPackage(body.packageName ?? `agent-bridge-${id}`, body.version) }); }
         if (method === "DELETE" && parts.length === 3) { await this.options.manager.uninstall(id); return this.json(res, 200, { ok: true }); }

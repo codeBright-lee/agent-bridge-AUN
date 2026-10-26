@@ -138,7 +138,8 @@ export class ChatgptCdpClient implements ChatgptClient {
       if (selected?.getAttribute('data-app-action-sidebar-thread-id') !== ${JSON.stringify(session.id)}
         || selected?.getAttribute('data-app-action-sidebar-thread-host-id') !== ${JSON.stringify(session.host)}) return { supported: false, reason: '读取期间活动会话身份发生变化' };
       if (document.querySelector(${JSON.stringify(stopButtonSelector)})) return { supported: false, reason: 'ChatGPT 正在生成回复，暂不读取历史' };
-      const turns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
+      const legacyTurns = [...document.querySelectorAll(${JSON.stringify(turnSelector)})];
+      const turns = legacyTurns.length ? legacyTurns : [...document.querySelectorAll('[data-content-search-turn-key]')];
       const output = [];
       const missingReasons = [];
       let chars = 0;
@@ -148,7 +149,7 @@ export class ChatgptCdpClient implements ChatgptClient {
         output.push({ role, text });
       };
       for (const turn of turns) {
-        const turnId = turn.getAttribute(${JSON.stringify(turnIdAttribute)});
+        const turnId = turn.getAttribute(${JSON.stringify(turnIdAttribute)}) || turn.getAttribute('data-content-search-turn-key');
         if (!turnId) {
           missingReasons.push('部分消息缺少可验证的 turn 身份');
           continue;

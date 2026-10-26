@@ -24,7 +24,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.17",
+  version: "1.0.20",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -131,7 +131,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
       this.sessionHistory = new QwenworkSessionHistoryProvider({
         scope: `qwenwork:cdp:${this.activeCdpPort}`,
-        unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "千问办公客户端没有经过验证的只读历史接口",
+        unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "",
+        query: async (path, input) => {
+          if (!this.client?.queryHistory) throw new Error("当前千问客户端没有只读会话查询能力");
+          return this.client.queryHistory(path, input);
+        },
       });
       if (!this.relayTarget) {
         const client = this.injectedClient ?? new QwenCdpClient({

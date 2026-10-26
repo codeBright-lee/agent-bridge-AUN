@@ -455,24 +455,12 @@ function Get-AgentDownloadList {
 }
 
 function Initialize-WorkbuddyCdp {
-    $cdpReady = $false
-    try {
-        $targets = @(Invoke-RestMethod -Uri 'http://127.0.0.1:9229/json' -TimeoutSec 2)
-        $cdpReady = @($targets | Where-Object { "$($_.title) $($_.url)" -match 'WorkBuddy' }).Count -gt 0
-    } catch { }
     $processes = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('WorkBuddy.exe', 'WorkBuddyAI.exe') })
-    $processIds = @($processes.ProcessId)
-    $running = @($processes | Where-Object { $processIds -notcontains $_.ParentProcessId })
-    if (-not $cdpReady -and $running.Count) {
-        Write-SetupLog 'WorkBuddy 正在运行但未开启 CDP。'
+    if ($processes.Count) {
+        Write-SetupLog 'WorkBuddy 正在运行，将请求 mab 后台清理旧进程并以 CDP 模式重启。'
         if ($script:WizardForm) {
-            if (-not (Show-WizardConfirm 'WorkBuddy 正在运行但未开启 CDP。请先保存工作，向导将关闭并以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
+            if (-not (Show-WizardConfirm '请先保存 WorkBuddy 中的工作。mab 后台将关闭旧进程（包括已开启 CDP 的进程），并使用原用户数据目录以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作后重试。' }
         } elseif ((Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启').Trim() -ne 'YES') { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
-        foreach ($process in $running) {
-            & taskkill.exe /PID $process.ProcessId /T /F | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "无法关闭 WorkBuddy 进程 $($process.ProcessId)" }
-        }
-        Write-SetupLog 'WorkBuddy 旧进程已关闭，将以 CDP 模式重新启动。'
     }
 }
 
@@ -495,6 +483,8 @@ function Invoke-GuiBindingPlan {
                 if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
                 $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
+                Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
             } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
@@ -521,7 +511,9 @@ function Invoke-GuiBindingPlan {
             $verified += $agent
         } catch {
             $failed += $agent
-            Write-SetupLog "当前客户端配置或验证未完成：$($_.Exception.Message)"
+            $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+            Write-SetupLog "当前客户端配置或验证未完成：$detail"
+            Write-SetupLog "错误位置：第 $($_.InvocationInfo.ScriptLineNumber) 行。"
         }
     }
     if ($failed.Count) { throw "以下客户端配置或验证未完成：$($failed -join ', ')。已完成的关联已保留，请查看安装日志。" }
@@ -678,6 +670,8 @@ try {
                 if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
                 $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
+                Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
                 Write-SetupLog 'WorkBuddy 已设置为桌面 CDP 模式。'
             } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4

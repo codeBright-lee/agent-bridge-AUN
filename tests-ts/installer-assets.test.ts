@@ -10,11 +10,12 @@ test("Windows 安装向导隔离旧后台并固定 AUN 请求端口", { skip: pr
 });
 
 test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定义", async () => {
-  const [wxs, setup, launcher, build, qwenPlugin, workbuddyPlugin] = await Promise.all([
+  const [wxs, setup, launcher, build, uninstall, qwenPlugin, workbuddyPlugin] = await Promise.all([
     readFile("installer/Product.wxs", "utf8"),
     readFile("installer/setup.ps1", "utf8"),
     readFile("installer/launch.vbs", "utf8"),
     readFile("scripts/build-installer.ps1", "utf8"),
+    readFile("installer/uninstall.ps1", "utf8"),
     readFile("plugins/qwenwork/plugin.json", "utf8"),
     readFile("plugins/workbuddy/plugin.json", "utf8"),
   ]);
@@ -22,6 +23,12 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(wxs, /On="uninstall"/);
   assert.match(wxs, /LaunchWizard/);
   assert.match(wxs, /launch\.vbs/);
+  assert.match(wxs, /Source="\$\(var\.SourceDir\)\\uninstall\.ps1"/);
+  assert.match(wxs, /<CustomAction Id="CleanupBridge"[^>]*Execute="deferred"[^>]*Return="ignore"/);
+  assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;"/);
+  assert.match(uninstall, /api\/plugins/);
+  assert.match(uninstall, /Stop-Process/);
+  assert.match(uninstall, /node_modules.*mu-agent-bridge/);
   assert.match(launcher, /setup\.ps1/);
   assert.match(launcher, /WindowStyle Hidden/);
   assert.match(build, /ProductVersion=\$installerVersion/);
@@ -64,6 +71,11 @@ test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async (
   assert.match(wxs, /<InstallUISequence>\s*<Custom Action="LaunchWizard" After="ExecuteAction"/);
 });
 
+test("Windows 卸载时先停止插件再结束 mab 后台", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-uninstall.test.ps1"]);
+  assert.match(stdout, /卸载清理验证通过/);
+});
+
 test("向导后台启动服务并提供缺失客户端的下载和重试入口", async () => {
   const setup = await readFile("installer/setup.ps1", "utf8");
   assert.doesNotMatch(setup, /& mab\.cmd start/);
@@ -88,7 +100,7 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.match(setup, /AID 关联失败/);
   assert.match(setup, /setup\.log/);
   assert.match(setup, /Write-SetupLog/);
-  assert.match(setup, /WorkBuddy 正在运行但未开启 CDP/);
+  assert.match(setup, /包括已有 CDP 进程/);
   assert.match(setup, /taskkill\.exe \/PID/);
   assert.match(setup, /function Stop-BridgeDaemons/);
   assert.match(setup, /api\/plugins\/aun\/commands/);
@@ -103,4 +115,7 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.match(setup, /MessageBox\]::Show\(\$script:WizardForm, \$message, 'AID 已注册'/);
   assert.match(setup, /transport = 'cdp'/);
   assert.match(setup, /workbuddy\/stop/);
+  assert.match(setup, /workbuddy\/restart-desktop/);
+  const prepare = setup.slice(setup.indexOf('function Initialize-WorkbuddyCdp'), setup.indexOf('function Invoke-GuiBindingPlan'));
+  assert.doesNotMatch(prepare, /taskkill|Stop-Process|cdpReady/);
 });

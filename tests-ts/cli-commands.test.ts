@@ -266,3 +266,24 @@ test("拒绝超时和超出请求、响应大小上限的调用", async () => {
     assert.equal(JSON.parse(result.stdout).ok, false);
   } finally { await responseLimit.close(); }
 });
+
+test("插件密钥通过隐藏输入和独立字段传递，不进入 argv 或输出", async () => {
+  let payload: any;
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins") return json(response, { plugins: [{ ...plugin, status: "degraded" }] });
+    if (request.method === "GET") return json(response, { ...commands, commands: [{ name: "configure", summary: "配置凭据", usage: "mab demo configure", secretPrompt: "App Secret" }] });
+    void readBody(request).then((body) => { payload = JSON.parse(body); json(response, { ok: true, message: "已保存" }); });
+  });
+  try {
+    const result = await runPluginCommand("demo", ["configure"], server.port, { readSecret: async () => "测试密钥" });
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual(payload.argv, ["configure"]);
+    assert.equal(payload.secret, "测试密钥");
+    assert.doesNotMatch(result.stdout + result.stderr, /测试密钥/);
+  } finally { await server.close(); }
+});
+
+test("非交互终端拒绝读取密钥", async () => {
+  const { readSecret } = await import("../src-ts/secret-input");
+  if (!process.stdin.isTTY || !process.stderr.isTTY) await assert.rejects(readSecret("App Secret"), /交互终端/);
+});

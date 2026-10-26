@@ -111,6 +111,118 @@ test("归档列表续页绑定显式快照及插件过滤条件", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("今日小结跨插件读取全部会话，仅纳入上海时区今天的消息", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-today-summary-"));
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const start = Date.parse(`${today}T00:00:00+08:00`);
+  const plugins = ["qwenwork", "doubao", "dsh", "workbuddy", "chatgpt"];
+  const providers = plugins.map(pluginId => ({
+    pluginId, status: "ready", identity: {},
+    provider: {
+      scope: `${pluginId}:scope`, mode: pluginId === "workbuddy" || pluginId === "chatgpt" ? "current" : "all", limitation: pluginId === "workbuddy" ? "无法证明完整历史" : pluginId === "chatgpt" ? "页面虚拟化影响" : "全量只读",
+      async listSessions() { return { supported: true, sessions: [{ id: `${pluginId}-session`, title: pluginId, updatedAt: new Date(start - 1).toISOString() }], complete: true, missingReasons: [], readAt: new Date().toISOString() }; },
+      async readSession(query: { sessionId: string }) { return { supported: true, session: { id: query.sessionId, title: pluginId }, turns: [
+        { role: "user", text: `${pluginId} 今天用户问题`, time: new Date(start + 3_600_000).toISOString() },
+        { role: "assistant", text: `${pluginId} 今天已解决`, time: new Date(start + 3_700_000).toISOString() },
+        { role: "assistant", text: "昨天旧内容", time: new Date(start - 1).toISOString() },
+      ], complete: true, missingReasons: [], readAt: new Date().toISOString() }; },
+    },
+  }));
+  const service = new (SessionManagement as any)(root, undefined, undefined, () => providers) as SessionManagement;
+  let received = "";
+  const server = createServer(async (request, response) => {
+    for await (const chunk of request) received += chunk;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ choices: [{ message: { content: "今日三个插件的问题均已解决" } }] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await service.saveConfig({ enabled: false, grants: [], nativeGrants: [{ managerSource: source("admin"), managerSessionId: "manager", providers: providers.map(item => ({ pluginId: item.pluginId, scope: item.provider.scope })) }], summarizer: { endpoint: `http://127.0.0.1:${(server.address() as any).port}/v1/chat/completions`, model: "test" } });
+    const result = await service.command("今天有哪些话题聊了，给个小结", { source: source("admin"), sessionId: "manager" });
+    assert.ok(result!.includes(today));
+    assert.match(result!, /今日三个插件的问题均已解决/);
+    assert.match(result!, /workbuddy：.*无法证明完整历史/);
+    assert.match(result!, /chatgpt：.*虚拟化影响/);
+    for (const plugin of ["qwenwork", "doubao", "dsh"]) assert.match(received, new RegExp(`${plugin} 今天已解决`));
+    assert.ok(!received.includes("昨天旧内容"));
+    const raw = await service.command("/sessions today", { source: source("admin"), sessionId: "manager" });
+    assert.match(raw!, /今日对话材料/);
+    assert.match(raw!, /qwenwork 今天用户问题/);
+    assert.ok(!raw!.includes("昨天旧内容"));
+    const unavailable = providers[1].provider.listSessions;
+    providers[1].provider.listSessions = async () => ({ supported: false, reason: "豆包接口暂不可读" } as any);
+    const partial = await service.command("/sessions today", { source: source("admin"), sessionId: "manager" });
+    assert.match(partial!, /读取不完整.*豆包接口暂不可读/);
+    assert.match(partial!, /qwenwork 今天用户问题/);
+    assert.match(partial!, /dsh 今天已解决/);
+    providers[1].provider.listSessions = unavailable;
+    const original = providers[0].provider.listSessions;
+    providers[0].provider.listSessions = async () => {
+      const page = await original();
+      await service.saveConfig({ enabled: false, grants: [] });
+      return page;
+    };
+    const revoked = await service.command("/sessions today", { source: source("admin"), sessionId: "manager" });
+    assert.match(revoked!, /权限|无权/);
+    assert.ok(!revoked!.includes("今天用户问题"));
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
+});
+
+test("今日读取传递日期下限且保留早期正文分页的不完整状态", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-today-page-"));
+  const now = new Date().toISOString();
+  const queries: Array<{ cursor?: string; since?: string }> = [];
+  const provider = {
+    scope: "qwen:scope", mode: "all" as const, limitation: "只读",
+    async listSessions() { return { supported: true as const, sessions: [{ id: "old", title: "旧会话" }], complete: true, missingReasons: [], readAt: now }; },
+    async readSession(query: { cursor?: string; since?: string }) {
+      queries.push(query);
+      return { supported: true as const, session: { id: "old", title: "旧会话" }, turns: [{ id: query.cursor ? "two" : "one", role: "user" as const, text: "今日问题", time: now }], ...(!query.cursor ? { nextCursor: "next" } : {}), complete: Boolean(query.cursor), missingReasons: [], readAt: now };
+    },
+  };
+  const service = new SessionManagement(root, undefined, undefined, () => [{ pluginId: "qwenwork", provider, identity: provider, status: "ready" }]);
+  try {
+    await service.saveConfig({ enabled: false, grants: [], nativeGrants: [{ managerSource: source("admin"), managerSessionId: "manager", providers: [{ pluginId: "qwenwork", scope: provider.scope }] }] });
+    const result = await service.command("/sessions today qwenwork", { source: source("admin"), sessionId: "manager" });
+    assert.match(result!, /读取不完整.*正文读取不完整/);
+    assert.equal(queries.length, 2);
+    for (const query of queries) {
+      assert.equal(typeof query.since, "string");
+      assert.equal(new Date(query.since!).toLocaleTimeString("en-GB", { timeZone: "Asia/Shanghai", hour12: false }), "00:00:00");
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("按最近整小时与自然语言筛选消息时间", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-recent-history-"));
+  const providers = ["qwenwork", "workbuddy", "doubao", "chatgpt", "dsh"].map(pluginId => {
+    const provider = {
+      scope: `${pluginId}:scope`, mode: pluginId === "workbuddy" || pluginId === "chatgpt" ? "current" as const : "all" as const, limitation: "只读",
+      async listSessions() { return { supported: true as const, sessions: [{ id: "recent", title: "最近会话" }], complete: true, missingReasons: [], readAt: new Date().toISOString() }; },
+      async readSession(query: { since?: string }) {
+        const start = Date.parse(query.since!);
+        return { supported: true as const, session: { id: "recent", title: "最近会话" }, turns: [
+          { role: "user" as const, text: "窗口内消息", time: new Date(start + 60_000).toISOString() },
+          { role: "assistant" as const, text: "窗口外消息", time: new Date(start - 60_000).toISOString() },
+        ], complete: true, missingReasons: [], readAt: new Date().toISOString() };
+      },
+    };
+    return { pluginId, provider, identity: provider, status: "ready" };
+  });
+  const service = new SessionManagement(root, undefined, undefined, () => providers);
+  try {
+    await service.saveConfig({ enabled: false, grants: [], nativeGrants: [{ managerSource: source("admin"), managerSessionId: "manager", providers: providers.map(item => ({ pluginId: item.pluginId, scope: item.provider.scope })) }] });
+    const context = { source: source("admin"), sessionId: "manager" };
+    const fourHours = await service.command("/sessions last 4h qwenwork", context);
+    assert.match(fourHours!, /窗口内消息/);
+    assert.ok(!fourHours!.includes("窗口外消息"));
+    const oneHour = await service.command("最近 1 小时有哪些话题", context);
+    assert.match(oneHour!, /窗口内消息/);
+    assert.ok(!oneHour!.includes("窗口外消息"));
+    assert.match(await service.command("/sessions last 25h", context) ?? "", /1至24小时/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("读取期间撤销授权会阻止旧快照发往总结端点", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-management-revoke-"));
   try {

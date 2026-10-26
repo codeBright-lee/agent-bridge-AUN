@@ -156,7 +156,6 @@ async function serve(): Promise<number> {
   await manager.discover();
   await manager.versions.load();
   const coreVersion = await import("node:fs/promises").then(({ readFile }) => readFile(resolve(__dirname, "../../package.json"), "utf8").then((value) => JSON.parse(value).version as string).catch(() => "0.0.0"));
-  await checkAndUpgradePlugins(manager);
   const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
   const host = process.env.AGENT_BRIDGE_HOST ?? "127.0.0.1";
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !process.env.AGENT_BRIDGE_TOKEN) {
@@ -177,6 +176,7 @@ async function serve(): Promise<number> {
     try { await manager.start(id); logger.info(`plugin ready: ${id}`); }
     catch (error) { logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) }); }
   }
+  await checkAndUpgradePlugins(manager);
 
   const intervalMs = Math.max(60_000, Number(process.env.AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS ?? 300_000) || 300_000);
   const updateTimer = setInterval(() => void checkAndUpgradePlugins(manager), intervalMs);

@@ -8,6 +8,22 @@ import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 
+test("后台桌面重启先停止插件再启动，拒绝无关插件", { skip: process.platform === "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-desktop-restart-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  const calls: string[] = [];
+  (manager as any).config = async () => ({ transport: "cdp", executablePath: join(root, "WorkBuddyAI.exe") });
+  (manager as any).stop = async (id: string) => { calls.push(`stop:${id}`); };
+  (manager as any).start = async (id: string) => { calls.push(`start:${id}`); };
+  try {
+    await writeFile(join(root, "WorkBuddyAI.exe"), "");
+    await (manager as any).restartDesktop("workbuddy");
+    assert.deepEqual(calls, ["stop:workbuddy", "start:workbuddy"]);
+    await assert.rejects(() => (manager as any).restartDesktop("other"), /不支持桌面重启/);
+    assert.equal(calls.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("插件重载同时刷新内部依赖，其他插件的缓存保持不变", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-reload-dependency-"));
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
@@ -733,6 +749,9 @@ test("归档只信任真实通道，管理命令不会执行 Agent 或归档产�
     assert.equal((globalThis as any).historyCalls, before);
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 1);
     const admin = await manager.sessions.current(message("", "admin"), "agent");
+    await ingress.publish(message("最近 4 小时有哪些话题", "admin"));
+    assert.match(replies.at(-1)!, /无权/);
+    assert.equal((globalThis as any).historyCalls, before);
     await manager.sessionManagement.saveConfig({ enabled: true, grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const ref = replies.at(-1)!.split("\n")[0].split(" ")[0];

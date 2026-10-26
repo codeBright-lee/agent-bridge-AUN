@@ -1,0 +1,181 @@
+{
+  "verifiedAt": "2026-10-21T04:12:59.161Z",
+  "remote": "m2lih@100.98.44.120",
+  "method": "通过正式 AID 发送仅包含随机串的 UTF-8 输入附件，要求读取后创建追加校验行的新文件；使用生产 AUN 下载代码回读，再独立比较落盘字节。未在提示词泄露随机串。",
+  "results": [
+    {
+      "plugin": "workbuddy",
+      "version": "1.1.12",
+      "sender": "devproj.agentid.cn",
+      "recipient": "workassists.agentid.cn",
+      "thread": "workbuddy-ordinary-file-a59c87fa-c2ec-4805-b4cd-90450b4130a8",
+      "sentAt": "2026-10-21T04:06:13.347Z",
+      "attachmentReceivedAt": "2026-10-21T04:07:01.439Z",
+      "input": {
+        "filename": "读写输入.txt",
+        "contentType": "text/plain",
+        "size": 72,
+        "sha256": "6cbafc91e7170d38ecc3410a7720adff0e0158232285ba30af9cc6e4093ad190",
+        "utf8": "FILE_READ_958d5286-c846-456f-82df-cce733051e6c\n中文文件读写验证\n"
+      },
+      "output": {
+        "filename": "读写结果.txt",
+        "contentType": "text/plain",
+        "size": 92,
+        "sha256": "6c23504da9e1e1ed4eca72f895d2184ffda2db8fb21692e69398b44f8f8e6e93",
+        "utf8": "FILE_READ_958d5286-c846-456f-82df-cce733051e6c\n中文文件读写验证\n写入校验=完成\n"
+      },
+      "messageType": "file",
+      "attachmentKind": "file",
+      "fileReadWritePassed": true,
+      "textMarkerReturned": false,
+      "initialHarnessPassed": false,
+      "initialHarnessFailure": "未收到真实文件读取校验串",
+      "rawEvidencePath": "/tmp/workbuddy-ordinary-file-a59c87fa-c2ec-4805-b4cd-90450b4130a8/result.json"
+    },
+    {
+      "plugin": "qwenwork",
+      "version": "1.0.16",
+      "sender": "devproj.agentid.cn",
+      "recipient": "qwenbg.agentid.cn",
+      "thread": "qwenwork-ordinary-file-398e400e-aba2-48b0-ba52-41e27a522c2b",
+      "sentAt": "2026-10-21T04:07:25.711Z",
+      "attachmentReceivedAt": "2026-10-21T04:09:13.307Z",
+      "input": {
+        "filename": "读写输入.txt",
+        "contentType": "text/plain",
+        "size": 72,
+        "sha256": "4126f7278c08d2dbeb22090957943dae919f75eddced6936d89e6fbaf6c0dd54",
+        "utf8": "FILE_READ_c24ec441-c036-4358-a43b-1e75b03a888e\n中文文件读写验证\n"
+      },
+      "output": {
+        "filename": "读写结果.txt",
+        "contentType": "text/plain",
+        "size": 92,
+        "sha256": "397a01f7c1ee48bb8889fe8461238acc9e870817922b222675c4aec727f846a7",
+        "utf8": "FILE_READ_c24ec441-c036-4358-a43b-1e75b03a888e\n中文文件读写验证\n写入校验=完成\n"
+      },
+      "messageType": "file",
+      "attachmentKind": "file",
+      "fileReadWritePassed": true,
+      "textMarkerReturned": true,
+      "initialHarnessPassed": true,
+      "rawEvidencePath": "/tmp/qwenwork-ordinary-file-398e400e-aba2-48b0-ba52-41e27a522c2b/result.json"
+    },
+    {
+      "plugin": "dsh",
+      "version": "1.0.6",
+      "sender": "devproj.agentid.cn",
+      "recipient": "dshlihui.agentid.cn",
+      "thread": "dsh-ordinary-file-1f713ade-6e3a-4543-82eb-19d51c0e317f",
+      "sentAt": "2026-10-21T04:07:35.543Z",
+      "attachmentReceivedAt": "2026-10-21T04:07:54.925Z",
+      "input": {
+        "filename": "读写输入.txt",
+        "contentType": "text/plain",
+        "size": 72,
+        "sha256": "019916971998f9a4c48465c77b1776251eb97c46522c719c5a53d261395abd3a",
+        "utf8": "FILE_READ_ab3b7821-1081-46ee-88fc-8a411e0e6851\n中文文件读写验证\n"
+      },
+      "output": {
+        "filename": "读写结果.txt",
+        "contentType": "text/plain",
+        "size": 92,
+        "sha256": "5e7cf96fb35523950b3d2ee7debc17c82251fd2bf22ee3834fd720fcf1804833",
+        "utf8": "FILE_READ_ab3b7821-1081-46ee-88fc-8a411e0e6851\n中文文件读写验证\n写入校验=完成\n"
+      },
+      "messageType": "file",
+      "attachmentKind": "file",
+      "fileReadWritePassed": true,
+      "textMarkerReturned": true,
+      "initialHarnessPassed": true,
+      "rawEvidencePath": "/tmp/dsh-ordinary-file-1f713ade-6e3a-4543-82eb-19d51c0e317f/result.json"
+    },
+    {
+      "plugin": "doubao",
+      "version": "1.0.17",
+      "sender": "devproj.agentid.cn",
+      "recipient": "doubao-lih.agentid.cn",
+      "thread": "doubao-ordinary-file-000b3f99-fe15-4977-aefd-42c91ab2761f",
+      "sentAt": "2026-10-21T04:08:17.806Z",
+      "attachmentReceivedAt": "2026-10-21T04:09:32.044Z",
+      "input": {
+        "filename": "读写输入.txt",
+        "contentType": "text/plain",
+        "size": 72,
+        "sha256": "7a3623462768f469e52189a838290c7107cf44f159e0d2ad6342077575091f4a",
+        "utf8": "FILE_READ_58478734-9d29-486e-8a87-26494c1d26aa\n中文文件读写验证\n"
+      },
+      "output": {
+        "filename": "读写结果.txt",
+        "contentType": "text/plain",
+        "size": 92,
+        "sha256": "f0c86ef19a4db9248b008853bd7cd229309e9bfdc4a54861a3595f0f5adba40f",
+        "utf8": "FILE_READ_58478734-9d29-486e-8a87-26494c1d26aa\n中文文件读写验证\n写入校验=完成\n"
+      },
+      "messageType": "file",
+      "attachmentKind": "file",
+      "fileReadWritePassed": true,
+      "textMarkerReturned": true,
+      "initialHarnessPassed": true,
+      "rawEvidencePath": "/tmp/doubao-ordinary-file-000b3f99-fe15-4977-aefd-42c91ab2761f/result.json"
+    }
+  ],
+  "cleanup": {
+    "checkedAt": "2026-10-21T04:11:50.184Z",
+    "desktopPlugins": [
+      "workbuddy",
+      "qwenwork",
+      "doubao"
+    ],
+    "draftLengths": [
+      0,
+      0,
+      0
+    ],
+    "attachments": [
+      0,
+      0,
+      0
+    ],
+    "stopButtons": [
+      0,
+      0,
+      0
+    ],
+    "artifactCaches": [
+      0,
+      0,
+      0
+    ],
+    "workbuddyPhase": "idle",
+    "dshProcesses": 0,
+    "servicesRestarted": false,
+    "mediaGenerated": false
+  },
+  "reusableScriptVerification": {
+    "thread": "ordinary-file-04714995-f98d-455c-8996-b78dfbfcfa84",
+    "peer": "devproj.agentid.cn",
+    "target": "dshlihui.agentid.cn",
+    "sentAt": "2026-10-21T04:12:27.773Z",
+    "finishedAt": "2026-10-21T04:12:45.796Z",
+    "input": {
+      "filename": "读写输入.txt",
+      "contentType": "text/plain",
+      "kind": "file",
+      "size": 72,
+      "sha256": "4a1dfd0c11438e1b4cf71862b9ba2f87c96861e99278d62c54925649c11b731b"
+    },
+    "output": {
+      "filename": "读写结果.txt",
+      "contentType": "text/plain",
+      "kind": "file",
+      "size": 92,
+      "sha256": "882606379f50e3d1c1bf7fb0687cff7621d069fe6c5bd2459db9ef71b93eaaba"
+    },
+    "passed": true,
+    "textMarkerReturned": true,
+    "processExitCode": 0,
+    "rawEvidencePath": "/tmp/ordinary-file-04714995-f98d-455c-8996-b78dfbfcfa84/result.json"
+  }
+}

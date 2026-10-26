@@ -95,6 +95,7 @@ export interface QwenClient {
   healthCheck?(): Promise<void>;
   chatHeartbeat?(): Promise<void>;
   createSession?(name?: string): Promise<void>;
+  queryHistory?(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown>;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
@@ -493,6 +494,14 @@ export class QwenCdpClient implements QwenClient {
       if (encoded && encoded !== "null") return JSON.parse(String(encoded));
     }
     throw new Error(`tRPC ${path} 超时`);
+  }
+
+  /** 仅开放已核实的会话历史只读查询，不允许从历史 provider 调用 mutation。 */
+  async queryHistory(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown> {
+    const result = await this.trpc(path, "query", input);
+    const envelope = result as { result?: { type?: string; data?: { json?: unknown }; error?: { json?: { message?: string } } } };
+    if (envelope?.result?.type === "data") return envelope.result.data?.json;
+    throw new Error(envelope?.result?.error?.json?.message ?? `千问历史查询 ${path} 失败`);
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {
