@@ -2,7 +2,20 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { AgentAttachment } from "../src-ts/agent";
 import test from "node:test";
+
+test("WorkBuddy 恢复会话跳过同 ID 的外层容器，点击内部任务按钮", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let clicked = false;
+  const wrapper = { getAttribute: () => "saved", matches: () => false, closest: () => null, querySelector: () => button };
+  const button = { getAttribute: (name: string) => name === "data-conversation-id" ? "saved" : null, matches: () => true, click: () => { clicked = true; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [wrapper, button] } });
+  client.waitFor = async () => { assert.equal(clicked, true); };
+  await client.activateConversation("saved");
+  assert.equal(clicked, true);
+});
 
 test("WorkBuddy 登录页阻止新建验证任务并提示先登录", async () => {
   const client = new WorkbuddyCdpClient();
@@ -15,11 +28,14 @@ import { runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
 import { WorkbuddyCdpClient, chineseLocaleScript } from "../src-ts/plugins/workbuddy/cdp-client";
 
-test("WorkBuddy CDP 启动后固定中文语言偏好", () => {
+test("WorkBuddy 连接只保存中文语言偏好，不重载或导航桌面任务", () => {
   assert.match(chineseLocaleScript, /CODEBUDDY_IDE_STORAGE_LANG/);
   assert.match(chineseLocaleScript, /workbuddy-language/);
   assert.match(chineseLocaleScript, /zh-CN/);
-  assert.match(chineseLocaleScript, /location\.reload/);
+  const values = new Map<string, string>();
+  runInNewContext(chineseLocaleScript, { localStorage: { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => values.set(key, value) } });
+  assert.equal(values.get("CODEBUDDY_IDE_STORAGE_LANG"), "zh-CN");
+  assert.equal(values.get("workbuddy-language"), "zh-CN");
 });
 
 test("workbuddy CDP 拒绝连接其他应用的调试页面", async () => {
@@ -254,6 +270,25 @@ test("workbuddy CDP 产物下载失败不能伪装为纯文本成功", async () 
   await assert.rejects(() => internal.readArtifacts(new Set(["new"])), /产物读取失败/);
 });
 
+test("WorkBuddy 浏览器拒绝 file URL 时由 daemon 读取本轮产物", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "wb-artifact-local-"));
+  const file = join(directory, "打印结果.pdf");
+  const bytes = Buffer.from("%PDF-1.7\n本地文件回传");
+  await writeFile(file, bytes);
+  const card = { getAttribute: () => pathToFileURL(file).href };
+  const message = { getAttribute: () => "new", querySelector: () => null, querySelectorAll: () => [card] };
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(ids: Set<string>): Promise<AgentAttachment[]> };
+  internal.evaluate = expression => runInNewContext(expression, { document: { querySelectorAll: () => [message] }, URL, btoa, fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  try {
+    const result = await internal.readArtifacts(new Set(["new"]));
+    assert.equal(result[0].filename, "打印结果.pdf");
+    assert.deepEqual(Buffer.from(result[0].data), bytes);
+    await rm(file);
+    await assert.rejects(internal.readArtifacts(new Set(["new"])), /ENOENT/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test("workbuddy 不回传视频产物，保留图片和普通附件", async () => {
   const client = new WorkbuddyCdpClient();
   const fetched: string[] = [];
@@ -291,7 +326,7 @@ test("workbuddy 默认允许长任务等待一小时并遵守显式超时", asyn
 test("workbuddy CDP 读取当前产物面板隐藏文件时排除旧轮次与其他任务", async () => {
   const client = new WorkbuddyCdpClient();
   const fetched: string[] = [];
-  const artifacts = [
+  const artifacts: Array<Record<string, unknown>> = [
     { uri: "file:///C:/image.png", conversationId: "task-a", requestId: "request-new" },
     { uri: "file:///C:/old.txt", conversationId: "task-a", requestId: "request-old" },
     { uri: "file:///C:/other.txt", conversationId: "task-b", requestId: "request-new" },
@@ -308,6 +343,13 @@ test("workbuddy CDP 读取当前产物面板隐藏文件时排除旧轮次与其
   assert.equal(output[0].filename, "image.png");
   assert.equal(output[0].kind, "image");
   assert.deepEqual(fetched, ["file:///C:/image.png"]);
+  artifacts.push(
+    { uri: "file:///C:/deleted-preview.png", conversationId: "task-a", requestId: "request-new", sourceTool: "WorkspaceWatcher" },
+    { uri: "file:///C:/final.pdf", conversationId: "task-a", requestId: "request-new", sourceTool: "PresentFiles" },
+  );
+  fetched.length = 0;
+  await internal.readArtifacts(new Set(["new"]));
+  assert.deepEqual(fetched, ["file:///C:/final.pdf"]);
 });
 
 test("workbuddy CDP 在读取产物正文前拒绝超大文件", async () => {

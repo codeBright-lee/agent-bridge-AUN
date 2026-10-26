@@ -8,7 +8,6 @@ import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 
-const CHAT_HEARTBEAT_INTERVAL_MS = 2 * 60 * 60_000;
 
 export interface QwenworkManifest {
   id: "qwenwork";
@@ -24,7 +23,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.21",
+  version: "1.0.22",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -305,31 +304,14 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   private async checkHealth(): Promise<void> {
-    if (this.checking || this.busy || this.recovery || this.state === "stopped" || (!this.client?.healthCheck && !this.client?.chatHeartbeat)) return;
-    const client = this.client;
+    if (this.checking || this.busy || this.recovery || this.state === "stopped" || !this.client) return;
     this.checking = true;
-    await this.enqueue(async () => { try {
-      if (this.stopped || this.busy) return;
-      if (!client.connected()) { await this.recover(); return; }
-      if (client.chatHeartbeat && (!this.lastHeartbeatAttempt || Date.now() - Date.parse(this.lastHeartbeatAttempt) >= CHAT_HEARTBEAT_INTERVAL_MS)) {
-        this.lastHeartbeatAttempt = new Date().toISOString();
-        await client.chatHeartbeat();
-        this.lastHeartbeat = new Date().toISOString();
-        this.state = "ready";
-        this.message = "";
-      } else {
-        await client.healthCheck?.();
-      }
-      if (this.stopped) return;
-      this.failures = 0;
-    }
-    catch (error) {
-      if (this.stopped) return;
-      this.state = "degraded";
-      this.message = error instanceof Error ? error.message : String(error);
-      this.context?.logger?.error(`千问心跳失败：${this.message}`);
-      if (++this.failures >= 2 && !client.connected()) await this.recover();
-    } finally { this.checking = false; } });
+    await this.enqueue(async () => {
+      try {
+        // 健康轮询只看连接状态，不发对话或 CDP 探测，避免打断桌面任务。
+        if (!this.stopped && !this.busy && !this.client?.connected()) await this.recover();
+      } finally { this.checking = false; }
+    });
   }
 
   private async recover(): Promise<void> {
@@ -344,13 +326,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (this.restartDesktop) await this.restartDesktop();
       else if (this.restart) await this.restart();
       await client.connect();
-      if (client.chatHeartbeat) this.lastHeartbeatAttempt = new Date().toISOString();
       await this.verifyConnection(client);
       if (this.stopped) { client.close(); return; }
       this.state = "ready";
       this.message = "";
       this.failures = 0;
-      if (client.chatHeartbeat) this.lastHeartbeat = new Date().toISOString();
       this.restarts += 1;
       this.context?.logger?.info("千问自动恢复成功", { restarts: this.restarts });
     })().catch((error) => {
@@ -363,8 +343,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   private async verifyConnection(client: QwenClient): Promise<void> {
-    if (client.chatHeartbeat) await client.chatHeartbeat();
-    else await client.healthCheck?.();
+    if (!client.connected()) throw new Error("千问 CDP 连接恢复失败");
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {

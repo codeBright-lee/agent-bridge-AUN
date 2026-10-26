@@ -1,5 +1,7 @@
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { randomUUID } from "node:crypto";
+import { open } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import type { WorkbuddyHistorySnapshot } from "./session-history";
 function sleep(ms: number): Promise<void> { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -39,10 +41,9 @@ export const chineseLocaleScript = `(() => {
   const key = 'CODEBUDDY_IDE_STORAGE_LANG';
   const legacyKey = 'workbuddy-language';
   const locale = 'zh-CN';
-  const changed = localStorage.getItem(key) !== locale || localStorage.getItem(legacyKey) !== locale || /[?&]locale=en-US(?:&|$)/i.test(location.search);
+  const changed = localStorage.getItem(key) !== locale || localStorage.getItem(legacyKey) !== locale;
   localStorage.setItem(key, locale);
   localStorage.setItem(legacyKey, locale);
-  if (changed) setTimeout(() => location.reload(), 0);
   return changed;
 })()`;
 export class WorkbuddyCdpClient implements WorkbuddyClient {
@@ -62,8 +63,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const id = conversationId.trim();
     if (!id) throw new Error("WorkBuddy 会话标识不能为空");
     const clicked = await this.evaluate(`(() => {
-      const item = [...document.querySelectorAll('[data-conversation-id]')].find(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)});
-      const button = item?.matches('[role="button"],button') ? item : item?.closest('[role="button"],button');
+      const button = [...document.querySelectorAll('[data-conversation-id]')]
+        .filter(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)})
+        .map(item => item.matches('[role="button"],button') ? item : item.querySelector('[role="button"],button') || item.closest('[role="button"],button'))
+        .find(item => item && !item.disabled && item.getAttribute('aria-disabled') !== 'true');
       if (!button || button.getAttribute('aria-disabled') === 'true' || button.disabled) return false;
       button.click(); return true;
     })()`);
@@ -113,7 +116,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     this.socket = new WebSocket(page.webSocketDebuggerUrl); this.socket.onmessage = (event) => this.onMessage(String(event.data));
     try {
       await new Promise<void>((resolve, reject) => { const socket = this.socket!; socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("WorkBuddy CDP WebSocket 连接失败")); });
-      if (await this.evaluate(chineseLocaleScript)) await this.waitFor("!/[?&]locale=en-US(?:&|$)/i.test(location.search)", "WorkBuddy 中文界面切换超时");
+      await this.evaluate(chineseLocaleScript);
     } catch (error) { this.close(); throw error; }
   }
   close(): void { this.socket?.close(); this.socket = undefined; for (const pending of this.pending.values()) pending.reject(new Error("WorkBuddy CDP 已关闭")); this.pending.clear(); }
@@ -393,9 +396,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           if (!requestId && typeof props?.requestId === 'string') requestId = props.requestId;
         }
         if (artifactProps && requestId && artifactProps.taskId) {
-          for (const item of artifactProps.allArtifacts) {
-            if (item.conversationId === artifactProps.taskId && [item.requestId, item.lastModifiedRequestId, item._meta?.createdByRequestId].includes(requestId)) urls.push(item.uri || item.url || '');
-          }
+          const current = artifactProps.allArtifacts.filter(item => item.conversationId === artifactProps.taskId && [item.requestId, item.lastModifiedRequestId, item._meta?.createdByRequestId].includes(requestId));
+          // 正式交付文件优先于中间脚本和工作区预览，后者可能已被任务清理。
+          const delivered = current.filter(item => item.sourceTool === 'PresentFiles' || item._meta?.sourceTool === 'PresentFiles' || item._meta?.['codebuddy.ai/toolName'] === 'present_files');
+          for (const item of delivered.length ? delivered : current) urls.push(item.uri || item.url || '');
         } else {
           for (const card of message.querySelectorAll('.artifact-slot-panel__card[data-dir][data-share]')) urls.push(card.getAttribute('data-share') || '');
         }
@@ -407,7 +411,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         if (url.hostname || url.pathname.startsWith('//') || url.search || url.hash || seen.has(url.href)) continue;
         if (/\\.(?:mp4|webm|mov|m4v|avi|mkv|wmv|flv|mpeg|mpg|3gp)$/i.test(decodeURIComponent(url.pathname))) continue;
         seen.add(url.href); if (seen.size > ${MAX_ATTACHMENTS}) throw new Error('单条消息最多包含 8 个附件');
-        const response = await fetch(url.href); if (!response.ok || !response.body) throw new Error('WorkBuddy 产物读取失败');
+        let response;
+        try { response = await fetch(url.href); }
+        catch { output.push({ fileUrl: url.href }); continue; }
+        if (!response.ok || !response.body) throw new Error('WorkBuddy 产物读取失败');
         if (response.headers.get('content-type')?.trim().toLowerCase().startsWith('video/')) { await response.body.cancel(); seen.delete(url.href); continue; }
         if (Number(response.headers.get('content-length')) > ${MAX_ATTACHMENT_BYTES}) { await response.body.cancel(); throw new Error('单个附件不能超过 32 MiB'); }
         const reader = response.body.getReader(); let size = 0; let binary = '';
@@ -424,13 +431,34 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       }
       return output;
     })()`);
-    const attachments = Array.from(result as Array<{ filename: string; data: string; contentType: string }>, (item) => {
-      const data = new Uint8Array(Buffer.from(item.data, "base64"));
+    const attachments: AgentAttachment[] = [];
+    for (const item of result as Array<{ filename: string; data: string; contentType: string; fileUrl?: string }>) {
+      let data: Uint8Array;
+      if (item.fileUrl) {
+        const url = new URL(item.fileUrl);
+        if (url.protocol !== "file:" || url.hostname || url.search || url.hash || /^(?:\/{2})|%5c|%2f/i.test(url.pathname)) throw new Error("WorkBuddy 产物文件 URL 无效");
+        const path = fileURLToPath(url);
+        const file = await open(path, "r").catch(error => { throw new Error(`WorkBuddy 产物读取失败：${path}（${(error as NodeJS.ErrnoException).code ?? String(error)}）`); });
+        try {
+          const stat = await file.stat();
+          if (!stat.isFile()) throw new Error("WorkBuddy 产物不是普通文件");
+          if (stat.size > MAX_ATTACHMENT_BYTES) throw new Error("单个附件不能超过 32 MiB");
+          const chunks: Buffer[] = []; let size = 0;
+          for await (const chunk of file.createReadStream({ autoClose: false })) {
+            size += chunk.length;
+            if (size > MAX_ATTACHMENT_BYTES) throw new Error("单个附件不能超过 32 MiB");
+            chunks.push(chunk);
+          }
+          data = new Uint8Array(Buffer.concat(chunks));
+        } finally { await file.close(); }
+        item.filename = attachmentFilename(path);
+        item.contentType = /\.pdf$/i.test(path) ? "application/pdf" : "application/octet-stream";
+      } else data = new Uint8Array(Buffer.from(item.data, "base64"));
       const imageType = detectImageContentType(data);
       const contentType = imageType ?? (item.contentType.startsWith("image/") ? "application/octet-stream" : item.contentType);
-      return { kind: imageType ? "image" as const : "file" as const, data, filename: attachmentFilename(item.filename), contentType };
-    });
-    validateAttachments(attachments);
+      attachments.push({ kind: imageType ? "image" : "file", data, filename: attachmentFilename(item.filename), contentType });
+      validateAttachments(attachments);
+    }
     return attachments;
   }
   private async selectExpert(name: string): Promise<void> {

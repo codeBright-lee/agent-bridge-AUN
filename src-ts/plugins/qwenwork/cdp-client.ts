@@ -262,7 +262,29 @@ export class QwenCdpClient implements QwenClient {
         return { text: reply, ...(attachments.length ? { attachments } : {}) };
       }
     }
-    throw new Error("千问办公 UI 超时未返回回复");
+    const permission = await this.permissionStatus(sessionUrl);
+    throw new Error(permission ?? `QWEN_REPLY_TIMEOUT：千问办公 UI 超时未返回回复（已等待 ${Math.round(timeoutMs / 1000)} 秒）；桌面任务未被停止`);
+  }
+
+  private async permissionStatus(sessionUrl: string): Promise<string | undefined> {
+    try {
+      if (await this.evaluate("typeof window !== 'undefined' && Boolean(window.electronTRPC)") !== true) return;
+      const chatId = new URL(sessionUrl).searchParams.get("chat");
+      if (!chatId) return;
+      const response = await this.trpc("agent.getAllStreamingStates", "query", {}) as { result?: { data?: { json?: unknown } } };
+      const states = response.result?.data?.json;
+      if (!Array.isArray(states)) return;
+      for (const state of states) {
+        if (typeof state?.chatId !== "string" || !chatId.endsWith(state.chatId) || !state.chatId || !Array.isArray(state.pendingInteractions)) continue;
+        for (const interaction of state.pendingInteractions) {
+          if (interaction?.kind !== "permission") continue;
+          const input = interaction.toolInput;
+          const details = [interaction.toolName, input?.operation, input?.path].filter(value => typeof value === "string").join(" · ");
+          return `QWEN_PERMISSION_REQUIRED：千问办公正在等待权限确认（${details}）；请在千问桌面中确认或拒绝，当前任务未被停止`;
+        }
+      }
+    } catch { /* 旧版客户端不支持该只读接口时，保留原始超时信息。 */ }
+    return;
   }
 
   private async injectAttachments(items: readonly AgentAttachment[]): Promise<string[]> {
@@ -446,11 +468,16 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async ensureVisible(): Promise<void> {
-    await this.evaluate(`(async () => {
+    try { await this.evaluate(`(async () => {
       if (document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
       // 隐藏窗口会暂停消息渲染，使桌面端的提交前检查一直等不到确认。
       if (document.hidden && typeof window.desktopApi?.focusMainWindow === 'function') await window.desktopApi.focusMainWindow();
-    })()`);
+    })()`); } catch (error) {
+      let permission: string | undefined;
+      try { permission = await this.permissionStatus(String(await this.evaluate("location.href"))); } catch { /* 断线时保留原始错误。 */ }
+      if (permission) throw new Error(permission);
+      throw error;
+    }
   }
 
   private recoverDraft(): Promise<void> {

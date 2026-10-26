@@ -5,6 +5,32 @@ import { QwenworkPlugin, qwenworkManifest } from "../src-ts/plugins/qwenwork";
 import { resolveRuntimePort } from "../src-ts/plugin";
 import { assistantMessageSelector, freshAssistantMessages } from "../src-ts/plugins/qwenwork/cdp-client";
 
+test("千问超时诊断只报告当前对话等待的权限及路径，不批准也不停止任务", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const client = new QwenCdpClient() as any;
+  const queries: string[] = [];
+  client.evaluate = async () => true;
+  client.trpc = async (path: string, type: string) => {
+    queries.push(`${type}:${path}`);
+    return { result: { type: "data", data: { json: [
+      { chatId: "other", pendingInteractions: [{ kind: "permission", toolName: "Write", toolInput: { path: "其它任务.txt" } }] },
+      { chatId: "current", pendingInteractions: [{ kind: "permission", toolName: "SandboxFileAccess", toolInput: { operation: "create", path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\Dictionaries" } }] },
+    ] } } };
+  };
+  const error = await client.permissionStatus("file:///index.html?chat=prefixcurrent");
+  assert.match(error, /QWEN_PERMISSION_REQUIRED.*SandboxFileAccess/);
+  assert.match(error, /Dictionaries/);
+  assert.ok(!error.includes("其它任务.txt"));
+  assert.deepEqual(queries, ["query:agent.getAllStreamingStates"]);
+  assert.equal(await client.permissionStatus("file:///index.html?chat=absent"), undefined);
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("千问桌面端正在生成回复")) throw new Error("千问桌面端正在生成回复");
+    if (expression === "location.href") return "file:///index.html?chat=prefixcurrent";
+    return true;
+  };
+  await assert.rejects(client.ensureVisible(), /QWEN_PERMISSION_REQUIRED.*Dictionaries/);
+});
+
 test("qwenwork manifest declares the dynamic plugin contract", () => {
   assert.equal(qwenworkManifest.id, "qwenwork");
   assert.equal(qwenworkManifest.entry, "dist/index.js");
@@ -50,28 +76,23 @@ test("心跳轮询只在完整校验码出现时通过，不接受稳定的部�
   assert.equal(isQwenHeartbeatReplyComplete("API不可用", "MAB_QWEN_HEARTBEAT_12345678"), false);
 });
 
-test("空闲真实心跳每 2 小时最多执行一次，期间只检查 CDP", async () => {
-  let heartbeats = 0;
-  let healthChecks = 0;
-  const plugin = new QwenworkPlugin({ healthIntervalMs: 60_000, httpPort: 0, client: {
+test("空闲、降级和重载均不发送心跳，也不调用 CDP 探测", async () => {
+  let probes = 0;
+  const client = {
     connect: async () => undefined, close: () => undefined, connected: () => true,
-    send: async () => undefined, direct: async () => "unused",
-    healthCheck: async () => { healthChecks++; },
-    chatHeartbeat: async () => { heartbeats++; },
-  } });
+    send: async () => undefined, direct: async () => "回复",
+    healthCheck: async () => { probes++; }, chatHeartbeat: async () => { probes++; },
+  };
+  const plugin = new QwenworkPlugin({ healthIntervalMs: 60_000, httpPort: 0, client });
   await plugin.activate({ config: {}, dataDir: "." });
-  try {
-    const internal = plugin as any;
-    for (let index = 0; index < 100 && (heartbeats === 0 || internal.checking); index++) await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(heartbeats, 1);
-    await internal.checkHealth();
-    assert.equal(heartbeats, 1);
-    assert.equal(healthChecks, 1);
-    internal.lastHeartbeatAttempt = new Date(Date.now() - 2 * 60 * 60_000 - 1).toISOString();
-    await internal.checkHealth();
-    assert.equal(heartbeats, 2);
-    assert.equal(healthChecks, 1);
-  } finally { await plugin.deactivate("stop"); }
+  await (plugin as any).requestQueue;
+  await (plugin as any).checkHealth();
+  assert.equal(probes, 0);
+  await plugin.deactivate("reload");
+  await plugin.activate({ config: {}, dataDir: "." });
+  await (plugin as any).requestQueue;
+  assert.equal(probes, 0);
+  await plugin.deactivate("stop");
 });
 
 test("新会话操作结束前即使 CDP 断开也不检测或重启", async () => {
@@ -134,7 +155,7 @@ test("任务期间不执行健康检测", async () => {
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("健康通信失败但 CDP 仍连接时不重启桌面", async () => {
+test("健康轮询不探测桌面页面，也不因接口故障重启桌面", async () => {
   let restarts = 0;
   const plugin = new QwenworkPlugin({ healthIntervalMs: 5, httpPort: 0, restartDesktop: async () => { restarts++; }, client: {
     connect: async () => undefined, close: () => undefined, connected: () => true,
@@ -145,7 +166,7 @@ test("健康通信失败但 CDP 仍连接时不重启桌面", async () => {
   try {
     await new Promise((resolve) => setTimeout(resolve, 25));
     assert.equal(restarts, 0);
-    assert.equal((await plugin.health()).status, "degraded");
+    assert.equal((await plugin.health()).status, "ready");
   } finally { await plugin.deactivate("stop"); }
 });
 
@@ -313,25 +334,6 @@ test("千问真实通信失败后 CDP 检查通过仍保持降级，真实回复
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("千问停用等待进行中的健康检查，避免重载重复发送心跳", async () => {
-  let release!: () => void;
-  const plugin = new QwenworkPlugin({ httpPort: 0, client: {
-    connect: async () => undefined, close: () => undefined, connected: () => true,
-    send: async () => undefined, direct: async () => "回复",
-    healthCheck: async () => undefined, chatHeartbeat: async () => { await new Promise<void>(resolve => { release = resolve; }); },
-  } });
-  await plugin.activate({ config: {}, dataDir: "." });
-  const internal = plugin as any;
-  for (let index = 0; index < 100 && !internal.checking; index++) await new Promise(resolve => setTimeout(resolve, 1));
-  const stopping = plugin.deactivate("reload");
-  let finished = false;
-  void stopping.then(() => { finished = true; });
-  await new Promise(resolve => setTimeout(resolve, 5));
-  assert.equal(finished, false);
-  release();
-  await stopping;
-  assert.equal(finished, true);
-});
 
 test("定时健康检查失败时只执行一次桌面恢复并重新连接", async () => {
   let healthy = false;
