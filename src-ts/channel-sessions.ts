@@ -102,7 +102,7 @@ export class ChannelSessions {
     return current;
   }
 
-  async run(message: ChannelMessage, agentPlugin: string, call: (sessionId: string, newSession: boolean) => Promise<AgentResponse>, control?: (request: SessionControlRequest) => Promise<AgentResponse>): Promise<ChannelRunResult> {
+  async run(message: ChannelMessage, agentPlugin: string, call: (sessionId: string, newSession: boolean, logicalSessionId: string) => Promise<AgentResponse>, control?: (request: SessionControlRequest) => Promise<AgentResponse>): Promise<ChannelRunResult> {
     const source = channelSourceKey(message);
     const hasAttachments = Boolean(message.attachments?.length);
     const command = hasAttachments ? undefined : message.text?.trim().match(/^\/new(?:[ \t]+([^\r\n]+))?$/);
@@ -123,11 +123,12 @@ export class ChannelSessions {
       const active = this.sessions[this.active[source]];
       const entry = !command && active?.agentPlugin === agentPlugin ? active : undefined;
       const sessionId = entry?.sessionId ?? randomUUID();
+      const logicalSessionId = entry?.logicalSessionId ?? randomUUID();
       const response = command
         ? await control!({ operation: "new", sessionId, ...(command[1]?.trim() ? { name: command[1].trim() } : {}) })
-        : await call(sessionId, !entry || entry.newSession === true);
+        : await call(sessionId, !entry || entry.newSession === true, logicalSessionId);
       if (command && (typeof response.sessionId !== "string" || !response.sessionId.trim())) throw new Error("插件未返回有效的新会话标识，原会话绑定保持不变");
-      const next = { source, logicalSessionId: entry?.logicalSessionId ?? randomUUID(), agentPlugin, sessionId: response.sessionId || sessionId, updatedAt: new Date().toISOString(), ...(command ? { newSession: true } : {}) };
+      const next = { source, logicalSessionId, agentPlugin, sessionId: response.sessionId || sessionId, updatedAt: new Date().toISOString(), ...(command ? { newSession: true } : {}) };
       await this.save(next);
       return command ? response : { ...response, source, logicalSessionId: next.logicalSessionId, agentPlugin, request: message, response };
     });

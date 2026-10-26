@@ -3,6 +3,33 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
 
+export interface AgentAbility {
+  id: string;
+  displayName: string;
+  status: PluginStatus;
+  available: boolean;
+  reason: string;
+  capabilities: string[];
+  aids: string[];
+  callable: boolean;
+}
+
+export interface RequestManagement {
+  listAgents(): Promise<AgentAbility[]>;
+  callAgent(id: string, task: string): Promise<AgentResponse>;
+  listAunIdentities(): Promise<unknown>;
+  createAunIdentity(input: { aid: string; ownerAid?: string }): Promise<unknown>;
+  bindAunIdentity(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;
+  runSessionCommand(command: string): Promise<string>;
+  summarizeToday(): Promise<SessionSummaryResult>;
+}
+
+export interface AunManagement {
+  list(): Promise<unknown>;
+  create(input: { aid: string; ownerAid?: string }): Promise<unknown>;
+  bind(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;
+}
+
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
@@ -45,6 +72,7 @@ export interface ChannelIdentity {
 export interface Plugin {
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
+  readonly aunManagement?: AunManagement;
   readonly sessionOperations?: readonly string[];
   readonly attachmentInput?: boolean;
   controlSession?(request: SessionControlRequest): Promise<AgentResponse>;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionArchive } from "./session-archive";
-import { SessionSummarizer, SessionSummaryError, type SessionSummaryConfig } from "./session-summary";
+import { MAX_SUMMARY_CHARACTERS, MAX_SUMMARY_SESSIONS, SessionSummarizer, SessionSummaryError, type SessionSummaryConfig, type SessionSummaryResult, type SessionSummarySource } from "./session-summary";
 import type { SessionHistoryProvider, SessionHistorySession, SessionHistoryTurn } from "./session-history";
 
 interface Grant { managerSource: string; managerSessionId: string; sources: string[]; }
@@ -15,7 +15,7 @@ interface Snapshot { context: Context; expires: number; complete: boolean; revis
 interface Binding { source: string; logicalSessionId: string; agentPlugin: string; updatedAt: string; }
 class ManagementError extends Error {}
 type Audit = (operation: string, fields: { actor: string; count: number; status: string; refs?: string[]; summarizer?: string }) => void;
-const usage = "用法：/sessions list [插件ID] [--page 页码 --snapshot 编号]；/sessions show <编号>；/sessions native-list <插件ID>；/sessions native-show <编号>；/sessions summary --from <编号,...> [主题]";
+const usage = "用法：/sessions list [插件ID] [--page 页码 --snapshot 编号]；/sessions show <编号>；/sessions native-list <插件ID>；/sessions native-show <编号>；/sessions summary --from <编号,...> [主题]；/sessions today --summary";
 
 export class SessionManagement {
   readonly archive: SessionArchive;
@@ -102,6 +102,78 @@ export class SessionManagement {
     const result = await this.archive.snapshotSessions();
     return { sessions: result.sessions.filter(item => sources.includes(item.source) && (!agentPlugin || item.agentPlugin === agentPlugin)), complete: result.complete };
   }
+  async summarizeToday(context: Context, now = new Date()): Promise<SessionSummaryResult> {
+    await this.load();
+    validateSource(context.source);
+    if (!context.sessionId) throw new ManagementError("当前逻辑会话无效");
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new ManagementError("总结时间无效");
+    const revision = this.revision;
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const cutoff = Math.min(now.getTime(), end.getTime());
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const range = `${formatLocalDate(start)} 至 ${formatLocalDate(new Date(cutoff))} (${zone})`;
+    const limitation = "原生插件历史未纳入今日总结：缺少可验证的历史时间，仅统计归档正文";
+    const selected: SessionSummarySource[] = [];
+    let characters = 0;
+    try {
+      const catalog = await this.catalog(this.sources(context));
+      this.checkRevision(revision);
+      for (const session of catalog.sessions) {
+        const turns: SessionSummarySource["turns"] = [];
+        const reasons = new Set<string>([
+          ...(session.missingReasons ?? []),
+          ...(catalog.complete ? [] : ["归档目录不完整"]),
+          limitation,
+        ]);
+        let complete = true;
+        for (let page = 1; page <= 20; page++) {
+          const result = await this.archive.readSession(session.sessionId, { page, limit: 100 });
+          this.checkRevision(revision);
+          if (!result.session) { complete = false; reasons.add("会话正文不存在"); break; }
+          for (const reason of result.missingReasons) reasons.add(reason);
+          complete &&= result.complete;
+          for (const turn of result.turns) {
+            const timestamp = Date.parse(turn.time);
+            if (!Number.isFinite(timestamp)) { complete = false; reasons.add("部分正文时间未知"); continue; }
+            if (timestamp >= start.getTime() && timestamp <= cutoff) {
+              characters += turn.text.length;
+              if (characters > MAX_SUMMARY_CHARACTERS) throw new ManagementError("总结输入超过60000字符，请缩小范围");
+              turns.push({ role: turn.role, time: turn.time, text: turn.text });
+            }
+          }
+          if (!result.hasNext) break;
+          if (page === 20) { complete = false; reasons.add("正文超过20页，未完整读取"); }
+        }
+        if (!turns.length) continue;
+        if (this.bindings?.isBusy(session.source)) reasons.add("源会话正在运行，仅包含已完成轮次");
+        if (selected.length >= MAX_SUMMARY_SESSIONS) throw new ManagementError(`今日会话超过 ${MAX_SUMMARY_SESSIONS} 个，请缩小来源范围`);
+        selected.push({
+          sessionId: session.sessionId, agentPlugin: session.agentPlugin, channel: session.channel,
+          ...(session.title ? { title: session.title } : {}), firstSeenAt: session.firstSeenAt, updatedAt: session.updatedAt,
+          complete: complete && reasons.size === 0, incompleteReasons: [...reasons], turns,
+        });
+      }
+      this.checkRevision(revision);
+      if (!selected.length) {
+        const result: SessionSummaryResult = { supported: false, text: `今日没有可总结的已归档会话（${range}）。${limitation}`, complete: false, sources: [] };
+        this.audit("今日总结", { actor: context.source, count: 0, status: "empty" });
+        return result;
+      }
+      const summarizer = this.settings.summarizer?.model;
+      const result = await new SessionSummarizer(this.settings.summarizer).summarizeSessions({ sessions: selected }).catch(error => {
+        if (error instanceof SessionSummaryError && error.code === "limit") throw new ManagementError(error.message);
+        throw new ManagementError("只读总结失败，请检查本机配置与模型服务");
+      });
+      this.checkRevision(revision);
+      const output: SessionSummaryResult = { ...result, text: `今日工作小结（${range}）：\n${result.text}\n\n说明：${limitation}` };
+      this.audit("今日总结", { actor: context.source, count: selected.length, status: result.supported ? "ok" : "unsupported", refs: selected.map(item => item.sessionId), summarizer });
+      return output;
+    } catch (error) {
+      this.audit("今日总结", { actor: context.source, count: selected.length, status: "failed", ...(selected.length ? { refs: selected.map(item => item.sessionId) } : {}) });
+      throw error;
+    }
+  }
   async command(text: string, context: Context): Promise<string | undefined> {
     if (!/^\/sessions(?:\s|$)/.test(text.trimStart())) return undefined;
     await this.load();
@@ -113,6 +185,7 @@ export class SessionManagement {
       validateSource(context.source);
       if (!context.sessionId) throw new ManagementError("当前逻辑会话无效");
       const input = text.trim();
+      if (/^\/sessions today --summary$/.test(input)) return (await this.summarizeToday(context)).text;
       const nativeList = input.match(/^\/sessions native-list ([a-z][a-z0-9-]*)(?: --page ([1-9]\d*))?$/);
       if (nativeList) return await this.listNative(context, nativeList[1], nativeList[2] ? Number(nativeList[2]) : undefined);
       const nativeShow = input.match(/^\/sessions native-show ([a-f0-9]{12}\.\d+)$/);
@@ -390,6 +463,13 @@ function validateSource(value: unknown): asserts value is string {
   let source: unknown;
   try { source = JSON.parse(value); } catch { throw new ManagementError("来源格式无效"); }
   if (!Array.isArray(source) || source.length !== 5 || source.some(item => typeof item !== "string" || /[\u0000-\u001f]/.test(item)) || !["aun", "feishu"].includes(source[0]) || !source[3] || JSON.stringify(source) !== value) throw new ManagementError("来源格式无效");
+}
+
+function formatLocalDate(value: Date): string {
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const offset = -value.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
 }
 
 function exactIdentifier(value: unknown, maximum: number): value is string {

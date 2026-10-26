@@ -2,11 +2,11 @@
 
 ## 状态
 
-设计方向已确认，文档待评审。本文定义首期实现边界，不代表功能已经实现。
+设计方向已确认，首期实现已完成。本文记录实现边界与验收要求。
 
 ## 目标
 
-新增 `personal-assistant` Agent 插件，作为本机管理入口，通过一个专用 AUN AID 接收用户请求。它能够报告其他 Agent 的能力与可用状态、调用指定 Agent 或现有 relay，并复用已有 AID 创建和 session 管理/总结能力。
+新增 `personal-assistant` Agent 插件，作为本机管理入口，通过一个专用 AUN AID 接收用户请求。它能够报告其他 Agent 的能力与可用状态、调用允许的 Agent、显式创建/绑定 AID，并复用已有 session 管理/总结能力。OpenAI relay 继续由核心原有 HTTP 入口提供，不作为个人助理工具重复暴露。
 
 首期只支持 AUN 通道。AUN 插件仍负责连接、消息收发、Peer 身份、附件、去重、会话串行化和回复；个人助理不复制通道协议，也不自行发送消息。
 
@@ -38,47 +38,45 @@ interface PersonalAssistantTool {
 }
 ```
 
-工具协议由插件内部消费，不扩展成对外通用插件协议。需要结构化输出的操作返回明确的 `ok`、结果或错误信息；模型负责把结果整理为面向用户的回复。
+工具协议由插件内部消费，不扩展成对外通用插件协议。当前工具使用模型服务要求的 function schema；副作用 AID 操作只由单行原始用户命令触发，不开放为模型工具。
 
 ## 首期能力
 
 ### Agent 能力与调用
 
-- `agents.list` 返回 Agent ID、显示名、状态、可用性和不可用原因。数据来自核心的 `availableAgents()`，不从模型推断。
-- `agents.call` 接收经过校验的 Agent ID 和任务文本，通过 `callPlugin` / `PluginManager.handle()` 调用 Agent。只允许类型为 `agent` 且已就绪的目标；拒绝调用自身、通道、管理插件和未就绪插件。结果保留目标 ID，并区分调用失败与 Agent 正常返回的文本。
-- `agents.relay` 用于兼容 OpenAI 客户端协议的已有 relay 场景。它复用 `/api/agents/<id>/v1` 的请求语义和会话隔离，不另造 HTTP 转发器。若插件内部直接调用目标 Agent 即可完成任务，应优先使用 `agents.call`；relay 工具仅用于确有兼容协议需求的场景。
+- `agents.list` 返回 Agent ID、显示名、状态、可用性、能力和已绑定 AID。数据来自核心管理器，不从模型推断；白名单外的 Agent 仍可列出，但 `callable` 为 false。
+- `agents.call` 接收经过校验的 Agent ID 和任务文本，通过 manager 委托调用 Agent。只允许 `allowedAgents` 中类型为 `agent` 且已就绪的目标；拒绝调用自身、通道和管理型 Agent。结果不转发附件。
 
 ### AUN 身份管理
 
 - `aun.identity.list` 返回当前 AUN 插件已连接身份及其绑定信息，不返回密钥或认证材料。
-- `aun.identity.create` 仅在用户明确请求时调用 AUN 插件已有的身份创建能力。要求显式提供 AID；Owner 使用请求参数或 AUN 插件已配置的默认值，无两者时遵循现有错误行为。沿用 AUN 插件的格式校验、注册流程和状态结果，不在个人助理中读取或写入 AID 密钥库。
-- 身份绑定到 Agent 是独立的配置变更。首期只允许把身份绑定到已安装且类型为 `agent` 的插件，并复用现有绑定校验；不得暗中把新 AID 自动绑定给个人助理或其他 Agent。
+- AID 创建只允许 `/assistant aid create <aid> [--owner <owner-aid>]` 这种精确单行原始命令触发；创建不自动绑定。Owner 沿用 AUN 已配置默认值，AUN 无默认值时创建失败。
+- AID 绑定只允许 `/assistant aid bind <aid> <agent-id> [--replace]` 精确命令触发，复用现有 AUN 管理绑定路径。默认拒绝替换目标 Agent 的既有绑定；跨 Agent 的 AID 转移一律拒绝，需先使用原管理命令解绑旧 Agent。
 
 ### Session 管理与今日小结
 
 - `sessions.command` 复用既有会话管理命令能力，接受受支持的 `/sessions` 命令，不重新实现会话归档、权限授予或删除流程。
-- `sessions.today` 使用既有授权范围内的会话列表和只读总结器，默认只读取当天已完成的会话轮次。调用方或管理上下文必须明确授权来源范围；不得因“个人助理”身份扩大到未经授权的 AUN Peer 或其他主体数据。
+- `sessions.today` 只读取已归档且通过既有 `grants` 授权的会话轮次。归档默认关闭；未归档记录和原生插件历史不纳入今日小结。日期按 daemon 本地日历日计算。
 - 总结结果包含文本、来源会话引用和完整性标志。遇到忙碌会话、历史提供方缺失、分页不完整或输入超限时，明确标记缺失原因；不得把不完整材料表述为完整总结。
 - 首期不新增定时任务或自动推送。用户通过专用 AUN AID 请求总结时才运行。
 
 ## 管理上下文与权限
 
-核心向 `PluginContext` 增加一个只给管理插件使用的可选能力对象，内部仅含以下必要操作：
+核心在每次可信 AUN ingress 的 `AgentRequest` 上签发请求级管理对象，能力由私有 WeakMap 绑定到当前插件实例、Peer 白名单和请求生命周期。对象只在当前请求期间有效，调用前后都会重新检查实例及白名单；普通 OpenAI relay、其他 Agent 委托和自造对象不能获得管理权限。类型契约为：
 
 ```ts
-interface ManagementContext {
-  listAgents(): Promise<AgentAvailability[]>;
-  callAgent(id: string, request: AgentRequest): Promise<AgentResponse>;
-  listAunIdentities(): Promise<AunIdentity[]>;
-  createAunIdentity(input: { aid: string; ownerAid?: string }): Promise<AunIdentityResult>;
-  runSessionCommand(input: { command: string; principal: string }): Promise<string>;
-  summarizeToday(input: { principal: string; date: string }): Promise<SessionSummaryResult>;
+interface RequestManagement {
+  listAgents(): Promise<AgentAbility[]>;
+  callAgent(id: string, task: string): Promise<AgentResponse>;
+  listAunIdentities(): Promise<unknown>;
+  createAunIdentity(input: { aid: string; ownerAid?: string }): Promise<unknown>;
+  bindAunIdentity(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;
+  runSessionCommand(command: string): Promise<string>;
+  summarizeToday(): Promise<SessionSummaryResult>;
 }
 ```
 
-该上下文由 `PluginManager` 注入并集中校验目标插件类型、状态和身份范围。能力只对 manifest 明确声明 `management` 能力的插件提供；普通 Agent 的 `management` 字段为空。`callAgent` 不接受任意插件类型或管理插件目标。
-
-`principal` 从可信 AUN 通道身份上下文产生，不能由模型工具参数指定。AUN 消息需将接收 AID、Peer AID 和 thread 维度传入管理能力；读取跨会话资料时必须在既有 grants 上执行来源检查。管理操作写入核心日志，但日志不得包含密钥、完整会话正文或敏感 API 凭据。
+该对象只注入给声明 `management` 能力的插件。来源和逻辑 session 由核心从 AUN ingress 确定，不能由模型工具参数指定。跨会话读取仍在既有 grants 上执行来源检查。日志不得包含密钥、完整会话正文或敏感 API 凭据。
 
 能力查询和 Agent 调用优先复用现有 `PluginContext.callPlugin` 与 manager 方法；不为管理插件另开绕过插件生命周期的调用路径。AUN 操作应由核心对现有 AUN 插件能力做受限委托，避免个人助理直接依赖 AUN SDK。
 
@@ -92,7 +90,7 @@ AUN Peer
   → personal-assistant Agent
   → 底层模型与结构化管理工具
       ├─ Agent 状态查询 / Agent 调用
-      ├─ 现有 OpenAI relay
+      ├─ 显式 AID 命令 / 只读会话管理
       ├─ AUN 身份列表 / 创建
       └─ SessionManagement / 只读总结器
   → Agent 最终回复
@@ -106,7 +104,7 @@ AUN Peer
 - 目标 Agent 不存在、类型不符或未就绪时，返回明确的目标和状态；不自动切换到其他 Agent。
 - 工具参数越界或引用无权访问时，在调用底层能力前拒绝。
 - AID 创建返回待确认、已存在、注册失败和连接降级等现有状态时，忠实展示状态，不把待确认说成已完成。
-- relay、Agent 或总结器超时/失败时，作为工具错误交给 Agent 汇总；不伪造成功文本，也不重复发送可能已成功的副作用操作。
+- Agent 或总结器超时/失败时，作为工具错误交给 Agent 汇总；不伪造成功文本，也不重复发送可能已成功的副作用操作。relay 仍走既有核心 HTTP 入口。
 - 工具调用与最终回复使用现有通道会话串行化；同一 AUN 来源不会并发修改绑定或 AID 状态。
 
 ## 配置与分发
@@ -129,15 +127,14 @@ AUN Peer
 
 1. 将一个专用 AUN AID 绑定到 `personal-assistant` 后，消息经现有 AUN ingress 进入插件，回复回到相同 Peer/thread。
 2. `agents.list` 报告与 manager 状态一致；`agents.call` 只调用已就绪 Agent，拒绝自身、通道插件和不存在目标。
-3. OpenAI relay 保留已有调用路径及身份隔离，不引入可任意指定 URL 的代理入口。
-4. AID 创建只在显式工具调用时发生；非法 AID、缺少显式及默认 Owner 或目标不可用时清晰失败，不泄漏密钥。
-5. `sessions.today` 只读取 principal 有权访问的当天会话，引用来源并正确报告不完整材料；无授权或无数据时不调用总结器或不声称完成总结。
+3. OpenAI relay 保留已有调用路径及身份隔离，不引入可任意指定 URL 的代理入口；HTTP 请求头不能获得管理能力。
+4. AID 创建只在精确用户命令时发生；非法 AID、缺少显式及默认 Owner 或目标不可用时清晰失败，不泄漏密钥。绑定不会静默转移其他 Agent 的 AID。
+5. `sessions.today` 只读取已归档且通过 grants 授权的当天会话，引用来源并正确报告不完整材料；无授权或无数据时不调用总结器或不声称完成总结。
 6. 工具错误不会变成伪造的成功结果；同一请求不会重复发 AUN 回复。
 7. 普通 Agent 插件没有管理上下文；未声明 `management` 能力的插件无法调用这些管理操作。
 8. 相关单元测试、插件包构建和 `git diff --check` 通过。
 
-## 评审时需要核定的实现细节
+## 已确定的实现边界
 
-- `sessions.today` 的日期边界采用 daemon 本地时区，还是统一 UTC。首期建议使用配置的本地时区，未配置时使用运行环境时区，并在结果中列出日期范围。
-- 现有 `SessionManagement` 命令上下文绑定当前来源；核心管理上下文需要把授权范围映射到现有 grants，而不是以 `principal` 代替授权校验。
-- relay 首期是否作为可调用工具暴露，取决于具体使用方。若没有 OpenAI 协议互操作需求，`agents.call` 已足够，可先不暴露重复能力。
+- 日期边界使用 daemon 本地时区；今日小结不读取未归档内容或原生插件历史，因为原生历史当前无法验证消息时间。
+- relay 不作为插件工具暴露；兼容客户端继续使用已有 `/api/agents/<id>/v1` 路径。

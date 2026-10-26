@@ -117,6 +117,32 @@ test("失败轮次不产生成功元数据且保留首次待创建绑定，控�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("逻辑会话 ID 在 Agent 调用前可见且续用，调用失败不保存新绑定", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-logical-callback-"));
+  try {
+    const sessions = new ChannelSessions(root);
+    let firstId = "";
+    await sessions.run(message("首次"), "agent", async (_sessionId, _newSession, logicalSessionId) => {
+      assert.match(logicalSessionId!, /^[0-9a-f-]{36}$/i);
+      firstId = logicalSessionId!;
+      return { text: "完成" };
+    });
+    await sessions.run(message("继续"), "agent", async (_sessionId, _newSession, logicalSessionId) => {
+      assert.equal(logicalSessionId, firstId);
+      return { text: "继续完成" };
+    });
+
+    const other = message("另一个话题", { threadId: "topic-2" });
+    let failedId = "";
+    await assert.rejects(sessions.run(other, "agent", async (_sessionId, _newSession, logicalSessionId) => {
+      failedId = logicalSessionId!;
+      assert.notEqual(failedId, firstId);
+      throw new Error("Agent失败");
+    }), /Agent失败/);
+    assert.equal((await sessions.current(other, "agent")).logicalSessionId === failedId, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("切换插件的普通调用失败时保留原活动会话和后端续聊目标", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-session-plugin-failure-"));
   try {
