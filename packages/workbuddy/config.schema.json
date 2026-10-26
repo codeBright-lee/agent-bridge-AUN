@@ -9,7 +9,10 @@
     "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9229 },
     "autoStart": { "type": "boolean", "default": true, "description": "未连接时自动启动 WorkBuddy" },
     "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 30000 },
-    "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "单次回复等待时间（毫秒），默认一小时；超时不终止桌面任务" }
+    "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "单次回复等待时间（毫秒），默认一小时；超时不终止桌面任务" },
+    "dailyPoints": { "type": "boolean", "default": true, "description": "每天自动检查并领取页面明确提供的免费积分" },
+    "dailyPointsHour": { "type": "integer", "minimum": 0, "maximum": 23, "default": 9, "description": "每日免费积分领取时间（本机小时）" },
+    "dailyPointsMinute": { "type": "integer", "minimum": 0, "maximum": 59, "default": 0, "description": "每日免费积分领取时间（本机分钟）" }
   },
   "additionalProperties": false
 }

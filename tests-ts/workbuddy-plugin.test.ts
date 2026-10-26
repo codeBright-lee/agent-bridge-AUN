@@ -12,6 +12,135 @@ test("workbuddy CDP 拒绝连接其他应用的调试页面", async () => {
   await assert.rejects(() => client.connect(), /未找到 WorkBuddy 页面 target/);
 });
 
+test("workbuddy 积分领取只点击免费领取按钮并跳过购买入口", async () => {
+  const clicked: string[] = [];
+  const buttons = [
+    ["每日签到", "每日签到领取积分"], ["领取积分", "积分奖励"], ["限时加购", "积分购买"],
+    ["购买积分", "积分商城"], ["去完成", "每日积分任务"], ["签到", "通知设置"], ["去完成", "充值积分任务"],
+  ].map(([label, context]) => ({
+    innerText: label,
+    textContent: label,
+    ariaLabel: "",
+    title: "",
+    disabled: false,
+    getAttribute: (name: string) => name === "aria-label" ? "" : null,
+    click: () => clicked.push(label),
+    getClientRects: () => [{}],
+    parentElement: { innerText: context, parentElement: null },
+  }));
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; claimDailyPoints(): Promise<{ clicked: string[]; skipped: number }> };
+  internal.evaluate = async (expression) => runInNewContext(expression, {
+    document: { querySelectorAll: () => buttons, querySelector: () => null },
+  });
+  const result = await internal.claimDailyPoints();
+  assert.deepEqual([...result.clicked], ["每日签到", "领取积分", "去完成"]);
+  assert.equal(result.skipped, 3);
+  assert.deepEqual(clicked, ["每日签到", "领取积分", "去完成"]);
+});
+
+test("workbuddy 积分领取先切到 Buddy 加油站并点击每日立即领取", async () => {
+  const clicks: string[] = [];
+  const card = { innerText: "1024 造物挑战开启！" };
+  const action = {
+    innerText: "立即投稿",
+    disabled: false,
+    getAttribute: (name: string) => name === "data-track-props" ? JSON.stringify({ index: 1, type: "notice" }) : null,
+    getClientRects: () => [{}],
+    click: () => clicks.push("action"),
+  };
+  const dots = ["Buddy加油站", "活动通知", "成长计划"].map((label, index) => ({
+    getAttribute: (name: string) => name === "aria-label" ? label : null,
+    click: () => {
+      clicks.push(`dot-${index}`);
+      card.innerText = "Buddy加油站\n每日可领 100 积分";
+      action.innerText = "立即领取";
+      action.getAttribute = (name: string) => name === "data-track-props" ? JSON.stringify({ index: 0, type: "checkin" }) : null;
+    },
+  }));
+  const root = { querySelector: (selector: string) => selector === "#rw" ? card : selector === "#go" ? action : null, querySelectorAll: (selector: string) => selector === ".dot" ? dots : [] };
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; claimDailyPoints(): Promise<{ clicked: string[]; skipped: number }> };
+  internal.evaluate = async expression => runInNewContext(expression, { document: { querySelectorAll: () => [], querySelector: () => ({ shadowRoot: root }) } });
+  const result = await internal.claimDailyPoints();
+  assert.deepEqual([...result.clicked], ["Buddy加油站：立即领取"]);
+  assert.deepEqual(clicks, ["dot-0", "action"]);
+});
+
+test("workbuddy 每日积分调度同一天只执行一次", async () => {
+  let claims = 0;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    claimDailyPoints: async () => { claims++; return { clicked: ["每日签到"], skipped: 0 }; },
+    direct: async () => "回复",
+  };
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-daily-points-"));
+  const plugin = new WorkbuddyPlugin({ client });
+  try {
+    await plugin.activate({ dataDir, config: { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 }, logger: { info() {}, warn() {}, error() {} } });
+    for (let index = 0; index < 100 && claims === 0; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(claims, 1);
+    await plugin.deactivate("stop");
+    const restarted = new WorkbuddyPlugin({ client });
+    await restarted.activate({ dataDir, config: { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 }, logger: { info() {}, warn() {}, error() {} } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(claims, 1);
+    await restarted.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("workbuddy 每日积分检查失败后同一天重启会重试", async () => {
+  let attempts = 0;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    claimDailyPoints: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error("CDP 暂时不可用");
+      return { clicked: ["每日签到"], skipped: 0 };
+    },
+    direct: async () => "回复",
+  };
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-daily-points-retry-"));
+  const config = { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 };
+  const logger = { info() {}, warn() {}, error() {} };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 0; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 1);
+    await first.deactivate("stop");
+    const restarted = new WorkbuddyPlugin({ client });
+    await restarted.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 1; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 2);
+    await restarted.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("workbuddy 只有进入任务入口时重启仍会重试领取", async () => {
+  let attempts = 0;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    claimDailyPoints: async () => { attempts++; return { clicked: ["去完成"], skipped: 0 }; },
+    direct: async () => "回复",
+  };
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-daily-points-entry-"));
+  const config = { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 };
+  const logger = { info() {}, warn() {}, error() {} };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 0; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 1);
+    await first.deactivate("stop");
+    const restarted = new WorkbuddyPlugin({ client });
+    await restarted.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 1; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 2);
+    await restarted.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
 test("workbuddy 插件通过已连接 CDP 返回桌面端回复", async () => {
   const calls: string[] = [];
   const plugin = new WorkbuddyPlugin({ client: { connect: async () => undefined, close() {}, connected: () => true, createTask: async () => undefined, direct: async (text) => { calls.push(text); return "WB_DESKTOP_REPLY"; } } });

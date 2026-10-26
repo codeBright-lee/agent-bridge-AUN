@@ -50,6 +50,9 @@ export class WorkbuddyPlugin {
   private readonly knownSessions = new Set<string>();
   private sessionDataDir?: string;
   private sessionWrites: Promise<void> = Promise.resolve();
+  private dailyPointsTimer?: NodeJS.Timeout;
+  private dailyPointsDataDir?: string;
+  private dailyPointsLogger?: PluginContext["logger"];
   private failure?: string;
   private expertSession = false;
   private activeExpert?: string | null;
@@ -75,6 +78,8 @@ export class WorkbuddyPlugin {
     this.desktopSessionValid = true;
     this.knownSessions.clear();
     this.sessionDataDir = context.dataDir;
+    this.dailyPointsDataDir = context.dataDir;
+    this.dailyPointsLogger = context.logger;
     let savedBinding: { sessionId: string; conversationId: string; expert?: string | null } | undefined;
     if (this.sessionDataDir) {
       const saved = await this.loadKnownSessions(this.sessionDataDir);
@@ -114,14 +119,65 @@ export class WorkbuddyPlugin {
       this.activeDesktopConversationId = savedBinding.conversationId;
       this.activeExpert = savedBinding.expert;
     }
+    if (config.dailyPoints !== false && this.client?.claimDailyPoints) {
+      const hour = typeof config.dailyPointsHour === "number" ? config.dailyPointsHour : 9;
+      const minute = typeof config.dailyPointsMinute === "number" ? config.dailyPointsMinute : 0;
+      if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) throw new Error("积分领取时间无效");
+      this.scheduleDailyPoints(hour, minute);
+    }
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
+    if (this.dailyPointsTimer) clearTimeout(this.dailyPointsTimer);
+    this.dailyPointsTimer = undefined;
     await this.queue;
     await this.sessionWrites.catch(() => {});
     this.client?.close(); this.client = undefined;
     // WorkBuddy 是用户桌面应用，插件停止时不结束桌面进程。
     this.process = undefined;
+  }
+
+  private scheduleDailyPoints(hour: number, minute: number): void {
+    const now = new Date();
+    const scheduled = new Date(now);
+    scheduled.setHours(hour, minute, 0, 0);
+    const due = scheduled <= now;
+    const arm = () => {
+      const next = new Date();
+      next.setHours(hour, minute, 0, 0);
+      if (next <= new Date()) next.setDate(next.getDate() + 1);
+      this.dailyPointsTimer = setTimeout(() => { void run(); }, Math.max(1, next.getTime() - Date.now()));
+    };
+    const run = async () => {
+      if (!this.dailyPointsDataDir || !this.client?.claimDailyPoints) return;
+      const date = new Date().toLocaleDateString("sv-SE");
+      const file = join(this.dailyPointsDataDir, "daily-points.json");
+      try {
+        const state = JSON.parse(await readFile(file, "utf8")) as { date?: string };
+        if (state.date === date) { arm(); return; }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          this.dailyPointsLogger?.error("WorkBuddy 每日积分状态读取失败", { error: error instanceof Error ? error.message : String(error) });
+          arm();
+          return;
+        }
+      }
+      try {
+        await mkdir(this.dailyPointsDataDir, { recursive: true });
+        const result = await this.enqueue(() => this.client!.claimDailyPoints!());
+        if (result.clicked.some(label => /(签到|领取(?:积分|奖励)?|收下奖励)/.test(label))) {
+          await writeFile(file, JSON.stringify({ date }), { mode: 0o600 });
+        }
+        this.dailyPointsLogger?.info("WorkBuddy 每日免费积分领取检查完成", result);
+      } catch (error) {
+        this.dailyPointsLogger?.error("WorkBuddy 每日积分领取失败", { error: error instanceof Error ? error.message : String(error) });
+      } finally { arm(); }
+    };
+    if (due) {
+      this.dailyPointsTimer = setTimeout(() => { void run(); }, 1);
+    } else {
+      this.dailyPointsTimer = setTimeout(() => { void run(); }, Math.max(1, scheduled.getTime() - Date.now()));
+    }
   }
 
   async health(): Promise<PluginHealth> {

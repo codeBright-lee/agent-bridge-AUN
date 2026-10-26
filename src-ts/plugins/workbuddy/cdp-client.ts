@@ -29,6 +29,7 @@ export interface WorkbuddyClient {
   historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean }>;
   connected(): boolean;
   createTask?(name?: string): Promise<void>;
+  claimDailyPoints?(): Promise<{ clicked: string[]; skipped: number }>;
 }
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
@@ -100,6 +101,43 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const temporaryPaths = this.pendingInteractionCleanup;
     this.pendingInteractionCleanup = undefined;
     if (temporaryPaths?.length) await this.cleanupTemporaryFiles(temporaryPaths);
+  }
+  async claimDailyPoints(): Promise<{ clicked: string[]; skipped: number }> {
+    return await this.evaluate(`(() => {
+      const buttons = [...document.querySelectorAll('button,[role="button"]')];
+      const clicked = [];
+      let skipped = 0;
+      for (const button of buttons) {
+        const label = [...new Set([button.innerText, button.textContent, button.getAttribute('aria-label'), button.getAttribute('title')].filter(Boolean))].join(' ').normalize('NFKC').replace(/\\s+/g, ' ').trim();
+        if (!label || !button.getClientRects().length || button.disabled || button.getAttribute('aria-disabled') === 'true') continue;
+        let parent = button.parentElement;
+        let context = '';
+        for (let depth = 0; parent && depth < 5; depth++, parent = parent.parentElement) {
+          const text = (parent.innerText || parent.textContent || '').normalize('NFKC').replace(/\\s+/g, ' ').trim();
+          if (/(积分|签到|奖励|任务)/.test(text)) { context = text; break; }
+        }
+        if (!context) continue;
+        if (/购买|加购|充值|升级|开通|兑换|抽奖/.test(label + context)) { skipped++; continue; }
+        if (!/(签到|领取(?:积分|奖励)?|收下奖励|去完成)/.test(label)) continue;
+        button.click(); clicked.push(label);
+      }
+      const carousel = document.querySelector('.wb-slot--avatar-top-combo')?.shadowRoot;
+      const dots = [...(carousel?.querySelectorAll('.dot') ?? [])];
+      const active = dots.find((dot) => dot.getAttribute('data-on') === '1');
+      for (const dot of dots) {
+        dot.click();
+        const card = carousel?.querySelector('#rw')?.innerText ?? '';
+        const claim = carousel?.querySelector('#go');
+        let props;
+        try { props = JSON.parse(claim?.getAttribute('data-track-props') ?? '{}'); } catch { props = {}; }
+        if (/Buddy加油站/.test(card) && /每日可领/.test(card) && claim?.innerText?.trim() === '立即领取' && props.index === 0 && props.type === 'checkin' && !claim.disabled && claim.getAttribute('aria-disabled') !== 'true') {
+          claim.click(); clicked.push('Buddy加油站：立即领取');
+          break;
+        }
+      }
+      if (!clicked.includes('Buddy加油站：立即领取')) active?.click();
+      return { clicked, skipped };
+    })()`) as { clicked: string[]; skipped: number };
   }
   async direct(text: string, timeoutMs = 3_600_000, expert?: string, newTask = false): Promise<string> {
     return (await this.complete({ task: text, timeoutMs }, expert, newTask)).text;
