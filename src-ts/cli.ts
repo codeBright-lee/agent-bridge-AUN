@@ -142,6 +142,18 @@ async function startUpdatedDaemon(): Promise<{ healthy: () => Promise<boolean> }
   return { healthy };
 }
 
+let coreUpdateCheckRunning = false;
+
+function scheduleCoreUpdateCheck(): void {
+  if (coreUpdateCheckRunning) return;
+  coreUpdateCheckRunning = true;
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_ONLY: "1" };
+  const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true, env });
+  child.once("exit", () => { coreUpdateCheckRunning = false; });
+  child.once("error", () => { coreUpdateCheckRunning = false; });
+  child.unref();
+}
+
 async function stop(): Promise<number> {
   await stopDaemon();
   console.log("旧 daemon 已停止");
@@ -215,6 +227,8 @@ async function serve(): Promise<number> {
   const intervalMs = Math.max(60_000, Number(process.env.AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS ?? 300_000) || 300_000);
   const updateTimer = setInterval(() => void checkAndUpgradePlugins(manager), intervalMs);
   updateTimer.unref?.();
+  const coreUpdateTimer = setInterval(scheduleCoreUpdateCheck, intervalMs);
+  coreUpdateTimer.unref?.();
 
   let stopping = false;
   const shutdown = async () => {
@@ -229,6 +243,7 @@ async function serve(): Promise<number> {
       if (address.pid === process.pid) await rm(addressFile, { force: true });
     } catch { /* 地址文件可能已被清理 */ }
     clearInterval(updateTimer);
+    clearInterval(coreUpdateTimer);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
@@ -283,6 +298,7 @@ async function main(): Promise<number> {
       log: (level, message, fields) => logs.append({ time: new Date().toISOString(), level, source: "核心升级", message, fields }),
     });
     if (updated) { await logs.flush(); return 0; }
+    if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") { await logs.flush(); return 0; }
     await stopDaemon(false);
     return serve();
   }

@@ -65,6 +65,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
       await rm(packageRoot, { recursive: true, force: true });
       await cp(backup, packageRoot, { recursive: true });
       options.log?.("error", "daemon 自动升级失败，已恢复旧版本", { error: error instanceof Error ? error.message : String(error), version: metadata.version });
+      await options.startDaemon().catch((restartError) => options.log?.("error", "旧 daemon 恢复启动失败", { error: restartError instanceof Error ? restartError.message : String(restartError), version: metadata.version }));
       await rm(backupRoot, { recursive: true, force: true });
       return false;
     }

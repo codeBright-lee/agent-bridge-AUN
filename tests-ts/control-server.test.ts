@@ -365,16 +365,37 @@ test("OpenAI 会话键按调用方、插件、本端 AID 和对端隔离并保�
   } finally { await server.stop(); }
 });
 
+test("OpenAI 未提供会话头时按对端和本端 AID建立稳定会话", async () => {
+  const calls: Array<{ id: string; request: any }> = [];
+  const server = new ControlServer({ manager: { handle: async (id: string, request: any) => { calls.push({ id, request }); return { text: "回复" }; }, recordMessage() {} } as any, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const send = async (peer: string, aid = "workassists.agentid.cn") => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/agents/workbuddy/v1/chat/completions`, {
+        method: "POST", headers: { "x-aun-peer": peer, "x-evolcore-agent-aid": aid },
+        body: JSON.stringify({ messages: [{ role: "user", content: "继续当前任务" }] }),
+      });
+      assert.equal(response.status, 200);
+      return calls.at(-1)!.request.sessionId;
+    };
+    const first = await send("peer-a.agentid.cn");
+    assert.match(first, /^openai:[a-f0-9]{64}$/);
+    assert.equal(await send("peer-a.agentid.cn"), first);
+    assert.notEqual(await send("peer-b.agentid.cn"), first);
+    assert.notEqual(await send("peer-a.agentid.cn", "other.agentid.cn"), first);
+  } finally { await server.stop(); }
+});
+
 test("未认证远程调用不能使用会话身份，旧请求仍兼容", async () => {
   const calls: any[] = [];
   const server = new ControlServer({ manager: { handle: async (_id: string, request: any) => { calls.push(request); return { text: "回复" }; }, recordMessage() {} } as any });
-  for (const headers of [{ "x-evolcore-session-id": "client-id" }, { "x-evolcore-session-id": "client-id", authorization: "Bearer undefined" }, {}]) {
+  for (const headers of [{ "x-evolcore-session-id": "client-id" }, { "x-evolcore-session-id": "client-id", authorization: "Bearer undefined" }, { "x-aun-peer": "peer.agentid.cn", "x-evolcore-agent-aid": "local.agentid.cn" }, {}]) {
     const req = Object.assign(Readable.from([JSON.stringify({ messages: [{ role: "user", content: "测试" }] })]), {
       method: "POST", url: "/api/agents/workbuddy/v1/chat/completions", headers, socket: { remoteAddress: "192.168.31.10" },
     });
     const res = Object.assign(new EventEmitter(), { statusCode: 0, writableEnded: false, setHeader() {}, end() { this.writableEnded = true; } });
     await (server as any).handle(req, res);
-    assert.equal(res.statusCode, "x-evolcore-session-id" in headers ? 401 : 200);
+    assert.equal(res.statusCode, "x-evolcore-session-id" in headers || "x-aun-peer" in headers ? 401 : 200);
   }
   assert.deepEqual(calls, [{ task: "测试" }]);
 });

@@ -42,6 +42,7 @@ test("mab start 在核心有新版本时安装、启动并等待健康检查", a
 
 test("新 daemon 健康检查失败时恢复旧核心包并继续旧进程", async () => {
   const value = await fixture();
+  const events: string[] = [];
   try {
     const updated = await updateCoreAtStartup({
       packageRoot: value.packageRoot,
@@ -52,12 +53,13 @@ test("新 daemon 健康检查失败时恢复旧核心包并继续旧进程", asy
         await writeFile(join(value.packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.1.0" }));
         return "";
       },
-      stopDaemon: async () => undefined,
-      startDaemon: async () => undefined,
-      waitForHealth: async () => false,
+      stopDaemon: async () => { events.push("stop"); },
+      startDaemon: async () => { events.push("start"); },
+      waitForHealth: async () => { events.push("health"); return false; },
     });
     assert.equal(updated, false);
     assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.0.0");
+    assert.deepEqual(events, ["stop", "start", "health", "stop", "start"]);
   } finally { await rm(value.root, { recursive: true, force: true }); }
 });
 

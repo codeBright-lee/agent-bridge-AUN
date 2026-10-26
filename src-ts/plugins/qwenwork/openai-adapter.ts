@@ -82,13 +82,11 @@ export class OpenAIAdapter {
       return;
     }
     const session = req.headers["x-evolcore-session-id"];
-    if (session !== undefined) {
-      for (const name of ["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"]) {
-        const value = req.headers[name];
-        if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(value))) {
-          json(res, 400, { error: { message: `${name} 必须是 1 到 256 个字符且不含控制字符的字符串`, type: "invalid_request_error" } });
-          return;
-        }
+    for (const name of ["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"]) {
+      const value = req.headers[name];
+      if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(value))) {
+        json(res, 400, { error: { message: `${name} 必须是 1 到 256 个字符且不含控制字符的字符串`, type: "invalid_request_error" } });
+        return;
       }
     }
     const abort = new AbortController();
@@ -108,7 +106,8 @@ export class OpenAIAdapter {
       }
       this.onLog?.(`chat request model=${payload.model ?? this.model} stream=${Boolean(payload.stream)}`);
       this.onExchange?.("request", prompt, peerId, agentAid);
-      const content = await this.complete(prompt, abort.signal, typeof session === "string" ? { sessionId: session, peerId, agentAid } : undefined);
+      const hasSessionContext = typeof session === "string" || peerId !== undefined || agentAid !== undefined;
+      const content = await this.complete(prompt, abort.signal, hasSessionContext ? { sessionId: typeof session === "string" ? session : "", peerId, agentAid } : undefined);
       this.onExchange?.("reply", content, peerId, agentAid);
       if (abort.signal.aborted || res.destroyed) return;
       const now = Math.floor(Date.now() / 1000);

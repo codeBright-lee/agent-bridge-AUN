@@ -129,7 +129,7 @@ export class ControlServer {
       }
       if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
         const id = decodeURIComponent(parts[2]);
-        if (req.headers["x-evolcore-session-id"] !== undefined && !authorized && !isLoopback(req.socket.remoteAddress)) return this.json(res, 401, { error: "会话身份仅允许已认证或本机调用方使用" });
+        if (["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"].some((name) => req.headers[name] !== undefined) && !authorized && !isLoopback(req.socket.remoteAddress)) return this.json(res, 401, { error: "会话身份仅允许已认证或本机调用方使用" });
         const adapter = new OpenAIAdapter(async (task, _signal, context) => {
           if (!context) return (await this.options.manager.handle(id, { task })).text;
           // 客户端标识只在认证调用方或本机信任范围内生效，不能直接恢复其他入口的会话。
