@@ -136,6 +136,16 @@ function taskkill.exe {
 Stop-BridgeDaemons $cli
 if (($script:stopped -join ',') -ne '11,12') { throw '旧后台筛选结果错误。' }
 
+# 计划任务属于其它权限主体时，更新失败不应阻断向导后续步骤。
+$script:BridgeTask = [pscustomobject]@{ Settings = [pscustomobject]@{ Enabled = $true } }
+function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory) return [pscustomobject]@{} }
+function Set-ScheduledTask { throw '拒绝访问' }
+function Enable-ScheduledTask { throw '拒绝访问' }
+$script:setupMessages = @()
+Update-MabScheduledTask 'C:\node.exe' $cli
+if (($script:setupMessages -join "`n") -notmatch '权限受限') { throw '计划任务权限错误未被记录并跳过。' }
+$script:BridgeTask = $null
+
 $script:failure = $false
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body, $TimeoutSec)

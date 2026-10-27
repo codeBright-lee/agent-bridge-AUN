@@ -445,10 +445,14 @@ function Update-MabScheduledTask {
         @{ node = $NodePath; cli = $CliPath } | ConvertTo-Json | Set-Content -LiteralPath $pathsFile -Encoding UTF8
     }
     if ($script:BridgeTask) {
-        $action = New-ScheduledTaskAction -Execute $NodePath -Argument ('"{0}" start' -f $CliPath) -WorkingDirectory (Split-Path $CliPath -Parent)
-        Set-ScheduledTask -TaskName 'mab' -Action $action -ErrorAction Stop | Out-Null
-        if ($script:BridgeTask.Settings.Enabled) { Enable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null }
-        Write-SetupLog '旧 mab 启动任务已改为本次安装的新版本。'
+        try {
+            $action = New-ScheduledTaskAction -Execute $NodePath -Argument ('"{0}" start' -f $CliPath) -WorkingDirectory (Split-Path $CliPath -Parent)
+            Set-ScheduledTask -TaskName 'mab' -Action $action -ErrorAction Stop | Out-Null
+            if ($script:BridgeTask.Settings.Enabled) { Enable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null }
+            Write-SetupLog '旧 mab 启动任务已改为本次安装的新版本。'
+        } catch {
+            Write-SetupLog "更新旧 mab 启动任务时跳过权限受限调用：$($_.Exception.Message)"
+        }
     }
 }
 
