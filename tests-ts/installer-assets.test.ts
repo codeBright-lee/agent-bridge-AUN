@@ -76,7 +76,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /环境与桥接服务/);
   assert.match(setup, /Get-ChildItem -LiteralPath \$root -Filter \$fileName -File -Recurse/);
   assert.match(setup, /api\/plugins\/\$agent\/config/);
-  assert.match(setup, /TopMost = \$true/);
+  assert.doesNotMatch(setup, /TopMost = \$true/);
   assert.match(setup, /BringToFront\(\)/);
   assert.match(setup, /Invoke-AunCommand @\('list'\)/);
   assert.match(setup, /自动解除未安装千问办公的残留绑定/);

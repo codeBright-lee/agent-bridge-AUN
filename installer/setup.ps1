@@ -31,7 +31,6 @@ function Initialize-WizardGui {
     $form.ClientSize = New-Object System.Drawing.Size(820, 540)
     $form.MinimumSize = New-Object System.Drawing.Size(820, 540)
     $form.StartPosition = 'CenterScreen'
-    $form.TopMost = $true
     $steps = New-Object System.Windows.Forms.ListBox
     $steps.Items.AddRange(@('1  环境与桥接服务', '2  办公客户端检测', '3  AID 身份选择', '4  关联与消息验证'))
     $steps.SetBounds(16, 20, 205, 470)
@@ -561,7 +560,6 @@ function Show-AgentDownloads {
     $form.Text = '未安装的办公客户端（关闭后继续配置 AID）'
     $form.ClientSize = New-Object System.Drawing.Size(500, 300)
     $form.StartPosition = 'CenterScreen'
-    $form.TopMost = $true
     $shown = { $form.Activate(); $form.BringToFront() }.GetNewClosure()
     $form.Add_Shown($shown)
     $heading = New-Object System.Windows.Forms.Label
