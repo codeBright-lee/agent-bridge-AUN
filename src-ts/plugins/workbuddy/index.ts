@@ -13,7 +13,7 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.25", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.27", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -212,8 +212,12 @@ export class WorkbuddyPlugin {
       try { return await this.complete(request); }
       finally {
         if (this.activeSessionId && this.desktopSessionValid && this.client?.conversationId) {
-          this.activeDesktopConversationId = await this.client.conversationId();
-          await this.persistKnownSessions();
+          try {
+            this.activeDesktopConversationId = await this.client.conversationId();
+            await this.persistKnownSessions();
+          } catch (error) {
+            this.dailyPointsLogger?.warn("WorkBuddy 会话状态同步失败，已保留本轮回复", { stage: "完成后读取会话标识或保存映射", error: error instanceof Error ? error.message : String(error) });
+          }
         }
       }
     });
