@@ -1,13 +1,14 @@
 ﻿# 只执行向导中的函数和后台等待逻辑，不安装软件、不结束真实进程。
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+Add-Type -AssemblyName System.Windows.Forms
 $setupPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\setup.ps1'
 $source = [IO.File]::ReadAllText($setupPath).Replace("`r`n", "`n")
 $tokens = $null
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-WizardNpmInstall', 'Update-MabScheduledTask', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
@@ -166,6 +167,7 @@ $end = $source.IndexOf('    $list = Invoke-AunCommand', $start)
 if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
 function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
 function Start-Process { [pscustomobject]@{ Id = 301 } }
+$bridgeCli = 'C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js'
 $script:addressReads = 0
 function Read-SetupJsonFile {
     param([string]$Path)
@@ -243,6 +245,7 @@ $start = $source.IndexOf('    $remainingAgents = @($readyAgents)')
 $end = $source.LastIndexOf("`n}`ncatch {")
 if ($start -lt 0 -or $end -le $start) { throw '缺少多客户端连续关联流程。' }
 $bindingFlow = $source.Substring($start, $end - $start)
+$bindingFlow = $bindingFlow.Replace('$usedAids = @()', "`$usedAids = @('first.agentid.cn')")
 function Initialize-WorkbuddyCdp { }
 function Find-AgentExecutable { return $null }
 $script:verificationSessions = @()
@@ -256,6 +259,12 @@ function Invoke-RestMethod {
         return @{ choices = @(@{ message = @{ content = '安装验证成功' } }) }
     }
     if ($Uri -match '/api/plugins/aun/identities$') { return @{ bindings = $script:testBindings } }
+    if ($Uri -match '/api/plugins/([^/]+)/aid$') {
+        $agentId = $Matches[1]
+        $request = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+        $script:testBindings[$request.aid] = $agentId
+        return @{ ok = $true }
+    }
     if ($Uri -match '/api/plugins$') { return @{ plugins = @(@{ id = 'workbuddy'; status = 'ready' }, @{ id = 'qwenwork'; status = 'ready' }) } }
     if ($Uri -match '/api/plugins/([^/]+)/config$') {
         $id = $Matches[1]
