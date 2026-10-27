@@ -206,7 +206,7 @@ export class WorkbuddyPlugin {
 
   async health(): Promise<PluginHealth> {
     if (this.client?.connected()) return { status: "ready", details: { transport: "cdp" } };
-    if (this.cliPath && existsSync(this.cliPath)) return { status: "ready", details: { transport: "cli" } };
+    if (this.transport !== "cdp" && this.cliPath && existsSync(this.cliPath)) return { status: "ready", details: { transport: "cli" } };
     return { status: "failed", message: this.failure ?? "WorkBuddy 未连接", details: { transport: this.transport } };
   }
 

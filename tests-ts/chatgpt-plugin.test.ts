@@ -160,6 +160,18 @@ test("ChatGPT/Codex 桌面端使用 app 页面 target 时可以连接", async ()
   client.close();
 });
 
+test("ChatGPT CDP 建连使用独立于任务的超时", async () => {
+  const options = {
+    timeoutMs: 5_000,
+    connectionTimeoutMs: 10,
+    fetchImpl: async () => new Response(JSON.stringify([])),
+  };
+  const client = new ChatgptCdpClient(options);
+  const started = Date.now();
+  await assert.rejects(() => client.connect(), /ChatGPT CDP 连接超时/);
+  assert.ok(Date.now() - started < 1_000);
+});
+
 test("ChatGPT CDP 新建会话必须确认空编辑页", async () => {
   let onMessage: ((event: MessageEvent) => void) | undefined;
   let activeId = "old";

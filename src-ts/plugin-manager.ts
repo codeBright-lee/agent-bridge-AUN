@@ -241,10 +241,12 @@ export class PluginManager {
     await mkdir(dirname(target), { recursive: true }); await cp(source, target, { recursive: true });
     await this.discover(); return this.plugins.get(manifest.id)!.record;
   }
-  async start(id: string): Promise<void> { await this.startWithDependencies(id, new Set()); }
-  private async startWithDependencies(id: string, path: Set<string>): Promise<void> {
+  async start(id: string): Promise<void> { await this.startWithDependencies(id, new Set(), true); }
+  private async startWithDependencies(id: string, path: Set<string>, checkHealth = false): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
-    if (loaded.instance && loaded.record.status === "ready") return;
+    if (loaded.instance && loaded.record.status === "ready") {
+      if (!checkHealth || (await loaded.instance.health()).status === "ready") return;
+    }
     if (loaded.instance) {
       try { await loaded.instance.deactivate("reload"); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
       this.unregisterHttpRoutes(id); loaded.instance = undefined;

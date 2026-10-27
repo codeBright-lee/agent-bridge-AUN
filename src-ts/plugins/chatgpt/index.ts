@@ -99,6 +99,7 @@ export class ChatgptPlugin {
       port: port(config.localCdpPort, 9230),
       dataDir: context.dataDir,
       timeoutMs: typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 30_000,
+      connectionTimeoutMs: typeof config.startupTimeoutMs === "number" && config.startupTimeoutMs > 0 ? config.startupTimeoutMs : 30_000,
       ssh,
     });
     const desktopExecutable = !ssh && config.autoStart !== false && !this.options.client && process.platform === "win32"

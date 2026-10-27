@@ -8,6 +8,38 @@ import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 
+test("启动按钮恢复已退出的桌面 Agent，健康实例和依赖保持运行", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-desktop-start-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  const ids = ["doubao", "qwenwork", "workbuddy", "chatgpt", "dsh"];
+  try {
+    for (const id of ids) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type: "agent", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [], ...(id === "dsh" ? { dependencies: { doubao: ">=1.0.0" } } : {}) }));
+      await writeFile(join(dir, "index.js"), "module.exports=class{connected=false;stops=0;async activate(){this.connected=true}async deactivate(){this.stops++}async health(){return {status:this.connected?'ready':'degraded',message:this.connected?'':'桌面已退出'}}};");
+    }
+    await manager.discover();
+    for (const id of ids) {
+      await manager.start(id);
+      const first = manager.get(id)!.instance as any;
+      await manager.start(id);
+      assert.equal(manager.get(id)!.instance, first, `${id} 仍连接时不能重载`);
+      first.connected = false;
+      await manager.start(id);
+      assert.notEqual(manager.get(id)!.instance, first, `${id} 断开后必须重新激活`);
+      assert.equal(first.stops, 1);
+      assert.equal((await manager.health(id)).status, "ready");
+    }
+    const dependency = manager.get("doubao")!.instance as any;
+    dependency.connected = false;
+    await manager.reload("dsh");
+    assert.equal(manager.get("doubao")!.instance, dependency, "启动依赖不能探测或重启其它桌面");
+  } finally {
+    for (const id of ids) if (manager.get(id)?.instance) await manager.stop(id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("启动时内置新版替代状态目录旧插件，保留较新及同版托管插件", async () => {
   for (const [bundled, managed, expectedManaged] of [["1.0.31", "1.0.29", false], ["1.0.31", "1.0.32", true], ["1.0.31", "1.0.31", true], ["1.0.10", "1.0.9", false], ["1.0.9", "1.0.10", true]] as const) {
     const root = await mkdtemp(join(tmpdir(), "mab-plugin-precedence-"));

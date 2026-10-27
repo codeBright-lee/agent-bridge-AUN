@@ -182,6 +182,20 @@ test("workbuddy 插件通过已连接 CDP 返回桌面端回复", async () => {
   await plugin.deactivate("stop");
 });
 
+test("workbuddy 强制 CDP 时桌面断开不能由本地 CLI 冒充就绪", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wb-cdp-health-"));
+  const cliPath = join(root, "codebuddy.cjs");
+  let connected = true;
+  const plugin = new WorkbuddyPlugin({ client: { connect: async () => undefined, close() {}, connected: () => connected, direct: async () => "回复" } });
+  try {
+    await writeFile(cliPath, "");
+    await plugin.activate({ config: { transport: "cdp", cliPath }, logger: { info() {}, warn() {}, error() {} } });
+    connected = false;
+    assert.equal((await plugin.health()).status, "failed");
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("workbuddy 结构化客户端接收附件并保留附件响应和逻辑会话", async () => {
   const attachment = { kind: "file" as const, data: new Uint8Array([1, 2]), filename: "输入.txt", contentType: "text/plain" };
   const output = { kind: "file" as const, data: new Uint8Array([3]), filename: "输出.txt", contentType: "text/plain" };

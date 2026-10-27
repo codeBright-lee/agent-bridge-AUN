@@ -49,6 +49,7 @@ export interface ChatgptClient {
 export interface ChatgptCdpOptions {
   port?: number;
   timeoutMs?: number;
+  connectionTimeoutMs?: number;
   dataDir?: string;
   fetchImpl?: typeof fetch;
   webSocketFactory?: (url: URL) => WebSocket;
@@ -84,6 +85,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   private readonly pending = new Map<number, Pending>();
   private readonly port: number;
   private readonly timeoutMs: number;
+  private readonly connectionTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly webSocketFactory: (url: URL) => WebSocket;
   private readonly ssh?: SshOptions;
@@ -92,6 +94,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   constructor(options: ChatgptCdpOptions = {}) {
     this.port = options.port ?? options.ssh?.localPort ?? 9230;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.connectionTimeoutMs = options.connectionTimeoutMs ?? Math.min(this.timeoutMs, 30_000);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.webSocketFactory = options.webSocketFactory ?? ((url) => new WebSocket(url));
     this.ssh = options.ssh;
@@ -275,7 +278,7 @@ export class ChatgptCdpClient implements ChatgptClient {
       };
       await new Promise<void>((resolve, reject) => {
         rejectOpening = reject;
-        const timer = setTimeout(() => reject(new Error("ChatGPT CDP WebSocket 连接超时")), this.timeoutMs);
+        const timer = setTimeout(() => reject(new Error("ChatGPT CDP WebSocket 连接超时")), this.connectionTimeoutMs);
         socket.onopen = () => {
           opened = true;
           clearTimeout(timer);
@@ -293,12 +296,12 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   private async findPage(): Promise<Target> {
-    const deadline = Date.now() + this.timeoutMs;
+    const deadline = Date.now() + this.connectionTimeoutMs;
     let last: unknown;
     while (Date.now() < deadline) {
       try {
         const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, {
-          signal: AbortSignal.timeout(Math.min(this.timeoutMs, 3_000)),
+          signal: AbortSignal.timeout(Math.min(this.connectionTimeoutMs, 3_000)),
         });
         if (!response.ok) throw new Error(`ChatGPT CDP /json HTTP ${response.status}`);
         const targets = await response.json() as Target[];
