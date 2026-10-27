@@ -210,13 +210,14 @@ test("AUN 错误附件不能丢弃后继续执行正文，错误回原话题", a
   }, async () => { published = true; });
 });
 
-test("AUN 普通文本任务读取产物失败回原话题，已回复任务不重复反馈", async () => {
+test("AUN 普通文本任务读取产物失败回原话题，已发送进度仍反馈最终失败", async () => {
   await withAunAttachmentPlugin(async (receive, sent) => {
     await receive({ from: "peer.agentid.cn", message_id: "artifact-error", payload: { text: "生成文件", thread_id: "topic-artifact" } });
     assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "消息处理失败：产物文件已消失", thread_id: "topic-artifact" }, encrypt: true }]);
     await receive({ from: "peer.agentid.cn", message_id: "after-reply", payload: { text: "已回复", thread_id: "topic-artifact" } });
-    assert.equal(sent.length, 2);
+    assert.equal(sent.length, 3);
     assert.equal(sent[1].payload.text, "已反馈");
+    assert.match(sent[2].payload.text, /产物文件已消失/);
   }, async (message) => {
     if (message.text === "已回复") await message.reply("已反馈");
     throw new Error("产物文件已消失");
@@ -476,7 +477,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     await routes.get(`GET ${commandPath}`)({}, manifestResponse);
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
-    assert.equal(manifestResponse.body.version, "1.0.31");
+    assert.equal(manifestResponse.body.version, plugin.manifest.version);
     assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["status", "list", "agents", "default-owner", "create", "bind", "unbind"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);
@@ -1119,4 +1120,36 @@ test("启动时为已创建 AID 安装固定信任根后连接", async () => {
     globalThis.fetch = originalFetch;
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("AUN 已发送进度后 Agent 失败仍向原 peer 返回最终具体错误并记录关联字段", async () => {
+  await withAunAttachmentPlugin(async (receive, sent, _storage, logs) => {
+    await receive({ from: "peer.agentid.cn", message_id: "progress-failed", payload: { text: "制作 PDF", thread_id: "topic-errors" } });
+    assert.equal(sent.length, 2);
+    assert.match(sent[1].payload.text, /WORKBUDDY_ARTIFACT_READ_FAILED.*ENOENT/);
+    const details = logs.join("\n");
+    for (const value of ["local.agentid.cn", "peer.agentid.cn", "progress-failed", "topic-errors", "qwenwork"]) assert.ok(details.includes(value), value);
+  }, async message => {
+    await message.reply("PDF 正在生成");
+    throw new Error("WORKBUDDY_ARTIFACT_READ_FAILED：读取最终产物失败：ENOENT");
+  });
+});
+
+test("AUN 文件上传失败明确标出 FS 阶段和系统错误码", async () => {
+  await withAunAttachmentPlugin(async (receive, sent, storage, logs) => {
+    storage.writeBytes = async () => { throw Object.assign(new Error("fetch failed"), { cause: Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" }) }); };
+    await receive({ from: "peer.agentid.cn", message_id: "fs-failed", payload: { text: "制作 PDF" } });
+    assert.match(sent[0].payload.text, /AUN_FS_UPLOAD_FAILED.*报告.pdf.*ECONNREFUSED/);
+    assert.match(logs.join("\n"), /fs-failed.*AUN_FS_UPLOAD_FAILED|AUN_FS_UPLOAD_FAILED.*fs-failed/);
+  }, async message => { await message.replyAttachments!([{ kind: "file", filename: "报告.pdf", contentType: "application/pdf", data: new Uint8Array([1]) }]); });
+});
+
+test("AUN 长路径错误保留末尾的根因和错误码并继续脱敏", async () => {
+  await withAunAttachmentPlugin(async (receive, sent, _storage, logs) => {
+    await receive({ from: "peer.agentid.cn", message_id: "long-error", payload: { text: "读取文件" } });
+    for (const output of [sent[0].payload.text, logs.join("\n")]) {
+      assert.match(output, /ENOENT.*产物文件已经删除/);
+      assert.doesNotMatch(output, /private-token/);
+    }
+  }, async () => { throw new Error(`WORKBUDDY_ARTIFACT_READ_FAILED：读取文件 ${"目录/".repeat(120)}；原因：ENOENT：产物文件已经删除；token=private-token`); });
 });

@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import { AgentOperationError } from "../../agent";
 import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
 import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
@@ -13,7 +14,7 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.27", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.28", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -62,6 +63,7 @@ export class WorkbuddyPlugin {
   private sessionDataDir?: string;
   private sessionWrites: Promise<void> = Promise.resolve();
   private dailyPointsTimer?: NodeJS.Timeout;
+  private dailyPointsActive = false;
   private dailyPointsDataDir?: string;
   private dailyPointsLogger?: PluginContext["logger"];
   private failure?: string;
@@ -146,22 +148,25 @@ export class WorkbuddyPlugin {
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
+    this.dailyPointsActive = false;
     if (this.dailyPointsTimer) clearTimeout(this.dailyPointsTimer);
     this.dailyPointsTimer = undefined;
     await this.queue;
     await this.sessionWrites.catch(() => {});
-    await terminateOwnedProcess(this.process).catch(() => undefined);
+    if (_reason !== "reload") await terminateOwnedProcess(this.process).catch(() => undefined);
     this.client?.close(); this.client = undefined;
     this.process = undefined;
     this.reconnect = undefined;
   }
 
   private scheduleDailyPoints(hour: number, minute: number): void {
+    this.dailyPointsActive = true;
     const now = new Date();
     const scheduled = new Date(now);
     scheduled.setHours(hour, minute, 0, 0);
     const due = scheduled <= now;
     const arm = () => {
+      if (!this.dailyPointsActive) return;
       const next = new Date();
       next.setHours(hour, minute, 0, 0);
       if (next <= new Date()) next.setDate(next.getDate() + 1);
@@ -241,40 +246,48 @@ export class WorkbuddyPlugin {
   }
 
   private async complete(request: AgentRequest): Promise<AgentResponse> {
-    const timeout = request.timeoutMs ?? this.timeoutMs;
-    const expert = extractExpertQuery(request.task);
-    const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
-    const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
-    if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
-    if (!usesCli && !this.client?.connected()) await this.reconnect?.();
-    const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
-    if (!usesCli && pendingInteractionSessionId && pendingInteractionSessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
-    if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
-    if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
-    if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
-    if (!usesCli) await this.ensureSession(request.sessionId);
-    if (expert) {
-      if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
-      if (request.sessionId && this.activeExpert !== undefined && this.activeExpert !== expert) throw new Error("WorkBuddy 切换专家需要先执行 /new，避免丢失当前会话历史");
-      const select = request.sessionId && this.activeExpert === expert ? undefined : expert;
-      if (request.sessionId) this.activeExpert = expert;
-      this.expertSession = true;
-      try {
-        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false);
-        return { text: await this.client.direct(request.task, timeout, select) };
-      }
-      catch (error) { if (select) this.desktopSessionValid = false; throw error; }
-    }
-    if (usesCli) return { text: await callCli(this.cliPath!, request.task, "local-test", timeout, this.model) };
-    if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
-    const reset = !request.sessionId && this.expertSession;
-    if (!request.sessionId) this.expertSession = false;
-    if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
+    let stage = "连接 WorkBuddy 桌面";
     try {
-      if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset);
-      return { text: await this.client.direct(request.task, timeout, undefined, reset) };
+      const timeout = request.timeoutMs ?? this.timeoutMs;
+      const expert = extractExpertQuery(request.task);
+      const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
+      const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
+      if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
+      if (!usesCli && !this.client?.connected()) await this.reconnect?.();
+      const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
+      if (!usesCli && pendingInteractionSessionId && pendingInteractionSessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
+      if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
+      if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
+      if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
+      stage = "准备或恢复 WorkBuddy 会话";
+      if (!usesCli) await this.ensureSession(request.sessionId);
+      stage = "执行 WorkBuddy 桌面任务";
+      if (expert) {
+        if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
+        if (request.sessionId && this.activeExpert !== undefined && this.activeExpert !== expert) throw new Error("WorkBuddy 切换专家需要先执行 /new，避免丢失当前会话历史");
+        const select = request.sessionId && this.activeExpert === expert ? undefined : expert;
+        if (request.sessionId) this.activeExpert = expert;
+        this.expertSession = true;
+        try {
+          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false);
+          return { text: await this.client.direct(request.task, timeout, select) };
+        }
+        catch (error) { if (select) this.desktopSessionValid = false; throw error; }
+      }
+      if (usesCli) return { text: await callCli(this.cliPath!, request.task, "local-test", timeout, this.model) };
+      if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
+      const reset = !request.sessionId && this.expertSession;
+      if (!request.sessionId) this.expertSession = false;
+      if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
+      try {
+        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset);
+        return { text: await this.client.direct(request.task, timeout, undefined, reset) };
+      }
+      catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
+    } catch (error) {
+      if (error instanceof AgentOperationError || (error as { stage?: unknown })?.stage) throw error;
+      throw new AgentOperationError("WORKBUDDY_TASK_FAILED", stage, error);
     }
-    catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
   }
 
   private async ensureSession(sessionId?: string): Promise<void> {
@@ -368,12 +381,8 @@ export class WorkbuddyPlugin {
     const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, port);
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     this.reconnect = async () => {
-      try { await this.client!.connect(); return; } catch (first) {
-        if (config.autoStart === false || this.options.client || !executable) throw first;
-        await terminateOwnedProcess(this.process);
-        this.process = undefined;
-        await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
-      }
+      // 请求恢复只重连 socket，页面错误不能触发桌面进程重启。
+      await this.client!.connect();
     };
     try { await this.client!.connect(); return; }
     catch (first) {

@@ -156,3 +156,35 @@ test("OpenAI 拒绝非法会话身份和范围字段且不调用后端", async (
   }
   assert.equal(calls, 0);
 });
+
+test("SSE 在桌面任务完成前就返回连接，任务失败返回具体原因且不触发 HTTP 500 重试", async () => {
+  const { AgentOperationError } = await import("../src-ts/agent");
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const adapter = new OpenAIAdapter(async () => { await pending; throw new AgentOperationError("QWEN_PERMISSION_REQUIRED", "等待千问办公回复", new Error("SandboxFileAccess：需要确认目录访问")); });
+  const server = adapter.createServer();
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stream: true, messages: [{ role: "user", content: "制作文档" }] }), signal: AbortSignal.timeout(2000) });
+    assert.equal(response.status, 200);
+    release();
+    const text = await response.text();
+    assert.match(text, /QWEN_PERMISSION_REQUIRED.*SandboxFileAccess/);
+    assert.match(text, /\[DONE\]/);
+    assert.doesNotMatch(text, /API 不可用/);
+  } finally { release(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test("非流式桌面任务失败使用 422 并保留具体阶段和底层错误码", async () => {
+  const { AgentOperationError } = await import("../src-ts/agent");
+  const adapter = new OpenAIAdapter(async () => { throw new AgentOperationError("QWEN_SUBMIT_FAILED", "提交千问办公任务", Object.assign(new Error("连接已重置"), { code: "ECONNRESET" })); });
+  const server = adapter.createServer();
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "测试" }] }) });
+    assert.equal(response.status, 422);
+    const body = await response.json() as any;
+    assert.equal(body.error.code, "QWEN_SUBMIT_FAILED");
+    assert.match(body.error.message, /提交千问办公任务.*ECONNRESET/);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});

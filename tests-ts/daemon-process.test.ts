@@ -64,3 +64,16 @@ test("插件更新一直等待时，本地 API 和 AUN 仍已就绪", { skip: pr
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("同一安装的符号链接路径也能识别，避免自动更新留下重复 daemon", { skip: process.platform === "win32" }, async () => {
+  const { symlink } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "mab-alias-"));
+  try {
+    const actual = join(root, "actual");
+    const alias = join(root, "alias");
+    await mkdir(actual);
+    await writeFile(join(actual, "cli.js"), "");
+    await symlink(actual, alias, "dir");
+    assert.equal(isDaemonCommand(`node "${join(alias, "cli.js")}" start`, join(actual, "cli.js")), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

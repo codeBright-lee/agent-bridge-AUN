@@ -1271,3 +1271,43 @@ test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改�
     assert.equal(launch.options.detached, true);
   } finally { stub.mock.restore(); }
 });
+
+test("WorkBuddy 读取产物失败明确区别于生成超时", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  client.evaluate = async () => JSON.stringify([{ id: "final", text: "PDF 已完成", finished: true }]);
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => { throw Object.assign(new Error("文件已删除"), { code: "ENOENT" }); };
+  await assert.rejects(client.waitForReply(new Set(), 2000), /WORKBUDDY_ARTIFACT_READ_FAILED.*读取.*ENOENT/);
+});
+
+test("WorkBuddy 停止期间完成的积分检查不重新启动定时器", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-stop-points-"));
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true, direct: async () => "回复",
+    claimDailyPoints: async () => { started(); await pending; return { clicked: ["领取积分"], skipped: 0 }; },
+  } });
+  try {
+    await plugin.activate({ dataDir, config: { transport: "cdp", dailyPointsHour: 0, dailyPointsMinute: 0 }, logger: { info() {}, warn() {}, error() {} } });
+    await ready;
+    const stop = plugin.deactivate("reload");
+    release();
+    await stop;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal((plugin as any).dailyPointsTimer, undefined);
+  } finally { release(); await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 会话准备失败也带阶段信息，避免兼容接口退化为 HTTP 500", async () => {
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true, direct: async () => "回复",
+    createTask: async () => { throw new Error("新建任务入口不可用"); },
+  } });
+  try {
+    await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+    await assert.rejects(plugin.handle({ task: "消息", sessionId: "test" }), error => (error as any).stage === "准备或恢复 WorkBuddy 会话" && /新建任务入口不可用/.test(String(error)));
+  } finally { await plugin.deactivate("stop"); }
+});
