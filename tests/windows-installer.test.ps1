@@ -7,7 +7,7 @@ $tokens = $null
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Stop-BridgeDaemons', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
@@ -167,10 +167,11 @@ if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
 function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
 function Start-Process { [pscustomobject]@{ Id = 301 } }
 $script:addressReads = 0
-function Get-Content {
+function Read-SetupJsonFile {
+    param([string]$Path)
     $script:addressReads++
-    if ($script:addressReads -eq 1) { return '{"pid":999,"port":50000}' }
-    return '{"pid":301,"port":51111}'
+    $json = if ($script:addressReads -eq 1) { '{"pid":999,"port":50000}' } else { '{"pid":301,"port":51111}' }
+    return ConvertFrom-Json -InputObject $json
 }
 $script:healthReads = 0
 function Invoke-RestMethod {

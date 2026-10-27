@@ -16,6 +16,12 @@ function Write-SetupLog {
     }
 }
 
+function Read-SetupJsonFile {
+    param([string]$Path)
+    $json = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    return ConvertFrom-Json -InputObject $json -ErrorAction Stop
+}
+
 function Initialize-WizardGui {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -414,7 +420,7 @@ function Stop-BridgeDaemons {
     }
     $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
     if (Test-Path -LiteralPath $pathsFile) {
-        $oldPaths = Get-Content -LiteralPath $pathsFile -Raw | ConvertFrom-Json
+        $oldPaths = Read-SetupJsonFile $pathsFile
         if ($oldPaths.cli -match '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
             $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $oldPaths.cli -Parent) -Parent) -Parent
         }
@@ -451,7 +457,7 @@ function Remove-OldBridgeInstallations {
         if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
         $packageFile = Join-Path $path 'package.json'
         if ($path -notmatch '[\\/]node_modules[\\/]mu-agent-bridge$' -or -not (Test-Path -LiteralPath $packageFile)) { throw "无法确认旧 mab 安装目录，停止清理：$path" }
-        $package = Get-Content -LiteralPath $packageFile -Raw | ConvertFrom-Json
+        $package = Read-SetupJsonFile $packageFile
         if ($package.name -ne 'mu-agent-bridge') { throw "旧 mab 目录包名不匹配，停止清理：$path" }
         Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
         $prefix = Split-Path (Split-Path $path -Parent) -Parent
@@ -738,7 +744,7 @@ try {
     do {
         [System.Windows.Forms.Application]::DoEvents()
         try {
-            $candidate = Get-Content -Raw $addressPath | ConvertFrom-Json
+            $candidate = Read-SetupJsonFile $addressPath
             if ($candidate.pid -ne $daemon.Id) { throw '等待本次启动的后台写入地址。' }
             $pluginState = Invoke-RestMethod -Uri "http://127.0.0.1:$($candidate.port)/api/plugins" -TimeoutSec 2
             $aunState = $pluginState.plugins | Where-Object id -eq 'aun' | Select-Object -First 1
