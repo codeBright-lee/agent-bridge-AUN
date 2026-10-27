@@ -47,3 +47,32 @@ test("abweb CLI 配置入口读取、保存配置且保留通道关联", async (
   assert.equal(saved.aid, undefined, "通过 PATCH 合并配置，不能改写通道关联 AID");
   assert.equal(node("#cli-config-dialog").open, false);
 });
+
+test("客户端下载入口只在客户端可执行文件确实缺失时显示", async () => {
+  const script = await readFile("src-ts/plugins/abweb/public/app.js", "utf8");
+  const render = async (error: string) => {
+    const nodes = new Map<string, Element>();
+    const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
+    runInNewContext(script, {
+      document: { querySelector: node, createElement: () => new Element(), hidden: false },
+      localStorage: { getItem: () => null, removeItem() {} }, window: { addEventListener() {} },
+      structuredClone, setInterval() {}, confirm: () => false,
+      fetch: async (path: string) => {
+        const values: Record<string, unknown> = {
+          "/api/health": { plugins: 1 },
+          "/api/plugins": { plugins: [{ id: "doubao", displayName: "豆包", type: "agent", version: "1.0.21", status: "failed", error, path: "plugins/doubao", manifest: { clientDownloadUrl: "https://www.doubao.com/chat/" } }] },
+          "/api/messages": { messages: [] }, "/api/versions": { plugins: [] },
+          "/api/update-policy": { mode: "auto-install" }, "/api/sessions": { sessions: [] },
+          "/api/plugin-trust": { config: { providers: {}, plugins: {} }, providers: [], entries: [] },
+          "/api/plugins/catalog?q=": { plugins: [] },
+        };
+        return { ok: true, status: 200, json: async () => values[path] ?? {} };
+      },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const state = node("#plugins").children[0].children[3];
+    return state.children.some(child => child.textContent === "下载客户端");
+  };
+  assert.equal(await render("已启动豆包，但 CDP 9227 未就绪：fetch failed"), false);
+  assert.equal(await render("未找到 Doubao.exe，请配置 executablePath"), true);
+});

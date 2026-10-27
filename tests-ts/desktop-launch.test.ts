@@ -158,3 +158,14 @@ test("豆包旧配置包含版本和 app 两层时仍查找同安装位置的新
     assert.equal(await findWindowsExecutable("Doubao.exe", oldPath), newPath);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("豆包配置指向 launcher 时改用同级实际客户端", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-launcher-upgrade-"));
+  try {
+    const launcher = join(root, "Doubao_update", "launcher", "Doubao.exe");
+    const client = join(root, "Doubao_update", "Doubao.exe");
+    await mkdir(join(root, "Doubao_update", "launcher"), { recursive: true });
+    await writeFile(launcher, ""); await writeFile(client, "");
+    assert.equal(await findWindowsExecutable("Doubao.exe", launcher), client);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

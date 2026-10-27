@@ -15,7 +15,9 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     const configuredPath = resolve(configured);
     if (fileName.toLowerCase() === "doubao.exe") {
       let root = dirname(configuredPath);
-      while (/^app$/i.test(basename(root)) || versionDirectory.test(basename(root))) root = dirname(root);
+      while (/^(?:app|launcher|doubao_update)$/i.test(basename(root)) || versionDirectory.test(basename(root))) root = dirname(root);
+      const updated = join(root, "Doubao_update", fileName);
+      if (existsSync(updated)) return updated;
       const latest = await findExecutableInTree(root, fileName, /^/, 3);
       if (latest) return latest;
     }
@@ -53,14 +55,17 @@ async function search(directory: string, fileName: string, pattern: RegExp, dept
     const entries = await readdir(directory, { withFileTypes: true });
     // 豆包上层文件是启动器，优先查找新版目录或 app 中的实际程序。
     if (insideProduct && depth > 0 && fileName.toLowerCase() === "doubao.exe") {
-      const versions = entries.filter(entry => entry.isDirectory() && (versionDirectory.test(entry.name) || /^app$/i.test(entry.name)));
-      versions.sort((left, right) => right.name.replace(/^\D+/, "").localeCompare(left.name.replace(/^\D+/, ""), "en", { numeric: true }));
+      const versions = entries.filter(entry => entry.isDirectory() && (versionDirectory.test(entry.name) || /^(?:app|doubao_update)$/i.test(entry.name)));
+      versions.sort((left, right) => {
+        const rank = (name: string) => /^doubao_update$/i.test(name) ? 2 : /^app$/i.test(name) ? 0 : 1;
+        return rank(right.name) - rank(left.name) || right.name.replace(/^\D+/, "").localeCompare(left.name.replace(/^\D+/, ""), "en", { numeric: true });
+      });
       for (const entry of versions) {
         const found = await search(join(directory, entry.name), fileName, pattern, depth - 1, true);
         if (found) return found;
       }
     }
-    for (const entry of entries) if (entry.isFile() && insideProduct && entry.name.toLowerCase() === fileName.toLowerCase()) return join(directory, entry.name);
+    for (const entry of entries) if (entry.isFile() && insideProduct && entry.name.toLowerCase() === fileName.toLowerCase() && !(fileName.toLowerCase() === "doubao.exe" && /^(?:launcher|doubao)$/i.test(basename(directory)))) return join(directory, entry.name);
     if (depth <= 0) return undefined;
     // 按数字比较版本目录，避免 1.2.5 排在 1.2.10 之前。
     entries.sort((left, right) => right.name.localeCompare(left.name, "en", { numeric: true }));

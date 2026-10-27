@@ -331,7 +331,7 @@
                 state.append(detail);
             }
             // 插件未就绪且声明了客户端下载地址时，给出获取桌面客户端的入口
-            if (plugin.manifest?.clientDownloadUrl && plugin.status !== "ready") {
+            if (plugin.manifest?.clientDownloadUrl && plugin.error?.includes("未找到") && plugin.error.includes(".exe")) {
                 const link = document.createElement("a");
                 link.className = "plugin-id";
                 link.href = plugin.manifest.clientDownloadUrl;
