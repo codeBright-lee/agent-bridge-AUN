@@ -109,7 +109,7 @@ test("向导后台启动服务并提供缺失客户端的下载和重试入口",
   assert.match(setup, /AddSeconds\(180\)/);
   assert.match(setup, /System.Windows.Forms.LinkLabel/);
   assert.match(setup, /重新检测/);
-  for (const domain of ["qwenwork.cn/download", "www.doubao.com", "www.workbuddy.ai", "github.com/deepseek-ai/deepseek-harness"]) assert.ok(setup.includes(domain));
+  for (const domain of ["qwenwork.cn/download", "www.doubao.com", "www.workbuddy.ai", "download.deepseek.com/desktop/dsh-latest-windows-x64.exe"]) assert.ok(setup.includes(domain));
 });
 
 test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", async () => {

@@ -607,7 +607,7 @@ function Get-AgentDownloadList {
         @{ Id = 'qwenwork'; Name = '千问办公'; Url = 'https://qwenwork.cn/download' },
         @{ Id = 'doubao'; Name = '豆包'; Url = 'https://www.doubao.com/download' },
         @{ Id = 'workbuddy'; Name = 'WorkBuddy'; Url = 'https://www.workbuddy.ai/' },
-        @{ Id = 'dsh'; Name = 'DeepSeek Harness（DSH）'; Url = 'https://github.com/deepseek-ai/deepseek-harness/releases' }
+        @{ Id = 'dsh'; Name = 'DeepSeek Harness（DSH）'; Url = 'https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe' }
     ) | ForEach-Object {
         [pscustomobject]@{ Id = $_.Id; Name = $_.Name; Url = $_.Url; Installed = $InstalledIds -contains $_.Id }
     }

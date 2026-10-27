@@ -104,6 +104,7 @@ try {
     if (($downloadList | Where-Object Id -eq 'dsh').Installed -ne $false) { throw '下载列表没有显示缺失的 DSH 名称状态。' }
     if (($downloadList.Name -join ',') -ne '千问办公,豆包,WorkBuddy,DeepSeek Harness（DSH）') { throw '下载列表没有完整显示四个办公客户端名称。' }
     if (($downloadList | Where-Object Id -eq 'doubao').Url -ne 'https://www.doubao.com/download') { throw '豆包入口没有指向官方桌面客户端下载页。' }
+    if (($downloadList | Where-Object Id -eq 'dsh').Url -ne 'https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe') { throw 'DSH 入口没有指向官方最新版 Windows 安装包。' }
 }
 finally {
     $env:LOCALAPPDATA = $previousLocalAppData
