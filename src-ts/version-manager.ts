@@ -56,5 +56,5 @@ export class VersionManager {
     this.saveTask = this.saveTask.catch(() => undefined).then(async () => { await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "versions.json"), JSON.stringify(this.list(), null, 2)); });
     await this.saveTask;
   }
-  private async queryNpm(args: string[]): Promise<string> { return (await execFileAsync(process.platform === "win32" ? "npm.cmd" : "npm", args, { timeout: 30_000, maxBuffer: 1024 * 1024, ...(process.platform === "win32" ? { shell: true } : {}) })).stdout; }
+  private async queryNpm(args: string[]): Promise<string> { return (await execFileAsync(process.platform === "win32" ? "npm.cmd" : "npm", args, { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true, ...(process.platform === "win32" ? { shell: true } : {}) })).stdout; }
 }

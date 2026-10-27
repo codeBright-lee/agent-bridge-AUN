@@ -71,7 +71,7 @@ async function pair(): Promise<number> {
 async function update(): Promise<number> {
   if (process.platform !== "win32") { console.error("当前平台未配置后台升级器"); return 2; }
   await stopDaemon();
-  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000, shell: true });
+  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000, shell: true, windowsHide: true });
   await startDaemon();
   console.log("核心已更新，旧 daemon 已结束并启动新版本");
   return 0;

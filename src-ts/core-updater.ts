@@ -28,7 +28,7 @@ async function sameDirectory(left: string, right: string): Promise<boolean> {
 
 async function runNpm(args: string[]): Promise<string> {
   const command = process.platform === "win32" ? "npm.cmd" : "npm";
-  const { stdout } = await execFileAsync(command, args, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024, ...(process.platform === "win32" ? { shell: true } : {}) });
+  const { stdout } = await execFileAsync(command, args, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, ...(process.platform === "win32" ? { shell: true } : {}) });
   return stdout.trim();
 }
 

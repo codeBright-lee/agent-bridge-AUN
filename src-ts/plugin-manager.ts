@@ -87,7 +87,7 @@ export class PluginManager {
     this.log("info", `开始下载插件：${packageName}`, { version }, "插件升级");
     try {
       const spec = version ? `${packageName}@${version}` : packageName;
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec], { shell: true });
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec], { shell: true, windowsHide: true });
       else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec]);
       const candidate = join(target, "node_modules", packageName);
       const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
@@ -215,7 +215,7 @@ export class PluginManager {
     await mkdir(prefix, { recursive: true });
     this.log("info", `开始安装插件：${packageName}`, undefined, "插件安装");
     try {
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName], { shell: true });
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName], { shell: true, windowsHide: true });
       else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
       const directory = join(prefix, "node_modules", name);
       const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
@@ -527,7 +527,7 @@ export class PluginManager {
     }
     const req = createRequire(resolve(process.cwd(), "package.json"));
     const roots = [process.cwd()];
-    try { roots.push((await execFileAsync("npm", ["root", "-g"])).stdout.trim()); } catch { /* npm 不可用时仍扫描本地依赖 */ }
+    try { roots.push((await execFileAsync("npm", ["root", "-g"], { windowsHide: true })).stdout.trim()); } catch { /* npm 不可用时仍扫描本地依赖 */ }
     for (const name of names) {
       try {
         const packageFile = req.resolve(`${name}/package.json`, { paths: roots });
