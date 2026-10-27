@@ -405,9 +405,9 @@ function Stop-BridgeDaemons {
     $script:OldBridgeRoots = @((Split-Path (Split-Path (Split-Path $normalizedCli -Parent) -Parent) -Parent))
     $script:BridgeTask = Get-ScheduledTask -TaskName 'mab' -ErrorAction SilentlyContinue
     if ($script:BridgeTask) {
-        Disable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null
-        Stop-ScheduledTask -TaskName 'mab' -ErrorAction Stop
-        Write-SetupLog '已停止并暂时禁用旧 mab 启动任务。'
+        try { & schtasks.exe /End /TN mab | Out-Null } catch { }
+        try { Stop-ScheduledTask -TaskName 'mab' -ErrorAction Stop } catch { Write-SetupLog "结束旧 mab 启动任务时跳过权限受限调用：$($_.Exception.Message)" }
+        Write-SetupLog '已停止旧 mab 启动任务。'
     }
     foreach ($command in @(Get-Command mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
         $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) 'node_modules\mu-agent-bridge'

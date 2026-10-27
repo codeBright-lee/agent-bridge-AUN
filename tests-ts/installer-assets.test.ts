@@ -54,6 +54,8 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /function Find-AgentExecutable/);
   assert.match(setup, /function Update-MabScheduledTask/);
   assert.match(setup, /function Remove-OldBridgeInstallations/);
+  assert.match(setup, /schtasks\.exe \/End \/TN mab/);
+  assert.doesNotMatch(setup, /Disable-ScheduledTask -TaskName 'mab'/);
   assert.match(setup, /\.mab[\\\\]paths\.json/);
   assert.match(setup, /清理旧 mab 目录/);
   assert.match(setup, /CheckedListBox/);
