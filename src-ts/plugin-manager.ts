@@ -11,7 +11,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
 import { Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
-import { VersionManager, PackageVersionStatus, satisfiesVersion } from "./version-manager";
+import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
@@ -553,12 +553,27 @@ export class PluginManager {
   private async discoverDirectory(directory: string, label: string, manifestFile = join(directory, "plugin.json")): Promise<void> {
     try {
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
-      if (this.plugins.has(manifest.id)) return;
+      const existing = this.plugins.get(manifest.id);
+      if (existing && (existing.instance || resolve(existing.record.path) === resolve(directory))) return;
       let packageName: string | undefined; let coreConstraint: string | undefined;
       try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
       const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
       const error = coreConstraint && !satisfiesVersion(coreVersion, coreConstraint) ? `核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}` : undefined;
       const record: PluginRecord = { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName } : {}), ...(coreConstraint ? { coreConstraint } : {}), ...(error ? { error } : {}) };
+      if (existing) {
+        const versionOrder = compareVersions(record.version, existing.record.version);
+        const candidateManaged = resolve(directory).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);
+        const existingManaged = resolve(existing.record.path).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);
+        // 新版本优先；同版本保留托管包，避免核心内置旧副本遮蔽显式安装包。
+        const existingFailed = existing.record.status === "failed";
+        const candidateFailed = record.status === "failed";
+        const keepExisting = candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && (!candidateManaged || existingManaged));
+        if (keepExisting) {
+          this.log("info", "忽略插件候选，保留当前可用版本", { id: manifest.id, ignoredPath: directory, ignoredVersion: record.version, selectedVersion: existing.record.version, reason: record.error }, "插件发现");
+          return;
+        }
+        this.log("info", "插件候选已替换", { id: manifest.id, ignoredPath: existing.record.path, ignoredVersion: existing.record.version, selectedVersion: record.version }, "插件发现");
+      }
       this.applyPluginTrust(record);
       this.plugins.set(manifest.id, { record });
       if (packageName && /^agent-bridge-[a-z0-9-]+$/.test(packageName)) {

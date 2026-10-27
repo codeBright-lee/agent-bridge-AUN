@@ -8,6 +8,33 @@ import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 
+test("启动时内置新版替代状态目录旧插件，保留较新及同版托管插件", async () => {
+  for (const [bundled, managed, expectedManaged] of [["1.0.31", "1.0.29", false], ["1.0.31", "1.0.32", true], ["1.0.31", "1.0.31", true], ["1.0.10", "1.0.9", false], ["1.0.9", "1.0.10", true]] as const) {
+    const root = await mkdtemp(join(tmpdir(), "mab-plugin-precedence-"));
+    const bundledDir = join(root, "plugins", "aun");
+    const managedDir = join(root, "state", "npm", "agent-bridge-aun", "node_modules", "agent-bridge-aun");
+    try {
+      for (const [dir, version] of [[bundledDir, bundled], [managedDir, managed]]) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version, agentBridge: { plugin: "./plugin.json" } }));
+        await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "aun", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+        await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+      }
+      const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+      await manager.discover();
+      assert.equal(manager.list()[0].path, expectedManaged ? managedDir : bundledDir);
+      assert.equal(manager.list()[0].version, expectedManaged ? managed : bundled);
+      assert.equal(manager.packageInfo("aun").managed, expectedManaged);
+      await manager.start("aun");
+      const instance = manager.get("aun")!.instance;
+      await manager.discover();
+      assert.equal(manager.get("aun")!.instance, instance);
+      assert.equal(manager.get("aun")!.record.status, "ready");
+      await manager.stop("aun", "stop");
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }
+});
+
 test("后台桌面重启先停止插件再启动，拒绝无关插件", { skip: process.platform === "win32" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-desktop-restart-"));
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
@@ -918,5 +945,24 @@ test("删除单个会话归档后，在途通道响应不会重建该会话", as
     release(); for (const id of ["aun", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
     for (const key of ["sessionDeleteRaceIngress", "sessionDeleteRaceEntered", "sessionDeleteRaceGate"]) delete (globalThis as any)[key];
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("不兼容的新托管候选不遮蔽可用内置插件", async () => {
+  for (const managedFirst of [true, false]) {
+    const root = await mkdtemp(join(tmpdir(), "mab-compatible-choice-"));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+    try {
+      const bundled = join(root, "plugins", "demo");
+      const managed = join(root, "state", "npm", "agent-bridge-demo", "node_modules", "agent-bridge-demo");
+      for (const [dir, version, requires] of [[bundled, "1.0.0", "*"], [managed, "2.0.0", ">=999.0.0"]]) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+        await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-demo", agentBridge: { requires: { "mu-agent-bridge": requires } } }));
+      }
+      for (const dir of managedFirst ? [managed, bundled] : [bundled, managed]) await (manager as any).discoverDirectory(dir, "demo");
+      assert.equal(manager.get("demo")!.record.path, bundled);
+      assert.equal(manager.get("demo")!.record.status, "discovered");
+    } finally { await rm(root, { recursive: true, force: true }); }
   }
 });

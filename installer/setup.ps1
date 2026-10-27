@@ -687,6 +687,20 @@ try {
         if ($readyAgents.Count -lt 4) { $downloadChoice = Show-AgentDownloads @($readyAgents | ForEach-Object { $_.id }) }
     } while ($downloadChoice -eq [System.Windows.Forms.DialogResult]::Retry)
 
+    # 千问办公未安装时清理旧版残留的 qwenwork 显式绑定，避免后台继续接管这些 AID。
+    if (-not @($readyAgents.id -contains 'qwenwork')) {
+        $staleQwenBindings = @($list.data.bindings.psobject.Properties | Where-Object { $_.Value -eq 'qwenwork' })
+        foreach ($binding in $staleQwenBindings) {
+            try {
+                [void](Invoke-AunCommand @('unbind', [string]$binding.Name) $port)
+                Write-SetupLog "已自动解除未安装千问办公的残留绑定：$($binding.Name)。"
+            } catch {
+                Write-SetupLog "自动解除千问办公残留绑定失败：$($binding.Name)：$($_.Exception.Message)"
+            }
+        }
+        if ($staleQwenBindings.Count -gt 0) { $list = Invoke-AunCommand @('list') $port }
+    }
+
     if ($script:WizardForm) {
         if (-not $readyAgents.Count) {
             Set-WizardStep 2 '没有检测到可关联的办公客户端，先选择或创建 AID。'

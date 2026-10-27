@@ -64,6 +64,8 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /TopMost = \$true/);
   assert.match(setup, /BringToFront\(\)/);
   assert.match(setup, /Invoke-AunCommand @\('list'\)/);
+  assert.match(setup, /自动解除未安装千问办公的残留绑定/);
+  assert.match(setup, /Invoke-AunCommand @\('unbind', \[string\]\$binding\.Name\)/);
   for (const id of ["qwenwork", "doubao", "workbuddy", "dsh"]) assert.ok(setup.includes(id), "缺少 Agent " + id);
   assert.match(setup, /choices\[0\]\.message\.content/);
   assert.match(setup, /existingBinding/);
