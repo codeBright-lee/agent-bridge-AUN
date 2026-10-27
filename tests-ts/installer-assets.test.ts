@@ -52,6 +52,10 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.doesNotMatch(setup, /mu-agent-bridge@\d+\.\d+\.\d+/);
   assert.match(setup, /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
+  assert.match(setup, /function Update-MabScheduledTask/);
+  assert.match(setup, /function Remove-OldBridgeInstallations/);
+  assert.match(setup, /\.mab[\\\\]paths\.json/);
+  assert.match(setup, /清理旧 mab 目录/);
   assert.match(setup, /CheckedListBox/);
   assert.match(setup, /DataGridViewComboBoxColumn/);
   assert.match(setup, /\[void\]\$grid\.EndEdit\(\)/);

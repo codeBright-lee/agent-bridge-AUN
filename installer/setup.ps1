@@ -402,14 +402,66 @@ function Resolve-SetupAid {
 function Stop-BridgeDaemons {
     param([string]$CliPath)
     $normalizedCli = [IO.Path]::GetFullPath($CliPath)
+    $script:OldBridgeRoots = @((Split-Path (Split-Path (Split-Path $normalizedCli -Parent) -Parent) -Parent))
+    $script:BridgeTask = Get-ScheduledTask -TaskName 'mab' -ErrorAction SilentlyContinue
+    if ($script:BridgeTask) {
+        Disable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null
+        Stop-ScheduledTask -TaskName 'mab' -ErrorAction Stop
+        Write-SetupLog '已停止并暂时禁用旧 mab 启动任务。'
+    }
+    foreach ($command in @(Get-Command mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
+        $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) 'node_modules\mu-agent-bridge'
+    }
+    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    if (Test-Path -LiteralPath $pathsFile) {
+        $oldPaths = Get-Content -LiteralPath $pathsFile -Raw | ConvertFrom-Json
+        if ($oldPaths.cli -match '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
+            $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $oldPaths.cli -Parent) -Parent) -Parent
+        }
+    }
     foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'")) {
         $tokens = [regex]::Matches([string]$process.CommandLine, '"[^"]*"|\S+')
         if ($tokens.Count -lt 3 -or $tokens[2].Value -notin @('start', '--serve')) { continue }
         try { $processCli = [IO.Path]::GetFullPath($tokens[1].Value.Trim('"')) } catch { continue }
-        if ($processCli -ine $normalizedCli) { continue }
+        if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') { continue }
+        $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $processCli -Parent) -Parent) -Parent
         & taskkill.exe /PID $process.ProcessId /F | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "无法关闭旧桥接后台进程 $($process.ProcessId)" }
+        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) { throw "旧桥接后台进程尚未退出：$($process.ProcessId)" }
         Write-SetupLog "已关闭旧桥接后台进程：$($process.ProcessId)。"
+    }
+}
+
+function Update-MabScheduledTask {
+    param([string]$NodePath, [string]$CliPath)
+    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    if (Test-Path -LiteralPath $pathsFile) {
+        @{ node = $NodePath; cli = $CliPath } | ConvertTo-Json | Set-Content -LiteralPath $pathsFile -Encoding UTF8
+    }
+    if ($script:BridgeTask) {
+        $action = New-ScheduledTaskAction -Execute $NodePath -Argument ('"{0}" start' -f $CliPath) -WorkingDirectory (Split-Path $CliPath -Parent)
+        Set-ScheduledTask -TaskName 'mab' -Action $action -ErrorAction Stop | Out-Null
+        if ($script:BridgeTask.Settings.Enabled) { Enable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null }
+        Write-SetupLog '旧 mab 启动任务已改为本次安装的新版本。'
+    }
+}
+
+function Remove-OldBridgeInstallations {
+    foreach ($path in @($script:OldBridgeRoots | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        $packageFile = Join-Path $path 'package.json'
+        if ($path -notmatch '[\\/]node_modules[\\/]mu-agent-bridge$' -or -not (Test-Path -LiteralPath $packageFile)) { throw "无法确认旧 mab 安装目录，停止清理：$path" }
+        $package = Get-Content -LiteralPath $packageFile -Raw | ConvertFrom-Json
+        if ($package.name -ne 'mu-agent-bridge') { throw "旧 mab 目录包名不匹配，停止清理：$path" }
+        Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+        $prefix = Split-Path (Split-Path $path -Parent) -Parent
+        foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
+            $shim = Join-Path $prefix $name
+            if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Get-Content -LiteralPath $shim -Raw) -match 'mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js') {
+                Remove-Item -LiteralPath $shim -Force -ErrorAction Stop
+            }
+        }
+        Write-SetupLog "已清理旧 mab 目录：$path（$($package.version)）。AID、密钥和用户配置保留。"
     }
 }
 
@@ -666,8 +718,9 @@ try {
     $modulesRoot = (& $npmCommand.Source root --global | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw '无法确定 npm 全局安装目录。' }
     $bridgeCli = Join-Path $modulesRoot 'mu-agent-bridge\dist\src-ts\cli.js'
-    Write-SetupLog '步骤：清理本安装目录的旧桥接后台。'
+    Write-SetupLog '步骤：停止旧 mab 启动任务和后台，删除旧版本。'
     Stop-BridgeDaemons $bridgeCli
+    Remove-OldBridgeInstallations
     Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
     Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'
     $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source
@@ -696,6 +749,7 @@ try {
     if (-not $address) { throw '后台服务在 180 秒内未能启动，请重新运行配置向导。' }
     $port = [int]$address.port
     Write-SetupLog "后台服务已启动，端口：$port，进程：$($daemon.Id)。"
+    Update-MabScheduledTask (Get-Command node.exe).Source $bridgeCli
 
     $list = Invoke-AunCommand @('list') $port
     Set-WizardStep 1 '检测桌面客户端并提供官方下载入口。'
