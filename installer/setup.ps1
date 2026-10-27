@@ -433,6 +433,23 @@ function Find-AgentExecutable {
     $app = $apps[$Id]
     if (-not $app) { return $null }
     $roots = @($app.Roots | Where-Object { $_ })
+    foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -in $app.Files })) {
+        if (-not $process.ExecutablePath) { continue }
+        $directory = Split-Path -Parent $process.ExecutablePath
+        $roots += $directory
+        while ($directory) {
+            if ([IO.Path]::GetFileName($directory) -match $app.Pattern) { $roots += $directory; break }
+            $directory = [IO.Path]::GetDirectoryName($directory)
+        }
+    }
+    $uninstallKeys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    foreach ($entry in @(Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match $app.Pattern })) {
+        if ($entry.InstallLocation) { $roots += $entry.InstallLocation.Trim('"') }
+        if ($entry.DisplayIcon) {
+            $icon = ([string]$entry.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim('"')
+            $roots += Split-Path -Parent $icon
+        }
+    }
     if ($ConfiguredPath -and (Test-Path -LiteralPath $ConfiguredPath -PathType Leaf)) {
         $configured = [IO.Path]::GetFullPath($ConfiguredPath)
         $directory = [IO.Path]::GetDirectoryName($configured)
@@ -443,9 +460,13 @@ function Find-AgentExecutable {
             if ($parent -eq $directory) { break }
             $directory = $parent
         }
-        if ($productRoot) { $roots = @($productRoot) } else { return $configured }
+        if ($productRoot) { $roots += $productRoot } else { $roots += Split-Path -Parent $configured }
     } else {
-        foreach ($programs in @("$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        $programDirectories = @("$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)})
+        foreach ($drive in @(Get-PSDrive -PSProvider FileSystem)) {
+            foreach ($folder in @('Programs', 'Program Files', 'Program Files (x86)')) { $programDirectories += Join-Path $drive.Root $folder }
+        }
+        foreach ($programs in @($programDirectories | Select-Object -Unique)) {
             if (Test-Path -LiteralPath $programs -PathType Container) {
                 $roots += @(Get-ChildItem -LiteralPath $programs -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $app.Pattern } | ForEach-Object FullName)
             }
@@ -561,7 +582,7 @@ function Invoke-GuiBindingPlan {
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
                 Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
                 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
-            } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
+            } elseif ($agent -ne 'dsh' -and $executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
             }
@@ -580,6 +601,8 @@ function Invoke-GuiBindingPlan {
             Write-SetupLog '步骤：发送安装验证消息（独立新会话）。'
             $sessionId = 'setup:' + [guid]::NewGuid().ToString('N')
             $headers = @{ 'x-evolcore-session-id' = $sessionId; 'x-evolcore-agent-aid' = $aid }
+            # DSH 接收真实持久化会话 ID，首次验证不能传入随机的逻辑会话 ID。
+            if ($agent -eq 'dsh') { $headers = @{} }
             $body = @{ model = $agent; messages = @(@{ role = 'user'; content = '请只回复：安装验证成功' }); temperature = 0 } | ConvertTo-Json -Depth 8
             $response = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/agents/$agent/v1/chat/completions" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300
             $reply = [string]$response.choices[0].message.content
@@ -800,6 +823,7 @@ try {
             $sessionId = 'setup:' + [guid]::NewGuid().ToString('N')
             Write-SetupLog "安装验证会话：$sessionId。"
             $headers = @{ 'x-evolcore-session-id' = $sessionId; 'x-evolcore-agent-aid' = $aid }
+            if ($agent -eq 'dsh') { $headers = @{} }
             $body = @{ model = $agent; messages = @(@{ role = 'user'; content = $task }); temperature = 0 } | ConvertTo-Json -Depth 8
             $response = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/agents/$agent/v1/chat/completions" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300
             $reply = [string]$response.choices[0].message.content
