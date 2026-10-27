@@ -46,7 +46,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /Get-Command npm\.cmd/);
   assert.match(setup, /\$npmCommand\.Source prefix --global/);
   assert.match(setup, /@\(\$nodeDirectory, \$npmDirectory, \$npmPrefix\)/);
-  assert.match(setup, /mu-agent-bridge@latest --engine-strict/);
+  assert.match(setup, /mu-agent-bridge@\{1\} --engine-strict/);
   assert.match(setup, /--prefer-online/);
   assert.match(setup, /npm 安装遇到版本尚未同步或文件占用.*重试/);
   assert.doesNotMatch(setup, /mu-agent-bridge@\d+\.\d+\.\d+/);

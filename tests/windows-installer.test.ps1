@@ -24,6 +24,11 @@ $npmFixtureRoot = Join-Path $env:TEMP ('npm 输出测试 ' + [guid]::NewGuid().T
 New-Item -ItemType Directory $npmFixtureRoot | Out-Null
 try {
     $npmCommand = [pscustomobject]@{ Source = (Join-Path $npmFixtureRoot 'npm.cmd') }
+    $modulesRoot = Join-Path $npmFixtureRoot 'node_modules'
+    $bridgeRoot = Join-Path $modulesRoot 'mu-agent-bridge'
+    New-Item -ItemType Directory -Force $bridgeRoot | Out-Null
+    $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'
+    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-bridge","version":"1.0.71"}')
     foreach ($exitCode in @(0, 23)) {
         $script:setupMessages = @()
         [IO.File]::WriteAllText($npmCommand.Source, "@echo off`r`necho changed 92 packages`r`necho npm warn install-scripts test-warning 1>&2`r`necho warning-details 1>&2`r`nexit /b $exitCode`r`n", [Text.Encoding]::ASCII)
@@ -38,6 +43,31 @@ try {
         $messages = $script:setupMessages -join "`n"
         if ($messages -notmatch 'changed 92 packages' -or $messages -notmatch 'test-warning' -or $messages -notmatch 'warning-details') { throw 'npm 输出没有完整写入详细日志。' }
     }
+    # npm 的 latest 尚未同步时，必须自动补装满足安装器要求的核心版本。
+    $metadata = Join-Path $bridgeRoot 'package.json'
+    $commandLog = Join-Path $npmFixtureRoot 'commands.log'
+    $fixture = @'
+@echo off
+echo %* >> "COMMAND_LOG"
+if "%3"=="mu-agent-bridge@1.0.71" (
+  echo {"name":"mu-agent-bridge","version":"1.0.71"} > "PACKAGE_JSON"
+) else (
+  echo {"name":"mu-agent-bridge","version":"1.0.70"} > "PACKAGE_JSON"
+)
+exit /b 0
+'@
+    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-bridge\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    Invoke-Expression $installFlow
+    if ((Read-SetupJsonFile $metadata).version -ne '1.0.71') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
+    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-bridge@1.0.71') { throw '没有请求安装最低修复版本。' }
+    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.71', '1.0.70').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-bridge\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    $failed = $false
+    try { Invoke-Expression $installFlow } catch {
+        $failed = $true
+        if ($_.Exception.Message -notmatch '补装后核心版本仍低于') { throw }
+    }
+    if (-not $failed) { throw '补装后版本仍旧时不应进入关联步骤。' }
+
 } finally { Remove-Item -LiteralPath $npmFixtureRoot -Recurse -Force }
 
 $previousLocalAppData = $env:LOCALAPPDATA
@@ -116,6 +146,15 @@ finally {
 
 $cli = 'C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js'
 $doubled = $cli.Replace('\', '\\')
+$script:unpackedRoot = Join-Path $env:TEMP ('mab-unpacked-' + [guid]::NewGuid().ToString('N'))
+$script:unpackedCli = Join-Path $script:unpackedRoot 'package\dist\src-ts\cli.js'
+$script:unrelatedCli = Join-Path $script:unpackedRoot 'other\dist\src-ts\cli.js'
+foreach ($entry in @(@{ Cli = $script:unpackedCli; Name = 'mu-agent-bridge' }, @{ Cli = $script:unrelatedCli; Name = 'other-app' })) {
+    New-Item -ItemType Directory -Force (Split-Path $entry.Cli) | Out-Null
+    New-Item -ItemType File -Force $entry.Cli | Out-Null
+    $packageRoot = Split-Path (Split-Path (Split-Path $entry.Cli -Parent) -Parent) -Parent
+    @{ name = $entry.Name; version = '1.0.66' } | ConvertTo-Json | Set-Content (Join-Path $packageRoot 'package.json') -Encoding UTF8
+}
 function Get-CimInstance {
     @(
         @{ ProcessId = 11; CommandLine = "node.exe `"$doubled`" start" },
@@ -125,7 +164,9 @@ function Get-CimInstance {
         @{ ProcessId = 15; CommandLine = 'node.exe C:\workbuddy\server.js' },
         @{ ProcessId = 16; CommandLine = "node.exe -e `"$cli start`"" },
         @{ ProcessId = 17; CommandLine = "node.exe `"$cli.backup`" start" },
-        @{ ProcessId = 18; CommandLine = $null }
+        @{ ProcessId = 18; CommandLine = $null },
+        @{ ProcessId = 19; CommandLine = "node.exe `"$script:unpackedCli`" start" },
+        @{ ProcessId = 20; CommandLine = "node.exe `"$script:unrelatedCli`" start" }
     ) | ForEach-Object { [pscustomobject]$_ }
 }
 # 模拟强杀返回后进程延迟退出，以及首次强杀未生效的情况。
@@ -169,12 +210,14 @@ function taskkill.exe {
 foreach ($mode in @('delayed', 'fallback', 'gone')) {
     $script:killMode = $mode
     $script:stopped = @(); $script:forced = @(); $script:waited = @()
-    $script:daemonProcesses = @{ 11 = [pscustomobject]@{ Id = 11; HasExited = $false }; 12 = [pscustomobject]@{ Id = 12; HasExited = $false } }
+    $script:daemonProcesses = @{ 11 = [pscustomobject]@{ Id = 11; HasExited = $false }; 12 = [pscustomobject]@{ Id = 12; HasExited = $false }; 19 = [pscustomobject]@{ Id = 19; HasExited = $false } }
     Stop-BridgeDaemons $cli
-    if (($script:stopped -join ',') -ne '11,12') { throw '旧后台筛选结果错误。' }
+    if (($script:stopped -join ',') -ne '11,12,19') { throw '旧后台筛选结果错误。' }
+    if ($script:OldBridgeRoots -contains (Split-Path (Split-Path (Split-Path $script:unpackedCli -Parent) -Parent) -Parent)) { throw '停止旧测试后台不应删除用户测试目录。' }
+    if ($script:daemonProcesses[19].HasExited -ne $true) { throw '旧解包目录后台没有结束。' }
     if ($script:daemonProcesses[11].HasExited -ne $true -or $script:daemonProcesses[12].HasExited -ne $true) { throw "旧后台尚未退出就继续安装：$mode" }
-    if ($mode -eq 'delayed' -and ($script:waited -join ',') -ne '11,12') { throw '首次强杀后没有等待退出。' }
-    if ($mode -eq 'fallback' -and ($script:forced -join ',') -ne '11,12') { throw '首次强杀失败后没有自动补充强杀。' }
+    if ($mode -eq 'delayed' -and ($script:waited -join ',') -ne '11,12,19') { throw '首次强杀后没有等待退出。' }
+    if ($mode -eq 'fallback' -and ($script:forced -join ',') -ne '11,12,19') { throw '首次强杀失败后没有自动补充强杀。' }
     if ($mode -ne 'fallback' -and $script:forced.Count) { throw '已退出进程不应再次强杀。' }
 }
 $script:killMode = 'blocked'
@@ -183,15 +226,34 @@ $failed = $false
 try { Stop-BridgeDaemons $cli } catch { $failed = $true }
 if (-not $failed) { throw '确实无法结束旧后台时不应继续删除安装目录。' }
 Remove-Item Function:Get-Process, Function:Wait-Process, Function:Stop-Process, Function:Get-ScheduledTask
+Remove-Item -LiteralPath $script:unpackedRoot -Recurse -Force
 
-# 计划任务属于其它权限主体时，更新失败不应阻断向导后续步骤。
+# 原任务权限不足时需提权修正旧入口，不能继续保留旧版启动路径。
 $script:BridgeTask = [pscustomobject]@{ Settings = [pscustomobject]@{ Enabled = $true } }
 function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory) return [pscustomobject]@{} }
 function Set-ScheduledTask { throw '拒绝访问' }
 function Enable-ScheduledTask { throw '拒绝访问' }
+$script:repairCalls = 0
+$script:repairExit = 0
+function Start-Process {
+    param($FilePath, [string[]]$ArgumentList, $Verb, [switch]$Wait, [switch]$PassThru)
+    if ($Verb -ne 'RunAs' -or -not $Wait -or -not $PassThru) { throw '计划任务修正未请求提权并等待结果。' }
+    $script:repairCalls++
+    $encoded = ($ArgumentList -join ' ') -split ' ' | Select-Object -Last 1
+    $repair = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
+    $repairErrors = $null; $repairTokens = $null
+    [void][Management.Automation.Language.Parser]::ParseInput($repair, [ref]$repairTokens, [ref]$repairErrors)
+    if ($repairErrors.Count -or $repair -notmatch 'Set-ScheduledTask' -or $repair -notmatch 'Enable-ScheduledTask') { throw '提权任务脚本无效。' }
+    return [pscustomobject]@{ ExitCode = $script:repairExit }
+}
 $script:setupMessages = @()
 Update-MabScheduledTask 'C:\node.exe' $cli
-if (($script:setupMessages -join "`n") -notmatch '权限受限') { throw '计划任务权限错误未被记录并跳过。' }
+if ($script:repairCalls -ne 1) { throw '计划任务更新失败后没有提权修正旧入口。' }
+$script:repairExit = 1
+$failed = $false
+try { Update-MabScheduledTask 'C:\node.exe' $cli } catch { $failed = $true }
+if (-not $failed) { throw '旧启动任务未修正时不应继续安装。' }
+Remove-Item Function:Start-Process
 $script:BridgeTask = $null
 
 $script:failure = $false

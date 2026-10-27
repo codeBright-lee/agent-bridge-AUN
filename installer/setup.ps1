@@ -121,8 +121,8 @@ function Invoke-WizardDownloadString {
 }
 
 function Invoke-WizardNpmInstall {
-    param([string]$NpmPath)
-    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath
+    param([string]$NpmPath, [ValidatePattern('^(latest|\d+\.\d+\.\d+)$')][string]$Version = 'latest')
+    $installCommand = 'call "{0}" install --global mu-agent-bridge@{1} --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath, $Version
     for ($attempt = 1; $attempt -le 4; $attempt++) {
         $startInfo = New-Object System.Diagnostics.ProcessStartInfo
         $startInfo.FileName = $env:ComSpec
@@ -430,8 +430,14 @@ function Stop-BridgeDaemons {
         $tokens = [regex]::Matches([string]$process.CommandLine, '"[^"]*"|\S+')
         if ($tokens.Count -lt 3 -or $tokens[2].Value -notin @('start', '--serve')) { continue }
         try { $processCli = [IO.Path]::GetFullPath($tokens[1].Value.Trim('"')) } catch { continue }
-        if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') { continue }
-        $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $processCli -Parent) -Parent) -Parent
+        $processRoot = Split-Path (Split-Path (Split-Path $processCli -Parent) -Parent) -Parent
+        if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
+            if ($processCli -notmatch '[\\/]dist[\\/]src-ts[\\/]cli\.js$') { continue }
+            try { $processPackage = Read-SetupJsonFile (Join-Path $processRoot 'package.json') } catch { continue }
+            if ($processPackage.name -ne 'mu-agent-bridge') { continue }
+        }
+        # 解包或源码目录中的旧后台也要停止，但仅自动删除 npm 全局安装目录。
+        if ($processRoot -match '[\\/]node_modules[\\/]mu-agent-bridge$') { $script:OldBridgeRoots += $processRoot }
         try { & taskkill.exe /PID $process.ProcessId /F | Out-Null } catch { }
         try { Wait-Process -Id $process.ProcessId -Timeout 5 -ErrorAction SilentlyContinue } catch { }
         if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
@@ -457,7 +463,15 @@ function Update-MabScheduledTask {
             if ($script:BridgeTask.Settings.Enabled) { Enable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null }
             Write-SetupLog '旧 mab 启动任务已改为本次安装的新版本。'
         } catch {
-            Write-SetupLog "更新旧 mab 启动任务时跳过权限受限调用：$($_.Exception.Message)"
+            Write-SetupLog '更新旧 mab 启动任务需要管理员权限，将请求系统授权，避免旧版本被再次启动。'
+            $taskScript = '$ErrorActionPreference = ''Stop''; $action = New-ScheduledTaskAction -Execute ''{0}'' -Argument ''"{1}" start'' -WorkingDirectory ''{2}''; Set-ScheduledTask -TaskName ''mab'' -Action $action -ErrorAction Stop | Out-Null' -f $NodePath.Replace("'", "''"), $CliPath.Replace("'", "''"), (Split-Path $CliPath -Parent).Replace("'", "''")
+            if ($script:BridgeTask.Settings.Enabled) { $taskScript += '; Enable-ScheduledTask -TaskName ''mab'' -ErrorAction Stop | Out-Null' }
+            $encodedTask = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($taskScript))
+            try {
+                $repair = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedTask" -Verb RunAs -Wait -PassThru -ErrorAction Stop
+                if ($repair.ExitCode -ne 0) { throw "退出码：$($repair.ExitCode)" }
+            } catch { throw "旧 mab 启动任务未能更新，停止关联以免重新启动旧版本：$($_.Exception.Message)" }
+            Write-SetupLog '旧 mab 启动任务已通过管理员权限更新为本次安装的新版本。'
         }
     }
 }
@@ -741,6 +755,19 @@ try {
     $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source
     Write-SetupLog "npm 安装退出码：$npmExitCode。"
     if ($npmExitCode -ne 0) { throw "agent-bridge 安装失败，npm 退出码：$npmExitCode。" }
+    # 此版本起支持 DSH executablePath 和关联时停用 EvolCore 原 Agent。
+    $minimumCoreVersion = [version]'1.0.71'
+    $bridgePackageFile = Join-Path $modulesRoot 'mu-agent-bridge\package.json'
+    $installedPackage = Read-SetupJsonFile $bridgePackageFile
+    if ($installedPackage.name -ne 'mu-agent-bridge') { throw 'npm 安装结果包名不匹配。' }
+    if ([version]$installedPackage.version -lt $minimumCoreVersion) {
+        Write-SetupLog "npm latest 尚未同步（$($installedPackage.version)），自动补装最低修复版 $minimumCoreVersion。"
+        $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source "$minimumCoreVersion"
+        if ($npmExitCode -ne 0) { throw "补装核心失败，npm 退出码：$npmExitCode。" }
+        $installedPackage = Read-SetupJsonFile $bridgePackageFile
+        if ($installedPackage.name -ne 'mu-agent-bridge' -or [version]$installedPackage.version -lt $minimumCoreVersion) { throw '补装后核心版本仍低于安装器要求，停止关联。' }
+    }
+    Write-SetupLog "已安装核心版本：$($installedPackage.version)。"
     Write-SetupLog 'npm 包安装完成。'
 
     Set-WizardStep 0 '正在启动桥接后台并等待 AUN 就绪。'
@@ -764,6 +791,7 @@ try {
     if (-not $address) { throw '后台服务在 180 秒内未能启动，请重新运行配置向导。' }
     $port = [int]$address.port
     Write-SetupLog "后台服务已启动，端口：$port，进程：$($daemon.Id)。"
+    Write-SetupLog ('本次后台加载的插件版本：' + (($pluginState.plugins | ForEach-Object { "$($_.id)@$($_.version)" }) -join '，') + '。')
     Update-MabScheduledTask (Get-Command node.exe).Source $bridgeCli
 
     $list = Invoke-AunCommand @('list') $port
