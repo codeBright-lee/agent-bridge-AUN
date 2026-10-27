@@ -4,6 +4,8 @@ $script:SetupLog = Join-Path $env:LOCALAPPDATA 'mu-agent-bridge\setup.log'
 New-Item -ItemType Directory -Force (Split-Path $script:SetupLog) | Out-Null
 $script:WizardForm = $null
 $script:WizardDetails = $null
+$script:WizardBusyTimer = $null
+$script:WizardBusyLabel = $null
 function Write-SetupLog {
     param([string]$Message)
     $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Message"
@@ -12,6 +14,12 @@ function Write-SetupLog {
         $script:WizardDetails.AppendText($line + [Environment]::NewLine)
         [System.Windows.Forms.Application]::DoEvents()
     }
+}
+
+function Read-SetupJsonFile {
+    param([string]$Path)
+    $json = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    return ConvertFrom-Json -InputObject $json -ErrorAction Stop
 }
 
 function Initialize-WizardGui {
@@ -36,8 +44,15 @@ function Initialize-WizardGui {
     $form.Controls.Add($heading)
     $status = New-Object System.Windows.Forms.Label
     $status.Text = '正在启动…'
-    $status.SetBounds(246, 68, 540, 38)
+    $status.SetBounds(246, 68, 510, 38)
     $form.Controls.Add($status)
+    $busy = New-Object System.Windows.Forms.Label
+    $busy.Text = '⟳'
+    $busy.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 17, [System.Drawing.FontStyle]::Bold)
+    $busy.ForeColor = [System.Drawing.Color]::FromArgb(0, 120, 215)
+    $busy.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+    $busy.SetBounds(770, 65, 30, 34)
+    $form.Controls.Add($busy)
     $detailsButton = New-Object System.Windows.Forms.Button
     $detailsButton.Text = '隐藏详细信息'
     $detailsButton.SetBounds(246, 112, 130, 30)
@@ -62,6 +77,17 @@ function Initialize-WizardGui {
     $script:WizardDetails = $details
     $script:WizardSteps = $steps
     $script:WizardStatus = $status
+    $script:WizardBusyLabel = $busy
+    $timer = New-Object System.Windows.Forms.Timer
+    $timer.Interval = 120
+    $timer.Add_Tick({
+        if (-not $script:WizardBusyLabel -or $script:WizardBusyLabel.IsDisposed) { return }
+        $script:WizardBusyLabel.Text = @('◴', '◷', '◶', '◵')[$script:WizardBusyFrame % 4]
+        $script:WizardBusyFrame++
+    }.GetNewClosure())
+    $script:WizardBusyFrame = 0
+    $script:WizardBusyTimer = $timer
+    $timer.Start()
     [System.Windows.Forms.Application]::DoEvents()
 }
 
@@ -70,6 +96,65 @@ function Set-WizardStep {
     if ($script:WizardSteps) { $script:WizardSteps.SelectedIndex = $Index }
     if ($script:WizardStatus) { $script:WizardStatus.Text = $Message }
     [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Wait-WizardTask {
+    param([System.Threading.Tasks.Task]$Task)
+    while (-not $Task.IsCompleted) {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+    }
+    $Task.GetAwaiter().GetResult()
+}
+
+function Invoke-WizardDownloadFile {
+    param([string]$Url, [string]$Path)
+    $client = New-Object System.Net.WebClient
+    try { Wait-WizardTask ($client.DownloadFileTaskAsync([uri]$Url, $Path)) }
+    finally { $client.Dispose() }
+}
+
+function Invoke-WizardDownloadString {
+    param([string]$Url)
+    $client = New-Object System.Net.WebClient
+    try { return Wait-WizardTask ($client.DownloadStringTaskAsync([uri]$Url)) }
+    finally { $client.Dispose() }
+}
+
+function Invoke-WizardNpmInstall {
+    param([string]$NpmPath)
+    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $env:ComSpec
+        $startInfo.Arguments = "/d /c $installCommand"
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $process = New-Object System.Diagnostics.Process
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) { throw '无法启动 npm 安装进程。' }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        while (-not $process.HasExited) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 100
+            $process.Refresh()
+        }
+        $process.WaitForExit()
+        $output = (($stdout.GetAwaiter().GetResult() -split '\r?\n') + ($stderr.GetAwaiter().GetResult() -split '\r?\n') | Where-Object { $_ })
+        foreach ($line in $output) { Write-SetupLog $line }
+        if ($process.ExitCode -eq 0) { return 0 }
+        $retryable = ($output -join "`n") -match '(?i)ETARGET|No matching version found|EBUSY|resource busy or locked'
+        if (-not $retryable -or $attempt -eq 4) { return $process.ExitCode }
+        Write-SetupLog "npm 安装遇到版本尚未同步或文件占用，将在 $($attempt * 10) 秒后重试（$attempt/3）。"
+        for ($second = 0; $second -lt ($attempt * 10); $second++) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Seconds 1
+        }
+    }
+    return 1
 }
 
 function Show-WizardInput {
@@ -226,7 +311,6 @@ function Show-BindingPlan {
     $newAid.Add_Click($newAidClick)
     $okClick = {
         [void]$grid.EndEdit()
-        $usedAgents = @{}
         $plan = @()
         foreach ($row in $grid.Rows) {
             if (-not [bool]$row.Cells[0].Value) { continue }
@@ -234,11 +318,11 @@ function Show-BindingPlan {
             $agentLabel = [string]$row.Cells[2].Value
             if (-not $agentLabel) { [System.Windows.Forms.MessageBox]::Show($dialog, "请选择 $aid 要关联的办公客户端。", '关联配置不完整') | Out-Null; return }
             $agentId = $agentLabels[$agentLabel]
-            if ($usedAgents.ContainsKey($agentId)) { [System.Windows.Forms.MessageBox]::Show($dialog, "客户端 $agentLabel 只能关联一个 AID。", '关联配置重复') | Out-Null; return }
-            $usedAgents[$agentId] = $true
             $plan += [pscustomobject]@{ Aid = $aid; Agent = $agentId }
         }
         if (-not $plan.Count) { [System.Windows.Forms.MessageBox]::Show($dialog, '请至少勾选一行 AID。', '关联配置不完整') | Out-Null; return }
+        $duplicate = @($plan | Group-Object Agent | Where-Object Count -gt 1)
+        if ($duplicate.Count) { [System.Windows.Forms.MessageBox]::Show($dialog, "每个办公客户端只能关联一个 AID：$($duplicate.Name -join '、')。", '关联配置不完整') | Out-Null; return }
         $dialog.Tag = $plan
         $dialog.DialogResult = [System.Windows.Forms.DialogResult]::OK
         $dialog.Close()
@@ -326,14 +410,70 @@ function Resolve-SetupAid {
 function Stop-BridgeDaemons {
     param([string]$CliPath)
     $normalizedCli = [IO.Path]::GetFullPath($CliPath)
+    $script:OldBridgeRoots = @((Split-Path (Split-Path (Split-Path $normalizedCli -Parent) -Parent) -Parent))
+    $script:BridgeTask = Get-ScheduledTask -TaskName 'mab' -ErrorAction SilentlyContinue
+    if ($script:BridgeTask) {
+        try { & schtasks.exe /End /TN mab | Out-Null } catch { }
+        try { Stop-ScheduledTask -TaskName 'mab' -ErrorAction Stop } catch { Write-SetupLog "结束旧 mab 启动任务时跳过权限受限调用：$($_.Exception.Message)" }
+        Write-SetupLog '已停止旧 mab 启动任务。'
+    }
+    foreach ($command in @(Get-Command mab.cmd, agent-bridge.cmd -All -ErrorAction SilentlyContinue)) {
+        $script:OldBridgeRoots += Join-Path (Split-Path $command.Source -Parent) 'node_modules\mu-agent-bridge'
+    }
+    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    if (Test-Path -LiteralPath $pathsFile) {
+        $oldPaths = Read-SetupJsonFile $pathsFile
+        if ($oldPaths.cli -match '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') {
+            $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $oldPaths.cli -Parent) -Parent) -Parent
+        }
+    }
     foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'")) {
         $tokens = [regex]::Matches([string]$process.CommandLine, '"[^"]*"|\S+')
         if ($tokens.Count -lt 3 -or $tokens[2].Value -notin @('start', '--serve')) { continue }
         try { $processCli = [IO.Path]::GetFullPath($tokens[1].Value.Trim('"')) } catch { continue }
-        if ($processCli -ine $normalizedCli) { continue }
+        if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') { continue }
+        $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $processCli -Parent) -Parent) -Parent
         & taskkill.exe /PID $process.ProcessId /F | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "无法关闭旧桥接后台进程 $($process.ProcessId)" }
+        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) { throw "旧桥接后台进程尚未退出：$($process.ProcessId)" }
         Write-SetupLog "已关闭旧桥接后台进程：$($process.ProcessId)。"
+    }
+}
+
+function Update-MabScheduledTask {
+    param([string]$NodePath, [string]$CliPath)
+    $pathsFile = Join-Path $env:USERPROFILE '.mab\paths.json'
+    if (Test-Path -LiteralPath $pathsFile) {
+        @{ node = $NodePath; cli = $CliPath } | ConvertTo-Json | Set-Content -LiteralPath $pathsFile -Encoding UTF8
+    }
+    if ($script:BridgeTask) {
+        try {
+            $action = New-ScheduledTaskAction -Execute $NodePath -Argument ('"{0}" start' -f $CliPath) -WorkingDirectory (Split-Path $CliPath -Parent)
+            Set-ScheduledTask -TaskName 'mab' -Action $action -ErrorAction Stop | Out-Null
+            if ($script:BridgeTask.Settings.Enabled) { Enable-ScheduledTask -TaskName 'mab' -ErrorAction Stop | Out-Null }
+            Write-SetupLog '旧 mab 启动任务已改为本次安装的新版本。'
+        } catch {
+            Write-SetupLog "更新旧 mab 启动任务时跳过权限受限调用：$($_.Exception.Message)"
+        }
+    }
+}
+
+function Remove-OldBridgeInstallations {
+    foreach ($path in @($script:OldBridgeRoots | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        $packageFile = Join-Path $path 'package.json'
+        if ($path -notmatch '[\\/]node_modules[\\/]mu-agent-bridge$' -or -not (Test-Path -LiteralPath $packageFile)) { throw "无法确认旧 mab 安装目录，停止清理：$path" }
+        $package = Read-SetupJsonFile $packageFile
+        if ($package.name -ne 'mu-agent-bridge') { throw "旧 mab 目录包名不匹配，停止清理：$path" }
+        Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+        $prefix = Split-Path (Split-Path $path -Parent) -Parent
+        foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
+            $shim = Join-Path $prefix $name
+            if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Get-Content -LiteralPath $shim -Raw) -match 'mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js') {
+                Remove-Item -LiteralPath $shim -Force -ErrorAction Stop
+            }
+        }
+        Write-SetupLog "已清理旧 mab 目录：$path（$($package.version)）。AID、密钥和用户配置保留。"
     }
 }
 
@@ -357,6 +497,23 @@ function Find-AgentExecutable {
     $app = $apps[$Id]
     if (-not $app) { return $null }
     $roots = @($app.Roots | Where-Object { $_ })
+    foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -in $app.Files })) {
+        if (-not $process.ExecutablePath) { continue }
+        $directory = Split-Path -Parent $process.ExecutablePath
+        $roots += $directory
+        while ($directory) {
+            if ([IO.Path]::GetFileName($directory) -match $app.Pattern) { $roots += $directory; break }
+            $directory = [IO.Path]::GetDirectoryName($directory)
+        }
+    }
+    $uninstallKeys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    foreach ($entry in @(Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match $app.Pattern })) {
+        if ($entry.InstallLocation) { $roots += $entry.InstallLocation.Trim('"') }
+        if ($entry.DisplayIcon) {
+            $icon = ([string]$entry.DisplayIcon -replace ',\s*-?\d+\s*$', '').Trim('"')
+            $roots += Split-Path -Parent $icon
+        }
+    }
     if ($ConfiguredPath -and (Test-Path -LiteralPath $ConfiguredPath -PathType Leaf)) {
         $configured = [IO.Path]::GetFullPath($ConfiguredPath)
         $directory = [IO.Path]::GetDirectoryName($configured)
@@ -367,9 +524,13 @@ function Find-AgentExecutable {
             if ($parent -eq $directory) { break }
             $directory = $parent
         }
-        if ($productRoot) { $roots = @($productRoot) } else { return $configured }
+        if ($productRoot) { $roots += $productRoot } else { $roots += Split-Path -Parent $configured }
     } else {
-        foreach ($programs in @("$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        $programDirectories = @("$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)})
+        foreach ($drive in @(Get-PSDrive -PSProvider FileSystem)) {
+            foreach ($folder in @('Programs', 'Program Files', 'Program Files (x86)')) { $programDirectories += Join-Path $drive.Root $folder }
+        }
+        foreach ($programs in @($programDirectories | Select-Object -Unique)) {
             if (Test-Path -LiteralPath $programs -PathType Container) {
                 $roots += @(Get-ChildItem -LiteralPath $programs -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $app.Pattern } | ForEach-Object FullName)
             }
@@ -455,24 +616,12 @@ function Get-AgentDownloadList {
 }
 
 function Initialize-WorkbuddyCdp {
-    $cdpReady = $false
-    try {
-        $targets = @(Invoke-RestMethod -Uri 'http://127.0.0.1:9229/json' -TimeoutSec 2)
-        $cdpReady = @($targets | Where-Object { "$($_.title) $($_.url)" -match 'WorkBuddy' }).Count -gt 0
-    } catch { }
     $processes = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('WorkBuddy.exe', 'WorkBuddyAI.exe') })
-    $processIds = @($processes.ProcessId)
-    $running = @($processes | Where-Object { $processIds -notcontains $_.ParentProcessId })
-    if (-not $cdpReady -and $running.Count) {
-        Write-SetupLog 'WorkBuddy 正在运行但未开启 CDP。'
+    if ($processes.Count) {
+        Write-SetupLog 'WorkBuddy 正在运行，将请求 mab 后台清理旧进程并以 CDP 模式重启。'
         if ($script:WizardForm) {
-            if (-not (Show-WizardConfirm 'WorkBuddy 正在运行但未开启 CDP。请先保存工作，向导将关闭并以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
+            if (-not (Show-WizardConfirm '请先保存 WorkBuddy 中的工作。mab 后台将关闭旧进程（包括已开启 CDP 的进程），并使用原用户数据目录以 CDP 模式重启。是否继续？')) { throw '已取消 WorkBuddy 重启；请保存工作后重试。' }
         } elseif ((Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启').Trim() -ne 'YES') { throw '已取消 WorkBuddy 重启；请保存工作、退出 WorkBuddy 后重新运行向导。' }
-        foreach ($process in $running) {
-            & taskkill.exe /PID $process.ProcessId /T /F | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "无法关闭 WorkBuddy 进程 $($process.ProcessId)" }
-        }
-        Write-SetupLog 'WorkBuddy 旧进程已关闭，将以 CDP 模式重新启动。'
     }
 }
 
@@ -495,7 +644,9 @@ function Invoke-GuiBindingPlan {
                 if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
                 $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
-            } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
+                Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
+            } elseif ($agent -ne 'dsh' -and $executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
             }
@@ -503,16 +654,19 @@ function Invoke-GuiBindingPlan {
             Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/$agent/start" -TimeoutSec 120 | Out-Null
             $agentState = (Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $agent | Select-Object -First 1
             if (-not $agentState -or $agentState.status -ne 'ready') { throw "$($agentState.displayName) 尚未就绪：$($agentState.message)" }
-            $list = Invoke-AunCommand @('list') $port
-            $existingBinding = $list.data.bindings.$aid
+            $aunState = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
+            $existingBinding = $aunState.bindings.$aid
             if ($existingBinding -and $existingBinding -ne $agent -and -not (Show-WizardConfirm "AID $aid 当前绑定到 $existingBinding，是否改为 $agent？")) { throw '用户取消了绑定变更。' }
             Write-SetupLog "步骤：关联 AID $aid 到 $agent。"
-            Invoke-AunCommand @('bind', $aid, $agent) $port | Out-Null
+            $bindingBody = @{ aid = $aid } | ConvertTo-Json -Depth 3
+            Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/aid" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bindingBody)) -TimeoutSec 120 | Out-Null
             $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
             if ($bindings.bindings.$aid -ne $agent) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
             Write-SetupLog '步骤：发送安装验证消息（独立新会话）。'
             $sessionId = 'setup:' + [guid]::NewGuid().ToString('N')
             $headers = @{ 'x-evolcore-session-id' = $sessionId; 'x-evolcore-agent-aid' = $aid }
+            # DSH 接收真实持久化会话 ID，首次验证不能传入随机的逻辑会话 ID。
+            if ($agent -eq 'dsh') { $headers = @{} }
             $body = @{ model = $agent; messages = @(@{ role = 'user'; content = '请只回复：安装验证成功' }); temperature = 0 } | ConvertTo-Json -Depth 8
             $response = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/agents/$agent/v1/chat/completions" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300
             $reply = [string]$response.choices[0].message.content
@@ -521,7 +675,9 @@ function Invoke-GuiBindingPlan {
             $verified += $agent
         } catch {
             $failed += $agent
-            Write-SetupLog "当前客户端配置或验证未完成：$($_.Exception.Message)"
+            $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+            Write-SetupLog "当前客户端配置或验证未完成：$detail"
+            Write-SetupLog "错误位置：第 $($_.InvocationInfo.ScriptLineNumber) 行。"
         }
     }
     if ($failed.Count) { throw "以下客户端配置或验证未完成：$($failed -join ', ')。已完成的关联已保留，请查看安装日志。" }
@@ -543,8 +699,8 @@ try {
         $version = '22.16.0'
         $archive = Join-Path $env:TEMP "node-v$version-win-x64.zip"
         $extract = Join-Path $env:TEMP "node-v$version-win-x64"
-        Invoke-WebRequest "https://nodejs.org/dist/v$version/node-v$version-win-x64.zip" -UseBasicParsing -OutFile $archive
-        $checksums = (Invoke-WebRequest "https://nodejs.org/dist/v$version/SHASUMS256.txt" -UseBasicParsing).Content
+        Invoke-WizardDownloadFile "https://nodejs.org/dist/v$version/node-v$version-win-x64.zip" $archive
+        $checksums = Invoke-WizardDownloadString "https://nodejs.org/dist/v$version/SHASUMS256.txt"
         $expected = ($checksums -split '\r?\n' | Where-Object { $_ -match "  node-v$([regex]::Escape($version))-win-x64\.zip$" }) -split '\s+'
         if (-not $expected[0] -or (Get-FileHash $archive -Algorithm SHA256).Hash -ine $expected[0]) { throw 'Node.js 安装包校验失败。' }
         Expand-Archive -Path $archive -DestinationPath $env:TEMP -Force
@@ -574,14 +730,12 @@ try {
     $modulesRoot = (& $npmCommand.Source root --global | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw '无法确定 npm 全局安装目录。' }
     $bridgeCli = Join-Path $modulesRoot 'mu-agent-bridge\dist\src-ts\cli.js'
-    Write-SetupLog '步骤：清理本安装目录的旧桥接后台。'
+    Write-SetupLog '步骤：停止旧 mab 启动任务和后台，删除旧版本。'
     Stop-BridgeDaemons $bridgeCli
+    Remove-OldBridgeInstallations
     Set-WizardStep 0 '正在下载并安装最新版桥接 npm 包。'
     Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'
-    # 在 cmd 内合并输出，避免 PowerShell 5.1 将 npm 的标准错误流警告提升为终止异常。
-    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit 2>&1' -f $npmCommand.Source
-    & $env:ComSpec /d /c $installCommand | ForEach-Object { Write-SetupLog ([string]$_) }
-    $npmExitCode = $LASTEXITCODE
+    $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source
     Write-SetupLog "npm 安装退出码：$npmExitCode。"
     if ($npmExitCode -ne 0) { throw "agent-bridge 安装失败，npm 退出码：$npmExitCode。" }
     Write-SetupLog 'npm 包安装完成。'
@@ -594,8 +748,9 @@ try {
     $deadline = (Get-Date).AddSeconds(180)
     $address = $null
     do {
+        [System.Windows.Forms.Application]::DoEvents()
         try {
-            $candidate = Get-Content -Raw $addressPath | ConvertFrom-Json
+            $candidate = Read-SetupJsonFile $addressPath
             if ($candidate.pid -ne $daemon.Id) { throw '等待本次启动的后台写入地址。' }
             $pluginState = Invoke-RestMethod -Uri "http://127.0.0.1:$($candidate.port)/api/plugins" -TimeoutSec 2
             $aunState = $pluginState.plugins | Where-Object id -eq 'aun' | Select-Object -First 1
@@ -606,6 +761,7 @@ try {
     if (-not $address) { throw '后台服务在 180 秒内未能启动，请重新运行配置向导。' }
     $port = [int]$address.port
     Write-SetupLog "后台服务已启动，端口：$port，进程：$($daemon.Id)。"
+    Update-MabScheduledTask (Get-Command node.exe).Source $bridgeCli
 
     $list = Invoke-AunCommand @('list') $port
     Set-WizardStep 1 '检测桌面客户端并提供官方下载入口。'
@@ -619,6 +775,20 @@ try {
         $downloadChoice = $null
         if ($readyAgents.Count -lt 4) { $downloadChoice = Show-AgentDownloads @($readyAgents | ForEach-Object { $_.id }) }
     } while ($downloadChoice -eq [System.Windows.Forms.DialogResult]::Retry)
+
+    # 千问办公未安装时清理旧版残留的 qwenwork 显式绑定，避免后台继续接管这些 AID。
+    if (-not @($readyAgents.id -contains 'qwenwork')) {
+        $staleQwenBindings = @($list.data.bindings.psobject.Properties | Where-Object { $_.Value -eq 'qwenwork' })
+        foreach ($binding in $staleQwenBindings) {
+            try {
+                [void](Invoke-AunCommand @('unbind', [string]$binding.Name) $port)
+                Write-SetupLog "已自动解除未安装千问办公的残留绑定：$($binding.Name)。"
+            } catch {
+                Write-SetupLog "自动解除千问办公残留绑定失败：$($binding.Name)：$($_.Exception.Message)"
+            }
+        }
+        if ($staleQwenBindings.Count -gt 0) { $list = Invoke-AunCommand @('list') $port }
+    }
 
     if ($script:WizardForm) {
         if (-not $readyAgents.Count) {
@@ -678,6 +848,8 @@ try {
                 if ($executablePath) { $workbuddyConfig.executablePath = $executablePath }
                 $configBody = $workbuddyConfig | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
+                Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
+                Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
                 Write-SetupLog 'WorkBuddy 已设置为桌面 CDP 模式。'
             } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
@@ -694,17 +866,20 @@ try {
             if (-not $agentState -or $agentState.status -ne 'ready') { throw "$($agentState.displayName) 尚未就绪：$($agentState.message)" }
 
             if ($aid) {
-                $list = Invoke-AunCommand @('list') $port
-                $existingBinding = $list.data.bindings.$aid
+                $aunState = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
+                $existingBinding = $aunState.bindings.$aid
                 if ($existingBinding -and $existingBinding -ne $agent) {
                     if ((Read-Host "AID 当前绑定到 $existingBinding，确认改为 $agent？输入 YES 继续").Trim() -ne 'YES') { throw '用户取消了绑定变更。' }
                 }
                 Write-SetupLog "步骤：关联 AID $aid 到 $agent（后台端口：$port）。"
-                try { Invoke-AunCommand @('bind', $aid, $agent) $port | Out-Null }
-                catch { throw "AID 关联失败（$agent）：$($_.Exception.Message)" }
+                $bindingBody = @{ aid = $aid } | ConvertTo-Json -Depth 3
+                try { Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/aid" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bindingBody)) -TimeoutSec 120 | Out-Null }
+                catch {
+                    $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+                    throw "AID 关联失败（$agent）：$detail"
+                }
                 $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/aun/identities" -TimeoutSec 15
-                $agentConfig = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -TimeoutSec 15
-                if ($bindings.bindings.$aid -ne $agent -or $agentConfig.aid -ne $aid) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
+                if ($bindings.bindings.$aid -ne $agent) { throw 'AID 关联状态回读不一致，请检查后台日志。' }
                 $usedAids += $aid
                 Write-SetupLog "AID 已关联：$aid -> $agent。"
             }
@@ -714,6 +889,7 @@ try {
             $sessionId = 'setup:' + [guid]::NewGuid().ToString('N')
             Write-SetupLog "安装验证会话：$sessionId。"
             $headers = @{ 'x-evolcore-session-id' = $sessionId; 'x-evolcore-agent-aid' = $aid }
+            if ($agent -eq 'dsh') { $headers = @{} }
             $body = @{ model = $agent; messages = @(@{ role = 'user'; content = $task }); temperature = 0 } | ConvertTo-Json -Depth 8
             $response = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/agents/$agent/v1/chat/completions" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300
             $reply = [string]$response.choices[0].message.content

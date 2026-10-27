@@ -5,5 +5,5 @@ export function launchWorkbuddyDesktop(executable: string, args: string[], profi
   // WorkBuddy 会覆盖 Chromium 的用户目录参数，必须使用它自己的环境变量隔离实例。
   const env: NodeJS.ProcessEnv = { ...process.env, WORKBUDDY_USER_DATA_DIR: profileDirectory, WORKBUDDY_REMOTE_DEBUGGING_PORT: String(port) };
   delete env.ELECTRON_RUN_AS_NODE;
-  return spawn(executable, args, { env, detached: true, stdio: "ignore", windowsHide: false });
+  return spawn(executable, [...args, "--lang=zh-CN", "--accept-lang=zh-CN,zh"], { env, detached: true, stdio: "ignore", windowsHide: false });
 }

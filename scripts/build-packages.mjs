@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
-const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu", "chatgpt", "personal-assistant"];
+const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant"];
 
 for (const id of ids) {
   const target = join(root, "packages", id, "dist", "src-ts");
@@ -24,6 +24,8 @@ for (const id of ids) {
   if (["doubao", "qwenwork", "workbuddy", "chatgpt"].includes(id)) await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
   if (id === "qwenwork" || id === "chatgpt") await cp(join(compiled, "plugins", "cdp-draft.js"), join(target, "plugins", "cdp-draft.js"));
   if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
+
+  if (["codex-cli", "claude-cli"].includes(id)) await cp(join(compiled, "plugins", "local-cli"), join(target, "plugins", "local-cli"), { recursive: true });
 
   const bundled = join(root, "plugins", id);
   await rm(join(bundled, "dist"), { recursive: true, force: true });

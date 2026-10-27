@@ -30,7 +30,7 @@
 
 保持 `PluginType` 的 agent/channel/management 分类，增加可选清单字段 `executionMode: cli/cdp`，旧插件不填写时显示“未声明”。该字段只描述运行方式，不承担权限或能力判断，不与已有 `capabilities: cli` 的插件管理命令能力混淆。
 
-abweb 已安装插件表展示运行方式，通过现有 schema 表单配置路径、工作目录和超时。AUN、飞书的 Agent 关联列表自动列出已经就绪的两个新插件。未安装可执行程序时显示明确原因；不把未安装误报为 ready。
+abweb 已安装插件表展示运行方式，新增 CLI 配置弹窗，复用现有配置 API，并由插件 schema 校验路径、工作目录和超时。AUN、飞书的 Agent 关联列表自动列出已经就绪的两个新插件。未安装可执行程序时显示明确原因；不把未安装误报为 ready。
 
 配置字段为 `executablePath`（可选，未填写则查找 daemon 用户 PATH）、`cwd`（必填、存在的工作目录）、`timeoutMs`（默认 240000）及既有 `aid`。不增加 model、API key、任意参数或命令模板输入。工作目录有助于明确 CLI 读取哪个工程的本地配置及权限策略。
 

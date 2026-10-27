@@ -1,0 +1,126 @@
+{
+  "time": "2026-10-26T04:27:15.543Z",
+  "environment": "linux",
+  "cwd": "/home/lihui/dev-lih/agent_bridge",
+  "transport": "本机 HTTP → ControlServer → PluginManager → 独立插件包 → 真实 CLI",
+  "plugins": [
+    {
+      "id": "codex-cli",
+      "version": "1.0.0",
+      "health": {
+        "status": "ready",
+        "details": {
+          "executionMode": "cli",
+          "version": "codex-cli 0.163.0",
+          "activeRequests": 0
+        }
+      },
+      "turns": [
+        {
+          "peer": "peer-a",
+          "session": "same-logical-session",
+          "prompt": "这是通信验证，请勿调用工具或修改文件。本会话的标记是 A_e4d50ba324。记住这个标记，只回复该标记，不要添加其他内容。",
+          "response": " \n\nA_e4d50ba324",
+          "status": 200,
+          "durationMs": 5562
+        },
+        {
+          "peer": "peer-b",
+          "session": "same-logical-session",
+          "prompt": "这是通信验证，请勿调用工具或修改文件。本会话的标记是 B_adef153a46。记住这个标记，只回复该标记，不要添加其他内容。",
+          "response": " \n\nB_adef153a46",
+          "status": 200,
+          "durationMs": 7570
+        },
+        {
+          "peer": "peer-a",
+          "session": "same-logical-session",
+          "prompt": "不要调用工具。只回复本会话前面记住的标记，不要添加其他内容。",
+          "response": " \n\nA_e4d50ba324",
+          "status": 200,
+          "durationMs": 9421
+        },
+        {
+          "peer": "peer-b",
+          "session": "same-logical-session",
+          "prompt": "不要调用工具。只回复本会话前面记住的标记，不要添加其他内容。",
+          "response": " \n\nB_adef153a46",
+          "status": 200,
+          "durationMs": 6532
+        },
+        {
+          "peer": "peer-a",
+          "session": "new-logical-session",
+          "prompt": "不要调用工具。这是全新会话。如果本会话前面没有用户消息，只回复 NEW_SESSION；有则只回复 OLD_SESSION。",
+          "response": "NEW_SESSION",
+          "status": 200,
+          "durationMs": 9945
+        }
+      ],
+      "success": true,
+      "logSummary": {
+        "failures": 0,
+        "completedTasks": 5
+      }
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.0",
+      "health": {
+        "status": "ready",
+        "details": {
+          "executionMode": "cli",
+          "version": "2.1.302 (Claude Code)",
+          "activeRequests": 0
+        }
+      },
+      "turns": [
+        {
+          "peer": "peer-a",
+          "session": "same-logical-session",
+          "prompt": "这是通信验证，请勿调用工具或修改文件。本会话的标记是 A_bebe877f5c。记住这个标记，只回复该标记，不要添加其他内容。",
+          "response": "A_bebe877f5c",
+          "status": 200,
+          "durationMs": 7398
+        },
+        {
+          "peer": "peer-b",
+          "session": "same-logical-session",
+          "prompt": "这是通信验证，请勿调用工具或修改文件。本会话的标记是 B_4dcf9cf774。记住这个标记，只回复该标记，不要添加其他内容。",
+          "response": "B_4dcf9cf774",
+          "status": 200,
+          "durationMs": 11307
+        },
+        {
+          "peer": "peer-a",
+          "session": "same-logical-session",
+          "prompt": "不要调用工具。只回复本会话前面记住的标记，不要添加其他内容。",
+          "response": "A_bebe877f5c",
+          "status": 200,
+          "durationMs": 6022
+        },
+        {
+          "peer": "peer-b",
+          "session": "same-logical-session",
+          "prompt": "不要调用工具。只回复本会话前面记住的标记，不要添加其他内容。",
+          "response": "B_4dcf9cf774",
+          "status": 200,
+          "durationMs": 5808
+        },
+        {
+          "peer": "peer-a",
+          "session": "new-logical-session",
+          "prompt": "不要调用工具。这是全新会话。如果本会话前面没有用户消息，只回复 NEW_SESSION；有则只回复 OLD_SESSION。",
+          "response": "NEW_SESSION",
+          "status": 200,
+          "durationMs": 5659
+        }
+      ],
+      "success": true,
+      "logSummary": {
+        "failures": 0,
+        "completedTasks": 5
+      }
+    }
+  ]
+}

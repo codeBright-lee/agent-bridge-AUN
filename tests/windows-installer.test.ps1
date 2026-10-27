@@ -1,13 +1,14 @@
 ﻿# 只执行向导中的函数和后台等待逻辑，不安装软件、不结束真实进程。
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+Add-Type -AssemblyName System.Windows.Forms
 $setupPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\setup.ps1'
 $source = [IO.File]::ReadAllText($setupPath).Replace("`r`n", "`n")
 $tokens = $null
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Stop-BridgeDaemons', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-WizardNpmInstall', 'Update-MabScheduledTask', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
@@ -135,6 +136,16 @@ function taskkill.exe {
 Stop-BridgeDaemons $cli
 if (($script:stopped -join ',') -ne '11,12') { throw '旧后台筛选结果错误。' }
 
+# 计划任务属于其它权限主体时，更新失败不应阻断向导后续步骤。
+$script:BridgeTask = [pscustomobject]@{ Settings = [pscustomobject]@{ Enabled = $true } }
+function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory) return [pscustomobject]@{} }
+function Set-ScheduledTask { throw '拒绝访问' }
+function Enable-ScheduledTask { throw '拒绝访问' }
+$script:setupMessages = @()
+Update-MabScheduledTask 'C:\node.exe' $cli
+if (($script:setupMessages -join "`n") -notmatch '权限受限') { throw '计划任务权限错误未被记录并跳过。' }
+$script:BridgeTask = $null
+
 $script:failure = $false
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body, $TimeoutSec)
@@ -166,11 +177,13 @@ $end = $source.IndexOf('    $list = Invoke-AunCommand', $start)
 if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
 function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
 function Start-Process { [pscustomobject]@{ Id = 301 } }
+$bridgeCli = 'C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js'
 $script:addressReads = 0
-function Get-Content {
+function Read-SetupJsonFile {
+    param([string]$Path)
     $script:addressReads++
-    if ($script:addressReads -eq 1) { return '{"pid":999,"port":50000}' }
-    return '{"pid":301,"port":51111}'
+    $json = if ($script:addressReads -eq 1) { '{"pid":999,"port":50000}' } else { '{"pid":301,"port":51111}' }
+    return ConvertFrom-Json -InputObject $json
 }
 $script:healthReads = 0
 function Invoke-RestMethod {
@@ -242,6 +255,7 @@ $start = $source.IndexOf('    $remainingAgents = @($readyAgents)')
 $end = $source.LastIndexOf("`n}`ncatch {")
 if ($start -lt 0 -or $end -le $start) { throw '缺少多客户端连续关联流程。' }
 $bindingFlow = $source.Substring($start, $end - $start)
+$bindingFlow = $bindingFlow.Replace('$usedAids = @()', "`$usedAids = @('first.agentid.cn')")
 function Initialize-WorkbuddyCdp { }
 function Find-AgentExecutable { return $null }
 $script:verificationSessions = @()
@@ -255,6 +269,12 @@ function Invoke-RestMethod {
         return @{ choices = @(@{ message = @{ content = '安装验证成功' } }) }
     }
     if ($Uri -match '/api/plugins/aun/identities$') { return @{ bindings = $script:testBindings } }
+    if ($Uri -match '/api/plugins/([^/]+)/aid$') {
+        $agentId = $Matches[1]
+        $request = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+        $script:testBindings[$request.aid] = $agentId
+        return @{ ok = $true }
+    }
     if ($Uri -match '/api/plugins$') { return @{ plugins = @(@{ id = 'workbuddy'; status = 'ready' }, @{ id = 'qwenwork'; status = 'ready' }) } }
     if ($Uri -match '/api/plugins/([^/]+)/config$') {
         $id = $Matches[1]
@@ -293,4 +313,5 @@ foreach ($failFirst in @($false, $true)) {
     if ($script:testBindings['first.agentid.cn'] -ne 'workbuddy' -or $script:testBindings['second.agentid.cn'] -ne 'qwenwork') { throw '多个客户端未分别关联不同的 AID。' }
 }
 if ($script:verificationSessions.Count -ne 4) { throw '重复运行或失败后没有继续验证其它客户端。' }
+if ($source -notmatch 'Group-Object Agent') { throw '关联计划没有拒绝同一办公客户端重复分配。' }
 'Windows 安装向导回归验证通过。'

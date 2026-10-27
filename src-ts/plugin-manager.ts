@@ -11,14 +11,16 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
 import { AgentAbility, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
-import { VersionManager, PackageVersionStatus, satisfiesVersion } from "./version-manager";
+import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
-import { SessionManagement } from "./session-management";
+import { isDailySummaryRequest, SessionManagement } from "./session-management";
 import type { AgentAttachment } from "./agent";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
+import { terminateWindowsDesktop } from "./plugins/desktop-launch";
+import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; dependencyStatus?: string[]; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
@@ -283,8 +285,9 @@ export class PluginManager {
             if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
             const trustedChannel = loaded.record.type === "channel" && (id === "aun" || id === "feishu");
             if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
+            if (id === "aun" && !message.agentPlugin) throw new AgentError("AUN 消息必须明确关联 Agent");
             const target = message.agentPlugin || "qwenwork";
-            if (/^\/sessions(?:\s|$)/.test(message.text.trimStart())) {
+            if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
               const current = await this.sessions.current(message, target);
               const result = await this.sessionManagement.command(message.text, { source: current.source, sessionId: current.logicalSessionId });
@@ -381,6 +384,17 @@ export class PluginManager {
     await this.logs.flush();
   }
   async reload(id: string): Promise<void> { await this.stop(id, "reload"); await this.start(id); }
+  async restartDesktop(id: string): Promise<void> {
+    if (id !== "workbuddy") throw new AgentError(`不支持桌面重启：${id}`);
+    const config = await this.config(id);
+    if (config.transport !== "cdp") throw new AgentError("请先将 WorkBuddy 设置为 CDP 模式");
+    const executable = findWorkbuddyExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined);
+    if (!executable) throw new AgentError("未找到 WorkBuddy 桌面程序，无法重启");
+    await this.stop(id);
+    const processIds = await terminateWindowsDesktop(executable);
+    this.log("info", "后台已清理 WorkBuddy 旧进程，将以 CDP 模式启动", { processIds, executable }, id);
+    await this.start(id);
+  }
   async uninstall(id: string): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     const users = [...this.plugins.values()].filter(({ record }) => Object.prototype.hasOwnProperty.call(record.manifest.dependencies ?? {}, id)).map(({ record }) => record.id);
@@ -634,12 +648,27 @@ export class PluginManager {
   private async discoverDirectory(directory: string, label: string, manifestFile = join(directory, "plugin.json")): Promise<void> {
     try {
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
-      if (this.plugins.has(manifest.id)) return;
+      const existing = this.plugins.get(manifest.id);
+      if (existing && (existing.instance || resolve(existing.record.path) === resolve(directory))) return;
       let packageName: string | undefined; let coreConstraint: string | undefined;
       try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
       const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
       const error = coreConstraint && !satisfiesVersion(coreVersion, coreConstraint) ? `核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}` : undefined;
       const record: PluginRecord = { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName } : {}), ...(coreConstraint ? { coreConstraint } : {}), ...(error ? { error } : {}) };
+      if (existing) {
+        const versionOrder = compareVersions(record.version, existing.record.version);
+        const candidateManaged = resolve(directory).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);
+        const existingManaged = resolve(existing.record.path).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);
+        // 新版本优先；同版本保留托管包，避免核心内置旧副本遮蔽显式安装包。
+        const existingFailed = existing.record.status === "failed";
+        const candidateFailed = record.status === "failed";
+        const keepExisting = candidateFailed !== existingFailed ? candidateFailed : versionOrder < 0 || (versionOrder === 0 && (!candidateManaged || existingManaged));
+        if (keepExisting) {
+          this.log("info", "忽略插件候选，保留当前可用版本", { id: manifest.id, ignoredPath: directory, ignoredVersion: record.version, selectedVersion: existing.record.version, reason: record.error }, "插件发现");
+          return;
+        }
+        this.log("info", "插件候选已替换", { id: manifest.id, ignoredPath: existing.record.path, ignoredVersion: existing.record.version, selectedVersion: record.version }, "插件发现");
+      }
       this.applyPluginTrust(record);
       this.plugins.set(manifest.id, { record });
       if (packageName && /^agent-bridge-[a-z0-9-]+$/.test(packageName)) {

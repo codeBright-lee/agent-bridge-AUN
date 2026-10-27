@@ -1,74 +1,327 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
+import { QwenworkSessionHistoryProvider } from "../src-ts/plugins/qwenwork/session-history";
 
-function client(connected = true) {
-  let effects = 0;
-  return {
-    connect: async () => undefined,
-    close: () => undefined,
-    connected: () => connected,
-    direct: async () => { effects++; return "回复"; },
-    send: async () => { effects++; },
-    effects: () => effects,
-  };
+const now = "2026-10-21T03:48:50.000Z";
+
+function provider(responses: Record<string, unknown>) {
+  const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
+  const history = new QwenworkSessionHistoryProvider({
+    scope: "qwenwork:cdp:9228",
+    unavailableReason: () => "",
+    query: async (path, input) => {
+      calls.push({ path, input });
+      const key = path === "chats.listBySubChat" ? `${path}:${String(input.beforeSequence ?? "latest")}` : path;
+      const value = responses[key] ?? responses[path];
+      if (value instanceof Error) throw value;
+      return value;
+    },
+  });
+  return { history, calls };
 }
 
-test("千问默认历史能力明确不支持且不会触发客户端操作", async () => {
-  const qwen = client();
-  const plugin = new QwenworkPlugin({ client: qwen, httpPort: 0 });
-  await plugin.activate({ config: { cdpPort: 9333 }, dataDir: "." });
-  try {
-    assert.equal(plugin.sessionHistory?.mode, "unsupported");
-    assert.equal(plugin.sessionHistory?.scope, "qwenwork:cdp:9333");
-    assert.equal((await plugin.sessionHistory!.listSessions({ limit: 10 })).supported, false);
-    assert.equal((await plugin.sessionHistory!.readSession({ sessionId: "guessed-id", limit: 10 })).supported, false);
-    assert.equal(qwen.effects(), 0);
-  } finally { await plugin.deactivate("stop"); }
+test("千问列出全部活跃、归档和删除会话并分页返回", async () => {
+  const { history, calls } = provider({
+    "chats.list": [{ id: "today", name: "今日任务", updatedAt: now }],
+    "chats.listArchived": [{ id: "archived", name: "归档任务", updatedAt: "2026-10-20T03:00:00.000Z", archivedAt: now }],
+    "chats.listDeleted": [{ id: "deleted", name: "已删除任务", updatedAt: "2026-10-19T03:00:00.000Z", deletedAt: now }],
+  });
+  const first = await history.listSessions({ limit: 2 });
+  assert.equal(first.supported, true);
+  if (!first.supported) return;
+  assert.deepEqual(first.sessions.map(session => session.id), ["today", "archived"]);
+  assert.ok(first.nextCursor);
+  assert.equal(first.complete, true);
+  const second = await history.listSessions({ limit: 2, cursor: first.nextCursor });
+  assert.equal(second.supported, true);
+  if (!second.supported) return;
+  assert.equal(second.sessions[0]?.id, "deleted");
+  assert.equal(second.nextCursor, undefined);
+  assert.equal(calls.filter(call => call.path === "chats.list").length, 2);
 });
 
-test("千问 relay、忙碌和离线状态的历史读取明确拒绝", async () => {
-  const relayed = new QwenworkPlugin({ httpPort: 0 });
-  await relayed.activate({ config: { relayTarget: "dsh" }, dataDir: ".", callPlugin: async () => ({ text: "" }) });
-  try {
-    const result = await relayed.sessionHistory!.listSessions({ limit: 10 });
-    assert.equal(result.supported, false);
-    if (!result.supported) assert.match(result.reason, /中继/);
-  } finally { await relayed.deactivate("stop"); }
-
-  const qwen = client();
-  const plugin = new QwenworkPlugin({ client: qwen, httpPort: 0 });
-  await plugin.activate({ config: {}, dataDir: "." });
-  const internal = plugin as any;
-  try {
-    internal.busy = true;
-    let result = await plugin.sessionHistory!.readSession({ sessionId: "anything", limit: 10 });
-    assert.equal(result.supported, false);
-    if (!result.supported) assert.match(result.reason, /忙/);
-    internal.busy = false;
-    internal.recovery = Promise.resolve();
-    result = await plugin.sessionHistory!.readSession({ sessionId: "anything", limit: 10 });
-    assert.equal(result.supported, false);
-    if (!result.supported) assert.match(result.reason, /恢复/);
-    internal.recovery = undefined;
-  } finally { await plugin.deactivate("stop"); }
-
-  const offline = client(false);
-  const offlinePlugin = new QwenworkPlugin({ client: offline, httpPort: 0 });
-  await offlinePlugin.activate({ config: {}, dataDir: "." });
-  try {
-    const result = await offlinePlugin.sessionHistory!.readSession({ sessionId: "anything", limit: 10 });
-    assert.equal(result.supported, false);
-    if (!result.supported) assert.match(result.reason, /离线/);
-    assert.equal(offline.effects(), 0);
-  } finally { await offlinePlugin.deactivate("stop"); }
+test("千问读取所有 sub-chat，保留真实消息时间并支持正文分页", async () => {
+  const { history, calls } = provider({
+    "chats.get": { id: "today", name: "今日任务", updatedAt: now, subChats: [
+      { id: "sub-a", name: "主任务", createdAt: now, updatedAt: now },
+      { id: "sub-b", name: "子任务", createdAt: now, updatedAt: now },
+    ] },
+    "chats.listBySubChat": {
+      messages: [
+        { id: "m3", role: "assistant", parts: [{ type: "tool-Thinking", text: "隐藏推理" }, { type: "text", text: "处理完成" }], createdAt: "2026-10-21T04:00:00.000Z", sequence: 3 },
+        { id: "m2", role: "user", parts: [{ type: "text", text: "请处理这个问题" }], createdAt: "2026-10-21T03:50:00.000Z", sequence: 2 },
+      ], hasMoreBefore: true, hasMoreAfter: false, oldestSequence: 2, newestSequence: 3,
+    },
+    "chats.listBySubChat:2": {
+      messages: [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "旧子任务结果" }], createdAt: "2026-10-21T03:40:00.000Z", sequence: 1 }],
+      hasMoreBefore: false, hasMoreAfter: true, oldestSequence: 1, newestSequence: 1,
+    },
+  });
+  const first = await history.readSession({ sessionId: "today", limit: 2 });
+  assert.equal(first.supported, true);
+  if (!first.supported) return;
+  assert.deepEqual(first.turns.map(turn => [turn.id, turn.time, turn.text]), [
+    ["m1", "2026-10-21T03:40:00.000Z", "旧子任务结果"],
+    ["m2", "2026-10-21T03:50:00.000Z", "请处理这个问题"],
+  ]);
+  assert.ok(first.nextCursor);
+  assert.equal(first.complete, true);
+  const second = await history.readSession({ sessionId: "today", limit: 2, cursor: first.nextCursor });
+  assert.equal(second.supported, true);
+  if (!second.supported) return;
+  assert.deepEqual(second.turns.map(turn => turn.id), ["m3"]);
+  assert.equal(second.nextCursor, undefined);
+  assert.equal(calls.filter(call => call.path === "chats.listBySubChat").length, 8);
 });
 
-test("千问旧客户端和任意会话 ID 都不会被当作当前历史身份", async () => {
-  const plugin = new QwenworkPlugin({ client: client(), httpPort: 0 });
-  await plugin.activate({ config: { chatId: "configured-chat", subChatId: "configured-subchat" }, dataDir: "." });
-  try {
-    const result = await plugin.sessionHistory!.readSession({ sessionId: "configured-subchat", limit: 10 });
-    assert.equal(result.supported, false);
-  } finally { await plugin.deactivate("stop"); }
+test("千问未知可见正文块会标记不完整，思考块仍被排除", async () => {
+  const { history } = provider({
+    "chats.get": { id: "mixed", name: "混合正文", subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "可见问题" }, { type: "file", uri: "private" }], createdAt: now },
+      { id: "m2", role: "assistant", parts: [{ type: "tool-Thinking", text: "不返回" }, { type: "text", text: "可见回答" }], createdAt: now },
+    ], hasMoreBefore: false },
+  });
+  const result = await history.readSession({ sessionId: "mixed", limit: 10 });
+  assert.equal(result.supported, true);
+  if (result.supported) {
+    assert.equal(result.complete, false);
+    assert.deepEqual(result.turns.map(turn => turn.text), ["可见问题", "可见回答"]);
+    assert.ok(result.missingReasons.some(reason => reason.includes("parts")));
+    assert.ok(!JSON.stringify(result).includes("不返回"));
+  }
+});
+
+test("千问会话或消息时间缺失时明确标记不完整", async () => {
+  const { history } = provider({
+    "chats.list": [{ id: "no-time", name: "未知时间" }],
+    "chats.listArchived": [],
+    "chats.listDeleted": [],
+    "chats.get": { id: "no-time", name: "未知时间", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [{ id: "m", role: "user", parts: [{ type: "text", text: "问题" }] }], hasMoreBefore: false },
+  });
+  const listing = await history.listSessions({ limit: 10 });
+  assert.equal(listing.supported, true);
+  if (!listing.supported) return;
+  assert.equal(listing.complete, false);
+  assert.match(listing.missingReasons.join(" "), /更新时间/);
+  const read = await history.readSession({ sessionId: "no-time", limit: 10 });
+  assert.equal(read.supported, true);
+  if (!read.supported) return;
+  assert.equal(read.complete, false);
+  assert.match(read.missingReasons.join(" "), /创建时间/);
+  assert.deepEqual(read.turns, [{ id: "m", role: "user", text: "问题" }]);
+});
+
+test("千问畸形会话目录结构不会被当作完整空目录", async () => {
+  const malformed = provider({
+    "chats.list": [{ id: "valid", name: "有效会话", updatedAt: now }, null, { name: "缺少 ID" }],
+    "chats.listArchived": [],
+    "chats.listDeleted": [],
+  });
+  const partial = await malformed.history.listSessions({ limit: 10 });
+  assert.equal(partial.supported, true);
+  if (!partial.supported) return;
+  assert.deepEqual(partial.sessions.map(session => session.id), ["valid"]);
+  assert.equal(partial.complete, false);
+  assert.match(partial.missingReasons.join(" "), /无法识别的条目/);
+
+  const invalid = provider({ "chats.list": "unexpected", "chats.listArchived": [], "chats.listDeleted": [] });
+  const unsupported = await invalid.history.listSessions({ limit: 10 });
+  assert.equal(unsupported.supported, false);
+  if (!unsupported.supported) assert.match(unsupported.reason, /无法识别的结构/);
+});
+
+test("千问畸形 sub-chat 条目标记正文不完整，仍保留有效 sub-chat", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [null, { name: "缺少 ID" }, { id: "valid-sub" }] },
+    "chats.listBySubChat": { messages: [{ id: "m1", role: "user", parts: [{ type: "text", text: "消息" }], createdAt: now }], hasMoreBefore: false },
+  });
+  const result = await history.readSession({ sessionId: "chat", limit: 10 });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.equal(result.complete, false);
+  assert.match(result.missingReasons.join(" "), /sub-chat 目录缺失或含有无法识别的条目/);
+  assert.deepEqual(result.turns.map(turn => turn.id), ["m1"]);
+});
+
+test("千问正文游标可覆盖超过1000条消息", async () => {
+  const messages = Array.from({ length: 1002 }, (_, index) => ({
+    id: `m${index}`, role: "user", parts: [{ type: "text", text: `消息 ${index}` }],
+    createdAt: new Date(Date.parse(now) + index * 1000).toISOString(), sequence: 1002 - index,
+  }));
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages, hasMoreBefore: false },
+  });
+  let result = await history.readSession({ sessionId: "chat", limit: 200 });
+  for (let page = 0; page < 5; page++) {
+    assert.equal(result.supported, true);
+    if (!result.supported || !result.nextCursor) return;
+    result = await history.readSession({ sessionId: "chat", limit: 200, cursor: result.nextCursor });
+  }
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.deepEqual(result.turns.map(turn => turn.id), ["m1000", "m1001"]);
+});
+
+test("千问 user/assistant 畸形 parts 标记不完整，纯 thinking 消息仍忽略", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [
+      { id: "bad-parts", role: "user", parts: "错误结构", createdAt: now },
+      { id: "bad-entry", role: "assistant", parts: [{ type: "text", text: "可见回复" }, null], createdAt: now },
+      { id: "thinking-only", role: "assistant", parts: [{ type: "tool-Thinking", text: "隐藏思考" }], createdAt: now },
+    ], hasMoreBefore: false },
+  });
+  const result = await history.readSession({ sessionId: "chat", limit: 10 });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.equal(result.complete, false);
+  assert.match(result.missingReasons.join(" "), /parts 格式无效/);
+  assert.match(result.missingReasons.join(" "), /无法识别的 parts/);
+  assert.deepEqual(result.turns.map(turn => [turn.id, turn.text]), [["bad-entry", "可见回复"]]);
+});
+
+test("千问纯 thinking 消息不产生正文，也不造成错误的不完整标记", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [
+      { id: "thinking-only", role: "assistant", parts: [{ type: "tool-Thinking", input: { text: "隐藏思考" } }], createdAt: now },
+    ], hasMoreBefore: false },
+  });
+  const result = await history.readSession({ sessionId: "chat", limit: 10 });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.equal(result.complete, true);
+  assert.deepEqual(result.turns, []);
+  assert.deepEqual(result.missingReasons, []);
+});
+
+test("since 过滤正文前仍参与快照校验，旧消息畸形 parts 不影响今日完整性", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [
+      { id: "old", role: "assistant", parts: [{ unknownOldShape: true }], createdAt: "2026-10-20T23:59:59.000Z", sequence: 1 },
+      { id: "today", role: "assistant", parts: [{ type: "text", text: "今天完成" }], createdAt: "2026-10-21T00:00:00.000Z", sequence: 2 },
+    ], hasMoreBefore: false, oldestSequence: 1, newestSequence: 2 },
+  });
+  const result = await history.readSession({ sessionId: "chat", limit: 10, since: "2026-10-21T00:00:00+00:00" });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.equal(result.complete, true);
+  assert.deepEqual(result.turns.map(turn => [turn.id, turn.time, turn.text]), [["today", "2026-10-21T00:00:00.000Z", "今天完成"]]);
+});
+
+test("since 无效时拒绝；分页游标绑定规范化 since", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "一" }], createdAt: "2026-10-21T01:00:00.000Z" },
+      { id: "m2", role: "assistant", parts: [{ type: "text", text: "二" }], createdAt: "2026-10-21T02:00:00.000Z" },
+    ], hasMoreBefore: false },
+  });
+  const invalid = await history.readSession({ sessionId: "chat", limit: 10, since: "今天" });
+  assert.equal(invalid.supported, false);
+  if (!invalid.supported) assert.match(invalid.reason, /since 时间格式无效/);
+
+  const first = await history.readSession({ sessionId: "chat", limit: 1, since: "2026-10-21T00:00:00Z" });
+  assert.equal(first.supported, true);
+  if (!first.supported || !first.nextCursor) return;
+  const same = await history.readSession({ sessionId: "chat", limit: 1, since: "2026-10-21T00:00:00+00:00", cursor: first.nextCursor });
+  assert.equal(same.supported, true);
+  const changed = await history.readSession({ sessionId: "chat", limit: 1, since: "2026-10-21T00:01:00Z", cursor: first.nextCursor });
+  assert.equal(changed.supported, false);
+  if (!changed.supported) assert.match(changed.reason, /游标无效/);
+});
+
+test("缺少创建时间的消息即使带 since 也标记不完整", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [{ id: "missing-time", role: "user", parts: [{ type: "text", text: "未知时间内容" }] }], hasMoreBefore: false },
+  });
+  const result = await history.readSession({ sessionId: "chat", limit: 10, since: "2026-10-21T00:00:00.000Z" });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.equal(result.complete, false);
+  assert.match(result.missingReasons.join(" "), /缺少有效创建时间/);
+});
+
+test("千问附件和文件产物转换成可供总结使用的提示文本", async () => {
+  const { history } = provider({
+    "chats.get": { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] },
+    "chats.listBySubChat": { messages: [
+      { id: "input", role: "user", parts: [{ type: "data-file", filename: "输入.txt", mediaType: "text/plain" }], createdAt: now },
+      { id: "output", role: "assistant", parts: [{ type: "artifact", fileName: "结果.txt", mediaType: "file" }], createdAt: now },
+    ], hasMoreBefore: false },
+  });
+  const result = await history.readSession({ sessionId: "chat", limit: 10, since: "2026-10-21T00:00:00Z" });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.equal(result.complete, true);
+  assert.deepEqual(result.turns.map(turn => turn.text), ["[附件：输入.txt]", "[文件产物：结果.txt]"]);
+});
+
+test("千问列表分页发现目录变化时要求重新列举", async () => {
+  let changed = false;
+  const history = new QwenworkSessionHistoryProvider({
+    scope: "qwenwork:cdp:9228", unavailableReason: () => "",
+    query: async path => {
+      if (path === "chats.list") return changed
+        ? [{ id: "new", name: "新会话", updatedAt: now }, { id: "a", name: "A", updatedAt: now }, { id: "b", name: "B", updatedAt: now }]
+        : [{ id: "a", name: "A", updatedAt: now }, { id: "b", name: "B", updatedAt: now }, { id: "c", name: "C", updatedAt: now }];
+      if (path === "chats.listArchived" || path === "chats.listDeleted") return [];
+      throw new Error("unexpected");
+    },
+  });
+  const first = await history.listSessions({ limit: 2 });
+  assert.equal(first.supported, true);
+  if (!first.supported || !first.nextCursor) return;
+  changed = true;
+  const next = await history.listSessions({ limit: 2, cursor: first.nextCursor });
+  assert.equal(next.supported, false);
+  if (!next.supported) assert.match(next.reason, /发生变化，请重新列举/);
+});
+
+test("千问正文分页发现消息变化时要求重新读取", async () => {
+  let changed = false;
+  const history = new QwenworkSessionHistoryProvider({
+    scope: "qwenwork:cdp:9228", unavailableReason: () => "",
+    query: async (path, input) => {
+      if (path === "chats.get") return { id: "chat", name: "任务", updatedAt: now, subChats: [{ id: "sub" }] };
+      if (path === "chats.listBySubChat") {
+        const messages = changed
+          ? [{ id: "new", role: "assistant", parts: [{ type: "text", text: "新" }], createdAt: now }]
+          : [
+            { id: "m1", role: "user", parts: [{ type: "text", text: "一" }], createdAt: "2026-10-21T03:00:00Z" },
+            { id: "m2", role: "assistant", parts: [{ type: "text", text: "二" }], createdAt: "2026-10-21T04:00:00Z" },
+          ];
+        return { messages, hasMoreBefore: false, oldestSequence: input.beforeSequence ? 1 : 2, newestSequence: 2 };
+      }
+      throw new Error("unexpected");
+    },
+  });
+  const first = await history.readSession({ sessionId: "chat", limit: 1 });
+  assert.equal(first.supported, true);
+  if (!first.supported || !first.nextCursor) return;
+  changed = true;
+  const next = await history.readSession({ sessionId: "chat", limit: 1, cursor: first.nextCursor });
+  assert.equal(next.supported, false);
+  if (!next.supported) assert.match(next.reason, /发生变化，请重新读取/);
+});
+
+test("千问无效游标和不可用状态不会访问客户端", async () => {
+  let requests = 0;
+  const history = new QwenworkSessionHistoryProvider({
+    scope: "qwenwork:cdp:9228", unavailableReason: () => "千问当前忙",
+    query: async () => { requests++; return []; },
+  });
+  const result = await history.listSessions({ limit: 10, cursor: "tampered" });
+  assert.equal(result.supported, false);
+  assert.match(result.reason, /当前忙/);
+  assert.equal(requests, 0);
+  const available = provider({});
+  const invalid = await available.history.readSession({ sessionId: "x", limit: 10, cursor: "tampered" });
+  assert.equal(invalid.supported, false);
+  assert.equal(available.calls.length, 0);
 });

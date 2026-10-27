@@ -14,6 +14,8 @@ import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
 import { isDaemonCommand } from "./daemon-process";
 import { controlUrl, CORE_HELP, resolveLocalControlHost, runCoreHelp, runPluginCommand } from "./cli-commands";
+import { updateCoreAtStartup } from "./core-updater";
+import { LogStore } from "./log-store";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -108,6 +110,50 @@ async function startDaemon(): Promise<void> {
   child.unref();
 }
 
+async function startUpdatedDaemon(): Promise<{ healthy: () => Promise<boolean> }> {
+  let child: ReturnType<typeof spawn> | undefined;
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1" };
+  if (process.platform === "win32" && !env.AGENT_BRIDGE_TOKEN) {
+    try {
+      env.AGENT_BRIDGE_TOKEN = (await readFile(resolve(process.env.USERPROFILE ?? homedir(), ".mab", "token.txt"), "utf8")).trim();
+      env.AGENT_BRIDGE_HOST ??= "0.0.0.0";
+      env.AGENT_BRIDGE_PORT ??= "26107";
+    } catch { /* 当前 Windows 安装未使用 mab 启动器 */ }
+  }
+  child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true, env });
+  let launchFailed = false;
+  child?.once("error", () => { launchFailed = true; });
+  child?.unref();
+  const healthy = async () => {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (launchFailed || child && (child.exitCode !== null || child.signalCode !== null)) return false;
+      const address = await daemonAddress();
+      try {
+        const response = await fetch(`http://127.0.0.1:${address.port}/api/health`, {
+          headers: env.AGENT_BRIDGE_TOKEN ? { authorization: `Bearer ${env.AGENT_BRIDGE_TOKEN}` } : undefined,
+          signal: AbortSignal.timeout(1000),
+        });
+        if (response.ok && (await response.json() as { status?: string }).status === "ok") return true;
+      } catch { /* daemon 尚未就绪 */ }
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    return false;
+  };
+  return { healthy };
+}
+
+let coreUpdateCheckRunning = false;
+
+function scheduleCoreUpdateCheck(): void {
+  if (coreUpdateCheckRunning) return;
+  coreUpdateCheckRunning = true;
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_ONLY: "1" };
+  const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true, env });
+  child.once("exit", () => { coreUpdateCheckRunning = false; });
+  child.once("error", () => { coreUpdateCheckRunning = false; });
+  child.unref();
+}
+
 async function stop(): Promise<number> {
   await stopDaemon();
   console.log("旧 daemon 已停止");
@@ -156,7 +202,6 @@ async function serve(): Promise<number> {
   await manager.discover();
   await manager.versions.load();
   const coreVersion = await import("node:fs/promises").then(({ readFile }) => readFile(resolve(__dirname, "../../package.json"), "utf8").then((value) => JSON.parse(value).version as string).catch(() => "0.0.0"));
-  await checkAndUpgradePlugins(manager);
   const port = Number(process.env.AGENT_BRIDGE_PORT ?? "26107");
   const host = process.env.AGENT_BRIDGE_HOST ?? "127.0.0.1";
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !process.env.AGENT_BRIDGE_TOKEN) {
@@ -177,10 +222,13 @@ async function serve(): Promise<number> {
     try { await manager.start(id); logger.info(`plugin ready: ${id}`); }
     catch (error) { logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) }); }
   }
+  await checkAndUpgradePlugins(manager);
 
   const intervalMs = Math.max(60_000, Number(process.env.AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS ?? 300_000) || 300_000);
   const updateTimer = setInterval(() => void checkAndUpgradePlugins(manager), intervalMs);
   updateTimer.unref?.();
+  const coreUpdateTimer = setInterval(scheduleCoreUpdateCheck, intervalMs);
+  coreUpdateTimer.unref?.();
 
   let stopping = false;
   const shutdown = async () => {
@@ -195,6 +243,7 @@ async function serve(): Promise<number> {
       if (address.pid === process.pid) await rm(addressFile, { force: true });
     } catch { /* 地址文件可能已被清理 */ }
     clearInterval(updateTimer);
+    clearInterval(coreUpdateTimer);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
@@ -236,7 +285,23 @@ async function main(): Promise<number> {
   if (args[0] === "restart") return restart();
   if (args[0] === "update") return update();
   if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
-  if (args[0] === "--serve" || args[0] === "start") { await stopDaemon(false); return serve(); }
+  if (args[0] === "--serve" || args[0] === "start") {
+    if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") { delete process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD; return serve(); }
+    const logs = new LogStore(resolve(stateDirectory(), "logs"));
+    let launched: Awaited<ReturnType<typeof startUpdatedDaemon>> | undefined;
+    const updated = await updateCoreAtStartup({
+      packageRoot: resolve(__dirname, "..", ".."),
+      stateDir: stateDirectory(),
+      stopDaemon: () => stopDaemon(false),
+      startDaemon: async () => { launched = await startUpdatedDaemon(); },
+      waitForHealth: async () => launched?.healthy() ?? false,
+      log: (level, message, fields) => logs.append({ time: new Date().toISOString(), level, source: "核心升级", message, fields }),
+    });
+    if (updated) { await logs.flush(); return 0; }
+    if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") { await logs.flush(); return 0; }
+    await stopDaemon(false);
+    return serve();
+  }
   if (!args[0]) { process.stderr.write(CORE_HELP); return 2; }
   const address = await daemonAddress();
   const result = args[0] === "--help" || args[0] === "help"

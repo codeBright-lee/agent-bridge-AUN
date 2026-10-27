@@ -1,0 +1,50 @@
+﻿# 仅提取向导函数并使用临时文件，不启动客户端或改动 AID。
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+$setup = Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\setup.ps1'
+$source = [IO.File]::ReadAllText($setup)
+$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+$definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Find-AgentExecutable' }, $true)
+Invoke-Expression $definition.Extent.Text
+$fixture = Join-Path $env:TEMP ('mab-detection-' + [guid]::NewGuid().ToString('N'))
+try {
+    $root = Join-Path $fixture '自定义目录\qwwork\QwenWorkCN'
+    $old = Join-Path $root '1.3.9\QwenWorkCN.exe'
+    $latest = Join-Path $root '1.3.10\QwenWorkCN.exe'
+    foreach ($file in @($old, $latest)) {
+        New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+        New-Item -ItemType File $file | Out-Null
+    }
+    function Get-CimInstance { [pscustomobject]@{ Name = 'QwenWorkCN.exe'; ExecutablePath = $old } }
+    function Get-ItemProperty { @() }
+    if ((Find-AgentExecutable 'qwenwork' '') -ne $latest) { throw '运行进程所在的自定义目录未检测到最新版本。' }
+    function Get-CimInstance { @() }
+    function Get-ItemProperty { [pscustomobject]@{ DisplayName = '千问办公'; DisplayIcon = ('"' + (Join-Path $root 'uninstallerIcon.ico') + '",0'); InstallLocation = '' } }
+    if ((Find-AgentExecutable 'qwenwork' '') -ne $latest) { throw '卸载注册表图标所在的自定义目录未检测到最新版本。' }
+    '自定义安装目录检测验证通过。'
+} finally { Remove-Item -LiteralPath $fixture -Recurse -Force }
+
+# 执行真实 GUI 准备代码，DSH 的严格配置不接受 executablePath。
+$start = $source.IndexOf('            $agentConfig = Invoke-RestMethod', $source.IndexOf('function Invoke-GuiBindingPlan'))
+$end = $source.IndexOf('            Write-SetupLog "步骤：启动 Agent', $start)
+$flow = $source.Substring($start, $end - $start)
+function Find-AgentExecutable { 'D:\DSH\DeepSeek Harness.exe' }
+function Set-WizardStep { }
+function Invoke-RestMethod {
+    param($Method, $Uri, $TimeoutSec, $ContentType, $Body)
+    if ($Method -eq 'Patch') { throw 'DSH 不应写入 executablePath。' }
+    return @{}
+}
+$agent = 'dsh'; $aid = 'test.agentid.cn'; $port = 51111
+Invoke-Expression $flow
+'DSH GUI 配置验证通过。'
+
+$start = $source.IndexOf("            `$sessionId = 'setup:'", $source.IndexOf('function Invoke-GuiBindingPlan'))
+$end = $source.IndexOf('            $reply =', $start)
+function Invoke-RestMethod {
+    param($Method, $Uri, $Headers, $ContentType, $Body, $TimeoutSec)
+    if ($Headers.Count) { throw 'DSH 首次验证不应传入不存在的续聊会话。' }
+    return @{ choices = @(@{ message = @{ content = '安装验证成功' } }) }
+}
+Invoke-Expression $source.Substring($start, $end - $start)
+'DSH 首次验证使用新会话。'

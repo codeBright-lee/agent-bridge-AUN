@@ -8,6 +8,7 @@
         <Component Id="Launcher" Guid="A3783249-70FC-440B-A76D-C017DEB92095">
           <File Id="LaunchVbs" Source="$(var.SourceDir)\launch.vbs" />
           <File Id="SetupPs1" Source="$(var.SourceDir)\setup.ps1" />
+          <File Id="UninstallPs1" Source="$(var.SourceDir)\uninstall.ps1" />
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-bridge 配置向导" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
@@ -15,9 +16,13 @@
       </Directory>
     </StandardDirectory>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" Return="asyncNoWait" />
+    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]uninstall.ps1&quot;" Execute="deferred" Return="ignore" />
     <InstallUISequence>
       <Custom Action="LaunchWizard" After="ExecuteAction" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />
     </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
     <Feature Id="Main" Title="mu-agent-bridge" Level="1">
       <ComponentRef Id="Launcher" />
     </Feature>

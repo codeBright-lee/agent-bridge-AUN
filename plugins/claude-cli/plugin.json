@@ -1,0 +1,15 @@
+{
+  "id": "claude-cli",
+  "version": "1.0.1",
+  "type": "agent",
+  "executionMode": "cli",
+  "displayName": "Claude Code CLI",
+  "entry": "dist/src-ts/plugins/claude-cli/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json"
+}

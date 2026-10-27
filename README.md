@@ -76,7 +76,8 @@ mab start
 abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，按包元数据中的
 `agentBridge.type` 展示 Agent、Channel 和管理插件；安装后以 `plugin.json` 的类型和能力
 再次校验，不根据包名推断类型。搜索结果有收录延迟，可在页面直接输入 `agent-bridge-*`
-包名安装。已安装插件按清单能力兼容旧版分类。AUN 通道插件包名为 `agent-bridge-aun`，安装后配置 AID 并启动即可；来信默认交给千问办公，也可通过 `agent_plugin` 指定其他已安装 Agent。个人助理管理 Agent 包名为 `agent-bridge-personal-assistant`，需配置 OpenAI 兼容模型端点，并将专用 AUN AID 绑定到 `personal-assistant`；默认不允许任何 Peer 使用管理能力，也不允许调用其他 Agent。能力清单会报告本机 Agent，调用则受 `allowedAgents` 白名单限制；跨会话读取仍必须通过现有 `grants`/`nativeGrants` 授权，今日小结只读取已归档且获授权的记录，并使用独立只读总结器配置。详细配置和命令见 [`packages/personal-assistant/README.md`](packages/personal-assistant/README.md)。`workbuddy` 插件包名为 `agent-bridge-workbuddy`，将 AUN 的 `agent_plugin` 设为 `workbuddy` 即可按对端保持 CodeBuddy 会话。默认问答使用独立的 `@tencent-ai/codebuddy-code` CLI，须单独登录；没有 CLI 时使用 WorkBuddy 桌面端 CDP，并默认自动启动桌面应用。CLI 未登录时不会自动切换到桌面端账号；可设置 `transport` 为 `cdp` 显式使用桌面端。
+包名安装。已安装插件按清单能力兼容旧版分类。AUN 通道插件包名为 `agent-bridge-aun`，安装后在 AUN 身份页手动关联每个 AID；未关联的 AID 不会自动投递，关联操作只修改指定 AID，不影响其它身份。`workbuddy` 插件包名为 `agent-bridge-workbuddy`，显式关联到 WorkBuddy 后即可按对端保持 CodeBuddy 会话。默认问答使用独立的 `@tencent-ai/codebuddy-code` CLI，须单独登录；没有 CLI 时使用 WorkBuddy 桌面端 CDP，并默认自动启动桌面应用。CLI 未登录时不会自动切换到桌面端账号；可设置 `transport` 为 `cdp` 显式使用桌面端。
+包名安装。已安装插件按清单能力兼容旧版分类。AUN 通道插件包名为 `agent-bridge-aun`，安装后在 AUN 身份页手动关联每个 AID；未关联的 AID 不会自动投递，关联操作只修改指定 AID，不影响其它身份。个人助理管理 Agent 插件 `personal-assistant` 需将专用 AUN AID 绑定到该插件；默认不允许任何 Peer 使用管理能力，也不允许调用其他 Agent。能力清单会报告本机 Agent，调用受 `allowedAgents` 白名单限制；跨会话读取仍需 `grants`/`nativeGrants` 授权，今日小结读取已归档且获授权的记录。配置和命令见 [`packages/personal-assistant/README.md`](packages/personal-assistant/README.md)。`workbuddy` 插件包名为 `agent-bridge-workbuddy`，显式关联到 WorkBuddy 后按对端保持会话。默认问答使用独立的 `@tencent-ai/codebuddy-code` CLI，须单独登录；没有 CLI 时使用 WorkBuddy 桌面端 CDP，并默认自动启动桌面应用。CLI 未登录时不会自动切换到桌面端账号；可设置 `transport` 为 `cdp` 显式使用桌面端。
 
 插件仍在 daemon 的同一个 Node.js 进程内运行。修改插件入口依赖后应重启 daemon，避免模块缓存
 影响新代码。
@@ -145,3 +146,23 @@ Windows 路径时，可设置 `DSH_INSTALL_DIR`。
 ## AUN 身份管理
 
 创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-aun` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `mab status` 查看状态。Owner AID 仅作本地归属配置，不代表 AUN Owner 关系已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
+
+### 飞书凭据与办公 Agent 关联
+
+在 ABWeb 的“飞书通道 → 手动配置凭据”中填写 App ID、App Secret，并选择“关联办公 Agent”。Secret 使用密码框显示；已保存的密钥保持掩码，不通过状态接口返回。WorkBuddy、千问办公、豆包根据运行后台的机器上是否存在可执行文件检测，文件缺失或插件未就绪的选项置灰。自定义安装位置请在对应插件配置中填写 `executablePath`。
+
+也可以使用 CLI，Secret 在命令执行后隐藏输入，不写在命令参数中：
+
+```bash
+mab feishu configure cli_你的应用ID --agent workbuddy
+mab feishu agents
+mab feishu list
+mab feishu bind cli_你的应用ID workbuddy
+mab feishu unbind cli_你的应用ID
+```
+
+`configure` 保存凭据及可选关联后，需要在 ABWeb 重载飞书插件以连接机器人。非交互终端请使用网页密码框；不要把 Secret 写进命令行、脚本或仓库。
+
+### 本地 CLI Agent
+
+新增两个独立插件：`agent-bridge-codex-cli`（Codex CLI）与 `agent-bridge-claude-cli`（Claude Code CLI），随核心默认打包。支持在 abweb 配置、启停及通过通道关联 AID，沿用本机 CLI 的登录和默认模型。详见 [本地 CLI 插件使用说明](docs/local-cli-agents.md)。

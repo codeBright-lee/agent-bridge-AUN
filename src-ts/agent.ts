@@ -52,3 +52,23 @@ export class AgentError extends Error {
     this.name = "AgentError";
   }
 }
+
+/** 保留底层错误码，避免只留下 fetch failed 或超时这类表层提示。 */
+export function errorDetails(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  for (let current = error; current && !seen.has(current) && seen.size < 5;) {
+    seen.add(current);
+    const value = current as { message?: unknown; code?: unknown; cause?: unknown };
+    const message = typeof value.message === "string" ? value.message : String(current);
+    parts.push(`${message}${value.code ? `（${String(value.code)}）` : ""}`);
+    current = value.cause;
+  }
+  return parts.join("；原因：") || String(error);
+}
+
+export class AgentOperationError extends AgentError {
+  constructor(readonly code: string, readonly stage: string, cause: unknown) {
+    super(`${code}：${stage}失败：${errorDetails(cause)}`, { cause });
+  }
+}

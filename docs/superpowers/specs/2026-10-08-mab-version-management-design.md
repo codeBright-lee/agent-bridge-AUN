@@ -29,14 +29,14 @@ Windows `start-mab.ps1 -Run` 启动器在启动 daemon 前执行核心包更新�
 3. 新插件启动失败时恢复旧目录并启动旧插件。
 4. Windows 登录启动器运行 `npm update -g mu-agent-bridge`，启动 daemon 后检查 `/api/health`；失败时还原本地保存的核心包目录。
 
-核心包升级由 Windows 计划任务调用的 PowerShell 启动器负责，运行中的 Node 进程不直接覆盖自身。Linux 核心自动替换尚未实现。
+核心包升级由 `mab start` 在 daemon 启动前负责，支持 Windows、Linux 和 macOS 的 npm 全局安装。升级时先备份当前包，再安装目标版本、以新进程启动并检查 `/api/health`；检查失败时恢复旧包，并由当前进程继续启动旧版本。运行中的 Node 进程不直接覆盖自身。Windows 计划任务启动器保留启动前更新与健康检查。
 
 ## 插件升级
 
 - 插件保留当前配置、AID 绑定和通信状态目录。
 - 升级采用“下载新版本、停止插件、替换目录、重载插件”的顺序。
 - 插件启动失败时恢复旧插件目录并重载旧版本。
-- `mab start` 时检查核心和插件；核心只由启动器处理。
+- `mab start` 时检查核心和插件；核心只在启动时检查，不在运行期间定时替换。
 - 后台插件每 5 分钟检查一次（由 `AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS` 配置，最小 1 分钟）。可信插件自动升级并重载，第三方插件仅记录可升级状态。
 - abweb 始终可以手动检查和升级已安装插件。
 

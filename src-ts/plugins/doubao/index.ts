@@ -2,13 +2,15 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
+import { DoubaoSessionHistoryProvider } from "./session-history";
+import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.17",
+  version: "1.0.21",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -21,6 +23,7 @@ export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
   readonly attachmentInput = true;
   sessionOperations: readonly string[] = [];
+  sessionHistory?: SessionHistoryProvider;
   private client?: DoubaoClient;
   private state: "stopped" | "ready" | "failed" = "stopped";
   private message = "";
@@ -49,6 +52,10 @@ export class DoubaoPlugin {
       botId: typeof context.config.botId === "string" ? context.config.botId : undefined,
       pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
+    });
+    this.sessionHistory = new DoubaoSessionHistoryProvider({
+      scope: `doubao:${resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227)}`,
+      client: () => this.client,
     });
     this.sessionOperations = this.client.createSession && this.client.complete ? ["new"] : [];
     this.reconnect = async () => {

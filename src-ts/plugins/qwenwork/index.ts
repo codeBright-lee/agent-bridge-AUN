@@ -1,6 +1,5 @@
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { AgentOperationError } from "../../agent";
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
@@ -8,7 +7,6 @@ import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 
-const CHAT_HEARTBEAT_INTERVAL_MS = 2 * 60 * 60_000;
 
 export interface QwenworkManifest {
   id: "qwenwork";
@@ -24,7 +22,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.17",
+  version: "1.0.24",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -91,10 +89,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private state: PluginHealth["status"] = "stopped";
   private message = "";
   private readonly healthIntervalMs: number;
-  private readonly restartDesktop?: () => Promise<void>;
   private healthTimer?: NodeJS.Timeout;
   private recovery?: Promise<void>;
-  private restart?: () => Promise<void>;
   private context?: PluginContext;
   private checking = false;
   private failures = 0;
@@ -110,7 +106,6 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.configuredCdpPort = options.cdpPort;
     this.configuredHttpPort = options.httpPort;
     this.healthIntervalMs = options.healthIntervalMs ?? 30_000;
-    this.restartDesktop = options.restartDesktop;
   }
 
   async activate(context: PluginContext): Promise<void> {
@@ -131,7 +126,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
       this.sessionHistory = new QwenworkSessionHistoryProvider({
         scope: `qwenwork:cdp:${this.activeCdpPort}`,
-        unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "千问办公客户端没有经过验证的只读历史接口",
+        unavailableReason: () => this.relayTarget ? "千问办公中继模式不支持原生历史读取" : this.busy ? "千问办公当前忙，暂不读取历史" : this.recovery ? "千问办公正在恢复，暂不读取历史" : this.client && !this.client.connected() ? "千问办公当前离线，暂不读取历史" : this.state !== "ready" ? "千问办公当前未就绪，暂不读取历史" : "",
+        query: async (path, input) => {
+          if (!this.client?.queryHistory) throw new Error("当前千问客户端没有只读会话查询能力");
+          return this.client.queryHistory(path, input);
+        },
       });
       if (!this.relayTarget) {
         const client = this.injectedClient ?? new QwenCdpClient({
@@ -142,18 +141,6 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
         });
         this.client = client;
-        this.restart = async () => {
-          if (config.autoStart === false) throw new Error("千问自动启动已禁用");
-          if (process.platform !== "win32") throw new Error("仅支持在 Windows 上自动重启千问办公");
-          const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
-          if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
-          context.logger?.info("正在自动重启千问办公", { executablePath: executable });
-          await promisify(execFile)("taskkill", ["/IM", "QwenWorkCN.exe", "/T", "/F"], { timeout: 10_000 }).catch(() => undefined);
-          await launchAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], async () => {
-            try { await client.connect(); }
-            catch (error) { client.close(); throw error; }
-          }, asNumber(config.startupTimeoutMs, 60_000));
-        };
         try { await client.connect(); }
         catch (first) {
           if (config.autoStart === false || this.injectedClient || process.platform !== "win32") throw first;
@@ -164,7 +151,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           catch (error) { throw new Error(`已启动千问办公，但 CDP ${this.activeCdpPort} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
         }
       }
-      this.adapter = new OpenAIAdapter((prompt, signal) => this.enqueueTask(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal)), {
+      this.adapter = new OpenAIAdapter((prompt, signal, _context, onMessage) => this.enqueueTask(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal, onMessage)), {
         onLog: (message) => context.logger?.info(message),
         onExchange: (direction, text, peer, agentAid) => context.logger?.info("千问通信", { direction, text, peer, agentAid }),
       });
@@ -220,7 +207,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     });
   }
 
-  private async complete(prompt: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+  private async complete(prompt: string, timeoutMs: number, signal?: AbortSignal, onMessage?: AgentRequest["onMessage"]): Promise<string> {
     if (this.relayTarget) {
       const response = await this.callPlugin!(this.relayTarget, { task: prompt, timeoutMs });
       return response.text;
@@ -228,8 +215,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (!this.client) throw new Error("qwenwork 插件未就绪");
     try {
       if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
-      const reply = await this.client.direct(prompt, timeoutMs, signal);
-      if (isQwenApiUnavailableReply(reply)) throw new Error("千问生成接口不可用");
+      const reply = this.client.complete ? (await this.client.complete(prompt, timeoutMs, signal, undefined, undefined, onMessage)).text : await this.client.direct(prompt, timeoutMs, signal);
+      if (isQwenApiUnavailableReply(reply)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
       this.state = "ready";
       this.message = "";
@@ -252,10 +239,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     try {
       if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
+      const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete
-        ? await this.client.complete(request.task, request.timeoutMs ?? 240_000, undefined, undefined, request.attachments)
-        : { text: await this.complete(request.task, request.timeoutMs ?? 240_000) };
-      if (isQwenApiUnavailableReply(response.text)) throw new Error("千问生成接口不可用");
+        ? await this.client.complete(request.task, timeoutMs, undefined, undefined, request.attachments, request.onMessage)
+        : { text: await this.complete(request.task, timeoutMs) };
+      if (isQwenApiUnavailableReply(response.text)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
       this.state = "ready";
       this.message = "";
@@ -295,37 +283,20 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   private startHealthWatch(): void {
-    if (this.relayTarget || (!this.client?.healthCheck && !this.client?.chatHeartbeat) || this.healthTimer) return;
+    if (this.relayTarget || !this.client || this.healthTimer) return;
     this.healthTimer = setInterval(() => { void this.checkHealth(); }, this.healthIntervalMs);
     this.healthTimer.unref();
   }
 
   private async checkHealth(): Promise<void> {
-    if (this.checking || this.busy || this.recovery || this.state === "stopped" || (!this.client?.healthCheck && !this.client?.chatHeartbeat)) return;
-    const client = this.client;
+    if (this.checking || this.busy || this.recovery || this.state === "stopped" || !this.client) return;
     this.checking = true;
-    await this.enqueue(async () => { try {
-      if (this.stopped || this.busy) return;
-      if (!client.connected()) { await this.recover(); return; }
-      if (client.chatHeartbeat && (!this.lastHeartbeatAttempt || Date.now() - Date.parse(this.lastHeartbeatAttempt) >= CHAT_HEARTBEAT_INTERVAL_MS)) {
-        this.lastHeartbeatAttempt = new Date().toISOString();
-        await client.chatHeartbeat();
-        this.lastHeartbeat = new Date().toISOString();
-        this.state = "ready";
-        this.message = "";
-      } else {
-        await client.healthCheck?.();
-      }
-      if (this.stopped) return;
-      this.failures = 0;
-    }
-    catch (error) {
-      if (this.stopped) return;
-      this.state = "degraded";
-      this.message = error instanceof Error ? error.message : String(error);
-      this.context?.logger?.error(`千问心跳失败：${this.message}`);
-      if (++this.failures >= 2 && !client.connected()) await this.recover();
-    } finally { this.checking = false; } });
+    await this.enqueue(async () => {
+      try {
+        // 健康轮询只看连接状态，不发对话或 CDP 探测，避免打断桌面任务。
+        if (!this.stopped && !this.busy && !this.client?.connected()) await this.recover();
+      } finally { this.checking = false; }
+    });
   }
 
   private async recover(): Promise<void> {
@@ -335,32 +306,27 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (!client || client.connected()) return;
     this.recovery = (async () => {
       this.state = "starting";
-      this.context?.logger?.info("千问自动恢复开始", { reason: this.message });
+      this.context?.logger?.info("千问 CDP 自动重连开始", { reason: this.message });
       client.close();
-      if (this.restartDesktop) await this.restartDesktop();
-      else if (this.restart) await this.restart();
       await client.connect();
-      if (client.chatHeartbeat) this.lastHeartbeatAttempt = new Date().toISOString();
       await this.verifyConnection(client);
       if (this.stopped) { client.close(); return; }
       this.state = "ready";
       this.message = "";
       this.failures = 0;
-      if (client.chatHeartbeat) this.lastHeartbeat = new Date().toISOString();
       this.restarts += 1;
-      this.context?.logger?.info("千问自动恢复成功", { restarts: this.restarts });
+      this.context?.logger?.info("千问 CDP 自动重连成功", { restarts: this.restarts });
     })().catch((error) => {
       if (this.stopped) return;
       this.state = "failed";
       this.message = error instanceof Error ? error.message : String(error);
-      this.context?.logger?.error(`千问自动恢复失败，下次心跳继续重试：${this.message}`);
+      this.context?.logger?.error(`千问 CDP 重连失败，桌面未重启，下次空闲检查重试：${this.message}`);
     }).finally(() => { this.recovery = undefined; });
     return this.recovery;
   }
 
   private async verifyConnection(client: QwenClient): Promise<void> {
-    if (client.chatHeartbeat) await client.chatHeartbeat();
-    else await client.healthCheck?.();
+    if (!client.connected()) throw new Error("千问 CDP 连接恢复失败");
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {

@@ -8,6 +8,49 @@ import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 
+test("启动时内置新版替代状态目录旧插件，保留较新及同版托管插件", async () => {
+  for (const [bundled, managed, expectedManaged] of [["1.0.31", "1.0.29", false], ["1.0.31", "1.0.32", true], ["1.0.31", "1.0.31", true], ["1.0.10", "1.0.9", false], ["1.0.9", "1.0.10", true]] as const) {
+    const root = await mkdtemp(join(tmpdir(), "mab-plugin-precedence-"));
+    const bundledDir = join(root, "plugins", "aun");
+    const managedDir = join(root, "state", "npm", "agent-bridge-aun", "node_modules", "agent-bridge-aun");
+    try {
+      for (const [dir, version] of [[bundledDir, bundled], [managedDir, managed]]) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-aun", version, agentBridge: { plugin: "./plugin.json" } }));
+        await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "aun", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+        await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+      }
+      const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+      await manager.discover();
+      assert.equal(manager.list()[0].path, expectedManaged ? managedDir : bundledDir);
+      assert.equal(manager.list()[0].version, expectedManaged ? managed : bundled);
+      assert.equal(manager.packageInfo("aun").managed, expectedManaged);
+      await manager.start("aun");
+      const instance = manager.get("aun")!.instance;
+      await manager.discover();
+      assert.equal(manager.get("aun")!.instance, instance);
+      assert.equal(manager.get("aun")!.record.status, "ready");
+      await manager.stop("aun", "stop");
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("后台桌面重启先停止插件再启动，拒绝无关插件", { skip: process.platform === "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-desktop-restart-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  const calls: string[] = [];
+  (manager as any).config = async () => ({ transport: "cdp", executablePath: join(root, "WorkBuddyAI.exe") });
+  (manager as any).stop = async (id: string) => { calls.push(`stop:${id}`); };
+  (manager as any).start = async (id: string) => { calls.push(`start:${id}`); };
+  try {
+    await writeFile(join(root, "WorkBuddyAI.exe"), "");
+    await (manager as any).restartDesktop("workbuddy");
+    assert.deepEqual(calls, ["stop:workbuddy", "start:workbuddy"]);
+    await assert.rejects(() => (manager as any).restartDesktop("other"), /不支持桌面重启/);
+    assert.equal(calls.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("插件重载同时刷新内部依赖，其他插件的缓存保持不变", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-reload-dependency-"));
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
@@ -530,15 +573,16 @@ test("通道消息调用指定 Agent 并通过原消息回复", async () => {
     await manager.discover(); await manager.start("qwenwork"); await manager.start("aun");
     let reply = "";
     const ingress = (globalThis as any).testIngress;
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
+    await assert.rejects(ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "无目标", reply: async () => {} }), /必须明确关联 Agent/);
+    await ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer.agentid.pub", text: "你好", reply: async (text: string) => { reply = text; } });
     assert.equal(reply, "回复:你好");
     const forwarded: string[] = [];
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "中间消息", reply: async (text: string) => { forwarded.push(text); } });
+    await ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer.agentid.pub", text: "中间消息", reply: async (text: string) => { forwarded.push(text); } });
     assert.deepEqual(forwarded, ["请补充视频时长", "已完成"]);
     const images: any[] = [];
-    await ingress.publish({ channel: "aun", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
+    await ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer.agentid.pub", text: "画猫", reply: async () => { assert.fail("图片不应作为纯文本丢弃"); }, replyAttachments: async (files: any[], text: string) => { images.push(...files); assert.equal(text, "回复:画猫"); } });
     assert.equal(images[0].filename, "cat.png"); assert.deepEqual([...images[0].data], [137, 80, 78, 71, 13, 10, 26, 10]);
-    await assert.rejects(ingress.publish({ channel: "aun", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
+    await assert.rejects(ingress.publish({ channel: "aun", agentPlugin: "qwenwork", peerId: "peer", text: "画猫", reply: async (text: string) => { assert.match(text, /不支持附件回传/); } }), /不支持附件回传/);
     await manager.stop("aun"); await manager.stop("qwenwork");
   } finally { delete (globalThis as any).testIngress; await rm(root, { recursive: true, force: true }); }
 });
@@ -811,6 +855,9 @@ test("归档只信任真实通道，管理命令不会执行 Agent 或归档产�
     assert.equal((globalThis as any).historyCalls, before);
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 1);
     const admin = await manager.sessions.current(message("", "admin"), "agent");
+    await ingress.publish(message("最近 4 小时有哪些话题", "admin"));
+    assert.match(replies.at(-1)!, /无权/);
+    assert.equal((globalThis as any).historyCalls, before);
     await manager.sessionManagement.saveConfig({ enabled: true, grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const ref = replies.at(-1)!.split("\n")[0].split(" ")[0];
@@ -976,5 +1023,24 @@ test("删除单个会话归档后，在途通道响应不会重建该会话", as
     release(); for (const id of ["aun", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
     for (const key of ["sessionDeleteRaceIngress", "sessionDeleteRaceEntered", "sessionDeleteRaceGate"]) delete (globalThis as any)[key];
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("不兼容的新托管候选不遮蔽可用内置插件", async () => {
+  for (const managedFirst of [true, false]) {
+    const root = await mkdtemp(join(tmpdir(), "mab-compatible-choice-"));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+    try {
+      const bundled = join(root, "plugins", "demo");
+      const managed = join(root, "state", "npm", "agent-bridge-demo", "node_modules", "agent-bridge-demo");
+      for (const [dir, version, requires] of [[bundled, "1.0.0", "*"], [managed, "2.0.0", ">=999.0.0"]]) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+        await writeFile(join(dir, "package.json"), JSON.stringify({ name: "agent-bridge-demo", agentBridge: { requires: { "mu-agent-bridge": requires } } }));
+      }
+      for (const dir of managedFirst ? [managed, bundled] : [bundled, managed]) await (manager as any).discoverDirectory(dir, "demo");
+      assert.equal(manager.get("demo")!.record.path, bundled);
+      assert.equal(manager.get("demo")!.record.status, "discovered");
+    } finally { await rm(root, { recursive: true, force: true }); }
   }
 });

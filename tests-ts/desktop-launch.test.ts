@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { findExecutableInTree, findWindowsExecutable, launchAndWait, terminateOwnedProcess } from "../src-ts/plugins/desktop-launch";
+import { findExecutableInTree, findWindowsExecutable, launchAndWait, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
 
 test("桌面程序发现支持版本子目录和安装器子目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-"));
@@ -80,6 +81,39 @@ test("管理式启动增加独立用户目录并只记录本次启动进程", as
     assert.equal(ownedPid, 4567);
     assert.deepEqual(launchArgs, ["--remote-debugging-port=9229", `--user-data-dir=${join(root, "profile")}`]);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("使用客户端原有用户目录时，管理式启动不覆盖用户数据目录", async () => {
+  const { launchManagedAndWait } = await import("../src-ts/plugins/desktop-launch");
+  let args: string[] = [];
+  const result = await launchManagedAndWait("WorkBuddyAI.exe", ["--remote-debugging-port=9229"], undefined, async () => "connected", 1000, () => {}, (_file, argv) => {
+    args = argv;
+    return { pid: 1234, exitCode: null, signalCode: null, unref() {} };
+  });
+  assert.equal(result, "connected");
+  assert.deepEqual(args, ["--remote-debugging-port=9229"]);
+});
+
+test("Windows 后台清理已有 CDP 桌面进程，保留不同安装路径的同名程序", { skip: process.platform !== "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-kill-desktop-"));
+  const children: ReturnType<typeof spawn>[] = [];
+  try {
+    for (const folder of ["selected", "other"]) {
+      await mkdir(join(root, folder));
+      const executable = join(root, folder, "WorkBuddyAI.exe");
+      await copyFile(join(process.env.SystemRoot!, "System32", "cmd.exe"), executable);
+      const child = spawn(executable, ["/d", "/s", "/c", "ping -n 60 127.0.0.1 >nul & rem --remote-debugging-port=9229"], { windowsHide: true, stdio: "ignore" });
+      await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+      children.push(child);
+    }
+    const pids = await terminateWindowsDesktop(join(root, "selected", "WorkBuddyAI.exe"));
+    assert.deepEqual(pids, [children[0].pid]);
+    process.kill(children[1].pid!, 0);
+    assert.deepEqual(await terminateWindowsDesktop(join(root, "selected", "WorkBuddyAI.exe")), []);
+  } finally {
+    for (const child of children) await terminateOwnedProcess(child);
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("ChatGPT 可执行文件支持显式配置路径", async () => {

@@ -43,9 +43,9 @@
 - 新建：`tests-ts/startup-updater.test.ts`
 
 - [ ] 写测试：核心版本比较、升级命令参数校验、健康检查失败返回回滚结果。
-- [ ] 实现启动前更新：读取当前核心 `package.json`，查询 `mu-agent-bridge`；在 `MAB_STARTUP_UPDATE=1` 且由外部 launcher 调用时下载新 tarball，执行 npm 安装，启动后检查 `/api/health`。
+- [x] 实现启动前更新：全局安装的 `mab start` 查询 `mu-agent-bridge`；发现更新后备份旧包、安装新版本、启动新进程并检查 `/api/health`，失败时恢复旧包。
 - [x] 普通 `mab start` 检查并自动升级托管插件；Windows `start-mab.ps1 -Run` 更新核心包并做健康检查，失败恢复备份。
-- [ ] 运行启动更新测试和 CLI 自检。
+- [x] 运行启动更新测试和 CLI 自检。
 
 ### 任务 4：控制 API 与 abweb 版本管理界面
 

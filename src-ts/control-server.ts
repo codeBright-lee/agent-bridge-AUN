@@ -129,13 +129,13 @@ export class ControlServer {
       }
       if (parts[0] === "api" && parts[1] === "agents" && parts[2] && parts[3] === "v1") {
         const id = decodeURIComponent(parts[2]);
-        if (req.headers["x-evolcore-session-id"] !== undefined && !authorized && !isLoopback(req.socket.remoteAddress)) return this.json(res, 401, { error: "会话身份仅允许已认证或本机调用方使用" });
-        const adapter = new OpenAIAdapter(async (task, _signal, context) => {
-          if (!context) return (await this.options.manager.handle(id, { task })).text;
+        if (["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"].some((name) => req.headers[name] !== undefined) && !authorized && !isLoopback(req.socket.remoteAddress)) return this.json(res, 401, { error: "会话身份仅允许已认证或本机调用方使用" });
+        const adapter = new OpenAIAdapter(async (task, _signal, context, onMessage) => {
+          if (!context) return (await this.options.manager.handle(id, { task, ...(onMessage ? { onMessage } : {}) })).text;
           // 客户端标识只在认证调用方或本机信任范围内生效，不能直接恢复其他入口的会话。
           const caller = authorized ? createHash("sha256").update(authorization!).digest("hex") : "loopback";
           const sessionId = `openai:${createHash("sha256").update(JSON.stringify([caller, id, context.agentAid ?? "", context.peerId ?? "", context.sessionId])).digest("hex")}`;
-          return (await this.options.manager.handle(id, { task, sessionId })).text;
+          return (await this.options.manager.handle(id, { task, sessionId, ...(onMessage ? { onMessage } : {}) })).text;
         }, { model: id, prefix: `/api/agents/${encodeURIComponent(id)}/v1`, onExchange: (direction, text, peer, aid) => this.options.manager.recordMessage(id, direction, text, peer, aid) });
         await adapter.handle(req, res); return;
       }
@@ -196,6 +196,7 @@ export class ControlServer {
         const result = await identity.create(body.aid, body.ownerAid);
         return this.json(res, result.status === "等待 Owner 确认" ? 202 : result.status === "existing" ? 200 : 201, result);
       }
+      if (method === "GET" && url.pathname === "/api/agents/availability") return this.json(res, 200, { agents: await this.options.manager.availableAgents() });
       if (method === "GET" && url.pathname === "/api/plugins") return this.json(res, 200, { ok: true, plugins: this.options.manager.list() });
       if (method === "GET" && url.pathname === "/api/plugins/catalog") return this.json(res, 200, { ok: true, plugins: await this.options.manager.searchPackages(url.searchParams.get("q") ?? "") });
       if (method === "GET" && url.pathname === "/api/routes") return this.json(res, 200, []);
@@ -204,6 +205,7 @@ export class ControlServer {
         if (method === "POST" && parts[3] === "start") { await this.options.manager.start(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "stop") { await this.options.manager.stop(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "reload") { await this.options.manager.reload(id); return this.json(res, 200, { ok: true }); }
+        if (method === "POST" && parts[3] === "restart-desktop") { await this.options.manager.restartDesktop(id); return this.json(res, 200, { ok: true }); }
         if (method === "POST" && parts[3] === "update") { const body = await this.body(req) as { packageName?: string; version?: string }; return this.json(res, 200, { ok: true, plugin: await this.options.manager.upgradePackage(id, body.packageName, body.version) }); }
         if (method === "POST" && parts[3] === "download") { const body = await this.body(req) as { packageName?: string; version?: string }; return this.json(res, 200, { ok: true, path: await this.options.manager.downloadPackage(body.packageName ?? `agent-bridge-${id}`, body.version) }); }
         if (method === "DELETE" && parts.length === 3) { await this.options.manager.uninstall(id); return this.json(res, 200, { ok: true }); }
@@ -214,9 +216,10 @@ export class ControlServer {
           if (body.aid && (id === "dsh" || id === "qwenwork") && this.options.manager.get(id)?.record.status !== "ready") return this.json(res, 409, { error: "插件未启动" });
           const identity = this.identity();
           if (body.aid && !identity) return this.json(res, 409, { error: "请先安装并启动 AUN 插件，才能关联 AID" });
+          if (!body.aid && identity) return this.json(res, 400, { error: "请使用 AUN 身份页指定要解除关联的 AID" });
           try {
             if (identity) await identity.bind(id, body.aid, this.address!.port);
-            await this.options.manager.setAid(id, body.aid);
+            else await this.options.manager.setAid(id, body.aid);
             this.options.manager.log("info", "AID 关联已保存", { aid: body.aid, pluginId: id });
           } catch (error) { this.options.manager.log("error", "AID 关联失败", { aid: body.aid, pluginId: id, error: error instanceof Error ? error.message : String(error) }); throw error; }
           return this.json(res, 200, { ok: true });

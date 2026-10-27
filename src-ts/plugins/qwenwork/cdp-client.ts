@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { recoverCdpDraft } from "../cdp-draft";
-import type { AgentAttachment, AgentResponse } from "../../agent";
+import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
+import { AgentOperationError } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
@@ -89,12 +90,13 @@ export interface QwenClient {
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
-  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[]): Promise<AgentResponse>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
   healthCheck?(): Promise<void>;
   chatHeartbeat?(): Promise<void>;
   createSession?(name?: string): Promise<void>;
+  queryHistory?(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown>;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
@@ -212,56 +214,97 @@ export class QwenCdpClient implements QwenClient {
     return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
   }
 
-  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[]): Promise<AgentResponse> {
-    validateAttachments(attachments);
-    if (expectedReply) {
-      const draft = await this.evaluate(`document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? ''`);
-      if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
-    }
-    await this.ensureVisible();
-    await this.recoverDraft();
-    const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
-    if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
-    const snapshot = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
-    const before = JSON.parse(snapshot || "[]") as AssistantMessage[];
-    const beforeIds = new Set(before.map((message) => message.id).filter((id): id is string => Boolean(id)));
-    const focused = await this.evaluate(`(() => {
-      const element = document.querySelector(${JSON.stringify(inputSelector)});
-      if (!element) return false;
-      element.focus();
-      return true;
-    })()`);
-    if (!focused) throw new Error("千问输入框未找到");
-    const addedIds = attachments?.length ? await this.injectAttachments(attachments) : [];
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+    let stage = "准备千问办公桌面任务";
+    let code = "QWEN_TASK_FAILED";
     try {
-      await this.cdp("Input.insertText", { text });
-      const sent = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); const button = document.querySelector('button[aria-label="发送消息"]'); if (!input || input.innerText.trim() !== ${JSON.stringify(text.trim())} || !button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
-      if (sent !== true) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
-      await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
-    } catch (error) {
-      // CDP 断开时清理也可能失败，保留最初的发送错误。
-      try { await this.cleanupAttachments(addedIds); } catch { /* 清理失败不能覆盖原错。 */ }
-      throw error;
-    }
-    const sessionUrl = String(await this.evaluate("location.href"));
-    let previousReply = "";
-    let stablePolls = 0;
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      await wait(2_000, signal);
-      const messagesJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
-      const fresh = freshAssistantMessages(beforeIds, JSON.parse(messagesJson || "[]") as AssistantMessage[]);
-      const reply = fresh.at(-1)?.text.trim() ?? "";
-      stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
-      previousReply = reply;
-      if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("千问生成接口不可用");
-      const generating = await this.evaluate(`Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]'))`);
-      if (!generating && (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3)) {
-        const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl);
-        return { text: reply, ...(attachments.length ? { attachments } : {}) };
+      validateAttachments(attachments);
+      if (expectedReply) {
+        const draft = await this.evaluate(`document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? ''`);
+        if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
       }
+      await this.ensureVisible();
+      await this.recoverDraft();
+      const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
+      if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
+      const snapshot = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
+      const before = JSON.parse(snapshot || "[]") as AssistantMessage[];
+      const beforeIds = new Set(before.map((message) => message.id).filter((id): id is string => Boolean(id)));
+      const focused = await this.evaluate(`(() => {
+        const element = document.querySelector(${JSON.stringify(inputSelector)});
+        if (!element) return false;
+        element.focus();
+        return true;
+      })()`);
+      if (!focused) throw new Error("千问输入框未找到");
+      stage = "向千问办公上传入站附件（任务尚未提交）";
+      const addedIds = attachments?.length ? await this.injectAttachments(attachments) : [];
+      stage = "向千问办公提交任务（尚未确认发送）";
+      code = "QWEN_SUBMIT_FAILED";
+      try {
+        await this.cdp("Input.insertText", { text });
+        const sent = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); const button = document.querySelector('button[aria-label="发送消息"]'); if (!input || input.innerText.trim() !== ${JSON.stringify(text.trim())} || !button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+        if (sent !== true) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
+        await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
+      } catch (error) {
+        // CDP 断开时清理也可能失败，保留最初的发送错误。
+        try { await this.cleanupAttachments(addedIds); } catch { /* 清理失败不能覆盖原错。 */ }
+        throw error;
+      }
+      const sessionUrl = String(await this.evaluate("location.href"));
+      stage = "等待千问办公回复（任务已提交，桌面未被停止）";
+      code = "QWEN_REPLY_FAILED";
+      let previousReply = "";
+      let stablePolls = 0;
+      const forwarded = new Set<string>();
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        await wait(2_000, signal);
+        const messagesJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
+        const fresh = freshAssistantMessages(beforeIds, JSON.parse(messagesJson || "[]") as AssistantMessage[]);
+        const reply = fresh.at(-1)?.text.trim() ?? "";
+        stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
+        previousReply = reply;
+        if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("QWEN_REMOTE_ERROR：千问生成接口不可用；桌面仅返回通用错误，未提供服务端错误码；CDP 仍连接，未重启或重新提交任务");
+        const generating = await this.evaluate(`Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]'))`);
+        if (!generating && (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3)) {
+          stage = "读取千问办公已完成任务的产物（尚未上传 AUN FS）";
+          code = "QWEN_ARTIFACT_READ_FAILED";
+          const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl);
+          return { text: reply, ...(attachments.length ? { attachments } : {}) };
+        }
+        if (onMessage && generating && reply && stablePolls >= 1 && !forwarded.has(reply) && !isQwenApiUnavailableReply(reply)) {
+          await onMessage(reply);
+          forwarded.add(reply);
+        }
+      }
+      const permission = await this.permissionStatus(sessionUrl);
+      throw new Error(permission ?? `QWEN_REPLY_TIMEOUT：千问办公 UI 超时未返回回复（已等待 ${Math.round(timeoutMs / 1000)} 秒）；桌面任务未被停止`);
+    } catch (error) {
+      if (error instanceof AgentOperationError) throw error;
+      throw new AgentOperationError(code, stage, error);
     }
-    throw new Error("千问办公 UI 超时未返回回复");
+  }
+
+  private async permissionStatus(sessionUrl: string): Promise<string | undefined> {
+    try {
+      if (await this.evaluate("typeof window !== 'undefined' && Boolean(window.electronTRPC)") !== true) return;
+      const chatId = new URL(sessionUrl).searchParams.get("chat");
+      if (!chatId) return;
+      const response = await this.trpc("agent.getAllStreamingStates", "query", {}) as { result?: { data?: { json?: unknown } } };
+      const states = response.result?.data?.json;
+      if (!Array.isArray(states)) return;
+      for (const state of states) {
+        if (typeof state?.chatId !== "string" || !chatId.endsWith(state.chatId) || !state.chatId || !Array.isArray(state.pendingInteractions)) continue;
+        for (const interaction of state.pendingInteractions) {
+          if (interaction?.kind !== "permission") continue;
+          const input = interaction.toolInput;
+          const details = [interaction.toolName, input?.operation, input?.path].filter(value => typeof value === "string").join(" · ");
+          return `QWEN_PERMISSION_REQUIRED：千问办公正在等待权限确认（${details}）；请在千问桌面中确认或拒绝，当前任务未被停止`;
+        }
+      }
+    } catch { /* 旧版客户端不支持该只读接口时，保留原始超时信息。 */ }
+    return;
   }
 
   private async injectAttachments(items: readonly AgentAttachment[]): Promise<string[]> {
@@ -445,11 +488,16 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async ensureVisible(): Promise<void> {
-    await this.evaluate(`(async () => {
+    try { await this.evaluate(`(async () => {
       if (document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
       // 隐藏窗口会暂停消息渲染，使桌面端的提交前检查一直等不到确认。
       if (document.hidden && typeof window.desktopApi?.focusMainWindow === 'function') await window.desktopApi.focusMainWindow();
-    })()`);
+    })()`); } catch (error) {
+      let permission: string | undefined;
+      try { permission = await this.permissionStatus(String(await this.evaluate("location.href"))); } catch { /* 断线时保留原始错误。 */ }
+      if (permission) throw new Error(permission);
+      throw error;
+    }
   }
 
   private recoverDraft(): Promise<void> {
@@ -472,7 +520,11 @@ export class QwenCdpClient implements QwenClient {
 
   private async evaluate(expression: string): Promise<unknown> {
     const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    if (response.result?.exceptionDetails) throw new Error(`页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`);
+    if (response.error) throw new Error(`千问 CDP Runtime.evaluate 失败：${response.error.message ?? response.error.code}`);
+    if (response.result?.exceptionDetails) {
+      const details = response.result.exceptionDetails;
+      throw new Error(`千问页面 JS 异常：${details.exception?.description ?? details.text ?? JSON.stringify(details)}`);
+    }
     return response.result?.result?.value;
   }
 
@@ -493,6 +545,14 @@ export class QwenCdpClient implements QwenClient {
       if (encoded && encoded !== "null") return JSON.parse(String(encoded));
     }
     throw new Error(`tRPC ${path} 超时`);
+  }
+
+  /** 仅开放已核实的会话历史只读查询，不允许从历史 provider 调用 mutation。 */
+  async queryHistory(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown> {
+    const result = await this.trpc(path, "query", input);
+    const envelope = result as { result?: { type?: string; data?: { json?: unknown }; error?: { json?: { message?: string } } } };
+    if (envelope?.result?.type === "data") return envelope.result.data?.json;
+    throw new Error(envelope?.result?.error?.json?.message ?? `千问历史查询 ${path} 失败`);
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {

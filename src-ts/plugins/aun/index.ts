@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentRequest, AgentResponse } from "../../agent";
+import { AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
@@ -36,7 +37,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.30", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.34", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -68,7 +69,7 @@ const cliCommands = [
   { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "mab aun default-owner [set <owner-aid>]", examples: ["mab aun default-owner", "mab aun default-owner set owner.agentid.cn"] },
   { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
   { name: "bind", summary: "将 AID 关联到 Agent", usage: "mab aun bind <aid> <plugin-id>", examples: ["mab aun bind new.agentid.cn qwenwork"] },
-  { name: "unbind", summary: "解除 Agent 与 AID 的关联", usage: "mab aun unbind <plugin-id>", examples: ["mab aun unbind qwenwork"] },
+  { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "mab aun unbind <aid>", examples: ["mab aun unbind old.agentid.cn"] },
 ];
 
 class AunCommandError extends Error {
@@ -144,10 +145,11 @@ export class AunPlugin implements Plugin {
   readonly identity: ChannelIdentity = {
     list: async () => {
       const own = new Set([...this.createdAids, ...this.legacyCreatedAids]);
+      const known = new Set([...this.clients.keys(), ...this.listStoreAids()]);
       return {
-        evolcore: [...this.clients.keys()].filter((aid) => !own.has(aid)).sort(),
-        muAgentBridge: [...this.clients.keys()].filter((aid) => own.has(aid)).sort(),
-        localMuAgentBridge: [...own].filter((aid) => !this.clients.has(aid)).sort(),
+        evolcore: [...known].filter((aid) => !own.has(aid)).sort(),
+        muAgentBridge: [...known].filter((aid) => own.has(aid)).sort(),
+        localMuAgentBridge: [...own].filter((aid) => !known.has(aid)).sort(),
       };
     },
     create: async (aid, owner) => {
@@ -178,37 +180,67 @@ export class AunPlugin implements Plugin {
       } finally { this.creating = false; }
     },
     bind: async (pluginId, aid, _port) => {
+      if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
+      if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
+      const previous = this.bindings;
+      const previousTimes = this.bindingTimes;
+      const connection = this.clients.get(aid);
+      const hadIdentity = this.identities.has(aid);
+      const hadSubscription = Boolean(connection?.subscription);
+      try {
+        const loaded = this.store!.load(aid);
+        if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
+        this.identities.add(aid);
+        if (!connection) await this.connectAid(aid);
+        if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
+        this.bindings = { ...previous, [aid]: pluginId };
+        this.bindingTimes = { ...previousTimes, [aid]: new Date().toISOString() };
+        this.subscribeAid(aid);
+        await this.persist();
+      } catch (error) {
+        this.bindings = previous; this.bindingTimes = previousTimes;
+        this.config.bindings = previous; this.config.binding_times = previousTimes;
+        if (!hadIdentity) this.identities.delete(aid);
+        this.config.identities = [...this.identities].sort();
+        if (!hadSubscription) {
+          this.clients.get(aid)?.subscription?.unsubscribe();
+          if (connection) connection.subscription = undefined;
+        }
+        if (!connection) {
+          try { await this.clients.get(aid)?.client.close(); }
+          catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
+          finally {
+            this.clients.delete(aid);
+            if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
+          }
+        }
+        this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) });
+        throw error;
+      }
+      this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+    },
+    unbind: async (pluginId, aid) => {
+      if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
+      if (this.bindings[aid] !== pluginId) throw new Error("指定 AID 当前未关联到该 Agent");
+      if ([...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new Error("该 AID 正在处理消息，请等待任务完成后再解绑");
       const previous = this.bindings;
       const previousTimes = this.bindingTimes;
       this.bindings = { ...previous };
       this.bindingTimes = { ...previousTimes };
-      try {
-      if (aid) {
-        if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
-        if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
-        if (this.identities.has(aid) || this.legacyCreatedAids.has(aid)) {
-          if (!this.clients.has(aid)) await this.connectAid(aid);
-          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
-          this.bindings[aid] = pluginId;
-        } else {
-          // 本地身份由插件直接接管，不再通过 ec 配置路由。
-          const loaded = this.store!.load(aid);
-          if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
-          this.identities.add(aid);
-          if (!this.clients.has(aid)) await this.connectAid(aid);
-          if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
-          for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
-          this.bindings[aid] = pluginId;
-        }
-      } else {
-        for (const [identity, target] of Object.entries(this.bindings)) if (target === pluginId) { delete this.bindings[identity]; delete this.bindingTimes[identity]; }
+      delete this.bindings[aid];
+      delete this.bindingTimes[aid];
+      try { await this.persist(); }
+      catch (error) { this.bindings = previous; this.bindingTimes = previousTimes; this.config.bindings = previous; this.config.binding_times = previousTimes; throw error; }
+      const connection = this.clients.get(aid);
+      connection?.subscription?.unsubscribe();
+      try { await connection?.client.close(); }
+      catch (error) { this.context?.logger.warn("AUN 解绑已完成，关闭连接失败", { aid, pluginId, error: safeError(error) }); }
+      finally {
+        this.clients.delete(aid);
+        if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
       }
-      if (aid) this.bindingTimes[aid] = new Date().toISOString();
-      await this.persist();
-      } catch (error) { this.bindings = previous; this.bindingTimes = previousTimes; this.config.bindings = previous; this.config.binding_times = previousTimes; this.context?.logger.error("AUN 身份关联失败", { aid, pluginId, error: safeError(error) }); throw error; }
-      this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+      this.context?.logger.info("AUN 单个身份关联已解除", { aid, pluginId });
     },
   };
 
@@ -223,6 +255,7 @@ export class AunPlugin implements Plugin {
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
     this.config = { ...context.config };
+    this.identities.clear();
     this.legacyCreatedAids.clear();
     this.createdAids.clear();
     try {
@@ -234,7 +267,7 @@ export class AunPlugin implements Plugin {
     for (const aid of Array.isArray(this.config.created_aids) ? this.config.created_aids : []) {
       if (typeof aid === "string" && aidPattern.test(aid)) this.createdAids.add(aid);
     }
-    for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from", "agent_plugin"]) {
+    for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
     if (this.config.verify_ssl !== undefined && typeof this.config.verify_ssl !== "boolean") throw new Error("verify_ssl 必须是布尔值");
@@ -250,6 +283,7 @@ export class AunPlugin implements Plugin {
       ["POST", "/api/plugins/aun/aid", this.createAid],
       ["GET", "/api/plugins/aun/identities", this.listIdentities],
       ["POST", "/api/plugins/aun/bind", this.bindAgent],
+      ["POST", "/api/plugins/aun/unbind", this.unbindAgent],
       ["POST", "/api/plugins/aun/settings", this.saveSettings],
       ["GET", "/api/plugins/aun/commands", this.listCommands],
       ["POST", "/api/plugins/aun/commands", this.runCommand],
@@ -263,12 +297,22 @@ export class AunPlugin implements Plugin {
     }
     if (this.aid) this.identities.add(this.aid);
     this.acceptingMessages = true;
-    for (const aid of this.identities) await this.connectAid(aid);
-    // 密钥库中的其余 AID 也自动连接：不再依赖 ec 或 EvolCore 进程
-    for (const aid of this.listStoreAids()) {
-      this.identities.add(aid);
-      if (!this.clients.has(aid)) await this.connectAid(aid);
+    // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
+    for (const aid of Object.keys(this.bindings)) {
+      const target = this.bindings[aid];
+      if (!target || !context.pluginStatus(target)) {
+        context.logger.warn("AUN 跳过目标插件不存在的旧绑定，未连接身份", { aid, agentPlugin: target });
+        continue;
+      }
+      if (context.pluginStatus(target) !== "ready") context.logger.warn("AUN 恢复已有显式绑定，目标插件尚未就绪；关联保持不变", { aid, agentPlugin: target, status: context.pluginStatus(target) });
+      if (aidPattern.test(aid)) await this.connectAid(aid);
     }
+  }
+
+  private subscribeAid(aid: string): void {
+    const connection = this.clients.get(aid);
+    if (!connection || connection.subscription || !this.bindings[aid]) return;
+    connection.subscription = connection.client.on("message.received", (payload) => this.onMessage(payload, aid));
   }
 
   private async connectAid(aid: string): Promise<string | undefined> {
@@ -277,7 +321,7 @@ export class AunPlugin implements Plugin {
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
       const client = new this.sdk!.AUNClient(loaded.data.aid);
-      const subscription = this.identities.has(aid) || this.legacyCreatedAids.has(aid)
+      const subscription = this.bindings[aid]
         ? client.on("message.received", (payload) => this.onMessage(payload, aid))
         : undefined;
       try { await client.connect(); }
@@ -404,9 +448,9 @@ export class AunPlugin implements Plugin {
     try {
       let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
       const body = JSON.parse(raw || "{}");
-      for (const key of ["agent_plugin", "allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
+      for (const key of ["allow_from", "aun_path"]) if (typeof body[key] !== "string") return this.json(response, 400, { error: `${key} 必须是字符串` });
       if (body.encryption_seed !== undefined && typeof body.encryption_seed !== "string") return this.json(response, 400, { error: "encryption_seed 必须是字符串" });
-      this.config = { ...this.config, agent_plugin: body.agent_plugin, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
+      this.config = { ...this.config, allow_from: body.allow_from, aun_path: body.aun_path, ...(body.encryption_seed ? { encryption_seed: body.encryption_seed } : {}) };
       await this.persist(); this.context?.logger.info("AUN 通道配置已保存"); this.json(response, 200, { ok: true });
     } catch (error) { this.context?.logger.warn("AUN 通道配置失败", { error: safeError(error) }); this.json(response, 400, { error: safeError(error) }); }
   };
@@ -421,6 +465,19 @@ export class AunPlugin implements Plugin {
       if (!aidPattern.test(aid) || !/^[a-z][a-z0-9-]{1,63}$/.test(pluginId) || !Number.isInteger(port) || port < 1 || port > 65535) return this.json(response, 400, { error: "关联参数无效" });
       await this.identity.bind(pluginId, aid, port);
       this.json(response, 200, { ok: true });
+    } catch (error) { this.json(response, 400, { error: safeError(error) }); }
+  };
+
+  private unbindAgent: PluginHttpHandler = async (request, response) => {
+    try {
+      let raw = ""; for await (const chunk of request) { raw += chunk; if (raw.length > 65536) throw new Error("请求内容过大"); }
+      const body = JSON.parse(raw || "{}");
+      const aid = typeof body.aid === "string" ? body.aid.trim() : "";
+      if (!aidPattern.test(aid)) return this.json(response, 400, { error: "AID 格式无效" });
+      const pluginId = this.bindings[aid];
+      if (!pluginId) return this.json(response, 404, { error: "指定 AID 当前未关联 Agent" });
+      await this.identity.unbind(pluginId, aid, Number(this.context?.runtime?.ports?.aun ?? 0));
+      this.json(response, 200, { ok: true, aid, pluginId });
     } catch (error) { this.json(response, 400, { error: safeError(error) }); }
   };
 
@@ -476,28 +533,27 @@ export class AunPlugin implements Plugin {
       if (!aidPattern.test(aid)) throw new AunCommandError("AID 格式无效");
       this.validatePluginId(pluginId);
       await this.requireAgent(pluginId);
-      const replacedAids = (await this.agentBindings(pluginId)).filter((previousAid) => previousAid !== aid);
       try { await this.patchAgentAid(pluginId, aid); }
       catch (error) {
         const bindingState = await this.bindingState(pluginId).catch(() => undefined);
         throw new AunCommandError(`AID 关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { aid, agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
       }
       return {
-        message: replacedAids.length ? `AID ${replacedAids.join("、")} 已替换为 ${aid} 并关联到 ${pluginId}` : `AID 已关联到 ${pluginId}`,
-        data: { aid, agent: pluginId, replacedAids },
+        message: `AID ${aid} 已关联到 ${pluginId}`,
+        data: { aid, agent: pluginId },
       };
     }
     if (command === "unbind" && args.length === 1) {
-      const [pluginId] = args;
-      this.validatePluginId(pluginId);
-      await this.requireAgent(pluginId, false);
-      const unboundAids = await this.agentBindings(pluginId);
-      try { await this.patchAgentAid(pluginId, ""); }
+      const [aid] = args;
+      if (!aidPattern.test(aid)) throw new AunCommandError("AID 格式无效");
+      const pluginId = this.bindings[aid];
+      if (!pluginId) throw new AunCommandError("指定 AID 当前未关联 Agent");
+      try { await this.identity.unbind(pluginId, aid, 0); }
       catch (error) {
         const bindingState = await this.bindingState(pluginId).catch(() => undefined);
-        throw new AunCommandError(`解除关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
+        throw new AunCommandError(`解除关联请求失败，已回读当前状态：${safeError(error)}`, error instanceof AunCommandError ? error.statusCode : 502, { aid, agent: pluginId, ...(bindingState ? { bindingState } : { bindingState: "unknown" }) });
       }
-      return { message: `已解除 ${pluginId} 的 AID 关联`, data: { agent: pluginId, unboundAids } };
+      return { message: `已解除 AID ${aid} 与 ${pluginId} 的关联`, data: { aid, agent: pluginId } };
     }
     if (!["status", "list", "agents", "default-owner", "create", "bind", "unbind"].includes(command ?? "")) throw new AunCommandError(`未知 AUN 命令：${command ?? ""}`);
     throw new AunCommandError(`AUN 命令参数无效：${command}`);
@@ -537,10 +593,8 @@ export class AunPlugin implements Plugin {
     const created = await this.createIdentity(aid, owner);
     const data = { created: true, aid, connection: created.connection ?? "ready" };
     if (created.connection !== "ready") throw new AunCommandError("AID 已创建，但连接失败；请先执行 mab aun list 确认，不要重试创建", 502, { ...data, connectionError: created.connectionError });
-    let replacedAids: string[] = [];
     if (agent) {
       try {
-        replacedAids = (await this.agentBindings(agent)).filter((previousAid) => previousAid !== aid);
         await this.patchAgentAid(agent, aid);
       }
       catch (error) {
@@ -549,8 +603,8 @@ export class AunPlugin implements Plugin {
       }
     }
     return {
-      message: agent ? (replacedAids.length ? `AID ${replacedAids.join("、")} 已替换为 ${aid} 并关联到 ${agent}` : `AID 已创建并关联到 ${agent}`) : "AID 已创建并连接",
-      data: { ...data, ...(agent ? { agent, replacedAids } : {}) },
+      message: agent ? `AID 已创建并关联到 ${agent}` : "AID 已创建并连接",
+      data: { ...data, ...(agent ? { agent } : {}) },
     };
   }
 
@@ -603,13 +657,13 @@ export class AunPlugin implements Plugin {
     };
   }
 
-  private async controlRequest(path: string, method: "GET" | "PATCH" = "GET", body?: unknown): Promise<Record<string, unknown>> {
+  private async controlRequest(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown): Promise<Record<string, unknown>> {
     const result = await this.controlPayload(path, method, body);
     if (result.ok !== true) throw new AunCommandError("本机控制 API 响应未确认操作成功", 502);
     return result;
   }
 
-  private async controlPayload(path: string, method: "GET" | "PATCH" = "GET", body?: unknown): Promise<Record<string, unknown>> {
+  private async controlPayload(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown): Promise<Record<string, unknown>> {
     const base = this.controlUrl();
     let response: Response;
     try {
@@ -617,7 +671,7 @@ export class AunPlugin implements Plugin {
         method,
         headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(method === "PATCH" ? 120_000 : 5000),
         redirect: "error",
       });
     } catch (error) { throw new AunCommandError(`本机控制 API 请求失败：${safeError(error)}`, 502); }
@@ -669,7 +723,8 @@ export class AunPlugin implements Plugin {
   };
 
   private async onMessage(payload: unknown, aid: string): Promise<void> {
-    if (!this.acceptingMessages) return;
+    const agentPlugin = this.bindings[aid];
+    if (!this.acceptingMessages || !agentPlugin) return;
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message || !this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
@@ -679,7 +734,7 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
       return;
     }
-    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => this.processMessage(message, aid));
+    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => this.processMessage(message, aid, agentPlugin));
     this.pendingMessages.set(sourceKey, current);
     try { await current; }
     finally {
@@ -687,12 +742,20 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async processMessage(message: NormalizedAunMessage, aid: string): Promise<void> {
-    let replyAttempted = false;
+  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<void> {
+    let deliveryFailed = false;
+    const trace = { aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
+    this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client;
     let attachments = [] as import("../../agent").AgentAttachment[];
     let uploadedItems: readonly import("../../agent").AgentAttachment[] | undefined;
     let uploadedRefs: Array<Record<string, unknown>> | undefined;
+    if (this.context?.pluginStatus(agentPlugin) !== "ready") {
+      this.context?.logger.warn("AUN 关联 Agent 尚未就绪，消息未转发", { aid, agentPlugin, status: this.context?.pluginStatus(agentPlugin) });
+      try { await this.sendText(aid, message.peerId, `绑定的 Agent 插件 ${agentPlugin} 尚未就绪，消息未转发；AID 关联保持不变。`, message.threadId); }
+      catch (error) { this.context?.logger.warn("AUN Agent 未就绪提示发送失败", { aid, agentPlugin, error: safeError(error) }); }
+      return;
+    }
     try {
       if (message.attachmentError) throw new Error(message.attachmentError);
       if (message.attachments?.length) {
@@ -700,28 +763,33 @@ export class AunPlugin implements Plugin {
         attachments = await downloadAunAttachments({ storage: client.storage }, message.attachments);
       }
     } catch (error) {
-      this.context?.logger.warn("AUN 附件下载失败", { error: safeError(error), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
-      try { await this.sendText(aid, message.peerId, `附件接收失败：${safeError(error)}`, message.threadId); } catch { /* 尽力反馈 */ }
+      this.context?.logger.warn("AUN 附件下载失败", { ...trace, stage: "下载入站附件", error: safeError(errorDetails(error)), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
+      try { await this.sendText(aid, message.peerId, `附件接收失败：下载入站附件失败：${safeError(errorDetails(error))}`, message.threadId); } catch { /* 尽力反馈 */ }
       return;
     }
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       ...(attachments.length ? { attachments } : {}),
-      agentPlugin: this.bindings[aid] || (typeof this.config.agent_plugin === "string" && this.config.agent_plugin.trim() ? this.config.agent_plugin.trim() : "qwenwork"),
+      agentPlugin,
       reply: async (text) => {
         if (!text.trim()) return;
-        replyAttempted = true;
-        await this.sendText(aid, message.peerId, text, message.threadId);
+        try {
+          await this.sendText(aid, message.peerId, text, message.threadId);
+          this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
+        } catch (error) {
+          deliveryFailed = true;
+          throw new AgentOperationError("AUN_TEXT_SEND_FAILED", "发送 AUN 文本消息（结果未确认，不自动重发）", error);
+        }
       },
       replyAttachments: async (items, text) => {
         if (!items.length) return;
-        replyAttempted = true;
         let sent = 0;
         let groupsCount = 0;
         let sending = false;
         try {
           if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
           const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
+          this.context?.logger.info("AUN FS 文件上传与授权完成", { ...trace, stage: "上传并授权附件", files: items.map(item => ({ filename: item.filename, sizeBytes: item.data.byteLength })) });
           if (!uploadedRefs || uploadedItems !== items) { uploadedItems = items; uploadedRefs = refs; }
           const groups = new Map<string, typeof refs>();
           for (const [index, item] of items.entries()) {
@@ -738,23 +806,30 @@ export class AunPlugin implements Plugin {
             sending = true;
             // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
             await client.call("message.send", { to: message.peerId, payload, encrypt: true });
+            this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
             sending = false;
             sent++;
           }
         } catch (error) {
+          deliveryFailed = true;
+          const failure = sending ? new AgentOperationError("AUN_ATTACHMENT_SEND_FAILED", "发送 AUN 附件消息（FS 上传已完成）", error) : error;
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(error)}`, message.threadId); } catch { /* 尽力反馈 */ }
-          throw error;
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}`, message.threadId); } catch { /* 尽力反馈 */ }
+          throw failure;
         }
       },
     };
-    try { await this.ingress!.publish(channelMessage); }
+    try {
+      this.context?.logger.info("AUN 开始调用 Agent", { ...trace, stage: "调用 Agent" });
+      await this.ingress!.publish(channelMessage);
+      this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
+    }
     catch (error) {
-      this.context?.logger.warn("AUN 消息处理失败", { error: safeError(error) });
-      if (!replyAttempted) {
+      this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
+      if (!deliveryFailed) {
         const action = attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
-        try { await channelMessage.reply(`${action}：${safeError(error)}`); }
-        catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(replyError) }); }
+        try { await channelMessage.reply(`${action}：${safeError(errorDetails(error))}`); }
+        catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { ...trace, stage: "发送最终错误消息", error: safeError(errorDetails(replyError)) }); }
       }
     }
   }
@@ -786,7 +861,7 @@ export class AunPlugin implements Plugin {
 export default AunPlugin;
 
 function safeError(error: unknown): string {
-  return redact(error instanceof Error ? error.message : String(error)).slice(0, 240);
+  return redact(error instanceof Error ? error.message : String(error));
 }
 
 async function readResponse(response: Response, limit: number): Promise<string> {

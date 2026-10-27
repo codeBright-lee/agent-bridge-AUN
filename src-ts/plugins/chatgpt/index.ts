@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.9",
+  version: "1.0.11",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",

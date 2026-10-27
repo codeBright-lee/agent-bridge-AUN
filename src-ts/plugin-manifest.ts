@@ -2,7 +2,7 @@ import { resolve, relative, isAbsolute, sep } from "node:path";
 import { AgentError } from "./agent";
 
 export type PluginType = "agent" | "channel" | "management" | "other";
-export interface PluginManifest { id: string; version: string; displayName?: string; type?: PluginType; entry: string; apiVersion: string; process?: "in-process" | "isolated"; capabilities: string[]; configSchema?: string; routes?: string[]; dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string; }
+export interface PluginManifest { id: string; version: string; displayName?: string; type?: PluginType; executionMode?: "cli" | "cdp"; entry: string; apiVersion: string; process?: "in-process" | "isolated"; capabilities: string[]; configSchema?: string; routes?: string[]; dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string; }
 const semver = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const httpUrl = /^https?:\/\/.+$/;
 export function validateManifest(value: unknown, baseDir?: string): PluginManifest {
@@ -14,6 +14,7 @@ export function validateManifest(value: unknown, baseDir?: string): PluginManife
   if (!m.apiVersion || m.apiVersion !== "1") throw new AgentError("unsupported plugin apiVersion");
   if (!Array.isArray(m.capabilities) || m.capabilities.some((c) => typeof c !== "string" || !c.trim())) throw new AgentError("invalid plugin capabilities");
   if (m.type && !["agent", "channel", "management", "other"].includes(m.type)) throw new AgentError("invalid plugin type");
+  if (m.executionMode !== undefined && m.executionMode !== "cli" && m.executionMode !== "cdp") throw new AgentError("插件运行方式无效");
   const inferredType: PluginType = m.capabilities.includes("channel") ? "channel" : m.capabilities.includes("chat") ? "agent" : m.capabilities.includes("management") ? "management" : "other";
   if (m.type && inferredType !== "other" && m.type !== inferredType) throw new AgentError("插件类型与能力不匹配");
   if (m.process && m.process !== "in-process" && m.process !== "isolated") throw new AgentError("invalid plugin process");
@@ -24,5 +25,5 @@ export function validateManifest(value: unknown, baseDir?: string): PluginManife
     const root = resolve(baseDir); const target = resolve(root, m.entry); const rel = relative(root, target);
     if (isAbsolute(m.entry) || rel.startsWith(`..${sep}`) || rel === "..") throw new AgentError("plugin entry path escapes plugin directory");
   }
-  return { id: m.id, version: m.version, displayName: m.displayName ?? m.id, type: m.type ?? inferredType, entry: m.entry, apiVersion: m.apiVersion, process: m.process ?? "in-process", capabilities: [...m.capabilities], configSchema: m.configSchema, routes: m.routes, ...(m.dependencies ? { dependencies: { ...m.dependencies } } : {}), ...(m.managementPage ? { managementPage: m.managementPage } : {}), ...(m.clientDownloadUrl ? { clientDownloadUrl: m.clientDownloadUrl } : {}) };
+  return { id: m.id, version: m.version, displayName: m.displayName ?? m.id, type: m.type ?? inferredType, entry: m.entry, apiVersion: m.apiVersion, process: m.process ?? "in-process", capabilities: [...m.capabilities], ...(m.executionMode ? { executionMode: m.executionMode } : {}), configSchema: m.configSchema, routes: m.routes, ...(m.dependencies ? { dependencies: { ...m.dependencies } } : {}), ...(m.managementPage ? { managementPage: m.managementPage } : {}), ...(m.clientDownloadUrl ? { clientDownloadUrl: m.clientDownloadUrl } : {}) };
 }

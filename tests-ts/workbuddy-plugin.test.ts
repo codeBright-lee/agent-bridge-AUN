@@ -2,14 +2,174 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { AgentAttachment } from "../src-ts/agent";
 import test from "node:test";
+
+test("WorkBuddy 恢复会话跳过同 ID 的外层容器，点击内部任务按钮", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let clicked = false;
+  const wrapper = { getAttribute: () => "saved", matches: () => false, closest: () => null, querySelector: () => button };
+  const button = { getAttribute: (name: string) => name === "data-conversation-id" ? "saved" : null, matches: () => true, click: () => { clicked = true; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [wrapper, button] } });
+  client.waitFor = async () => { assert.equal(clicked, true); };
+  await client.activateConversation("saved");
+  assert.equal(clicked, true);
+});
+
+test("WorkBuddy 登录页阻止新建验证任务并提示先登录", async () => {
+  const client = new WorkbuddyCdpClient();
+  let calls = 0;
+  (client as any).evaluate = async () => { calls++; return { loginRequired: true }; };
+  await assert.rejects(() => client.createTask(), /尚未登录.*桌面端登录/);
+  assert.equal(calls, 1);
+});
 import { runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
-import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
+import { WorkbuddyCdpClient, chineseLocaleScript } from "../src-ts/plugins/workbuddy/cdp-client";
+
+test("WorkBuddy 连接只保存中文语言偏好，不重载或导航桌面任务", () => {
+  assert.match(chineseLocaleScript, /CODEBUDDY_IDE_STORAGE_LANG/);
+  assert.match(chineseLocaleScript, /workbuddy-language/);
+  assert.match(chineseLocaleScript, /zh-CN/);
+  const values = new Map<string, string>();
+  runInNewContext(chineseLocaleScript, { localStorage: { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => values.set(key, value) } });
+  assert.equal(values.get("CODEBUDDY_IDE_STORAGE_LANG"), "zh-CN");
+  assert.equal(values.get("workbuddy-language"), "zh-CN");
+});
 
 test("workbuddy CDP 拒绝连接其他应用的调试页面", async () => {
   const client = new WorkbuddyCdpClient({ fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "Other App", webSocketDebuggerUrl: "ws://127.0.0.1:9229/devtools/page/1" }])) });
   await assert.rejects(() => client.connect(), /未找到 WorkBuddy 页面 target/);
+});
+
+test("workbuddy 积分领取只点击免费领取按钮并跳过购买入口", async () => {
+  const clicked: string[] = [];
+  const buttons = [
+    ["每日签到", "每日签到领取积分"], ["领取积分", "积分奖励"], ["限时加购", "积分购买"],
+    ["购买积分", "积分商城"], ["去完成", "每日积分任务"], ["签到", "通知设置"], ["去完成", "充值积分任务"],
+  ].map(([label, context]) => ({
+    innerText: label,
+    textContent: label,
+    ariaLabel: "",
+    title: "",
+    disabled: false,
+    getAttribute: (name: string) => name === "aria-label" ? "" : null,
+    click: () => clicked.push(label),
+    getClientRects: () => [{}],
+    parentElement: { innerText: context, parentElement: null },
+  }));
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; claimDailyPoints(): Promise<{ clicked: string[]; skipped: number }> };
+  internal.evaluate = async (expression) => runInNewContext(expression, {
+    document: { querySelectorAll: () => buttons, querySelector: () => null },
+  });
+  const result = await internal.claimDailyPoints();
+  assert.deepEqual([...result.clicked], ["每日签到", "领取积分", "去完成"]);
+  assert.equal(result.skipped, 3);
+  assert.deepEqual(clicked, ["每日签到", "领取积分", "去完成"]);
+});
+
+test("workbuddy 积分领取先切到 Buddy 加油站并点击每日立即领取", async () => {
+  const clicks: string[] = [];
+  const card = { innerText: "1024 造物挑战开启！" };
+  const action = {
+    innerText: "立即投稿",
+    disabled: false,
+    getAttribute: (name: string) => name === "data-track-props" ? JSON.stringify({ index: 1, type: "notice" }) : null,
+    getClientRects: () => [{}],
+    click: () => clicks.push("action"),
+  };
+  const dots = ["Buddy加油站", "活动通知", "成长计划"].map((label, index) => ({
+    getAttribute: (name: string) => name === "aria-label" ? label : null,
+    click: () => {
+      clicks.push(`dot-${index}`);
+      card.innerText = "Buddy加油站\n每日可领 100 积分";
+      action.innerText = "立即领取";
+      action.getAttribute = (name: string) => name === "data-track-props" ? JSON.stringify({ index: 0, type: "checkin" }) : null;
+    },
+  }));
+  const root = { querySelector: (selector: string) => selector === "#rw" ? card : selector === "#go" ? action : null, querySelectorAll: (selector: string) => selector === ".dot" ? dots : [] };
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; claimDailyPoints(): Promise<{ clicked: string[]; skipped: number }> };
+  internal.evaluate = async expression => runInNewContext(expression, { document: { querySelectorAll: () => [], querySelector: () => ({ shadowRoot: root }) } });
+  const result = await internal.claimDailyPoints();
+  assert.deepEqual([...result.clicked], ["Buddy加油站：立即领取"]);
+  assert.deepEqual(clicks, ["dot-0", "action"]);
+});
+
+test("workbuddy 每日积分调度同一天只执行一次", async () => {
+  let claims = 0;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    claimDailyPoints: async () => { claims++; return { clicked: ["每日签到"], skipped: 0 }; },
+    direct: async () => "回复",
+  };
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-daily-points-"));
+  const plugin = new WorkbuddyPlugin({ client });
+  try {
+    await plugin.activate({ dataDir, config: { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 }, logger: { info() {}, warn() {}, error() {} } });
+    for (let index = 0; index < 100 && claims === 0; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(claims, 1);
+    await plugin.deactivate("stop");
+    const restarted = new WorkbuddyPlugin({ client });
+    await restarted.activate({ dataDir, config: { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 }, logger: { info() {}, warn() {}, error() {} } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(claims, 1);
+    await restarted.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("workbuddy 每日积分检查失败后同一天重启会重试", async () => {
+  let attempts = 0;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    claimDailyPoints: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error("CDP 暂时不可用");
+      return { clicked: ["每日签到"], skipped: 0 };
+    },
+    direct: async () => "回复",
+  };
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-daily-points-retry-"));
+  const config = { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 };
+  const logger = { info() {}, warn() {}, error() {} };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 0; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 1);
+    await first.deactivate("stop");
+    const restarted = new WorkbuddyPlugin({ client });
+    await restarted.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 1; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 2);
+    await restarted.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("workbuddy 只有进入任务入口时重启仍会重试领取", async () => {
+  let attempts = 0;
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    claimDailyPoints: async () => { attempts++; return { clicked: ["去完成"], skipped: 0 }; },
+    direct: async () => "回复",
+  };
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-daily-points-entry-"));
+  const config = { transport: "cdp", dailyPoints: true, dailyPointsHour: 0, dailyPointsMinute: 0 };
+  const logger = { info() {}, warn() {}, error() {} };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 0; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 1);
+    await first.deactivate("stop");
+    const restarted = new WorkbuddyPlugin({ client });
+    await restarted.activate({ dataDir, config, logger });
+    for (let index = 0; index < 100 && attempts === 1; index++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(attempts, 2);
+    await restarted.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
 test("workbuddy 插件通过已连接 CDP 返回桌面端回复", async () => {
@@ -110,6 +270,25 @@ test("workbuddy CDP 产物下载失败不能伪装为纯文本成功", async () 
   await assert.rejects(() => internal.readArtifacts(new Set(["new"])), /产物读取失败/);
 });
 
+test("WorkBuddy 浏览器拒绝 file URL 时由 daemon 读取本轮产物", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "wb-artifact-local-"));
+  const file = join(directory, "打印结果.pdf");
+  const bytes = Buffer.from("%PDF-1.7\n本地文件回传");
+  await writeFile(file, bytes);
+  const card = { getAttribute: () => pathToFileURL(file).href };
+  const message = { getAttribute: () => "new", querySelector: () => null, querySelectorAll: () => [card] };
+  const client = new WorkbuddyCdpClient();
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown>; readArtifacts(ids: Set<string>): Promise<AgentAttachment[]> };
+  internal.evaluate = expression => runInNewContext(expression, { document: { querySelectorAll: () => [message] }, URL, btoa, fetch: async () => { throw new TypeError("Failed to fetch"); } });
+  try {
+    const result = await internal.readArtifacts(new Set(["new"]));
+    assert.equal(result[0].filename, "打印结果.pdf");
+    assert.deepEqual(Buffer.from(result[0].data), bytes);
+    await rm(file);
+    await assert.rejects(internal.readArtifacts(new Set(["new"])), /ENOENT/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test("workbuddy 不回传视频产物，保留图片和普通附件", async () => {
   const client = new WorkbuddyCdpClient();
   const fetched: string[] = [];
@@ -147,7 +326,7 @@ test("workbuddy 默认允许长任务等待一小时并遵守显式超时", asyn
 test("workbuddy CDP 读取当前产物面板隐藏文件时排除旧轮次与其他任务", async () => {
   const client = new WorkbuddyCdpClient();
   const fetched: string[] = [];
-  const artifacts = [
+  const artifacts: Array<Record<string, unknown>> = [
     { uri: "file:///C:/image.png", conversationId: "task-a", requestId: "request-new" },
     { uri: "file:///C:/old.txt", conversationId: "task-a", requestId: "request-old" },
     { uri: "file:///C:/other.txt", conversationId: "task-b", requestId: "request-new" },
@@ -164,6 +343,13 @@ test("workbuddy CDP 读取当前产物面板隐藏文件时排除旧轮次与其
   assert.equal(output[0].filename, "image.png");
   assert.equal(output[0].kind, "image");
   assert.deepEqual(fetched, ["file:///C:/image.png"]);
+  artifacts.push(
+    { uri: "file:///C:/deleted-preview.png", conversationId: "task-a", requestId: "request-new", sourceTool: "WorkspaceWatcher" },
+    { uri: "file:///C:/final.pdf", conversationId: "task-a", requestId: "request-new", sourceTool: "PresentFiles" },
+  );
+  fetched.length = 0;
+  await internal.readArtifacts(new Set(["new"]));
+  assert.deepEqual(fetched, ["file:///C:/final.pdf"]);
 });
 
 test("workbuddy CDP 在读取产物正文前拒绝超大文件", async () => {
@@ -352,6 +538,23 @@ test("workbuddy CDP 执行中的可见消息也回传，不等待最终答案", 
   };
   assert.deepEqual(await internal.waitForReply(new Set(), 4_000, undefined, undefined, "peer", async text => { forwarded.push(text); }), { text: "视频已生成" });
   assert.deepEqual(forwarded, ["请补充视频时长"]);
+});
+
+test("workbuddy 完成后读取桌面会话标识失败，不覆盖最终回复和 PDF", async () => {
+  const output = { kind: "file" as const, filename: "知识梳理单.pdf", contentType: "application/pdf", data: new Uint8Array([1, 2, 3]) };
+  const warnings: Array<{ message: string; fields?: unknown }> = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    direct: async () => "PDF 已整理完成",
+    createTask: async () => undefined,
+    complete: async () => ({ text: "PDF 已整理完成", attachments: [output] }),
+    conversationId: async () => { throw new Error("WorkBuddy 页面 JS 异常：TypeError: Failed to fetch"); },
+  } });
+  await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn(message, fields) { warnings.push({ message, fields }); }, error() {} } });
+  const response = await plugin.handle({ task: "整理成 PDF", sessionId: "session-a" });
+  assert.deepEqual(response, { text: "PDF 已整理完成", attachments: [output], sessionId: "session-a" });
+  assert.match(warnings[0]?.message ?? "", /会话状态同步失败，已保留本轮回复/);
+  assert.match(JSON.stringify(warnings[0]?.fields), /Failed to fetch/);
 });
 
 test("workbuddy CDP 多条可见消息逐条回传，不只取最新一条", async () => {
@@ -551,9 +754,13 @@ test("workbuddy CDP 投递结果丢失时恢复物化路径且不重复 drop", a
   assert.ok(!Object.keys(sandbox).some((key) => key.startsWith("__agentBridgeUpload")));
 });
 
-test("workbuddy 清单使用 CDP 插件能力", () => {
+test("workbuddy 清单使用 CDP 插件能力并保持发布版本一致", async () => {
   assert.equal(workbuddyManifest.id, "workbuddy");
   assert.deepEqual(workbuddyManifest.capabilities, ["chat", "health"]);
+  for (const file of ["packages/workbuddy/package.json", "packages/workbuddy/plugin.json", "plugins/workbuddy/plugin.json"]) {
+    const metadata = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(workbuddyManifest.version, metadata.version, file);
+  }
 });
 
 test("workbuddy CLI 保留普通调用但拒绝未经核验的会话隔离", async () => {
@@ -625,24 +832,21 @@ test("workbuddy CDP 为新会话创建任务并复用同会话", async () => {
   assert.deepEqual(created, ["", ""]);
 });
 
-test("workbuddy 新建失败后拒绝在未知桌面状态续聊，旧会话不支持恢复", async () => {
-  let shouldFail = false;
+test("workbuddy 新建任务失败后同一会话可重试并恢复普通对话", async () => {
+  let shouldFail = true;
   let creates = 0;
+  const calls: string[] = [];
   const plugin = new WorkbuddyPlugin({ client: {
     connect: async () => undefined, close() {}, connected: () => true,
     createTask: async () => { creates++; if (shouldFail) throw new Error("创建失败"); },
-    direct: async (task: string) => task,
+    direct: async (task: string) => { calls.push(task); return `回复:${task}`; },
   } });
   await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
-  await plugin.handle({ task: "a", sessionId: "session-a" });
-  shouldFail = true;
-  await assert.rejects(() => plugin.handle({ task: "b", sessionId: "session-b" }), /创建失败/);
-  await assert.rejects(() => plugin.handle({ task: "继续", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+  await assert.rejects(() => plugin.handle({ task: "首次消息", sessionId: "session-b" }), /创建失败/);
   shouldFail = false;
-  await assert.rejects(() => plugin.handle({ task: "重试", sessionId: "session-b" }), /不支持恢复旧 WorkBuddy 会话/);
-  await plugin.handle({ task: "切换", sessionId: "session-c" });
-  assert.equal(creates, 3);
-  await assert.rejects(() => plugin.handle({ task: "旧会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+  assert.equal((await plugin.handle({ task: "重试普通对话", sessionId: "session-b" })).text, "回复:重试普通对话");
+  assert.equal(creates, 2);
+  assert.deepEqual(calls, ["重试普通对话"]);
 });
 
 test("workbuddy 执行中拒绝会话控制", async () => {
@@ -718,7 +922,7 @@ test("workbuddy CDP 新建核验新身份或空白首页，拒绝旧任务和残
       querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? home && clicked ? [] : [{ className: "_selected_old", getAttribute: () => conversationId }] : [button],
       querySelector: () => editor,
     };
-    const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+    const client = new WorkbuddyCdpClient({ timeoutMs: 50 });
     const evaluator = client as unknown as { evaluate(expression: string): Promise<unknown>; pendingInteraction: unknown; pendingInteractionCleanup?: string[]; cleanupTemporaryFiles(paths: readonly string[]): Promise<void> };
     evaluator.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
     evaluator.pendingInteraction = { prompt: "请选择项目", options: ["项目甲"], sessionId: "old-session" };
@@ -750,6 +954,64 @@ test("workbuddy CDP 新建接受旧任务退回无 ID 落地页及已在落地�
     internal.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "file:///D:/WorkBuddy/index.html?login=private#state" } });
     await client.createTask();
   }
+});
+
+test("workbuddy CDP 等待新建任务入口完成渲染后再点击", async () => {
+  let lookups = 0;
+  let clicked = false;
+  let clickCount = 0;
+  let messages = 1;
+  let conversationId: string | null = "old-conversation";
+  const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, getClientRects: () => [{}], click: () => { clicked = true; clickCount++; messages = 0; conversationId = null; } };
+  const editor = { innerText: "今天帮你做些什么？", querySelector: () => clicked ? {} : null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => {
+      if (selector === '.cr-agent[data-message-id]') return Array(messages).fill({});
+      if (selector === '[data-conversation-id]') return conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [];
+      return ++lookups < 3 ? [] : [button];
+    },
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 500 });
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
+  await client.createTask();
+  assert.equal(clicked, true);
+  assert.equal(clickCount, 1);
+});
+
+test("workbuddy CDP 通过无障碍名称识别无可见文字的新建任务图标", async () => {
+  let conversationId: string | null = "old-conversation";
+  let messages = 1;
+  const button = { textContent: "", getAttribute: (name: string) => name === "aria-label" ? "新建任务" : null, disabled: false, click: () => { conversationId = null; messages = 0; }, getClientRects: () => [{}] };
+  const editor = { innerText: "今天帮你做些什么？", querySelector: () => conversationId === null ? {} : null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [] : [button],
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
+  await client.createTask();
+  assert.equal(conversationId, null);
+  assert.equal(messages, 0);
+});
+
+test("workbuddy CDP 识别新版侧栏 role=tab 新建任务入口", async () => {
+  let conversationId: string | null = "old-conversation";
+  let messages = 1;
+  const button = { innerText: "新建任务", disabled: false, getAttribute: () => null, getClientRects: () => [{}], click: () => { conversationId = null; messages = 0; } };
+  const editor = { innerText: "今天帮你做些什么？", querySelector: () => conversationId === null ? {} : null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [] : selector.includes('[role="tab"]') ? [button] : [],
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
+  await client.createTask();
+  assert.equal(conversationId, null);
+  assert.equal(messages, 0);
 });
 
 test("workbuddy CDP 新建不接受缺少任务身份的旧消息界面直接清空", async () => {
@@ -862,14 +1124,15 @@ test("workbuddy 跨插件重启持久化已使用的会话 ID", async () => {
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("workbuddy 重载只恢复仍指向同一桌面任务的绑定", async () => {
+test("workbuddy 重载后恢复原桌面任务并继续同一会话", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-active-session-"));
   let creates = 0;
   let desktopId = "desktop-a";
   const client = {
     connect: async () => undefined, close() {}, connected: () => true,
     conversationId: async () => desktopId,
-    createTask: async () => { creates++; }, direct: async (task: string) => task,
+    activateConversation: async (id: string) => { desktopId = id; },
+    createTask: async () => { creates++; desktopId = `desktop-${creates}`; }, direct: async (task: string) => task,
   };
   const context = { dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } };
   try {
@@ -885,20 +1148,56 @@ test("workbuddy 重载只恢复仍指向同一桌面任务的绑定", async () =
     desktopId = "desktop-b";
     const third = new WorkbuddyPlugin({ client });
     await third.activate(context);
-    await assert.rejects(() => third.handle({ task: "不应串会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+    assert.equal((await third.handle({ task: "恢复原任务后继续", sessionId: "session-a" })).text, "恢复原任务后继续");
+    assert.equal(desktopId, "desktop-1");
+    assert.equal(creates, 1);
     await third.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("workbuddy 新建失败的会话 ID 重启后仍禁止重试", async () => {
+test("workbuddy 多个 AUN 会话交替后重载仍分别恢复桌面会话", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-multiple-sessions-"));
+  let creates = 0;
+  let desktopId = "desktop-initial";
+  const calls: string[] = [];
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    conversationId: async () => desktopId,
+    activateConversation: async (id: string) => { desktopId = id; },
+    createTask: async () => { desktopId = `desktop-${++creates}`; },
+    direct: async (task: string) => { calls.push(`${desktopId}:${task}`); return task; },
+  };
+  const context = { dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } };
+  try {
+    const first = new WorkbuddyPlugin({ client });
+    await first.activate(context);
+    await first.handle({ task: "peer-a 首条", sessionId: "session-a" });
+    await first.handle({ task: "peer-b 首条", sessionId: "session-b" });
+    await first.handle({ task: "peer-a 续聊", sessionId: "session-a" });
+    await first.deactivate("reload");
+    desktopId = "desktop-after-restart";
+    const second = new WorkbuddyPlugin({ client });
+    await second.activate(context);
+    await second.handle({ task: "peer-b 重载后续聊", sessionId: "session-b" });
+    await second.handle({ task: "peer-a 重载后续聊", sessionId: "session-a" });
+    assert.deepEqual(calls, [
+      "desktop-1:peer-a 首条", "desktop-2:peer-b 首条", "desktop-1:peer-a 续聊",
+      "desktop-2:peer-b 重载后续聊", "desktop-1:peer-a 重载后续聊",
+    ]);
+    assert.equal(creates, 2);
+    await second.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("workbuddy 新建失败的会话 ID 重启后仍可重试", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-failed-session-"));
   let creates = 0;
   let fail = true;
   const client = {
     connect: async () => undefined, close() {}, connected: () => true,
     createTask: async () => {
-      const stored = JSON.parse(await readFile(join(dataDir, "known-sessions.json"), "utf8"));
-      assert.deepEqual(stored.sessionIds, ["failed-session"]);
+      const stored = await readFile(join(dataDir, "known-sessions.json"), "utf8").then(JSON.parse).catch(() => ({ sessionIds: [] }));
+      assert.equal(stored.sessionIds.includes("failed-session"), true);
       creates++;
       if (fail) throw new Error("创建失败");
     },
@@ -913,8 +1212,8 @@ test("workbuddy 新建失败的会话 ID 重启后仍禁止重试", async () => 
     fail = false;
     const second = new WorkbuddyPlugin({ client });
     await second.activate(context);
-    await assert.rejects(() => second.handle({ task: "重试", sessionId: "failed-session" }), /不支持恢复旧 WorkBuddy 会话/);
-    assert.equal(creates, 1);
+    assert.equal((await second.handle({ task: "重试", sessionId: "failed-session" })).text, "重试");
+    assert.equal(creates, 2);
     await second.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
@@ -960,6 +1259,7 @@ test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改�
   });
   try {
     launchWorkbuddyDesktop("WorkBuddy.exe", ["--remote-debugging-port=19329"], "bridge-profile", 19329);
+    assert.deepEqual(launch.args, ["--remote-debugging-port=19329", "--lang=zh-CN", "--accept-lang=zh-CN,zh"]);
     assert.equal(launch.options.env.WORKBUDDY_USER_DATA_DIR, "bridge-profile");
     assert.equal(launch.options.env.WORKBUDDY_REMOTE_DEBUGGING_PORT, "19329");
     assert.equal(launch.options.env.ELECTRON_RUN_AS_NODE, undefined);
@@ -967,4 +1267,44 @@ test("WorkBuddy 使用独立目录和官方 CDP 环境变量启动且不修改�
     assert.equal(process.env.WORKBUDDY_USER_DATA_DIR, inherited);
     assert.equal(launch.options.detached, true);
   } finally { stub.mock.restore(); }
+});
+
+test("WorkBuddy 读取产物失败明确区别于生成超时", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  client.evaluate = async () => JSON.stringify([{ id: "final", text: "PDF 已完成", finished: true }]);
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => { throw Object.assign(new Error("文件已删除"), { code: "ENOENT" }); };
+  await assert.rejects(client.waitForReply(new Set(), 2000), /WORKBUDDY_ARTIFACT_READ_FAILED.*读取.*ENOENT/);
+});
+
+test("WorkBuddy 停止期间完成的积分检查不重新启动定时器", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "wb-stop-points-"));
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true, direct: async () => "回复",
+    claimDailyPoints: async () => { started(); await pending; return { clicked: ["领取积分"], skipped: 0 }; },
+  } });
+  try {
+    await plugin.activate({ dataDir, config: { transport: "cdp", dailyPointsHour: 0, dailyPointsMinute: 0 }, logger: { info() {}, warn() {}, error() {} } });
+    await ready;
+    const stop = plugin.deactivate("reload");
+    release();
+    await stop;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal((plugin as any).dailyPointsTimer, undefined);
+  } finally { release(); await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy 会话准备失败也带阶段信息，避免兼容接口退化为 HTTP 500", async () => {
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true, direct: async () => "回复",
+    createTask: async () => { throw new Error("新建任务入口不可用"); },
+  } });
+  try {
+    await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+    await assert.rejects(plugin.handle({ task: "消息", sessionId: "test" }), error => (error as any).stage === "准备或恢复 WorkBuddy 会话" && /新建任务入口不可用/.test(String(error)));
+  } finally { await plugin.deactivate("stop"); }
 });

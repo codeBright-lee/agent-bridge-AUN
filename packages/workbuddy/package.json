@@ -1,7 +1,7 @@
 {
   "name": "agent-bridge-workbuddy",
-  "version": "1.1.13",
-  "description": "agent-bridge 的 CodeBuddy CLI 插件。",
+  "version": "1.1.29",
+  "description": "mu-agent-bridge 的 WorkBuddy 桌面端插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
     "mu-agent-bridge-agent"

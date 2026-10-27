@@ -78,9 +78,9 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
   return waitFor(connect, timeoutMs, 250);
 }
 
-export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
-  await mkdir(profileDirectory, { recursive: true });
-  const child = launch(executable, [...args, `--user-data-dir=${profileDirectory}`]);
+export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
+  if (profileDirectory) await mkdir(profileDirectory, { recursive: true });
+  const child = launch(executable, profileDirectory ? [...args, `--user-data-dir=${profileDirectory}`] : args);
   child.unref();
   onProcess(child);
   try { return await waitFor(connect, timeoutMs, 250); }
@@ -91,10 +91,34 @@ export async function launchManagedAndWait<T>(executable: string, args: string[]
   }
 }
 
-export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void): Promise<T> {
+export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void): Promise<T> {
   await terminateOwnedProcess(child);
   onProcess(undefined);
   return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess);
+}
+
+/** 仅在用户确认重启后清理同一用户、同一安装路径的桌面进程。 */
+export async function terminateWindowsDesktop(executable: string): Promise<number[]> {
+  if (process.platform !== "win32") return [];
+  const script = `
+$ErrorActionPreference = 'Stop'
+$target = '${resolve(executable).replace(/'/g, "''")}'
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$processes = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
+$ids = @($processes.ProcessId)
+$roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
+foreach ($item in $roots) {
+  $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($item.ProcessId)"
+  if (-not $current -or $current.CreationDate -ne $item.CreationDate) { continue }
+  & taskkill.exe /PID $item.ProcessId /T /F | Out-Null
+  if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue)) { throw "无法结束桌面进程 $($item.ProcessId)" }
+  $remaining = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
+  if ($remaining -and -not $remaining.WaitForExit(10000)) { throw "等待桌面进程退出超时 $($item.ProcessId)" }
+}
+ConvertTo-Json -Compress -InputObject @($roots | ForEach-Object { [int]$_.ProcessId })
+`;
+  const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 30_000, windowsHide: true });
+  return JSON.parse(stdout.trim()) as number[];
 }
 
 export async function terminateOwnedProcess(child?: ManagedDesktopProcess, platform = process.platform, run: (file: string, args: string[]) => Promise<unknown> = async (file, args) => execFileAsync(file, args, { timeout: 10_000 })): Promise<void> {

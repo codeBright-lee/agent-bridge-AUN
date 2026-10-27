@@ -7,12 +7,13 @@ import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHa
 import type { PluginManifest } from "../../plugin-manifest";
 import { FeishuClient, type FeishuConfig, type FeishuEvent } from "./client";
 
-const manifest: PluginManifest = { id: "feishu", version: "1.0.5", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
+const manifest: PluginManifest = { id: "feishu", version: "1.0.7", type: "channel", displayName: "飞书通道", entry: "dist/src-ts/plugins/feishu/index.js", apiVersion: "1", process: "in-process", capabilities: ["channel", "channel.bot.setup", "channel.receive", "channel.send", "health", "cli"], configSchema: "config.schema.json", managementPage: "/abweb/channels/feishu" };
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const commands = [
   { name: "status", summary: "查看飞书通道状态", usage: "mab feishu status" },
   { name: "list", summary: "列出机器人连接状态和关联 Agent", usage: "mab feishu list" },
   { name: "agents", summary: "列出已启动的 Agent 插件", usage: "mab feishu agents" },
+  { name: "configure", summary: "保存机器人凭据并关联办公 Agent", usage: "mab feishu configure <app-id> [--agent <plugin-id>]", secretPrompt: "请输入飞书 App Secret" },
   { name: "bind", summary: "将已连接的机器人关联到 Agent", usage: "mab feishu bind <bot-id> <plugin-id>" },
   { name: "unbind", summary: "解除机器人关联并保留凭据", usage: "mab feishu unbind <bot-id>" },
 ];
@@ -37,6 +38,10 @@ export class FeishuPlugin implements Plugin {
     list: async () => ({ evolcore: [], muAgentBridge: this.bots.filter((bot) => this.botStates.get(bot.app_id)?.status === "ready").map((bot) => bot.app_id), localMuAgentBridge: [] }),
     create: async (aid) => { if (!aid.trim()) throw new Error("机器人标识不能为空"); return { aid, status: "请通过配置接口提供 app_id 和 app_secret" }; },
     bind: async (pluginId, aid) => { await this.bindBot(aid || String(this.config.app_id || ""), aid ? pluginId : ""); },
+    unbind: async (pluginId, aid) => {
+      if (this.bindings[aid] !== pluginId) throw new FeishuBindingError("指定飞书机器人当前未关联到该 Agent");
+      await this.bindBot(aid, "");
+    },
   };
 
   async activate(context: PluginContext): Promise<void> {
@@ -103,8 +108,10 @@ export class FeishuPlugin implements Plugin {
     try { body = await this.readJson(request, 64 * 1024); }
     catch { return this.json(response, 400, { ok: false, message: "命令请求必须是有效 JSON，且不超过 64 KiB" }); }
     if (body.protocolVersion !== 1 || !Array.isArray(body.argv) || !body.argv.every((arg: unknown) => typeof arg === "string")) return this.json(response, 400, { ok: false, message: "命令协议版本或 argv 无效" });
-    const [command, appId, pluginId] = body.argv as string[];
-    const expectedLength = command === "bind" ? 3 : command === "unbind" ? 2 : 1;
+    const [command, appId, pluginArg] = body.argv as string[];
+    const pluginId = command === "configure" && body.argv[2] === "--agent" ? body.argv[3] : pluginArg;
+    const secret = typeof body.secret === "string" ? body.secret.trim() : "";
+    const expectedLength = command === "bind" ? 3 : command === "unbind" ? 2 : command === "configure" ? (body.argv.length === 4 ? 4 : 2) : 1;
     if (!commands.some((item) => item.name === command) || body.argv.length !== expectedLength || body.argv.some((arg: string) => !arg.trim())) return this.json(response, 400, { ok: false, message: "命令或参数无效，请查看 mab feishu help" });
     if (command === "status") {
       const connected = this.bots.filter((bot) => this.botStates.get(bot.app_id)?.status === "ready").length;
@@ -114,24 +121,33 @@ export class FeishuPlugin implements Plugin {
       const bots = this.bots.map((bot) => ({ app_id: bot.app_id, status: this.botStates.get(bot.app_id)?.status || "degraded", pluginId: this.bindings[bot.app_id] || "" }));
       return this.json(response, 200, { ok: true, message: bots.map((bot) => `${bot.app_id}：${bot.status}，Agent：${bot.pluginId || "未关联"}`).join("\n") || "尚未配置飞书机器人", data: bots });
     }
-    if (command !== "agents" && !this.bots.some((bot) => bot.app_id === appId)) return this.json(response, 400, { ok: false, message: "飞书机器人标识不存在" });
+    if (command === "configure" && (!appId || !secret || body.argv.length === 4 && (body.argv[2] !== "--agent" || !pluginId))) return this.json(response, 400, { ok: false, message: "用法：mab feishu configure <app-id> [--agent <plugin-id>]，Secret 必须输入" });
+    if (command !== "configure" && command !== "agents" && !this.bots.some((bot) => bot.app_id === appId)) return this.json(response, 400, { ok: false, message: "飞书机器人标识不存在" });
     if (command === "bind" && this.botStates.get(appId)?.status !== "ready") return this.json(response, 400, { ok: false, message: "飞书机器人当前未连接" });
-    if (command === "agents" || command === "bind") {
+    if (command === "agents" || command === "bind" || command === "configure" && pluginId) {
       const runtime = this.context?.runtime;
       const controlUrl = runtime && "controlUrl" in runtime ? runtime.controlUrl : undefined;
       if (typeof controlUrl !== "string" || !controlUrl) return this.json(response, 503, { ok: false, message: "运行时未提供控制 API 地址，请升级核心并重启后台" });
       let agents: Array<{ id: string }>;
       try {
-        const result = await fetch(new URL("/api/plugins", controlUrl), { signal: AbortSignal.timeout(5000) });
+        const result = await fetch(new URL(command === "configure" ? "/api/agents/availability" : "/api/plugins", controlUrl), { signal: AbortSignal.timeout(5000) });
         if (!result.ok) throw new Error("控制 API 请求失败");
-        const data = await result.json() as { plugins?: Array<{ id?: unknown; type?: unknown; status?: unknown }> };
-        if (!Array.isArray(data.plugins)) throw new Error("控制 API 响应无效");
-        agents = data.plugins.filter((item) => item && item.type === "agent" && item.status === "ready" && typeof item.id === "string").map((item) => ({ id: item.id as string }));
+        type AgentEntry = { id?: unknown; type?: unknown; status?: unknown; available?: unknown };
+        const data = await result.json() as { plugins?: AgentEntry[]; agents?: AgentEntry[] };
+        const entries = command === "configure" ? data.agents : data.plugins;
+        if (!Array.isArray(entries)) throw new Error("控制 API 响应无效");
+        agents = entries.filter((item) => item && typeof item.id === "string" && (command === "configure" ? item.available === true : item.type === "agent" && item.status === "ready")).map((item) => ({ id: item.id as string }));
       } catch { return this.json(response, 502, { ok: false, message: "无法读取当前 Agent 插件，请检查后台控制 API" }); }
       if (command === "agents") return this.json(response, 200, { ok: true, message: agents.map((agent) => agent.id).join("\n") || "没有已启动的 Agent 插件", data: agents });
-      if (!agents.some((agent) => agent.id === pluginId)) return this.json(response, 400, { ok: false, message: "目标 Agent 插件未启动或类型无效" });
+      if (pluginId && !agents.some((agent) => agent.id === pluginId)) return this.json(response, 400, { ok: false, message: "目标 Agent 插件未启动或类型无效" });
     }
     try {
+      if (command === "configure") {
+        this.saveBot(appId, secret);
+        await this.persist();
+        if (pluginId) await this.bindBot(appId, pluginId);
+        return this.json(response, 200, { ok: true, message: "飞书凭据已保存，请重载飞书插件以连接机器人", data: { app_id: appId, ...(pluginId ? { pluginId } : {}) } });
+      }
       await this.bindBot(appId, command === "bind" ? pluginId : "");
       this.json(response, 200, { ok: true, message: command === "bind" ? "飞书机器人已关联 Agent" : "飞书机器人已解除 Agent 关联", data: { app_id: appId, ...(command === "bind" ? { pluginId } : {}) } });
     } catch (error) {

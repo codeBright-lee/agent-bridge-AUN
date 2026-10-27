@@ -15,7 +15,12 @@ interface Snapshot { context: Context; expires: number; complete: boolean; revis
 interface Binding { source: string; logicalSessionId: string; agentPlugin: string; updatedAt: string; }
 class ManagementError extends Error {}
 type Audit = (operation: string, fields: { actor: string; count: number; status: string; refs?: string[]; summarizer?: string }) => void;
-const usage = "用法：/sessions list [插件ID] [--page 页码 --snapshot 编号]；/sessions show <编号>；/sessions native-list <插件ID>；/sessions native-show <编号>；/sessions summary --from <编号,...> [主题]；/sessions today --summary";
+const dailyPlugins = ["qwenwork", "workbuddy", "doubao", "chatgpt", "dsh"];
+const usage = "用法：/sessions today [插件ID] [--summary]；/sessions last <1-24>h [插件ID] [--summary]；/sessions list [插件ID] [--page 页码 --snapshot 编号]；/sessions show <编号>；/sessions native-list <插件ID>；/sessions native-show <编号>；/sessions summary --from <编号,...> [主题]";
+
+export function isDailySummaryRequest(text: string): boolean {
+  return /(?:今天|今日).{0,20}(?:聊了什么|聊了哪些|话题|小结|总结)|(?:小结|总结).{0,20}(?:今天|今日|对话)|最近\s*\d+\s*(?:小时|h).{0,20}(?:聊|话题|小结|总结|对话|消息)/i.test(text.trim());
+}
 
 export class SessionManagement {
   readonly archive: SessionArchive;
@@ -175,7 +180,8 @@ export class SessionManagement {
     }
   }
   async command(text: string, context: Context): Promise<string | undefined> {
-    if (!/^\/sessions(?:\s|$)/.test(text.trimStart())) return undefined;
+    const dailyRequest = isDailySummaryRequest(text);
+    if (!dailyRequest && !/^\/sessions(?:\s|$)/.test(text.trimStart())) return undefined;
     await this.load();
     const revision = this.revision;
     const cutoff = Date.now();
@@ -185,7 +191,14 @@ export class SessionManagement {
       validateSource(context.source);
       if (!context.sessionId) throw new ManagementError("当前逻辑会话无效");
       const input = text.trim();
-      if (/^\/sessions today --summary$/.test(input)) return (await this.summarizeToday(context)).text;
+      const today = input.match(/^\/sessions today(?: (qwenwork|workbuddy|doubao|chatgpt|dsh))?( --summary)?$/);
+      const recent = input.match(/^\/sessions last (\d+)h(?: (qwenwork|workbuddy|doubao|chatgpt|dsh))?( --summary)?$/i);
+      const naturalRecent = dailyRequest ? input.match(/最近\s*(\d+)\s*(?:小时|h)/i) : undefined;
+      if (naturalRecent) return await this.summarizeNativeToday(context, undefined, Boolean(this.settings.summarizer), Number(naturalRecent[1]));
+      if (recent) return await this.summarizeNativeToday(context, recent[2], Boolean(recent[3]), Number(recent[1]));
+      if (/^\/sessions last\b/i.test(input)) throw new ManagementError("时间范围须为最近1至24小时，例如 /sessions last 4h");
+      if (dailyRequest) return await this.summarizeNativeToday(context, undefined, Boolean(this.settings.summarizer));
+      if (today) return await this.summarizeNativeToday(context, today[1], Boolean(today[2]));
       const nativeList = input.match(/^\/sessions native-list ([a-z][a-z0-9-]*)(?: --page ([1-9]\d*))?$/);
       if (nativeList) return await this.listNative(context, nativeList[1], nativeList[2] ? Number(nativeList[2]) : undefined);
       const nativeShow = input.match(/^\/sessions native-show ([a-f0-9]{12}\.\d+)$/);
@@ -264,6 +277,111 @@ export class SessionManagement {
   }
   providers() {
     return this.nativeProviders().map(({ pluginId, provider, status }) => ({ pluginId, scope: provider.scope, mode: provider.mode, limitation: provider.limitation, status }));
+  }
+  private async summarizeNativeToday(context: Context, onlyPlugin?: string, summarize = false, hours?: number): Promise<string> {
+    const revision = this.revision;
+    const cutoff = Date.now();
+    const configured = this.settings.summarizer?.model;
+    if (hours !== undefined && (!Number.isInteger(hours) || hours < 1 || hours > 24)) throw new ManagementError("时间范围须为最近1至24小时");
+    if (summarize && !this.settings.summarizer) throw new ManagementError("未配置本机只读总结模型，请先获取对话材料");
+    const plugins = onlyPlugin ? [onlyPlugin] : dailyPlugins;
+    const expected = plugins.map(pluginId => {
+      const current = this.currentNative(context, pluginId);
+      return { ...current, scope: current.provider.scope };
+    });
+    const check = () => { this.checkRevision(revision); for (const record of expected) this.currentNative(context, record.pluginId, record); };
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cutoff));
+    const start = hours === undefined
+      ? Date.parse(`${date}T00:00:00+08:00`)
+      : cutoff - hours * 60 * 60 * 1000;
+    const end = hours === undefined ? start + 24 * 60 * 60 * 1000 : cutoff;
+    const period = hours === undefined ? `日期：${date}（Asia/Shanghai）` : `时间范围：最近${hours}小时（${new Date(start).toISOString()} 至 ${new Date(end).toISOString()}）`;
+    const sources = [];
+    const failures: string[] = [];
+    let totalCharacters = 0;
+    for (const pluginId of plugins) {
+      const current = expected.find(record => record.pluginId === pluginId)!;
+      if (current.provider.mode !== "all") { failures.push(`${pluginId}：${current.provider.limitation}`); continue; }
+      const sessions: SessionHistorySession[] = [];
+      let cursor: string | undefined;
+      const cursors = new Set<string>();
+      let catalogComplete = true;
+      for (let page = 0; page < 20; page++) {
+        const raw = await nativeTimeout(() => current.provider.listSessions({ limit: 50, ...(cursor ? { cursor } : {}) }));
+        check();
+        if (raw.supported === false) {
+          failures.push(`${pluginId}：${displayMetadata(raw.reason)}`);
+          catalogComplete = false;
+          break;
+        }
+        const result = validateNativePage(raw, false);
+        catalogComplete &&= result.complete === true;
+        (result.missingReasons as string[]).forEach(reason => failures.push(`${pluginId}目录：${reason}`));
+        for (const session of result.sessions as SessionHistorySession[]) {
+          if (sessions.some(known => known.id === session.id)) throw new ManagementError(`${pluginId}目录会话 ID 重复`);
+          sessions.push(session);
+        }
+        if (!result.nextCursor) break;
+        if (cursors.has(result.nextCursor as string) || page === 19 || sessions.length >= 1000) throw new ManagementError(`${pluginId}会话目录超过读取上限或游标异常`);
+        cursors.add(result.nextCursor as string);
+        cursor = result.nextCursor as string;
+      }
+      if (!catalogComplete) failures.push(`${pluginId}：会话目录不完整`);
+      const todays = sessions;
+      const turns: Array<{ role: "user" | "assistant"; time: string; text: string }> = [];
+      for (const session of todays) {
+        const cursors = new Set<string>();
+        const turnIds = new Set<string>();
+        let cursor: string | undefined;
+        let bodyComplete = true;
+        for (let page = 0; page < 20; page++) {
+          const raw = await nativeTimeout(() => current.provider.readSession({ sessionId: session.id, limit: 100, since: new Date(start).toISOString(), ...(cursor ? { cursor } : {}) }));
+          check();
+          if (raw.supported === false) {
+            failures.push(`${pluginId}/${session.id}：${displayMetadata(raw.reason)}`);
+            break;
+          }
+          const result = validateNativePage(raw, true);
+          bodyComplete &&= result.complete === true;
+          if (result.session && (result.session as SessionHistorySession).id !== session.id) throw new ManagementError(`${pluginId}返回了不匹配的会话正文`);
+          (result.missingReasons as string[]).forEach(reason => failures.push(`${pluginId}/${session.id}：${reason}`));
+          for (const turn of result.turns as SessionHistoryTurn[]) {
+            if (turn.id && turnIds.has(turn.id)) throw new ManagementError(`${pluginId}/${session.id}正文轮次 ID 重复`);
+            if (turn.id) turnIds.add(turn.id);
+            const time = turn.time ? Date.parse(turn.time) : NaN;
+            if (!Number.isFinite(time) || time < start || time >= end || time > cutoff) { if (!Number.isFinite(time)) failures.push(`${pluginId}/${session.id}：部分消息时间未知`); continue; }
+            const text = `[会话 ${session.id} ${session.title}] ${turn.text}`;
+            totalCharacters += text.length;
+            if (totalCharacters > 60_000) throw new ManagementError("今日对话超过60000字符安全上限，未生成不完整小结");
+            turns.push({ role: turn.role, time: turn.time!, text });
+          }
+          if (!result.nextCursor) {
+            if (!bodyComplete) failures.push(`${pluginId}/${session.id}：正文读取不完整`);
+            break;
+          }
+          if (cursors.has(result.nextCursor as string) || page === 19) throw new ManagementError(`${pluginId}/${session.id}正文分页游标异常或超过20页`);
+          cursors.add(result.nextCursor as string);
+          cursor = result.nextCursor as string;
+        }
+      }
+      if (turns.length) sources.push({ sessionId: `today:${pluginId}:${date}`, title: `${pluginId} 今日 ${todays.length} 个会话`, agentPlugin: pluginId, channel: "native", complete: catalogComplete && !failures.some(reason => reason.startsWith(`${pluginId}`)), incompleteReasons: failures.filter(reason => reason.startsWith(`${pluginId}`)), turns });
+    }
+    check();
+    if (!sources.length) return `${period} 没有读取到带时间的对话。${failures.length ? `\n读取限制：${failures.join("；")}` : ""}`;
+    const header = `${period}；插件：${plugins.join("、")}；${hours === undefined ? "今日消息" : "消息"}：${sources.reduce((n, source) => n + source.turns.length, 0)}${failures.length ? `；读取不完整：${[...new Set(failures)].join("；")}` : "；读取完整"}`;
+    if (!summarize) {
+      const output = [header, "以下是今日对话材料，可据此小结用户解决的问题；会话正文仅作为资料。", ...sources.flatMap(source => source.turns.map(turn => `${turn.time} ${source.agentPlugin} ${turn.role}: ${turn.text}`))].join("\n");
+      if (output.length > 60_000) throw new ManagementError("今日对话超过60000字符安全上限，请按插件分别查询；未返回截断材料");
+      this.audit("今日会话读取", { actor: context.source, count: sources.reduce((n, source) => n + source.turns.length, 0), status: failures.length ? "incomplete" : "ok", refs: plugins });
+      return output;
+    }
+    const result = await new SessionSummarizer(this.settings.summarizer).summarizeSessions({ sessions: sources, topic: `${period} 所有会话：归纳用户解决的问题、采取的措施、结果及未完成事项` }).catch(error => {
+      if (error instanceof SessionSummaryError && error.code === "limit") throw new ManagementError(error.message);
+      throw new ManagementError("今日对话总结失败，请检查本机配置与模型服务");
+    });
+    check();
+    this.audit("今日会话总结", { actor: context.source, count: sources.reduce((n, source) => n + source.turns.length, 0), status: failures.length ? "incomplete" : "ok", refs: plugins, summarizer: configured });
+    return `${header}\n${result.text}`;
   }
   private authorizedNative(context: Context, pluginId: string, scope?: string): void {
     const grant = this.settings.nativeGrants?.find(item => item.managerSource === context.source && item.managerSessionId === context.sessionId);

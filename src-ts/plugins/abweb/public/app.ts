@@ -1,5 +1,5 @@
 (() => {
-  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; dependencyStatus?: string[]; manifest?: { dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string } };
+  type Plugin = { id: string; displayName: string; version: string; status: string; type?: string; capabilities?: string[]; error?: string; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; dependencyStatus?: string[]; manifest?: { executionMode?: "cli" | "cdp"; dependencies?: Record<string, string>; managementPage?: string; clientDownloadUrl?: string } };
   const node = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const pluginsNode = node<HTMLTableSectionElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
@@ -194,6 +194,7 @@
       const version = document.createElement("td"); version.textContent = `v${plugin.version}`;
       const state = document.createElement("td");
       const status = document.createElement("span"); status.className = `status status-${plugin.status}`; status.textContent = plugin.status;
+      if (plugin.type === "agent") type.textContent += ` · ${({ cli: "CLI", cdp: "CDP" } as Record<string, string>)[plugin.manifest?.executionMode ?? ""] ?? "未声明"}`;
       const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
       if (dependencies.length) { const detail = document.createElement("small"); detail.className = "muted plugin-id"; detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`; name.append(detail); }
       state.append(status);
@@ -205,6 +206,7 @@
         link.textContent = "下载客户端"; state.append(link);
       }
       const controls = document.createElement("td"); controls.className = "controls";
+      if (plugin.manifest?.executionMode === "cli") controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
       if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) { controlsUpgrade(plugin.id); controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); })); }
       for (const [label, action] of [["启动", "start"], ["停止", "stop"], ["重载", "reload"]]) {
         controls.append(button(label, `${label} ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/${action}`, "POST"); await load(); }));
@@ -217,6 +219,33 @@
     }
     if (!items.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 5; cell.textContent = "暂无插件"; row.append(cell); pluginsNode.append(row); }
   }
+  let configuringCli = "";
+  async function configureCli(plugin: Plugin): Promise<void> {
+    const config = await request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`);
+    configuringCli = plugin.id;
+    node<HTMLElement>("#cli-config-title").textContent = `${plugin.displayName} 配置`;
+    node<HTMLInputElement>("#cli-config-cwd").value = config.cwd ?? "";
+    node<HTMLInputElement>("#cli-config-executable").value = config.executablePath ?? "";
+    node<HTMLInputElement>("#cli-config-timeout").value = String(config.timeoutMs ?? 240000);
+    node<HTMLElement>("#cli-config-error").hidden = true;
+    node<HTMLDialogElement>("#cli-config-dialog").showModal();
+  }
+  node<HTMLButtonElement>("#cli-config-cancel").onclick = () => node<HTMLDialogElement>("#cli-config-dialog").close();
+  node<HTMLFormElement>("#cli-config-form").onsubmit = event => {
+    event.preventDefault();
+    const save = node<HTMLButtonElement>("#cli-config-save"); save.disabled = true;
+    void request(`/api/plugins/${encodeURIComponent(configuringCli)}/config`, "PATCH", {
+      cwd: node<HTMLInputElement>("#cli-config-cwd").value.trim(),
+      executablePath: node<HTMLInputElement>("#cli-config-executable").value.trim(),
+      timeoutMs: Number(node<HTMLInputElement>("#cli-config-timeout").value),
+    }).then(() => {
+      node<HTMLDialogElement>("#cli-config-dialog").close();
+      showResult("CLI 配置已保存", "请启动插件，然后在 Channel 设置中关联 AID。", false);
+      return load(false);
+    }).catch(cause => {
+      const detail = node<HTMLElement>("#cli-config-error"); detail.textContent = String(cause); detail.hidden = false;
+    }).finally(() => { save.disabled = false; });
+  };
   function renderMessages(messages: Array<{ time: string; pluginId: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string }>): void {
     messagesNode.replaceChildren();
     messagesEmpty.hidden = messages.length > 0;

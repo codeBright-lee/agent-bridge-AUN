@@ -1,10 +1,11 @@
+import { errorDetails } from "../../agent";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 
 export interface ChatMessage { role?: string; content?: unknown }
 export interface ChatRequest { messages?: ChatMessage[]; model?: string; stream?: boolean }
 export interface CompletionContext { sessionId: string; peerId?: string; agentAid?: string }
-export type Complete = (prompt: string, signal?: AbortSignal, context?: CompletionContext) => Promise<string>;
+export type Complete = (prompt: string, signal?: AbortSignal, context?: CompletionContext, onMessage?: (text: string) => Promise<void>) => Promise<string>;
 
 function json(res: ServerResponse, status: number, value: unknown): void {
   const body = JSON.stringify(value);
@@ -82,13 +83,11 @@ export class OpenAIAdapter {
       return;
     }
     const session = req.headers["x-evolcore-session-id"];
-    if (session !== undefined) {
-      for (const name of ["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"]) {
-        const value = req.headers[name];
-        if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(value))) {
-          json(res, 400, { error: { message: `${name} 必须是 1 到 256 个字符且不含控制字符的字符串`, type: "invalid_request_error" } });
-          return;
-        }
+    for (const name of ["x-evolcore-session-id", "x-aun-peer", "x-evolcore-agent-aid"]) {
+      const value = req.headers[name];
+      if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(value))) {
+        json(res, 400, { error: { message: `${name} 必须是 1 到 256 个字符且不含控制字符的字符串`, type: "invalid_request_error" } });
+        return;
       }
     }
     const abort = new AbortController();
@@ -98,6 +97,9 @@ export class OpenAIAdapter {
     const agentAid = typeof receivingAid === "string" && receivingAid.length <= 256 ? receivingAid : undefined;
     const onClose = () => { if (!res.writableEnded) abort.abort(); };
     res.once("close", onClose);
+    let heartbeat: NodeJS.Timeout | undefined;
+    let emit: ((text: string) => void) | undefined;
+    let finish: (() => void) | undefined;
     try {
       const payload = JSON.parse(await readBody(req)) as ChatRequest;
       const lastUser = [...(payload.messages ?? [])].reverse().find((message) => message.role === "user");
@@ -108,20 +110,32 @@ export class OpenAIAdapter {
       }
       this.onLog?.(`chat request model=${payload.model ?? this.model} stream=${Boolean(payload.stream)}`);
       this.onExchange?.("request", prompt, peerId, agentAid);
-      const content = await this.complete(prompt, abort.signal, typeof session === "string" ? { sessionId: session, peerId, agentAid } : undefined);
-      this.onExchange?.("reply", content, peerId, agentAid);
-      if (abort.signal.aborted || res.destroyed) return;
+      const hasSessionContext = typeof session === "string" || peerId !== undefined || agentAid !== undefined;
       const now = Math.floor(Date.now() / 1000);
       const id = `chatcmpl-${randomUUID()}`;
       const model = payload.model ?? this.model;
+      const forwarded = new Set<string>();
       if (payload.stream) {
         res.statusCode = 200;
         res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
         res.setHeader("Connection", "keep-alive");
-        res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: now, model, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }] })}\n\n`);
-        res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: now, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
-        res.end("data: [DONE]\n\n");
+        res.flushHeaders();
+        const chunk = (delta: unknown, finish_reason: string | null) => {
+          if (!abort.signal.aborted && !res.destroyed) res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: now, model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+        };
+        emit = text => { if (text.trim() && !forwarded.has(text)) { chunk({ role: "assistant", content: `${forwarded.size ? "\n\n" : ""}${text}` }, null); forwarded.add(text); } };
+        finish = () => { chunk({}, "stop"); res.end("data: [DONE]\n\n"); };
+        // 只保持 HTTP 连接，不探测或操作桌面任务。
+        heartbeat = setInterval(() => { if (!res.destroyed && !abort.signal.aborted) res.write(": keep-alive\n\n"); }, 15_000);
+        heartbeat.unref();
+      }
+      const content = await this.complete(prompt, abort.signal, hasSessionContext ? { sessionId: typeof session === "string" ? session : "", peerId, agentAid } : undefined, payload.stream ? async text => { emit?.(text); } : undefined);
+      this.onExchange?.("reply", content, peerId, agentAid);
+      if (abort.signal.aborted || res.destroyed) return;
+      if (emit && finish) {
+        emit(content);
+        finish();
         return;
       }
       json(res, 200, {
@@ -132,8 +146,16 @@ export class OpenAIAdapter {
     } catch (error) {
       this.onExchange?.("error", error instanceof Error ? error.message : String(error), peerId, agentAid);
       if (abort.signal.aborted || res.destroyed) return;
-      json(res, 500, { error: { message: error instanceof Error ? error.message : String(error), type: "server_error" } });
+      const details = errorDetails(error);
+      if (emit && finish) {
+        emit(`任务处理失败：${details}`);
+        finish();
+      } else {
+        const operation = error as { code?: string; stage?: string };
+        json(res, operation.stage ? 422 : 500, { error: { message: details, type: operation.stage ? "agent_task_error" : "server_error", ...(operation.code ? { code: operation.code } : {}) } });
+      }
     } finally {
+      if (heartbeat) clearInterval(heartbeat);
       res.off("close", onClose);
     }
   }
