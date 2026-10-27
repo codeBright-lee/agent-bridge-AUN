@@ -117,27 +117,38 @@ function Invoke-WizardDownloadString {
 
 function Invoke-WizardNpmInstall {
     param([string]$NpmPath)
-    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit' -f $NpmPath
-    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $env:ComSpec
-    $startInfo.Arguments = "/d /c $installCommand"
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.RedirectStandardError = $true
-    $process = New-Object System.Diagnostics.Process
-    $process.StartInfo = $startInfo
-    if (-not $process.Start()) { throw '无法启动 npm 安装进程。' }
-    $stdout = $process.StandardOutput.ReadToEndAsync()
-    $stderr = $process.StandardError.ReadToEndAsync()
-    while (-not $process.HasExited) {
-        [System.Windows.Forms.Application]::DoEvents()
-        Start-Sleep -Milliseconds 100
-        $process.Refresh()
+    $installCommand = 'call "{0}" install --global mu-agent-bridge@latest --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $env:ComSpec
+        $startInfo.Arguments = "/d /c $installCommand"
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $process = New-Object System.Diagnostics.Process
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) { throw '无法启动 npm 安装进程。' }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        while (-not $process.HasExited) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 100
+            $process.Refresh()
+        }
+        $process.WaitForExit()
+        $output = (($stdout.GetAwaiter().GetResult() -split '\r?\n') + ($stderr.GetAwaiter().GetResult() -split '\r?\n') | Where-Object { $_ })
+        foreach ($line in $output) { Write-SetupLog $line }
+        if ($process.ExitCode -eq 0) { return 0 }
+        $retryable = ($output -join "`n") -match '(?i)ETARGET|No matching version found|EBUSY|resource busy or locked'
+        if (-not $retryable -or $attempt -eq 4) { return $process.ExitCode }
+        Write-SetupLog "npm 安装遇到版本尚未同步或文件占用，将在 $($attempt * 10) 秒后重试（$attempt/3）。"
+        for ($second = 0; $second -lt ($attempt * 10); $second++) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Seconds 1
+        }
     }
-    $process.WaitForExit()
-    foreach ($line in (($stdout.GetAwaiter().GetResult() -split '\r?\n') + ($stderr.GetAwaiter().GetResult() -split '\r?\n') | Where-Object { $_ })) { Write-SetupLog $line }
-    return $process.ExitCode
+    return 1
 }
 
 function Show-WizardInput {
