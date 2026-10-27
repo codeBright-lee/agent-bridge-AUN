@@ -878,7 +878,7 @@ test("workbuddy 执行中拒绝会话控制", async () => {
   await running;
 });
 
-test("workbuddy 控制成功后首轮直接续用，控制失败保留绑定", async () => {
+test("workbuddy 控制失败后缺少桌面绑定的旧会话不得静默新建", async () => {
   let creates = 0;
   let fail = false;
   const plugin = new WorkbuddyPlugin({ client: {
@@ -892,7 +892,7 @@ test("workbuddy 控制成功后首轮直接续用，控制失败保留绑定", a
   assert.equal(creates, 1);
   fail = true;
   await assert.rejects(() => plugin.controlSession({ operation: "new", sessionId: "failed-session" }), /校验失败/);
-  await assert.rejects(() => plugin.handle({ task: "续聊", sessionId: "new-session" }), /不支持恢复旧 WorkBuddy 会话/);
+  await assert.rejects(() => plugin.handle({ task: "续聊", sessionId: "new-session" }), /无法安全恢复.*\/new/);
   assert.equal(creates, 2);
 });
 
@@ -968,6 +968,23 @@ test("workbuddy CDP 新建接受旧任务退回无 ID 落地页及已在落地�
     internal.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "file:///D:/WorkBuddy/index.html?login=private#state" } });
     await client.createTask();
   }
+});
+
+test("workbuddy CDP 新建接受旧版界面清空消息并取消旧任务选中", async () => {
+  let selected = true;
+  let messages = 1;
+  const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { selected = false; messages = 0; } };
+  const editor = { innerText: "今天帮你做些什么？", querySelector: () => null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? selected ? [{ className: "_selected_old", getAttribute: () => "old-conversation" }] : [] : [button],
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" } });
+  await client.createTask();
+  assert.equal(selected, false);
+  assert.equal(messages, 0);
 });
 
 test("workbuddy CDP 等待新建任务入口完成渲染后再点击", async () => {
@@ -1117,7 +1134,7 @@ test("workbuddy 绑定带 ID 会话后拒绝无 ID 普通请求和专家请求",
   assert.equal(calls, 1);
 });
 
-test("workbuddy 跨插件重启持久化已使用的会话 ID", async () => {
+test("workbuddy 跨插件重启保留无桌面绑定的会话且明确拒绝丢失上下文", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-sessions-"));
   let creates = 0;
   const client = {
@@ -1132,8 +1149,10 @@ test("workbuddy 跨插件重启持久化已使用的会话 ID", async () => {
     await first.deactivate("reload");
     const second = new WorkbuddyPlugin({ client });
     await second.activate(context);
-    await assert.rejects(() => second.handle({ task: "恢复旧会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+    await assert.rejects(() => second.handle({ task: "恢复旧会话", sessionId: "session-a" }), /无法安全恢复.*\/new/);
     assert.equal(creates, 1);
+    const saved = JSON.parse(await readFile(join(dataDir, "known-sessions.json"), "utf8"));
+    assert.ok(saved.sessionIds.includes("session-a"));
     await second.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
@@ -1321,4 +1340,48 @@ test("WorkBuddy 会话准备失败也带阶段信息，避免兼容接口退化�
     await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
     await assert.rejects(plugin.handle({ task: "消息", sessionId: "test" }), error => (error as any).stage === "准备或恢复 WorkBuddy 会话" && /新建任务入口不可用/.test(String(error)));
   } finally { await plugin.deactivate("stop"); }
+});
+
+test("WorkBuddy 新任务校验失败包含前后状态且不泄露草稿和 URL 凭证", async () => {
+  let clicked = false;
+  const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { clicked = true; } };
+  const editor = { querySelector: () => null, cloneNode: () => ({ textContent: "私密草稿内容", querySelectorAll: () => [] }) };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(clicked ? 2 : 1).fill({}) : selector === '[data-conversation-id]' ? [{ className: "_selected_old", getAttribute: () => "old" }] : [button],
+    querySelector: () => editor,
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, location: { href: "https://user:password@example.com/task?token=secret#private" } });
+  await assert.rejects(client.createTask(), error => {
+    const message = String(error);
+    assert.match(message, /新任务状态校验失败/);
+    assert.match(message, /before/);
+    assert.match(message, /after/);
+    assert.match(message, /"messages":1/);
+    assert.match(message, /"messages":2/);
+    assert.match(message, /"editorEmpty":false/);
+    assert.match(message, /"home":false/);
+    assert.match(message, /"selected":true/);
+    assert.match(message, /https:\/\/example.com\/task/);
+    assert.doesNotMatch(message, /私密草稿|password|token|secret|private|user:/);
+    return true;
+  });
+});
+
+test("WorkBuddy 诊断快照读取失败时保留原始校验错误", async () => {
+  const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+  let calls = 0;
+  (client as any).evaluate = async () => {
+    if (++calls === 1) return { url: "file:///C:/Users/private/index.html?token=secret", messages: 0, editor: "", selected: false, home: false };
+    if (calls === 2) return true;
+    if (calls === 3) return false;
+    throw new Error("读取快照失败");
+  };
+  await assert.rejects(client.createTask(), error => {
+    const message = String(error);
+    assert.match(message, /新任务状态校验失败/);
+    assert.match(message, /快照不可用/);
+    assert.doesNotMatch(message, /private|token|secret/);
+    return true;
+  });
 });

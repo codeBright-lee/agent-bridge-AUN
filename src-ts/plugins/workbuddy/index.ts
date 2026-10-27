@@ -14,7 +14,7 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.29", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.32", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -304,7 +304,11 @@ export class WorkbuddyPlugin {
     if (this.knownSessions.has(sessionId)) {
       const binding = this.sessionBindings.get(sessionId);
       const conversationId = binding?.conversationId ?? (this.recoverableSessionId === sessionId ? this.recoverableConversationId : undefined);
-      if (!conversationId || !this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
+      if (!conversationId) {
+        this.dailyPointsLogger?.warn("WorkBuddy 会话缺少桌面绑定，已保留记录且未创建新任务", { sessionId });
+        throw new Error("WorkBuddy 会话缺少桌面任务标识，无法安全恢复上下文；请确认后使用 /new 创建新会话");
+      }
+      if (!this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
       await this.client.activateConversation(conversationId);
       this.activeSessionId = sessionId;
       this.activeDesktopConversationId = conversationId;
