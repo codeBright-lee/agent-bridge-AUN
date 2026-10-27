@@ -14,7 +14,7 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.28", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.29", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -324,7 +324,14 @@ export class WorkbuddyPlugin {
     this.activeDesktopConversationId = undefined;
     this.knownSessions.add(sessionId);
     await this.persistKnownSessions();
-    await this.client!.createTask!(name);
+    try {
+      await this.client!.createTask!(name);
+    } catch (error) {
+      this.knownSessions.delete(sessionId);
+      try { await this.persistKnownSessions(); }
+      catch (rollbackError) { throw new AggregateError([error, rollbackError], "WorkBuddy 新任务失败且会话记录回滚失败", { cause: error }); }
+      throw error;
+    }
     this.desktopSessionValid = true;
     this.expertSession = false;
     this.activeExpert = undefined;

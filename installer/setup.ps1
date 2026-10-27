@@ -321,6 +321,8 @@ function Show-BindingPlan {
             $plan += [pscustomobject]@{ Aid = $aid; Agent = $agentId }
         }
         if (-not $plan.Count) { [System.Windows.Forms.MessageBox]::Show($dialog, '请至少勾选一行 AID。', '关联配置不完整') | Out-Null; return }
+        $duplicate = @($plan | Group-Object Agent | Where-Object Count -gt 1)
+        if ($duplicate.Count) { [System.Windows.Forms.MessageBox]::Show($dialog, "每个办公客户端只能关联一个 AID：$($duplicate.Name -join '、')。", '关联配置不完整') | Out-Null; return }
         $dialog.Tag = $plan
         $dialog.DialogResult = [System.Windows.Forms.DialogResult]::OK
         $dialog.Close()

@@ -832,24 +832,21 @@ test("workbuddy CDP 为新会话创建任务并复用同会话", async () => {
   assert.deepEqual(created, ["", ""]);
 });
 
-test("workbuddy 新建失败后拒绝在未知桌面状态续聊，旧会话不支持恢复", async () => {
-  let shouldFail = false;
+test("workbuddy 新建任务失败后同一会话可重试并恢复普通对话", async () => {
+  let shouldFail = true;
   let creates = 0;
+  const calls: string[] = [];
   const plugin = new WorkbuddyPlugin({ client: {
     connect: async () => undefined, close() {}, connected: () => true,
     createTask: async () => { creates++; if (shouldFail) throw new Error("创建失败"); },
-    direct: async (task: string) => task,
+    direct: async (task: string) => { calls.push(task); return `回复:${task}`; },
   } });
   await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
-  await plugin.handle({ task: "a", sessionId: "session-a" });
-  shouldFail = true;
-  await assert.rejects(() => plugin.handle({ task: "b", sessionId: "session-b" }), /创建失败/);
-  await assert.rejects(() => plugin.handle({ task: "继续", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+  await assert.rejects(() => plugin.handle({ task: "首次消息", sessionId: "session-b" }), /创建失败/);
   shouldFail = false;
-  await assert.rejects(() => plugin.handle({ task: "重试", sessionId: "session-b" }), /不支持恢复旧 WorkBuddy 会话/);
-  await plugin.handle({ task: "切换", sessionId: "session-c" });
-  assert.equal(creates, 3);
-  await assert.rejects(() => plugin.handle({ task: "旧会话", sessionId: "session-a" }), /不支持恢复旧 WorkBuddy 会话/);
+  assert.equal((await plugin.handle({ task: "重试普通对话", sessionId: "session-b" })).text, "回复:重试普通对话");
+  assert.equal(creates, 2);
+  assert.deepEqual(calls, ["重试普通对话"]);
 });
 
 test("workbuddy 执行中拒绝会话控制", async () => {
@@ -1192,15 +1189,15 @@ test("workbuddy 多个 AUN 会话交替后重载仍分别恢复桌面会话", as
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("workbuddy 新建失败的会话 ID 重启后仍禁止重试", async () => {
+test("workbuddy 新建失败的会话 ID 重启后仍可重试", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-failed-session-"));
   let creates = 0;
   let fail = true;
   const client = {
     connect: async () => undefined, close() {}, connected: () => true,
     createTask: async () => {
-      const stored = JSON.parse(await readFile(join(dataDir, "known-sessions.json"), "utf8"));
-      assert.deepEqual(stored.sessionIds, ["failed-session"]);
+      const stored = await readFile(join(dataDir, "known-sessions.json"), "utf8").then(JSON.parse).catch(() => ({ sessionIds: [] }));
+      assert.equal(stored.sessionIds.includes("failed-session"), true);
       creates++;
       if (fail) throw new Error("创建失败");
     },
@@ -1215,8 +1212,8 @@ test("workbuddy 新建失败的会话 ID 重启后仍禁止重试", async () => 
     fail = false;
     const second = new WorkbuddyPlugin({ client });
     await second.activate(context);
-    await assert.rejects(() => second.handle({ task: "重试", sessionId: "failed-session" }), /不支持恢复旧 WorkBuddy 会话/);
-    assert.equal(creates, 1);
+    assert.equal((await second.handle({ task: "重试", sessionId: "failed-session" })).text, "重试");
+    assert.equal(creates, 2);
     await second.deactivate("stop");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });

@@ -313,4 +313,5 @@ foreach ($failFirst in @($false, $true)) {
     if ($script:testBindings['first.agentid.cn'] -ne 'workbuddy' -or $script:testBindings['second.agentid.cn'] -ne 'qwenwork') { throw '多个客户端未分别关联不同的 AID。' }
 }
 if ($script:verificationSessions.Count -ne 4) { throw '重复运行或失败后没有继续验证其它客户端。' }
+if ($source -notmatch 'Group-Object Agent') { throw '关联计划没有拒绝同一办公客户端重复分配。' }
 'Windows 安装向导回归验证通过。'
