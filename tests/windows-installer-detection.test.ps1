@@ -24,7 +24,7 @@ try {
     '自定义安装目录检测验证通过。'
 } finally { Remove-Item -LiteralPath $fixture -Recurse -Force }
 
-# 执行真实 GUI 准备代码，DSH 的严格配置不接受 executablePath。
+# 执行真实 GUI 准备代码，DSH 与其它客户端一样保存检测到的真实路径。
 $start = $source.IndexOf('            $agentConfig = Invoke-RestMethod', $source.IndexOf('function Invoke-GuiBindingPlan'))
 $end = $source.IndexOf('            Write-SetupLog "步骤：启动 Agent', $start)
 $flow = $source.Substring($start, $end - $start)
@@ -32,11 +32,16 @@ function Find-AgentExecutable { 'D:\DSH\DeepSeek Harness.exe' }
 function Set-WizardStep { }
 function Invoke-RestMethod {
     param($Method, $Uri, $TimeoutSec, $ContentType, $Body)
-    if ($Method -eq 'Patch') { throw 'DSH 不应写入 executablePath。' }
+    if ($Method -eq 'Patch') {
+        $payload = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+        if ($payload.executablePath -ne 'D:\DSH\DeepSeek Harness.exe') { throw 'DSH 未保存真实客户端路径。' }
+        $script:dshPathSaved = $true
+    }
     return @{}
 }
 $agent = 'dsh'; $aid = 'test.agentid.cn'; $port = 51111
 Invoke-Expression $flow
+if (-not $script:dshPathSaved) { throw 'DSH 启动前没有更新客户端路径。' }
 'DSH GUI 配置验证通过。'
 
 $start = $source.IndexOf("            `$sessionId = 'setup:'", $source.IndexOf('function Invoke-GuiBindingPlan'))

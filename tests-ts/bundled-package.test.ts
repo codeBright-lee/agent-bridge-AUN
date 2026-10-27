@@ -6,13 +6,15 @@ import test from "node:test";
 
 const ids = ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"];
 
-test("独立包和默认插件的运行时依赖可加载", async () => {
+test("独立包和默认插件的运行时依赖可加载且代码版本一致", async () => {
   const load = createRequire(__filename);
   for (const id of ids) {
     for (const root of ["packages", "plugins"]) {
       const directory = join(process.cwd(), root, id);
-      const manifest = JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")) as { entry: string };
+      const manifest = JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")) as { entry: string; version: string };
       assert.doesNotThrow(() => load(join(directory, manifest.entry)), `${root}/${id} 的运行时依赖必须完整`);
+      const instance = new (load(join(directory, manifest.entry)).default)();
+      assert.equal(instance.manifest.version, manifest.version, `${root}/${id} 的运行时代码版本必须与包声明一致`);
     }
   }
 });

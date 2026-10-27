@@ -432,9 +432,14 @@ function Stop-BridgeDaemons {
         try { $processCli = [IO.Path]::GetFullPath($tokens[1].Value.Trim('"')) } catch { continue }
         if ($processCli -ine $normalizedCli -and $processCli -notmatch '[\\/]node_modules[\\/]mu-agent-bridge[\\/]dist[\\/]src-ts[\\/]cli\.js$') { continue }
         $script:OldBridgeRoots += Split-Path (Split-Path (Split-Path $processCli -Parent) -Parent) -Parent
-        & taskkill.exe /PID $process.ProcessId /F | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "无法关闭旧桥接后台进程 $($process.ProcessId)" }
-        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) { throw "旧桥接后台进程尚未退出：$($process.ProcessId)" }
+        try { & taskkill.exe /PID $process.ProcessId /F | Out-Null } catch { }
+        try { Wait-Process -Id $process.ProcessId -Timeout 5 -ErrorAction SilentlyContinue } catch { }
+        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
+            Write-SetupLog "旧 mab 进程 $($process.ProcessId) 未及时退出，继续强制结束。"
+            try { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+            try { Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+        }
+        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) { throw "无法结束旧桥接后台进程：$($process.ProcessId)" }
         Write-SetupLog "已关闭旧桥接后台进程：$($process.ProcessId)。"
     }
 }
@@ -644,7 +649,7 @@ function Invoke-GuiBindingPlan {
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
                 Write-SetupLog '步骤：由 mab 后台清理并重启 WorkBuddy（包括已有 CDP 进程）。'
                 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
-            } elseif ($agent -ne 'dsh' -and $executablePath -and $agentConfig.executablePath -ine $executablePath) {
+            } elseif ($executablePath -and $agentConfig.executablePath -ine $executablePath) {
                 $configBody = @{ executablePath = $executablePath } | ConvertTo-Json -Depth 4
                 Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($configBody)) -TimeoutSec 30 | Out-Null
             }
@@ -833,12 +838,8 @@ try {
             if (-not [int]::TryParse($agentChoice, [ref]$agentIndex) -or $agentIndex -lt 1 -or $agentIndex -gt $remainingAgents.Count) { throw 'Agent 序号无效。' }
             $agent = $remainingAgents[$agentIndex - 1].id
             Write-SetupLog "选择 Agent：$agent。"
-            $agentConfig = @{}
-            $executablePath = $null
-            if ($agent -ne 'dsh') {
-                $agentConfig = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -TimeoutSec 15
-                $executablePath = Find-AgentExecutable $agent $agentConfig.executablePath
-            }
+            $agentConfig = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/plugins/$agent/config" -TimeoutSec 15
+            $executablePath = Find-AgentExecutable $agent $agentConfig.executablePath
             if ($agent -eq 'workbuddy') {
                 Initialize-WorkbuddyCdp
                 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null

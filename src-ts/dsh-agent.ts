@@ -64,12 +64,12 @@ async function readPresentedFiles(directory: string, paths: readonly string[], c
 
 export class DshAgent implements Agent {
   readonly name = "dsh";
-  private readonly paths: DshPaths;
+  private readonly paths?: DshPaths;
   private readonly spawnProcess: Spawn;
   private readonly defaultTimeoutMs: number;
 
-  constructor(options: DshAgentOptions) {
-    this.paths = options.paths ?? resolveDshPaths(options.patchPath);
+  constructor(private readonly options: DshAgentOptions) {
+    this.paths = options.paths;
     this.spawnProcess = options.spawn ?? (systemSpawn as unknown as Spawn);
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 300_000;
   }
@@ -77,6 +77,7 @@ export class DshAgent implements Agent {
   async send(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new AgentError("DSH task must not be empty");
     validateAttachments(request.attachments);
+    const paths = this.paths ?? await resolveDshPaths(this.options.patchPath);
     const workDirectory = await mkdtemp(join(tmpdir(), "agent-bridge-dsh-"));
     let failed = false;
     try {
@@ -86,10 +87,10 @@ export class DshAgent implements Agent {
       const inputPaths = (request.attachments ?? []).map((item, index) => ({ path: join(workDirectory, `${index}-${attachmentFilename(item.filename)}`), returnPath: join(outputDirectory, `${index}-${attachmentFilename(item.filename)}`), filename: item.filename, contentType: item.contentType }));
       for (const [index, item] of (request.attachments ?? []).entries()) await writeFile(inputPaths[index].returnPath, item.data, { mode: 0o600 });
       const task = `${request.task}\n\n请使用真实文件工具读取输入附件；生成的回传文件必须写入 outputDirectory 的直接子文件，并调用 present 工具声明文件。原附件已准备 returnPath 副本，原样回传时直接 present 此路径，无需 shell 复制。图片或视频无法理解时请明确说明，仍可原样回传。\n附件传输：\n${JSON.stringify({ inputs: inputPaths, outputDirectory })}`;
-      const args = ["--expose-internals", this.paths.cli, "--profile", "headless", "--patch", this.paths.patch, "--json"];
+      const args = ["--expose-internals", paths.cli, "--profile", "headless", "--patch", paths.patch, "--json"];
       if (request.sessionId && !request.newSession) args.push("--session-id", request.sessionId);
       args.push("-");
-      const child = this.spawnProcess(this.paths.executable, args, {
+      const child = this.spawnProcess(paths.executable, args, {
         cwd: request.cwd,
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         stdio: ["pipe", "pipe", "pipe"],

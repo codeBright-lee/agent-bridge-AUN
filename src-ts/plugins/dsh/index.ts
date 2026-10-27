@@ -1,13 +1,14 @@
 import { resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { DshAgent } from "../../dsh-agent";
+import { resolveDshPaths } from "../../dsh-paths";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.10",
+  version: "1.0.11",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -35,7 +36,9 @@ export class DshPlugin {
     const patchPath = typeof configured === "string" && configured.trim()
       ? configured
       : resolve(__dirname, "..", "..", "headless-account.patch.yml");
-    this.agent = new DshAgent({ patchPath });
+    const paths = await resolveDshPaths(patchPath, typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
+    this.agent = new DshAgent({ patchPath, paths });
+    context.logger?.info?.("DSH 客户端路径已确认", { executablePath: paths.executable });
     this.sessionHistory = new DshSessionHistoryProvider({
       sessionsRoot: typeof context.config.sessionsRoot === "string" ? context.config.sessionsRoot : undefined,
       unavailableReason: () => this.status !== "ready" ? "DSH 插件尚未就绪" : this.activeRequests ? "DSH 正在处理任务，暂不读取持久化历史" : "",

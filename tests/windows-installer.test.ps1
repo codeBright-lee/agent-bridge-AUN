@@ -128,14 +128,61 @@ function Get-CimInstance {
         @{ ProcessId = 18; CommandLine = $null }
     ) | ForEach-Object { [pscustomobject]$_ }
 }
+# 模拟强杀返回后进程延迟退出，以及首次强杀未生效的情况。
 $script:stopped = @()
+$script:forced = @()
+$script:waited = @()
+$script:killMode = 'delayed'
+$script:daemonProcesses = @{}
+function Get-ScheduledTask { return $null }
+function Get-Process {
+    param([int]$Id)
+    $item = $script:daemonProcesses[$Id]
+    if ($item -and -not $item.HasExited) { return $item }
+}
+function Wait-Process {
+    param([int]$Id, [object]$InputObject, [int]$Timeout)
+    if ($Timeout -le 0) { throw '未设置进程退出等待上限。' }
+    if (-not $InputObject) { $InputObject = $script:daemonProcesses[$Id] }
+    $script:waited += $InputObject.Id
+    if ($script:killMode -eq 'delayed') { $InputObject.HasExited = $true }
+}
+function Stop-Process {
+    param([int]$Id, [object]$InputObject, [switch]$Force)
+    if (-not $Force) { throw '残留后台未被强制结束。' }
+    if ($script:killMode -eq 'blocked') { throw '模拟无权结束进程' }
+    if (-not $InputObject) { $InputObject = $script:daemonProcesses[$Id] }
+    $script:forced += $InputObject.Id
+    $InputObject.HasExited = $true
+}
 function taskkill.exe {
     if ($args -contains '/T') { throw '关闭后台时不应关闭桌面子进程。' }
-    $script:stopped += [int]$args[1]
+    $processId = [int]$args[1]
+    $script:stopped += $processId
     $global:LASTEXITCODE = 0
+    if ($script:killMode -eq 'gone') {
+        $script:daemonProcesses[$processId].HasExited = $true
+        $global:LASTEXITCODE = 128
+    }
+    if ($script:killMode -eq 'fallback') { throw '模拟 taskkill 失败' }
 }
-Stop-BridgeDaemons $cli
-if (($script:stopped -join ',') -ne '11,12') { throw '旧后台筛选结果错误。' }
+foreach ($mode in @('delayed', 'fallback', 'gone')) {
+    $script:killMode = $mode
+    $script:stopped = @(); $script:forced = @(); $script:waited = @()
+    $script:daemonProcesses = @{ 11 = [pscustomobject]@{ Id = 11; HasExited = $false }; 12 = [pscustomobject]@{ Id = 12; HasExited = $false } }
+    Stop-BridgeDaemons $cli
+    if (($script:stopped -join ',') -ne '11,12') { throw '旧后台筛选结果错误。' }
+    if ($script:daemonProcesses[11].HasExited -ne $true -or $script:daemonProcesses[12].HasExited -ne $true) { throw "旧后台尚未退出就继续安装：$mode" }
+    if ($mode -eq 'delayed' -and ($script:waited -join ',') -ne '11,12') { throw '首次强杀后没有等待退出。' }
+    if ($mode -eq 'fallback' -and ($script:forced -join ',') -ne '11,12') { throw '首次强杀失败后没有自动补充强杀。' }
+    if ($mode -ne 'fallback' -and $script:forced.Count) { throw '已退出进程不应再次强杀。' }
+}
+$script:killMode = 'blocked'
+$script:daemonProcesses = @{ 11 = [pscustomobject]@{ Id = 11; HasExited = $false } }
+$failed = $false
+try { Stop-BridgeDaemons $cli } catch { $failed = $true }
+if (-not $failed) { throw '确实无法结束旧后台时不应继续删除安装目录。' }
+Remove-Item Function:Get-Process, Function:Wait-Process, Function:Stop-Process, Function:Get-ScheduledTask
 
 # 计划任务属于其它权限主体时，更新失败不应阻断向导后续步骤。
 $script:BridgeTask = [pscustomobject]@{ Settings = [pscustomobject]@{ Enabled = $true } }

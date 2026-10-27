@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import { join } from "node:path";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolveDshPaths } from "../src-ts/dsh-paths";
 import { DshAgent } from "../src-ts/dsh-agent";
 import { DshPlugin } from "../src-ts/plugins/dsh";
 
@@ -81,7 +84,7 @@ test("DSH 附件先落盘供真实工具读取，成功 present 后回传原字�
 
 test("DSH 无效附件在启动进程前拒绝", async () => {
   let called = false;
-  const agent = new DshAgent({ patchPath: "patch.yml", spawn: (...args) => { called = true; return fakeSpawn(...args); } });
+  const agent = new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn: (...args) => { called = true; return fakeSpawn(...args); } });
   await assert.rejects(agent.send({ task: "读取", attachments: [{ kind: "file", filename: "x", contentType: "text/plain", data: new Uint8Array() }] }), /附件内容不能为空/);
   assert.equal(called, false);
 });
@@ -134,9 +137,9 @@ test("DSH 为原附件提供可显式选择的回传文件，未 present 不自�
     assert.deepEqual(await (await import("node:fs/promises")).readFile(block.inputs[0].returnPath), input.data);
     return [block.inputs[0].returnPath];
   });
-  const response = await new DshAgent({ patchPath: "patch.yml", spawn }).send({ task: "原样回传", attachments: [input] });
+  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "原样回传", attachments: [input] });
   assert.deepEqual(response.attachments, [{ ...input, data: new Uint8Array(input.data) }]);
-  const withoutPresent = await new DshAgent({ patchPath: "patch.yml", spawn: fakeSpawn }).send({ task: "只读取", attachments: [input] });
+  const withoutPresent = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn: fakeSpawn }).send({ task: "只读取", attachments: [input] });
   assert.equal(withoutPresent.attachments, undefined);
 });
 
@@ -146,7 +149,7 @@ test("DSH 无输入附件时仍可生成并回传文件", async () => {
     await (await import("node:fs/promises")).writeFile(path, "生成文件");
     return [path];
   });
-  const response = await new DshAgent({ patchPath: "patch.yml", spawn }).send({ task: "创建文本文件并回传" });
+  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "创建文本文件并回传" });
   assert.equal(Buffer.from(response.attachments![0].data).toString(), "生成文件");
 });
 
@@ -156,14 +159,14 @@ test("DSH 允许只有成功交付附件的空正文回复", async () => {
     await (await import("node:fs/promises")).writeFile(path, "附件正文");
     return [path];
   }, "completed", "");
-  const response = await new DshAgent({ patchPath: "patch.yml", spawn }).send({ task: "只回传文件" });
+  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "只回传文件" });
   assert.equal(response.text, "");
   assert.equal(response.attachments?.length, 1);
 });
 
 test("DSH 不回传失败 present 调用的文件", async () => {
   const spawn = presentSpawn(async () => ["/不存在的路径"], "error");
-  const response = await new DshAgent({ patchPath: "patch.yml", spawn }).send({ task: "创建文件", attachments: [{ kind: "file", data: Buffer.from("x"), filename: "x.txt", contentType: "text/plain" }] });
+  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "创建文件", attachments: [{ kind: "file", data: Buffer.from("x"), filename: "x.txt", contentType: "text/plain" }] });
   assert.equal(response.attachments, undefined);
 });
 
@@ -176,7 +179,7 @@ test("DSH 拒绝回传输出目录外的文件与符号链接", async () => {
       await (await import("node:fs/promises")).symlink(source, path);
       return [path];
     });
-    await assert.rejects(new DshAgent({ patchPath: "patch.yml", spawn }).send({ task: "回传文件", attachments: [{ kind: "file", data: Buffer.from("x"), filename: "x.txt", contentType: "text/plain" }] }), /输出目录|普通文件/);
+    await assert.rejects(new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "回传文件", attachments: [{ kind: "file", data: Buffer.from("x"), filename: "x.txt", contentType: "text/plain" }] }), /输出目录|普通文件/);
   }
 });
 
@@ -189,6 +192,30 @@ test("DSH 拒绝回传超量和超大附件", async () => {
       if (limit === "size") await truncate(path, 32 * 1024 * 1024 + 1);
       return limit === "count" ? Array.from({ length: 9 }, (_, index) => join(block.outputDirectory, `${index}.txt`)) : [path];
     });
-    await assert.rejects(new DshAgent({ patchPath: "patch.yml", spawn }).send({ task: "回传文件" }), /最多|大小/);
+    await assert.rejects(new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "回传文件" }), /最多|大小/);
+  }
+});
+
+
+test("DSH 使用发现的真实安装路径构建 CLI 路径，启动前拒绝不存在的程序", async () => {
+  const root = await mkdtemp(join(tmpdir(), "dsh-install-"));
+  const executable = join(root, "DeepSeek Harness.exe");
+  const before = process.env.DSH_INSTALL_DIR;
+  try {
+    await writeFile(executable, "");
+    const paths = await resolveDshPaths("patch.yml", executable);
+    assert.equal(paths.executable, executable);
+    assert.equal(paths.cli, join(root, "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js"));
+    const plugin = new DshPlugin();
+    await plugin.activate({ config: { executablePath: executable } });
+    assert.equal((plugin as any).agent.paths.executable, executable);
+    await plugin.deactivate();
+    process.env.DSH_INSTALL_DIR = root;
+    assert.equal((await resolveDshPaths("patch.yml")).executable, executable);
+    await rm(executable);
+    if (process.platform !== "win32") await assert.rejects(resolveDshPaths("patch.yml", executable), /未找到.*DeepSeek Harness/);
+  } finally {
+    if (before === undefined) delete process.env.DSH_INSTALL_DIR; else process.env.DSH_INSTALL_DIR = before;
+    await rm(root, { recursive: true, force: true });
   }
 });

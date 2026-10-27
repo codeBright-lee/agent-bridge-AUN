@@ -1274,3 +1274,59 @@ test("AUN 有在途消息时拒绝解绑，最终回复完成后才能解除关�
     await message.reply("任务最终回复");
   });
 });
+
+
+test("AUN 显式关联先停用所选 EvolCore Agent 并切换 ecagent，不改其它身份或纯密钥库身份", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-ec-handoff-"));
+  const selected = "selected.agentid.cn";
+  const other = "other.agentid.cn";
+  const local = "local.agentid.cn";
+  const calls: string[][] = [];
+  const events: string[] = [];
+  let fail = false;
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [selected, other, local].map(aid => ({ aid })) } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      constructor(private aid: string) {}
+      on() { return { unsubscribe() {} }; }
+      async connect() { events.push(`connect:${this.aid}`); }
+      async close() {}
+    },
+  } as unknown as AunSdk;
+  const run = async (args: string[], home?: string) => {
+    assert.equal(home, root);
+    calls.push(args); events.push(args[1]);
+    return fail ? { ok: false, error: "停用失败" } : { ok: true };
+  };
+  const plugin = new AunPlugin({ sdk, runEc: run, ingress: { publish: async () => undefined } });
+  const original = JSON.stringify({ enabled: true, active_baseagent: "claude" });
+  try {
+    for (const aid of [selected, other]) {
+      await mkdir(join(root, "agents", aid), { recursive: true });
+      await writeFile(join(root, "agents", aid, "config.json"), original);
+    }
+    await plugin.activate({ dataDir: join(root, "state"), config: { aun_path: root }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await mkdir(join(root, "data", "instance"), { recursive: true });
+    const instance = join(root, "data", "instance", `main-${process.pid}.json`);
+    await writeFile(instance, JSON.stringify({ pid: process.pid }));
+    fail = true;
+    await assert.rejects(plugin.identity.bind("workbuddy", selected, 26107), /仍在运行.*未确认停用/);
+    await rm(instance);
+    assert.deepEqual((await plugin.health()).details?.bindings, {});
+    assert.equal(events.some(value => value.startsWith("connect:")), false);
+    calls.length = 0; events.length = 0; fail = false;
+    await plugin.identity.bind("workbuddy", selected, 26107);
+    assert.deepEqual(events, ["disable", "set", "set", "set", "set", "reload", `connect:${selected}`]);
+    assert.ok(calls.every(args => args[2] === selected));
+    assert.equal(calls[1][4], "http://127.0.0.1:26107/api/agents/workbuddy/v1");
+    assert.equal(calls[4][4], "ecagent");
+    assert.equal(await readFile(join(root, "agents", other, "config.json"), "utf8"), original);
+    await plugin.identity.bind("dsh", local, 26107);
+    assert.equal(calls.length, 6);
+    assert.deepEqual((await plugin.health()).details?.bindings, { [selected]: "workbuddy", [local]: "dsh" });
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});

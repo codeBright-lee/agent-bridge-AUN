@@ -1,6 +1,7 @@
 {
   "type": "object",
   "properties": {
+    "executablePath": { "type": "string", "description": "DeepSeek Harness 客户端路径；升级后自动重新检测" },
     "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
     "patchPath": { "type": "string", "description": "DeepSeek Harness patch 文件路径" },
     "sessionsRoot": { "type": "string", "description": "DSH 官方持久化会话目录；默认使用 DSH_HOME/sessions 或用户目录下的 .dsh/sessions" }

@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { findWindowsExecutable } from "./plugins/desktop-launch";
 
 export interface DshPaths {
   executable: string;
@@ -7,15 +7,12 @@ export interface DshPaths {
   patch: string;
 }
 
-export function resolveDshPaths(patch: string): DshPaths {
-  const override = process.env.DSH_INSTALL_DIR;
-  const candidates = [override, "D:\\Programs\\DeepSeek Harness", "D:\\DSH"].filter(
-    (value): value is string => Boolean(value),
-  );
-  const root = candidates.find((candidate) => existsSync(join(candidate, "DeepSeek Harness.exe"))) ?? candidates[0];
+export async function resolveDshPaths(patch: string, configured?: string): Promise<DshPaths> {
+  const executable = await findWindowsExecutable("DeepSeek Harness.exe", configured ?? (process.env.DSH_INSTALL_DIR ? join(process.env.DSH_INSTALL_DIR, "DeepSeek Harness.exe") : undefined));
+  if (!executable) throw new Error("未找到 DeepSeek Harness 可执行文件，请先安装 DSH 或重新检测客户端路径");
   return {
-    executable: join(root, "DeepSeek Harness.exe"),
-    cli: join(root, "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js"),
+    executable,
+    cli: join(dirname(executable), "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js"),
     patch,
   };
 }

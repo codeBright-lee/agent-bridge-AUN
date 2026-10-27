@@ -10,6 +10,7 @@ import { AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
+import { configureAidForPlugin, runEc } from "./evolcore";
 import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
 import { AunDownloadUrlError, downloadAunAttachments, uploadAunAttachments, type AunStorage } from "./attachments";
 
@@ -32,7 +33,7 @@ export interface AunSdk {
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.34", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.35", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -93,7 +94,7 @@ export class AunPlugin implements Plugin {
   private readonly pendingMessages = new Map<string, Promise<void>>();
   private acceptingMessages = false;
 
-  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+  constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
   readonly identity: ChannelIdentity = {
     list: async () => {
@@ -132,7 +133,7 @@ export class AunPlugin implements Plugin {
         return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}) };
       } finally { this.creating = false; }
     },
-    bind: async (pluginId, aid, _port) => {
+    bind: async (pluginId, aid, port) => {
       if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
@@ -144,6 +145,12 @@ export class AunPlugin implements Plugin {
       try {
         const loaded = this.store!.load(aid);
         if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
+        // 仅接管用户本次选中的 EvolCore Agent；纯密钥库身份不调用 ec。
+        if (existsSync(join(this.path(), "agents", aid, "config.json"))) {
+          const method = await configureAidForPlugin(pluginId, aid, port, this.options.runEc ?? runEc, this.path());
+          if (method === "json") this.context?.logger.warn("ec 命令不可用或失败，已通过 JSON 停用原 Agent 并配置 ecagent", { aid, pluginId });
+          else this.context?.logger.info("已通过 ec 命令停用原 Agent 并切换为 ecagent", { aid, pluginId });
+        }
         this.identities.add(aid);
         if (!connection) await this.connectAid(aid);
         if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
