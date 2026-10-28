@@ -204,6 +204,24 @@ test("qwenwork plugin implements lifecycle without sending a second AUN message"
   assert.equal((await plugin.health()).status, "stopped");
 });
 
+test("千问办公仅在重载时请求结束桌面进程", async () => {
+  let restarts = 0;
+  const client = {
+    connect: async () => undefined,
+    close: () => undefined,
+    connected: () => true,
+    send: async () => undefined,
+    direct: async () => "回复",
+  };
+  const plugin = new QwenworkPlugin({ client, httpPort: 0, restartDesktop: async () => { restarts++; } });
+  await plugin.activate({ config: {}, dataDir: "." });
+  await plugin.deactivate("reload");
+  assert.equal(restarts, 1);
+  await plugin.activate({ config: {}, dataDir: "." });
+  await plugin.deactivate("stop");
+  assert.equal(restarts, 1);
+});
+
 test("千问办公 /new 调用真实新任务并返回逻辑会话标识", async () => {
   let created = 0;
   const plugin = new QwenworkPlugin({

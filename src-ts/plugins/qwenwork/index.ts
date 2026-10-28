@@ -6,7 +6,7 @@ import type { ModelProviderRequest } from "../../plugin";
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, launchAndWait } from "../desktop-launch";
+import { findWindowsExecutable, launchAndWait, terminateWindowsDesktop } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 
@@ -100,6 +100,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private state: PluginHealth["status"] = "stopped";
   private message = "";
   private readonly healthIntervalMs: number;
+  private readonly restartDesktopHook?: () => Promise<void>;
   private healthTimer?: NodeJS.Timeout;
   private recovery?: Promise<void>;
   private context?: PluginContext;
@@ -119,6 +120,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.configuredCdpPort = options.cdpPort;
     this.configuredHttpPort = options.httpPort;
     this.healthIntervalMs = options.healthIntervalMs ?? 30_000;
+    this.restartDesktopHook = options.restartDesktop;
   }
 
   async activate(context: PluginContext): Promise<void> {
@@ -168,6 +170,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
           if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
           context.logger?.info(`正在启动千问办公，等待 CDP ${this.activeCdpPort}`, { executablePath: executable });
+          await this.restartDesktopProcess(executable);
           try { await launchAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], () => client.connect(), typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000); }
           catch (error) { throw new Error(`已启动千问办公，但 CDP ${this.activeCdpPort} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
         }
@@ -196,8 +199,13 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
   }
 
-  async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
+  async deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void> {
+    const reloadDesktop = reason === "reload" && Boolean(this.client) && !this.relayTarget;
     await this.cleanup();
+    if (reloadDesktop) {
+      if (this.restartDesktopHook) await this.restartDesktopHook();
+      else if (!this.injectedClient && process.platform === "win32") await this.restartDesktopProcess();
+    }
     this.state = "stopped";
     this.stopped = true;
   }
@@ -347,6 +355,14 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.relayTarget = undefined;
     this.callPlugin = undefined;
     this.pluginStatus = undefined;
+  }
+
+  private async restartDesktopProcess(configuredExecutable?: string): Promise<void> {
+    const config = this.context?.config;
+    const executable = configuredExecutable ?? await findWindowsExecutable("QwenWorkCN.exe", typeof config?.executablePath === "string" ? config.executablePath : undefined);
+    if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
+    const processIds = await terminateWindowsDesktop(executable);
+    this.context?.logger?.info("千问办公重载前已清理旧进程，将以 CDP 模式启动", { processIds, executable });
   }
 
   private startHealthWatch(): void {
