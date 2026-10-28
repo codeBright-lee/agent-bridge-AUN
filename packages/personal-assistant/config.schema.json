@@ -7,7 +7,7 @@
     "aid": { "type": "string", "maxLength": 256, "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]+)?$", "description": "绑定到个人助理的 AUN AID，由核心在绑定时维护；空字符串表示解绑" },
     "model": { "type": "string", "minLength": 1, "maxLength": 256, "description": "模型名称" },
     "apiKey": { "type": "string", "minLength": 1, "maxLength": 4096, "secret": true, "writeOnly": true, "description": "模型服务密钥，仅保存在本机配置中" },
-    "allowedPeers": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$" }, "default": [], "description": "允许使用管理能力的 AUN Peer 白名单" },
+    "allowedPeers": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^(?:\\*|[A-Za-z0-9][A-Za-z0-9._-]{2,255})$" }, "default": [], "description": "允许使用管理能力的 AUN Peer 白名单；填写 * 表示接受所有来源" },
     "allowedAgents": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" }, "default": [], "description": "允许调用的 Agent 插件白名单" },
     "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 120000, "default": 120000, "description": "单次模型请求最长时间（毫秒）" },
     "ecPath": { "type": "string", "minLength": 1, "maxLength": 2048, "description": "EvolCore ec 命令路径，默认使用 PATH 中的 ec" },

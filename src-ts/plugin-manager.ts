@@ -354,7 +354,7 @@ export class PluginManager {
               const response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
-                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && config.allowedPeers.includes(message.peerId)
+                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
                   ? this.createRequestManagement(target, message.peerId, source, logicalSessionId) : undefined;
                 const request: import("./agent").AgentRequest = { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(ability ? { management: ability } : {}) };
                 const issued = ability ? this.issuedManagement.get(ability) : undefined;
@@ -485,7 +485,7 @@ export class PluginManager {
       const config = await this.config(pluginId);
       checkActive();
       const peers = Array.isArray(config.allowedPeers) ? config.allowedPeers : [];
-      if (!peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
+      if (!peers.includes("*") && !peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
       if (agentId !== undefined) {
         const agents = Array.isArray(config.allowedAgents) ? config.allowedAgents : [];
         if (!agents.includes(agentId)) throw new AgentError("目标 Agent 不在允许列表中");
