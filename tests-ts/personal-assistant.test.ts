@@ -71,10 +71,13 @@ test("个人助理通过显式桌面模型来源生成并校验管理决策", as
   assert.equal(result.text, "来自千问的模型回复");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].id, "qwenwork");
+  const firstPrompt = JSON.parse(calls[0].request.prompt);
   assert.equal(calls[0].request.prompt.includes("agents_call"), true);
-  assert.match(calls[0].request.prompt, /^你是个人助理的模型推理器/);
-  assert.match(calls[0].request.prompt, /只决定 content/);
+  assert.match(firstPrompt.instructions, /只决定 content/);
+  assert.match(firstPrompt.instructions, /responseSchema/);
   assert.match(calls[0].request.sessionId, /^[a-f0-9]{64}$/);
+  assert.equal(firstPrompt.responseSchema.required.includes("tool_calls"), true);
+  assert.equal(firstPrompt.messages.at(-1).content, "只回答测试");
   assert.equal("management" in calls[0].request, false);
   assert.equal("onMessage" in calls[0].request, false);
 });
@@ -86,6 +89,20 @@ test("通用模型来源返回纯文本时作为最终回复，不执行管理�
   const result = await plugin.handle({ task: "只回答测试", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
   assert.equal(result.text, "桌面模型的普通回答");
   assert.equal(executed, 0);
+});
+
+test("CLI 模型请求格式失败在回复和日志中说明具体原因", async () => {
+  for (const provider of ["claude-cli", "codex-cli"]) {
+    const reason = `${provider === "claude-cli" ? "Claude" : "Codex"} CLI 模型请求必须是包含 responseSchema 的 JSON 对象`;
+    const logs: unknown[] = [];
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: provider, allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn: (_message: string, fields: unknown) => logs.push(fields), error() {} }, callModelProvider: async () => { throw new Error(reason); } } as never);
+    try {
+      const result = await plugin.handle({ task: "测试", management } as never);
+      assert.ok(result.text.includes(reason));
+      assert.ok(JSON.stringify(logs).includes(reason));
+    } finally { await plugin.deactivate("stop"); }
+  }
 });
 
 test("本机 OpenAI 兼容模型允许无密钥调用", async () => {

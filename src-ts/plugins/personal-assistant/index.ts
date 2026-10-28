@@ -9,7 +9,7 @@ import { claudeCliCompletion, responseSchema } from "./claude-cli-model";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.1",
+  version: "1.0.2",
   type: "agent" as const,
   displayName: "个人助理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -79,7 +79,7 @@ export class PersonalAssistantPlugin {
       this.threads.clear();
       const callModelProvider = context.callModelProvider;
       const pluginCompletion = pluginMode && modelPlugin && callModelProvider ? async (messages: import("./model-client").ModelMessage[], signal: AbortSignal, sessionId: string) => (await callModelProvider(modelPlugin, {
-        prompt: '你是个人助理的模型推理器。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。最终回答示例：{"role":"assistant","content":"回复正文","tool_calls":[]}。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。以下是本轮输入：\n' + JSON.stringify({ instructions: "依据 messages 处理本轮用户请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。", messages, tools: toolDefinitions(), responseSchema }),
+        prompt: JSON.stringify({ instructions: "你是个人助理的模型推理器。依据 messages 处理本轮请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。", messages, tools: toolDefinitions(), responseSchema }),
         sessionId,
         timeoutMs: validTimeout(config.timeoutMs),
         signal,
@@ -207,6 +207,7 @@ function safeFailureMessage(error: unknown): string | undefined {
   const message = error instanceof Error ? error.message : "";
   if (/^模型(?:服务请求失败：HTTP \d{3}|服务不允许重定向|响应超过大小限制|响应不是有效的工具决策 JSON|响应格式无效|未返回有效回复|返回了空回复|工具调用次数超过限制|返回的工具调用无效)$/.test(message)) return message;
   if (/^(?:插件 [a-z0-9-]+ 未声明模型来源能力|模型来源插件 [a-z0-9-]+ 未安装)$/.test(message)) return message;
+  if (/^(?:Claude|Codex) CLI 模型请求(?:必须是包含 responseSchema 的 JSON 对象|缺少有效 responseSchema)$/.test(message)) return message;
   const unavailable = /^模型来源插件“[^”\r\n]{1,64}”未就绪：([\s\S]+)$/.exec(message);
   const reason = unavailable?.[1] ?? message;
   if (/^(?:ready|degraded|failed|disabled|installed|discovered|starting|stopping|插件未实现模型来源接口)$/.test(reason)) return `模型来源未就绪：${reason}`;

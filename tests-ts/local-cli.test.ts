@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import CodexCliPlugin from "../src-ts/plugins/codex-cli";
 import ClaudeCliPlugin from "../src-ts/plugins/claude-cli";
+import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
 import { resolveWindowsCliShim } from "../src-ts/plugins/local-cli/agent";
 import { validateManifest } from "../src-ts/plugin-manifest";
 import type { Plugin, PluginContext } from "../src-ts/plugin";
@@ -22,8 +23,10 @@ process.stdin.on('end',()=>{
  if(input==='permission') {console.error('permission denied EACCES'); process.exit(9);}
  if(input==='structured-error') { if(args[0]==='exec') console.log(JSON.stringify({type:'turn.failed',error:{message:'E_AUTH_42 登录失败'}})); else console.log(JSON.stringify({type:'result',is_error:true,errors:['E_AUTH_42 登录失败']})); return; }
  if(input==='malformed') {console.log('{}'); return;}
- if(args.includes('--json-schema')) {console.log(JSON.stringify({type:'result',session_id:randomUUID(),is_error:false,result:'',...(input==='missing-structured'?{}:{structured_output:{text:'模型回复'}})}));return;}
- if(args.includes('--output-schema')) { const id=randomUUID(); console.log(JSON.stringify({type:'thread.started',thread_id:id})); console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({text:'模型回复'})}})); console.log(JSON.stringify({type:'turn.completed'})); return; }
+ let decision={text:'模型回复'};
+ try { const prompt=JSON.parse(input); if(prompt.messages) decision=prompt.messages.at(-1).role==='tool' ? {role:'assistant',content:'已查询千问办公',tool_calls:[]} : {role:'assistant',content:null,tool_calls:[{id:'list-1',type:'function',function:{name:'agents_list',arguments:'{}'}}]}; } catch {}
+ if(args.includes('--json-schema')) {console.log(JSON.stringify({type:'result',session_id:randomUUID(),is_error:false,result:'',...(input==='missing-structured'?{}:{structured_output:decision})}));return;}
+ if(args.includes('--output-schema')) { const id=randomUUID(); console.log(JSON.stringify({type:'thread.started',thread_id:id})); console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(decision)}})); console.log(JSON.stringify({type:'turn.completed'})); return; }
  const codex=args[0]==='exec'; const resume=codex?args.indexOf('resume'):args.indexOf('--resume');
  let id=resume>=0?args[resume+1]:randomUUID();
  if(input==='wrong-session') id=randomUUID();
@@ -42,6 +45,26 @@ async function setup(t: { after(fn: () => Promise<void>): void }) {
   return { root, context };
 }
 for (const [name, Constructor] of [["Codex", CodexCliPlugin], ["Claude", ClaudeCliPlugin]] as const) {
+  test(`个人助理通过 ${name} 真实插件入口完成模型决策和工具回合`, async t => {
+    const { root, context } = await setup(t);
+    const cli = new Constructor();
+    const assistant = new PersonalAssistantPlugin();
+    await cli.activate(context);
+    let queried = 0;
+    try {
+      await assistant.activate({ ...context, config: { modelProvider: "plugin", modelPlugin: cli.manifest.id, allowedPeers: [], allowedAgents: [] }, callModelProvider: async (id, request) => {
+        assert.equal(id, cli.manifest.id);
+        return cli.modelProvider!.complete(request);
+      } });
+      const result = await assistant.handle({ task: "请列出 Agent", sessionId: "private-thread", management: { listAgents: async () => { queried++; return [{ id: "qwenwork", displayName: "千问办公" }]; } } } as never);
+      assert.equal(result.text, "已查询千问办公");
+      assert.equal(queried, 1);
+      const calls = (await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+      assert.equal(calls.length, 2);
+      assert.match(JSON.parse(calls[1].input).messages.at(-1).content, /千问办公/);
+      await assert.rejects(readFile(join(context.dataDir, "cli-sessions.json")), /ENOENT/);
+    } finally { await assistant.deactivate("stop"); await cli.deactivate("stop"); }
+  });
   test(`${name} 隔离双会话、精确恢复、重载和新建，不覆盖模型及权限`, async t => {
     const { root, context } = await setup(t); let plugin = new Constructor();
     await plugin.activate(context);
