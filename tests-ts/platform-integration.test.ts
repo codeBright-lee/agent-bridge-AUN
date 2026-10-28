@@ -161,6 +161,54 @@ test("AUN 可信入口可调用个人助理和目标 Agent，HTTP relay 不继�
   }
 });
 
+test("个人助理默认白名单允许任意 AUN Peer 调用五个桌面 Agent，显式限制优先", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-assistant-defaults-"));
+  const pluginsDir = join(root, "plugins");
+  const stateDir = join(root, "state");
+  const desktops = ["workbuddy", "qwenwork", "doubao", "dsh", "chatgpt"];
+  const manager = new PluginManager({ pluginsDir, stateDir });
+  try {
+    await mkdir(pluginsDir, { recursive: true });
+    await cp(join(process.cwd(), "plugins", "personal-assistant"), join(pluginsDir, "personal-assistant"), { recursive: true });
+    await symlink(resolve(process.cwd(), "node_modules"), join(root, "node_modules"), "dir");
+    for (const id of [...desktops, "codex-cli", "aun"]) {
+      const dir = join(pluginsDir, id); await mkdir(dir);
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), "module.exports=class{async activate(c){this.ingress=c.ingress}async deactivate(){}async health(){return {status:'ready'}}async handle(r){return {text:'目标已处理：'+r.task}}async publish(m){return this.ingress.publish(m)}};");
+    }
+    await manager.discover();
+    assert.deepEqual((await manager.config("personal-assistant")).allowedPeers, ["*"]);
+    assert.deepEqual((await manager.config("personal-assistant")).allowedAgents, desktops);
+    await manager.start("personal-assistant");
+    assert.equal((await manager.health("personal-assistant")).status, "ready");
+    for (const id of [...desktops, "codex-cli"]) {
+      await manager.saveConfig(id, { executablePath: process.execPath });
+      await manager.start(id);
+    }
+    await manager.start("aun");
+    const channel = manager.get("aun")!.instance as unknown as { publish(message: Record<string, unknown>): Promise<void> };
+    const send = async (peerId: string, id: string) => {
+      let reply = "";
+      await channel.publish({ channel: "aun", peerId, agentPlugin: "personal-assistant", text: `/assistant agent call ${id} 默认测试`, reply: async (text: string) => { reply = text; } });
+      return reply;
+    };
+    for (const id of desktops) assert.equal(await send(`${id}.agentid.cn`, id), "目标已处理：默认测试");
+    assert.match(await send("any.agentid.cn", "codex-cli"), /白名单/);
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["owner.agentid.cn"], allowedAgents: ["workbuddy"] });
+    assert.match(await send("any.agentid.cn", "workbuddy"), /授权的 AUN/);
+    assert.equal(await send("owner.agentid.cn", "workbuddy"), "目标已处理：默认测试");
+    assert.match(await send("owner.agentid.cn", "dsh"), /白名单/);
+    await manager.saveConfig("personal-assistant", { allowedPeers: [], allowedAgents: [] });
+    assert.match(await send("owner.agentid.cn", "workbuddy"), /授权的 AUN/);
+    assert.deepEqual((await manager.config("personal-assistant")).allowedPeers, []);
+    assert.deepEqual((await manager.config("personal-assistant")).allowedAgents, []);
+  } finally {
+    for (const record of manager.list()) if (manager.get(record.id)?.instance) await manager.stop(record.id);
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("model manifests keep the platform defaults and explicit doubao degraded adapter", async () => {
   assert.equal(qwenworkManifest.defaults.cdpPort, 9228);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);

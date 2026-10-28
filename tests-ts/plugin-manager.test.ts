@@ -486,6 +486,39 @@ test("插件启动前拒绝缺失依赖", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("插件整体默认配置用于启动并保留用户显式限制", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-config-defaults-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    for (const id of ["with-defaults", "without-defaults"]) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", configSchema: "config.schema.json", apiVersion: "1", capabilities: ["chat"] }));
+      await writeFile(join(dir, "config.schema.json"), JSON.stringify({ type: "object", properties: { allowedPeers: { type: "array", items: { type: "string" }, default: ["*"] }, allowedAgents: { type: "array", items: { type: "string" } }, aid: { type: "string" } }, ...(id === "with-defaults" ? { default: { allowedPeers: ["*"], allowedAgents: ["workbuddy"] } } : {}) }));
+      await writeFile(join(dir, "index.js"), "module.exports=class{async activate(c){this.config=c.config}async deactivate(){}async health(){return {status:'ready'}}async handle(){return {text:JSON.stringify(this.config)}}};");
+    }
+    await manager.discover();
+    const defaults = { allowedPeers: ["*"], allowedAgents: ["workbuddy"] };
+    assert.deepEqual(await manager.config("with-defaults"), defaults);
+    await manager.start("with-defaults");
+    assert.deepEqual(JSON.parse((await manager.handle("with-defaults", { task: "查看配置" })).text), defaults);
+    await manager.saveConfig("with-defaults", { aid: "assistant.agentid.cn" });
+    assert.deepEqual(await manager.config("with-defaults"), { ...defaults, aid: "assistant.agentid.cn" });
+    await manager.saveConfig("with-defaults", { allowedPeers: [], allowedAgents: [] });
+    assert.deepEqual(await manager.config("with-defaults"), { allowedPeers: [], allowedAgents: [], aid: "assistant.agentid.cn" });
+    await manager.reload("with-defaults");
+    assert.deepEqual(JSON.parse((await manager.handle("with-defaults", { task: "查看限制" })).text).allowedPeers, []);
+    assert.deepEqual(await manager.config("without-defaults"), {});
+    for (const value of ["{损坏", "null", "[]", '"无效配置"']) {
+      await writeFile(join(root, "state", "with-defaults", "config.json"), value);
+      await assert.rejects(manager.config("with-defaults"), /配置.*无法读取|配置.*无效/);
+    }
+  } finally {
+    if (manager.get("with-defaults")?.instance) await manager.stop("with-defaults");
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("插件配置按 schema 重载并拒绝无效值", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-config-"));
   try {

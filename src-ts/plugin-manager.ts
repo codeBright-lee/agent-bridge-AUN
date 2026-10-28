@@ -294,8 +294,7 @@ export class PluginManager {
     try {
       instance = await this.load(loaded.record);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
-      const configPath = join(dataDir, "config.json"); let config: Record<string, unknown> = {};
-      try { config = JSON.parse(await readFile(configPath, "utf8")); } catch { /* defaults */ }
+      const config = await this.config(id);
       const pluginLogger: PluginLogger = {
         info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
@@ -463,7 +462,24 @@ export class PluginManager {
     } catch (error) { await writeFile(join(dir, "config.json"), JSON.stringify(previous, null, 2)); if (action === "reload" && !loaded.instance) { try { await this.start(id); } catch { /* 保留原始错误 */ } } this.log("error", `插件配置重载失败：${id}`, { action, error: error instanceof Error ? error.message : String(error) }, "插件配置"); throw error; }
   }
   async setAid(id: string, aid: string): Promise<void> { await this.saveConfig(id, { ...await this.config(id), aid }); }
-  async config(id: string): Promise<Record<string, unknown>> { if (!this.plugins.has(id)) throw new AgentError(`unknown plugin: ${id}`); try { return JSON.parse(await readFile(join(this.options.stateDir, id, "config.json"), "utf8")); } catch { return {}; } }
+  async config(id: string): Promise<Record<string, unknown>> {
+    const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    let defaults: Record<string, unknown> = {};
+    if (loaded.record.manifest.configSchema) {
+      try {
+        const schema = JSON.parse(await readFile(resolve(loaded.record.path, loaded.record.manifest.configSchema), "utf8"));
+        if (schema.default && typeof schema.default === "object" && !Array.isArray(schema.default)) defaults = schema.default;
+      } catch { /* 默认声明不可读时保留已有配置 */ }
+    }
+    try {
+      const saved = JSON.parse(await readFile(join(this.options.stateDir, id, "config.json"), "utf8"));
+      if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new AgentError("插件配置必须是对象");
+      return { ...defaults, ...saved };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaults;
+      throw new AgentError(`插件 ${id} 的配置无法读取或格式无效`);
+    }
+  }
   private async reloadStrategy(record: PluginRecord): Promise<"hot" | "reload" | "restart"> { if (!record.manifest.configSchema) return "reload"; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")) as { "x-agent-bridge"?: { reload?: string } }; const value = schema["x-agent-bridge"]?.reload; return value === "hot" || value === "restart" ? value : "reload"; } catch { return "reload"; } }
   private async validateConfig(record: PluginRecord, config: Record<string, unknown>): Promise<void> { if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象"); if (!record.manifest.configSchema) return; try { const schema = JSON.parse(await readFile(resolve(record.path, record.manifest.configSchema), "utf8")); const { ["x-agent-bridge"]: _metadata, ...validationSchema } = schema; const ajv = new Ajv2020({ allErrors: true, strict: false }); const validator = ajv.compile(validationSchema); if (!validator(config)) throw new AgentError(`插件配置无效：${ajv.errorsText(validator.errors)}`); } catch (error) { if (error instanceof AgentError) throw error; throw new AgentError(`插件配置校验失败：${error instanceof Error ? error.message : String(error)}`); } }
   async availableAgents() {

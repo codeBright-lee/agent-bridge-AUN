@@ -4,9 +4,11 @@
 
 ## 配置
 
-`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 是可使用管理能力的 AUN 对端 AID 白名单，`allowedAgents` 是允许调用的 Agent 插件 ID 白名单；Agent 能力清单仍会报告其他插件，但白名单外的 Agent 标记为不可调用。两项默认都为空。`allowedPeers` 可填写 `["*"]` 接受所有 AUN Peer；这会向任意来源开放个人助理管理能力。`allowedAgents` 仍必须列出具体插件 ID，不支持通配符。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
+`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 默认 `["*"]`，接受所有 AUN Peer；`allowedAgents` 默认 `["workbuddy", "qwenwork", "doubao", "dsh", "chatgpt"]`，允许调用五个桌面 Agent。绑定个人助理 AID 后无需进入 ABWeb 设置白名单即可测试，目标 Agent 仍须已就绪。Agent 能力清单也会报告其他插件，但白名单外的 Agent 标记为不可调用。`allowedAgents` 使用具体插件 ID，不支持通配符。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
 
-个人助理要求包含通用模型来源入口的核心 `mu-agent-bridge >=1.0.72`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
+需要限制时，在 ABWeb 的个人助理配置中将 `allowedPeers` 改为指定的 AID、将 `allowedAgents` 改为允许的插件 ID。显式空数组表示拒绝全部，保存后及重载后都不会恢复为默认开放。升级保留已有白名单与空列表，只有缺失字段采用新默认值；模型来源及 AID 绑定继续沿用原配置。
+
+个人助理要求支持插件默认配置的核心 `mu-agent-bridge >=1.0.74`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
 
 在 ABWeb 的“已安装插件 → 个人助理 → 配置模型”选择来源。插件列表来自 daemon 的能力接口，包含已声明模型来源的五个桌面 Agent（WorkBuddy、千问办公、豆包、DSH、ChatGPT）及 Codex CLI、Claude CLI；未就绪的插件保留显示并给出原因，不会自动替换已选来源。选择“OpenAI 兼容接口”时填写地址和模型名；本地免密服务可以留空密钥。保存表单只修改有变化的字段，空白密钥保留原值，隐藏的 Owner、能力及 AID 配置不会被覆盖。
 
@@ -16,11 +18,11 @@
 {
   "modelProvider": "plugin",
   "modelPlugin": "qwenwork",
-  "allowedPeers": ["peer.agentid.cn"],
-  "allowedAgents": ["workbuddy", "dsh"],
   "timeoutMs": 120000
 }
 ```
+
+上述示例省略白名单，使用默认的所有 AUN Peer 和五个桌面 Agent。
 
 `modelPlugin` 决定个人助理使用哪个插件生成决策，`allowedAgents` 决定允许向哪些 Agent 派发任务，二者独立。桌面来源沿用桌面已登录账号和当前模型，无需填写 API Key；CLI 沿用 daemon 用户的默认模型。WorkBuddy 桌面来源需要 `transport: "cdp"`；CLI 需要先配置独立的绝对工作目录并登录。来源插件及核心都需更新到支持通用模型入口的版本。
 

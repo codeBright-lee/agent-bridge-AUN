@@ -9,7 +9,7 @@ import { claudeCliCompletion, responseSchema } from "./claude-cli-model";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.2",
+  version: "1.0.3",
   type: "agent" as const,
   displayName: "个人助理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
