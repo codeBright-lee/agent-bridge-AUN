@@ -77,6 +77,25 @@ test("豆包插件声明附件输入并向完整客户端传递附件，旧客�
   } finally { await legacy.deactivate(); }
 });
 
+test("豆包模型来源由服务端创建独立会话，不切换用户桌面", async () => {
+  const controller = new AbortController();
+  const calls: unknown[] = [];
+  const client = {
+    async connect() {}, async close() {}, connected: () => true, direct: async () => "不应使用普通入口",
+    createSession: async () => { calls.push("create"); },
+    complete: async (text: string, signal?: AbortSignal, _items?: unknown, conversationId?: string) => {
+      calls.push([text, signal, conversationId]);
+      return { text: "模型 JSON", sessionId: "314159" };
+    },
+  };
+  const plugin = new DoubaoPlugin(client as any);
+  try {
+    await plugin.activate({ config: {} });
+    assert.deepEqual(await (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-thread", timeoutMs: 5000, signal: controller.signal }), { text: "模型 JSON" });
+    assert.deepEqual(calls, [["模型提示", controller.signal, ""]]);
+  } finally { await plugin.deactivate(); }
+});
+
 test("豆包在访问页面前明确拒绝视频与不支持的文件类型", async () => {
   const client = new DoubaoCdpClient();
   for (const [filename, contentType, error] of [["clip.mp4", "video/mp4", /不支持视频/], ["archive.zip", "application/zip", /不支持.*文件类型/]] as const) {
@@ -655,4 +674,76 @@ test("豆包跨来源请求串行执行，忙时不允许新建会话", async ()
     assert.equal(peak, 1);
     assert.equal(calls, 2);
   } finally { release(); await plugin.deactivate(); }
+});
+
+
+test("豆包模型排队取消不新建会话，生成取消后仍等待底层结束", async () => {
+  let release!: () => void;
+  const calls: string[] = [];
+  const plugin = new DoubaoPlugin({
+    connect: async () => undefined, close: async () => undefined, connected: () => true,
+    direct: async () => "回复", createSession: async () => { calls.push("create"); },
+    complete: async text => { calls.push(text); if (text === "模型提示") await new Promise<void>(resolve => { release = resolve; }); return { text: "回复", sessionId: "123" }; },
+  });
+  await plugin.activate({ config: {} });
+  const activeController = new AbortController();
+  let error: any;
+  const generating = (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-active", timeoutMs: 5000, signal: activeController.signal }).catch((value: unknown) => { error = value; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const queuedController = new AbortController();
+  let queuedError: any;
+  const queued = (plugin as any).modelProvider.complete({ prompt: "不应发送", sessionId: "pa-queued", timeoutMs: 5000, signal: queuedController.signal }).catch((value: unknown) => { queuedError = value; });
+  activeController.abort(new Error("取消生成等待"));
+  queuedController.abort(new Error("取消排队等待"));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const rejectedImmediately = Boolean(error && queuedError);
+  const before = [...calls];
+  release();
+  await Promise.all([generating, queued]);
+  await plugin.handle({ task: "普通任务" });
+  await plugin.deactivate();
+  assert.equal(rejectedImmediately, true);
+  assert.match(error.stage, /generate/);
+  assert.match(queuedError.stage, /queue/);
+  assert.deepEqual(before, ["模型提示"]);
+  assert.deepEqual(calls, ["模型提示", "普通任务"]);
+});
+
+test("豆包模型断线时不调用可能重启桌面的恢复入口", async () => {
+  let connected = true;
+  let reconnects = 0;
+  let creates = 0;
+  const plugin = new DoubaoPlugin({
+    connect: async () => undefined, close: async () => undefined, connected: () => connected,
+    direct: async () => "回复", createSession: async () => { creates++; }, complete: async () => ({ text: "回复", sessionId: "123" }),
+  });
+  await plugin.activate({ config: {} });
+  (plugin as any).reconnect = async () => { reconnects++; connected = true; };
+  connected = false;
+  const error = await (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-offline", timeoutMs: 5000, signal: new AbortController().signal }).then(() => undefined, (value: unknown) => value);
+  await plugin.deactivate();
+  assert.ok(error);
+  assert.equal(reconnects, 0);
+  assert.equal(creates, 0);
+});
+
+
+test("豆包取消后仍读取真实页面请求的迟到结果，不提前释放内部队列", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const client = new DoubaoCdpClient({ timeoutMs: 10 }) as any;
+  const controller = new AbortController();
+  let polled = false;
+  let settled = false;
+  client.connect = async () => undefined;
+  client.evaluate = async (expression: string) => {
+    if (expression === "window.__mab_doubao_result") { polled = true; return JSON.stringify({ ok: true, reply: "迟到回复", conversationId: "123" }); }
+  };
+  const running = client.complete("模型提示", controller.signal, undefined, "").then((value: unknown) => { settled = true; return value; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  controller.abort(new Error("停止等待"));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(settled, false);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await running, { text: "迟到回复", sessionId: "123" });
+  assert.equal(polled, true);
 });

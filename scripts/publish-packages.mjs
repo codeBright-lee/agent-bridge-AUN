@@ -1,14 +1,16 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant"];
 const bundledPluginIds = ["abweb", "aun", "chatgpt", "doubao", "dsh", "feishu", "qwenwork", "workbuddy", "codex-cli", "claude-cli", "personal-assistant"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
-const selectedRoots = only ? roots.filter((root) => only === (root === "." ? "mu-agent-bridge" : `agent-bridge-${root.split("/").pop()}`)) : roots;
+const packageName = (root) => root === "." ? "mu-agent-bridge" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
+const selectedRoots = only ? roots.filter((root) => only === packageName(root)) : roots;
 if (!selectedRoots.length) throw new Error(`未知发布包：${only}`);
 const envText = await readFile(".env", "utf8").catch(() => "");
 const values = Object.fromEntries(envText.split(/\r?\n/).filter((line) => /^[A-Z_]+=/.test(line)).map((line) => {
@@ -16,6 +18,7 @@ const values = Object.fromEntries(envText.split(/\r?\n/).filter((line) => /^[A-Z
 }));
 const account = values.NPM_PUBLISH_ACCOUNT || "brightlee7788";
 const token = values.NPM_TOKEN;
+const load = createRequire(import.meta.url);
 
 function npm(args, cwd, env = process.env) {
   const command = process.platform === "win32" ? process.env.ComSpec ?? "cmd.exe" : "npm";
@@ -34,6 +37,13 @@ function checkPackage(root, env) {
     })]
     : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : [])];
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
+  for (const directory of root === "." ? bundledPluginIds.map(id => join("plugins", id)) : [root]) {
+    const metadata = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync(join(directory, metadata.agentBridge.plugin), "utf8"));
+    const entry = load(resolve(directory, manifest.entry));
+    const instance = new (entry.default ?? entry)();
+    if (manifest.id !== (metadata.agentBridge.id ?? metadata.name.slice("agent-bridge-".length)) || manifest.version !== metadata.version || instance.manifest.id !== manifest.id || instance.manifest.version !== manifest.version) throw new Error(`${metadata.name} 的包声明、清单和运行时 ID 或版本不一致`);
+  }
   console.log(`${meta.name}@${meta.version}：打包预检通过`);
 }
 

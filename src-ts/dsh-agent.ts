@@ -74,8 +74,9 @@ export class DshAgent implements Agent {
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 300_000;
   }
 
-  async send(request: AgentRequest): Promise<AgentResponse> {
+  async send(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
     if (!request.task.trim()) throw new AgentError("DSH task must not be empty");
+    request.signal?.throwIfAborted();
     validateAttachments(request.attachments);
     const paths = this.paths ?? await resolveDshPaths(this.options.patchPath);
     const workDirectory = await mkdtemp(join(tmpdir(), "agent-bridge-dsh-"));
@@ -86,7 +87,7 @@ export class DshAgent implements Agent {
       for (const [index, item] of (request.attachments ?? []).entries()) await writeFile(join(workDirectory, `${index}-${attachmentFilename(item.filename)}`), item.data, { mode: 0o600 });
       const inputPaths = (request.attachments ?? []).map((item, index) => ({ path: join(workDirectory, `${index}-${attachmentFilename(item.filename)}`), returnPath: join(outputDirectory, `${index}-${attachmentFilename(item.filename)}`), filename: item.filename, contentType: item.contentType }));
       for (const [index, item] of (request.attachments ?? []).entries()) await writeFile(inputPaths[index].returnPath, item.data, { mode: 0o600 });
-      const task = `${request.task}\n\n请使用真实文件工具读取输入附件；生成的回传文件必须写入 outputDirectory 的直接子文件，并调用 present 工具声明文件。原附件已准备 returnPath 副本，原样回传时直接 present 此路径，无需 shell 复制。图片或视频无法理解时请明确说明，仍可原样回传。\n附件传输：\n${JSON.stringify({ inputs: inputPaths, outputDirectory })}`;
+      const task = modelRequest ? request.task : `${request.task}\n\n请使用真实文件工具读取输入附件；生成的回传文件必须写入 outputDirectory 的直接子文件，并调用 present 工具声明文件。原附件已准备 returnPath 副本，原样回传时直接 present 此路径，无需 shell 复制。图片或视频无法理解时请明确说明，仍可原样回传。\n附件传输：\n${JSON.stringify({ inputs: inputPaths, outputDirectory })}`;
       const args = ["--expose-internals", paths.cli, "--profile", "headless", "--patch", paths.patch, "--json"];
       if (request.sessionId && !request.newSession) args.push("--session-id", request.sessionId);
       args.push("-");
@@ -122,16 +123,25 @@ export class DshAgent implements Agent {
       child.stderr.on("data", (chunk: string) => { errors += chunk; });
 
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          child.kill();
-          reject(new AgentError(`DSH task timed out after ${request.timeoutMs ?? this.defaultTimeoutMs}ms`));
-        }, request.timeoutMs ?? this.defaultTimeoutMs);
-        child.once("error", (error) => { clearTimeout(timer); reject(new AgentError("failed to start DSH", { cause: error })); });
-        child.once("close", (code) => {
+        let timedOut = false;
+        const finish = (action: () => void) => {
           clearTimeout(timer);
-          if (code !== 0 && !finalText) reject(new AgentError(errors.trim() || `DSH exited with code ${code}`));
-          else resolve();
+          request.signal?.removeEventListener("abort", abort);
+          action();
+        };
+        const abort = () => { child.kill(); };
+        const timer = setTimeout(() => { timedOut = true; child.kill(); }, request.timeoutMs ?? this.defaultTimeoutMs);
+        child.once("error", (error) => finish(() => reject(new AgentError("failed to start DSH", { cause: error }))));
+        child.once("close", (code) => {
+          finish(() => {
+            if (request.signal?.aborted) reject(request.signal.reason instanceof Error ? request.signal.reason : new AgentError("DSH task canceled"));
+            else if (timedOut) reject(new AgentError(`DSH task timed out after ${request.timeoutMs ?? this.defaultTimeoutMs}ms`));
+            else if (code !== 0 && !finalText) reject(new AgentError(errors.trim() || `DSH exited with code ${code}`));
+            else resolve();
+          });
         });
+        request.signal?.addEventListener("abort", abort, { once: true });
+        if (request.signal?.aborted) abort();
         child.stdin.end(task, "utf8");
       });
       if (request.newSession && !sessionId) throw new AgentError("DSH 未返回真实新会话标识，无法确认后续续聊目标");

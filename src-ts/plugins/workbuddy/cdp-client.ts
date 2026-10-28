@@ -28,9 +28,9 @@ export interface WorkbuddyClient {
   complete?(request: AgentRequest, expert?: string, newTask?: boolean): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
-  activateConversation?(conversationId: string): Promise<void>;
+  activateConversation?(conversationId: string, preserveDraft?: boolean): Promise<void>;
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
-  historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean }>;
+  historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
   connected(): boolean;
   createTask?(name?: string): Promise<void>;
   claimDailyPoints?(): Promise<{ clicked: string[]; skipped: number }>;
@@ -60,10 +60,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const value = await this.evaluate(`([...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_')))?.getAttribute('data-conversation-id')`);
     return typeof value === "string" && value.trim() ? value : undefined;
   }
-  async activateConversation(conversationId: string): Promise<void> {
+  async activateConversation(conversationId: string, preserveDraft = false): Promise<void> {
     const id = conversationId.trim();
     if (!id) throw new Error("WorkBuddy 会话标识不能为空");
     const clicked = await this.evaluate(`(() => {
+      if (${preserveDraft}) { const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); editor?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]') || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话'); }
       const button = [...document.querySelectorAll('[data-conversation-id]')]
         .filter(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)})
         .map(item => item.matches('[role="button"],button') ? item : item.querySelector('[role="button"],button') || item.closest('[role="button"],button'))
@@ -101,11 +102,13 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       return { conversationId, messages, missingReasons };
     })()` ) as WorkbuddyHistorySnapshot;
   }
-  async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean }> {
+  async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }> {
     return await this.evaluate(`(() => ({
       conversationId: [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || undefined,
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
-    }))()` ) as { conversationId?: string; waiting: boolean };
+      generating: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]')),
+      draft: (() => { const text = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return Boolean(text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim()); })(),
+    }))()` ) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
   }
   async connect(): Promise<void> {
     if (this.connected()) return;
@@ -235,7 +238,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       await this.waitFor(`(() => { const button = document.querySelector('button[aria-label="发送"]'); return Boolean(button && !button.disabled); })()`, "WorkBuddy 发送按钮未就绪");
       if (!await this.evaluate(`(() => { const button = document.querySelector('button[aria-label="发送"]'); if (!button || button.disabled) return false; button.click(); return true; })()`)) throw new Error("WorkBuddy 发送按钮不可用");
       stage = "等待 WorkBuddy 回复（任务已提交，桌面未被停止）";
-      const response = await this.waitForReply(beforeIds, timeoutMs, undefined, undefined, request.sessionId, request.onMessage);
+      const response = await this.waitForReply(beforeIds, timeoutMs, undefined, undefined, request.sessionId, request.onMessage, request.signal);
       if (this.pendingInteraction && temporaryPaths.length) this.pendingInteractionCleanup = temporaryPaths;
       return response;
       } catch (error) { failure = error; throw error; }
@@ -280,12 +283,12 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       }
     }
   }
-  private async waitForReply(beforeIds: Set<string>, timeoutMs: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+  private async waitForReply(beforeIds: Set<string>, timeoutMs: number, changedId?: string, initialText?: string, sessionId?: string, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal): Promise<AgentResponse> {
     const deadline = Date.now() + timeoutMs;
     const previousText = new Map<string, string>();
     const stablePolls = new Map<string, number>();
     const forwarded = new Set<string>();
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline || signal?.aborted) {
       await sleep(1_000);
       const current = JSON.parse(String(await this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => { const content = element.querySelector('[data-assistant-content]'); let text = content?.innerText?.trim() || ''; for (const thought of content?.querySelectorAll?.('.cr-reasoning') || []) text = text.replace(thought.innerText || '', ''); text = text.trim(); const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]')); const stopped = Boolean(text) && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]'); return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped }; }))`))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean }>;
       const interaction = await this.readInteraction();
@@ -313,6 +316,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           .catch(error => { throw new AgentOperationError("WORKBUDDY_ARTIFACT_READ_FAILED", "读取 WorkBuddy 已完成任务的产物（尚未上传 AUN FS）", error); });
         if (attachments.length) return { text: reply ?? "", attachments };
         if (reply || forwarded.size) return { text: reply };
+        if (signal?.aborted && latest.finished) throw new AgentOperationError("WORKBUDDY_REQUEST_CANCELLED", "等待 WorkBuddy 取消后的任务结束", new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件"));
       }
       if (onMessage) {
         for (const item of candidates) {

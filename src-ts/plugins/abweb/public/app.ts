@@ -32,6 +32,7 @@
   let logHasNext = false;
   let loading = false;
   const installingPackages = new Set<string>();
+  let assistantOriginal: Record<string, unknown> = {};
 
   function error(message: string): void { errorNode.textContent = message; errorNode.hidden = !message; }
   function showResult(title: string, message: string, failed: boolean): void {
@@ -51,7 +52,7 @@
   });
   async function loadCatalog(): Promise<void> {
     const result = await request(`/api/plugins/catalog?q=${encodeURIComponent(packageSearchNode.value.trim())}`);
-    const items: Array<{ name: string; version: string; description: string; type: string }> = result.plugins ?? [];
+    const items: Array<{ id?: string; name: string; version: string; description: string; type: string }> = result.plugins ?? [];
     catalogNode.replaceChildren();
     if (!items.length) { catalogNode.textContent = "未找到已声明类型的 npm 插件"; return; }
     const typeNames: Record<string, string> = { agent: "Agent", channel: "通道", management: "管理" };
@@ -62,7 +63,7 @@
     head.append(headRow);
     const body = document.createElement("tbody");
     for (const plugin of items) {
-      const installed = plugins.find((item) => item.id === plugin.name.replace(/^agent-bridge-/, ""));
+      const installed = plugins.find((item) => item.id === (plugin.id ?? plugin.name.replace(/^agent-bridge-/, "")));
       const versionStatus = installed ? pluginVersions[installed.id] : undefined;
       const isUpgrade = Boolean(installed && versionStatus?.packageName === plugin.name && newerVersion(plugin.version, installed.version));
       const row = document.createElement("tr");
@@ -207,6 +208,7 @@
       }
       const controls = document.createElement("td"); controls.className = "controls";
       if (plugin.manifest?.executionMode === "cli") controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
+      if (plugin.id === "personal-assistant") controls.append(button("配置模型", "配置个人助理模型来源", () => configureAssistant(plugin)));
       if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) { controlsUpgrade(plugin.id); controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); })); }
       for (const [label, action] of [["启动", "start"], ["停止", "stop"], ["重载", "reload"]]) {
         controls.append(button(label, `${label} ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/${action}`, "POST"); await load(); }));
@@ -245,6 +247,54 @@
     }).catch(cause => {
       const detail = node<HTMLElement>("#cli-config-error"); detail.textContent = String(cause); detail.hidden = false;
     }).finally(() => { save.disabled = false; });
+  };
+  node<HTMLButtonElement>("#assistant-config-cancel").onclick = () => node<HTMLDialogElement>("#assistant-config-dialog").close();
+  async function configureAssistant(plugin: Plugin): Promise<void> {
+    const [config, sourceResult] = await Promise.all([
+      request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`),
+      request("/api/model-providers"),
+    ]);
+    assistantOriginal = config;
+    const select = node<HTMLSelectElement>("#assistant-model-provider");
+    select.replaceChildren();
+    const add = (value: string, label: string, disabled = false) => { const option = document.createElement("option"); option.value = value; option.textContent = label; option.disabled = disabled; select.append(option); };
+    add("openai", "OpenAI 兼容接口");
+    if (config.modelProvider === "claude-cli") add("claude-cli", "Claude CLI（原有配置，用户默认模型）");
+    for (const provider of sourceResult.providers ?? []) add(`plugin:${provider.id}`, `${provider.displayName || provider.id}${provider.available ? "" : `（不可用：${provider.reason || provider.status}）`}`, !provider.available);
+    if (config.modelProvider === "plugin" && config.modelPlugin && !(sourceResult.providers ?? []).some((item: any) => item.id === config.modelPlugin)) add(`plugin:${config.modelPlugin}`, `${config.modelPlugin}（未安装或未声明模型来源）`, true);
+    select.value = config.modelProvider === "plugin" && config.modelPlugin ? `plugin:${config.modelPlugin}` : config.modelProvider ?? "openai";
+    node<HTMLInputElement>("#assistant-model").value = config.model ?? "";
+    node<HTMLInputElement>("#assistant-endpoint").value = config.endpoint ?? "";
+    node<HTMLInputElement>("#assistant-api-key").value = "";
+    node<HTMLInputElement>("#assistant-api-key").placeholder = config.apiKey ? "已配置，留空保留" : "可选，本地免认证服务可留空";
+    node<HTMLInputElement>("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
+    node<HTMLTextAreaElement>("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
+    node<HTMLTextAreaElement>("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+    node<HTMLElement>("#assistant-config-error").hidden = true;
+    node<HTMLDialogElement>("#assistant-config-dialog").showModal();
+  }
+  node<HTMLFormElement>("#assistant-config-form").onsubmit = event => {
+    event.preventDefault();
+    const save = node<HTMLButtonElement>("#assistant-config-save"); save.disabled = true;
+    const source = node<HTMLSelectElement>("#assistant-model-provider").value;
+    const provider = source.startsWith("plugin:") ? "plugin" : source;
+    const modelPlugin = source.startsWith("plugin:") ? source.slice("plugin:".length) : undefined;
+    const body: Record<string, unknown> = {};
+    if (provider !== (assistantOriginal.modelProvider ?? "openai")) body.modelProvider = provider;
+    if (provider === "plugin" && modelPlugin !== assistantOriginal.modelPlugin) body.modelPlugin = modelPlugin;
+    const model = node<HTMLInputElement>("#assistant-model").value.trim(); const endpoint = node<HTMLInputElement>("#assistant-endpoint").value.trim(); const apiKey = node<HTMLInputElement>("#assistant-api-key").value;
+    if (model && model !== String(assistantOriginal.model ?? "")) body.model = model;
+    if (endpoint && endpoint !== String(assistantOriginal.endpoint ?? "")) body.endpoint = endpoint;
+    if (apiKey.trim()) body.apiKey = apiKey.trim();
+    const timeoutMs = Number(node<HTMLInputElement>("#assistant-timeout").value);
+    if (timeoutMs !== Number(assistantOriginal.timeoutMs ?? 120000)) body.timeoutMs = timeoutMs;
+    for (const [field, selector] of [["allowedPeers", "#assistant-allowed-peers"], ["allowedAgents", "#assistant-allowed-agents"]]) {
+      const values = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
+      if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field])) body[field] = values;
+    }
+    void request("/api/plugins/personal-assistant/config", "PATCH", body).then(result => {
+      node<HTMLDialogElement>("#assistant-config-dialog").close(); showResult("个人助理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "模型来源配置已更新。", false); return load(false);
+    }).catch(cause => { const detail = node<HTMLElement>("#assistant-config-error"); detail.textContent = String(cause); detail.hidden = false; }).finally(() => { save.disabled = false; });
   };
   function renderMessages(messages: Array<{ time: string; pluginId: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string }>): void {
     messagesNode.replaceChildren();

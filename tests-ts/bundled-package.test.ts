@@ -33,7 +33,17 @@ test("核心插件目录包含全部默认插件及其可加载入口", async ()
     assert.deepEqual(packageSchema, schema, `${id} 独立包与内置插件的配置声明必须一致`);
     await access(join(directory, manifest.entry));
     const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
-    assert.equal(meta.name, `agent-bridge-${id}`);
+    assert.equal(meta.name, id === "personal-assistant" ? "agent-bridge-pa" : `agent-bridge-${id}`);
+    if (id === "personal-assistant") assert.equal(meta.agentBridge.id, id);
     assert.equal(meta.version, packageManifest.version);
+  }
+});
+
+test("五个桌面插件的安装清单声明模型来源能力", async () => {
+  for (const id of ["chatgpt", "doubao", "dsh", "qwenwork", "workbuddy"]) {
+    for (const root of ["packages", "plugins"]) {
+      const manifest = JSON.parse(await readFile(join(process.cwd(), root, id, "plugin.json"), "utf8")) as { capabilities?: string[] };
+      assert.ok(manifest.capabilities?.includes("model-provider"), `${root}/${id} 必须声明模型来源能力`);
+    }
   }
 });

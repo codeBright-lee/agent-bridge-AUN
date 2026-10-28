@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { ChatgptCdpClient, ChatgptPlugin, chatgptManifest } from "../src-ts/plugins/chatgpt";
 
 test("ChatGPT 插件通过已连接 CDP 客户端转发请求", async () => {
@@ -48,6 +49,32 @@ test("ChatGPT /new 绑定真实新会话，后续消息沿用该会话", async (
     const snapshot = JSON.parse(await readFile(join(dataDir, "chatgpt-sessions.json"), "utf8"));
     assert.equal(snapshot.bindings["aun-session"].id, "new");
     assert.deepEqual(snapshot.pendingBindings, {});
+  } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 模型来源为个人助理建立专用会话，不复用桌面当前会话", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "chatgpt-model-provider-"));
+  const existing = { id: "user-chat", host: "h", title: "用户会话" };
+  const dedicated = { id: "pa-chat", host: "h", title: "个人助理模型" };
+  let active = existing;
+  const calls: string[] = [];
+  const client = {
+    connect: async () => undefined, close() {}, connected: () => true,
+    listSessions: async () => [existing, dedicated],
+    activeSession: async () => active,
+    createSession: async () => { active = dedicated; return dedicated; },
+    switchSession: async (session: typeof existing) => { active = session; },
+    direct: async (text: string) => { calls.push(`${active.id}:${text}`); return "模型 JSON"; },
+  };
+  const plugin = new ChatgptPlugin({ client });
+  try {
+    await plugin.activate({ config: {}, dataDir, logger: { info() {}, warn() {}, error() {} } });
+    assert.deepEqual(await (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-thread", timeoutMs: 5000, signal: new AbortController().signal }), { text: "模型 JSON" });
+    assert.deepEqual(calls, ["pa-chat:模型提示"]);
+    assert.equal(active.id, "user-chat");
   } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
 });
 
@@ -677,4 +704,76 @@ test("ChatGPT 仅包含附件的回复也能结束等待", async () => {
     },
   });
   assert.deepEqual(await client.direct("返回附件", 5000), { text: "", attachments: [attachment] });
+});
+
+
+test("ChatGPT 模型取消立即结束等待并保留原队列，普通消息恢复用户会话", async () => {
+  const user = { id: "user", host: "h", title: "用户任务" };
+  const model = { id: "model", host: "h", title: "模型会话" };
+  let active = user;
+  let release!: () => void;
+  const calls: string[] = [];
+  const plugin = new ChatgptPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    listSessions: async () => [user, model], activeSession: async () => active,
+    createSession: async () => { calls.push("create"); active = model; return model; },
+    switchSession: async session => { active = session; },
+    direct: async text => { calls.push(`${active.id}:${text}`); if (text === "模型提示") await new Promise<void>(resolve => { release = resolve; }); return "回复"; },
+  } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  const controller = new AbortController();
+  let error: any;
+  const generating = (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-cancel", timeoutMs: 5000, signal: controller.signal }).catch((value: unknown) => { error = value; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const normal = plugin.handle({ task: "用户续聊" });
+  controller.abort(new Error("取消模型等待"));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const canceledImmediately = Boolean(error);
+  const callsBeforeReply = [...calls];
+  release();
+  await generating;
+  await normal;
+  await plugin.deactivate();
+  assert.equal(canceledImmediately, true);
+  assert.match(error.stage, /generate/);
+  assert.deepEqual(callsBeforeReply, ["create", "model:模型提示"]);
+  assert.deepEqual(calls, ["create", "model:模型提示", "user:用户续聊"]);
+});
+
+test("ChatGPT 模型来源在断线时拒绝且不调用桌面恢复", async () => {
+  let connected = true;
+  let reconnects = 0;
+  let creates = 0;
+  const chat = { id: "user", host: "h", title: "用户任务" };
+  const plugin = new ChatgptPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => connected,
+    listSessions: async () => [chat], activeSession: async () => chat,
+    createSession: async () => { creates++; return chat; }, switchSession: async () => undefined,
+    direct: async () => "回复",
+  } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  (plugin as any).reconnect = async () => { reconnects++; connected = true; };
+  connected = false;
+  const error = await (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-offline", timeoutMs: 5000, signal: new AbortController().signal }).then(() => undefined, (value: unknown) => value);
+  await plugin.deactivate();
+  assert.match(String(error), /连接|断开/);
+  assert.equal(reconnects, 0);
+  assert.equal(creates, 0);
+});
+
+test("ChatGPT 模型新建、切换和提交时保留用户草稿", async () => {
+  for (const operation of ["create", "switch", "direct"]) {
+    const client = new ChatgptCdpClient() as any;
+    const editor = { innerText: "用户正在编辑" };
+    let edits = 0, clicks = 0;
+    client.recoverDraft = async () => { edits++; editor.innerText = ""; };
+    client.waitFor = async () => undefined;
+    client.activeSession = async () => undefined;
+    client.evaluate = async (expression: string) => runInNewContext(expression, {
+      document: { querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null, querySelectorAll: (selector: string) => selector.includes("sidebar-thread-id") || selector.startsWith("button,") ? [{ textContent: "新聊天", getAttribute: (key: string) => key.endsWith("thread-id") ? "model" : key.endsWith("host-id") ? "h" : null, click() { clicks++; } }] : [] },
+    });
+    const run = () => operation === "create" ? client.createSession(undefined, true) : operation === "switch" ? client.switchSession({ id: "model", host: "h", title: "模型" }, true) : client.directTurn("模型提示", 1, undefined, "slot", "out", Date.now(), undefined, true);
+    await assert.rejects(run(), /未发送内容/);
+    assert.deepEqual({ edits, clicks, text: editor.innerText }, { edits: 0, clicks: 0, text: "用户正在编辑" });
+  }
 });

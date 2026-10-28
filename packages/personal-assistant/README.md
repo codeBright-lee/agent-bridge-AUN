@@ -1,12 +1,32 @@
 # 个人助理管理 Agent
 
-`agent-bridge-personal-assistant` 是通过 AUN 使用的管理 Agent。安装并启动插件后，先创建一个专用 AID，再把该 AID 绑定到 `personal-assistant`；普通聊天和管理操作都在这个 AUN 会话中完成。
+`agent-bridge-pa` 是通过 AUN 使用的管理 Agent，运行时插件 ID 仍为 `personal-assistant`。安装并启动插件后，先创建一个专用 AID，再把该 AID 绑定到 `personal-assistant`；普通聊天和管理操作都在这个 AUN 会话中完成。
 
 ## 配置
 
 `endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 是可使用管理能力的 AUN 对端 AID 白名单，`allowedAgents` 是允许调用的 Agent 插件 ID 白名单；Agent 能力清单仍会报告其他插件，但白名单外的 Agent 标记为不可调用。两项默认都为空，不能使用通配符。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
 
-个人助理要求核心 `mu-agent-bridge >=1.0.37`，插件使用 Node.js 22.16 或更高版本。
+个人助理要求包含通用模型来源入口的核心 `mu-agent-bridge >=1.0.72`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
+
+在 ABWeb 的“已安装插件 → 个人助理 → 配置模型”选择来源。插件列表来自 daemon 的能力接口，包含已声明模型来源的五个桌面 Agent（WorkBuddy、千问办公、豆包、DSH、ChatGPT）及 Codex CLI、Claude CLI；未就绪的插件保留显示并给出原因，不会自动替换已选来源。选择“OpenAI 兼容接口”时填写地址和模型名；本地免密服务可以留空密钥。保存表单只修改有变化的字段，空白密钥保留原值，隐藏的 Owner、能力及 AID 配置不会被覆盖。
+
+插件来源配置示例：
+
+```json
+{
+  "modelProvider": "plugin",
+  "modelPlugin": "qwenwork",
+  "allowedPeers": ["peer.agentid.cn"],
+  "allowedAgents": ["workbuddy", "dsh"],
+  "timeoutMs": 120000
+}
+```
+
+`modelPlugin` 决定个人助理使用哪个插件生成决策，`allowedAgents` 决定允许向哪些 Agent 派发任务，二者独立。桌面来源沿用桌面已登录账号和当前模型，无需填写 API Key；CLI 沿用 daemon 用户的默认模型。WorkBuddy 桌面来源需要 `transport: "cdp"`；CLI 需要先配置独立的绝对工作目录并登录。来源插件及核心都需更新到支持通用模型入口的版本。
+
+模型会话使用原通道、接收 AID、Peer 与 thread 的逻辑会话及来源 ID 隔离；桌面映射保存在原插件数据目录中，重载后可恢复。模型请求与普通任务共用原插件队列，不发送聊天心跳，不为调用模型启动或重启桌面；用户有草稿、正在生成或等待确认时会拒绝切换。取消先结束个人助理等待；桌面仍在生成时继续占用队列，确认生成结束后才释放，不把迟到正文送入后续会话。
+
+模型返回的 JSON 继续经过个人助理原六轮、八次工具调用上限及参数、工具名、白名单校验，不把 Bridge 管理对象、通道回调或附件交给模型来源。失败回复区分来源、阶段和错误码，固定宿主原因可见，任意异常正文不直接回显。
 
 也可设置 `modelProvider: "claude-cli"`，复用本机 `claude-cli` 插件的默认模型和登录，无需填写 `endpoint`、`model`、`apiKey`；未设置来源时仍使用原 OpenAI 兼容接口。先为 Claude CLI 插件配置已存在的独立绝对工作目录 `cwd`，并在 daemon 的运行用户下完成 CLI 登录。个人助理通过插件内部接口请求结构化决策，不传 `--model`，由 CLI 的用户配置决定默认模型。
 

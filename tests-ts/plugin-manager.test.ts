@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,6 +7,123 @@ import { createServer } from "node:http";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
+
+async function withMappedNpmPackage(run: (root: string, source: string) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "mab-package-id-"));
+  const source = join(root, "source"); const bin = join(root, "bin");
+  const previousPath = process.env.PATH;
+  await mkdir(source); await mkdir(bin);
+  await writeFile(join(source, "package.json"), JSON.stringify({ name: "agent-bridge-pa", version: "1.0.1", agentBridge: { id: "personal-assistant", plugin: "./plugin.json", type: "agent" } }));
+  await writeFile(join(source, "plugin.json"), JSON.stringify({ id: "personal-assistant", version: "1.0.1", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+  await writeFile(join(source, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'完成'})};");
+  await writeFile(join(bin, "npm"), `#!${process.execPath}\nconst fs=require('node:fs');const path=require('node:path');const args=process.argv.slice(2);if(args[0]==='install'){const prefix=args[args.indexOf('--prefix')+1];fs.mkdirSync(path.join(prefix,'node_modules'),{recursive:true});fs.cpSync(${JSON.stringify(source)},path.join(prefix,'node_modules','agent-bridge-pa'),{recursive:true});}`);
+  await chmod(join(bin, "npm"), 0o755);
+  process.env.PATH = `${bin}:${previousPath ?? ""}`;
+  try { await run(root, source); }
+  finally { if (previousPath === undefined) delete process.env.PATH; else process.env.PATH = previousPath; await rm(root, { recursive: true, force: true }); }
+}
+
+test("npm 显式 ID 支持下载、安装和默认升级且配置归属不变", { skip: process.platform === "win32" }, async () => {
+  await withMappedNpmPackage(async (root) => {
+    const stateDir = join(root, "state");
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir, publisherResolver: async () => "m2lihui", versions: new VersionManager({ stateDir, npm: async () => '"1.0.2"' }) });
+    await mkdir(join(stateDir, "personal-assistant"), { recursive: true });
+    await writeFile(join(stateDir, "personal-assistant", "config.json"), JSON.stringify({ aid: "existing.agentid.cn" }));
+    try {
+      const downloaded = await manager.downloadPackage("agent-bridge-pa", "1.0.1");
+      assert.equal(await manager.cachedPackage("agent-bridge-pa", "1.0.1"), downloaded);
+      assert.equal((await manager.installPackage("agent-bridge-pa@1.0.1")).id, "personal-assistant");
+      assert.deepEqual(await manager.config("personal-assistant"), { aid: "existing.agentid.cn" });
+      const restarted = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir, publisherResolver: async () => "m2lihui" });
+      assert.deepEqual((await restarted.discover()).map(({ id, packageName }) => [id, packageName]), [["personal-assistant", "agent-bridge-pa"]]);
+      const candidate = join(root, "upgrade", "node_modules", "agent-bridge-pa"); await mkdir(candidate, { recursive: true });
+      await writeFile(join(candidate, "package.json"), JSON.stringify({ name: "agent-bridge-pa", version: "1.0.2", agentBridge: { id: "personal-assistant", plugin: "./plugin.json" } }));
+      await writeFile(join(candidate, "plugin.json"), JSON.stringify({ id: "personal-assistant", version: "1.0.2", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+      await writeFile(join(candidate, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+      (manager as any).downloadPackage = async (name: string) => { assert.equal(name, "agent-bridge-pa"); return join(root, "upgrade"); };
+      assert.equal((await manager.upgradePackage("personal-assistant", undefined, "1.0.2")).version, "1.0.2");
+      assert.deepEqual(await manager.config("personal-assistant"), { aid: "existing.agentid.cn" });
+    } finally { if (manager.get("personal-assistant")?.instance) await manager.stop("personal-assistant"); await manager.logs.flush(); }
+  });
+});
+
+test("npm 安装按解析后的 ID 拒绝不同来源覆盖并清理失败下载", { skip: process.platform === "win32" }, async () => {
+  await withMappedNpmPackage(async (root) => {
+    const directory = join(root, "plugins", "personal-assistant"); await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "agent-bridge-personal-assistant", version: "1.0.0", agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(directory, "plugin.json"), JSON.stringify({ id: "personal-assistant", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+    try {
+      await manager.discover();
+      await assert.rejects(manager.installPackage("agent-bridge-pa"), /插件已经存在|来源冲突/);
+      assert.equal(manager.list()[0].packageName, "agent-bridge-personal-assistant");
+      assert.equal(manager.list()[0].path, directory);
+      await assert.rejects(readFile(join(root, "state", "npm", "agent-bridge-pa", "node_modules", "agent-bridge-pa", "package.json")), /ENOENT/);
+    } finally { await manager.logs.flush(); }
+  });
+});
+
+test("npm 显式 ID、清单和请求版本必须匹配", { skip: process.platform === "win32" }, async () => {
+  await withMappedNpmPackage(async (root, source) => {
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+    try {
+      for (const id of ["other", "", null, 12]) {
+        await writeFile(join(source, "package.json"), JSON.stringify({ name: "agent-bridge-pa", version: "1.0.1", agentBridge: { id, plugin: "./plugin.json" } }));
+        await assert.rejects(manager.downloadPackage("agent-bridge-pa", "1.0.1"), /ID|清单/);
+        await assert.rejects(manager.installPackage("agent-bridge-pa@1.0.1"), /ID|清单/);
+      }
+      await writeFile(join(source, "package.json"), JSON.stringify({ name: "agent-bridge-pa", version: "1.0.1", agentBridge: { id: "personal-assistant", plugin: "./plugin.json" } }));
+      await assert.rejects(manager.installPackage("agent-bridge-pa@1.0.2"), /版本/);
+    } finally { await manager.logs.flush(); }
+  });
+});
+
+test("目录发现校验显式 ID 并保留不同来源的现有插件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-package-source-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
+  try {
+    for (const [folder, name, version, id] of [["aa", "agent-bridge-personal-assistant", "1.0.0", undefined], ["bb", "agent-bridge-pa", "2.0.0", "personal-assistant"]]) {
+      const directory = join(root, folder!); await mkdir(directory);
+      await writeFile(join(directory, "package.json"), JSON.stringify({ name, version, agentBridge: { id, plugin: "./plugin.json" } }));
+      await writeFile(join(directory, "plugin.json"), JSON.stringify({ id: "personal-assistant", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+    }
+    await manager.discover();
+    assert.equal(manager.list()[0].packageName, "agent-bridge-personal-assistant");
+    await manager.logs.flush();
+    assert.ok((await manager.logs.page()).logs.some(entry => entry.level === "warn" && entry.message.includes("来源冲突")));
+    await writeFile(join(root, "bb", "package.json"), JSON.stringify({ name: "agent-bridge-pa", version: "2.0.0", agentBridge: { id: "other", plugin: "./plugin.json" } }));
+    await assert.rejects(manager.discover(), /ID|清单/);
+  } finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("模型来源只列出显式声明者并且只能调用已就绪的独立入口", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-model-provider-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    for (const [id, capabilities, provider] of [
+      ["model-agent", ["chat", "model-provider"], "({complete:async request=>({text:JSON.stringify({keys:Object.keys(request),prompt:request.prompt})})})"],
+      ["ordinary-agent", ["chat"], "undefined"],
+    ] as const) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities }));
+      await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'task'}),modelProvider:${provider}};`);
+    }
+    await manager.discover();
+    assert.deepEqual(manager.listModelProviders().map(item => item.id), ["model-agent"]);
+    assert.equal(manager.listModelProviders()[0].available, false);
+    await assert.rejects(() => manager.completeModelProvider("model-agent", { prompt: "hello", sessionId: "private-session", timeoutMs: 1000, signal: new AbortController().signal }), /未就绪/);
+    await manager.start("model-agent");
+    await manager.start("ordinary-agent");
+    assert.equal(manager.listModelProviders()[0].available, true);
+    const input = { prompt: "hello", sessionId: "private-session", timeoutMs: 1000, signal: new AbortController().signal, management: {}, onMessage: () => {}, attachments: [] };
+    const result = await manager.completeModelProvider("model-agent", input);
+    assert.deepEqual(JSON.parse(result.text), { keys: ["prompt", "sessionId", "timeoutMs", "signal"], prompt: "hello" });
+    await assert.rejects(manager.completeModelProvider("ordinary-agent", input), /未声明模型来源/);
+  } finally {
+    for (const id of ["model-agent", "ordinary-agent"]) if (manager.get(id)?.instance) await manager.stop(id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("启动按钮恢复已退出的桌面 Agent，健康实例和依赖保持运行", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-desktop-start-"));

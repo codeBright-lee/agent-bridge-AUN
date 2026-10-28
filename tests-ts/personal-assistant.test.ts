@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AgentOperationError } from "../src-ts/agent";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
 import { executeTool, parseToolArguments, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
 
@@ -57,6 +58,111 @@ test("个人助理复用 Claude CLI 默认模型并由管理接口执行自然�
   assert.match(requests[1].messages.at(-1).content, /真实执行结果/);
   assert.equal(requests[0].tools.find((tool: any) => tool.function.name === "aun_identity_create"), undefined);
   await plugin.deactivate("stop");
+});
+
+test("个人助理通过显式桌面模型来源生成并校验管理决策", async () => {
+  const calls: Array<{ id: string; request: any }> = [];
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "qwenwork", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => { throw new Error("不得退回普通 Agent 调用"); }, callModelProvider: async (id: string, request: any) => {
+    calls.push({ id, request });
+    return { text: JSON.stringify({ role: "assistant", content: "来自千问的模型回复", tool_calls: [] }) };
+  } } as never);
+  const result = await plugin.handle({ task: "只回答测试", sessionId: "aun-peer-thread" , management } as never);
+  assert.equal(result.text, "来自千问的模型回复");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, "qwenwork");
+  assert.equal(calls[0].request.prompt.includes("agents_call"), true);
+  assert.match(calls[0].request.sessionId, /^[a-f0-9]{64}$/);
+  assert.equal("management" in calls[0].request, false);
+  assert.equal("onMessage" in calls[0].request, false);
+});
+
+test("本机 OpenAI 兼容模型允许无密钥调用", async () => {
+  let authorization: string | null = "未检查";
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    authorization = new Headers(init?.headers).get("authorization");
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "本地模型已回复" } }] }), { status: 200 });
+  } });
+  await plugin.activate({ config: { endpoint: "http://127.0.0.1:11434/v1/chat/completions", model: "local", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} } } as never);
+  assert.equal((await plugin.handle({ task: "测试", management } as never)).text, "本地模型已回复");
+  assert.equal(authorization, null);
+});
+
+test("插件模型失败显示来源、阶段和底层错误码，日志不包含提示和凭据", async () => {
+  const records: unknown[] = [];
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "qwenwork", allowedPeers: [], allowedAgents: [] }, logger: { info: (_message: string, fields: unknown) => records.push(fields), warn: (_message: string, fields: unknown) => records.push(fields), error() {} }, callModelProvider: async (_id: string, request: any) => {
+    throw new Error(`连接失败 token=secret-value ${request.prompt}`, { cause: Object.assign(new Error("连接被拒绝"), { code: "ECONNREFUSED" }) });
+  } } as never);
+  try {
+    const result = await plugin.handle({ task: "此处是不能写入日志的用户任务", sessionId: "private-peer-thread", management } as never);
+    assert.match(result.text, /qwenwork/);
+    assert.match(result.text, /模型调用/);
+    assert.match(result.text, /ECONNREFUSED/);
+    assert.doesNotMatch(result.text, /secret-value|此处是不能写入日志的用户任务|private-peer-thread/);
+    const log = JSON.stringify(records);
+    assert.match(log, /requestId/);
+    assert.match(log, /durationMs/);
+    assert.doesNotMatch(log, /secret-value|此处是不能写入日志的用户任务|private-peer-thread/);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("插件模型的坏 JSON 和无效决策在执行任一工具前被拒绝", async () => {
+  let executed = 0;
+  for (const raw of ["不是 JSON", JSON.stringify({ role: "assistant", content: {}, tool_calls: [] }), JSON.stringify({ role: "assistant", content: null, tool_calls: [
+    { id: "good", type: "function", function: { name: "agents_list", arguments: "{}" } },
+    { id: "bad", type: "function", function: { name: "agents_list", arguments: "{bad" } },
+  ] })]) {
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "doubao", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => ({ text: raw }) } as never);
+    try {
+      const result = await plugin.handle({ task: "查询", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
+      assert.match(result.text, /doubao/);
+      assert.match(result.text, /结构化校验/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+  assert.equal(executed, 0);
+});
+
+test("来源异常不能借任意错误文字回显用户正文，保留底层错误码", async () => {
+  const logs: unknown[] = [];
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "doubao", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn: (_message: string, fields: unknown) => logs.push(fields), error() {} }, callModelProvider: async () => {
+    throw new Error("今天的私密正文", { cause: Object.assign(new Error("连接失败"), { code: "ETIMEDOUT" }) });
+  } } as never);
+  const result = await plugin.handle({ task: "今天的私密正文", management } as never);
+  assert.match(result.text, /ETIMEDOUT/);
+  assert.doesNotMatch(JSON.stringify([result, logs]), /今天的私密正文/);
+});
+
+test("模型来源未就绪时保留端口或缺失接口原因并隐藏任意附加内容", async () => {
+  const cases = [
+    ["模型来源插件“千问办公”未就绪：无法连接千问办公 CDP 端口 9228；token=private-value", /无法连接千问办公 CDP 端口 9228/],
+    ["模型来源插件“千问办公”未就绪：插件未实现模型来源接口", /插件未实现模型来源接口/],
+    ["模型来源插件 qwenwork 未安装", /qwenwork 未安装/],
+  ] as const;
+  for (const [reason, expected] of cases) {
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "qwenwork", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => { throw new Error(reason); } } as never);
+    try {
+      const result = await plugin.handle({ task: "测试", management } as never);
+      assert.match(result.text, expected);
+      assert.doesNotMatch(result.text, /private-value/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
+test("桌面模型提交失败显示固定按钮原因，不回显附加提示或路径", async () => {
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => {
+    throw new AgentOperationError("WORKBUDDY_TASK_FAILED", "向 WorkBuddy 提交任务", new Error("WorkBuddy 发送按钮未就绪；token=private-value；/home/private/prompt"));
+  } } as never);
+  try {
+    const result = await plugin.handle({ task: "测试", management } as never);
+    assert.match(result.text, /WORKBUDDY_TASK_FAILED/);
+    assert.match(result.text, /WorkBuddy 发送按钮未就绪/);
+    assert.doesNotMatch(result.text, /private-value|private\/prompt/);
+  } finally { await plugin.deactivate("stop"); }
 });
 
 test("旧核心缺少模型隔离保证时不调用 Claude CLI", async () => {
@@ -128,7 +234,7 @@ test("拒绝超过八次的模型工具调用且不执行其中的操作", async
   const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", tool_calls: tools } }] }), { status: 200 }) });
   await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
   const result = await plugin.handle({ task: "查询能力", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
-  assert.match(result.text, /暂时无法完成/);
+  assert.match(result.text, /个人助理请求失败/);
   assert.equal(executed, 0);
 });
 
@@ -144,7 +250,7 @@ test("拒绝重复工具 ID 和无效工具参数", async () => {
   } });
   await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
   const result = await plugin.handle({ task: "列出 Agent", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
-  assert.match(result.text, /暂时无法完成/);
+  assert.match(result.text, /个人助理请求失败/);
   assert.equal(round, 1);
   assert.equal(executed, 0);
 });
@@ -180,7 +286,7 @@ test("隐藏 HTTP 错误和超过 1 MiB 的响应", async () => {
     const plugin = new PersonalAssistantPlugin({ fetch: fetcher });
     await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     const result = await plugin.handle({ task: "列出 Agent", management } as never);
-    assert.match(result.text, /暂时无法完成/);
+    assert.match(result.text, /个人助理请求失败/);
     assert.doesNotMatch(result.text, /secret|Authorization/);
   }
 });
@@ -193,7 +299,7 @@ test("工具调用循环最多请求六轮", async () => {
   } });
   await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
   const result = await plugin.handle({ task: "列出 Agent", management } as never);
-  assert.match(result.text, /暂时无法完成/);
+  assert.match(result.text, /个人助理请求失败/);
   assert.equal(calls, 6);
 });
 
@@ -275,7 +381,7 @@ test("上游小于一秒的超时仍会中止请求", async () => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([plugin.handle({ task: "查询 Agent", timeoutMs: 10, management } as never), new Promise<{ text: string }>((resolve) => { timer = setTimeout(() => resolve({ text: "未尊重上游超时" }), 200); })]);
-    assert.match(result.text, /超时或已取消/);
+    assert.match(result.text, /请求超时/);
   } finally {
     clearTimeout(timer);
     await plugin.deactivate("stop");

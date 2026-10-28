@@ -1,6 +1,6 @@
 {
-  "name": "agent-bridge-personal-assistant",
-  "version": "1.0.0",
+  "name": "agent-bridge-pa",
+  "version": "1.0.1",
   "description": "mu-agent-bridge 的个人助理管理 Agent 插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
@@ -19,10 +19,11 @@
     "README.md"
   ],
   "agentBridge": {
+    "id": "personal-assistant",
     "plugin": "./plugin.json",
     "type": "agent",
     "requires": {
-      "mu-agent-bridge": ">=1.0.37"
+      "mu-agent-bridge": ">=1.0.72"
     }
   },
   "publishConfig": {

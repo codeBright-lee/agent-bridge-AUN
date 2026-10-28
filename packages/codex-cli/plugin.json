@@ -1,6 +1,6 @@
 {
   "id": "codex-cli",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "agent",
   "executionMode": "cli",
   "displayName": "Codex CLI",
@@ -9,7 +9,8 @@
   "process": "in-process",
   "capabilities": [
     "chat",
-    "health"
+    "health",
+    "model-provider"
   ],
   "configSchema": "config.schema.json"
 }

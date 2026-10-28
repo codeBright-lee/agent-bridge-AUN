@@ -1,6 +1,6 @@
 {
   "id": "doubao",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "type": "agent",
   "displayName": "豆包",
   "entry": "dist/src-ts/plugins/doubao/index.js",
@@ -8,7 +8,8 @@
   "process": "in-process",
   "capabilities": [
     "chat",
-    "health"
+    "health",
+    "model-provider"
   ],
   "configSchema": "config.schema.json",
   "clientDownloadUrl": "https://www.doubao.com/chat/"

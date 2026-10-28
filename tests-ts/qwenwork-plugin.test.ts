@@ -34,7 +34,7 @@ test("千问超时诊断只报告当前对话等待的权限及路径，不批�
 test("qwenwork manifest declares the dynamic plugin contract", () => {
   assert.equal(qwenworkManifest.id, "qwenwork");
   assert.equal(qwenworkManifest.entry, "dist/index.js");
-  assert.deepEqual(qwenworkManifest.capabilities, ["chat", "openai-compatible", "health"]);
+  assert.deepEqual(qwenworkManifest.capabilities, ["chat", "openai-compatible", "health", "model-provider"]);
   assert.equal(qwenworkManifest.defaults.cdpPort, 9228);
   assert.equal(qwenworkManifest.defaults.httpPort, 17893);
 });
@@ -223,6 +223,31 @@ test("千问办公没有真实新任务能力时拒绝 /new", async () => {
   await plugin.activate({ config: {}, dataDir: "." });
   try { assert.deepEqual(plugin.sessionOperations, []); await assert.rejects(plugin.controlSession({ operation: "new", sessionId: "qwen-session" }), /不支持新建会话/); }
   finally { await plugin.deactivate("stop"); }
+});
+
+test("千问模型来源按个人助理会话恢复桌面会话并保留取消信号", async t => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "qwen-model-provider-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const calls: unknown[] = [];
+  const plugin = new QwenworkPlugin({ httpPort: 0, healthIntervalMs: 60_000, client: {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    send: async () => undefined, direct: async () => "不应使用普通入口",
+    currentSessionId: async () => "user-chat",
+    createSession: async () => { calls.push("create"); return "desktop-chat-a"; },
+    activateSession: async (id: string) => { calls.push(["activate", id]); },
+    complete: async (text: string, _timeout: number, signal?: AbortSignal) => { calls.push(["complete", text, signal]); return { text: "模型 JSON", sessionId: "desktop-chat-a" }; },
+  } as any });
+  await plugin.activate({ config: {}, dataDir });
+  const controller = new AbortController();
+  try {
+    const provider = (plugin as any).modelProvider;
+    assert.deepEqual(await provider.complete({ prompt: "第一轮", sessionId: "pa-thread", timeoutMs: 5000, signal: controller.signal }), { text: "模型 JSON" });
+    assert.deepEqual(await provider.complete({ prompt: "第二轮", sessionId: "pa-thread", timeoutMs: 5000, signal: controller.signal }), { text: "模型 JSON" });
+    assert.deepEqual(calls, ["create", ["complete", "第一轮", controller.signal], ["activate", "user-chat"], ["activate", "desktop-chat-a"], ["complete", "第二轮", controller.signal], ["activate", "user-chat"]]);
+  } finally { await plugin.deactivate("stop"); }
 });
 
 test("千问 CDP 仅在新任务状态校验通过后确认创建成功", async () => {
@@ -511,6 +536,25 @@ test("千问新版停止按钮出现时禁止新建会话或发送，避免打�
   assert.equal(clicked, false);
 });
 
+test("千问模型新建、恢复和提交时保留用户草稿并拒绝切换", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  for (const operation of ["create", "activate", "complete"]) {
+    const client = new QwenCdpClient() as any;
+    const editor = { innerText: "用户尚未发送的内容" };
+    let edits = 0, clicks = 0, navigations = 0;
+    let href = "file:///index.html?chat=user";
+    client.recoverDraft = async () => { edits++; editor.innerText = ""; };
+    client.waitFor = async () => undefined;
+    client.evaluate = async (expression: string) => runInNewContext(expression, {
+      URL, window: {}, location: { get href() { return href; }, set href(value: string) { navigations++; href = value; } },
+      document: { querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('aria-label="新任务"') ? { click() { clicks++; }, getAttribute() { return null; } } : null, querySelectorAll: () => [] },
+    });
+    const run = () => operation === "create" ? client.createSession(undefined, true, true) : operation === "activate" ? client.activateSession("model", true) : client.complete("模型提示", 1, undefined, undefined, undefined, undefined, true);
+    await assert.rejects(run(), /未发送内容|用户草稿/);
+    assert.deepEqual({ edits, clicks, navigations, text: editor.innerText }, { edits: 0, clicks: 0, navigations: 0, text: "用户尚未发送的内容" });
+  }
+});
+
 test("千问 socket 断开后先重连，重连成功不重启桌面", async () => {
   let connected = true;
   let restarts = 0;
@@ -546,4 +590,57 @@ test("千问 AUN 调用采用插件配置的任务等待时间，请求参数仍
     await plugin.handle({ task: "快速检查", timeoutMs: 1000 });
     assert.deepEqual(timeouts, [900000, 1000]);
   } finally { await plugin.deactivate("stop"); }
+});
+
+
+test("千问模型与普通任务按调用顺序进入同一队列并恢复用户会话", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "qwen-model-boundary-"));
+  let active = "user-chat";
+  const calls: string[] = [];
+  const plugin = new QwenworkPlugin({ httpPort: 0, healthIntervalMs: 60_000, client: {
+    connect: async () => undefined, close() {}, connected: () => true, send: async () => undefined, direct: async () => "回复",
+    currentSessionId: async () => active,
+    createSession: async () => { active = "model-chat"; return active; },
+    activateSession: async id => { active = id; },
+    complete: async text => { calls.push(`${active}:${text}`); return { text: "回复", sessionId: active }; },
+  } });
+  try {
+    await plugin.activate({ config: {}, dataDir });
+    const model = (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-fifo", timeoutMs: 5000, signal: new AbortController().signal });
+    const task = plugin.handle({ task: "用户续聊" });
+    await Promise.all([model, task]);
+    assert.deepEqual(calls, ["model-chat:模型提示", "user-chat:用户续聊"]);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+
+test("千问取消后继续观察桌面生成直至结束，超过等待时限也不释放底层任务", async t => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const client = new QwenCdpClient() as any;
+  const controller = new AbortController();
+  let submitted = false;
+  let generating = true;
+  let settled = false;
+  client.ensureVisible = client.recoverDraft = client.waitFor = async () => undefined;
+  client.readArtifacts = async () => [];
+  client.cdp = async () => { submitted = true; };
+  client.evaluate = async (expression: string) => {
+    if (expression === "location.href") return "file:///index.html?chat=model-chat";
+    if (expression.startsWith("JSON.stringify([")) return JSON.stringify(submitted ? [{ id: "reply", text: "迟到回复" }] : []);
+    if (expression.startsWith("Boolean(document.querySelector('button")) return generating;
+    return true;
+  };
+  const running = client.complete("模型提示", 10, controller.signal).then((value: unknown) => { settled = true; return value; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  controller.abort(new Error("停止等待"));
+  t.mock.timers.tick(2000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(settled, false);
+  generating = false;
+  for (let index = 0; index < 3; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await running, { text: "迟到回复", sessionId: "model-chat" });
 });

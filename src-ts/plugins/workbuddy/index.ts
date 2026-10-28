@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import { abortable, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { AgentOperationError } from "../../agent";
 import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
@@ -14,9 +14,9 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.32", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.33", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
-  capabilities: ["chat", "health"], configSchema: "config.schema.json",
+  capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number }
@@ -43,6 +43,11 @@ export function findExecutable(configured?: string): string | undefined {
 
 export class WorkbuddyPlugin {
   readonly manifest = workbuddyManifest;
+  get modelProvider() {
+    if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask || !this.client.complete) return undefined;
+    return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };
+  }
+
   private client?: WorkbuddyClient;
   private process?: ManagedDesktopProcess;
   private reconnect?: () => Promise<void>;
@@ -215,19 +220,61 @@ export class WorkbuddyPlugin {
     validateAttachments(request.attachments);
     const run = this.enqueue(async () => {
       try { return await this.complete(request); }
-      finally {
-        if (this.activeSessionId && this.desktopSessionValid && this.client?.conversationId) {
-          try {
-            this.activeDesktopConversationId = await this.client.conversationId();
-            await this.persistKnownSessions();
-          } catch (error) {
-            this.dailyPointsLogger?.warn("WorkBuddy 会话状态同步失败，已保留本轮回复", { stage: "完成后读取会话标识或保存映射", error: error instanceof Error ? error.message : String(error) });
-          }
-        }
-      }
+      finally { await this.synchronizeSession(); }
     });
     const response = await run;
     return { ...response, sessionId: request.sessionId ?? response.sessionId };
+  }
+
+  private async synchronizeSession(): Promise<void> {
+    if (this.activeSessionId && this.desktopSessionValid && this.client?.conversationId) {
+      try {
+        this.activeDesktopConversationId = await this.client.conversationId();
+        if (this.activeDesktopConversationId) this.sessionBindings.set(this.activeSessionId, { conversationId: this.activeDesktopConversationId, expert: this.activeExpert });
+        await this.persistKnownSessions();
+      } catch (error) {
+        this.dailyPointsLogger?.warn("WorkBuddy 会话状态同步失败，已保留本轮回复", { stage: "完成后读取会话标识或保存映射", error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  }
+
+  private async completeModelProvider(request: import("../../plugin").ModelProviderRequest): Promise<{ text: string }> {
+    let stage = "WorkBuddy 模型排队（queue）";
+    try {
+      request.signal.throwIfAborted();
+      const run = this.enqueue(async () => {
+        request.signal.throwIfAborted();
+        const client = this.client;
+        if (!client?.connected() || !client.complete) throw new Error("WorkBuddy CDP 未连接，模型请求不会启动或重启桌面");
+        const availability = await client.historyAvailability?.();
+        if (availability?.waiting || availability?.generating || availability?.draft) throw new Error("WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话");
+        stage = "连接 WorkBuddy 模型（connect）";
+        const previous = { sessionId: this.activeSessionId, conversationId: await client.conversationId?.(), expert: this.activeExpert, expertSession: this.expertSession, valid: this.desktopSessionValid };
+        try {
+          stage = "等待 WorkBuddy 模型生成（generate）";
+          const response = await this.complete({ task: request.prompt, sessionId: request.sessionId, timeoutMs: request.timeoutMs, signal: request.signal }, true);
+          return { text: response.text };
+        } finally {
+          await this.synchronizeSession();
+          if (client.connected()) {
+            if (previous.conversationId) {
+              if (!client.activateConversation) throw new Error("WorkBuddy 无法恢复用户原会话");
+              await client.activateConversation(previous.conversationId, true);
+            } else if (client.conversationId) await client.createTask!();
+          }
+          this.activeSessionId = previous.sessionId;
+          this.activeDesktopConversationId = previous.conversationId;
+          this.activeExpert = previous.expert;
+          this.expertSession = previous.expertSession;
+          this.desktopSessionValid = previous.valid;
+          await this.persistKnownSessions();
+        }
+      });
+      return await abortable(run, request.signal);
+    } catch (error) {
+      if (error instanceof AgentOperationError) throw error;
+      throw new AgentOperationError("WORKBUDDY_MODEL_FAILED", stage, error);
+    }
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
@@ -245,22 +292,25 @@ export class WorkbuddyPlugin {
     });
   }
 
-  private async complete(request: AgentRequest): Promise<AgentResponse> {
+  private async complete(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
     let stage = "连接 WorkBuddy 桌面";
     try {
       const timeout = request.timeoutMs ?? this.timeoutMs;
-      const expert = extractExpertQuery(request.task);
+      const expert = modelRequest ? undefined : extractExpertQuery(request.task);
       const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
       const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
       if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
-      if (!usesCli && !this.client?.connected()) await this.reconnect?.();
+      if (!usesCli && !this.client?.connected()) {
+        if (modelRequest) throw new Error("WorkBuddy CDP 已断开，模型请求不会启动或重启桌面");
+        await this.reconnect?.();
+      }
       const pendingInteractionSessionId = this.client?.pendingInteractionSessionId?.();
       if (!usesCli && pendingInteractionSessionId && pendingInteractionSessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
       if (usesCli && request.sessionId) throw new Error("CodeBuddy CLI 会话隔离未验证，不能处理带 sessionId 的请求");
       if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
-      if (!usesCli) await this.ensureSession(request.sessionId);
+      if (!usesCli) await this.ensureSession(request.sessionId, modelRequest);
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
@@ -290,7 +340,7 @@ export class WorkbuddyPlugin {
     }
   }
 
-  private async ensureSession(sessionId?: string): Promise<void> {
+  private async ensureSession(sessionId?: string, modelRequest = false): Promise<void> {
     if (!sessionId) return;
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
     if (!this.client.createTask) throw new Error("WorkBuddy 客户端不支持新建会话");
@@ -309,7 +359,7 @@ export class WorkbuddyPlugin {
         throw new Error("WorkBuddy 会话缺少桌面任务标识，无法安全恢复上下文；请确认后使用 /new 创建新会话");
       }
       if (!this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
-      await this.client.activateConversation(conversationId);
+      await this.client.activateConversation(conversationId, modelRequest);
       this.activeSessionId = sessionId;
       this.activeDesktopConversationId = conversationId;
       this.activeExpert = binding?.expert;

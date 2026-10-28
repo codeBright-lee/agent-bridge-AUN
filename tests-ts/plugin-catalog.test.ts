@@ -13,10 +13,20 @@ test("远程目录只返回声明平台类型的插件包", async () => {
     const name = decodeURIComponent(url.split("/").pop()!);
     return { "dist-tags": { latest: name === "agent-bridge-workbuddy" ? "1.2.0" : "1.0.0" }, versions: { [name === "agent-bridge-workbuddy" ? "1.2.0" : "1.0.0"]: { agentBridge: name === "agent-bridge-fake" ? undefined : { plugin: "./plugin.json", type: name === "agent-bridge-aun" ? "channel" : "agent" } } } };
   };
-  assert.deepEqual((await searchPluginCatalog("", get)).map(({ name, type }) => [name, type]), [
-    ["agent-bridge-workbuddy", "agent"], ["agent-bridge-aun", "channel"],
+  assert.deepEqual((await searchPluginCatalog("", get)).map(({ name, id, type }) => [name, id, type]), [
+    ["agent-bridge-workbuddy", "workbuddy", "agent"], ["agent-bridge-aun", "aun", "channel"],
   ]);
   assert.deepEqual((await searchPluginCatalog("aun", get)).map(({ name }) => name), ["agent-bridge-aun"]);
+});
+
+test("远程目录优先返回显式插件 ID 并过滤无效声明", async () => {
+  const declarations = new Map<string, unknown>([["agent-bridge-pa", "personal-assistant"], ["agent-bridge-empty", ""], ["agent-bridge-null", null], ["agent-bridge-number", 12], ["agent-bridge-invalid", "../pa"]]);
+  const get = async (url: string) => {
+    if (url.includes("/-/v1/search")) return { objects: [...declarations.keys()].map(name => ({ package: { name } })) };
+    const name = decodeURIComponent(url.split("/").pop()!);
+    return { "dist-tags": { latest: "1.0.0" }, versions: { "1.0.0": { agentBridge: { id: declarations.get(name), plugin: "./plugin.json", type: "agent" } } } };
+  };
+  assert.deepEqual(await searchPluginCatalog("", get), [{ name: "agent-bridge-pa", id: "personal-assistant", version: "1.0.0", description: "", type: "agent" }]);
 });
 
 test("插件清单类型从能力兼容识别，冲突类型拒绝", () => {

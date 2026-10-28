@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import { join } from "node:path";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolveDshPaths } from "../src-ts/dsh-paths";
 import { DshAgent } from "../src-ts/dsh-agent";
@@ -43,6 +43,19 @@ test("DSH 新会话首条消息不把逻辑 ID 当成已存在的后端会话", 
   assert.equal(response.sessionId, "session-1");
 });
 
+test("DSH 模型入口只发送决策提示，不追加普通附件任务指令", async () => {
+  let input = "";
+  const spawn = (file: string, args: string[], options: object) => {
+    const child = fakeSpawn(file, args, options);
+    const end = child.stdin.end;
+    child.stdin.end = (task: string) => { input = task; end(task); };
+    return child;
+  };
+  const agent = new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }) as any;
+  await agent.send({ task: "只返回结构化决策" }, true);
+  assert.equal(input, "只返回结构化决策");
+});
+
 test("DSH 新会话缺少真实 ID 时拒绝用逻辑 ID 冒充创建成功", async () => {
   const spawn = () => {
     const child = fakeSpawn("", [], {});
@@ -54,6 +67,25 @@ test("DSH 新会话缺少真实 ID 时拒绝用逻辑 ID 冒充创建成功", as
   };
   const agent = new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn });
   await assert.rejects(agent.send({ task: "首条消息", sessionId: "logical-id", newSession: true }), /未返回真实新会话标识/);
+});
+
+test("DSH 取消时只终止本次启动的 CLI 子进程", async () => {
+  let child: any;
+  let killed = 0;
+  const spawn = () => {
+    child = new EventEmitter() as any;
+    child.stdin = { end: () => undefined };
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+    child.kill = () => { killed++; queueMicrotask(() => child.emit("close", null)); return true; };
+    return child;
+  };
+  const agent = new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn, defaultTimeoutMs: 20 });
+  const controller = new AbortController();
+  const task = agent.send({ task: "长任务", signal: controller.signal });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  controller.abort(new Error("模型请求已取消"));
+  await assert.rejects(task, /模型请求已取消/);
+  assert.equal(killed, 1);
 });
 
 test("DSH 附件先落盘供真实工具读取，成功 present 后回传原字节与 MIME 并清理临时目录", async () => {
@@ -218,4 +250,49 @@ test("DSH 使用发现的真实安装路径构建 CLI 路径，启动前拒绝�
     if (before === undefined) delete process.env.DSH_INSTALL_DIR; else process.env.DSH_INSTALL_DIR = before;
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test("DSH 模型排队取消立即返回，下一请求在原 CLI 关闭后继续", async () => {
+  const plugin = new DshPlugin();
+  let release!: () => void;
+  const sent: unknown[] = [];
+  (plugin as any).status = "ready";
+  (plugin as any).agent = { send: async (request: any) => { sent.push(request); if (request.task === "用户任务") await new Promise<void>(resolve => { release = resolve; }); return { text: "回复", sessionId: "desktop-session" }; } };
+  const running = plugin.handle({ task: "用户任务" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const controller = new AbortController();
+  let error: any;
+  const model = (plugin as any).modelProvider.complete({ prompt: "不应发送", sessionId: "pa-queued", timeoutMs: 5000, signal: controller.signal }).catch((value: unknown) => { error = value; });
+  controller.abort(new Error("排队取消"));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const canceledImmediately = Boolean(error);
+  release();
+  await Promise.all([running, model]);
+  await plugin.handle({ task: "用户续聊" });
+  await plugin.deactivate();
+  assert.equal(canceledImmediately, true);
+  assert.match(error.stage, /queue/);
+  assert.deepEqual(sent, [{ task: "用户任务" }, { task: "用户续聊" }]);
+});
+
+test("DSH 模型会话在重载后恢复，普通任务不写入模型映射", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-model-session-"));
+  const executablePath = join(directory, "DeepSeek Harness.exe");
+  await writeFile(executablePath, "");
+  const requests: any[] = [];
+  try {
+    for (let round = 0; round < 2; round++) {
+      const plugin = new DshPlugin();
+      await plugin.activate({ config: { executablePath }, dataDir: directory });
+      (plugin as any).agent = { send: async (request: any) => { requests.push(request); return { text: "模型回复", sessionId: "native-model-session" }; } };
+      await plugin.handle({ task: "普通用户任务", sessionId: "ordinary-session" });
+      await plugin.modelProvider.complete({ prompt: "模型提示", sessionId: "pa-logical", timeoutMs: 1000, signal: new AbortController().signal });
+      await plugin.deactivate();
+    }
+    assert.equal(requests[1].newSession, true);
+    assert.equal(requests[3].sessionId, "native-model-session");
+    assert.equal(requests[3].newSession, undefined);
+    assert.deepEqual(JSON.parse(await readFile(join(directory, "model-provider-sessions.json"), "utf8")), { "pa-logical": "native-model-session" });
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

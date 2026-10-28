@@ -9,10 +9,10 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
-import { AgentAbility, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, RequestManagement } from "./plugin";
+import { AgentAbility, ModelProviderRequest, ModelProviderResponse, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
-import { searchPluginCatalog } from "./plugin-catalog";
+import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
 import { isDailySummaryRequest, SessionManagement } from "./session-management";
@@ -23,6 +23,7 @@ import { terminateWindowsDesktop } from "./plugins/desktop-launch";
 import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; dependencyStatus?: string[]; }
+export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
 export interface MessageRecord { pluginId: string; time: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string; }
 export type UpdatePolicyMode = "auto-install" | "download-only" | "manual";
 export interface UpdatePolicy { mode: UpdatePolicyMode; }
@@ -92,10 +93,10 @@ export class PluginManager {
       if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec], { shell: true, windowsHide: true });
       else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec]);
       const candidate = join(target, "node_modules", packageName);
-      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version) || !meta.agentBridge?.plugin) throw new AgentError("npm 包声明无效");
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
-      if (manifest.id !== packageName.slice("agent-bridge-".length) || manifest.version !== meta.version) throw new AgentError("npm 包与插件清单不匹配");
+      if (resolvePluginId(packageName, meta.agentBridge.id) !== manifest.id || manifest.version !== meta.version) throw new AgentError("npm 包与插件清单不匹配");
       this.validateCandidate(manifest, meta.agentBridge);
       this.log("info", `插件下载完成：${manifest.id}`, { packageName, version: meta.version }, "插件升级"); return target;
     } catch (error) { await rm(target, { recursive: true, force: true }); this.log("error", `插件下载失败：${packageName}`, { error: error instanceof Error ? error.message : String(error) }, "插件升级"); throw error; }
@@ -140,7 +141,8 @@ export class PluginManager {
       return info.packageName ? this.versions.checkPackage(info.packageName, record.version) : Promise.resolve({ packageName: record.id, currentVersion: record.version, state: "latest" as const, checkedAt: new Date().toISOString() });
     })]);
   }
-  async upgradePackage(id: string, packageName = `agent-bridge-${id}`, version?: string): Promise<PluginRecord> {
+  async upgradePackage(id: string, packageName?: string, version?: string): Promise<PluginRecord> {
+    packageName ??= this.plugins.get(id)?.record.packageName ?? `agent-bridge-${id}`;
     const pending = this.upgrades.get(id);
     if (pending) {
       if (pending.packageName === packageName && pending.version === version) return pending.task;
@@ -170,11 +172,11 @@ export class PluginManager {
         await rm(downloaded, { recursive: true, force: true });
       }
       const candidate = join(staging, "node_modules", packageName);
-      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
+      const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version)) throw new AgentError("npm 包名称或版本与请求不匹配");
       if (!meta.agentBridge?.plugin) throw new AgentError("npm 包未声明 agentBridge.plugin");
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
-      if (manifest.id !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
+      if (manifest.id !== id || resolvePluginId(packageName, meta.agentBridge.id) !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
       this.validateCandidate(manifest, meta.agentBridge);
       await this.stop(id, "reload");
       stopped = true;
@@ -202,6 +204,31 @@ export class PluginManager {
     }
   }
   get(id: string): Loaded | undefined { return this.plugins.get(id); }
+  listModelProviders(): ModelProviderInfo[] {
+    return [...this.plugins.values()].filter(({ record }) => record.capabilities.includes("model-provider")).map(({ record, instance }) => {
+      const available = record.status === "ready" && typeof instance?.modelProvider?.complete === "function";
+      return { id: record.id, displayName: record.displayName, status: record.status, available, reason: available ? "" : record.error ?? (record.status === "ready" ? "插件未实现模型来源接口" : `插件当前状态：${record.status}`) };
+    });
+  }
+  async completeModelProvider(id: string, request: ModelProviderRequest): Promise<ModelProviderResponse> {
+    const loaded = this.plugins.get(id);
+    if (!loaded) throw new AgentError(`模型来源插件 ${id} 未安装`);
+    if (!loaded.record.capabilities.includes("model-provider")) throw new AgentError(`插件 ${id} 未声明模型来源能力`);
+    if (!loaded.instance || loaded.record.status !== "ready" || typeof loaded.instance.modelProvider?.complete !== "function") throw new AgentError(`模型来源插件“${loaded.record.displayName}”未就绪：${loaded.record.error ?? (loaded.record.status === "ready" ? "插件未实现模型来源接口" : loaded.record.status)}`);
+    if (!request || typeof request.prompt !== "string" || !request.prompt.trim() || Buffer.byteLength(request.prompt) > 1024 * 1024) throw new AgentError("模型来源请求内容为空或超过 1 MiB");
+    if (typeof request.sessionId !== "string" || !request.sessionId.trim() || request.sessionId.length > 512) throw new AgentError("模型来源会话标识无效");
+    if (!Number.isInteger(request.timeoutMs) || request.timeoutMs < 1000 || request.timeoutMs > 120_000) throw new AgentError("模型来源超时时间无效");
+    if (!(request.signal instanceof AbortSignal)) throw new AgentError("模型来源请求缺少取消信号");
+    // 模型来源只接收最小调用契约，避免把未来扩展字段误传给桌面或 CLI 插件。
+    const result = await loaded.instance.modelProvider.complete({
+      prompt: request.prompt,
+      sessionId: request.sessionId,
+      timeoutMs: request.timeoutMs,
+      signal: request.signal,
+    });
+    if (!result || typeof result.text !== "string" || !result.text.trim() || Buffer.byteLength(result.text) > 1024 * 1024) throw new AgentError(`模型来源插件“${loaded.record.displayName}”返回空内容或超大响应`);
+    return { text: result.text };
+  }
   recentMessages(id?: string): MessageRecord[] { return this.messages.filter((item) => !id || item.pluginId === id).slice(-200).reverse(); }
   recordMessage(pluginId: string, direction: MessageRecord["direction"], text: string, peer?: string, agentAid?: string): void {
     if (direction === "error" && isNoisyAgentError(text)) return;
@@ -211,7 +238,8 @@ export class PluginManager {
   async installPackage(packageName: string): Promise<PluginRecord> {
     if (!/^agent-bridge-[a-z0-9-]+(?:@[0-9][a-zA-Z0-9.+-]*)?$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
     const name = packageName.replace(/@.*$/, "");
-    if (this.plugins.has(name.replace(/^agent-bridge-/, ""))) throw new AgentError("插件已经存在");
+    const version = packageName.slice(name.length + 1);
+    if (this.list().some((record) => record.packageName === name)) throw new AgentError("插件已经存在，请使用升级操作");
     const prefix = join(this.options.stateDir, "npm", name);
     if (await this.existsDir(prefix)) throw new AgentError("插件包已经安装");
     await mkdir(prefix, { recursive: true });
@@ -220,12 +248,14 @@ export class PluginManager {
       if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName], { shell: true, windowsHide: true });
       else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
       const directory = join(prefix, "node_modules", name);
-      const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
+      const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } };
       if (meta.name !== name || !meta.version || !meta.agentBridge?.plugin) throw new AgentError("npm 包名称或插件声明无效");
+      if (version && meta.version !== version) throw new AgentError("npm 包版本与请求不匹配");
       const manifestFile = resolve(directory, meta.agentBridge.plugin);
       if (!manifestFile.startsWith(`${resolve(directory)}${sep}`)) throw new AgentError("插件清单路径越界");
       const manifest = validateManifest(JSON.parse(await readFile(manifestFile, "utf8")), directory);
-      if (manifest.id !== name.slice("agent-bridge-".length) || manifest.version !== meta.version || (meta.agentBridge.type && meta.agentBridge.type !== manifest.type)) throw new AgentError("npm 包与插件清单不匹配");
+      if (resolvePluginId(name, meta.agentBridge.id) !== manifest.id || manifest.version !== meta.version || (meta.agentBridge.type && meta.agentBridge.type !== manifest.type)) throw new AgentError("npm 包与插件清单不匹配");
+      if (this.plugins.has(manifest.id)) throw new AgentError("插件已经存在；不同 npm 来源不能覆盖，请先显式处理现有插件");
       this.validateCandidate(manifest, meta.agentBridge);
       await this.discoverDirectory(directory, name, manifestFile);
       await this.resolvePendingPublisherLookups();
@@ -281,6 +311,10 @@ export class PluginManager {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
           if (request.management) throw new AgentError("插件间调用不能传递管理能力");
           return this.handle(targetId, request);
+        },
+        callModelProvider: async (targetId, request) => {
+          if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
+          return this.completeModelProvider(targetId, request);
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
         ingress: {
@@ -659,10 +693,14 @@ export class PluginManager {
       const existing = this.plugins.get(manifest.id);
       if (existing && (existing.instance || resolve(existing.record.path) === resolve(directory))) return;
       let packageName: string | undefined; let coreConstraint: string | undefined;
-      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
+      try { const packageJson = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; agentBridge?: { id?: unknown; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string } } }; packageName = packageJson.name; if (packageName && (packageName.startsWith("agent-bridge-") || packageJson.agentBridge?.id !== undefined) && resolvePluginId(packageName, packageJson.agentBridge?.id) !== manifest.id) throw new AgentError("npm 包声明的插件 ID 与清单不一致"); coreConstraint = packageJson.agentBridge?.requires?.["mu-agent-bridge"]; const declared = packageJson.agentBridge?.requires?.plugins; if (declared && JSON.stringify(declared) !== JSON.stringify(manifest.dependencies ?? {})) throw new AgentError("npm 包与插件清单的依赖声明冲突"); } catch (error) { if (error instanceof AgentError) throw error; /* 内置插件没有 npm 元数据 */ }
       const coreVersion = require(resolve(__dirname, "../../package.json")).version as string;
       const error = coreConstraint && !satisfiesVersion(coreVersion, coreConstraint) ? `核心版本 ${coreVersion} 不满足插件要求 ${coreConstraint}` : undefined;
       const record: PluginRecord = { id: manifest.id, version: manifest.version, type: manifest.type ?? "other", displayName: manifest.displayName ?? manifest.id, status: error ? "failed" : "discovered", capabilities: manifest.capabilities, manifest, path: directory, ...(packageName ? { packageName } : {}), ...(coreConstraint ? { coreConstraint } : {}), ...(error ? { error } : {}) };
+      if (existing && existing.record.packageName && packageName && existing.record.packageName !== packageName) {
+        this.log("warn", "插件 npm 来源冲突，保留现有来源", { id: manifest.id, existingPackageName: existing.record.packageName, ignoredPackageName: packageName }, "插件发现");
+        return;
+      }
       if (existing) {
         const versionOrder = compareVersions(record.version, existing.record.version);
         const candidateManaged = resolve(directory).startsWith(`${resolve(this.options.stateDir, "npm")}${sep}`);

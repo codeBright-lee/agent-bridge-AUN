@@ -50,6 +50,37 @@ export interface Agent {
   send(request: AgentRequest): Promise<AgentResponse>;
 }
 
+export async function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    // promise 已在调用方启动，先观察其拒绝，避免预取消时产生未处理拒绝。
+    void promise.catch(() => undefined);
+    signal.throwIfAborted();
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => signal.removeEventListener("abort", abort);
+    const abort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then((value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    }, (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+  });
+}
+
 export class AgentError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);

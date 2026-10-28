@@ -1,6 +1,6 @@
 {
   "id": "dsh",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "type": "agent",
   "displayName": "DeepSeek Harness",
   "entry": "dist/src-ts/plugins/dsh/index.js",
@@ -8,7 +8,8 @@
   "process": "in-process",
   "capabilities": [
     "chat",
-    "health"
+    "health",
+    "model-provider"
   ],
   "configSchema": "config.schema.json"
 }

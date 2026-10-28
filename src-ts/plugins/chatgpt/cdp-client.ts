@@ -37,11 +37,11 @@ export interface ChatgptClient {
   close(): void;
   connected(): boolean;
   readonly attachmentInput?: boolean;
-  direct(text: string, timeoutMs?: number, attachments?: readonly AgentAttachment[]): Promise<string | AgentResponse>;
+  direct(text: string, timeoutMs?: number, attachments?: readonly AgentAttachment[], signal?: AbortSignal, preserveDraft?: boolean): Promise<string | AgentResponse>;
   listSessions?(): Promise<ChatgptSession[]>;
   activeSession?(): Promise<ChatgptSession | undefined>;
-  switchSession?(session: ChatgptSession): Promise<void>;
-  createSession?(name?: string): Promise<ChatgptSession | undefined>;
+  switchSession?(session: ChatgptSession, preserveDraft?: boolean): Promise<void>;
+  createSession?(name?: string, preserveDraft?: boolean): Promise<ChatgptSession | undefined>;
   historyBusy?(): Promise<boolean>;
   readSessionHistory?(session: ChatgptSession): Promise<{ supported: true; turns: SessionHistoryTurn[]; complete: boolean; missingReasons: string[] } | { supported: false; reason: string }>;
 }
@@ -195,9 +195,8 @@ export class ChatgptCdpClient implements ChatgptClient {
     return { supported: true, turns: result.turns as SessionHistoryTurn[], complete: false, missingReasons };
   }
 
-  async switchSession(session: ChatgptSession): Promise<void> {
-    await this.waitForGeneration();
-    await this.recoverDraft();
+  async switchSession(session: ChatgptSession, preserveDraft = false): Promise<void> {
+    if (!preserveDraft) { await this.waitForGeneration(); await this.recoverDraft(); }
     const locate = `[...document.querySelectorAll(${JSON.stringify(sidebarSelector)})].find(item =>
       item.getAttribute('data-app-action-sidebar-thread-id') === ${JSON.stringify(session.id)}
       && item.getAttribute('data-app-action-sidebar-thread-host-id') === ${JSON.stringify(session.host)})`;
@@ -219,14 +218,14 @@ export class ChatgptCdpClient implements ChatgptClient {
     })()`, "ChatGPT 会话切换未确认，未发送消息");
   }
 
-  async createSession(_name?: string): Promise<ChatgptSession | undefined> {
-    await this.waitForGeneration();
-    await this.recoverDraft();
+  async createSession(_name?: string, preserveDraft = false): Promise<ChatgptSession | undefined> {
+    if (!preserveDraft) { await this.waitForGeneration(); await this.recoverDraft(); }
     const before = await this.activeSession();
     const state = await this.evaluate(`JSON.stringify({ editor: document.querySelector(${JSON.stringify(editorSelector)})?.innerText ?? null, turns: document.querySelectorAll(${JSON.stringify(turnSelector)}).length, generating: Boolean(document.querySelector(${JSON.stringify(stopButtonSelector)})) })`);
     const initial = JSON.parse(String(state)) as { editor: string | null; turns: number; generating: boolean };
     if (initial.editor?.trim() || initial.generating) throw new Error("ChatGPT 当前有未发送内容或正在生成回复，不能新建会话");
     const clicked = await this.evaluate(`(() => {
+      if (document.querySelector(${JSON.stringify(editorSelector)})?.innerText.trim() || document.querySelector(${JSON.stringify(stopButtonSelector)})) throw new Error('ChatGPT 当前有未发送内容或正在生成回复，不能新建会话');
       const labels = /^(?:新聊天|新对话|new chat|new conversation)$/i;
       const item = [...document.querySelectorAll(${JSON.stringify(newSessionSelector)})].find((node) => {
         const label = [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent].filter(Boolean).join(' ').trim();
@@ -327,7 +326,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     this.rejectPending(new Error("ChatGPT CDP 已关闭"));
   }
 
-  async direct(text: string, timeoutMs = 240_000, attachments?: readonly AgentAttachment[]): Promise<string | AgentResponse> {
+  async direct(text: string, timeoutMs = 240_000, attachments?: readonly AgentAttachment[], signal?: AbortSignal, preserveDraft = false): Promise<string | AgentResponse> {
     validateAttachments(attachments);
     const slot = `__agentBridgeChatgpt_${randomUUID().replaceAll("-", "")}`;
     const outputDirectory = `agent-bridge-chatgpt-${randomUUID()}`;
@@ -335,7 +334,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     const instruction = `附件回传约定：如果本轮需要返回文件、图片或视频，请把要返回的文件副本写入本轮新建的临时目录（Linux/macOS：/tmp/${outputDirectory}；Windows：C:/Users/<当前用户>/AppData/Local/Temp/${outputDirectory}），并在最终回复给出文件链接。仅需文字时无需创建目录。`;
     let failure: unknown;
     try {
-      return await this.directTurn(`${text} ${instruction}`, timeoutMs, attachments, slot, outputDirectory, startedAt);
+      return await this.directTurn(preserveDraft ? text : `${text} ${instruction}`, timeoutMs, attachments, slot, outputDirectory, startedAt, signal, preserveDraft);
     } catch (error) {
       failure = error;
       throw error;
@@ -357,10 +356,9 @@ export class ChatgptCdpClient implements ChatgptClient {
     }
   }
 
-  private async directTurn(text: string, timeoutMs: number, attachments: readonly AgentAttachment[] | undefined, slot: string, outputDirectory: string, startedAt: number): Promise<string | AgentResponse> {
+  private async directTurn(text: string, timeoutMs: number, attachments: readonly AgentAttachment[] | undefined, slot: string, outputDirectory: string, startedAt: number, signal?: AbortSignal, preserveDraft = false): Promise<string | AgentResponse> {
     await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "ChatGPT 桌面端输入框未就绪");
-    await this.waitForGeneration();
-    await this.recoverDraft();
+    if (!preserveDraft) { await this.waitForGeneration(); await this.recoverDraft(); }
     const beforeTurnsJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(turnSelector)})].map(turn => ({ id: turn.getAttribute(${JSON.stringify(turnIdAttribute)}), users: turn.querySelectorAll(${JSON.stringify(userBubbleSelector)}).length })))`);
     const beforeTurns = JSON.parse(String(beforeTurnsJson || "[]")) as Array<{ id: string | null; users: number }>;
     const beforeAssistantCount = Number(await this.evaluate(`document.querySelectorAll(${JSON.stringify(assistantMessageSelector)}).length`));
@@ -412,7 +410,9 @@ export class ChatgptCdpClient implements ChatgptClient {
     const deadline = Date.now() + timeoutMs;
     let previous = "";
     let stable = 0;
-    while (Date.now() < deadline) {
+    let seenActive = false;
+    let inactivePolls = 0;
+    while (Date.now() < deadline || signal?.aborted) {
       await sleep(800);
       const raw = await this.evaluate(`(() => {
         const previous = new Set(${JSON.stringify(Array.isArray(beforeMessages) ? beforeMessages : [])}.map(item => JSON.stringify(item)));
@@ -458,6 +458,11 @@ export class ChatgptCdpClient implements ChatgptClient {
       })()`);
       const state = JSON.parse(String(raw)) as { reply: string; active: boolean; artifacts?: ArtifactMessage[]; hasArtifacts?: boolean; submitted?: boolean };
       const reply = state.reply.trim();
+      seenActive ||= state.active === true;
+      inactivePolls = seenActive && state.submitted === true && state.active === false ? inactivePolls + 1 : 0;
+      if (signal?.aborted && inactivePolls >= 2 && state.artifacts?.length && !reply && !state.hasArtifacts) {
+        throw new Error("ChatGPT 请求已取消，已确认本轮桌面生成结束，未返回正文或附件");
+      }
       const signature = JSON.stringify([reply, state.artifacts, state.hasArtifacts]);
       stable = (reply || state.hasArtifacts) && signature === previous ? stable + 1 : 0;
       previous = signature;

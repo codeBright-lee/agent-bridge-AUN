@@ -33,6 +33,9 @@ export interface AunManagement {
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
+export interface ModelProviderRequest { prompt: string; sessionId: string; timeoutMs: number; signal: AbortSignal; }
+export interface ModelProviderResponse { text: string; }
+export interface PluginModelProvider { complete(request: ModelProviderRequest): Promise<ModelProviderResponse>; }
 export type PluginHttpHandler = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>;
 export interface PluginHttpRoute { method: string; path: string; handler: PluginHttpHandler; }
 export interface PluginLegacyHttpRequest { readonly method?: string; readonly path?: string; readonly headers?: Record<string, string | undefined>; readonly body?: string; }
@@ -52,6 +55,7 @@ export interface PluginContext {
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
+  readonly callModelProvider?: (id: string, request: ModelProviderRequest) => Promise<ModelProviderResponse>;
   /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
   readonly modelInputGuard?: boolean;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
@@ -80,6 +84,7 @@ export interface Plugin {
   readonly attachmentInput?: boolean;
   /** 明确支持禁用原生工具的结构化模型推理，旧插件默认不支持。 */
   readonly modelInput?: boolean;
+  readonly modelProvider?: PluginModelProvider;
   controlSession?(request: SessionControlRequest): Promise<AgentResponse>;
   /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;

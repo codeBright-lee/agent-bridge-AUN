@@ -1,6 +1,6 @@
 {
   "id": "qwenwork",
-  "version": "1.0.24",
+  "version": "1.0.25",
   "type": "agent",
   "displayName": "千问办公",
   "entry": "dist/src-ts/plugins/qwenwork/index.js",
@@ -9,7 +9,8 @@
   "capabilities": [
     "chat",
     "openai-compatible",
-    "health"
+    "health",
+    "model-provider"
   ],
   "configSchema": "config.schema.json",
   "clientDownloadUrl": "https://qwenwork.cn/download"

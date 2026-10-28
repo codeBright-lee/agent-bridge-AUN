@@ -1,5 +1,8 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
-import { AgentOperationError } from "../../agent";
+import { abortable, AgentOperationError } from "../../agent";
+import type { ModelProviderRequest } from "../../plugin";
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
@@ -22,12 +25,12 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.24",
+  version: "1.0.25",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process",
-  capabilities: ["chat", "openai-compatible", "health"],
+  capabilities: ["chat", "openai-compatible", "health", "model-provider"],
   configSchema: "config.schema.json",
   defaults: { cdpPort: 9228, httpPort: 17893 },
 };
@@ -69,9 +72,17 @@ function asNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+function validModelSessionId(value: unknown): value is string {
+  return typeof value === "string" && Boolean(value.trim()) && value.length <= 512 && !/[\u0000-\u001f]/.test(value);
+}
+
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
+  get modelProvider() {
+    if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;
+    return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
+  }
   sessionHistory?: SessionHistoryProvider;
   get attachmentInput(): boolean { return Boolean(this.relayTarget || this.client?.attachmentInput); }
   sessionOperations: readonly string[] = [];
@@ -100,6 +111,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private busy = false;
   private taskCount = 0;
   private stopped = true;
+  private readonly modelSessions = new Map<string, string>();
+  private modelSessionsPath?: string;
 
   constructor(options: QwenworkPluginOptions = {}) {
     this.injectedClient = options.client;
@@ -116,6 +129,14 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.lastHeartbeat = undefined;
     this.context = context;
     try {
+      this.modelSessions.clear();
+      this.modelSessionsPath = typeof context.dataDir === "string" && context.dataDir ? join(context.dataDir, "model-provider-sessions.json") : undefined;
+      try {
+        if (!this.modelSessionsPath) throw Object.assign(new Error("无持久化目录"), { code: "ENOENT" });
+        const saved = JSON.parse(await readFile(this.modelSessionsPath, "utf8"));
+        if (!saved || typeof saved !== "object" || Array.isArray(saved) || Object.entries(saved).some(([key, value]) => !validModelSessionId(key) || !validModelSessionId(value))) throw new Error("千问个人助理模型会话记录无效");
+        for (const [key, value] of Object.entries(saved)) this.modelSessions.set(key, value as string);
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       const config = context.config;
       const relayTarget = config.relayTarget;
       if (relayTarget !== undefined && relayTarget !== "dsh") throw new Error("无效的中继目标，仅支持 dsh");
@@ -231,7 +252,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
   }
 
-  private async completeRequest(request: AgentRequest): Promise<AgentResponse> {
+  private async completeRequest(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
     if (this.relayTarget) {
       return this.callPlugin!(this.relayTarget, request);
     }
@@ -241,18 +262,64 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete
-        ? await this.client.complete(request.task, timeoutMs, undefined, undefined, request.attachments, request.onMessage)
-        : { text: await this.complete(request.task, timeoutMs) };
+        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest)
+        : { text: await this.complete(request.task, timeoutMs, request.signal) };
       if (isQwenApiUnavailableReply(response.text)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
       this.state = "ready";
       this.message = "";
       return response;
     } catch (error) {
-      this.message = error instanceof Error ? error.message : String(error);
-      this.failures = this.client.connected() ? 0 : 2;
-      this.state = "degraded";
+      if (!request.signal?.aborted && !modelRequest) {
+        this.message = error instanceof Error ? error.message : String(error);
+        this.failures = this.client.connected() ? 0 : 2;
+        this.state = "degraded";
+      }
       throw error;
+    }
+  }
+
+  private async completeModelProvider(request: ModelProviderRequest): Promise<{ text: string }> {
+    let stage = "千问办公模型排队（queue）";
+    try {
+      request.signal.throwIfAborted();
+      const run = this.enqueueTask(async () => {
+        request.signal.throwIfAborted();
+        stage = "连接千问办公模型（connect）";
+        const client = this.client;
+        if (this.state !== "ready" || !client?.connected() || !client.createSession || !client.activateSession || !client.complete) throw new Error("千问办公未连接或不支持隔离模型会话，模型请求不会启动或重启桌面");
+        const previousSessionId = await client.currentSessionId?.();
+        try {
+          stage = "准备千问办公模型会话（submit）";
+          const desktopSessionId = this.modelSessions.get(request.sessionId);
+          if (desktopSessionId) await client.activateSession(desktopSessionId);
+          else await client.createSession(undefined, true, true);
+          request.signal.throwIfAborted();
+          stage = "等待千问办公模型生成（generate）";
+          const response = await this.completeRequest({ task: request.prompt, sessionId: request.sessionId, timeoutMs: request.timeoutMs, signal: request.signal }, true);
+          const actualSessionId = response.sessionId ?? await client.currentSessionId?.();
+          if (!validModelSessionId(actualSessionId)) throw new Error("千问未返回可恢复的个人助理模型会话标识");
+          if (actualSessionId !== desktopSessionId) {
+            this.modelSessions.set(request.sessionId, actualSessionId);
+            const path = this.modelSessionsPath;
+            if (path) {
+              await mkdir(this.context!.dataDir ?? ".", { recursive: true });
+              await writeFile(`${path}.tmp`, JSON.stringify(Object.fromEntries(this.modelSessions)), { mode: 0o600 });
+              await rename(`${path}.tmp`, path);
+            }
+          }
+          return { text: response.text };
+        } finally {
+          if (client.connected()) {
+            if (previousSessionId) await client.activateSession(previousSessionId);
+            else await client.createSession(undefined, false, true);
+          }
+        }
+      });
+      return await abortable(run, request.signal);
+    } catch (error) {
+      if (error instanceof AgentOperationError) throw error;
+      throw new AgentOperationError("QWEN_MODEL_FAILED", stage, error);
     }
   }
 

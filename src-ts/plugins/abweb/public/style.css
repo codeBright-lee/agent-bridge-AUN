@@ -63,3 +63,7 @@ th:nth-child(1) { width: 145px; } th:nth-child(2) { width: 100px; } th:nth-child
 
 #cli-config-form { display: grid; min-width: min(70vw, 480px); }
 #cli-config-form input { width: 100%; }
+#assistant-config-form { display: grid; min-width: min(70vw, 480px); }
+#assistant-config-form input, #assistant-config-form select, #assistant-config-form textarea { width: 100%; }
+#assistant-config-dialog { max-height: 90vh; overflow: auto; }
+#assistant-config-form textarea { font: inherit; padding: 6px 9px; border: 1px solid #bfc9c5; border-radius: 5px; }

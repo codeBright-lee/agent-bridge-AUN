@@ -74,6 +74,18 @@ test("control server exposes health and plugin list", async () => {
   } finally { await server.stop(); }
 });
 
+test("control server exposes dynamic model provider status without plugin configuration", async () => {
+  const modelProviders = [{ id: "qwenwork", displayName: "千问办公", status: "ready", available: true, reason: "" }];
+  const manager = { list: () => [], listModelProviders: () => modelProviders } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/model-providers`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { providers: modelProviders });
+  } finally { await server.stop(); }
+});
+
 test("信任管理 API 支持查询、变更和拒绝无效配置", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-trust-api-"));
   const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;
@@ -126,6 +138,26 @@ test("插件目录 API 返回远程候选包", async () => {
     const response = await fetch(`http://${address.host}:${address.port}/api/plugins/catalog?q=workbuddy`);
     assert.equal(response.status, 200);
     assert.equal((await response.json()).plugins[0].type, "agent");
+  } finally { await server.stop(); }
+});
+
+test("版本和下载 API 使用已安装插件的真实 npm 包名", async () => {
+  const calls: unknown[][] = [];
+  const record = { id: "personal-assistant", packageName: "agent-bridge-pa", version: "1.0.0" };
+  const status = { packageName: "agent-bridge-pa", state: "update-available" };
+  const manager = {
+    list: () => [record], versions: { get: (name: string) => name === "agent-bridge-pa" ? status : undefined },
+    packageInfo: () => ({ packageName: record.packageName }),
+    downloadPackage: async (...args: unknown[]) => { calls.push(args); return "下载目录"; },
+  } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    assert.deepEqual((await (await fetch(`${base}/api/versions`)).json()).plugins[0].versionStatus, status);
+    const response = await fetch(`${base}/api/plugins/personal-assistant/download`, { method: "POST", body: JSON.stringify({ version: "1.0.1" }) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [["agent-bridge-pa", "1.0.1"]]);
   } finally { await server.stop(); }
 });
 

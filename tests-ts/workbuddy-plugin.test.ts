@@ -214,6 +214,23 @@ test("workbuddy 结构化客户端接收附件并保留附件响应和逻辑会�
   await plugin.deactivate("stop");
 });
 
+test("WorkBuddy 模型来源复用独立会话并传递取消信号", async () => {
+  const controller = new AbortController();
+  const calls: unknown[] = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    createTask: async () => { calls.push("new-task"); },
+    complete: async (request) => { calls.push(request); return { text: "结构化模型回复" }; },
+    direct: async () => "不应使用普通入口",
+  } });
+  await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    assert.deepEqual(await (plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-thread", timeoutMs: 5000, signal: controller.signal }), { text: "结构化模型回复" });
+    assert.equal(calls[0], "new-task");
+    assert.deepEqual(calls[1], { task: "模型提示", sessionId: "pa-thread", timeoutMs: 5000, signal: controller.signal });
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("workbuddy 结构化输出接口不会隐式声明支持附件输入", async () => {
   let calls = 0;
   const client = {
@@ -770,7 +787,7 @@ test("workbuddy CDP 投递结果丢失时恢复物化路径且不重复 drop", a
 
 test("workbuddy 清单使用 CDP 插件能力并保持发布版本一致", async () => {
   assert.equal(workbuddyManifest.id, "workbuddy");
-  assert.deepEqual(workbuddyManifest.capabilities, ["chat", "health"]);
+  assert.deepEqual(workbuddyManifest.capabilities, ["chat", "health", "model-provider"]);
   for (const file of ["packages/workbuddy/package.json", "packages/workbuddy/plugin.json", "plugins/workbuddy/plugin.json"]) {
     const metadata = JSON.parse(await readFile(file, "utf8"));
     assert.equal(workbuddyManifest.version, metadata.version, file);
@@ -963,7 +980,7 @@ test("workbuddy CDP 新建接受旧任务退回无 ID 落地页及已在落地�
       querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === '[data-conversation-id]' ? conversationId ? [{ className: "_selected_old", getAttribute: () => conversationId }] : [] : [button],
       querySelector: () => editor,
     };
-    const client = new WorkbuddyCdpClient({ timeoutMs: 1 });
+    const client = new WorkbuddyCdpClient({ timeoutMs: 1000 });
     const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
     internal.evaluate = async (expression) => runInNewContext(expression, { document, location: { href: "file:///D:/WorkBuddy/index.html?login=private#state" } });
     await client.createTask();
@@ -1384,4 +1401,91 @@ test("WorkBuddy 诊断快照读取失败时保留原始校验错误", async () =
     assert.doesNotMatch(message, /private|token|secret/);
     return true;
   });
+});
+
+
+test("WorkBuddy 模型排队取消不新建任务，断线不恢复桌面", async () => {
+  let connected = true;
+  let creates = 0;
+  let reconnects = 0;
+  let release!: () => void;
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => connected,
+    createTask: async () => { creates++; }, direct: async () => "回复",
+    complete: async request => { if (request.task === "用户任务") await new Promise<void>(resolve => { release = resolve; }); return { text: "回复" }; },
+  } });
+  await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+  const running = plugin.handle({ task: "用户任务" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const controller = new AbortController();
+  const queued = (plugin as any).modelProvider.complete({ prompt: "取消提示", sessionId: "pa-queued", timeoutMs: 5000, signal: controller.signal }).catch(() => undefined);
+  controller.abort(new Error("排队取消"));
+  release();
+  await Promise.all([running, queued]);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const afterCancel = creates;
+  (plugin as any).reconnect = async () => { reconnects++; connected = true; };
+  connected = false;
+  const error = await (plugin as any).modelProvider.complete({ prompt: "离线提示", sessionId: "pa-offline", timeoutMs: 5000, signal: new AbortController().signal }).then(() => undefined, (value: unknown) => value);
+  await plugin.deactivate("stop");
+  assert.equal(afterCancel, 0);
+  assert.ok(error);
+  assert.equal(reconnects, 0);
+});
+
+
+test("WorkBuddy 自动 CDP 模式提供模型能力，模型与用户任务恢复各自原生会话", async () => {
+  let active = "user-chat";
+  let sequence = 0;
+  const calls: string[] = [];
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    conversationId: async () => active,
+    activateConversation: async id => { active = id; },
+    createTask: async () => { active = `model-${++sequence}`; },
+    complete: async request => { calls.push(`${active}:${request.task}`); return { text: "回复" }; },
+    direct: async () => "回复",
+  } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  try {
+    const provider = (plugin as any).modelProvider;
+    assert.ok(provider);
+    for (const prompt of ["调用视频生成专家", "第二轮"]) {
+      await provider.complete({ prompt, sessionId: "pa-thread", timeoutMs: 5000, signal: new AbortController().signal });
+      assert.equal(active, "user-chat");
+      await plugin.handle({ task: "用户续聊" });
+    }
+    assert.deepEqual(calls, ["model-1:调用视频生成专家", "user-chat:用户续聊", "model-1:第二轮", "user-chat:用户续聊"]);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("WorkBuddy 用户桌面忙碌或有草稿时模型请求不切换会话", async () => {
+  for (const state of [{ generating: true }, { draft: true }, { waiting: true }]) {
+    const calls: string[] = [];
+    const plugin = new WorkbuddyPlugin({ client: {
+      connect: async () => undefined, close() {}, connected: () => true,
+      historyAvailability: async () => ({ waiting: false, ...state }),
+      createTask: async () => { calls.push("create"); },
+      activateConversation: async () => { calls.push("switch"); },
+      complete: async () => { calls.push("send"); return { text: "不应发送" }; },
+      direct: async () => "不应发送",
+    } });
+    await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+    try {
+      await assert.rejects((plugin as any).modelProvider.complete({ prompt: "模型提示", sessionId: "pa-busy", timeoutMs: 5000, signal: new AbortController().signal }), /用户草稿|正在生成|待确认/);
+      assert.deepEqual(calls, []);
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
+test("WorkBuddy 模型在点击切换会话前再次保护新增草稿", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let clicks = 0;
+  const editor = { cloneNode: () => ({ textContent: "刚输入的草稿", querySelectorAll: () => [] }) };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
+    querySelectorAll: () => [{ matches: () => true, getAttribute: (name: string) => name === "data-conversation-id" ? "model" : null, click() { clicks++; } }],
+  } });
+  await assert.rejects(client.activateConversation("model", true), /用户草稿|未发送内容/);
+  assert.equal(clicks, 0);
 });

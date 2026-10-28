@@ -1,26 +1,30 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
-import { resolveRuntimePort } from "../../plugin";
+import { resolveRuntimePort, type ModelProviderRequest } from "../../plugin";
 import { findWindowsExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.23",
+  version: "1.0.24",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process" as const,
-  capabilities: ["chat", "health"],
+  capabilities: ["chat", "health", "model-provider"],
   configSchema: "config.schema.json",
 };
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
+  get modelProvider() {
+    if (!this.client?.complete || !this.client.createSession) return undefined;
+    return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
+  }
   readonly attachmentInput = true;
   sessionOperations: readonly string[] = [];
   sessionHistory?: SessionHistoryProvider;
@@ -115,14 +119,37 @@ export class DoubaoPlugin {
       await this.ensureConnected();
       const client = this.client!;
       if (request.attachments?.length && !client.complete) throw new Error("当前豆包客户端不支持附件输入");
-      if (!client.complete) return { text: await client.direct(request.task) };
+      if (!client.complete) return { text: await client.direct(request.task, request.signal) };
       const conversationId = request.sessionId ? this.bindings.get(request.sessionId) ?? "" : undefined;
-      const response = await client.complete(request.task, undefined, request.attachments, conversationId);
+      const response = await client.complete(request.task, request.signal, request.attachments, conversationId);
       if (!request.sessionId) return response;
       if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");
       await this.remember(request.sessionId, response.sessionId);
       return { ...response, sessionId: request.sessionId };
     });
+  }
+
+  private async completeModelProvider(request: ModelProviderRequest): Promise<{ text: string }> {
+    let stage = "豆包模型排队（queue）";
+    try {
+      request.signal.throwIfAborted();
+      const run = this.enqueue(async () => {
+        request.signal.throwIfAborted();
+        stage = "连接豆包模型（connect）";
+        const client = this.client;
+        if (this.state !== "ready" || !client?.connected() || !client.complete) throw new Error("豆包 CDP 未连接，模型请求不会启动或重启桌面");
+        stage = "等待豆包模型生成（generate）";
+        // 空服务端标识会原子创建独立会话，无需切换用户桌面页面。
+        const response = await client.complete(request.prompt, request.signal, undefined, this.bindings.get(request.sessionId) ?? "");
+        if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");
+        await this.remember(request.sessionId, response.sessionId);
+        return { text: response.text };
+      });
+      return await abortable(run, request.signal);
+    } catch (error) {
+      if (error instanceof AgentOperationError) throw error;
+      throw new AgentOperationError("DOUBAO_MODEL_FAILED", stage, error);
+    }
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {

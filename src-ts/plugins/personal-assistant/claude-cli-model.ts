@@ -2,7 +2,7 @@ import type { PluginContext } from "../../plugin";
 import type { ModelMessage } from "./model-client";
 import { TOOL_NAMES, toolDefinitions } from "./tools";
 
-const responseSchema = {
+export const responseSchema = {
   type: "object", additionalProperties: false, required: ["role", "content", "tool_calls"],
   properties: {
     role: { type: "string", enum: ["assistant"] },

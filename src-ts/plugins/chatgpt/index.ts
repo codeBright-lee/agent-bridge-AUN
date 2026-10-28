@@ -1,4 +1,4 @@
-import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
+import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash } from "node:crypto";
 import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQuery, SessionHistoryPage, SessionHistoryReadPage, SessionHistorySession } from "../../session-history";
 import type { PluginContext, PluginHealth, PluginLogger } from "../../plugin";
@@ -10,13 +10,13 @@ import { homedir } from "node:os";
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.11",
+  version: "1.0.12",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process" as const,
-  capabilities: ["chat", "health"],
+  capabilities: ["chat", "health", "model-provider"],
   configSchema: "config.schema.json",
 };
 
@@ -30,6 +30,10 @@ function port(value: unknown, fallback: number): number {
 
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
+  get modelProvider() {
+    if (!this.client?.createSession || !this.client.listSessions || !this.client.activeSession || !this.client.switchSession || !this.store) return undefined;
+    return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };
+  }
   sessionOperations: readonly string[] = [];
   get attachmentInput(): boolean { return this.client?.attachmentInput === true; }
   private client?: ChatgptClient;
@@ -158,6 +162,46 @@ export class ChatgptPlugin {
     return { ...(typeof result === "string" ? { text: result } : result), sessionId: request.sessionId };
   }
 
+  private async completeModelProvider(request: import("../../plugin").ModelProviderRequest): Promise<{ text: string }> {
+    let stage = "ChatGPT 模型排队（queue）";
+    try {
+      request.signal.throwIfAborted();
+      const run = this.enqueue(async () => {
+        request.signal.throwIfAborted();
+        stage = "连接 ChatGPT 模型（connect）";
+        const store = this.store;
+        const client = this.client;
+        if (!store || !client?.connected()) throw new Error("ChatGPT CDP 未连接，模型请求不会启动或重启桌面");
+        const previous = await client.activeSession!();
+        try {
+          stage = "准备 ChatGPT 模型会话（submit）";
+          if (!store.bindings[request.sessionId]) {
+            const existing = new Set((await client.listSessions!()).map(item => JSON.stringify([item.host, item.id])));
+            const created = await client.createSession!(undefined, true);
+            if (created) {
+              store.remember(created, "", "");
+              store.bindings[request.sessionId] = created;
+              delete store.pendingBindings[request.sessionId];
+            } else {
+              store.pendingBindings[request.sessionId] = [...existing];
+            }
+            this.persist();
+          }
+          request.signal.throwIfAborted();
+          stage = "等待 ChatGPT 模型生成（generate）";
+          const result = await this.run({ task: request.prompt, sessionId: request.sessionId, timeoutMs: request.timeoutMs, signal: request.signal }, true);
+          return { text: typeof result === "string" ? result : result.text };
+        } finally {
+          if (previous && client.connected()) await this.select(previous, true);
+        }
+      });
+      return await abortable(run, request.signal);
+    } catch (error) {
+      if (error instanceof AgentOperationError) throw error;
+      throw new AgentOperationError("CHATGPT_MODEL_FAILED", stage, error);
+    }
+  }
+
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
     if (request.operation !== "new") throw new Error(`ChatGPT 不支持会话操作：${String(request.operation)}`);
     const sessionId = request.sessionId?.trim();
@@ -254,34 +298,40 @@ export class ChatgptPlugin {
     void this.store!.save().catch(error => this.logger?.warn("ChatGPT 会话缓存保存失败", { error: String(error) }));
   }
 
-  private async synchronize(): Promise<void> {
-    if (!this.client!.connected()) await (this.reconnect?.() ?? this.client!.connect());
+  private async synchronize(modelRequest = false): Promise<void> {
+    if (!this.client!.connected()) {
+      if (modelRequest) throw new Error("ChatGPT CDP 已断开，模型请求不会启动或重启桌面");
+      await (this.reconnect?.() ?? this.client!.connect());
+    }
     if (!this.client!.listSessions) throw new Error("当前 ChatGPT 客户端不支持会话列表");
     this.store!.synchronize(await this.client!.listSessions());
     this.persist();
   }
 
-  private async select(session: ChatgptSession): Promise<void> {
-    if (!this.client!.connected()) await (this.reconnect?.() ?? this.client!.connect());
+  private async select(session: ChatgptSession, modelRequest = false): Promise<void> {
+    if (!this.client!.connected()) {
+      if (modelRequest) throw new Error("ChatGPT CDP 已断开，模型请求不会启动或重启桌面");
+      await (this.reconnect?.() ?? this.client!.connect());
+    }
     if (!this.client!.switchSession) throw new Error("当前 ChatGPT 客户端不支持会话切换");
     const active = await this.client!.activeSession?.();
     if (active?.id === session.id && active.host === session.host) return;
-    try { await this.client!.switchSession(session); }
+    try { await this.client!.switchSession(session, modelRequest); }
     catch (error) {
       // 目标消失时只重新同步一次；不在其他会话中代替发送。
       if (!String(error).includes("找不到目标会话")) throw error;
-      await this.synchronize();
+      await this.synchronize(modelRequest);
       const updated = this.store!.sessions.find(item => item.id === session.id && item.host === session.host);
       if (!updated) throw new Error("ChatGPT 目标会话已删除或不在当前侧栏，请刷新最近任务");
-      await this.client!.switchSession(updated);
+      await this.client!.switchSession(updated, modelRequest);
     }
   }
 
-  private async run(request: AgentRequest): Promise<string | AgentResponse> {
+  private async run(request: AgentRequest, modelRequest = false): Promise<string | AgentResponse> {
     const store = this.store!;
     const text = request.task.trim();
-    const refresh = /^(?:刷新最近任务|刷新任务列表|刷新最近会话)$/.test(text);
-    const listing = /^(?:最近任务|列出最近会话|有哪些已保存的 ChatGPT 任务)[？?。]?$/.test(text);
+    const refresh = !modelRequest && /^(?:刷新最近任务|刷新任务列表|刷新最近会话)$/.test(text);
+    const listing = !modelRequest && /^(?:最近任务|列出最近会话|有哪些已保存的 ChatGPT 任务)[？?。]?$/.test(text);
     if (refresh || listing) {
       if (refresh || !store.fresh()) {
         try { await this.synchronize(); }
@@ -294,7 +344,7 @@ export class ChatgptPlugin {
     }
     const explicit = text.match(/^切换会话\s*[:：]\s*([^；;\n]+)(?:[；;\n]\s*([\s\S]+))?$/);
     const natural = text.match(/^(?:继续处理|接着处理|继续任务|切换到)\s*(.+?)[。]?$/);
-    const query = explicit?.[1].trim() ?? natural?.[1].trim();
+    const query = modelRequest ? undefined : explicit?.[1].trim() ?? natural?.[1].trim();
     let selected: ChatgptSession | undefined;
     if (query) {
       if (!store.fresh()) await this.synchronize();
@@ -309,12 +359,15 @@ export class ChatgptPlugin {
       if ((explicit && !explicit[2]) || text.startsWith("切换到")) return `已切换到：${selected.title}。后续消息将继续此会话。`;
     } else if (request.sessionId && store.bindings[request.sessionId]) {
       selected = store.bindings[request.sessionId];
-      await this.select(selected);
+      await this.select(selected, modelRequest);
     }
-    if (!this.client!.connected()) await (this.reconnect?.() ?? this.client!.connect());
+    if (!this.client!.connected()) {
+      if (modelRequest) throw new Error("ChatGPT CDP 已断开，模型请求不会启动或重启桌面");
+      await (this.reconnect?.() ?? this.client!.connect());
+    }
     selected ??= await this.client!.activeSession?.();
-    const message = explicit?.[2]?.trim() || request.task;
-    const reply = await this.client!.direct(message, request.timeoutMs, request.attachments);
+    const message = (modelRequest ? undefined : explicit?.[2]?.trim()) || request.task;
+    const reply = await this.client!.direct(message, request.timeoutMs, request.attachments, request.signal, modelRequest);
     const baseline = request.sessionId ? store.pendingBindings[request.sessionId] : undefined;
     if (baseline) {
       try {

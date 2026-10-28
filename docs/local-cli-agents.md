@@ -20,3 +20,11 @@
 - 工作目录决定 CLI 读取哪些工程配置。只配置可信目录；CLI 沿用自身现有权限，不由 bridge 限制成只读。
 - 本期只支持文本，不自动上传 CLI 生成的文件，不提供原生历史浏览。附件输入会明确拒绝。
 - CLI 会话映射保存在插件数据目录的 `cli-sessions.json` 中，采用原子替换写入。请保留 CLI 自己的会话历史；删掉原生历史后不能继续恢复。
+
+## 作为个人助理模型来源
+
+在 ABWeb 的“个人助理 → 配置模型”中可以动态选择 `codex-cli` 或 `claude-cli`。保存为 `modelProvider: "plugin"` 和相应 `modelPlugin`；旧 `modelProvider: "claude-cli"` 配置继续兼容。两条模型入口都不传 `--model`，沿用用户默认模型和登录。
+
+模型调用使用独立的一次性结构化请求，不恢复或写入普通 `cli-sessions.json` 会话映射。Claude 关闭原生工具、MCP 与 hooks，并禁用会话持久化；Codex 使用临时 Schema、一次性会话与只读沙箱，关闭 shell、apps、plugins、hooks、MCP 及工程规则。缺少必要 CLI 参数时会报错，不降为普通任务。取消和停止只终止本次模型子进程，临时 Schema 随后删除。
+
+个人助理仍独立校验模型返回的管理工具名称、参数、次数和授权，不向 CLI 传递管理对象或通道回调。普通聊天继续采用前述原有权限和会话规则。此路径的本地测试使用 CLI 替身，不能代替 Windows 与真实 AUN 往返验收。

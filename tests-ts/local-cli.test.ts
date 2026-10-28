@@ -7,13 +7,13 @@ import CodexCliPlugin from "../src-ts/plugins/codex-cli";
 import ClaudeCliPlugin from "../src-ts/plugins/claude-cli";
 import { resolveWindowsCliShim } from "../src-ts/plugins/local-cli/agent";
 import { validateManifest } from "../src-ts/plugin-manifest";
-import type { PluginContext } from "../src-ts/plugin";
+import type { Plugin, PluginContext } from "../src-ts/plugin";
 
 const fixture = String.raw`
 const fs = require('node:fs'); const {randomUUID}=require('node:crypto');
 const args=process.argv.slice(2);
 if(args.includes('--version')) { console.log('1.0.0'); process.exit(0); }
-if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume --json-schema --tools --strict-mcp-config --mcp-config --no-session-persistence --settings --setting-sources'); process.exit(0); }
+if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume --json-schema --tools --strict-mcp-config --mcp-config --no-session-persistence --settings --setting-sources --output-schema --ephemeral --sandbox --disable --config --ignore-rules'); process.exit(0); }
 let input=''; process.stdin.setEncoding('utf8'); process.stdin.on('data',x=>input+=x);
 process.stdin.on('end',()=>{
  fs.appendFileSync('calls.jsonl',JSON.stringify({args,input})+'\n');
@@ -23,6 +23,7 @@ process.stdin.on('end',()=>{
  if(input==='structured-error') { if(args[0]==='exec') console.log(JSON.stringify({type:'turn.failed',error:{message:'E_AUTH_42 登录失败'}})); else console.log(JSON.stringify({type:'result',is_error:true,errors:['E_AUTH_42 登录失败']})); return; }
  if(input==='malformed') {console.log('{}'); return;}
  if(args.includes('--json-schema')) {console.log(JSON.stringify({type:'result',session_id:randomUUID(),is_error:false,result:'',...(input==='missing-structured'?{}:{structured_output:{text:'模型回复'}})}));return;}
+ if(args.includes('--output-schema')) { const id=randomUUID(); console.log(JSON.stringify({type:'thread.started',thread_id:id})); console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({text:'模型回复'})}})); console.log(JSON.stringify({type:'turn.completed'})); return; }
  const codex=args[0]==='exec'; const resume=codex?args.indexOf('resume'):args.indexOf('--resume');
  let id=resume>=0?args[resume+1]:randomUUID();
  if(input==='wrong-session') id=randomUUID();
@@ -116,6 +117,88 @@ test("Claude 无工具模型请求使用默认模型及结构化输出，不保�
     const pending = assert.rejects(plugin.handle({ task: "hang", modelResponseSchema, signal: controller.signal } as never), /取消/);
     setTimeout(() => controller.abort(), 100);
     await pending;
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("Claude 独立模型来源解析 prompt Schema，不保存管理会话", async t => {
+  const { root, context } = await setup(t);
+  const plugin = new ClaudeCliPlugin();
+  assert.equal((plugin as Plugin).modelProvider, undefined);
+  await plugin.activate(context);
+  try {
+    const responseSchema = { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false };
+    const provider = plugin.modelProvider;
+    assert.ok(provider);
+    plugin.handle = async () => { throw new Error("模型来源不能委托普通 handle"); };
+    const response = await provider.complete({
+      prompt: JSON.stringify({ instructions: "只返回结构化结果", responseSchema }),
+      sessionId: "pa-model",
+      timeoutMs: 2_000,
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(JSON.parse(response.text), { text: "模型回复" });
+    await assert.rejects(readFile(join(context.dataDir, "cli-sessions.json")), /ENOENT/);
+    await assert.rejects(provider.complete({ prompt: JSON.stringify({ instructions: "缺少 Schema" }), sessionId: "pa-model", timeoutMs: 2_000, signal: new AbortController().signal }), /Schema/);
+    const call = JSON.parse((await readFile(join(root, "calls.jsonl"), "utf8")).trim());
+    assert.equal(call.args[call.args.indexOf("--tools") + 1], "");
+    assert.ok(call.args.includes("--strict-mcp-config"));
+    assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--mcp-config") + 1]), { mcpServers: {} });
+    assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--settings") + 1]), { disableAllHooks: true });
+    assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--json-schema") + 1]), responseSchema);
+    assert.ok(call.args.includes("--no-session-persistence"));
+    assert.ok(!call.args.includes("--model"));
+  } finally { await plugin.deactivate("stop"); }
+  assert.equal(plugin.modelProvider, undefined);
+});
+
+test("Codex CLI 提供隔离模型来源，且普通对话仍可用", async t => {
+  const { root, context } = await setup(t);
+  const plugin = new CodexCliPlugin();
+  assert.ok(plugin.manifest.capabilities.includes("model-provider"));
+  assert.equal((plugin as Plugin).modelProvider, undefined);
+  await plugin.activate(context);
+  try {
+    assert.equal(plugin.modelInput, true);
+    const responseSchema = { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false };
+    const provider = plugin.modelProvider;
+    assert.ok(provider);
+    const response = await provider.complete({
+      prompt: JSON.stringify({ instructions: "只返回结构化结果", responseSchema }),
+      sessionId: "pa-codex-model",
+      timeoutMs: 2_000,
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(JSON.parse(response.text), { text: "模型回复" });
+    const call = JSON.parse((await readFile(join(root, "calls.jsonl"), "utf8")).trim());
+    assert.equal(call.args[0], "exec");
+    assert.ok(call.args.includes("--ephemeral"));
+    assert.deepEqual(call.args.slice(call.args.indexOf("--sandbox"), call.args.indexOf("--sandbox") + 2), ["--sandbox", "read-only"]);
+    for (const feature of ["shell_tool", "apps", "plugins", "hooks"]) {
+      const index = call.args.indexOf(feature);
+      assert.ok(index > 0);
+      assert.equal(call.args[index - 1], "--disable");
+    }
+    assert.ok(call.args.includes("--ignore-rules"));
+    assert.ok(call.args.includes("mcp_servers={}"));
+    assert.ok(call.args.includes("--output-schema"));
+    assert.ok(!call.args.includes("resume"));
+    assert.ok(!call.args.includes("--model"));
+    await assert.rejects(readFile(join(context.dataDir, "cli-sessions.json")), /ENOENT/);
+    assert.equal((await plugin.handle({ task: "普通 Codex 请求" })).text, "普通 Codex 请求");
+    const calls = (await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    assert.ok(calls.some(entry => entry.args[0] === "exec" && entry.args.includes("--json")));
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("CLI 模型失败保留退出码但不记录外部错误夹带的提示正文", async t => {
+  const { context } = await setup(t);
+  const records: unknown[] = [];
+  const plugin = new CodexCliPlugin();
+  await plugin.activate({ ...context, logger: { info() {}, warn() {}, error: (_message, fields) => records.push(fields) } });
+  (plugin as any).run = async () => { throw new Error("codex CLI 退出码 5：请检查 CLI 配置及网络；外部回显的私密用户提示"); };
+  try {
+    await assert.rejects(plugin.modelProvider!.complete({ prompt: JSON.stringify({ responseSchema: { type: "object" } }), sessionId: "model", timeoutMs: 1000, signal: new AbortController().signal }), error => /退出码 5/.test(String(error)) && !/私密用户提示/.test(String(error)));
+    assert.doesNotMatch(JSON.stringify(records), /私密用户提示/);
   } finally { await plugin.deactivate("stop"); }
 });
 

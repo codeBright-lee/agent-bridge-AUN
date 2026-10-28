@@ -1,10 +1,11 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
-import { access, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
-import type { Plugin, PluginContext, PluginHealth } from "../../plugin";
+import type { ModelProviderRequest, ModelProviderResponse, Plugin, PluginContext, PluginHealth } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 
 type Provider = "codex" | "claude";
@@ -17,6 +18,17 @@ function diagnostic(value: string): string {
     .replace(/\b(?:sk-|npm_)[A-Za-z0-9_-]+/g, "[已隐藏]")
     .replace(/https?:\/\/[^\s"']+/g, text => { try { const url = new URL(text); return `${url.origin}/[路径已隐藏]`; } catch { return "[地址已隐藏]"; } })
     .slice(0, 2000);
+}
+
+function modelDiagnostic(error: unknown): string {
+  const message = String(error);
+  const code = /CLI 退出码 (?:\d+|[A-Z][A-Z0-9_]+)/.exec(message)?.[0];
+  if (code) return `${code}：请检查 CLI 登录、权限和网络`;
+  if (message.includes("CLI 调用超时")) return "CLI 模型调用超时，请检查登录、网络或权限审批";
+  if (message.includes("CLI 请求已取消")) return "CLI 模型请求已取消";
+  if (message.includes("插件已停止")) return "插件已停止，当前 CLI 模型任务已终止";
+  if (message.includes("CLI 输出超过")) return "CLI 模型输出超过 4MB 限制";
+  return "CLI 模型调用或结构化输出失败，请检查 CLI 状态";
 }
 
 export async function resolveWindowsCliShim(file: string, provider: Provider): Promise<Command> {
@@ -86,7 +98,9 @@ export class LocalCliAgent implements Plugin {
       if (!/\d+\.\d+\.\d+/.test(this.version)) throw new Error("无法识别 CLI 版本");
       const help = (await this.run(this.provider === "codex" ? ["exec", "--help"] : ["--help"], "", 10000)).stdout;
       if (this.provider === "codex" ? !help.includes("--json") || !help.includes("resume") : !help.includes("--output-format") || !help.includes("--resume")) throw new Error("CLI 版本不支持所需的结构化输出和会话恢复，请升级 CLI");
-      this.modelModeSupported = this.provider === "claude" && ["--json-schema", "--tools", "--strict-mcp-config", "--mcp-config", "--no-session-persistence", "--settings", "--setting-sources"].every(flag => help.includes(flag));
+      this.modelModeSupported = this.provider === "claude"
+        ? ["--json-schema", "--tools", "--strict-mcp-config", "--mcp-config", "--no-session-persistence", "--settings", "--setting-sources"].every(flag => help.includes(flag))
+        : ["--output-schema", "--ephemeral", "--sandbox", "--disable", "--config", "--ignore-rules"].every(flag => help.includes(flag));
       this.sessions = new Map();
       try {
         const data = JSON.parse(await readFile(join(context.dataDir, "cli-sessions.json"), "utf8"));
@@ -166,23 +180,45 @@ export class LocalCliAgent implements Plugin {
     this.requireReady();
     if (request.attachments?.length) throw new Error(`${this.manifest.displayName} 本期不支持附件输入`);
     if (!request.task?.trim()) throw new Error("CLI 任务文本不能为空");
-    const modelMode = request.modelResponseSchema !== undefined;
-    if (modelMode && !this.modelModeSupported) throw new Error("当前 CLI 不支持无工具结构化模型请求，请使用支持所需参数的 Claude CLI");
-    const schema = modelMode ? JSON.stringify(request.modelResponseSchema) : undefined;
-    if (modelMode && (!request.modelResponseSchema || typeof request.modelResponseSchema !== "object" || Array.isArray(request.modelResponseSchema) || !schema || Buffer.byteLength(schema) > 64_000)) throw new Error("模型输出 Schema 无效或过大");
+    return this.executeCli(request, request.modelResponseSchema);
+  }
+
+  /**
+   * 模型来源的独立入口。调用方只提供最小模型契约，不能通过普通 Agent handle 进入管理路径。
+   */
+  protected async completeStructuredModel(request: ModelProviderRequest, responseSchema: Record<string, unknown>): Promise<ModelProviderResponse> {
+    if (!request.prompt?.trim()) throw new Error("模型请求文本不能为空");
+    if (!request.sessionId?.trim()) throw new Error("模型请求会话标识不能为空");
+    const response = await this.executeCli({ task: request.prompt, sessionId: request.sessionId, timeoutMs: request.timeoutMs, signal: request.signal }, responseSchema);
+    return { text: response.text };
+  }
+
+  private async executeCli(request: Pick<AgentRequest, "task" | "sessionId" | "newSession" | "timeoutMs" | "signal">, modelSchema?: Record<string, unknown>): Promise<AgentResponse> {
+    const modelMode = modelSchema !== undefined;
+    if (modelMode && !this.modelModeSupported) throw new Error("当前 CLI 不支持无工具结构化模型请求，请升级 CLI");
+    const schema = modelMode ? JSON.stringify(modelSchema) : undefined;
+    if (modelMode && (!modelSchema || typeof modelSchema !== "object" || Array.isArray(modelSchema) || !schema || Buffer.byteLength(schema) > 64_000)) throw new Error("模型输出 Schema 无效或过大");
     const logical = request.sessionId || randomUUID();
     return this.serial(logical, async () => {
       this.requireReady();
       const id = modelMode || request.newSession ? undefined : this.sessions.get(logical);
+      let schemaFile: string | undefined;
+      let schemaDirectory: string | undefined;
       const args = this.provider === "codex"
         ? ["exec", ...(id ? ["resume", id] : []), "--json", "-"]
         : ["--print", "--output-format", "json", ...(id ? ["--resume", id] : [])];
-      if (modelMode) args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence");
+      if (modelMode && this.provider === "claude") args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence");
       const timeout = request.timeoutMs ?? this.timeoutMs;
       if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("任务超时必须是有效的正整数毫秒数");
       const started = Date.now();
       this.context!.logger.info("本地 CLI 任务开始", { plugin: this.manifest.id, sessionId: logical, resume: Boolean(id) });
       try {
+        if (modelMode && this.provider === "codex") {
+          schemaDirectory = await mkdtemp(join(tmpdir(), "mab-codex-model-"));
+          schemaFile = join(schemaDirectory, "response-schema.json");
+          await writeFile(schemaFile, schema!, { flag: "wx", mode: 0o600 });
+          args.splice(-1, 0, "--ephemeral", "--sandbox", "read-only", "--output-schema", schemaFile, "--disable", "shell_tool", "--disable", "apps", "--disable", "plugins", "--disable", "hooks", "--ignore-rules", "--config", "mcp_servers={}");
+        }
         const output = await this.run(args, request.task, timeout, request.signal);
         const response = this.parse(output.stdout, modelMode);
         if (id && response.id !== id) throw new Error("CLI 恢复返回的会话 ID 与指定会话不一致，保留原会话绑定");
@@ -190,9 +226,11 @@ export class LocalCliAgent implements Plugin {
         this.context!.logger.info("本地 CLI 任务完成", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, exitCode: 0 });
         return { text: response.text, ...(!modelMode ? { sessionId: logical } : {}) };
       } catch (error) {
-        const detail = diagnostic(String(error));
+        const detail = modelMode ? modelDiagnostic(error) : diagnostic(String(error));
         this.context!.logger.error("本地 CLI 任务失败", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, error: detail });
         throw new Error(`${this.manifest.displayName}：${detail}`);
+      } finally {
+        if (schemaFile && schemaDirectory) await rm(schemaDirectory, { recursive: true, force: true });
       }
     });
   }

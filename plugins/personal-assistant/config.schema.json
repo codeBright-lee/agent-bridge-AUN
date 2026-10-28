@@ -1,7 +1,8 @@
 {
   "type": "object",
   "properties": {
-    "modelProvider": { "type": "string", "enum": ["openai", "claude-cli"], "default": "openai", "description": "模型来源；claude-cli 复用本机 Claude CLI 插件的登录和默认模型，无需填写 HTTP 模型配置" },
+    "modelProvider": { "type": "string", "enum": ["openai", "claude-cli", "plugin"], "default": "openai", "description": "模型来源；plugin 使用已安装插件的当前模型" },
+    "modelPlugin": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$", "description": "模型来源插件 ID" },
     "endpoint": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^https?://[^\\s]+/chat/completions$", "description": "OpenAI 兼容 chat/completions 完整地址" },
     "aid": { "type": "string", "maxLength": 256, "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]+)?$", "description": "绑定到个人助理的 AUN AID，由核心在绑定时维护；空字符串表示解绑" },
     "model": { "type": "string", "minLength": 1, "maxLength": 256, "description": "模型名称" },

@@ -299,8 +299,9 @@ export class DoubaoCdpClient implements DoubaoClient {
     const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
     await this.evaluate(buildInjection(requestBody(text, target, this.options.botId, this.options.pluginList, uploaded)));
     const deadline = Date.now() + this.options.timeoutMs;
-    while (Date.now() < deadline) {
-      await sleep(1000, requestSignal);
+    while (Date.now() < deadline || signal?.aborted) {
+      // 上游取消只结束等待，页面请求结束前继续占用原队列。
+      await sleep(1000, this.closeController.signal);
       const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue;
       const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string };
       if (parsed.failed) throw new Error("豆包媒体生成失败");
@@ -329,6 +330,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         this.conversationId = backendId;
         return { text: reply || "附件已生成。", sessionId: backendId, ...(output.length ? { attachments: output } : {}), ...(images.length ? { images } : {}) };
       }
+      if (signal?.aborted && parsed.pending !== true && !parsed.expectVideo) throw new Error("豆包请求已取消，已确认本轮页面请求结束，未返回正文或附件");
     }
     throw new Error("等待豆包回复超时");
   }
