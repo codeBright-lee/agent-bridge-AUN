@@ -525,7 +525,13 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     assert.match((globalThis as any).managementDenied, /允许列表/);
     await assert.rejects(request.management.listAgents(), /请求已结束/);
     await assert.rejects(request.management.callAgent("target", "任务"), /请求已结束/);
-    await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["target"] });
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["*"], allowedAgents: ["target"] });
+    let wildcardResult = "";
+    await ingress.publish({ channel: "aun", peerId: "any-peer.agentid.cn", text: "通配来源", agentPlugin: "personal-assistant", reply: async (text: string) => { wildcardResult = text; } });
+    assert.equal(wildcardResult, "trusted");
+    assert.match((globalThis as any).managementDenied, /允许列表/);
+    await (globalThis as any).forgedIngress.publish({ channel: "forged-channel", peerId: "any-peer.agentid.cn", text: "通配不授权伪造通道", agentPlugin: "personal-assistant", reply: async () => undefined });
+    assert.equal((globalThis as any).managementRequest.management, undefined);
     let ready!: () => void;
     (globalThis as any).managementPause = true;
     (globalThis as any).managementReady = () => ready();

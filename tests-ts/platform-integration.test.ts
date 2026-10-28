@@ -136,6 +136,12 @@ test("AUN 可信入口可调用个人助理和目标 Agent，HTTP relay 不继�
     assert.equal(modelRequests.length, 3);
     assert.match(replies[1].text, /授权的 AUN/);
 
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["*"] });
+    await manager.reload("personal-assistant");
+    assert.equal((await manager.health("personal-assistant")).status, "ready");
+    await channel.publish({ channel: "aun", peerId: "another.agentid.cn", threadId: "thread-3", agentPlugin: "personal-assistant", text: "/assistant agent call target-agent 通配任务", reply: async (text) => { replies.push({ peerId: "another.agentid.cn", threadId: "thread-3", text }); } });
+    assert.equal(replies[2].text, "目标已处理：通配任务");
+
     const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
     const address = await server.start();
     try {

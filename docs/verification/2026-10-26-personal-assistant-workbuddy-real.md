@@ -115,3 +115,23 @@ WorkBuddy 另用现有只读历史接口核对当前桌面任务 `16d22a3f-c0ef-
 最终只读检查时，26107 由 PID `13232` 的隔离测试核心监听，个人助理、Claude CLI、AUN、WorkBuddy、DSH 均为 `ready`，个人助理 `modelConfigured: true`。但 `mab` 计划任务已被并发操作改回全局核心入口，状态为 `Ready`；当前活跃测试进程与计划任务的下次启动入口不一致，不能保证下次重启仍加载本轮个人助理。此时没有再覆盖另一终端的任务修改。
 
 本地最终 `npm test`：618 项，614 通过、4 跳过、0 失败。`git diff --check` 通过。未提交、推送或发布 npm；本轮不覆盖远程 Ability、跨 Agent 派活、Owner 共享资料或 DSH 多轮会话验证。
+
+## 2026-10-28 恢复手工测试环境
+
+按用户要求恢复 `.246` 的隔离测试环境，未重新部署代码。恢复前全局核心占用 26107，用户已解除 `pa246.agentid.cn → claude-cli`；个人助理配置及测试目录仍存在。先备份当前计划任务、AUN/Claude/个人助理配置与更新策略到远端 `backup\restore-pa-20261028-123435`，再停止全局核心，将 `mab` 计划任务恢复为运行 `start-with-dsh.ps1`，更新策略由 `auto-install` 调整为 `manual`。
+
+恢复 `pa246.agentid.cn → personal-assistant`，保留 `modelProvider: claude-cli`、`allowedPeers: ["devproj.agentid.cn"]` 和 `allowedAgents: ["workbuddy", "dsh"]`。没有恢复其他 Agent 的旧 AID，WorkBuddy 保留当前 `209530905.agentid.cn`，DSH 保留 `dshfor246.agentid.cn`。
+
+核对个人助理、Claude CLI、AUN、WorkBuddy、DSH 均为 `ready`，个人助理 `modelConfigured: true`；`mab` 任务为运行状态，只有一个测试核心进程 PID `4752`。通过原测试话题发送普通聊天，请求 `m-1a675dfca5524bf8b1699061be0126b1` 收到实际入站回复 `m-436e24abc7a04804ba55077685d65f89`，正文为 `PA_RESTORE_OK_20261028`，约 27 秒。
+
+本轮没有重复调用 WorkBuddy、DSH，留给用户手工测试；没有修改源码或发布 npm。其他发送方不在当前个人助理访问白名单中。
+
+## 2026-10-28 接受所有 AUN Peer
+
+按用户“白名单接受所有”的要求，新增明确的 `allowedPeers: ["*"]` 语义并部署到 `.246`。空数组仍拒绝所有来源；普通 AID 仍按精确值匹配。通配符仅用于来源授权，核心签发管理上下文和每次工具调用均检查当前配置；AUN 可信通道检查、请求生命周期与会话隔离保持原规则，`allowedAgents` 不支持通配符，仍为 `workbuddy`、`dsh`。开放来源意味着任意 AUN Peer 均可使用个人助理管理能力，包括既有的显式身份管理命令；会话读取仍需其对应的会话授权。
+
+变更同步到个人助理激活校验、两份配置 Schema 和 README。回归测试先确认 `*` 未实现时任意新 Peer 只能得到 `untrusted`，实现后覆盖任意 Peer 调用、目标 Agent 白名单拒绝、伪造通道拒绝、移除通配后撤权，以及 HTTP relay 不继承管理身份。`npm test` 为 618 项，614 通过、4 跳过、0 失败。
+
+本次仅部署核心 `plugin-manager.js`、个人助理入口和 Schema；部署包 SHA-256 为 `64144d22d1388ce52fe2708865722d47dfa7dde7b030a081cf0da0bf7ba9a8ee`，上传与逐文件部署均校验一致。远端原文件、配置和计划任务备份为 `backup\before-wildcard-20261028-145715`。更新前 Claude 无活动请求，更新后恢复同一测试计划任务；只有一个测试核心进程 PID `12828`，个人助理、Claude CLI、AUN、WorkBuddy、DSH 均为 `ready`。
+
+真实 AUN 请求 `m-2e2b221a273449c6b50bbc242a68b286` 从 `devproj.agentid.cn` 发到 `pa246.agentid.cn`，收到入站回复 `m-5aa0a3fe1b45454ab6fd52a8fc21d755`，正文为 `PA_ALL_PEERS_OK_20261028`，约 9 秒；此时配置只含通配符，没有列出该发送方。未在真机逐个测试其他 Peer，也未重新调用 WorkBuddy、DSH。没有发布 npm。
