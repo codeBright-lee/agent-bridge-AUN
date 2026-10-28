@@ -2,7 +2,7 @@ import { createServer, IncomingMessage, Server, ServerResponse } from "node:http
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { PluginManager } from "./plugin-manager";
 import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
@@ -148,33 +148,13 @@ export class ControlServer {
       if (method === "PATCH" && url.pathname === "/api/plugin-trust") { await this.options.manager.savePluginTrust(await this.body(req)); return this.json(res, 200, { ok: true, ...(await this.options.manager.pluginTrust()) }); }
       if (method === "POST" && url.pathname === "/api/versions/check") return this.json(res, 200, { versions: await this.options.manager.checkPackageUpdates() });
       if (method === "POST" && url.pathname === "/api/update") {
-        this.options.manager.log("info", "已请求后台升级，准备重启 daemon", undefined, "后台升级");
-        if (process.platform === "win32") {
-          const logFile = `${process.env.APPDATA ?? process.cwd()}\\agent-bridge\\state\\core-update.log`;
-          const script = [
-            "$ErrorActionPreference='Continue'",
-            `$log = '${logFile.replace(/'/g, "''")}'`,
-            "$dir = Split-Path -Parent $log",
-            "New-Item -ItemType Directory -Force $dir | Out-Null",
-            "function Write-UpdateLog($text) { \"$(Get-Date -Format o) $text\" | Out-File -FilePath $log -Append -Encoding utf8 }",
-            "Start-Sleep -Seconds 3",
-            "Write-UpdateLog '停止旧 daemon'",
-            "schtasks.exe /End /TN mab 2>&1 | ForEach-Object { Write-UpdateLog $_ }",
-            "Start-Sleep -Seconds 2",
-            "Write-UpdateLog '开始安装 mu-agent-bridge@latest'",
-            "npm.cmd install -g mu-agent-bridge@latest --no-fund --no-audit 2>&1 | ForEach-Object { Write-UpdateLog $_ }",
-            "Write-UpdateLog '重新启动 mab 计划任务'",
-            "schtasks.exe /Run /TN mab 2>&1 | ForEach-Object { Write-UpdateLog $_ }",
-            "Write-UpdateLog '后台升级脚本结束'",
-          ].join('; ');
-          setTimeout(() => {
-            const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { detached: true, stdio: "ignore", windowsHide: true });
-            child.unref();
-          }, 1500).unref();
-        } else {
-          return this.json(res, 501, { error: "当前平台未配置后台升级器" });
-        }
-        return this.json(res, 202, { ok: true, message: "后台正在升级，服务将自动重启" });
+        this.options.manager.log("info", "已请求检查后台更新，有更高版本时自动升级", undefined, "后台升级");
+        setTimeout(() => {
+          const child = spawn(process.execPath, [resolve(__dirname, "cli.js"), "update"], { detached: true, stdio: "ignore", windowsHide: true });
+          child.once("error", error => this.options.manager.log("error", "后台升级进程启动失败", { error: error.message }, "后台升级"));
+          child.unref();
+        }, 1500).unref();
+        return this.json(res, 202, { ok: true, message: "后台正在检查更新，有更高版本时升级并重启" });
       }
       if (method === "GET" && url.pathname === "/api/messages") return this.json(res, 200, { messages: this.options.manager.recentMessages() });
       if (method === "GET" && url.pathname === "/api/sessions") return this.json(res, 200, { sessions: await this.options.manager.sessions.list() });

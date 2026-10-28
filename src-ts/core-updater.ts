@@ -1,5 +1,5 @@
-import { cp, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { compareVersions } from "./version-manager";
@@ -8,69 +8,153 @@ const execFileAsync = promisify(execFile);
 export interface CoreUpdaterOptions {
   packageRoot: string;
   stateDir: string;
-  globalRoot?: string;
   npm?: (args: string[]) => Promise<string>;
-  stopDaemon: () => Promise<void>;
-  startDaemon: () => Promise<void>;
+  stopDaemon: (additionalPid?: number) => Promise<void>;
+  startDaemon: () => Promise<{ pid?: number } | void>;
   waitForHealth: () => Promise<boolean>;
   log?: (level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>) => void;
 }
 
-function normalizePath(value: string): string {
-  const path = resolve(value).replace(/[\\/]+$/, "");
-  return process.platform === "win32" ? path.toLowerCase() : path;
-}
-
-async function sameDirectory(left: string, right: string): Promise<boolean> {
-  try { return normalizePath(await realpath(left)) === normalizePath(await realpath(right)); }
-  catch { return normalizePath(left) === normalizePath(right); }
-}
-
 async function runNpm(args: string[]): Promise<string> {
-  const command = process.platform === "win32" ? "npm.cmd" : "npm";
-  const { stdout } = await execFileAsync(command, args, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, ...(process.platform === "win32" ? { shell: true } : {}) });
+  const options = { timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true };
+  let command = "npm";
+  if (process.platform === "win32") {
+    // 直接调用 npm 的 Node 入口，保证带空格的暂存路径不会被 cmd 拆分。
+    const { stdout } = await execFileAsync("where.exe", ["npm.cmd"], options);
+    args = [join(dirname(stdout.trim().split(/\r?\n/)[0]), "node_modules", "npm", "bin", "npm-cli.js"), ...args];
+    command = process.execPath;
+  }
+  const { stdout } = await execFileAsync(command, args, options);
   return stdout.trim();
 }
 
 export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<boolean> {
   const npm = options.npm ?? runNpm;
+  let workRoot: string | undefined;
+  let lockPath: string | undefined;
+  let lockCandidate: string | undefined;
+  let locked = false;
+  let busy = false;
+  let keepBackup = false;
   try {
-    const globalRoot = options.globalRoot ?? await npm(["root", "-g"]);
     const packageRoot = resolve(options.packageRoot);
-    if (!await sameDirectory(packageRoot, join(globalRoot, "mu-agent-bridge"))) return false;
-
+    await mkdir(options.stateDir, { recursive: true });
+    lockPath = join(resolve(options.stateDir), "core-update.lock");
+    try {
+      lockCandidate = await mkdtemp(join(options.stateDir, "core-update-lock-"));
+      await writeFile(join(lockCandidate, String(process.pid)), "");
+      await rename(lockCandidate, lockPath);
+      lockCandidate = undefined;
+      locked = true;
+    } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      const owners = await readdir(lockPath);
+      for (const owner of owners.filter(value => /^\d+$/.test(value) && Number(value) > 0)) {
+        try { process.kill(Number(owner), 0); } catch (ownerError) {
+          if ((ownerError as NodeJS.ErrnoException).code === "ESRCH") await rm(join(lockPath, owner), { force: true });
+        }
+      }
+      // 只删除空锁目录，避免并发清理误删新执行者的锁。
+      if (!await readdir(lockPath).then(entries => entries.length)) {
+        await rmdir(lockPath).catch(() => undefined);
+        return updateCoreAtStartup(options);
+      }
+      busy = true;
+      throw new Error("已有核心升级检查正在运行，请等待完成后重试");
+    }
     const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
-    if (metadata.name !== "mu-agent-bridge" || !metadata.version) throw new Error("当前全局核心包信息无效");
-    const rawVersion = await npm(["view", "mu-agent-bridge", "version", "--json"]);
+    if (metadata.name !== "mu-agent-bridge" || !metadata.version) throw new Error("当前核心包信息无效");
+    const rawVersion = await npm(["view", "mu-agent-bridge@latest", "version", "--json", "--registry=https://registry.npmjs.org"]);
     const latestVersion = (() => { try { return String(JSON.parse(rawVersion)); } catch { return rawVersion.replace(/^['\"]|['\"]$/g, ""); } })();
-    if (compareVersions(latestVersion, metadata.version) <= 0) return false;
+    if (compareVersions(latestVersion, metadata.version) <= 0) {
+      options.log?.("info", "当前核心版本不低于 npmjs 最新版本，保留当前版本", { currentVersion: metadata.version, latestVersion });
+      return false;
+    }
 
     options.log?.("info", "发现 daemon 新版本，开始自动升级", { currentVersion: metadata.version, latestVersion });
-    await mkdir(options.stateDir, { recursive: true });
-    const backupRoot = await mkdtemp(join(options.stateDir, "mab-core-update-"));
-    const backup = join(backupRoot, "package");
-    await cp(packageRoot, backup, { recursive: true });
+    workRoot = await mkdtemp(join(options.stateDir, "mab-core-update-"));
+    const staging = join(workRoot, "staging");
+    const candidate = join(staging, "node_modules", "mu-agent-bridge");
+    const backup = join(workRoot, "backup");
+    await npm(["install", "--prefix", staging, "--install-strategy=nested", `mu-agent-bridge@${latestVersion}`, "--registry=https://registry.npmjs.org", "--no-fund", "--no-audit"]);
+    const downloaded = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string };
+    if (downloaded.name !== "mu-agent-bridge" || downloaded.version !== latestVersion) throw new Error(`核心包名称或版本不匹配：${downloaded.version ?? "未知版本"}`);
+    await readFile(join(candidate, "dist", "src-ts", "cli.js"));
+    const entries = (await readdir(candidate)).filter(entry => entry !== "plugins" && entry !== "node_modules");
+    for (const entry of await readdir(join(candidate, "node_modules"), { withFileTypes: true }).catch(error => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    })) {
+      if (entry.name === ".package-lock.json") continue;
+      if (entry.name === ".bin" && entry.isDirectory()) {
+        for (const binary of await readdir(join(candidate, "node_modules", entry.name))) entries.push(join("node_modules", entry.name, binary));
+      } else if (entry.name.startsWith("@") && entry.isDirectory()) {
+        for (const scoped of await readdir(join(candidate, "node_modules", entry.name))) entries.push(join("node_modules", entry.name, scoped));
+      } else entries.push(join("node_modules", entry.name));
+    }
+    // 本地安装的插件及其高版本也在 plugins 下，只替换发布包管理的文件。
+    for (const plugin of await readdir(join(candidate, "plugins"), { withFileTypes: true }).catch(error => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    })) {
+      const pluginPath = join("plugins", plugin.name);
+      if (plugin.isDirectory()) {
+        for (const entry of await readdir(join(candidate, pluginPath))) entries.push(join(pluginPath, entry));
+      } else entries.push(pluginPath);
+    }
+    const previousEntries = new Set<string>();
+    await mkdir(backup);
+    for (const entry of entries) {
+      const exists = await lstat(join(packageRoot, entry)).then(() => true, error => {
+        if (error.code === "ENOENT") return false;
+        throw error;
+      });
+      if (exists) {
+        previousEntries.add(entry);
+        await mkdir(dirname(join(backup, entry)), { recursive: true });
+        await cp(join(packageRoot, entry), join(backup, entry), { recursive: true, verbatimSymlinks: true });
+      }
+    }
+    let stopped = false;
+    let startedPid: number | undefined;
     try {
       await options.stopDaemon();
-      await npm(["install", "-g", `mu-agent-bridge@${latestVersion}`, "--no-fund", "--no-audit"]);
+      stopped = true;
+      for (const entry of entries) {
+        await rm(join(packageRoot, entry), { recursive: true, force: true });
+        await mkdir(dirname(join(packageRoot, entry)), { recursive: true });
+        await cp(join(candidate, entry), join(packageRoot, entry), { recursive: true, verbatimSymlinks: true });
+      }
       const installed = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
       if (installed.name !== "mu-agent-bridge" || installed.version !== latestVersion) throw new Error(`核心安装结果不匹配：${installed.version ?? "未知版本"}`);
-      await options.startDaemon();
+      startedPid = (await options.startDaemon())?.pid;
       if (!await options.waitForHealth()) throw new Error("新 daemon 健康检查失败");
       options.log?.("info", "daemon 自动升级成功", { version: latestVersion });
-      await rm(backupRoot, { recursive: true, force: true });
       return true;
     } catch (error) {
-      await options.stopDaemon().catch(() => undefined);
-      await rm(packageRoot, { recursive: true, force: true });
-      await cp(backup, packageRoot, { recursive: true });
+      if (!stopped) throw error;
+      keepBackup = true;
+      await options.stopDaemon(startedPid);
+      for (const entry of entries) {
+        await rm(join(packageRoot, entry), { recursive: true, force: true });
+        if (previousEntries.has(entry)) await cp(join(backup, entry), join(packageRoot, entry), { recursive: true, verbatimSymlinks: true });
+      }
       options.log?.("error", "daemon 自动升级失败，已恢复旧版本", { error: error instanceof Error ? error.message : String(error), version: metadata.version });
-      await options.startDaemon().catch((restartError) => options.log?.("error", "旧 daemon 恢复启动失败", { error: restartError instanceof Error ? restartError.message : String(restartError), version: metadata.version }));
-      await rm(backupRoot, { recursive: true, force: true });
+      startedPid = (await options.startDaemon())?.pid;
+      if (!await options.waitForHealth()) {
+        await options.stopDaemon(startedPid);
+        throw new Error("旧 daemon 恢复后的健康检查失败");
+      }
+      keepBackup = false;
       return false;
     }
   } catch (error) {
-    options.log?.("warn", "daemon 自动升级检查失败，继续使用当前版本", { error: error instanceof Error ? error.message : String(error) });
+    options.log?.("warn", keepBackup ? "daemon 恢复失败，升级备份已保留" : "daemon 自动升级检查失败，继续使用当前版本", { error: error instanceof Error ? error.message : String(error), ...(keepBackup ? { backup: workRoot } : {}) });
+    if (keepBackup || busy) throw error;
     return false;
+  } finally {
+    if (workRoot && !keepBackup) await rm(workRoot, { recursive: true, force: true });
+    if (locked && lockPath) await rm(lockPath, { recursive: true, force: true });
+    if (lockCandidate) await rm(lockCandidate, { recursive: true, force: true });
   }
 }

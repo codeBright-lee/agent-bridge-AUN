@@ -9,7 +9,28 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import childProcess from "node:child_process";
 import { PluginManager } from "../src-ts/plugin-manager";
+
+test("ABWeb 后台升级调用当前安装的统一升级器并记录启动错误", async t => {
+  const logs: unknown[][] = [];
+  const calls: unknown[][] = [];
+  const child = Object.assign(new EventEmitter(), { unref() {} });
+  t.mock.method(childProcess, "spawn", (...args: unknown[]) => { calls.push(args); return child as any; });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const server = new ControlServer({ manager: { log: (...args: unknown[]) => logs.push(args) } as any });
+  const request = { method: "POST", url: "/api/update", headers: {}, socket: { remoteAddress: "127.0.0.1" } };
+  const response = { statusCode: 0, setHeader() {}, end() {} };
+  await (server as any).handle(request, response);
+  assert.equal(response.statusCode, 202);
+  assert.equal(calls.length, 0);
+  t.mock.timers.tick(1500);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], process.execPath);
+  assert.deepEqual(calls[0][1], [join(__dirname, "../src-ts/cli.js"), "update"]);
+  child.emit("error", new Error("无法启动升级进程"));
+  assert.ok(logs.some(line => JSON.stringify(line).includes("无法启动升级进程")));
+});
 
 test("桌面重启请求交给 mab 后台执行并保留失败原因", async () => {
   const calls: string[] = [];

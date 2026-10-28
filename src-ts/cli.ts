@@ -43,10 +43,10 @@ async function selfTest(task: string): Promise<number> {
   return 0;
 }
 
-async function daemonAddress(): Promise<{ host: string; port: number }> {
+async function daemonAddress(): Promise<{ host: string; port: number; pid?: number }> {
   try {
-    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { host?: string; port?: number };
-    if (Number.isInteger(address.port) && address.port! > 0) return { host: typeof address.host === "string" ? address.host : "127.0.0.1", port: address.port! };
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { host?: string; port?: number; pid?: number };
+    if (Number.isInteger(address.port) && address.port! > 0) return { host: typeof address.host === "string" ? address.host : "127.0.0.1", port: address.port!, pid: address.pid };
   } catch { /* 后台未写入地址时使用配置端口 */ }
   return { host: process.env.AGENT_BRIDGE_HOST ?? "127.0.0.1", port: Number(process.env.AGENT_BRIDGE_PORT ?? "26107") };
 }
@@ -69,15 +69,27 @@ async function pair(): Promise<number> {
 }
 
 async function update(): Promise<number> {
-  if (process.platform !== "win32") { console.error("当前平台未配置后台升级器"); return 2; }
-  await stopDaemon();
-  await execFileAsync("npm.cmd", ["install", "-g", "mu-agent-bridge@latest", "--no-fund", "--no-audit"], { timeout: 120_000, shell: true, windowsHide: true });
-  await startDaemon();
-  console.log("核心已更新，旧 daemon 已结束并启动新版本");
+  const updated = await checkCoreUpdate();
+  console.log(updated ? "核心已更新，新版本健康检查通过" : "核心未升级，版本检查结果及失败原因见后台日志");
   return 0;
 }
 
-async function stopDaemon(stopTask = true): Promise<void> {
+async function checkCoreUpdate(): Promise<boolean> {
+  const logs = new LogStore(resolve(stateDirectory(), "logs"));
+  let launched: Awaited<ReturnType<typeof startUpdatedDaemon>> | undefined;
+  try {
+    return await updateCoreAtStartup({
+      packageRoot: resolve(__dirname, "..", ".."),
+      stateDir: stateDirectory(),
+      stopDaemon: (additionalPid) => stopDaemon(false, additionalPid),
+      startDaemon: async () => { launched = await startUpdatedDaemon(); return launched; },
+      waitForHealth: async () => launched?.healthy() ?? false,
+      log: (level, message, fields) => logs.append({ time: new Date().toISOString(), level, source: "核心升级", message, fields }),
+    });
+  } finally { await logs.flush(); }
+}
+
+async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void> {
   let pid: number | undefined;
   try {
     const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number };
@@ -93,8 +105,28 @@ async function stopDaemon(stopTask = true): Promise<void> {
       await execFileAsync("taskkill.exe", ["/PID", String(old.ProcessId), "/F"], { timeout: 15_000 });
       console.log(`已结束旧 daemon：${old.ProcessId}`);
     }
-  } else if (pid) {
-    try { process.kill(pid); } catch { /* 进程已退出 */ }
+  } else {
+    for (const targetPid of new Set([pid, additionalPid].filter((value): value is number => Boolean(value && value !== process.pid)))) {
+      let command: string | string[];
+      try {
+        command = process.platform === "linux"
+          ? (await readFile(`/proc/${targetPid}/cmdline`, "utf8")).split("\0").filter(Boolean)
+          : (await execFileAsync("ps", ["-ww", "-p", String(targetPid), "-o", "command="], { timeout: 5000 })).stdout;
+      } catch (error) {
+        if (["ENOENT", "ESRCH", 1].includes((error as NodeJS.ErrnoException).code as string | number)) continue;
+        throw error;
+      }
+      if (!isDaemonCommand(command, resolve(__dirname, "cli.js"))) continue;
+      try { process.kill(targetPid); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+      for (let attempt = 0; ; attempt++) {
+        try { process.kill(targetPid, 0); } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ESRCH") break;
+          throw error;
+        }
+        if (attempt >= 150) throw new Error(`等待旧 daemon 退出超时：${targetPid}`);
+        await new Promise(done => setTimeout(done, 100));
+      }
+    }
   }
   if (stopTask && process.platform === "win32") {
     try { await execFileAsync("schtasks.exe", ["/End", "/TN", "mab"], { timeout: 15_000 }); } catch { /* 任务不存在或已停止 */ }
@@ -110,7 +142,7 @@ async function startDaemon(): Promise<void> {
   child.unref();
 }
 
-async function startUpdatedDaemon(): Promise<{ healthy: () => Promise<boolean> }> {
+async function startUpdatedDaemon(): Promise<{ pid?: number; healthy: () => Promise<boolean> }> {
   let child: ReturnType<typeof spawn> | undefined;
   const env: NodeJS.ProcessEnv = { ...process.env, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1" };
   if (process.platform === "win32" && !env.AGENT_BRIDGE_TOKEN) {
@@ -129,17 +161,19 @@ async function startUpdatedDaemon(): Promise<{ healthy: () => Promise<boolean> }
       if (launchFailed || child && (child.exitCode !== null || child.signalCode !== null)) return false;
       const address = await daemonAddress();
       try {
-        const response = await fetch(`http://127.0.0.1:${address.port}/api/health`, {
-          headers: env.AGENT_BRIDGE_TOKEN ? { authorization: `Bearer ${env.AGENT_BRIDGE_TOKEN}` } : undefined,
-          signal: AbortSignal.timeout(1000),
-        });
-        if (response.ok && (await response.json() as { status?: string }).status === "ok") return true;
+        if (address.pid === child?.pid) {
+          const response = await fetch(`http://127.0.0.1:${address.port}/api/health`, {
+            headers: env.AGENT_BRIDGE_TOKEN ? { authorization: `Bearer ${env.AGENT_BRIDGE_TOKEN}` } : undefined,
+            signal: AbortSignal.timeout(1000),
+          });
+          if (response.ok && (await response.json() as { status?: string }).status === "ok") return true;
+        }
       } catch { /* daemon 尚未就绪 */ }
       await new Promise((done) => setTimeout(done, 1000));
     }
     return false;
   };
-  return { healthy };
+  return { pid: child.pid, healthy };
 }
 
 let coreUpdateCheckRunning = false;
@@ -287,18 +321,8 @@ async function main(): Promise<number> {
   if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
   if (args[0] === "--serve" || args[0] === "start") {
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") { delete process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD; return serve(); }
-    const logs = new LogStore(resolve(stateDirectory(), "logs"));
-    let launched: Awaited<ReturnType<typeof startUpdatedDaemon>> | undefined;
-    const updated = await updateCoreAtStartup({
-      packageRoot: resolve(__dirname, "..", ".."),
-      stateDir: stateDirectory(),
-      stopDaemon: () => stopDaemon(false),
-      startDaemon: async () => { launched = await startUpdatedDaemon(); },
-      waitForHealth: async () => launched?.healthy() ?? false,
-      log: (level, message, fields) => logs.append({ time: new Date().toISOString(), level, source: "核心升级", message, fields }),
-    });
-    if (updated) { await logs.flush(); return 0; }
-    if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") { await logs.flush(); return 0; }
+    if (await checkCoreUpdate()) return 0;
+    if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") return 0;
     await stopDaemon(false);
     return serve();
   }
