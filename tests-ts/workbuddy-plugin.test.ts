@@ -1489,3 +1489,43 @@ test("WorkBuddy 模型在点击切换会话前再次保护新增草稿", async (
   await assert.rejects(client.activateConversation("model", true), /用户草稿|未发送内容/);
   assert.equal(clicks, 0);
 });
+
+test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接和页面错误不启动", async () => {
+  const { mock } = await import("node:test");
+  const desktop = await import("../src-ts/plugins/workbuddy/desktop-launch");
+  let connected = true;
+  let launches = 0;
+  let pageError = false;
+  const plugin = new WorkbuddyPlugin();
+  (plugin as any).client = {
+    connect: async () => { if (!connected) throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9229"), { code: "ECONNREFUSED" }); },
+    close() {}, connected: () => connected,
+    direct: async () => { if (pageError) throw new Error("页面入口不可用"); return "恢复成功"; },
+  };
+  const stub = mock.method(desktop, "launchWorkbuddyDesktop", (file: string, args: string[], profile: string, port: number) => {
+    launches++;
+    assert.equal(file, process.execPath);
+    assert.ok(args.includes("--remote-debugging-port=9229"));
+    assert.match(profile, /desktop$/);
+    assert.equal(port, 9229);
+    connected = true;
+    return { unref() {}, exitCode: 0 } as any;
+  });
+  try {
+    await (plugin as any).connectOrStart({ executablePath: process.execPath }, { info() {}, warn() {}, error() {} }, 9229);
+    assert.equal(launches, 0);
+    connected = false;
+    assert.equal((await plugin.handle({ task: "恢复测试" })).text, "恢复成功");
+    assert.equal(launches, 1);
+    connected = false;
+    assert.equal((await plugin.handle({ task: "再次恢复" })).text, "恢复成功");
+    assert.equal(launches, 2);
+    pageError = true;
+    await assert.rejects(plugin.handle({ task: "页面失败" }), /页面入口不可用/);
+    assert.equal(launches, 2);
+    connected = false;
+    await (plugin as any).connectOrStart({ executablePath: process.execPath, autoStart: false }, { info() {}, warn() {}, error() {} }, 9229).catch(() => {});
+    await assert.rejects(plugin.handle({ task: "禁止自动启动" }), /ECONNREFUSED/);
+    assert.equal(launches, 2);
+  } finally { stub.mock.restore(); await plugin.deactivate("stop"); }
+});

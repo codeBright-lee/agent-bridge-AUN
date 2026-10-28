@@ -14,7 +14,7 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.33", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.34", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
@@ -441,17 +441,25 @@ export class WorkbuddyPlugin {
     const profile = join(dataDir ?? join(homedir(), ".agent-bridge", "workbuddy"), "desktop");
     const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, port);
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
-    this.reconnect = async () => {
-      // 请求恢复只重连 socket，页面错误不能触发桌面进程重启。
-      await this.client!.connect();
+    const connectOrLaunch = async () => {
+      try { await this.client!.connect(); return; }
+      catch (first) {
+        if (config.autoStart === false || this.options.client) throw first;
+        if (!executable) throw new Error("未找到 WorkBuddy.exe，请配置 executablePath");
+        logger.info(`WorkBuddy CDP ${port} 不可用，启动带调试参数的桥接实例`);
+        await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
+      }
     };
-    try { await this.client!.connect(); return; }
-    catch (first) {
-      if (config.autoStart === false || this.options.client) throw first;
-      if (!executable) throw new Error("未找到 WorkBuddy.exe，请配置 executablePath");
-      logger.info(`WorkBuddy 已启动，等待 CDP ${port}`);
-      await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
-    }
+    this.reconnect = async () => {
+      try { await this.client!.connect(); }
+      catch (error) {
+        const failure = error as { code?: string; cause?: { code?: string } };
+        // 只有调试端口拒绝连接才重新启动；页面或协议错误不得触碰桌面进程。
+        if (failure.code !== "ECONNREFUSED" && failure.cause?.code !== "ECONNREFUSED") throw error;
+        await connectOrLaunch();
+      }
+    };
+    await connectOrLaunch();
   }
 }
 
