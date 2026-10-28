@@ -27,6 +27,16 @@ test("npm 查询失败不阻止启动", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("npm 包不存在时标记为未发布", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-version-"));
+  try {
+    const manager = new VersionManager({ stateDir: root, npm: async () => { throw new Error("Command failed: npm.cmd view agent-bridge-pa version dist-tags --json\nnpm error code E404\nnpm error 404 Not Found"); } });
+    const status = await manager.checkPackage("agent-bridge-pa", "1.0.1");
+    assert.equal(status.state, "unpublished");
+    assert.equal(status.error, "npm 包未发布或当前无权访问");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("npm 12 的单元素数组返回正确版本", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-version-"));
   try {

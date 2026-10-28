@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import semver from "semver";
 
 const execFileAsync = promisify(execFile);
-export type VersionState = "latest" | "update-available" | "error";
+export type VersionState = "latest" | "update-available" | "unpublished" | "error";
 export interface PackageVersionStatus { packageName: string; currentVersion: string; latestVersion?: string; state: VersionState; error?: string; checkedAt: string; }
 export interface VersionManagerOptions { stateDir: string; npm?: (args: string[]) => Promise<string>; }
 
@@ -49,7 +49,9 @@ export class VersionManager {
       if (!parseVersion(latestVersion)) throw new Error("npm 返回的版本号无效");
       status = { packageName, currentVersion, latestVersion, state: compareVersions(latestVersion, currentVersion) > 0 ? "update-available" : "latest", checkedAt: new Date().toISOString() };
     } catch (error) {
-      status = { packageName, currentVersion, state: "error", error: error instanceof Error ? error.message : String(error), checkedAt: new Date().toISOString() };
+      const message = error instanceof Error ? error.message : String(error);
+      const unpublished = /npm\s+error\s+code\s+E404\b|404\s+Not Found/i.test(message);
+      status = { packageName, currentVersion, state: unpublished ? "unpublished" : "error", error: unpublished ? "npm 包未发布或当前无权访问" : message, checkedAt: new Date().toISOString() };
     }
     this.statuses.set(packageName, status); await this.save(); return status;
   }
