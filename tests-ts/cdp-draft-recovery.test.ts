@@ -63,6 +63,23 @@ for (const moment of ["插入后", "点击前复查"] as const) {
   });
 }
 
+test("千问确认首次点击尚未发生时只再次检查提交，不重复插入文字", async () => {
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 100 });
+  let inserts = 0;
+  let clickChecks = 0;
+  (client as any).evaluate = async (expression: string) => {
+    if (expression.includes("document.querySelector('button[aria-label=\"发送消息\"]').click()") && ++clickChecks === 1) page.hidden = true;
+    return page.evaluate(expression);
+  };
+  (client as any).cdp = async (_method: string, params: { text: string }) => { inserts++; page.editor.innerText += params.text; };
+  await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+  assert.equal(inserts, 1);
+  assert.equal(clickChecks, 2);
+  assert.equal(page.sends, 1);
+  assert.equal(page.restored, 1);
+});
+
 test("千问点击后最小化且正在生成时恢复确认，不再次点击", async () => {
   const page = desktop("");
   const client = new QwenCdpClient({ timeoutMs: 10 });
