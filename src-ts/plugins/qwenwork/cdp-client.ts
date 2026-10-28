@@ -258,13 +258,37 @@ export class QwenCdpClient implements QwenClient {
       const addedIds = attachments?.length ? await this.injectAttachments(attachments) : [];
       stage = "向千问办公提交任务（尚未确认发送）";
       code = "QWEN_SUBMIT_FAILED";
+      let submitUrl = "";
+      let inserted = false;
+      let submitAttempted = false;
       try {
+        submitUrl = String(await this.evaluate("location.href"));
+        const readyToSubmit = `(() => {
+          const input = document.querySelector(${JSON.stringify(inputSelector)});
+          const button = document.querySelector('button[aria-label="发送消息"]');
+          const generating = document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
+          return Boolean(location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
+            && button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !generating);
+        })()`;
         await this.cdp("Input.insertText", { text });
-        const sent = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); const button = document.querySelector('button[aria-label="发送消息"]'); if (!input || input.innerText.trim() !== ${JSON.stringify(text.trim())} || !button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
-        if (sent !== true) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
+        inserted = true;
+        await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
+        submitAttempted = true;
+        const sent = await this.evaluate(`(() => {
+          if (!${readyToSubmit}) return false;
+          document.querySelector('button[aria-label="发送消息"]').click();
+          return true;
+        })()`);
+        if (sent !== true) {
+          submitAttempted = false;
+          throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
+        }
         await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
       } catch (error) {
         // CDP 断开时清理也可能失败，保留最初的发送错误。
+        if (inserted && !submitAttempted) {
+          try { await this.recoverDraft({ text, url: submitUrl }); } catch { /* 清理失败不能覆盖原错。 */ }
+        }
         try { await this.cleanupAttachments(addedIds); } catch { /* 清理失败不能覆盖原错。 */ }
         throw error;
       }
@@ -530,8 +554,8 @@ export class QwenCdpClient implements QwenClient {
     }
   }
 
-  private recoverDraft(): Promise<void> {
-    return recoverCdpDraft(this.evaluate.bind(this), inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir);
+  private recoverDraft(expected?: { text: string; url: string }): Promise<void> {
+    return recoverCdpDraft(this.evaluate.bind(this), inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir, expected);
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {
