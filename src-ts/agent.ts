@@ -15,9 +15,15 @@ export interface AgentRequest {
   newSession?: boolean;
   cwd?: string;
   timeoutMs?: number;
+  /** Claude CLI 的无工具模型推理请求，使用该 Schema 约束输出。 */
+  modelResponseSchema?: Record<string, unknown>;
+  /** 上游请求结束或取消时终止仍在运行的 CLI。 */
+  signal?: AbortSignal;
   attachments?: AgentAttachment[];
   /** 将执行中用户可见的消息送回原通道；不包含思考过程。 */
   onMessage?: (text: string) => Promise<void>;
+  /** 仅由核心从可信通道请求注入，普通调用者不能自行构造。 */
+  readonly management?: import("./plugin").RequestManagement;
 }
 
 export interface AgentImage {

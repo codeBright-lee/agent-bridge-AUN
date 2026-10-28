@@ -60,6 +60,8 @@ export class LocalCliAgent implements Plugin {
   private ready = false;
   private message = "插件尚未启动";
   private version = "";
+  private modelModeSupported = false;
+  get modelInput(): boolean { return this.ready && this.modelModeSupported; }
   private sessions = new Map<string, string>();
   private writes: Promise<void> = Promise.resolve();
   private pending = new Map<string, Promise<unknown>>();
@@ -84,6 +86,7 @@ export class LocalCliAgent implements Plugin {
       if (!/\d+\.\d+\.\d+/.test(this.version)) throw new Error("无法识别 CLI 版本");
       const help = (await this.run(this.provider === "codex" ? ["exec", "--help"] : ["--help"], "", 10000)).stdout;
       if (this.provider === "codex" ? !help.includes("--json") || !help.includes("resume") : !help.includes("--output-format") || !help.includes("--resume")) throw new Error("CLI 版本不支持所需的结构化输出和会话恢复，请升级 CLI");
+      this.modelModeSupported = this.provider === "claude" && ["--json-schema", "--tools", "--strict-mcp-config", "--mcp-config", "--no-session-persistence", "--settings", "--setting-sources"].every(flag => help.includes(flag));
       this.sessions = new Map();
       try {
         const data = JSON.parse(await readFile(join(context.dataDir, "cli-sessions.json"), "utf8"));
@@ -95,7 +98,8 @@ export class LocalCliAgent implements Plugin {
     } catch (error) { this.message = diagnostic(String(error)); throw new Error(this.message); }
   }
 
-  private run(args: string[], input: string, timeout: number): Promise<{ stdout: string; stderr: string }> {
+  private run(args: string[], input: string, timeout: number, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
+    if (signal?.aborted) return Promise.reject(new Error("CLI 请求已取消"));
     const command = this.command!;
     let child: ChildProcess;
     let stop!: () => void;
@@ -109,8 +113,10 @@ export class LocalCliAgent implements Plugin {
         else { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } }
       };
       stop = () => terminate("插件已停止，当前 CLI 任务已终止");
+      const abort = () => terminate("CLI 请求已取消");
+      signal?.addEventListener("abort", abort, { once: true });
       const timer = setTimeout(() => terminate(`CLI 调用超时（${timeout}ms），请检查登录、网络或权限审批`), timeout);
-      const cleanup = () => { clearTimeout(timer); this.children.delete(child); };
+      const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); this.children.delete(child); };
       child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");
       const collect = (value: string, error: boolean) => {
         size += Buffer.byteLength(value);
@@ -160,24 +166,29 @@ export class LocalCliAgent implements Plugin {
     this.requireReady();
     if (request.attachments?.length) throw new Error(`${this.manifest.displayName} 本期不支持附件输入`);
     if (!request.task?.trim()) throw new Error("CLI 任务文本不能为空");
+    const modelMode = request.modelResponseSchema !== undefined;
+    if (modelMode && !this.modelModeSupported) throw new Error("当前 CLI 不支持无工具结构化模型请求，请使用支持所需参数的 Claude CLI");
+    const schema = modelMode ? JSON.stringify(request.modelResponseSchema) : undefined;
+    if (modelMode && (!request.modelResponseSchema || typeof request.modelResponseSchema !== "object" || Array.isArray(request.modelResponseSchema) || !schema || Buffer.byteLength(schema) > 64_000)) throw new Error("模型输出 Schema 无效或过大");
     const logical = request.sessionId || randomUUID();
     return this.serial(logical, async () => {
       this.requireReady();
-      const id = request.newSession ? undefined : this.sessions.get(logical);
+      const id = modelMode || request.newSession ? undefined : this.sessions.get(logical);
       const args = this.provider === "codex"
         ? ["exec", ...(id ? ["resume", id] : []), "--json", "-"]
         : ["--print", "--output-format", "json", ...(id ? ["--resume", id] : [])];
+      if (modelMode) args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence");
       const timeout = request.timeoutMs ?? this.timeoutMs;
       if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("任务超时必须是有效的正整数毫秒数");
       const started = Date.now();
       this.context!.logger.info("本地 CLI 任务开始", { plugin: this.manifest.id, sessionId: logical, resume: Boolean(id) });
       try {
-        const output = await this.run(args, request.task, timeout);
-        const response = this.parse(output.stdout);
+        const output = await this.run(args, request.task, timeout, request.signal);
+        const response = this.parse(output.stdout, modelMode);
         if (id && response.id !== id) throw new Error("CLI 恢复返回的会话 ID 与指定会话不一致，保留原会话绑定");
-        await this.save(logical, response.id);
+        if (!modelMode) await this.save(logical, response.id);
         this.context!.logger.info("本地 CLI 任务完成", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, exitCode: 0 });
-        return { text: response.text, sessionId: logical };
+        return { text: response.text, ...(!modelMode ? { sessionId: logical } : {}) };
       } catch (error) {
         const detail = diagnostic(String(error));
         this.context!.logger.error("本地 CLI 任务失败", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, error: detail });
@@ -186,7 +197,7 @@ export class LocalCliAgent implements Plugin {
     });
   }
 
-  private parse(stdout: string): { id: string; text: string } {
+  private parse(stdout: string, modelMode = false): { id: string; text: string } {
     let id = "", text = "";
     try {
       if (this.provider === "codex") {
@@ -207,6 +218,10 @@ export class LocalCliAgent implements Plugin {
         const event = JSON.parse(stdout);
         if (event.is_error || event.type !== "result") throw new Error(JSON.stringify(event.errors ?? event));
         id = event.session_id; text = event.result;
+        if (modelMode) {
+          if (!event.structured_output || typeof event.structured_output !== "object" || Array.isArray(event.structured_output)) throw new Error("缺少有效结构化模型输出");
+          text = JSON.stringify(event.structured_output);
+        }
       }
       if (typeof id !== "string" || !nativeId.test(id)) throw new Error("缺少有效原生会话 ID");
       if (typeof text !== "string" || !text.trim()) throw new Error("未返回有效回复文本");

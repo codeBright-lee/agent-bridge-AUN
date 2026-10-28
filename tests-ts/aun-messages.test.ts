@@ -11,6 +11,13 @@ test("AUN 入站消息过滤自身、白名单外来源和非文本内容", () =
   });
 });
 
+test("AUN 错误和通知事件不作为任务触发自动互答", () => {
+  for (const type of ["error", "notice"]) {
+    assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { type, text: "今日额度已用完", thread_id: "test-thread" } }, "self.agentid.cn"), undefined);
+  }
+  assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { type: "text", text: "请分析今日额度已用完的原因" } }, "self.agentid.cn")?.text, "请分析今日额度已用完的原因");
+});
+
 test("AUN 纯附件消息保留可定位引用并拒绝任意 URL", () => {
   const message = normalizeAunMessage({
     from: "peer.agentid.cn", message_id: "attachment-1", payload: {

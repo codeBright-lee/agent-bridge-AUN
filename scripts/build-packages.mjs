@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
-const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu", "chatgpt", "codex-cli", "claude-cli"];
+const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant"];
 
 for (const id of ids) {
   const target = join(root, "packages", id, "dist", "src-ts");

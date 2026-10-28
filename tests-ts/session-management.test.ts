@@ -8,6 +8,10 @@ import { SessionManagement } from "../src-ts/session-management";
 
 const source = (peer: string) => JSON.stringify(["aun", "local", "", peer, ""]);
 
+function localDate(year: number, month: number, day: number, hour = 12): Date {
+  return new Date(year, month - 1, day, hour, 0, 0, 0);
+}
+
 test("归档默认关闭，配置私有持久化且密钥读取脱敏", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-management-"));
   try {
@@ -317,5 +321,149 @@ test("总结限额提示不会被模型故障掩盖，审计仅记录稳定引�
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("今日总结按本地日历和正文时间筛选，跨页读取且不纳入未来或其他来源", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-today-"));
+  let requests = 0;
+  let prompt = "";
+  const server = createServer((request, response) => {
+    requests++;
+    const chunks: Buffer[] = [];
+    request.on("data", chunk => chunks.push(Buffer.from(chunk)));
+    request.on("end", () => {
+      prompt = Buffer.concat(chunks).toString("utf8");
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ choices: [{ message: { content: "今日完成" }, finish_reason: "stop" }] }));
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/v1/chat/completions`;
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint, model: "today" } });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const identity = { source: context.source, principal: context.source, agentPlugin: "demo", channel: "aun", role: "user" as const, completed: true };
+    for (let index = 0; index < 101; index++) await service.archive.recordTurn({ ...identity, sessionId: "跨日会话", messageId: `today-${index}`, time: today.toISOString(), text: `今天-${index}` });
+    await service.archive.recordTurn({ ...identity, sessionId: "跨日会话", messageId: "yesterday", time: new Date(today.getTime() - 60_000).toISOString(), text: "昨天正文" });
+    await service.archive.recordTurn({ ...identity, sessionId: "跨日会话", messageId: "tomorrow", time: new Date(now.getTime() + 60_000).toISOString(), text: "未来正文" });
+    await service.archive.recordTurn({ ...identity, source: source("other"), principal: source("other"), sessionId: "未授权", messageId: "other", time: today.toISOString(), text: "其他来源" });
+    await service.archive.recordTurn({ ...identity, sessionId: "跨日会话", messageId: "unfinished", time: today.toISOString(), text: "未完成正文", completed: false });
+    const result = await service.summarizeToday(context, now);
+    assert.equal(result.supported, true);
+    assert.match(result.text, /今日完成/);
+    assert.ok(result.text.includes(String(now.getFullYear())));
+    assert.ok(prompt.includes("今天-100"), "应读取第二页正文");
+    assert.ok(!prompt.includes("昨天正文"));
+    assert.ok(!prompt.includes("未来正文"));
+    assert.ok(!prompt.includes("其他来源"));
+    assert.ok(!prompt.includes("未完成正文"));
+    assert.equal(result.complete, false);
+    assert.match(result.sources[0].incompleteReasons.join("、"), /原生插件历史未纳入/);
+    assert.equal(requests, 1);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("今日总结遵守10会话与60000字符限制", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-today-limits-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [] });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const identity = { source: context.source, principal: context.source, agentPlugin: "demo", channel: "aun", role: "user" as const, completed: true, time: new Date().toISOString() };
+    for (let index = 0; index < 11; index++) await service.archive.recordTurn({ ...identity, sessionId: `today-${index}`, text: "今日内容" });
+    await assert.rejects(service.summarizeToday(context), /10/);
+    await service.clear();
+    await service.archive.recordTurn({ ...identity, sessionId: "large", text: "x".repeat(60_001) });
+    await assert.rejects(service.summarizeToday(context), /60000/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("今日总结读取期间撤销授权会阻止旧材料发往总结器", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-today-revoke-"));
+  try {
+    const service = new SessionManagement(root);
+    const context = { source: source("admin"), sessionId: "manager" };
+    await service.saveConfig({ enabled: true, grants: [{ managerSource: context.source, managerSessionId: context.sessionId, sources: [source("other")] }] });
+    await service.archive.recordTurn({ sessionId: "today", source: source("other"), principal: source("other"), agentPlugin: "demo", channel: "aun", role: "user", completed: true, time: new Date().toISOString(), text: "撤销后不能发送" });
+    let entered!: () => void;
+    let release!: () => void;
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const read = service.archive.readSession.bind(service.archive);
+    service.archive.readSession = async (...args) => { entered(); await gate; return read(...args); };
+    const result = service.summarizeToday(context);
+    await reading;
+    await service.saveConfig({ enabled: true, grants: [] });
+    release();
+    await assert.rejects(result, /权限或归档设置已变更/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("今日无可用归档时返回说明且不调用总结服务", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-today-empty-"));
+  let requests = 0;
+  const server = createServer((_request, response) => { requests++; response.end(JSON.stringify({ choices: [{ message: { content: "不应调用" } }] })); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/v1/chat/completions`;
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint, model: "today" } });
+    const result = await service.summarizeToday({ source: source("peer"), sessionId: "manager" }, localDate(2026, 10, 26));
+    assert.equal(result.supported, false);
+    assert.match(result.text, /没有可总结/);
+    assert.equal(requests, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("今日范围使用本地午夜并跨越夏令时回拨", async () => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  const root = await mkdtemp(join(tmpdir(), "mab-management-today-dst-"));
+  let prompt = "";
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", chunk => chunks.push(Buffer.from(chunk)));
+    request.on("end", () => {
+      prompt = Buffer.concat(chunks).toString("utf8");
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ choices: [{ message: { content: "回拨日总结" }, finish_reason: "stop" }] }));
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/v1/chat/completions`;
+    const realNow = Date.now;
+    const frozenNow = new Date(2026, 10, 1, 12).getTime();
+    Date.now = () => frozenNow;
+    const service = new SessionManagement(root);
+    Date.now = realNow;
+    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint, model: "today" } });
+    const context = { source: source("peer"), sessionId: "manager" };
+    const now = localDate(2026, 11, 1, 12);
+    const identity = { source: context.source, principal: context.source, agentPlugin: "demo", channel: "aun", sessionId: "dst", role: "user" as const, completed: true };
+    await service.archive.recordTurn({ ...identity, messageId: "yesterday", time: new Date(2026, 9, 31, 23, 59).toISOString(), text: "回拨前一天" });
+    await service.archive.recordTurn({ ...identity, messageId: "start", time: new Date(2026, 10, 1, 0, 0).toISOString(), text: "回拨日开始" });
+    await service.archive.recordTurn({ ...identity, messageId: "repeat-hour", time: new Date("2026-11-01T06:30:00.000Z").toISOString(), text: "回拨后重复小时" });
+    const result = await service.summarizeToday(context, now);
+    assert.equal(result.supported, true);
+    assert.match(result.text, /-04:00.*-05:00.*America\/New_York/);
+    assert.ok(prompt.includes("回拨日开始"));
+    assert.ok(prompt.includes("回拨后重复小时"));
+    assert.ok(!prompt.includes("回拨前一天"));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(root, { recursive: true, force: true });
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
   }
 });

@@ -354,6 +354,82 @@ test("AUN create 复用已存在的本地身份和连接，不重复注册", asy
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
+test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显式允许替换", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-management-api-"));
+  const registered: string[] = [];
+  const sdk = {
+    AIDStore: class {
+      async register(aid: string) { registered.push(aid); return { ok: true, data: {} }; }
+      list() { return { ok: true, data: { identities: ["assistant.agentid.cn", ...registered].map((aid) => ({ aid })) } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  const fetchCalls: Array<{ path: string; body: any }> = [];
+  let failBinding = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    fetchCalls.push({ path: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (failBinding) return Response.json({ error: "配置保存失败" }, { status: 400 });
+    return Response.json({ ok: true });
+  };
+  try {
+    await plugin.activate({ dataDir: root, config: { aid: "assistant.agentid.cn", owner_aid: "owner.agentid.cn", encryption_seed: "private-seed", bindings: { "assistant.agentid.cn": "personal-assistant", "old.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} }, runtime: { controlUrl: "http://127.0.0.1:3000" } } as any);
+    assert.deepEqual(await plugin.aunManagement.list(), {
+      aids: ["assistant.agentid.cn", "old.agentid.cn"],
+      bindings: { "assistant.agentid.cn": "personal-assistant", "old.agentid.cn": "qwenwork" },
+    });
+    await assert.rejects(plugin.aunManagement.create({ aid: "invalid" }), /AID 格式无效/);
+    await assert.rejects(plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: false }), /其他 AID 绑定.*replace/);
+    await assert.rejects(plugin.aunManagement.bind({ aid: "old.agentid.cn", agentId: "personal-assistant", replace: true }), /已绑定到其他 Agent/);
+    const created = await plugin.aunManagement.create({ aid: "new.agentid.cn" });
+    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready" });
+    assert.deepEqual(registered, ["new.agentid.cn"]);
+    assert.doesNotMatch(JSON.stringify(created), /owner|private-seed|token|path/i);
+    failBinding = true;
+    await assert.rejects(plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: true }), /身份关联失败/);
+    assert.equal(fetchCalls.length, 1);
+    failBinding = false;
+    assert.deepEqual(await plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: true }), { aid: "new.agentid.cn", agent: "qwenwork", replacedAids: ["old.agentid.cn"] });
+    assert.deepEqual(fetchCalls, [
+      { path: "http://127.0.0.1:3000/api/plugins/qwenwork/aid", body: { aid: "new.agentid.cn" } },
+      { path: "http://127.0.0.1:3000/api/plugins/qwenwork/aid", body: { aid: "new.agentid.cn" } },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await plugin.deactivate("stop");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("AUN 管理创建拒绝缺失 Owner，并在注册后连接失败时禁止盲目重试", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-management-create-partial-"));
+  const registered: string[] = [];
+  const sdk = {
+    AIDStore: class {
+      async register(aid: string) { registered.push(aid); return { ok: true, data: {} }; }
+      list() { return { ok: true, data: { identities: registered.map((aid) => ({ aid })) } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() { throw new Error("连接失败"); } async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await assert.rejects(plugin.aunManagement.create({ aid: "missing-owner.agentid.cn" }), /未提供 Owner AID/);
+    assert.deepEqual(registered, []);
+    await assert.rejects(plugin.aunManagement.create({ aid: "partial.agentid.cn", ownerAid: "owner.agentid.cn" }), /已创建但连接失败.*不要重试创建/);
+    assert.deepEqual(registered, ["partial.agentid.cn"]);
+    assert.deepEqual((await plugin.aunManagement.list()).aids, ["partial.agentid.cn"]);
+  } finally {
+    await plugin.deactivate("stop");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("AUN 首次加载失败后仍列出已注册身份且重试不重复注册", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-cli-load-retry-"));
   const routes = new Map<string, any>();

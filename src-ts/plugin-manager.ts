@@ -2,14 +2,14 @@ import { agentAvailability } from "./agent-availability";
 import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { AgentError } from "./agent";
-import { Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute } from "./plugin";
+import { AgentAbility, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { searchPluginCatalog } from "./plugin-catalog";
@@ -32,6 +32,7 @@ export interface PluginTrustEntry { id: string; packageName?: string; publisher?
 export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
 interface Loaded { record: PluginRecord; instance?: Plugin; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
+interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
 const execFileAsync = promisify(execFile);
 
@@ -43,6 +44,7 @@ export class PluginManager {
   private readonly root: string;
   private readonly messages: MessageRecord[] = [];
   private readonly activeIngress = new Map<string, number>();
+  private readonly issuedManagement = new WeakMap<RequestManagement, IssuedManagement>();
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
   private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
@@ -274,8 +276,10 @@ export class PluginManager {
         config,
         logger: pluginLogger,
         http: this.createHttpRegistry(id),
+        modelInputGuard: true,
         callPlugin: async (targetId, request) => {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
+          if (request.management) throw new AgentError("插件间调用不能传递管理能力");
           return this.handle(targetId, request);
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
@@ -299,8 +303,8 @@ export class PluginManager {
             const source = channelSourceKey(message);
             if (trustedChannel) this.activeIngress.set(source, (this.activeIngress.get(source) ?? 0) + 1);
             try {
-              const instance = this.plugins.get(target)?.instance;
-              const control = instance?.sessionOperations?.includes("new")
+              const agentInstance = this.plugins.get(target)?.instance;
+              const control = agentInstance?.sessionOperations?.includes("new")
                 ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request)
                 : undefined;
               const task = !message.text.trim() && message.attachments?.length ? "请处理收到的附件" : message.text;
@@ -313,7 +317,17 @@ export class PluginManager {
                 sent.push({ text });
                 this.recordMessage(target, "reply", text, message.peerId);
               };
-              const response = await this.sessions.run(message, target, (sessionId, newSession) => this.handle(target, { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}) }), control);
+              const response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
+                const targetRecord = this.plugins.get(target)?.record;
+                const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
+                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && config.allowedPeers.includes(message.peerId)
+                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId) : undefined;
+                const request: import("./agent").AgentRequest = { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(ability ? { management: ability } : {}) };
+                const issued = ability ? this.issuedManagement.get(ability) : undefined;
+                if (issued) issued.active = true;
+                try { return await this.handle(target, request); }
+                finally { if (issued) issued.active = false; }
+              }, control);
               const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
               validateAttachments(attachments);
               if (attachments.length) {
@@ -424,6 +438,88 @@ export class PluginManager {
       ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
   }
+  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string): RequestManagement {
+    const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;
+    const checkActive = () => {
+      const current = this.plugins.get(pluginId);
+      if (!issued.active || !current?.instance || current.instance !== issued.instance) throw new AgentError("管理能力请求已结束或已撤销");
+    };
+    const allowed = async (agentId?: string): Promise<{ loaded: Loaded; config: Record<string, unknown> }> => {
+      checkActive();
+      const loaded = this.plugins.get(pluginId);
+      if (!loaded?.instance || loaded.record.status !== "ready" || !loaded.record.capabilities.includes("management")) throw new AgentError("当前插件未声明管理能力或未就绪");
+      const config = await this.config(pluginId);
+      checkActive();
+      const peers = Array.isArray(config.allowedPeers) ? config.allowedPeers : [];
+      if (!peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
+      if (agentId !== undefined) {
+        const agents = Array.isArray(config.allowedAgents) ? config.allowedAgents : [];
+        if (!agents.includes(agentId)) throw new AgentError("目标 Agent 不在允许列表中");
+      }
+      return { loaded, config };
+    };
+    const management: RequestManagement = {
+      listAgents: async () => {
+        const { config } = await allowed();
+        const aun = this.plugins.get("aun");
+        let bindings: Record<string, string> = {};
+        let identitiesAvailable = false;
+        try {
+          const health = aun?.record.status === "ready" ? await aun.instance?.health() : undefined;
+          const details = health?.details;
+          if (health?.status === "ready" && details && typeof details === "object" && !Array.isArray(details)) {
+            const raw = (details as Record<string, unknown>).bindings;
+            if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+              bindings = raw as Record<string, string>;
+              identitiesAvailable = true;
+            }
+          }
+        } catch { /* AUN 状态不可用时只返回 Agent 能力 */ }
+        const result: AgentAbility[] = [];
+        const agents = this.list().filter(item => item.type === "agent");
+        const agentIds = new Set(agents.map(item => item.id));
+        for (const record of agents) {
+          const agentConfig = await this.config(record.id);
+          const current = this.plugins.get(record.id);
+          const currentRecord = current?.record ?? record;
+          const availability = await agentAvailability(record.id, agentConfig, currentRecord.status);
+          const latest = this.plugins.get(record.id);
+          const latestRecord = latest?.record ?? currentRecord;
+          const aids = identitiesAvailable
+            ? Object.entries(bindings).filter(([aid, bound]) => /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(aid) && agentIds.has(bound) && bound === record.id).map(([aid]) => aid).sort()
+            : [];
+          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents as unknown[]).includes(record.id));
+          result.push({ id: latestRecord.id, displayName: latestRecord.displayName, status: latestRecord.status, ...availability, reason: !identitiesAvailable && !availability.reason ? "AUN 身份数据不可用" : availability.reason, capabilities: [...latestRecord.capabilities], aids, callable });
+        }
+        await allowed();
+        return result;
+      },
+      callAgent: async (id, task) => {
+        const { loaded } = await allowed(id);
+        if (typeof task !== "string" || !task.trim() || task.length > 20_000) throw new AgentError("Agent 调用内容无效");
+        const target = this.plugins.get(id);
+        if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready" || target.record.capabilities.includes("management") || id === pluginId) throw new AgentError("目标 Agent 不可调用");
+        if (!(await agentAvailability(id, await this.config(id), target.record.status)).available) throw new AgentError("目标 Agent 当前不可用");
+        await allowed(id);
+        // shortcut: 仅 WorkBuddy 已验证未知逻辑会话 ID 可安全建会话，其他插件验证后再扩展。
+        const sessionId = id === "workbuddy" && target.instance?.sessionOperations?.includes("new")
+          ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
+          : undefined;
+        const response = await this.handle(id, { task, ...(sessionId ? { sessionId } : {}) });
+        if (loaded.instance !== this.plugins.get(pluginId)?.instance) throw new AgentError("管理插件已重载");
+        await allowed(id);
+        return response;
+      },
+      listAunIdentities: async () => { await allowed(); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.list(); await allowed(); return result; },
+      createAunIdentity: async input => { await allowed(); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.create(input); await allowed(); return result; },
+      bindAunIdentity: async input => { await allowed(input.agentId); const target = this.plugins.get(input.agentId); if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready") throw new AgentError("只能关联已就绪的 Agent 插件"); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.bind(input); await allowed(input.agentId); return result; },
+      runSessionCommand: async command => { await allowed(); if (typeof command !== "string" || command.length > 2_000 || !/^\/sessions(?:\s|$)/.test(command.trimStart())) throw new AgentError("仅支持 /sessions 只读命令"); const result = await this.sessionManagement.command(command, { source, sessionId: logicalSessionId }); await allowed(); if (result === undefined) throw new AgentError("不支持的 /sessions 命令"); return result; },
+      summarizeToday: async () => { await allowed(); const result = await this.sessionManagement.summarizeToday({ source, sessionId: logicalSessionId }); await allowed(); return result; },
+    };
+    Object.freeze(management);
+    this.issuedManagement.set(management, issued);
+    return management;
+  }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);
@@ -433,6 +529,11 @@ export class PluginManager {
       const processText = processName ? `目标进程 ${processName} 不可用；` : "";
       const reason = loaded?.record.error ? `启动错误：${loaded.record.error}` : `当前状态：${loaded?.record.status ?? "未发现"}`;
       throw new AgentError(`插件“${name}”无法调用，插件未就绪：${processText}${reason}`);
+    }
+    if (request.modelResponseSchema !== undefined && !loaded.instance.modelInput) throw new AgentError("目标插件不支持无工具模型请求");
+    if (request.management) {
+      const issued = this.issuedManagement.get(request.management);
+      if (!issued || !issued.active || issued.pluginId !== id || issued.instance !== loaded.instance) throw new AgentError("管理能力无效或已撤销");
     }
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);

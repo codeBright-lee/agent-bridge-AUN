@@ -3,6 +3,33 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
 
+export interface AgentAbility {
+  id: string;
+  displayName: string;
+  status: PluginStatus;
+  available: boolean;
+  reason: string;
+  capabilities: string[];
+  aids: string[];
+  callable: boolean;
+}
+
+export interface RequestManagement {
+  listAgents(): Promise<AgentAbility[]>;
+  callAgent(id: string, task: string): Promise<AgentResponse>;
+  listAunIdentities(): Promise<unknown>;
+  createAunIdentity(input: { aid: string; ownerAid?: string }): Promise<unknown>;
+  bindAunIdentity(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;
+  runSessionCommand(command: string): Promise<string>;
+  summarizeToday(): Promise<SessionSummaryResult>;
+}
+
+export interface AunManagement {
+  list(): Promise<unknown>;
+  create(input: { aid: string; ownerAid?: string }): Promise<unknown>;
+  bind(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;
+}
+
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
@@ -25,6 +52,8 @@ export interface PluginContext {
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
+  /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
+  readonly modelInputGuard?: boolean;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
@@ -46,8 +75,11 @@ export interface ChannelIdentity {
 export interface Plugin {
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
+  readonly aunManagement?: AunManagement;
   readonly sessionOperations?: readonly string[];
   readonly attachmentInput?: boolean;
+  /** 明确支持禁用原生工具的结构化模型推理，旧插件默认不支持。 */
+  readonly modelInput?: boolean;
   controlSession?(request: SessionControlRequest): Promise<AgentResponse>;
   /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;

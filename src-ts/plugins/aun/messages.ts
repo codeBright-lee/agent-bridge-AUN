@@ -17,6 +17,8 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
   const rules = (allowFrom ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   if (!peerId || peerId === selfAid || (rules.length > 0 && !rules.includes(peerId))) return undefined;
   const body = data.payload && typeof data.payload === "object" ? data.payload as Record<string, unknown> : {};
+  // 对端的系统事件只作通知，转为任务回复会导致两个 Agent 循环互答。
+  if (body.type === "error" || body.type === "notice") return undefined;
   const text = typeof data.payload === "string" ? data.payload : typeof body.text === "string" ? body.text : "";
   let attachments: AunAttachmentReference[] = [];
   let attachmentError: string | undefined;

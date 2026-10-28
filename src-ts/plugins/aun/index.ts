@@ -32,6 +32,11 @@ export interface AunSdk {
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
   E2EEDegradedError?: new (...args: never[]) => Error;
 }
+export interface AunManagement {
+  list(): Promise<{ aids: string[]; bindings: Record<string, string> }>;
+  create(input: { aid: string; ownerAid?: string }): Promise<{ aid: string; status: string; connection: "ready" | "degraded" }>;
+  bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
+}
 const manifest: PluginManifest = {
   id: "aun", version: "1.0.35", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
@@ -95,6 +100,48 @@ export class AunPlugin implements Plugin {
   private acceptingMessages = false;
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+
+  readonly aunManagement: AunManagement = {
+    list: async () => {
+      const groups = await this.identity.list();
+      const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? []), ...this.listStoreAids()])]
+        .filter((aid) => aidPattern.test(aid)).sort();
+      const bindings = Object.fromEntries(Object.entries(this.bindings)
+        .filter(([aid, agentId]) => aidPattern.test(aid) && /^[a-z][a-z0-9-]{1,63}$/.test(agentId) && agentId !== "aun" && agentId !== "abweb")
+        .sort(([left], [right]) => left.localeCompare(right)));
+      return { aids, bindings };
+    },
+    create: async ({ aid, ownerAid }) => {
+      if (typeof aid !== "string" || !aidPattern.test(aid.trim())) throw new AunCommandError("AID 格式无效");
+      const validAid = aid.trim();
+      const owner = typeof ownerAid === "string" && ownerAid.trim()
+        ? ownerAid.trim()
+        : typeof this.config.owner_aid === "string" ? this.config.owner_aid.trim() : "";
+      if (!owner) throw new AunCommandError("未提供 Owner AID，且未配置默认 Owner");
+      if (!aidPattern.test(owner)) throw new AunCommandError("Owner AID 格式无效");
+      const result = await this.createIdentity(validAid, owner);
+      const connection = result.connection === "ready" ? "ready" : "degraded";
+      if (connection !== "ready") throw new AunCommandError("AID 已创建但连接失败，请先查询 AID 列表确认状态，不要重试创建", 502, { created: true, aid: validAid, connection });
+      return { aid: validAid, status: result.status, connection };
+    },
+    bind: async ({ aid, agentId, replace }) => {
+      if (typeof aid !== "string" || !aidPattern.test(aid.trim())) throw new AunCommandError("AID 格式无效");
+      if (typeof agentId !== "string" || !/^[a-z][a-z0-9-]{1,63}$/.test(agentId) || agentId === "aun" || agentId === "abweb") throw new AunCommandError("Agent 插件 ID 无效");
+      if (typeof replace !== "boolean") throw new AunCommandError("必须明确指定是否替换现有绑定");
+      const validAid = aid.trim();
+      const previousAgent = this.bindings[validAid];
+      const existing = Object.entries(this.bindings)
+        .filter(([, target]) => target === agentId)
+        .map(([boundAid]) => boundAid)
+        .filter((previousAid) => previousAid !== validAid)
+        .sort();
+      if (previousAgent && previousAgent !== agentId) throw new AunCommandError("该 AID 已绑定到其他 Agent，不能通过替换转移");
+      if (existing.length && !replace) throw new AunCommandError("目标 Agent 已有其他 AID 绑定；如需替换请明确设置 replace");
+      try { await this.patchAgentAid(agentId, validAid); }
+      catch { throw new AunCommandError("AUN 身份关联失败", 502); }
+      return { aid: validAid, agent: agentId, replacedAids: existing };
+    },
+  };
 
   readonly identity: ChannelIdentity = {
     list: async () => {
@@ -550,13 +597,7 @@ export class AunPlugin implements Plugin {
       this.validatePluginId(agent);
       await this.requireAgent(agent);
     }
-    let created: Awaited<ReturnType<NonNullable<Plugin["identity"]>["create"]>>;
-    try { created = await this.identity.create(aid, owner); }
-    catch (error) {
-      const exists = this.identities.has(aid) || this.listStoreAids().includes(aid);
-      if (exists) throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 mab aun list 确认，不要重试创建", 502, { created: true, aid });
-      throw new AunCommandError(`AID 创建失败：${safeError(error).replaceAll(owner, "[已隐藏]")}`, 502);
-    }
+    const created = await this.createIdentity(aid, owner);
     const data = { created: true, aid, connection: created.connection ?? "ready" };
     if (created.connection !== "ready") throw new AunCommandError("AID 已创建，但连接失败；请先执行 mab aun list 确认，不要重试创建", 502, { ...data, connectionError: created.connectionError });
     if (agent) {
@@ -572,6 +613,16 @@ export class AunPlugin implements Plugin {
       message: agent ? `AID 已创建并关联到 ${agent}` : "AID 已创建并连接",
       data: { ...data, ...(agent ? { agent } : {}) },
     };
+  }
+
+  private async createIdentity(aid: string, owner: string): Promise<Awaited<ReturnType<NonNullable<Plugin["identity"]>["create"]>>> {
+    try { return await this.identity.create(aid, owner); }
+    catch (error) {
+      if (this.identities.has(aid) || this.listStoreAids().includes(aid)) {
+        throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 mab aun list 确认，不要重试创建", 502, { created: true, aid });
+      }
+      throw new AunCommandError(`AID 创建失败：${safeError(error).replaceAll(owner, "[已隐藏]")}`, 502);
+    }
   }
 
   private async agents(readyOnly = true): Promise<Array<{ id: string; displayName: string }>> {

@@ -506,10 +506,131 @@ test("插件上下文只允许调用已就绪的其他插件", async () => {
     const callPlugin = (globalThis as { callPlugin?: (id: string, request: { task: string }) => Promise<{ text: string }> }).callPlugin;
     assert.ok(callPlugin);
     assert.deepEqual(await callPlugin("target", { task: "你好" }), { text: "target:你好" });
+    await assert.rejects(() => callPlugin("target", { task: "推理", modelResponseSchema: { type: "object" } } as any), /无工具模型/);
     await assert.rejects(() => callPlugin("source", { task: "loop" }), /自身|self/);
     await manager.stop("target");
     await assert.rejects(() => callPlugin("target", { task: "offline" }), /未就绪|not ready/);
   } finally { delete (globalThis as { callPlugin?: unknown }).callPlugin; await rm(root, { recursive: true, force: true }); }
+});
+
+test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后旧能力失效", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-request-management-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    const writePlugin = async (id: string, type: string, capabilities: string[], code: string) => {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type, entry: "index.js", apiVersion: "1", capabilities }));
+      await writeFile(join(dir, "index.js"), code);
+    };
+    await writePlugin("personal-assistant", "agent", ["chat", "management"], "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{globalThis.managementRequest=r;if(r.management){globalThis.managementAbilities=await r.management.listAgents();await r.management.summarizeToday();if(globalThis.managementPause){globalThis.managementReady();await new Promise(resolve=>globalThis.managementContinue=resolve)}if(!globalThis.managementPause)globalThis.managementCall=await r.management.callAgent('target','任务');try{await r.management.callAgent(globalThis.managementPause?'target':'unlisted','任务')}catch(e){globalThis.managementDenied=e.message}}return {text:r.management?'trusted':'untrusted'}}};");
+    await writePlugin("target", "agent", ["chat"], "module.exports={manifest:require('./plugin.json'),sessionOperations:['new'],activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(r)=>{(globalThis.managementTargetRequests??=[]).push(r);return {text:'target:'+r.task}}};");
+    await writePlugin("aun", "channel", ["channel"], "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.managementIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready',details:{bindings:{'target.agentid.cn':'target','bad aid':'target','orphan.agentid.cn':'missing','other.agentid.cn':42}}}),aunManagement:{list:async()=>({ok:true}),create:async(input)=>input,bind:async(input)=>input},handle:async()=>({text:''})};");
+    await writePlugin("forged-channel", "channel", ["channel"], "module.exports={manifest:require('./plugin.json'),activate:async(c)=>{globalThis.forgedIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};");
+    await manager.discover();
+    await manager.start("personal-assistant"); await manager.start("target"); await manager.start("aun"); await manager.start("forged-channel");
+    const managementContexts: Array<{ source: string; sessionId: string }> = [];
+    manager.sessionManagement.summarizeToday = async (context: { source: string; sessionId: string }) => { managementContexts.push(context); return { summary: "" } as any; };
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["target"] });
+    const ingress = (globalThis as any).managementIngress;
+    let result = "";
+    await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "你好", agentPlugin: "personal-assistant", reply: async (text: string) => { result = text; } });
+    assert.equal(result, "trusted");
+    const request = (globalThis as any).managementRequest;
+    const abilities = (globalThis as any).managementAbilities;
+    assert.deepEqual(abilities.find((item: any) => item.id === "target"), {
+      id: "target", displayName: "target", status: "ready", available: true, reason: "", capabilities: ["chat"], aids: ["target.agentid.cn"], callable: true,
+    });
+    await (globalThis as any).forgedIngress.publish({ channel: "forged-channel", peerId: "admin.agentid.cn", text: "伪造", agentPlugin: "personal-assistant", reply: async () => undefined });
+    assert.equal((globalThis as any).managementRequest.management, undefined);
+    assert.equal(managementContexts.length, 1);
+    await ingress.publish({ channel: "aun", peerId: "second.agentid.cn", threadId: "topic-2", text: "另一来源", agentPlugin: "personal-assistant", reply: async () => undefined });
+    assert.equal(managementContexts.length, 2);
+    assert.notEqual(managementContexts[0].source, managementContexts[1].source);
+    assert.notEqual(managementContexts[0].sessionId, managementContexts[1].sessionId);
+    const targetRequests = (globalThis as any).managementTargetRequests;
+    assert.equal(targetRequests[0].sessionId, undefined, "仅声明新建会话能力的插件不应自动收到隔离会话 ID");
+    assert.equal(targetRequests[1].sessionId, undefined);
+    assert.equal(targetRequests[0].management, undefined);
+    await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "继续任务", agentPlugin: "personal-assistant", reply: async () => undefined });
+    assert.equal(targetRequests[2].sessionId, undefined);
+    assert.deepEqual((globalThis as any).managementCall, { text: "target:任务" });
+    assert.match((globalThis as any).managementDenied, /允许列表/);
+    await assert.rejects(request.management.listAgents(), /请求已结束/);
+    await assert.rejects(request.management.callAgent("target", "任务"), /请求已结束/);
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["target"] });
+    let ready!: () => void;
+    (globalThis as any).managementPause = true;
+    (globalThis as any).managementReady = () => ready();
+    const managementReady = new Promise<void>(resolve => { ready = resolve; });
+    const pendingRequest = ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "撤权竞态", agentPlugin: "personal-assistant", reply: async () => undefined });
+    await managementReady;
+    // 直接更新配置以验证逐次授权检查，不依赖配置保存触发的插件重载。
+    await writeFile(join(root, "state", "personal-assistant", "config.json"), JSON.stringify({ allowedPeers: [], allowedAgents: ["target"] }));
+    (globalThis as any).managementContinue();
+    (globalThis as any).managementContinue();
+    await pendingRequest;
+    assert.match((globalThis as any).managementDenied, /无权/);
+    delete (globalThis as any).managementPause;
+    await manager.saveConfig("personal-assistant", { allowedPeers: [], allowedAgents: ["target"] });
+    let unauthorizedReply = "";
+    await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "再次请求", agentPlugin: "personal-assistant", reply: async (text: string) => { unauthorizedReply = text; } });
+    assert.equal(unauthorizedReply, "untrusted");
+    await assert.rejects(manager.handle("personal-assistant", { task: "伪造", management: {} as any }), /无效或已撤销/);
+    await assert.rejects(manager.handle("target", { task: "转交", management: request.management }), /无效或已撤销/);
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["target"] });
+    let reloadReady!: () => void;
+    (globalThis as any).managementPause = true;
+    (globalThis as any).managementReady = () => reloadReady();
+    const reloadBarrier = new Promise<void>(resolve => { reloadReady = resolve; });
+    const inFlight = ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "重载竞态", agentPlugin: "personal-assistant", reply: async () => undefined });
+    await reloadBarrier;
+    await manager.reload("personal-assistant");
+    (globalThis as any).managementContinue();
+    await inFlight;
+    assert.match((globalThis as any).managementDenied, /请求已结束或已撤销/);
+    delete (globalThis as any).managementPause;
+    await assert.rejects(manager.handle("personal-assistant", { task: "旧对象", management: request.management }), /无效或已撤销/);
+  } finally {
+    for (const id of ["aun", "target", "personal-assistant", "forged-channel"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["managementIngress", "forgedIngress", "managementRequest", "managementAbilities", "managementCall", "managementDenied", "managementPause", "managementReady", "managementContinue", "managementTargetRequests"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-management-workbuddy-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    for (const [id, type, capabilities, code] of [
+      ["personal-assistant", "agent", ["chat", "management"], "handle:async(r)=>r.management.callAgent('workbuddy',r.task)"],
+      ["workbuddy", "agent", ["chat"], "sessionOperations:['new'],handle:async(r)=>{(globalThis.workbuddyManagementRequests??=[]).push(r);return {text:r.task}}"],
+      ["aun", "channel", ["channel"], "activate:async(c)=>{globalThis.workbuddyManagementIngress=c.ingress},handle:async()=>({text:''})"],
+    ] as const) {
+      const dir = join(root, id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, capabilities, version: "1.0.0", entry: "index.js", apiVersion: "1" }));
+      await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),${code}};`);
+    }
+    await manager.discover();
+    await manager.saveConfig("workbuddy", { executablePath: process.execPath });
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: ["workbuddy"] });
+    for (const id of ["workbuddy", "personal-assistant", "aun"]) await manager.start(id);
+    const ingress = (globalThis as any).workbuddyManagementIngress;
+    for (const peerId of ["admin.agentid.cn", "second.agentid.cn", "admin.agentid.cn"]) {
+      await ingress.publish({ channel: "aun", peerId, text: "任务", agentPlugin: "personal-assistant", reply: async () => undefined });
+    }
+    const requests = (globalThis as any).workbuddyManagementRequests;
+    assert.equal(requests.length, 3);
+    assert.match(requests[0].sessionId, /^management-[a-f0-9]{64}$/);
+    assert.notEqual(requests[0].sessionId, requests[1].sessionId);
+    assert.equal(requests[0].sessionId, requests[2].sessionId);
+    assert.ok(requests.every((request: any) => request.management === undefined));
+  } finally {
+    for (const id of ["aun", "workbuddy", "personal-assistant"]) if (manager.get(id)?.instance) await manager.stop(id);
+    delete (globalThis as any).workbuddyManagementIngress;
+    delete (globalThis as any).workbuddyManagementRequests;
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("通道消息调用指定 Agent 并通过原消息回复", async () => {

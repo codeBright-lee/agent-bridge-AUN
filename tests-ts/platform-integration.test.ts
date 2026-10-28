@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -13,7 +14,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
   const state = await mkdtemp(join(tmpdir(), "agent-bridge-platform-"));
   const manager = new PluginManager({ pluginsDir: resolve(process.cwd(), "plugins"), stateDir: state });
   const records = await manager.discover();
-  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "feishu", "qwenwork", "workbuddy"]);
+  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "feishu", "personal-assistant", "qwenwork", "workbuddy"]);
   assert.equal(records.find((record) => record.id === "aun")?.type, "channel");
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
@@ -39,6 +40,117 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
     if (manager.get("feishu")?.record.status === "ready") await manager.stop("feishu");
     await manager.stop("abweb");
     await server.stop();
+    await rm(state, { recursive: true, force: true });
+  }
+});
+
+test("AUN 可信入口可调用个人助理和目标 Agent，HTTP relay 不继承管理身份", async () => {
+  const state = await mkdtemp(join(tmpdir(), "agent-bridge-assistant-integration-"));
+  const pluginsDir = join(state, "plugins");
+  const fakeAunDir = join(pluginsDir, "aun");
+  const targetDir = join(pluginsDir, "target-agent");
+  await mkdir(pluginsDir, { recursive: true });
+  await cp(join(process.cwd(), "plugins", "personal-assistant"), join(pluginsDir, "personal-assistant"), { recursive: true });
+  await symlink(resolve(process.cwd(), "node_modules"), join(state, "node_modules"), "dir");
+  await mkdir(fakeAunDir, { recursive: true });
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(join(fakeAunDir, "plugin.json"), JSON.stringify({ id: "aun", version: "1.0.0", type: "channel", displayName: "假 AUN", entry: "index.js", apiVersion: "1", capabilities: ["channel"] }));
+  await writeFile(join(fakeAunDir, "index.js"), `module.exports = class {
+    aunManagement = { list: async () => ({ aids: ["assistant.agentid.cn", "target.agentid.cn"], bindings: { "assistant.agentid.cn": "personal-assistant", "target.agentid.cn": "target-agent" } }), create: async () => ({}), bind: async () => ({}) };
+    identity = { list: async () => ({ evolcore: [], muAgentBridge: [] }), create: async () => ({}), bind: async () => {} };
+    async activate(context) { this.ingress = context.ingress; }
+    async deactivate() {}
+    async health() { return { status: "ready", details: { bindings: { "assistant.agentid.cn": "personal-assistant", "target.agentid.cn": "target-agent" } } }; }
+    async publish(message) { return this.ingress.publish(message); }
+    async handle() { throw new Error("不支持"); }
+  }`);
+  await writeFile(join(targetDir, "plugin.json"), JSON.stringify({ id: "target-agent", version: "1.0.0", type: "agent", displayName: "目标 Agent", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+  await writeFile(join(targetDir, "index.js"), `module.exports = class {
+    manifest = { id: "target-agent", version: "1.0.0", type: "agent", displayName: "目标 Agent", entry: "index.js", apiVersion: "1", process: "in-process", capabilities: ["chat"] };
+    async activate() {}
+    async deactivate() {}
+    async health() { return { status: "ready" }; }
+    async handle(request) { return { text: "目标已处理：" + request.task }; }
+  }`);
+
+  const modelRequests: Array<{ messages: Array<{ role: string; content?: string }> }> = [];
+  const modelServer = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const payload = JSON.parse(body) as { messages: Array<{ role: string; content?: string }> };
+    modelRequests.push(payload);
+    const reply = modelRequests.length === 1
+      ? { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "list-call", type: "function", function: { name: "agents_list", arguments: "{}" } }] } }] }
+      : modelRequests.length === 2
+        ? { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "target-call", type: "function", function: { name: "agents_call", arguments: JSON.stringify({ id: "target-agent", task: "完成独立任务" }) } }] } }] }
+        : { choices: [{ message: { role: "assistant", content: "目标 Agent 已完成独立任务。" } }] };
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(reply));
+  });
+  await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
+  const modelAddress = modelServer.address();
+  assert.ok(modelAddress && typeof modelAddress !== "string");
+  const stateDir = join(state, "state");
+  await mkdir(join(stateDir, "personal-assistant"), { recursive: true });
+  await writeFile(join(stateDir, "personal-assistant", "config.json"), JSON.stringify({
+    endpoint: `http://127.0.0.1:${modelAddress.port}/v1/chat/completions`,
+    model: "offline-test",
+    apiKey: "offline-secret",
+    allowedPeers: ["owner.agentid.cn"],
+    allowedAgents: ["target-agent"],
+  }));
+  const manager = new PluginManager({ pluginsDir, stateDir });
+  await manager.discover();
+  const replies: Array<{ peerId: string; threadId?: string; text: string }> = [];
+  try {
+    await manager.start("target-agent");
+    await manager.start("personal-assistant");
+    await manager.start("aun");
+    const control = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+    const controlAddress = await control.start();
+    try {
+      const bind = await fetch(`http://${controlAddress.host}:${controlAddress.port}/api/plugins/personal-assistant/aid`, {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "assistant.agentid.cn" }),
+      });
+      assert.equal(bind.status, 200);
+      assert.equal((await manager.config("personal-assistant")).aid, undefined);
+      const unbind = await fetch(`http://${controlAddress.host}:${controlAddress.port}/api/plugins/personal-assistant/aid`, {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "" }),
+      });
+      assert.equal(unbind.status, 400);
+      assert.match((await unbind.json() as { error: string }).error, /指定.*AID/);
+      assert.equal((await manager.config("personal-assistant")).aid, undefined);
+      const rebind = await fetch(`http://${controlAddress.host}:${controlAddress.port}/api/plugins/personal-assistant/aid`, {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "assistant.agentid.cn" }),
+      });
+      assert.equal(rebind.status, 200);
+    } finally { await control.stop(); }
+    const channel = manager.get("aun")?.instance as unknown as { publish(message: { channel: string; peerId: string; threadId: string; agentPlugin: string; text: string; reply(text: string): Promise<void> }): Promise<void> };
+    await channel.publish({ channel: "aun", peerId: "owner.agentid.cn", threadId: "thread-1", agentPlugin: "personal-assistant", text: "请调用目标 Agent", reply: async (text) => { replies.push({ peerId: "owner.agentid.cn", threadId: "thread-1", text }); } });
+    assert.equal(replies.length, 1);
+    assert.deepEqual(replies[0], { peerId: "owner.agentid.cn", threadId: "thread-1", text: "目标 Agent 已完成独立任务。" });
+    assert.match(modelRequests[1].messages.at(-1)?.content ?? "", /target\.agentid\.cn/);
+    assert.match(modelRequests[2].messages.at(-1)?.content ?? "", /目标已处理：完成独立任务/);
+
+    await channel.publish({ channel: "aun", peerId: "intruder.agentid.cn", threadId: "thread-2", agentPlugin: "personal-assistant", text: "查询管理能力", reply: async (text) => { replies.push({ peerId: "intruder.agentid.cn", threadId: "thread-2", text }); } });
+    assert.equal(modelRequests.length, 3);
+    assert.match(replies[1].text, /授权的 AUN/);
+
+    const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
+    const address = await server.start();
+    try {
+      const response = await fetch(`http://${address.host}:${address.port}/api/agents/personal-assistant/v1/chat/completions`, {
+        method: "POST", headers: { "content-type": "application/json", "x-evolcore-peer": "owner.agentid.cn", "x-evolcore-session": "forged" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "查询管理能力" }] }),
+      });
+      assert.equal(response.status, 200);
+      const result = await response.json() as { choices: Array<{ message: { content: string } }> };
+      assert.match(result.choices[0].message.content, /授权的 AUN/);
+      assert.equal(modelRequests.length, 3);
+    } finally { await server.stop(); }
+  } finally {
+    for (const id of ["aun", "personal-assistant", "target-agent"]) if (manager.get(id)?.record.status === "ready") await manager.stop(id);
+    await new Promise<void>((resolve) => modelServer.close(() => resolve()));
     await rm(state, { recursive: true, force: true });
   }
 });
