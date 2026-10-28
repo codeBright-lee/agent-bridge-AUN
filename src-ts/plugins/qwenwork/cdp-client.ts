@@ -267,21 +267,23 @@ export class QwenCdpClient implements QwenClient {
           const input = document.querySelector(${JSON.stringify(inputSelector)});
           const button = document.querySelector('button[aria-label="发送消息"]');
           const generating = document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
-          return Boolean(location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
+          return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
             && button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !generating);
         })()`;
         await this.cdp("Input.insertText", { text });
         inserted = true;
-        await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
-        submitAttempted = true;
-        const sent = await this.evaluate(`(() => {
-          if (!${readyToSubmit}) return false;
-          document.querySelector('button[aria-label="发送消息"]').click();
-          return true;
-        })()`);
-        if (sent !== true) {
+        // 只有复查确认尚未点击时才再试一次，不能重发提交结果未知的任务。
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
+          submitAttempted = true;
+          const sent = await this.evaluate(`(() => {
+            if (!${readyToSubmit}) return false;
+            document.querySelector('button[aria-label="发送消息"]').click();
+            return true;
+          })()`);
+          if (sent === true) break;
           submitAttempted = false;
-          throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
+          if (attempt === 1) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
         }
         await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
       } catch (error) {
@@ -304,6 +306,7 @@ export class QwenCdpClient implements QwenClient {
       while (Date.now() < deadline || signal?.aborted) {
         // 上游取消不停止桌面生成；确认结束前保留插件队列。
         await wait(2_000);
+        await this.restoreVisible();
         const messagesJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
         const messages = JSON.parse(messagesJson || "[]") as AssistantMessage[];
         const fresh = freshAssistantMessages(beforeIds, messages);
@@ -544,14 +547,20 @@ export class QwenCdpClient implements QwenClient {
   private async ensureVisible(): Promise<void> {
     try { await this.evaluate(`(async () => {
       if (document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
-      // 隐藏窗口会暂停消息渲染，使桌面端的提交前检查一直等不到确认。
-      if (document.hidden && typeof window.desktopApi?.focusMainWindow === 'function') await window.desktopApi.focusMainWindow();
-    })()`); } catch (error) {
+    })()`);
+      await this.restoreVisible();
+    } catch (error) {
       let permission: string | undefined;
       try { permission = await this.permissionStatus(String(await this.evaluate("location.href"))); } catch { /* 断线时保留原始错误。 */ }
       if (permission) throw new Error(permission);
       throw error;
     }
+  }
+
+  private async restoreVisible(): Promise<void> {
+    await this.evaluate(`(async () => {
+      if (document.hidden && typeof window.desktopApi?.focusMainWindow === 'function') await window.desktopApi.focusMainWindow();
+    })()`);
   }
 
   private recoverDraft(expected?: { text: string; url: string }): Promise<void> {
@@ -612,6 +621,7 @@ export class QwenCdpClient implements QwenClient {
   private async waitFor(expression: string, message: string): Promise<void> {
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
+      await this.restoreVisible();
       if (await this.evaluate(expression)) return;
       await wait(200);
     }

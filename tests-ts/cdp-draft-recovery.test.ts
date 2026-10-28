@@ -13,11 +13,14 @@ function desktop(text: string) {
   let generating = false;
   let newChat = false;
   let sends = 0;
+  let hidden = false;
+  let restored = 0;
   const editor = { innerText: text, focus() { active = true; }, querySelectorAll: () => [send] };
-  const send = { disabled: false, getAttribute: () => null, click() { sends++; editor.innerText = ""; } };
+  const send = { disabled: false, getAttribute: () => null, click() { if (hidden) return; sends++; editor.innerText = ""; } };
   const create = { disabled: false, textContent: "New chat", getAttribute: () => null, click() { newChat = true; } };
   const target = { getAttribute: (key: string) => key.endsWith("host-id") ? "h" : key.endsWith("thread-id") ? "target" : String(newChat), click() { newChat = true; } };
   const document = {
+    get hidden() { return hidden; },
     get activeElement() { return active ? editor : null; },
     get URL() { return `file:///index.html?chat=${newChat ? "new" : "old"}`; },
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor
@@ -29,9 +32,86 @@ function desktop(text: string) {
     createRange: () => ({ selectNodeContents() {} }),
     execCommand(command: string) { assert.equal(command, "delete"); editor.innerText = ""; return true; },
   };
-  const context = { document, location: { get href() { return document.URL; } }, window: { getSelection: () => ({ removeAllRanges() {}, addRange() {} }) } };
-  return { editor, document, send, get sends() { return sends; }, get newChat() { return newChat; }, set generating(value: boolean) { generating = value; }, evaluate: async (expression: string) => runInNewContext(expression, context) };
+  const window = { getSelection: () => ({ removeAllRanges() {}, addRange() {} }), desktopApi: { async focusMainWindow() { restored++; hidden = false; } } };
+  const context = { document, location: { get href() { return document.URL; } }, window };
+  return { editor, document, window, send, get sends() { return sends; }, get restored() { return restored; }, get hidden() { return hidden; }, set hidden(value: boolean) { hidden = value; }, get newChat() { return newChat; }, set generating(value: boolean) { generating = value; }, evaluate: async (expression: string) => runInNewContext(expression, context) };
 }
+
+for (const moment of ["插入后", "点击前复查"] as const) {
+  test(`千问${moment}最小化后恢复窗口，文字只插入一次、任务只发送一次`, async () => {
+    const page = desktop("");
+    const client = new QwenCdpClient({ timeoutMs: 10 });
+    let inserts = 0;
+    let minimized = false;
+    (client as any).evaluate = async (expression: string) => {
+      if (moment === "点击前复查" && !minimized && expression.includes('.click()')) {
+        minimized = true;
+        page.hidden = true;
+      }
+      return page.evaluate(expression);
+    };
+    (client as any).cdp = async (_method: string, params: { text: string }) => {
+      inserts++;
+      page.editor.innerText += params.text;
+      if (moment === "插入后") page.hidden = true;
+    };
+    await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+    assert.equal(inserts, 1);
+    assert.equal(page.sends, 1);
+    assert.equal(page.restored, 1);
+    assert.equal(page.editor.innerText, "");
+  });
+}
+
+test("千问点击后最小化且正在生成时恢复确认，不再次点击", async () => {
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 10 });
+  let clicks = 0;
+  page.send.click = () => { clicks++; page.hidden = true; page.generating = true; };
+  const restore = page.window.desktopApi.focusMainWindow;
+  page.window.desktopApi.focusMainWindow = async () => { await restore(); page.editor.innerText = ""; page.generating = false; };
+  (client as any).evaluate = page.evaluate;
+  (client as any).cdp = async (_method: string, params: { text: string }) => { page.editor.innerText += params.text; };
+  await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+  assert.equal(clicks, 1);
+  assert.equal(page.restored, 1);
+  assert.equal(page.editor.innerText, "");
+});
+
+test("千问等待回复期间最小化，恢复渲染后取得本轮回复且不重发", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 1000 });
+  let minimized = false;
+  const reply = { innerText: "本轮回复", getAttribute: () => "new-reply" };
+  page.document.querySelectorAll = (() => page.sends && !page.hidden ? [reply] : []) as unknown as typeof page.document.querySelectorAll;
+  const restore = page.window.desktopApi.focusMainWindow;
+  page.window.desktopApi.focusMainWindow = async () => { await restore(); page.generating = false; };
+  (client as any).evaluate = async (expression: string) => {
+    const result = await page.evaluate(expression);
+    if (!minimized && page.sends && expression.includes('return Boolean(input && !input.innerText.trim())')) {
+      minimized = true;
+      page.hidden = true;
+      page.generating = true;
+    }
+    return result;
+  };
+  (client as any).cdp = async (_method: string, params: { text: string }) => { page.editor.innerText += params.text; };
+  let settled = false;
+  const running = client.complete("自动任务", 20_000, undefined, "本轮回复").finally(() => { settled = true; });
+  for (let index = 0; index < 4 && !settled; index++) {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(2000);
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  if (!settled) {
+    t.mock.timers.reset();
+    assert.fail("窗口未恢复，未取得本轮回复");
+  }
+  assert.equal((await running).text, "本轮回复");
+  assert.equal(page.sends, 1);
+  assert.equal(page.restored, 1);
+});
 
 for (const mode of ["按钮未就绪", "点击前按钮失效", "用户修改文字", "用户切换会话", "开始生成", "点击结果未知", "未确认提交", "插入响应断线"] as const) {
   test(`千问提交失败：${mode}时只清理可确认属于本次请求的输入`, async () => {
