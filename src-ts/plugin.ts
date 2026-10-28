@@ -52,6 +52,8 @@ export interface PluginContext {
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
+  /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
+  readonly modelInputGuard?: boolean;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
@@ -76,6 +78,8 @@ export interface Plugin {
   readonly aunManagement?: AunManagement;
   readonly sessionOperations?: readonly string[];
   readonly attachmentInput?: boolean;
+  /** 明确支持禁用原生工具的结构化模型推理，旧插件默认不支持。 */
+  readonly modelInput?: boolean;
   controlSession?(request: SessionControlRequest): Promise<AgentResponse>;
   /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;

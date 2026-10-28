@@ -2,7 +2,7 @@ import { agentAvailability } from "./agent-availability";
 import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -274,6 +274,7 @@ export class PluginManager {
         config,
         logger: pluginLogger,
         http: this.createHttpRegistry(id),
+        modelInputGuard: true,
         callPlugin: async (targetId, request) => {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
           if (request.management) throw new AgentError("插件间调用不能传递管理能力");
@@ -498,7 +499,11 @@ export class PluginManager {
         if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready" || target.record.capabilities.includes("management") || id === pluginId) throw new AgentError("目标 Agent 不可调用");
         if (!(await agentAvailability(id, await this.config(id), target.record.status)).available) throw new AgentError("目标 Agent 当前不可用");
         await allowed(id);
-        const response = await this.handle(id, { task });
+        // shortcut: 仅 WorkBuddy 已验证未知逻辑会话 ID 可安全建会话，其他插件验证后再扩展。
+        const sessionId = id === "workbuddy" && target.instance?.sessionOperations?.includes("new")
+          ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
+          : undefined;
+        const response = await this.handle(id, { task, ...(sessionId ? { sessionId } : {}) });
         if (loaded.instance !== this.plugins.get(pluginId)?.instance) throw new AgentError("管理插件已重载");
         await allowed(id);
         return response;
@@ -523,6 +528,7 @@ export class PluginManager {
       const reason = loaded?.record.error ? `启动错误：${loaded.record.error}` : `当前状态：${loaded?.record.status ?? "未发现"}`;
       throw new AgentError(`插件“${name}”无法调用，插件未就绪：${processText}${reason}`);
     }
+    if (request.modelResponseSchema !== undefined && !loaded.instance.modelInput) throw new AgentError("目标插件不支持无工具模型请求");
     if (request.management) {
       const issued = this.issuedManagement.get(request.management);
       if (!issued || !issued.active || issued.pluginId !== id || issued.instance !== loaded.instance) throw new AgentError("管理能力无效或已撤销");

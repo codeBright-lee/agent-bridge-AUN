@@ -13,7 +13,7 @@ const fixture = String.raw`
 const fs = require('node:fs'); const {randomUUID}=require('node:crypto');
 const args=process.argv.slice(2);
 if(args.includes('--version')) { console.log('1.0.0'); process.exit(0); }
-if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume'); process.exit(0); }
+if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume --json-schema --tools --strict-mcp-config --mcp-config --no-session-persistence --settings --setting-sources'); process.exit(0); }
 let input=''; process.stdin.setEncoding('utf8'); process.stdin.on('data',x=>input+=x);
 process.stdin.on('end',()=>{
  fs.appendFileSync('calls.jsonl',JSON.stringify({args,input})+'\n');
@@ -22,6 +22,7 @@ process.stdin.on('end',()=>{
  if(input==='permission') {console.error('permission denied EACCES'); process.exit(9);}
  if(input==='structured-error') { if(args[0]==='exec') console.log(JSON.stringify({type:'turn.failed',error:{message:'E_AUTH_42 登录失败'}})); else console.log(JSON.stringify({type:'result',is_error:true,errors:['E_AUTH_42 登录失败']})); return; }
  if(input==='malformed') {console.log('{}'); return;}
+ if(args.includes('--json-schema')) {console.log(JSON.stringify({type:'result',session_id:randomUUID(),is_error:false,result:'',...(input==='missing-structured'?{}:{structured_output:{text:'模型回复'}})}));return;}
  const codex=args[0]==='exec'; const resume=codex?args.indexOf('resume'):args.indexOf('--resume');
  let id=resume>=0?args[resume+1]:randomUUID();
  if(input==='wrong-session') id=randomUUID();
@@ -92,6 +93,32 @@ for (const [name, Constructor] of [["Codex", CodexCliPlugin], ["Claude", ClaudeC
     await assert.rejects(plugin.handle({ task: "recall" }), /未启动|停止/);
   });
 }
+test("Claude 无工具模型请求使用默认模型及结构化输出，不保存聊天映射", async t => {
+  const { root, context } = await setup(t);
+  const plugin = new ClaudeCliPlugin();
+  await plugin.activate(context);
+  try {
+    const modelResponseSchema = { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false };
+    const response = await plugin.handle({ task: "模型请求", modelResponseSchema } as never);
+    assert.deepEqual(JSON.parse(response.text), { text: "模型回复" });
+    assert.equal(response.sessionId, undefined);
+    const call = JSON.parse((await readFile(join(root, "calls.jsonl"), "utf8")).trim());
+    assert.equal(call.args[call.args.indexOf("--tools") + 1], "");
+    assert.ok(call.args.includes("--strict-mcp-config"));
+    assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--mcp-config") + 1]), { mcpServers: {} });
+    assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--settings") + 1]), { disableAllHooks: true });
+    assert.ok(call.args.includes("--no-session-persistence"));
+    assert.ok(!call.args.includes("--model"));
+    assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--json-schema") + 1]), modelResponseSchema);
+    await assert.rejects(readFile(join(context.dataDir, "cli-sessions.json")), /ENOENT/);
+    await assert.rejects(plugin.handle({ task: "missing-structured", modelResponseSchema } as never), /结构化/);
+    const controller = new AbortController();
+    const pending = assert.rejects(plugin.handle({ task: "hang", modelResponseSchema, signal: controller.signal } as never), /取消/);
+    setTimeout(() => controller.abort(), 100);
+    await pending;
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("配置无效和 CLI 未安装时不冒充就绪", async t => {
   const { context } = await setup(t); const plugin = new CodexCliPlugin();
   await assert.rejects(plugin.activate({ ...context, config: {} }), /工作目录/);

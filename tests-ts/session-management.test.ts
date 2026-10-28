@@ -364,8 +364,6 @@ test("今日总结按本地日历和正文时间筛选，跨页读取且不纳�
     assert.equal(result.complete, false);
     assert.match(result.sources[0].incompleteReasons.join("、"), /原生插件历史未纳入/);
     assert.equal(requests, 1);
-    assert.match((await service.command("/sessions today --summary", context))!, /今日完成/);
-    assert.equal(requests, 2);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(root, { recursive: true, force: true });

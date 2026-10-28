@@ -113,12 +113,13 @@ test("AUN 可信入口可调用个人助理和目标 Agent，HTTP relay 不继�
         method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "assistant.agentid.cn" }),
       });
       assert.equal(bind.status, 200);
-      assert.equal((await manager.config("personal-assistant")).aid, "assistant.agentid.cn");
+      assert.equal((await manager.config("personal-assistant")).aid, undefined);
       const unbind = await fetch(`http://${controlAddress.host}:${controlAddress.port}/api/plugins/personal-assistant/aid`, {
         method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "" }),
       });
-      assert.equal(unbind.status, 200);
-      assert.equal((await manager.config("personal-assistant")).aid, "");
+      assert.equal(unbind.status, 400);
+      assert.match((await unbind.json() as { error: string }).error, /指定.*AID/);
+      assert.equal((await manager.config("personal-assistant")).aid, undefined);
       const rebind = await fetch(`http://${controlAddress.host}:${controlAddress.port}/api/plugins/personal-assistant/aid`, {
         method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "assistant.agentid.cn" }),
       });

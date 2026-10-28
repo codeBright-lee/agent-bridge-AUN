@@ -378,7 +378,7 @@ test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显
   try {
     await plugin.activate({ dataDir: root, config: { aid: "assistant.agentid.cn", owner_aid: "owner.agentid.cn", encryption_seed: "private-seed", bindings: { "assistant.agentid.cn": "personal-assistant", "old.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} }, runtime: { controlUrl: "http://127.0.0.1:3000" } } as any);
     assert.deepEqual(await plugin.aunManagement.list(), {
-      aids: ["assistant.agentid.cn"],
+      aids: ["assistant.agentid.cn", "old.agentid.cn"],
       bindings: { "assistant.agentid.cn": "personal-assistant", "old.agentid.cn": "qwenwork" },
     });
     await assert.rejects(plugin.aunManagement.create({ aid: "invalid" }), /AID 格式无效/);
