@@ -6,12 +6,12 @@ import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest } from "../../plugin";
-import { findWindowsExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.30",
+  version: "1.0.31",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -147,11 +147,16 @@ export class DoubaoPlugin {
       try { await this.client!.connect(); }
       catch (first) {
         if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+          const failure = first as { code?: unknown; cause?: { code?: unknown } };
+          if (failure.code !== "ECONNREFUSED" && failure.cause?.code !== "ECONNREFUSED") throw first;
           const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new Error("未找到 Doubao.exe，请配置 executablePath");
           const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
           context.logger?.warn?.(`正在恢复豆包：${executable}，等待 CDP ${port}`);
+          // 清理失败表示人工进程仍受控，不能改用可能缺少登录态的副本掩盖错误。
+          await terminateWindowsDesktop(executable);
           try {
+            // 豆包单实例会吞掉新参数；清理后确保调试参数落到新进程。
             await restartOwnedAndWait(this.ownedProcess, executable, [`--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; });
             return;
           } catch (error) {

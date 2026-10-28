@@ -626,17 +626,71 @@ test("豆包自动启动复用人工登录的默认用户目录", async () => {
   let profile: unknown = "未捕获";
   const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => {
     connections++;
-    if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
+    if (connections === 1) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   });
+  let terminated = false;
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { terminated = true; return []; });
   const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => { profile = args[3]; });
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DoubaoPlugin();
   try {
     await plugin.activate({ config: { executablePath: executable } });
+    assert.equal(terminated, true);
     assert.equal(profile, undefined);
   } finally {
     await plugin.deactivate();
     restart.mock.restore();
+    terminate.mock.restore();
+    connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("豆包非端口连接错误不结束人工进程", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-connect-error-"));
+  const executable = join(root, "Doubao.exe");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  let terminated = false;
+  let restarted = false;
+  const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => { throw new Error("豆包页面协议错误"); });
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { terminated = true; return []; });
+  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async () => { restarted = true; });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DoubaoPlugin();
+  try {
+    await assert.rejects(plugin.activate({ config: { executablePath: executable } }), /豆包页面协议错误/);
+    assert.equal(terminated, false);
+    assert.equal(restarted, false);
+  } finally {
+    await plugin.deactivate();
+    restart.mock.restore();
+    terminate.mock.restore();
+    connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("豆包清理人工进程失败时不回退登录副本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-cleanup-error-"));
+  const executable = join(root, "Doubao.exe");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  let restarted = false;
+  const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => { throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" }); });
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { throw new Error("无法结束豆包进程"); });
+  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async () => { restarted = true; });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DoubaoPlugin();
+  try {
+    await assert.rejects(plugin.activate({ config: { executablePath: executable } }), /无法结束豆包进程/);
+    assert.equal(restarted, false);
+  } finally {
+    await plugin.deactivate();
+    restart.mock.restore();
+    terminate.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
     await rm(root, { recursive: true, force: true });
@@ -666,6 +720,7 @@ test("豆包默认用户目录被占用时复制登录状态到桥接目录", as
     profiles.push(args[3]);
     if (profiles.length === 1) throw new Error("默认用户目录已被占用");
   });
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DoubaoPlugin();
   try {
@@ -676,6 +731,7 @@ test("豆包默认用户目录被占用时复制登录状态到桥接目录", as
     assert.equal(await readFile(join(String(profiles[1]), "Default", "Network", "Cookies"), "utf8"), "logged-in-cookie");
   } finally {
     await plugin.deactivate();
+    terminate.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
@@ -709,6 +765,7 @@ test("豆包登录文件被人工进程锁定时仍完成桥接启动", async ()
     profiles.push(args[3]);
     if (profiles.length === 1) throw new Error("默认用户目录已被占用");
   });
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const copy = mock.method(fsPromises, "cp", async () => {
     throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
   });
@@ -721,6 +778,7 @@ test("豆包登录文件被人工进程锁定时仍完成桥接启动", async ()
   } finally {
     await plugin.deactivate();
     copy.mock.restore();
+    terminate.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
@@ -752,6 +810,7 @@ test("豆包登录文件可用备份读取时复制完整状态", async () => {
     profiles.push(args[3]);
     if (profiles.length === 1) throw new Error("默认用户目录已被占用");
   });
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const copy = mock.method(fsPromises, "cp", async () => {
     throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
   });
@@ -775,6 +834,7 @@ test("豆包登录文件可用备份读取时复制完整状态", async () => {
     await plugin.deactivate();
     robocopy.mock.restore();
     copy.mock.restore();
+    terminate.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
