@@ -1327,6 +1327,18 @@ test("WorkBuddy 读取产物失败明确区别于生成超时", async () => {
   await assert.rejects(client.waitForReply(new Set(), 2000), /WORKBUDDY_ARTIFACT_READ_FAILED.*读取.*ENOENT/);
 });
 
+test("WorkBuddy 回复正文排除已完成耗时，保留模型决策 JSON", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  const decision = JSON.stringify({ role: "assistant", content: "测试标记", tool_calls: [] });
+  const content = { innerText: `已完成 13s\n\n${decision}`, querySelectorAll: (selector: string) => selector.includes(".cr-process-row") ? [{ innerText: "已完成 13s" }] : [] };
+  const message = { getAttribute: () => "reply", querySelector: (selector: string) => selector === "[data-assistant-content]" ? content : {} };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [message], querySelector: () => null } });
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  const response = await client.waitForReply(new Set(), 2000);
+  assert.equal(response.text, decision);
+});
+
 test("WorkBuddy 停止期间完成的积分检查不重新启动定时器", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-stop-points-"));
   let started!: () => void;

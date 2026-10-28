@@ -79,7 +79,7 @@ export class PersonalAssistantPlugin {
       this.threads.clear();
       const callModelProvider = context.callModelProvider;
       const pluginCompletion = pluginMode && modelPlugin && callModelProvider ? async (messages: import("./model-client").ModelMessage[], signal: AbortSignal, sessionId: string) => (await callModelProvider(modelPlugin, {
-        prompt: JSON.stringify({ instructions: "依据 messages 处理本轮用户请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。仅输出符合 responseSchema 的 JSON 对象，不要 Markdown 或其他文字。", messages, tools: toolDefinitions(), responseSchema }),
+        prompt: '你是个人助理的模型推理器。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。最终回答示例：{"role":"assistant","content":"回复正文","tool_calls":[]}。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。以下是本轮输入：\n' + JSON.stringify({ instructions: "依据 messages 处理本轮用户请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。", messages, tools: toolDefinitions(), responseSchema }),
         sessionId,
         timeoutMs: validTimeout(config.timeoutMs),
         signal,

@@ -84,11 +84,17 @@ export class PersonalAssistantModelClient {
     if (this.config.cliCompletion || this.config.pluginCompletion) {
       const raw = await abortable(this.config.cliCompletion ? this.config.cliCompletion(messages, signal) : this.config.pluginCompletion!(messages, signal, sessionId), signal);
       if (Buffer.byteLength(raw) > MAX_RESPONSE_BYTES) throw new Error("模型响应超过大小限制");
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw); }
+      catch {
+        const content = raw.trim();
+        if (!content) throw new AgentOperationError("PA_MODEL_INVALID", "结构化校验", new Error("模型响应为空，且不是有效的工具决策 JSON"));
+        return JSON.stringify({ choices: [{ message: { role: "assistant", content, tool_calls: [] } }] });
+      }
       try {
-        const message: unknown = JSON.parse(raw);
-        if (!validateDecision(message)) throw new Error("模型决策字段不符合要求");
-        for (const call of message.tool_calls ?? []) parseToolArguments(call.function.name, call.function.arguments);
-        return JSON.stringify({ choices: [{ message }] });
+        if (!validateDecision(parsed)) throw new Error("模型决策字段不符合要求");
+        for (const call of (parsed as ModelMessage).tool_calls ?? []) parseToolArguments(call.function.name, call.function.arguments);
+        return JSON.stringify({ choices: [{ message: parsed }] });
       } catch {
         throw new AgentOperationError("PA_MODEL_INVALID", "结构化校验", new Error("模型响应不是有效的工具决策 JSON"));
       }

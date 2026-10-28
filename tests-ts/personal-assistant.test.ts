@@ -72,9 +72,20 @@ test("个人助理通过显式桌面模型来源生成并校验管理决策", as
   assert.equal(calls.length, 1);
   assert.equal(calls[0].id, "qwenwork");
   assert.equal(calls[0].request.prompt.includes("agents_call"), true);
+  assert.match(calls[0].request.prompt, /^你是个人助理的模型推理器/);
+  assert.match(calls[0].request.prompt, /只决定 content/);
   assert.match(calls[0].request.sessionId, /^[a-f0-9]{64}$/);
   assert.equal("management" in calls[0].request, false);
   assert.equal("onMessage" in calls[0].request, false);
+});
+
+test("通用模型来源返回纯文本时作为最终回复，不执行管理工具", async () => {
+  const plugin = new PersonalAssistantPlugin();
+  let executed = 0;
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => ({ text: "桌面模型的普通回答" }) } as never);
+  const result = await plugin.handle({ task: "只回答测试", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
+  assert.equal(result.text, "桌面模型的普通回答");
+  assert.equal(executed, 0);
 });
 
 test("本机 OpenAI 兼容模型允许无密钥调用", async () => {
@@ -107,9 +118,9 @@ test("插件模型失败显示来源、阶段和底层错误码，日志不包�
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("插件模型的坏 JSON 和无效决策在执行任一工具前被拒绝", async () => {
+test("插件模型的无效 JSON 决策在执行任一工具前被拒绝", async () => {
   let executed = 0;
-  for (const raw of ["不是 JSON", JSON.stringify({ role: "assistant", content: {}, tool_calls: [] }), JSON.stringify({ role: "assistant", content: null, tool_calls: [
+  for (const raw of [JSON.stringify({ role: "assistant", content: {}, tool_calls: [] }), JSON.stringify({ role: "assistant", content: null, tool_calls: [
     { id: "good", type: "function", function: { name: "agents_list", arguments: "{}" } },
     { id: "bad", type: "function", function: { name: "agents_list", arguments: "{bad" } },
   ] })]) {
