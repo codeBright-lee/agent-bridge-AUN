@@ -194,7 +194,7 @@
       const version = document.createElement("td"); version.textContent = `v${plugin.version}`;
       const state = document.createElement("td");
       const status = document.createElement("span"); status.className = `status status-${plugin.status}`; status.textContent = plugin.status;
-      if (plugin.type === "agent") type.textContent += ` · ${({ cli: "CLI", cdp: "CDP" } as Record<string, string>)[plugin.manifest?.executionMode ?? ""] ?? "未声明"}`;
+      if (plugin.type === "agent") type.textContent += plugin.manifest?.executionMode === "cli" ? " · CLI" : " · 桌面";
       const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
       if (dependencies.length) { const detail = document.createElement("small"); detail.className = "muted plugin-id"; detail.textContent = `依赖：${dependencies.map(([id, range]) => `${id} ${range}`).join("；")}`; name.append(detail); }
       state.append(status);

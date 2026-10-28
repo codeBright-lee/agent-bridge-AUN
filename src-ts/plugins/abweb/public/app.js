@@ -309,7 +309,7 @@
             status.className = `status status-${plugin.status}`;
             status.textContent = plugin.status;
             if (plugin.type === "agent")
-                type.textContent += ` · ${{ cli: "CLI", cdp: "CDP" }[plugin.manifest?.executionMode ?? ""] ?? "未声明"}`;
+                type.textContent += plugin.manifest?.executionMode === "cli" ? " · CLI" : " · 桌面";
             const dependencies = Object.entries(plugin.manifest?.dependencies ?? {});
             if (dependencies.length) {
                 const detail = document.createElement("small");

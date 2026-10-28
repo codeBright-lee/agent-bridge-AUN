@@ -23,14 +23,22 @@ test("abweb CLI 配置入口读取、保存配置且保留通道关联", async (
     structuredClone, setInterval() {}, confirm: () => false,
     fetch: async (path: string, options: any) => {
       let data: any = {};
-      if (path === "/api/plugins") data = { plugins: [{ id: "codex-cli", displayName: "Codex CLI", type: "agent", version: "1.0.0", status: "installed", path: "plugins/codex-cli", manifest: { executionMode: "cli" } }] };
+      if (path === "/api/plugins") data = { plugins: [
+        { id: "codex-cli", displayName: "Codex CLI", type: "agent", version: "1.0.0", status: "installed", path: "plugins/codex-cli", manifest: { executionMode: "cli" } },
+        { id: "qwenwork", displayName: "千问办公", type: "agent", version: "1.0.0", status: "ready", path: "plugins/qwenwork" },
+        { id: "doubao", displayName: "豆包", type: "agent", version: "1.0.0", status: "ready", path: "plugins/doubao", manifest: { executionMode: "cdp" } },
+        { id: "aun", displayName: "AUN", type: "channel", version: "1.0.0", status: "ready", path: "plugins/aun" },
+      ] };
       if (path.endsWith("/config")) { if (options.method === "PATCH") saved = JSON.parse(options.body); data = { cwd: "/原目录", aid: "existing.agentid.cn" }; }
       return { ok: true, status: 200, json: async () => data };
     },
   });
   await new Promise(resolve => setImmediate(resolve));
   const row = node("#plugins").children[0];
-  assert.match(row.children[1].textContent, /CLI/);
+  assert.equal(row.children[1].textContent, "Agent · CLI");
+  assert.equal(node("#plugins").children[1].children[1].textContent, "Agent · 桌面");
+  assert.equal(node("#plugins").children[2].children[1].textContent, "Agent · 桌面");
+  assert.equal(node("#plugins").children[3].children[1].textContent, "Channel");
   const configure = row.children.at(-1)!.children.find(child => child.textContent === "配置");
   assert.ok(configure, "CLI 插件必须提供配置按钮");
   await configure.onclick!();
