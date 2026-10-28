@@ -19,6 +19,28 @@ test("桌面程序发现支持版本子目录和安装器子目录", async () =>
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("豆包自动发现支持 LOCALAPPDATA 下的用户安装目录", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-localappdata-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const previousLocalAppData = process.env.LOCALAPPDATA;
+  try {
+    const application = join(root, "Doubao", "Application");
+    const executable = join(application, "app", "Doubao.exe");
+    await mkdir(join(application, "app"), { recursive: true });
+    await writeFile(join(application, "Doubao.exe"), "");
+    await writeFile(executable, "");
+    process.env.LOCALAPPDATA = root;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    assert.equal(await findWindowsExecutable("Doubao.exe"), executable);
+    assert.equal(await findWindowsExecutable("Doubao.exe", join(root, "missing", "Doubao.exe")), executable);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = previousLocalAppData;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("桌面程序发现优先选择较新的版本目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-versions-"));
   try {
@@ -168,4 +190,21 @@ test("豆包配置指向 launcher 时改用同级实际客户端", async () => {
     await writeFile(launcher, ""); await writeFile(client, "");
     assert.equal(await findWindowsExecutable("Doubao.exe", launcher), client);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("豆包优先使用注册表或开始菜单路径，并从启动器定位实际客户端", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-system-registration-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  try {
+    const launcher = join(root, "Application", "Doubao.exe");
+    const client = join(root, "Application", "app", "Doubao.exe");
+    await mkdir(join(root, "Application", "app"), { recursive: true });
+    await writeFile(launcher, ""); await writeFile(client, "");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const run = async (_file: string, _args: string[]) => ({ stdout: `${launcher}\r\n` });
+    assert.equal(await findWindowsExecutable("Doubao.exe", undefined, run), client);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    await rm(root, { recursive: true, force: true });
+  }
 });

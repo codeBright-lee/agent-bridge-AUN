@@ -26,3 +26,27 @@ test("npm 查询失败不阻止启动", async () => {
     assert.equal((await manager.checkPackage("demo", "1.0.0")).state, "error");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("npm 12 的单元素数组返回正确版本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-version-"));
+  try {
+    const manager = new VersionManager({ stateDir: root, npm: async () => JSON.stringify([{ version: "1.0.73", "dist-tags": { latest: "1.0.73" } }]) });
+    const status = await manager.checkPackage("mu-agent-bridge", "1.0.66");
+    assert.equal(status.state, "update-available");
+    assert.equal(status.latestVersion, "1.0.73");
+    assert.equal(JSON.parse(await readFile(join(root, "versions.json"), "utf8"))[0].latestVersion, "1.0.73");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("npm 无效返回不产生可升级版本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-version-"));
+  try {
+    for (const value of [[], [{ version: "1.0.1" }, { version: "1.0.2" }], [{ version: "invalid" }], null]) {
+      const manager = new VersionManager({ stateDir: root, npm: async () => JSON.stringify(value) });
+      const status = await manager.checkPackage("demo", "1.0.0");
+      assert.equal(status.state, "error");
+      assert.equal(status.latestVersion, undefined);
+      assert.equal(status.error, "npm 返回的版本号无效");
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
