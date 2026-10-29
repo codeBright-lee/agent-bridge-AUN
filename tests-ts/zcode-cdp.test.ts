@@ -1,24 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { randomUUID } from "node:crypto";
 import { ZcodeCdpClient, zcodeSnapshotScript } from "../src-ts/plugins/zcode/cdp-client";
+import { ZcodePlugin } from "../src-ts/plugins/zcode";
 
 function fixture() {
-  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复" };
+  type Permission = { prompt: string; labels: string[]; disabled?: boolean };
+  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined };
+  const lists = new WeakMap<Permission, any>();
+  function permissionList(): any {
+    if (!page.permission) return null;
+    const permission = page.permission;
+    if (lists.has(permission)) return lists.get(permission);
+    let selected = 0;
+    const nodes = permission.labels.map((label, index) => ({
+      innerText: `${index + 1}. ${label}`,
+      getAttribute: (name: string) => name === "aria-label" ? label : name === "aria-selected" ? String(index === selected) : name === "aria-disabled" ? String(!!permission.disabled) : name === "data-permission-option-kind" ? ["allowOnce", "allowAlways", "rejectOnce"][index] : null,
+      get disabled() { return !!permission.disabled; },
+      focus() { selected = index; },
+      click() {
+        assert.equal(selected, index, "必须先选中再确认权限");
+        page.clicked.push(label); page.permission = page.nextPermission; page.nextPermission = undefined;
+        page.running = !!page.permission;
+      },
+      closest: () => list,
+    }));
+    const list = { parentElement: { previousElementSibling: { innerText: permission.prompt } }, querySelectorAll: () => nodes };
+    lists.set(permission, list);
+    return list;
+  }
   const content = (text: string) => ({ innerText: text });
   const editor = { get innerText() { return page.draft; }, focus() {}, getAttribute: () => "true" };
   const send = { get disabled() { return !page.draft; }, getAttribute: () => null, click() {
     page.sent++;
+    if (page.sessionId === "draft") page.sessionId = "session_test";
     page.rows.push({ id: "2", role: "user", text: page.draft }, { id: "3", role: "assistant", text: page.reply });
     page.draft = "";
   } };
   const root = {
     closest: () => ({ getAttribute: () => page.running ? "true" : page.hostState }),
     querySelector(selector: string): any {
+      if (selector.includes("data-permission-option-kind")) return permissionList()?.querySelectorAll()[0] ?? null;
       if (selector === '[data-testid="v4-composer-input"]') return editor;
       if (selector === '[data-testid="v4-session-pane-workspace-main"]') return { getAttribute: () => page.sessionId };
       if (selector === '[data-testid="v4-composer-send"]') return send;
-      if (selector === '[data-testid="task-new-button"]') return { click() { page.draft = ""; page.sessionId = "draft"; page.rows = []; } };
+      if (selector === '[data-testid="task-new-button"]') return { getAttribute: () => null, click() { page.draft = ""; page.sessionId = "draft"; page.rows = []; } };
       if (selector.startsWith('[data-testid="v4-feedback-like-')) return page.completed ? {} : null;
       if (/停止|Stop|chat-loading/.test(selector)) return page.running ? {} : null;
       if (selector.includes('v4-session-quota-banner') && page.quotaError) return content(page.quotaError);
@@ -26,6 +53,7 @@ function fixture() {
       return null;
     },
     querySelectorAll(selector: string) {
+      if (selector.includes("data-permission-option-kind")) return permissionList()?.querySelectorAll() ?? [];
       if (selector !== '[data-row-id]') return [];
       return page.rows.map(row => ({
         getAttribute: (name: string) => name === "data-row-id" ? row.id : null,
@@ -38,7 +66,7 @@ function fixture() {
   const client = new ZcodeCdpClient({ timeoutMs: 50 });
   const internal = client as any;
   internal.evaluate = async (expression: string) => {
-    const value = runInNewContext(expression, { document });
+    const value = runInNewContext(expression, { document, crypto: { randomUUID } });
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   };
   internal.cdp = async (method: string, params: { text: string }) => {
@@ -228,4 +256,142 @@ test("ZCode 新建任务点击前再次检查新出现的草稿", async () => {
   };
   await assert.rejects(() => client.createTask(), /草稿/);
   assert.equal(page.draft, "用户刚输入的草稿");
+});
+
+function permissionFixture() {
+  const value = fixture();
+  const original = value.internal.evaluate;
+  let shown = false;
+  value.internal.evaluate = async (expression: string) => {
+    if (value.page.sent && !shown) {
+      shown = true;
+      value.page.running = true;
+      value.page.permission = { prompt: "需要权限\n运行命令：python 绘制图表.py", labels: ["允许", "始终允许此命令", "拒绝"] };
+    }
+    return original(expression);
+  };
+  return value;
+}
+
+test("ZCode 权限说明与编号选项先返回，不等待最终正文或自动批准", async () => {
+  const { page, client } = permissionFixture();
+  const result = await client.complete({ task: "生成测试图表", sessionId: "peer-A", timeoutMs: 1000 });
+  assert.match(result.text, /运行命令：python 绘制图表.py/);
+  assert.match(result.text, /1\. 允许\n2\. 始终允许此命令\n3\. 拒绝/);
+  assert.equal(client.pendingInteractionSessionId?.(), "peer-A");
+  assert.deepEqual(page.clicked, []);
+});
+
+test("ZCode peer 的编号或选项文字选择继续原轮次，不作为新聊天发送", async () => {
+  for (const task of ["３", "拒绝"]) {
+    const { page, client } = permissionFixture();
+    await client.complete({ task: "生成测试图表", sessionId: "peer-A", timeoutMs: 1000 });
+    assert.equal((await client.complete({ task, sessionId: "peer-A", timeoutMs: 1500 }, undefined, false, "session_test")).text, "本轮回复");
+    assert.deepEqual(page.clicked, ["拒绝"]);
+    assert.equal(page.sent, 1);
+    assert.equal(page.inserted, 1);
+    assert.equal(client.pendingInteractionSessionId?.(), undefined);
+  }
+});
+
+test("ZCode 无效选择再次返回选项，并保持等待", async () => {
+  const { page, client } = permissionFixture();
+  const first = await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  assert.deepEqual(await client.complete({ task: "随便", sessionId: "peer-A" }), first);
+  assert.deepEqual(page.clicked, []);
+  assert.equal(page.sent, 1);
+});
+
+test("ZCode 其他 peer 或话题不得确认当前权限", async () => {
+  const { page, client } = permissionFixture();
+  await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  for (const sessionId of ["peer-B", undefined]) await assert.rejects(() => client.complete({ task: "1", sessionId }), /另一个会话/);
+  assert.deepEqual(page.clicked, []);
+  assert.equal(page.sent, 1);
+});
+
+test("ZCode 选择前面板被同文案的新权限替换也拒绝确认", async () => {
+  const { page, client } = permissionFixture();
+  await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  page.permission = { ...page.permission!, labels: [...page.permission!.labels] };
+  await assert.rejects(() => client.complete({ task: "1", sessionId: "peer-A" }), /权限.*变化|权限.*不符/);
+  assert.deepEqual(page.clicked, []);
+});
+
+test("ZCode 点击权限时再次核对任务、面板与新增人工消息", async () => {
+  for (const change of ["session", "permission", "user", "draft", "disabled"]) {
+    const { page, client, internal } = permissionFixture();
+    await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+    const original = internal.evaluate;
+    internal.evaluate = async (expression: string) => {
+      if (expression.includes("option.click()")) {
+        if (change === "session") page.sessionId = "another-task";
+        if (change === "permission") page.permission = { prompt: "另一条命令", labels: ["允许", "拒绝"] };
+        if (change === "user") page.rows.push({ id: "4", role: "user", text: "桌面人工追加" });
+        if (change === "draft") page.draft = "人工草稿";
+        if (change === "disabled") page.permission!.disabled = true;
+      }
+      return original(expression);
+    };
+    await assert.rejects(() => client.complete({ task: "1", sessionId: "peer-A" }), /变化|不可用|草稿|人工|切换/);
+    assert.deepEqual(page.clicked, [], change);
+  }
+});
+
+test("ZCode 权限等待时不切换任务，同一任务无需点击恢复", async () => {
+  const { page, client } = permissionFixture();
+  await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  await client.activateConversation("session_test");
+  await assert.rejects(() => client.createTask(), /权限|确认|生成/);
+  await assert.rejects(() => client.activateConversation("other-task"), /权限|确认|生成/);
+  assert.equal(page.sessionId, "session_test");
+});
+
+test("ZCode 取消权限选择不能点击，之后仍可拒绝原权限", async () => {
+  const { page, client, internal } = permissionFixture();
+  await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  const controller = new AbortController();
+  const original = internal.evaluate;
+  internal.evaluate = async (expression: string) => {
+    const result = await original(expression);
+    if (expression.includes("option.focus()")) controller.abort(new Error("选择已取消"));
+    return result;
+  };
+  await assert.rejects(() => client.complete({ task: "1", sessionId: "peer-A", signal: controller.signal }), /取消/);
+  assert.deepEqual(page.clicked, []);
+  internal.evaluate = original;
+  assert.equal((await client.complete({ task: "3", sessionId: "peer-A", timeoutMs: 1500 })).text, "本轮回复");
+});
+
+test("ZCode 连续权限分别回传，确认后等待最终回复", async () => {
+  const { page, client } = permissionFixture();
+  await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  page.nextPermission = { prompt: "需要权限\n写入测试图片", labels: ["允许", "拒绝"] };
+  assert.match((await client.complete({ task: "3", sessionId: "peer-A", timeoutMs: 1000 })).text, /写入测试图片/);
+  assert.equal((await client.complete({ task: "拒绝", sessionId: "peer-A", timeoutMs: 1500 })).text, "本轮回复");
+  assert.deepEqual(page.clicked, ["拒绝", "拒绝"]);
+  assert.equal(page.sent, 1);
+});
+
+test("ZCode 权限被桌面人工处理后，peer 可读取原轮最终回复", async () => {
+  const { page, client } = permissionFixture();
+  await client.complete({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 });
+  page.permission = undefined;
+  page.running = false;
+  assert.equal((await client.complete({ task: "继续", sessionId: "peer-A", timeoutMs: 1500 })).text, "本轮回复");
+  assert.equal(page.sent, 1);
+});
+
+test("ZCode 插件拒绝其他 peer 后，原 peer 仍能选择且保持原任务", async () => {
+  const { page, client } = permissionFixture();
+  client.connected = () => true;
+  const plugin = new ZcodePlugin({ client });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } } as any);
+  try {
+    assert.match((await plugin.handle({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 })).text, /需要权限/);
+    await assert.rejects(() => plugin.handle({ task: "1", sessionId: "peer-B" }), /另一个会话/);
+    assert.equal((await plugin.handle({ task: "3", sessionId: "peer-A", timeoutMs: 1500 })).text, "本轮回复");
+    assert.deepEqual(page.clicked, ["拒绝"]);
+    assert.equal(page.sent, 1);
+  } finally { await plugin.deactivate("stop"); }
 });

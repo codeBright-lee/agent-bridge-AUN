@@ -5,7 +5,7 @@ import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
 
 export const zcodeManifest = {
-  id: "zcode", version: "1.0.0", displayName: "ZCode", type: "agent" as const,
+  id: "zcode", version: "1.0.1", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
