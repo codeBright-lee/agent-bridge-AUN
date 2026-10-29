@@ -16,6 +16,7 @@ const commandPath = "/api/plugins/aun/commands";
 test("AUN 图片回复使用标准附件并回到原 Peer 和话题", async () => {
   const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    storage.sendResult = { status: "delivered" };
     await receive({ from: "peer.agentid.cn", message_id: "pic-1", payload: { text: "画猫", thread_id: "topic-1" } });
     assert.equal(storage.writes.length, 1);
     assert.deepEqual(storage.writes[0].data, image.data);
@@ -25,14 +26,67 @@ test("AUN 图片回复使用标准附件并回到原 Peer 和话题", async () =
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, "peer.agentid.cn");
     assert.equal(sent[0].encrypt, true);
+    const imageUrl = `https://local.agentid.cn/${storage.writes[0].path.slice(1)}?t=Ab3xK9mZ2q`;
     assert.deepEqual(sent[0].payload, {
-      type: "image", text: "生成完成", thread_id: "topic-1", ref_message_id: "pic-1",
+      type: "image", text: `生成完成\n图片下载链接（预览不可用时）：\n${imageUrl}`, thread_id: "topic-1", ref_message_id: "pic-1",
       attachments: [{
-        owner_aid: "local.agentid.cn", bucket: "default", object_key: storage.writes[0].path.slice(1), url: `https://local.agentid.cn/${storage.writes[0].path.slice(1)}?t=Ab3xK9mZ2q`, filename: "生成图.png", content_type: "image/png",
+        owner_aid: "local.agentid.cn", bucket: "default", object_key: storage.writes[0].path.slice(1), url: imageUrl, filename: "生成图.png", content_type: "image/png",
         size_bytes: image.data.length, sha256: createHash("sha256").update(image.data).digest("hex"),
       }],
     });
   }, async (message) => { await message.replyAttachments?.([image], "生成完成"); });
+});
+
+test("AUN 图片发送失败时向原 Peer 回传受限下载链接", async () => {
+  const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    storage.sendResult = { status: "failed" };
+    await receive({ from: "peer.agentid.cn", message_id: "pic-failed-1", payload: { text: "画猫", thread_id: "topic-1" } });
+    const fallback = sent.find((item) => item.payload.type === "text");
+    assert.ok(fallback);
+    assert.match(fallback.payload.text, /图片下载链接/);
+    assert.match(fallback.payload.text, /https:\/\/local\.agentid\.cn\/shared\//);
+    assert.match(fallback.payload.text, /\?t=Ab3xK9mZ2q/);
+    assert.equal(fallback.payload.thread_id, "topic-1");
+    assert.match(fallback.payload.text, /failed/);
+  }, async (message) => { await message.replyAttachments!([image]); });
+});
+
+test("AUN 未返回附件发送状态时报告未确认并附下载链接", async () => {
+  const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    storage.sendResult = undefined;
+    await receive({ from: "peer.agentid.cn", message_id: "pic-unknown-1", payload: { text: "画猫" } });
+    const fallback = sent.find((item) => item.payload.type === "text");
+    assert.ok(fallback);
+    assert.match(fallback.payload.text, /未返回状态/);
+    assert.match(fallback.payload.text, /图片下载链接/);
+    assert.match(fallback.payload.text, /\?t=Ab3xK9mZ2q/);
+  }, async (message) => { await message.replyAttachments!([image]); });
+});
+
+test("AUN 含下载链接的失败回信加密失败时不降级明文", async () => {
+  const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    storage.sendFailure = () => true;
+    await receive({ from: "peer.agentid.cn", message_id: "pic-e2ee-1", payload: { text: "画猫", thread_id: "topic-1" } });
+    assert.equal(sent.length, 2);
+    assert.ok(sent.every((item) => item.encrypt === true));
+    assert.match(sent[1].payload.text, /图片下载链接/);
+  }, async (message) => { await message.replyAttachments!([image]); });
+});
+
+test("AUN 普通文件发送失败时也提供原文件下载链接", async () => {
+  const file = { kind: "file" as const, data: new Uint8Array([1, 2, 3]), filename: "结果.txt", contentType: "text/plain" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    storage.sendResult = { status: "failed" };
+    await receive({ from: "peer.agentid.cn", message_id: "file-failed-1", payload: { text: "生成文件", thread_id: "topic-1" } });
+    const fallback = sent.find((item) => item.payload.type === "text");
+    assert.ok(fallback);
+    assert.match(fallback.payload.text, /https:\/\/local\.agentid\.cn\/shared\/.*\?t=Ab3xK9mZ2q/);
+    assert.equal(fallback.encrypt, true);
+    assert.equal(fallback.payload.thread_id, "topic-1");
+  }, async (message) => { await message.replyAttachments!([file]); });
 });
 const commandRequest = (body: unknown) => (async function* () { yield Buffer.from(JSON.stringify(body)); })();
 const rawCommandRequest = (body: string) => (async function* () { yield Buffer.from(body); })();
@@ -107,7 +161,7 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
   const sent: any[] = [];
   const logs: string[] = [];
   const storage = {
-    writes: [] as any[], shares: [] as any[],
+    writes: [] as any[], shares: [] as any[], sendResult: { status: "delivered" },
     async writeBytes(path: string, data: Uint8Array, options: Record<string, unknown>) { this.writes.push({ path, data, options }); return { size: data.byteLength, contentType: options.contentType, sha256: createHash("sha256").update(data).digest("hex") }; },
     async stat() { throw new Error("不应读取未配置的公开对象"); },
     async readBytes() { throw new Error("不应读取未配置的公开对象"); },
@@ -122,7 +176,7 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
       storage = storage;
       on(_event: string, receive: typeof handler) { handler = receive; return { unsubscribe() {} }; }
       async connect() {} async close() {}
-      async call(_method: string, params: any) { sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } }
+      async call(_method: string, params: any) { sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } return (storage as any).sendResult; }
     },
   } as unknown as AunSdk;
   const logger = { info() {}, warn(message: string, fields?: Record<string, unknown>) { logs.push(JSON.stringify([message, fields])); }, error() {} };

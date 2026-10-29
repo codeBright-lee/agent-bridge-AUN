@@ -38,13 +38,31 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.35", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.36", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
   managementPage: "/abweb/channels/aun",
 };
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
+const successfulSendStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
+
+function attachmentDownloadLinks(refs: readonly Record<string, unknown>[]): string[] {
+  return refs.flatMap((ref) => typeof ref.url === "string" && ref.url ? [ref.url] : []);
+}
+
+function withAttachmentDownloadLinks(text: string | undefined, kind: string, refs: readonly Record<string, unknown>[]): string | undefined {
+  if (kind !== "image") return text;
+  const links = attachmentDownloadLinks(refs);
+  if (!links.length) return text;
+  return `${text || "图片已生成。"}\n图片下载链接（预览不可用时）：\n${links.join("\n")}`;
+}
+
+function withFailureDownloadLinks(text: string | undefined, refs: readonly Record<string, unknown>[]): string | undefined {
+  const links = attachmentDownloadLinks(refs);
+  if (!links.length || text?.includes("下载链接")) return text;
+  return `${text || "附件已生成。"}\n附件下载链接（消息未确认时）：\n${links.join("\n")}`;
+}
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
   const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<AunSdk>;
@@ -793,6 +811,8 @@ export class AunPlugin implements Plugin {
         let sent = 0;
         let groupsCount = 0;
         let sending = false;
+        let fallbackText: string | undefined;
+        let fallbackLinks: string[] = [];
         try {
           if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
           const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
@@ -807,12 +827,16 @@ export class AunPlugin implements Plugin {
           }
           groupsCount = groups.size;
           for (const [kind, group] of groups) {
-            const payload: Record<string, unknown> = { type: kind, text: text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), attachments: group };
+            const payloadText = withAttachmentDownloadLinks(text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), kind, group);
+            const payload: Record<string, unknown> = { type: kind, text: payloadText, attachments: group };
             if (message.threadId) payload.thread_id = message.threadId;
             if (message.messageId) payload.ref_message_id = message.messageId;
+            fallbackText = payloadText;
+            fallbackLinks = attachmentDownloadLinks(group);
             sending = true;
             // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
-            await client.call("message.send", { to: message.peerId, payload, encrypt: true });
+            const sendResult = await client.call("message.send", { to: message.peerId, payload, encrypt: true }) as { status?: unknown } | undefined;
+            if (typeof sendResult?.status !== "string" || !successfulSendStatuses.has(sendResult.status)) throw new Error(`AUN 附件发送状态未确认：${sendResult?.status === undefined ? "未返回状态" : String(sendResult.status)}`);
             this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
             sending = false;
             sent++;
@@ -821,7 +845,8 @@ export class AunPlugin implements Plugin {
           deliveryFailed = true;
           const failure = sending ? new AgentOperationError("AUN_ATTACHMENT_SEND_FAILED", "发送 AUN 附件消息（FS 上传已完成）", error) : error;
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}`, message.threadId); } catch { /* 尽力反馈 */ }
+          const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true); } catch { /* 尽力反馈 */ }
           throw failure;
         }
       },
@@ -841,13 +866,13 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async sendText(aid: string, peerId: string, text: string, threadId?: string): Promise<void> {
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false): Promise<void> {
     const payload: Record<string, unknown> = { type: "text", text };
     if (threadId) payload.thread_id = threadId;
     const params = { to: peerId, payload, encrypt: true };
     try { await this.clients.get(aid)!.client.call("message.send", params); }
     catch (error) {
-      if (!this.isE2eeError(error)) throw error;
+      if (encryptedOnly || !this.isE2eeError(error)) throw error;
       await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
     }
   }
