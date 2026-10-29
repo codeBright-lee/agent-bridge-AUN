@@ -64,3 +64,5 @@ mab aun bind assistant.agentid.cn personal-assistant
 用自然语言询问今天的工作小结时，个人助理通过 `sessions_today` 读取已归档且通过核心 `grants` 授权的记录，归档默认关闭。未归档记录和原生插件历史不会纳入该小结；显式 `/sessions today --summary` 仍按核心命令读取获 `nativeGrants` 授权的原生插件历史。其他 `/sessions list`、`show`、`summary` 命令沿用核心已有的 `grants`/`nativeGrants` 权限和快照规则。只读总结器使用核心独立的 summarizer 配置，不会调用普通 Agent 执行总结。
 
 个人助理仅支持文本输入。模型端点必须是本地管理员配置的 HTTPS 或 HTTP 地址，插件禁止跟随重定向；模型响应和工具结果都有大小及调用次数限制。
+
+子 Agent 返回的真实附件随个人助理最终回复回传，模型仅看到附件元数据；是否发送成功由通道确认。即使后续模型调用失败，已经取得的附件也会随错误说明返回。

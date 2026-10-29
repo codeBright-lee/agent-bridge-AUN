@@ -14,6 +14,40 @@ test("DSH 插件声明由通用层处理的新会话能力", () => {
   assert.equal((plugin as any).attachmentInput, true);
 });
 
+test("DSH 插件通过桌面 CDP 发送并返回真实会话标识", async () => {
+  const calls: string[] = [];
+  const client = {
+    connect: async () => { calls.push("connect"); },
+    close: () => { calls.push("close"); },
+    connected: () => true,
+    activeSession: async () => "",
+    createSession: async () => { calls.push("new"); return "dsh-session-7"; },
+    activateSession: async (id: string) => { calls.push(`select:${id}`); },
+    complete: async (request: { task: string }) => { calls.push(`send:${request.task}`); return { text: "桌面回复" }; },
+  };
+  const plugin = Reflect.construct(DshPlugin, [{ client }]) as DshPlugin;
+  await plugin.activate({ config: {} });
+  const response = await plugin.handle({ task: "CDP 历史可见性测试", sessionId: "logical-id", newSession: true });
+  assert.deepEqual(calls, ["connect", "new", "send:CDP 历史可见性测试"]);
+  assert.deepEqual(response, { text: "桌面回复", sessionId: "dsh-session-7" });
+  assert.deepEqual(await plugin.health(), { status: "ready", details: { transport: "cdp", port: 9226, connected: true } });
+  await plugin.deactivate();
+});
+
+test("DSH 插件不能在 CDP 断开时回退到后台 CLI", async () => {
+  const calls: string[] = [];
+  const client = {
+    connect: async () => { throw new Error("DSH CDP 端口不可达"); },
+    close: () => { calls.push("close"); },
+    connected: () => false,
+  };
+  const plugin = Reflect.construct(DshPlugin, [{ client }]) as DshPlugin;
+  await assert.rejects(plugin.activate({ config: {} }), /DSH CDP 端口不可达/);
+  assert.equal((await plugin.health()).status, "failed");
+  assert.deepEqual((await plugin.health()).details, { transport: "cdp", port: 9226, connected: false });
+  assert.deepEqual(calls, ["close"]);
+});
+
 function fakeSpawn(_file: string, _args: string[], _options: object): any {
   const child = new EventEmitter() as any;
   child.stdin = { end: (task: string) => { child.task = task; queueMicrotask(() => { child.stdout.emit("data", `{"type":"session","sessionId":"session-1"}\n`); child.stdout.emit("data", `{"type":"final","text":"hello from model"}\n`); child.emit("close", 0); }); } };
@@ -24,6 +58,32 @@ function fakeSpawn(_file: string, _args: string[], _options: object): any {
 test("DSH agent sends stdin and parses session and final events", async () => {
   const agent = new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn: fakeSpawn });
   assert.deepEqual(await agent.send({ task: "hi" }), { text: "hello from model", sessionId: "session-1" });
+});
+
+test("DSH 纯文字请求不追加附件处理说明", async () => {
+  let task = "";
+  const spawn = (file: string, args: string[], options: object) => {
+    const child = fakeSpawn(file, args, options);
+    const end = child.stdin.end;
+    child.stdin.end = (value: string) => { task = value; end(value); };
+    return child;
+  };
+  await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "只回答这一句" });
+  assert.equal(task, "只回答这一句");
+});
+
+test("DSH 为支持附件回复的通道提供回传目录但不声明空输入", async () => {
+  let task = "";
+  const spawn = (file: string, args: string[], options: object) => {
+    const child = fakeSpawn(file, args, options);
+    const end = child.stdin.end;
+    child.stdin.end = (value: string) => { task = value; end(value); };
+    return child;
+  };
+  await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "生成报告", attachmentOutput: true });
+  assert.match(task, /附件传输：\n\{"outputDirectory":"/);
+  assert.doesNotMatch(task, /"inputs":\[\]/);
+  assert.match(task, /写入.*outputDirectory.*present/);
 });
 
 test("DSH agent includes a session id when continuing", async () => {
@@ -175,13 +235,14 @@ test("DSH 为原附件提供可显式选择的回传文件，未 present 不自�
   assert.equal(withoutPresent.attachments, undefined);
 });
 
-test("DSH 无输入附件时仍可生成并回传文件", async () => {
+test("DSH 为支持附件回复的通道生成并回传无输入文件", async () => {
   const spawn = presentSpawn(async (block) => {
+    assert.equal(block.inputs, undefined);
     const path = join(block.outputDirectory, "result.txt");
     await (await import("node:fs/promises")).writeFile(path, "生成文件");
     return [path];
   });
-  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "创建文本文件并回传" });
+  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "创建文本文件并回传", attachmentOutput: true });
   assert.equal(Buffer.from(response.attachments![0].data).toString(), "生成文件");
 });
 
@@ -191,7 +252,7 @@ test("DSH 允许只有成功交付附件的空正文回复", async () => {
     await (await import("node:fs/promises")).writeFile(path, "附件正文");
     return [path];
   }, "completed", "");
-  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "只回传文件" });
+  const response = await new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "只回传文件", attachmentOutput: true });
   assert.equal(response.text, "");
   assert.equal(response.attachments?.length, 1);
 });
@@ -216,6 +277,7 @@ test("DSH 拒绝回传输出目录外的文件与符号链接", async () => {
 });
 
 test("DSH 拒绝回传超量和超大附件", async () => {
+  const input = { kind: "file" as const, data: Buffer.from("输入"), filename: "输入.txt", contentType: "text/plain" };
   for (const limit of ["count", "size"] as const) {
     const spawn = presentSpawn(async (block) => {
       const path = join(block.outputDirectory, "large.txt");
@@ -224,7 +286,7 @@ test("DSH 拒绝回传超量和超大附件", async () => {
       if (limit === "size") await truncate(path, 32 * 1024 * 1024 + 1);
       return limit === "count" ? Array.from({ length: 9 }, (_, index) => join(block.outputDirectory, `${index}.txt`)) : [path];
     });
-    await assert.rejects(new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "回传文件" }), /最多|大小/);
+    await assert.rejects(new DshAgent({ patchPath: "patch.yml", paths: { executable: "dsh.exe", cli: "cli.js", patch: "patch.yml" }, spawn }).send({ task: "回传文件", attachments: [input] }), /最多|大小/);
   }
 });
 
@@ -238,10 +300,6 @@ test("DSH 使用发现的真实安装路径构建 CLI 路径，启动前拒绝�
     const paths = await resolveDshPaths("patch.yml", executable);
     assert.equal(paths.executable, executable);
     assert.equal(paths.cli, join(root, "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js"));
-    const plugin = new DshPlugin();
-    await plugin.activate({ config: { executablePath: executable } });
-    assert.equal((plugin as any).agent.paths.executable, executable);
-    await plugin.deactivate();
     process.env.DSH_INSTALL_DIR = root;
     assert.equal((await resolveDshPaths("patch.yml")).executable, executable);
     await rm(executable);
@@ -253,12 +311,16 @@ test("DSH 使用发现的真实安装路径构建 CLI 路径，启动前拒绝�
 });
 
 
-test("DSH 模型排队取消立即返回，下一请求在原 CLI 关闭后继续", async () => {
-  const plugin = new DshPlugin();
+test("DSH 模型排队取消立即返回，桌面请求完成前不启动模型 CLI", async () => {
   let release!: () => void;
   const sent: unknown[] = [];
-  (plugin as any).status = "ready";
-  (plugin as any).agent = { send: async (request: any) => { sent.push(request); if (request.task === "用户任务") await new Promise<void>(resolve => { release = resolve; }); return { text: "回复", sessionId: "desktop-session" }; } };
+  const plugin = new DshPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    activeSession: async () => "desktop-session", createSession: async () => "desktop-session", activateSession: async () => undefined,
+    complete: async request => { sent.push(request); if (request.task === "用户任务") await new Promise<void>(resolve => { release = resolve; }); return { text: "回复" }; },
+  } });
+  await plugin.activate({ config: {} });
+  (plugin as any).agent = { send: async () => { throw new Error("排队取消后不应调用模型 CLI"); } };
   const running = plugin.handle({ task: "用户任务" });
   await new Promise<void>(resolve => setImmediate(resolve));
   const controller = new AbortController();
@@ -276,23 +338,36 @@ test("DSH 模型排队取消立即返回，下一请求在原 CLI 关闭后继�
   assert.deepEqual(sent, [{ task: "用户任务" }, { task: "用户续聊" }]);
 });
 
-test("DSH 模型会话在重载后恢复，普通任务不写入模型映射", async () => {
+test("DSH 模型会话在重载后恢复，普通桌面任务不调用 CLI 或写入模型映射", async () => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-model-session-"));
   const executablePath = join(directory, "DeepSeek Harness.exe");
   await writeFile(executablePath, "");
   const requests: any[] = [];
+  const desktopRequests: string[] = [];
+  const { mock } = await import("node:test");
+  const stub = mock.method(DshAgent.prototype, "send", async (request: import("../src-ts/agent").AgentRequest, modelRequest?: boolean) => {
+    assert.equal(modelRequest, true);
+    requests.push(request);
+    return { text: "模型回复", sessionId: "native-model-session" };
+  });
   try {
     for (let round = 0; round < 2; round++) {
-      const plugin = new DshPlugin();
+      const plugin = new DshPlugin({ client: {
+        connect: async () => undefined, close() {}, connected: () => true,
+        activeSession: async () => "ordinary-session", createSession: async () => "ordinary-session", activateSession: async () => undefined,
+        complete: async request => { desktopRequests.push(request.task); return { text: "桌面回复" }; },
+      } });
       await plugin.activate({ config: { executablePath }, dataDir: directory });
-      (plugin as any).agent = { send: async (request: any) => { requests.push(request); return { text: "模型回复", sessionId: "native-model-session" }; } };
       await plugin.handle({ task: "普通用户任务", sessionId: "ordinary-session" });
+      assert.equal((plugin as any).agent, undefined);
       await plugin.modelProvider.complete({ prompt: "模型提示", sessionId: "pa-logical", timeoutMs: 1000, signal: new AbortController().signal });
       await plugin.deactivate();
     }
-    assert.equal(requests[1].newSession, true);
-    assert.equal(requests[3].sessionId, "native-model-session");
-    assert.equal(requests[3].newSession, undefined);
+    assert.deepEqual(desktopRequests, ["普通用户任务", "普通用户任务"]);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].newSession, true);
+    assert.equal(requests[1].sessionId, "native-model-session");
+    assert.equal(requests[1].newSession, undefined);
     assert.deepEqual(JSON.parse(await readFile(join(directory, "model-provider-sessions.json"), "utf8")), { "pa-logical": "native-model-session" });
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  } finally { stub.mock.restore(); await rm(directory, { recursive: true, force: true }); }
 });

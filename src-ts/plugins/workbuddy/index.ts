@@ -212,7 +212,7 @@ export class WorkbuddyPlugin {
   async health(): Promise<PluginHealth> {
     if (this.client?.connected()) return { status: "ready", details: { transport: "cdp" } };
     if (this.transport !== "cdp" && this.cliPath && existsSync(this.cliPath)) return { status: "ready", details: { transport: "cli" } };
-    return { status: "failed", message: this.failure ?? "WorkBuddy 未连接", details: { transport: this.transport } };
+    return { status: "failed", message: this.failure ?? "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接", details: { transport: this.transport } };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {

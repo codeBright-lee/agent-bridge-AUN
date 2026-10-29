@@ -1,0 +1,312 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
+import { readPresentedFiles } from "../../dsh-agent";
+
+type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
+type Pending = { resolve(value: any): void; reject(error: Error): void };
+export type DshDeliveryState = { cwd: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> };
+export interface DshDesktopClient {
+  connect(): Promise<void>;
+  close(): void;
+  connected(): boolean;
+  activeSession(): Promise<string>;
+  createSession(): Promise<string>;
+  activateSession(sessionId: string): Promise<void>;
+  complete(request: AgentRequest): Promise<AgentResponse>;
+}
+export interface DshCdpOptions {
+  port?: number;
+  timeoutMs?: number;
+  connectionTimeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  webSocketFactory?: (url: string) => WebSocket;
+  readDeliveryState?(sessionId: string): Promise<DshDeliveryState>;
+}
+
+type PageState = { sessionId: string; editorText: string; conversationText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[] };
+const stateExpression = `JSON.stringify((() => {
+  const content = document.querySelector('[data-conversation-content][data-conversation-session]');
+  const editor = document.querySelector('[data-composer-input][contenteditable="true"]');
+  const transcript = [...(content?.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])') || [])].map(node => node.getAttribute('data-chat-flow-kind') === 'user' ? node.querySelector('[data-slot="conversation.user.text.node"]')?.innerText.trim() || '' : node.innerText.trim()).filter(Boolean).join('\\n\\n');
+  const labels = button => [button.getAttribute('aria-label'), button.title, button.innerText].filter(Boolean).join(' ').trim();
+  const busy = [...document.querySelectorAll('button,[role="button"]')].some(button => /停止|stop|interrupt/i.test(labels(button)) && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
+  const pending = document.querySelector('[data-composer-seat] [role="group"][aria-label*="Pending attachments"], [data-composer-seat] [role="group"][aria-label*="待发送附件"]');
+  const pendingAttachments = pending ? [...pending.querySelectorAll('[title],[alt]')].map(item => item.getAttribute('title') || item.getAttribute('alt')).filter(Boolean) : [];
+  return {
+    sessionId: content?.getAttribute('data-conversation-session') || '',
+    editorText: (editor?.innerText || '').replace(/[\\u200b\\ufeff]/g, '').trim(),
+    conversationText: transcript,
+    busy,
+    turnCount: content?.querySelectorAll('[data-turn-tail]').length || 0,
+    blank: content?.getAttribute('data-content-phase') === 'hero',
+    pendingAttachments,
+  };
+})())`;
+
+function sleep(ms: number): Promise<void> { return new Promise(resolve => setTimeout(resolve, ms)); }
+function normalize(value: string): string { return value.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " ").trim(); }
+
+export class DshCdpClient implements DshDesktopClient {
+  private readonly port: number;
+  private readonly timeoutMs: number;
+  private readonly connectionTimeoutMs: number;
+  private readonly fetchImpl: typeof fetch;
+  private readonly webSocketFactory: (url: string) => WebSocket;
+  private socket?: WebSocket;
+  private sequence = 0;
+  private readonly pending = new Map<number, Pending>();
+
+  constructor(private readonly options: DshCdpOptions = {}) {
+    this.port = options.port ?? 9226;
+    this.timeoutMs = options.timeoutMs ?? 240_000;
+    this.connectionTimeoutMs = options.connectionTimeoutMs ?? 10_000;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.webSocketFactory = options.webSocketFactory ?? (url => new WebSocket(url));
+  }
+
+  connected(): boolean { return this.socket?.readyState === 1; }
+
+  async connect(): Promise<void> {
+    if (this.connected()) return;
+    this.close();
+    const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, { signal: AbortSignal.timeout(this.connectionTimeoutMs) });
+    if (!response.ok) throw new Error(`DSH CDP /json HTTP ${response.status}`);
+    const targets = await response.json() as Target[];
+    const page = targets.find(item => item.type === "page" && item.url?.startsWith("dsh-app://app/") && item.webSocketDebuggerUrl);
+    if (!page?.webSocketDebuggerUrl) throw new Error(`未找到 DSH 桌面会话页（CDP ${this.port}）`);
+    const socket = this.webSocketFactory(page.webSocketDebuggerUrl);
+    this.socket = socket;
+    let opened = false;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("DSH CDP WebSocket 连接超时")), this.connectionTimeoutMs);
+        socket.onopen = () => { opened = true; clearTimeout(timer); resolve(); };
+        socket.onerror = () => { clearTimeout(timer); reject(new Error("DSH CDP WebSocket 连接失败")); };
+        socket.onclose = () => {
+          if (this.socket === socket) this.socket = undefined;
+          this.rejectPending(new Error("DSH CDP WebSocket 已关闭"));
+          if (!opened) { clearTimeout(timer); reject(new Error("DSH CDP WebSocket 已关闭")); }
+        };
+        socket.onerror = () => {
+          this.rejectPending(new Error("DSH CDP WebSocket 连接错误"));
+          if (!opened) { clearTimeout(timer); reject(new Error("DSH CDP WebSocket 连接失败")); }
+        };
+        socket.onmessage = event => this.onMessage(String(event.data));
+      });
+      await this.cdp("Runtime.enable");
+      await this.waitForState(state => Boolean(state.sessionId), "DSH 桌面会话输入框未就绪", this.connectionTimeoutMs);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  async activeSession(): Promise<string> { return (await this.state()).sessionId; }
+
+  async createSession(): Promise<string> {
+    const before = await this.state();
+    this.assertIdle(before, "新建会话");
+    if (before.blank && before.turnCount === 0) return before.sessionId;
+    const clicked = await this.evaluate(`(() => {
+      const labels = /^(?:新建会话|新会话|new session|new chat)$/i;
+      const button = [...document.querySelectorAll('button,[role="button"]')].find(item => {
+        const label = [item.getAttribute('aria-label'), item.title, item.innerText].filter(Boolean).join(' ').trim();
+        return labels.test(label) && !item.disabled && item.getAttribute('aria-disabled') !== 'true';
+      });
+      if (!button) return false;
+      button.click(); return true;
+    })()`);
+    if (clicked !== true) throw new Error("DSH 桌面未找到可用的新建会话入口");
+    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认");
+    if (!state.sessionId) throw new Error("DSH 未返回真实新会话标识");
+    return state.sessionId;
+  }
+
+  async activateSession(sessionId: string): Promise<void> {
+    if (!sessionId.trim()) throw new Error("DSH 会话标识不能为空");
+    const before = await this.state();
+    if (before.sessionId === sessionId) return;
+    this.assertIdle(before, "切换会话");
+    const clicked = await this.evaluate(`(() => {
+      const id = ${JSON.stringify(sessionId)};
+      const item = [...document.querySelectorAll('[data-row-key],[data-session-id],[data-session],[data-conversation-session]')]
+        .find(node => node.getAttribute('data-row-key') === 'session:' + id
+          || ['data-session-id', 'data-session', 'data-conversation-session'].some(key => node.getAttribute(key) === id));
+      const button = item?.matches('button,[role="button"],[role="treeitem"],a') ? item : item?.closest('button,[role="button"],[role="treeitem"],a');
+      if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
+      button.click(); return true;
+    })()`);
+    if (clicked !== true) throw new Error(`DSH 桌面未找到可切换的会话 ${sessionId}，未发送消息`);
+    await this.waitForState(state => state.sessionId === sessionId, "DSH 会话切换未确认，未发送消息");
+  }
+
+  async complete(request: AgentRequest): Promise<AgentResponse> {
+    if (!request.task.trim()) throw new Error("DSH 消息内容不能为空");
+    validateAttachments(request.attachments);
+    const before = await this.state();
+    if (!before.sessionId) throw new Error("DSH 当前没有可用会话");
+    this.assertIdle(before, "发送消息");
+    const deliveryBefore = request.attachmentOutput ? await this.readDeliveryState(before.sessionId) : undefined;
+    const workDirectory = request.attachments?.length ? await mkdtemp(join(tmpdir(), "agent-bridge-dsh-cdp-")) : undefined;
+    let outputDirectory: string | undefined;
+    let outputCwd: string | undefined;
+    let failed = true;
+    try {
+      if (deliveryBefore) {
+        if (!isAbsolute(deliveryBefore.cwd)) throw new Error("DSH 工作目录不是绝对路径，无法安全回传文件");
+        const cwd = await realpath(deliveryBefore.cwd);
+        const info = await lstat(cwd);
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("DSH 工作目录不是受信任的目录");
+        outputCwd = cwd;
+        outputDirectory = join(cwd, `.agent-bridge-dsh-${randomUUID()}`);
+        await mkdir(outputDirectory, { mode: 0o700 });
+        const outputRelative = relative(cwd, await realpath(outputDirectory));
+        if (outputRelative === ".." || outputRelative.startsWith(`..${sep}`) || isAbsolute(outputRelative)) throw new Error("DSH 回传目录超出工作目录");
+      }
+
+      const filenames: string[] = [];
+      if (request.attachments?.length && workDirectory) {
+        const paths: string[] = [];
+        for (const [index, item] of request.attachments.entries()) {
+          const filename = attachmentFilename(item.filename);
+          filenames.push(filename);
+          const directory = join(workDirectory, String(index));
+          await mkdir(directory, { mode: 0o700 });
+          const path = join(directory, filename);
+          await writeFile(path, item.data, { mode: 0o600, flag: "wx" });
+          paths.push(path);
+        }
+        await this.setFiles(paths);
+        await this.waitForState(state => filenames.every(filename => state.pendingAttachments.includes(filename)), "DSH 未确认收到上传附件");
+      }
+
+      let task = request.task;
+      if (filenames.length) task += `\n\n请读取本条已上传附件：${filenames.join("、")}。`;
+      if (outputDirectory) task += `\n\n如需回传文件，将文件写入 ${outputDirectory} 并调用 present 声明。`;
+      await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
+      await this.cdp("Input.insertText", { text: task });
+      const entered = await this.state();
+      if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
+      const turnCount = entered.turnCount;
+      await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+      await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+
+      const startedAt = Date.now();
+      let stable = 0;
+      let previous = "";
+      let observed = "";
+      while (Date.now() - startedAt < (request.timeoutMs ?? this.timeoutMs)) {
+        await sleep(600);
+        const state = await this.state();
+        if (state.sessionId !== before.sessionId) throw new Error("DSH 发送后会话发生变化，结果未确认且未重发");
+        if (state.conversationText.includes(task)) observed = state.conversationText;
+        const signature = `${state.turnCount}:${state.busy}:${state.conversationText}`;
+        stable = !state.busy && state.turnCount > turnCount && signature === previous ? stable + 1 : 0;
+        previous = signature;
+        if (stable >= 2 && observed) {
+          const userIndex = observed.lastIndexOf(task);
+          const reply = userIndex >= 0 ? observed.slice(userIndex + task.length).trim() : "";
+          const presented = request.attachmentOutput && deliveryBefore
+            ? (await this.readDeliveryState(before.sessionId)).presented.filter(item => item.sequence > deliveryBefore.sequence).flatMap(item => item.paths)
+            : [];
+          const attachments = outputDirectory && presented.length
+            ? await readPresentedFiles(outputDirectory, presented, outputCwd!, request.attachments ?? [])
+            : [];
+          if (!reply && !attachments.length) throw new Error("DSH 本轮历史中没有可确认的回复内容");
+          failed = false;
+          return { text: reply, ...(attachments.length ? { attachments } : {}) };
+        }
+      }
+      throw new Error(`DSH 桌面回复超时；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）`);
+    } finally {
+      if (workDirectory) await rm(workDirectory, { recursive: true, force: true });
+      if (outputDirectory) {
+        try { await rm(outputDirectory, { recursive: true, force: true }); }
+        catch (error) { if (!failed) throw error; }
+      }
+    }
+  }
+
+  close(): void {
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close();
+    this.rejectPending(new Error("DSH CDP 已关闭"));
+  }
+
+  private async setFiles(files: string[]): Promise<void> {
+    const document = await this.cdp("DOM.getDocument", { depth: -1, pierce: true });
+    const result = await this.cdp("DOM.querySelector", { nodeId: document.root.nodeId, selector: 'input[type="file"]' });
+    if (!result.nodeId) throw new Error("DSH 桌面原生附件输入控件未找到");
+    await this.cdp("DOM.setFileInputFiles", { nodeId: result.nodeId, files });
+  }
+
+  private assertIdle(state: PageState, action: string): void {
+    if (state.busy) throw new Error(`DSH 正在生成回复，不能${action}`);
+    if (state.editorText || state.pendingAttachments.length) throw new Error(`DSH 输入框有未发送内容或附件，不能${action}`);
+  }
+
+  private async state(): Promise<PageState> {
+    const value = await this.evaluate(stateExpression);
+    if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
+    const state = JSON.parse(value) as PageState;
+    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments)) throw new Error("DSH 桌面页面结构不符合预期");
+    return state;
+  }
+
+  private async waitForState(predicate: (state: PageState) => boolean, message: string, timeoutMs = this.timeoutMs): Promise<PageState> {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: unknown;
+    while (Date.now() < deadline) {
+      try { const state = await this.state(); if (predicate(state)) return state; }
+      catch (error) { lastError = error; }
+      await sleep(250);
+    }
+    throw new Error(message, lastError ? { cause: lastError } : undefined);
+  }
+
+  private async evaluate(expression: string): Promise<unknown> {
+    const result = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    if (result.exceptionDetails) throw new Error(`DSH CDP 页面执行失败：${result.exceptionDetails.text ?? result.exceptionDetails.exception?.description ?? "未知错误"}`);
+    return result.result?.value;
+  }
+
+  private async cdp(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== 1) throw new Error("DSH CDP 未连接");
+    const id = ++this.sequence;
+    const promise = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    socket.send(JSON.stringify({ id, method, params }));
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`DSH CDP ${method} 超时`)); }, this.connectionTimeoutMs); });
+      const response = await Promise.race([promise, timeout]);
+      if (response.error) throw new Error(response.error.message ?? `DSH CDP ${method} 失败`);
+      return response.result ?? {};
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  private onMessage(raw: string): void {
+    let message: any;
+    try { message = JSON.parse(raw); } catch { return; }
+    if (typeof message.id !== "number") return;
+    const pending = this.pending.get(message.id);
+    if (!pending) return;
+    this.pending.delete(message.id);
+    pending.resolve(message);
+  }
+
+  private rejectPending(error: Error): void {
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+  }
+
+  private async readDeliveryState(sessionId: string): Promise<DshDeliveryState> {
+    if (!this.options.readDeliveryState) throw new Error("DSH 附件回传需要可读取的持久化会话日志");
+    return this.options.readDeliveryState(sessionId);
+  }
+}

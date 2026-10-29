@@ -1,12 +1,14 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { abortable, AgentOperationError, type AgentRequest, type AgentResponse } from "../../agent";
-import type { ModelProviderRequest } from "../../plugin";
+import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { DshAgent } from "../../dsh-agent";
 import { resolveDshPaths } from "../../dsh-paths";
+import type { ModelProviderRequest, PluginContext, PluginHealth } from "../../plugin";
+import { resolveRuntimePort } from "../../plugin";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
+import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
 
 export const dshManifest = {
   id: "dsh",
@@ -20,6 +22,14 @@ export const dshManifest = {
 };
 
 type Status = "failed" | "ready" | "degraded";
+export interface DshPluginOptions { client?: DshDesktopClient }
+type DshPluginContext = {
+  config: Readonly<Record<string, unknown>>;
+  dataDir?: string;
+  logger?: { info?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void };
+  http?: PluginContext["http"];
+  runtime?: PluginContext["runtime"];
+};
 
 export class DshPlugin {
   readonly manifest = dshManifest;
@@ -27,17 +37,24 @@ export class DshPlugin {
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
   sessionHistory?: SessionHistoryProvider;
+  private client?: DshDesktopClient;
   private agent?: DshAgent;
+  private modelConfig: Readonly<Record<string, unknown>> = {};
+  private readonly modelSessions = new Map<string, string>();
+  private modelSessionsPath?: string;
   private status: Status = "failed";
   private message = "插件尚未启动";
   private adapter?: OpenAIAdapter;
   private activeRequests = 0;
+  private port = 9226;
   private queue: Promise<unknown> = Promise.resolve();
-  private readonly modelSessions = new Map<string, string>();
-  private modelSessionsPath?: string;
+  private readonly pendingSessions = new Set<string>();
   private unregister: Array<() => void> = [];
 
-  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; logger?: { info?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (req: unknown, res: unknown) => Promise<void> }): (() => void) | void } }): Promise<void> {
+  constructor(private readonly options: DshPluginOptions = {}) {}
+
+  async activate(context: DshPluginContext): Promise<void> {
+    this.modelConfig = context.config;
     this.modelSessions.clear();
     this.modelSessionsPath = context.dataDir ? join(context.dataDir, "model-provider-sessions.json") : undefined;
     if (this.modelSessionsPath) {
@@ -48,53 +65,101 @@ export class DshPlugin {
         for (const [key, value] of Object.entries(saved)) this.modelSessions.set(key, value as string);
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     }
-    const configured = context.config.patchPath;
-    const patchPath = typeof configured === "string" && configured.trim()
-      ? configured
-      : resolve(__dirname, "..", "..", "headless-account.patch.yml");
-    const paths = await resolveDshPaths(patchPath, typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-    this.agent = new DshAgent({ patchPath, paths });
-    context.logger?.info?.("DSH 客户端路径已确认", { executablePath: paths.executable });
+    this.port = resolveRuntimePort(context.config, context.runtime, "dsh", "DSH_CDP_PORT", 9226);
+    const sessionsRoot = typeof context.config.sessionsRoot === "string" ? context.config.sessionsRoot : undefined;
     this.sessionHistory = new DshSessionHistoryProvider({
-      sessionsRoot: typeof context.config.sessionsRoot === "string" ? context.config.sessionsRoot : undefined,
+      ...(sessionsRoot ? { sessionsRoot } : {}),
       unavailableReason: () => this.status !== "ready" ? "DSH 插件尚未就绪" : this.activeRequests ? "DSH 正在处理任务，暂不读取持久化历史" : "",
     });
-    this.adapter = new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then((result) => result.text), { model: "dsh", prefix: "/dsh/v1", onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }) });
+    this.client = this.options.client ?? new DshCdpClient({
+      port: this.port,
+      timeoutMs: typeof context.config.timeoutMs === "number" && context.config.timeoutMs > 0 ? context.config.timeoutMs : undefined,
+      connectionTimeoutMs: typeof context.config.startupTimeoutMs === "number" && context.config.startupTimeoutMs > 0 ? context.config.startupTimeoutMs : undefined,
+      readDeliveryState: sessionId => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId),
+    });
+    this.adapter = new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then(result => result.text), {
+      model: "dsh", prefix: "/dsh/v1",
+      onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }),
+    });
+    try {
+      await this.client.connect();
+      this.status = "ready";
+      this.message = "";
+    } catch (error) {
+      this.status = "failed";
+      this.message = error instanceof Error ? error.message : String(error);
+      context.logger?.error?.(this.message);
+      this.client.close();
+      throw error;
+    }
     if (context.http) {
       for (const [method, path] of [["GET", "/dsh/v1/models"], ["POST", "/dsh/v1/chat/completions"], ["OPTIONS", "/dsh/v1/chat/completions"]] as const) {
         const dispose = context.http.register({ method, path, handler: (req, res) => this.adapter!.handle(req as never, res as never) });
         if (typeof dispose === "function") this.unregister.push(dispose);
       }
     }
-    this.status = "ready";
-    this.message = "";
-    context.logger?.info?.("dsh plugin activated");
+    context.logger?.info?.("DSH 桌面 CDP 已连接", { port: this.port });
   }
 
   async deactivate(): Promise<void> {
+    this.status = "failed";
+    this.message = "插件正在停止";
     await this.queue;
     for (const dispose of this.unregister.splice(0)) dispose();
     await this.adapter?.close();
     this.adapter = undefined;
+    this.client?.close();
+    this.client = undefined;
     this.agent = undefined;
     this.sessionHistory = undefined;
+    this.pendingSessions.clear();
     this.status = "failed";
     this.message = "插件已停止";
   }
 
-  async health(): Promise<{ status: Status; message?: string; details: Record<string, unknown> }> {
-    return { status: this.status, ...(this.message ? { message: this.message } : {}), details: { adapter: "DshAgent" } };
+  async health(): Promise<PluginHealth> {
+    const connected = this.client?.connected() === true;
+    return {
+      status: connected ? "ready" : this.status === "failed" ? "failed" : "degraded",
+      ...(!connected ? { message: this.message || "DSH CDP 已断开" } : {}),
+      details: { transport: "cdp", port: this.port, connected },
+    };
+  }
+
+  async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
+    if (request.operation !== "new") throw new Error(`DSH 不支持会话操作：${String(request.operation)}`);
+    if (!request.sessionId?.trim()) throw new Error("DSH 新会话缺少 sessionId");
+    return this.enqueue(async () => {
+      this.assertConnected();
+      const sessionId = await this.client!.createSession();
+      this.pendingSessions.add(sessionId);
+      return { text: "DSH 已创建新会话", sessionId };
+    });
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
-    if (!this.agent || this.status !== "ready") throw new Error("dsh 插件未就绪");
-    const run = this.queue.then(async () => {
+    return this.enqueue(async () => {
+      this.assertConnected();
       this.activeRequests++;
-      try { return await this.agent!.send(request); }
-      finally { this.activeRequests--; }
+      try {
+        const current = await this.client!.activeSession();
+        let sessionId = request.sessionId?.trim();
+        if (request.newSession) {
+          if (sessionId && (this.pendingSessions.has(sessionId) || current === sessionId)) {
+            if (current !== sessionId) await this.client!.activateSession(sessionId);
+            this.pendingSessions.delete(sessionId);
+          } else {
+            sessionId = await this.client!.createSession();
+          }
+        } else if (sessionId) {
+          if (current !== sessionId) await this.client!.activateSession(sessionId);
+        } else {
+          sessionId = await this.client!.createSession();
+        }
+        const response = await this.client!.complete(request);
+        return { ...response, sessionId };
+      } finally { this.activeRequests--; }
     });
-    this.queue = run.then(() => undefined, () => undefined);
-    return run;
   }
 
   private async completeModelProvider(request: ModelProviderRequest): Promise<{ text: string }> {
@@ -104,7 +169,13 @@ export class DshPlugin {
       const run = this.queue.then(async () => {
         request.signal.throwIfAborted();
         stage = "连接 DSH 模型（connect）";
-        if (!this.agent || this.status !== "ready") throw new Error("DSH 插件未就绪");
+        if (this.status !== "ready") throw new Error("DSH 插件未就绪");
+        if (!this.agent) {
+          const configured = this.modelConfig.patchPath;
+          const patchPath = typeof configured === "string" && configured.trim() ? configured : resolve(__dirname, "..", "..", "headless-account.patch.yml");
+          const paths = await resolveDshPaths(patchPath, typeof this.modelConfig.executablePath === "string" ? this.modelConfig.executablePath : undefined);
+          this.agent = new DshAgent({ patchPath, paths });
+        }
         this.activeRequests++;
         try {
           const sessionId = this.modelSessions.get(request.sessionId);
@@ -136,6 +207,15 @@ export class DshPlugin {
     }
   }
 
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(work);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private assertConnected(): void {
+    if (!this.client || this.status !== "ready" || !this.client.connected()) throw new Error(this.message || `DSH CDP ${this.port} 未连接`);
+  }
 }
 
 export default DshPlugin;

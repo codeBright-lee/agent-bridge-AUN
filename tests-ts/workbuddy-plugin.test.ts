@@ -1541,3 +1541,9 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     assert.equal(launches, 2);
   } finally { stub.mock.restore(); await plugin.deactivate("stop"); }
 });
+
+test("WorkBuddy 升级后 CDP 端口未监听时提示现有桌面恢复操作", async () => {
+  const failure = new Error("fetch failed", { cause: Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" }) });
+  const client = new WorkbuddyCdpClient({ port: 19229, fetchImpl: async () => { throw failure; } });
+  await assert.rejects(() => client.connect(), (error: any) => /19229/.test(error.message) && /重启桌面/.test(error.message) && error.cause === failure);
+});

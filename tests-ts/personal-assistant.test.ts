@@ -495,7 +495,7 @@ test("Agent 任务上限与核心保持二万字符且工具结果不含附件�
   const definition = toolDefinitions().find((tool) => tool.function.name === "agents_call")!;
   assert.equal((definition.function.parameters.properties as { task: { maxLength: number } }).task.maxLength, 20_000);
   const result = await executeTool("agents_call", { id: "qwenwork", task: "处理任务" }, { ...management, callAgent: async () => ({ text: "完成", sessionId: "session-1", attachments: [{ data: new Uint8Array([1, 2, 3]), filename: "secret.txt", contentType: "text/plain", kind: "file" }], images: [{ data: new Uint8Array([4, 5]), filename: "image.png", contentType: "image/png" }] }) } as never, ["qwenwork"]);
-  assert.deepEqual(result, { text: "完成", sessionId: "session-1" });
+  assert.deepEqual(result, { text: "完成", sessionId: "session-1", attachments: [{ filename: "secret.txt", contentType: "text/plain" }], attachmentDelivery: "附件将随最终回复自动回传，由通道确认发送结果，无需模型另行读取或发送。" });
 });
 
 test("上游小于一秒的超时仍会中止请求", async () => {
@@ -520,4 +520,88 @@ test("模型异常日志不回显密钥或任意错误文字", async () => {
   await plugin.handle({ task: "查询 Agent", management } as never);
   assert.equal(logs.length, 1);
   assert.doesNotMatch(JSON.stringify(logs), /secret-value|arbitrary-provider-error/);
+});
+
+
+test("个人助理显式调用保留目标图片且不替换助理会话", async () => {
+  const plugin = new PersonalAssistantPlugin();
+  const images = [{ data: new Uint8Array([137,80,78,71,13,10,26,10]), filename: "画像.png", contentType: "image/png" }];
+  const result = await plugin.handle({ task: "/assistant agent call workbuddy 生成人像", sessionId: "助理会话", management: { ...management, callAgent: async () => ({ text: "完成", sessionId: "目标会话", images }) } as never });
+  assert.deepEqual(result.images, images);
+  assert.notEqual(result.sessionId, "目标会话");
+});
+
+test("个人助理自然语言调用回传真实附件，模型只接收附件信息且后续请求不复用附件", async () => {
+  const inputs: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_url, init) => {
+    inputs.push(JSON.parse(String(init?.body)));
+    const message = inputs.length === 1
+      ? { role: "assistant", tool_calls: [{ id: "图片调用", type: "function", function: { name: "agents_call", arguments: '{"id":"workbuddy","task":"生成画像"}' } }] }
+      : { role: "assistant", content: "完成" };
+    return new Response(JSON.stringify({ choices: [{ message }] }));
+  } });
+  await plugin.activate({ config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: ["*"], allowedAgents: ["workbuddy"] } } as never);
+  assert.equal((await plugin.health()).status, "ready");
+  const attachments = [{ kind: "file" as const, data: new TextEncoder().encode("仅回传给通道的文件正文"), filename: "结果.txt", contentType: "text/plain" }];
+  const mg = { ...management, callAgent: async () => ({ text: "已生成", attachments }) };
+  const result = await plugin.handle({ task: "调用 WorkBuddy", sessionId: "原会话", management: mg as never });
+  assert.deepEqual(result.attachments, attachments);
+  assert.match(inputs[1].messages.at(-1).content, /结果.txt/);
+  assert.match(inputs[1].messages.at(-1).content, /附件将随最终回复自动回传/);
+  assert.match(inputs[0].messages[0].content, /不能读取附件字节不代表不能回传/);
+  assert.doesNotMatch(JSON.stringify(inputs), /仅回传给通道的文件正文|\"data\"/);
+  const next = await plugin.handle({ task: "谢谢", sessionId: "原会话", management: mg as never });
+  assert.equal(next.attachments, undefined);
+});
+
+test("个人助理保存同会话上下文，隔离其他会话并在重载后保留", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-context-reload-"));
+  const inputs: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_url, init) => {
+    inputs.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已收到" } }] }));
+  } });
+  t.after(async () => { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); });
+  const ctx = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] } } as never;
+  await plugin.activate(ctx);
+  await plugin.handle({ task: "画一位成年人", sessionId: "甲", management: management as never });
+  await plugin.handle({ task: "风格要古装西域", sessionId: "甲", management: management as never });
+  assert.deepEqual(inputs[1].messages.slice(1).map((m: any) => m.content), ["画一位成年人", "已收到", "风格要古装西域"]);
+  await plugin.handle({ task: "另一个用户", sessionId: "乙", management: management as never });
+  assert.equal(inputs[2].messages.length, 2);
+  await plugin.deactivate("reload");
+  await plugin.activate(ctx);
+  await plugin.handle({ task: "重载后", sessionId: "甲", management: management as never });
+  assert.deepEqual(inputs[3].messages.slice(1).map((m: any) => m.content), ["画一位成年人", "已收到", "风格要古装西域", "已收到", "重载后"]);
+});
+
+
+test("个人助理的通配来源配置通过 Schema，未知通配形式仍拒绝", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const schema = JSON.parse(await readFile("plugins/personal-assistant/config.schema.json", "utf8"));
+  const pattern = new RegExp(schema.properties.allowedPeers.items.pattern);
+  assert.equal(pattern.test("*"), true);
+  assert.equal(pattern.test("owner.agentid.cn"), true);
+  assert.equal(pattern.test("*.agentid.cn"), false);
+});
+
+test("个人助理持久上下文按整轮裁剪并限制会话数量", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-context-limits-"));
+  const inputs: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_url, init) => {
+    inputs.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "收到" } }] }));
+  } });
+  t.after(async () => { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); });
+  await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] } } as never);
+  const send = (sessionId: string, task: string) => plugin.handle({ sessionId, task, management: management as never });
+  for (let i = 0; i < 22; i++) await send("连续", String(i));
+  assert.equal(inputs.at(-1).messages.length, 42);
+  assert.equal(inputs.at(-1).messages[1].content, "1");
+  await send("连续", "长".repeat(120_000));
+  await send("连续", "边界");
+  assert.equal(inputs.at(-1).messages.length, 2);
+  for (let i = 0; i < 129; i++) await send(String(i), "独立会话");
+  await send("0", "已淘汰");
+  assert.equal(inputs.at(-1).messages.length, 2);
 });

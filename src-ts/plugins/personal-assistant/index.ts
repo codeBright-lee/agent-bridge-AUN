@@ -1,4 +1,5 @@
-import { AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
+import { asAttachments, validateAttachments } from "../../attachments";
+import { AgentOperationError, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
 import { PersonalAssistantModelClient } from "./model-client";
@@ -138,7 +139,7 @@ export class PersonalAssistantPlugin {
     if (command?.kind === "agent-call") {
       try {
         const result = await management.callAgent(command.agentId, command.task);
-        return { text: result.text };
+        return { ...result, sessionId: request.sessionId };
       } catch { return { text: `调用 Agent ${command.agentId} 失败，请检查白名单和目标状态。` }; }
     }
     if (command?.kind === "create") {
@@ -150,6 +151,14 @@ export class PersonalAssistantPlugin {
       catch { return { text: "AUN 身份绑定失败，请检查身份、目标和权限。" }; }
     }
     if (!this.client || this.state !== "ready") return { text: "个人助理模型尚未配置，暂时无法处理请求。" };
+    const attachments: AgentAttachment[] = [];
+    const scopedManagement: RequestManagement = { ...management, callAgent: async (id, task) => {
+      const result = await management.callAgent(id, task);
+      const items = result.attachments?.length ? result.attachments : asAttachments(result.images);
+      validateAttachments([...attachments, ...items]);
+      attachments.push(...items);
+      return result;
+    } };
     const requestId = randomUUID();
     const startedAt = Date.now();
     const provider = this.context?.config.modelProvider === "plugin"
@@ -163,14 +172,14 @@ export class PersonalAssistantPlugin {
         if (ownerContext) context = `读取状态：${ownerContext.status}；缓存年龄：${ownerContext.ageMs} 毫秒。\n${ownerContext.content}`;
       } catch { /* 共享资料不可用时保留常规助理能力 */ }
       const modelSessionId = sessionKey;
-      const result = await this.client.complete(request.task, management, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId);
+      const result = await this.client.complete(request.task, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId);
       this.context?.logger?.info("个人助理请求完成", { requestId, provider, durationMs: Date.now() - startedAt });
-      return { text: result };
+      return { text: result, ...(attachments.length ? { attachments } : {}) };
     }
     catch (error) {
       const detail = modelFailure(error, provider);
       this.context?.logger?.warn("个人助理请求失败", { requestId, provider, session: sessionKey, stage: detail.stage, code: detail.code, durationMs: Date.now() - startedAt, ...(detail.message ? { error: detail.message } : {}) });
-      return { text: detail.text };
+      return { text: detail.text, ...(attachments.length ? { attachments } : {}) };
     }
   }
 }

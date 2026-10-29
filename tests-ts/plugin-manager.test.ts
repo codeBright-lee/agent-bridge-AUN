@@ -850,9 +850,11 @@ test("通道完整转发附件并兼容旧 images，缺少回复能力时明确�
     await (globalThis as any).attachmentIngress.publish(message);
     assert.equal((globalThis as any).attachmentRequest.task, "原文");
     assert.deepEqual((globalThis as any).attachmentRequest.attachments, [item]);
+    assert.equal((globalThis as any).attachmentRequest.attachmentOutput, true);
     assert.deepEqual(received, { items: [{ ...png, kind: "image" }], text: "生成结果" });
     let failureText = "";
     await assert.rejects(() => (globalThis as any).attachmentIngress.publish({ ...message, replyAttachments: undefined, reply: async (text: string) => { failureText = text; } }), /不支持附件回传/);
+    assert.equal((globalThis as any).attachmentRequest.attachmentOutput, undefined);
     assert.match(failureText, /不支持附件回传/);
   } finally {
     for (const id of ["source", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
@@ -1273,5 +1275,36 @@ test("不兼容的新托管候选不遮蔽可用内置插件", async () => {
       assert.equal(manager.get("demo")!.record.path, bundled);
       assert.equal(manager.get("demo")!.record.status, "discovered");
     } finally { await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+
+test("个人助理兼容旧 AUN 的只读身份查询，保留绑定并转交附件回传能力", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-pa-legacy-aun-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    for (const [id, type, capabilities, code] of [
+      ["aun", "channel", ["channel"], "activate:async(c)=>{globalThis.legacyPaIngress=c.ingress},identity:{list:async()=>({evolcore:['worker.agentid.cn'],muAgentBridge:['pa.agentid.cn'],localMuAgentBridge:['local.agentid.cn']})},health:async()=>({status:'ready',details:{bindings:{'worker.agentid.cn':'workbuddy'}}})"],
+      ["personal-assistant", "agent", ["chat","management"], "handle:async(r)=>{globalThis.legacyPaIdentities=await r.management.listAunIdentities();return r.management.callAgent('workbuddy',r.task)}"],
+      ["workbuddy", "agent", ["chat"], "sessionOperations:['new'],handle:async(r)=>{globalThis.legacyPaTarget=r;await r.onMessage('执行中');return {text:'完成'}}"],
+    ] as const) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, capabilities, version: "1.0.0", entry: "index.js", apiVersion: "1" }));
+      await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),${code}};`);
+    }
+    await manager.discover();
+    await manager.saveConfig("workbuddy", { executablePath: process.execPath });
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["*"], allowedAgents: ["workbuddy"] });
+    for (const id of ["workbuddy", "personal-assistant", "aun"]) await manager.start(id);
+    const replies: string[] = [];
+    await (globalThis as any).legacyPaIngress.publish({ channel: "aun", peerId: "owner.agentid.cn", agentPlugin: "personal-assistant", text: "生成图片", reply: async (s: string) => { replies.push(s); }, replyAttachments: async () => {} });
+    assert.deepEqual((globalThis as any).legacyPaIdentities, { aids: ["local.agentid.cn", "pa.agentid.cn", "worker.agentid.cn"], bindings: { "worker.agentid.cn": "workbuddy" } });
+    assert.equal((globalThis as any).legacyPaTarget.attachmentOutput, true);
+    assert.equal((globalThis as any).legacyPaTarget.management, undefined);
+    assert.deepEqual(replies, ["执行中", "完成"]);
+  } finally {
+    for (const id of ["aun", "personal-assistant", "workbuddy"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["legacyPaIngress", "legacyPaIdentities", "legacyPaTarget"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
   }
 });

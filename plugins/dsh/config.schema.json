@@ -1,9 +1,12 @@
 {
   "type": "object",
   "properties": {
-    "executablePath": { "type": "string", "description": "DeepSeek Harness 客户端路径；升级后自动重新检测" },
+    "executablePath": { "type": "string", "description": "旧配置兼容字段；CDP 插件不启动客户端" },
     "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
-    "patchPath": { "type": "string", "description": "DeepSeek Harness patch 文件路径" },
+    "patchPath": { "type": "string", "description": "旧配置兼容字段；CDP 桌面请求不读取" },
+    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9226, "description": "DSH 桌面调试端口" },
+    "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000, "description": "等待 DSH 桌面回复的超时毫秒数" },
+    "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 10000, "description": "连接 DSH 桌面调试端口的超时毫秒数" },
     "sessionsRoot": { "type": "string", "description": "DSH 官方持久化会话目录；默认使用 DSH_HOME/sessions 或用户目录下的 .dsh/sessions" }
   },
   "additionalProperties": false

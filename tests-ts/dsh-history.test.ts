@@ -50,6 +50,18 @@ test("DSH 原生日志枚举全部持久会话并读取用户/助手正文与事
   } finally { await f.close(); }
 });
 
+test("DSH 日志返回工作目录、事件序号和本轮 present 文件", async () => {
+  const f = await fixture();
+  try {
+    await f.session("delivery", [
+      event(0, "user/message", { content: [{ type: "text", text: "旧请求" }] }),
+      event(1, "deliverables/presented", { turn: 1, callId: "present-1", files: [{ path: "report.txt" }] }),
+    ]);
+    const state = await (f.provider as any).readDeliveryState("session-delivery");
+    assert.deepEqual(state, { cwd: "C:\\project", sequence: 1, presented: [{ sequence: 1, paths: ["report.txt"] }] });
+  } finally { await f.close(); }
+});
+
 test("DSH 遇到未知事件、未知代际或越界游标时显式报告不完整/拒绝", async () => {
   const f = await fixture();
   try {
