@@ -6,9 +6,9 @@ import { ZcodeCdpClient, zcodeSnapshotScript } from "../src-ts/plugins/zcode/cdp
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES } from "../src-ts/attachments";
 
-function fixture() {
+function fixture(timeoutMs = 50) {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
-  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined };
+  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
   function permissionList(): any {
     if (!page.permission) return null;
@@ -48,6 +48,11 @@ function fixture() {
   const root = {
     closest: () => ({ getAttribute: () => page.running ? "true" : page.hostState }),
     querySelector(selector: string): any {
+      if (selector.includes('[data-task-list-show-more="true"]')) return page.expanded + 1 < page.taskPages.length ? { getAttribute: () => null, click() { page.expanded++; } } : null;
+      if (selector.startsWith('[data-testid="task-item-')) {
+        const id = selector.slice('[data-testid="task-item-'.length, -2);
+        return page.taskPages.slice(0, page.expanded + 1).flat().includes(id) ? { getAttribute: () => null, click() { page.sessionId = id; } } : null;
+      }
       if (selector.includes("data-permission-option-kind")) return permissionList()?.querySelectorAll()[0] ?? null;
       if (selector === '[data-testid="v4-composer-input"]') return editor;
       if (selector === '[data-testid="v4-session-pane-workspace-main"]') return { getAttribute: () => page.sessionId };
@@ -70,7 +75,7 @@ function fixture() {
     },
   };
   const document = { querySelector: (selector: string) => selector === '[data-testid="v4-pane-shell-workspace-main"]' ? root : root.querySelector(selector) };
-  const client = new ZcodeCdpClient({ timeoutMs: 50 });
+  const client = new ZcodeCdpClient({ timeoutMs });
   const internal = client as any;
   internal.evaluate = async (expression: string) => {
     const value = runInNewContext(expression, { document, crypto: { randomUUID } });
@@ -87,6 +92,38 @@ test("ZCode 快照按真实 v4 DOM 区分用户、助手与工具行", () => {
   page.rows.push({ id: "2", role: "user", text: "请回复" }, { id: "3", role: "tool", text: "思考与工具输出" });
   const state = runInNewContext(zcodeSnapshotScript, { document });
   assert.deepEqual(JSON.parse(JSON.stringify(state.rows)), [{ id: "1", role: "assistant", text: "旧回复", finished: true }, { id: "2", role: "user", text: "请回复" }]);
+});
+
+test("ZCode 恢复被显示更多折叠的原任务，不新建或发送消息", async () => {
+  const { page, client } = fixture(1000);
+  page.taskPages = [["session_test"], ["session_other"], ["session_original"]];
+  await client.activateConversation("session_original");
+  assert.equal(page.sessionId, "session_original");
+  assert.equal(page.expanded, 2);
+  assert.equal(page.sent, 0);
+  assert.equal(page.inserted, 0);
+});
+
+test("ZCode 展开后仍无原任务时保留当前任务并报错", async () => {
+  const { page, client } = fixture(1000);
+  page.taskPages.push(["session_other"]);
+  await assert.rejects(client.activateConversation("session_missing"), /未找到原任务/);
+  assert.equal(page.expanded, 1);
+  assert.equal(page.sessionId, "session_test");
+  assert.equal(page.sent, 0);
+});
+
+test("ZCode 有草稿、生成或权限等待时不展开历史列表", async () => {
+  for (const kind of ["draft", "running", "permission"] as const) {
+    const { page, client } = fixture();
+    page.taskPages.push(["session_original"]);
+    if (kind === "draft") page.draft = "用户草稿";
+    if (kind === "running") page.running = true;
+    if (kind === "permission") page.permission = { prompt: "确认权限", labels: ["允许", "拒绝"] };
+    await assert.rejects(client.activateConversation("session_original"), /草稿|生成|权限/);
+    assert.equal(page.expanded, 0);
+    assert.equal(page.sessionId, "session_test");
+  }
 });
 
 test("ZCode 填写 Lexical 编辑器并只返回本轮助手文本", async () => {

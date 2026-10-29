@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ZcodeCdpClient } from "../src-ts/plugins/zcode/cdp-client";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
+import { AgentOperationError, errorDetails } from "../src-ts/agent";
 
 test("zcode CDP 客户端选择 zcode 页面", async () => {
   const original = globalThis.WebSocket;
@@ -89,6 +90,29 @@ test("ZCode 失败后保留原任务绑定，续聊必须恢复原任务", async
     await plugin.handle({ task: "续聊", sessionId: "peer-A" });
     assert.deepEqual(restored, ["A"]);
     assert.deepEqual(sent, ["A", "A"]);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("ZCode 会话管理失败使用自身错误码和文案，不冒充 WorkBuddy", async () => {
+  let desktop = "session_original";
+  const plugin = new ZcodePlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    createTask: async () => { desktop = "session_original"; },
+    conversationId: async () => desktop,
+    direct: async () => "回复",
+  } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } } as any);
+  try {
+    await plugin.handle({ task: "首轮", sessionId: "peer-A" });
+    desktop = "session_other";
+    await assert.rejects(plugin.handle({ task: "续聊", sessionId: "peer-A" }), error => {
+      assert.ok(error instanceof AgentOperationError);
+      assert.equal(error.code, "ZCODE_TASK_FAILED");
+      assert.equal(error.stage, "准备或恢复 ZCode 会话");
+      assert.doesNotMatch(errorDetails(error), /WorkBuddy|WORKBUDDY/);
+      assert.match(errorDetails(error), /ZCode 桌面任务已切换/);
+      return true;
+    });
   } finally { await plugin.deactivate("stop"); }
 });
 

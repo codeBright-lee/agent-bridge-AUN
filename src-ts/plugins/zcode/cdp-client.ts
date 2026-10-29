@@ -142,7 +142,11 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     if (!conversationId.trim()) throw new Error("ZCode 会话标识不能为空");
     if ((await this.snapshot()).sessionId === conversationId) return;
     const selector = `[data-testid=${JSON.stringify(`task-item-${conversationId}`)}]`;
-    if (!await this.clickIdle(selector)) throw new Error("ZCode 未找到原任务，请先在桌面任务列表中加载该任务");
+    await this.waitFor(async () => {
+      if (await this.clickIdle(selector)) return true;
+      if (!await this.clickIdle('[data-testid="conversation-section"] [data-task-list-show-more="true"]')) throw new Error("ZCode 未找到原任务，请先在桌面任务列表中加载该任务");
+      return false;
+    }, "ZCode 原任务列表展开超时");
     await this.waitFor(async () => (await this.snapshot()).sessionId === conversationId, "ZCode 原任务切换未完成");
   }
 
