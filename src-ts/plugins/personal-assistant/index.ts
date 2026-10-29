@@ -6,10 +6,11 @@ import { parseExplicitCommand, toolDefinitions } from "./tools";
 import { createRemoteAbilityClient } from "./remote-ability";
 import { createOwnerContextStore, type OwnerContextStore } from "./owner-context";
 import { claudeCliCompletion, responseSchema } from "./claude-cli-model";
+import { PersonalAssistantSessionMemory } from "./session-memory";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.3",
+  version: "1.0.4",
   type: "agent" as const,
   displayName: "个人助理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -38,6 +39,7 @@ interface Config {
 
 interface RequestWithManagement extends AgentRequest { readonly management?: RequestManagement }
 interface MinimalContext {
+  dataDir: string;
   config: Readonly<Record<string, unknown>>;
   logger?: PluginLogger;
   callModelProvider?: PluginContext["callModelProvider"];
@@ -84,8 +86,11 @@ export class PersonalAssistantPlugin {
         timeoutMs: validTimeout(config.timeoutMs),
         signal,
       })).text : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
-      this.context = { config: context.config, logger: context.logger, callModelProvider };
+      const sessionMemory = modelConfigured && typeof context.dataDir === "string" && context.dataDir
+        ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
+        : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
+      this.context = { dataDir: context.dataDir, config: context.config, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
     } catch (error) {

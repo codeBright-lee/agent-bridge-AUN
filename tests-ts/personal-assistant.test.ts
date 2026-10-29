@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AgentOperationError } from "../src-ts/agent";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
 import { executeTool, parseToolArguments, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
@@ -13,6 +16,33 @@ const management = {
   runSessionCommand: async (command: string) => `执行：${command}`,
   summarizeToday: async () => ({ supported: true, text: "今天完成了任务。", sources: [], complete: true }),
 };
+
+test("个人助理在同一 AUN 会话中恢复模型历史并隔离新会话", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-session-memory-"));
+  const requests: Array<{ messages: Array<{ role: string; content?: unknown }> }> = [];
+  let answer = 0;
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content?: unknown }> };
+    requests.push(body);
+    answer++;
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: answer === 1 ? "第一条记号 PA_FIRST" : answer === 2 ? "第二条已记住 PA_FIRST" : "新会话没有旧记号", tool_calls: [] } }] }), { status: 200 });
+  };
+  const context = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" };
+  try {
+    const first = new PersonalAssistantPlugin({ fetch: fetcher });
+    await first.activate(context as never);
+    assert.equal((await first.handle({ task: "记住 PA_FIRST", sessionId: "peer-thread", management } as never)).text, "第一条记号 PA_FIRST");
+    await first.deactivate("reload");
+
+    const resumed = new PersonalAssistantPlugin({ fetch: fetcher });
+    await resumed.activate(context as never);
+    assert.equal((await resumed.handle({ task: "请引用刚才的记号", sessionId: "peer-thread", management } as never)).text, "第二条已记住 PA_FIRST");
+    assert.deepEqual(requests[1].messages.slice(-3).map(message => [message.role, message.content]), [["user", "记住 PA_FIRST"], ["assistant", "第一条记号 PA_FIRST"], ["user", "请引用刚才的记号"]]);
+    assert.equal((await resumed.handle({ task: "新会话测试", sessionId: "peer-thread-new", management } as never)).text, "新会话没有旧记号");
+    assert.deepEqual(requests[2].messages.slice(-2).map(message => [message.role, message.content]), [["system", requests[2].messages[0].content], ["user", "新会话测试"]]);
+    await resumed.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
 
 test("个人助理保留工具调用历史并返回最终文本", async () => {
   const requests: unknown[] = [];
