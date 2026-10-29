@@ -1,0 +1,274 @@
+{
+  "sourceCommit": "869e6e8",
+  "host": "molian@192.168.31.246",
+  "scope": [
+    "agent-bridge-aun",
+    "agent-bridge-doubao",
+    "agent-bridge-dsh"
+  ],
+  "tests": {
+    "total": 834,
+    "passed": 830,
+    "failed": 0,
+    "skipped": 4,
+    "specialTotal": 257,
+    "specialPassed": 257
+  },
+  "artifacts": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.39",
+      "filename": "agent-bridge-aun-1.0.39.tgz",
+      "integrity": "sha512-9IhNOcjMErb42WCkOrTJJMktuK8leIhNDhhL3sjdJd8x5S6ffPdSod5Jib7JECoWgi8MTDp18pvtsfSEZj+TOg==",
+      "shasum": "c96e922ad68b8f4388bf4f523720908b33567cc9",
+      "sha256": "5bd43ee59e6c99a4b1d3af671ba9aa2481715fb965f5560e3ad5ef71ce776893",
+      "files": {
+        "README.md": "42bd468ba89ff38a5ae3088f0d6da4a2ba4f77e4d290a57f25b4628c13dac68f",
+        "config.schema.json": "ffb0660f11222f2b210dbda5a457d33948c6e5dba1dc05dd9c556bd1774fb231",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/aun/attachments.js": "1313d5ca0540df34fa862e00776bc3fd0ef8c583df1990f7c7bee34d5f793269",
+        "dist/src-ts/plugins/aun/certs/root.crt": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910",
+        "dist/src-ts/plugins/aun/evolcore.js": "ec6a91daad5ab60a22900b283801faaa1ec0e6e7c505f382e70ce1591937e90d",
+        "dist/src-ts/plugins/aun/index.js": "5e44c0c519c41f0a72b5dfdc96855633cc943386178f6a7bc3104a65b6bc28c2",
+        "dist/src-ts/plugins/aun/messages.js": "67a9ff4f8d5c8ac8104c82ca3532ac12cc3d6c69bd6099a1e8f4cb9bb7ea1a40",
+        "dist/src-ts/plugins/aun/public/app.js": "582f0f53420ed55a32befc4e4d4b3587596b6f1649002629d39774ea55383cc1",
+        "dist/src-ts/plugins/aun/public/index.html": "76c96aeb1ed82d176061f966757f81a38207102bdbac812955dc5153a875d70d",
+        "dist/src-ts/plugins/aun/public/style.css": "d1c01bac4d00c5e8d235fb67ff62514032c43b58e12748359861e396a2419882",
+        "package.json": "57ae3aa7eb145023314e044bcfdab6fbab33e7075b73f54dc758b37c26c4a6a7",
+        "plugin.json": "c3881f9e4d4071e7b4444237445bab849478ea30e2e1a4fd913e75749925a01a"
+      }
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.32",
+      "filename": "agent-bridge-doubao-1.0.32.tgz",
+      "integrity": "sha512-R9aeuFyyK/xdBi1MwVfPfe1lWW42WUxvo3Ux0PKyWQl+BdFzVefhDUzhv7wDDrpsL1OJIHIPEAw0h4SlTMbstQ==",
+      "shasum": "9b318be765ea12bd2158854d3d01684a08c78a74",
+      "sha256": "9019093ba9a76e79995e86790c153a7ec31d7c065b26f78e8f3bd805ea10aa75",
+      "files": {
+        "README.md": "7e5301ded28f83f1ba960eaec148a8f5a9f6a07f101f3a2c0e25800f237e9c69",
+        "config.schema.json": "5f2f7c5a6013b49e4be0f4b00983855033c11330969dd598dab1ef66aaef0c84",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/desktop-launch.js": "389095a950a013be18d83c61b0cd7fa08995df3b4e6430fd81a636f14fc5c8be",
+        "dist/src-ts/plugins/doubao/attachments.js": "f439f3689a48dfd95c17c3b5060f4fdf71fd68a57ab9a79c58446158de021d3b",
+        "dist/src-ts/plugins/doubao/cdp-client.js": "cc136c2f6d30dc0b85bd1c7022b481e36249831598462ab852ef729ea08c2643",
+        "dist/src-ts/plugins/doubao/index.js": "9ca389c7d3f4519e34f8ffce8cd4e9420bb84ffa13a2b6a6faa6d012edbf4aa7",
+        "dist/src-ts/plugins/doubao/native-task.js": "d5bfc05b721d2271acb35337e3689f7f7c5aa9915ddcf078eafe26e098f6f410",
+        "dist/src-ts/plugins/doubao/session-history.js": "0ef19d98b3af5e598ae304fadb32be24487adad8a6ce781830aa3875ab601151",
+        "package.json": "1b985bb843010eb2ba27603a3ad49e50f47eb8563a2c9be139b6452466232099",
+        "plugin.json": "c7089812770fb436c41cbb3b212973a2bd569d1d5cb6457abe380a05a9623f0f"
+      }
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.14",
+      "filename": "agent-bridge-dsh-1.0.14.tgz",
+      "integrity": "sha512-55jdGxR2gQBy7hs0YG5IFPggYe8jgTHQtS1Rc95n6twQZ1PjbYzW+IvWvCLS+VafhWCFtMmFiz63DLkF+Zqz3Q==",
+      "shasum": "40c48da5925d017a9ac189f6c273af186807a3c7",
+      "sha256": "90880b1acf70497d1eed235783c5073eed4275ecaf4fcc88d5f2171a90d88205",
+      "files": {
+        "README.md": "0e44d9385f62d4cdc7d26835dcb42b6d63274353f4ff7d5b4aceb0843e0cd7e6",
+        "config.schema.json": "e33e31d9fd0f131338f87dceda603d649673bb6819eaa71344a706fce64119c7",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/dsh-agent.js": "637d7978a67963e19cdacc3e308150dfd4837886ef53a34cd6bfa8873aacad45",
+        "dist/src-ts/dsh-paths.js": "617cc3d3a0a8dc2b40bbd59d32aae6084063e70a18aa31025685483e5650a4d3",
+        "dist/src-ts/headless-account.patch.yml": "4f29e118c7460b2afc9b2f8ed6677e64a3fe6dadb9bd9ac8a8197bb9e4c0e133",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/desktop-launch.js": "389095a950a013be18d83c61b0cd7fa08995df3b4e6430fd81a636f14fc5c8be",
+        "dist/src-ts/plugins/dsh/cdp-client.js": "57db33417ac39b29b1010b6f6c6399e2c55f7a405a2e85b25b932f20fe2698d3",
+        "dist/src-ts/plugins/dsh/index.js": "315f803e0323dcb25c1aba5d9525a3cb97aa18a42e59d1286fbdc8fea7e1964f",
+        "dist/src-ts/plugins/dsh/session-history.js": "c7919811116fd7e4570955408118aad18f82e46e4cc22702bb333715a0948bba",
+        "dist/src-ts/plugins/qwenwork/openai-adapter.js": "1664f3ef621b305f8fc966ef5622f0a073682d561b2c177d59c20fda793fc2cb",
+        "package.json": "42a90a49317b8d5c62e70718195ef17a8f73119366537be31c4de04977db6af3",
+        "plugin.json": "18e4000ab1e2f2d55c7d279f1dfa14f2a7539a1bff8ad00c5bd03fe986dc2463"
+      }
+    }
+  ],
+  "candidateDoubao": {
+    "run": "merge246-npm-candidate-da8e8c9d-5a3e-4cb8-bd88-724aa2022029",
+    "peer": "pa246-peer-1793243912248.agentid.cn",
+    "startedAt": "2026-10-29T12:24:29.709Z",
+    "exchanges": [
+      {
+        "target": "doubao246.agentid.cn",
+        "thread": "merge246-npm-candidate-da8e8c9d-5a3e-4cb8-bd88-724aa2022029-doubao",
+        "request": "发布前真实验收。请在本地电脑模式实际执行一次只读命令：node --version，然后输出 $env:COMPUTERNAME，再输出固定字符串 NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad。最终回复包含真实命令输出并记住这个字符串。不要更改配置，不修改现有文件。",
+        "response": "我来执行这些只读命令并获取真实输出。\n\n\n命令已执行完毕，全部为只读操作，未更改任何配置或文件。真实输出如下：\n\n- **node --version** → `v22.23.2`\n- **$env:COMPUTERNAME** → `DESKTOP-HANKUMD`\n- **固定字符串** → `NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad`\n\n我已记住该固定字符串 `NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad`。",
+        "messageId": "m-dac0e5de08bc4202a139bbea57fb82fd",
+        "type": "text",
+        "durationMs": 18903,
+        "attachments": []
+      },
+      {
+        "target": "doubao246.agentid.cn",
+        "thread": "merge246-npm-candidate-da8e8c9d-5a3e-4cb8-bd88-724aa2022029-doubao",
+        "request": "在同一话题继续：只回复上一轮记住的完整固定字符串，再回答17+25的结果。不要执行新的工具任务。",
+        "response": "NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad\n\n17+25 = 42",
+        "messageId": "m-ce44b2bd50c84ced845c348614c6cf3a",
+        "type": "text",
+        "durationMs": 6195,
+        "attachments": []
+      }
+    ],
+    "passed": true,
+    "marker": "NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad",
+    "thread": "merge246-npm-candidate-da8e8c9d-5a3e-4cb8-bd88-724aa2022029-doubao"
+  },
+  "candidateDoubaoNative": {
+    "conversationId": "38450225762574850",
+    "operations": [
+      {
+        "operation_type": 1,
+        "path": "",
+        "content": "",
+        "icon_url": "",
+        "icon_url_dark": "",
+        "file_type": "shell",
+        "file_content_type": "shell",
+        "header": {
+          "summary": "已执行代码 node --version; $env:COMPUTERNAME; Write-Output 'NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad'",
+          "icon_url": "https://lf3-static.bytednsdoc.com/obj/eden-cn/nulmbfnuvr/light_shellexec.png",
+          "icon_url_dark": "https://lf3-static.bytednsdoc.com/obj/eden-cn/nulmbfnuvr/dark_shellexec.png",
+          "style": 0,
+          "name": ""
+        },
+        "scene": 1,
+        "display_content": {
+          "operation": "node --version; $env:COMPUTERNAME; Write-Output 'NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad'",
+          "result": "v22.23.2\r\nDESKTOP-HANKUMD\r\nNPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad\r\n",
+          "exit_code": 0
+        }
+      }
+    ],
+    "messages": [
+      {
+        "id": "60107383986914306",
+        "agentMode": "1"
+      },
+      {
+        "id": "60131944962245122",
+        "agentMode": "1"
+      },
+      {
+        "id": "60110656547724290",
+        "agentMode": "1"
+      },
+      {
+        "id": "60132472677513474",
+        "agentMode": "1"
+      }
+    ],
+    "passed": true
+  },
+  "candidateDshMedia": {
+    "run": "merge246-generated-media-dsh-9d3088a2-e8b2-4d06-a24b-f14012b0205d",
+    "target": "dshfor246.agentid.cn",
+    "peer": "pa246-peer-1793243912248.agentid.cn",
+    "marker": "MEDIA_c9416b4d",
+    "startedAt": "2026-10-29T12:24:56.378Z",
+    "messages": [
+      {
+        "messageId": "m-3d85b5f468aa421494ba0fd942fe257b",
+        "type": "image",
+        "text": "",
+        "ref": "m-c92db5f628574d67af556df0b0406fc7",
+        "attachments": [
+          {
+            "content_type": "image/png",
+            "filename": "生成图片.png",
+            "object_key": "shared/43798ddc-dd81-402d-8386-fbf76ac61ce2/____.png",
+            "owner_aid": "dshfor246.agentid.cn",
+            "sha256": "b60f0dfcaafa0868be2a04dbf03b3ae20121d4c6ffb43ce2438c519dafa10841",
+            "size_bytes": 344
+          }
+        ]
+      },
+      {
+        "messageId": "m-918e4f21aa944a6984cdf5ffa6fe5d0d",
+        "type": "text",
+        "text": "已真实生成并验收，三个文件均已通过 present 作为附件提供：\n\n生成图片.png — 128×96 的 PNG，全部像素为绿色 RGB(0,127,0)\n生成视频.mp4 — 1.00 秒、160×90、H.264 High、yuv420p，MOOV 位于文件前部（faststart）\n生成文件.txt — 15 字节，UTF-8 无 BOM，内容严格为 MEDIA_c9416b4d 加一个 LF（末尾字节 0A）\n\n仅新建上述三个文件，未修改任何现有文件。内容校验标记：MEDIA_c9416b4d\n附件下载链接：\nhttps://dshfor246.agentid.cn/shared/43798ddc-dd81-402d-8386-fbf76ac61ce2/____.png",
+        "ref": "m-c92db5f628574d67af556df0b0406fc7"
+      },
+      {
+        "messageId": "m-45fa02fe3d964910909fbe5dc4ea4d39",
+        "type": "video",
+        "text": "已真实生成并验收，三个文件均已通过 present 作为附件提供：\n\n生成图片.png — 128×96 的 PNG，全部像素为绿色 RGB(0,127,0)\n生成视频.mp4 — 1.00 秒、160×90、H.264 High、yuv420p，MOOV 位于文件前部（faststart）\n生成文件.txt — 15 字节，UTF-8 无 BOM，内容严格为 MEDIA_c9416b4d 加一个 LF（末尾字节 0A）\n\n仅新建上述三个文件，未修改任何现有文件。内容校验标记：MEDIA_c9416b4d\n附件下载链接：\nhttps://dshfor246.agentid.cn/shared/3662d7d3-d32c-46da-b542-cdce9c4656f8/____.mp4",
+        "ref": "m-c92db5f628574d67af556df0b0406fc7",
+        "attachments": [
+          {
+            "content_type": "video/mp4",
+            "filename": "生成视频.mp4",
+            "object_key": "shared/3662d7d3-d32c-46da-b542-cdce9c4656f8/____.mp4",
+            "owner_aid": "dshfor246.agentid.cn",
+            "sha256": "3c67ae3286fc60fef814d22a11f042f589379c11d28cbab33effe7ebb5ecc588",
+            "size_bytes": 2252
+          }
+        ]
+      },
+      {
+        "messageId": "m-d621a7709470410e90f1518f54037138",
+        "type": "file",
+        "text": "已真实生成并验收，三个文件均已通过 present 作为附件提供：\n\n生成图片.png — 128×96 的 PNG，全部像素为绿色 RGB(0,127,0)\n生成视频.mp4 — 1.00 秒、160×90、H.264 High、yuv420p，MOOV 位于文件前部（faststart）\n生成文件.txt — 15 字节，UTF-8 无 BOM，内容严格为 MEDIA_c9416b4d 加一个 LF（末尾字节 0A）\n\n仅新建上述三个文件，未修改任何现有文件。内容校验标记：MEDIA_c9416b4d\n文件下载链接：\nhttps://dshfor246.agentid.cn/shared/cf7564e0-1258-4201-920f-7280aa475736/____.txt",
+        "ref": "m-c92db5f628574d67af556df0b0406fc7",
+        "attachments": [
+          {
+            "content_type": "text/plain",
+            "filename": "生成文件.txt",
+            "object_key": "shared/cf7564e0-1258-4201-920f-7280aa475736/____.txt",
+            "owner_aid": "dshfor246.agentid.cn",
+            "sha256": "39da888c41f35db833fcd13511ab5b3f9807f2a46cc07acc72fab0eec8d91aa1",
+            "size_bytes": 15
+          }
+        ]
+      }
+    ],
+    "files": [
+      {
+        "filename": "生成图片.png",
+        "type": "image",
+        "contentType": "image/png",
+        "size": 344,
+        "sha256": "b60f0dfcaafa0868be2a04dbf03b3ae20121d4c6ffb43ce2438c519dafa10841",
+        "url": "https://dshfor246.agentid.cn/shared/43798ddc-dd81-402d-8386-fbf76ac61ce2/____.png",
+        "anonymousStatus": 200,
+        "httpContentType": "image/png",
+        "disposition": "inline; filename=\"____.png\"; filename*=UTF-8''____.png"
+      },
+      {
+        "filename": "生成视频.mp4",
+        "type": "video",
+        "contentType": "video/mp4",
+        "size": 2252,
+        "sha256": "3c67ae3286fc60fef814d22a11f042f589379c11d28cbab33effe7ebb5ecc588",
+        "url": "https://dshfor246.agentid.cn/shared/3662d7d3-d32c-46da-b542-cdce9c4656f8/____.mp4",
+        "anonymousStatus": 200,
+        "httpContentType": "video/mp4",
+        "disposition": "inline; filename=\"____.mp4\"; filename*=UTF-8''____.mp4",
+        "rangeStatus": 206
+      },
+      {
+        "filename": "生成文件.txt",
+        "type": "file",
+        "contentType": "text/plain",
+        "size": 15,
+        "sha256": "39da888c41f35db833fcd13511ab5b3f9807f2a46cc07acc72fab0eec8d91aa1",
+        "url": "https://dshfor246.agentid.cn/shared/cf7564e0-1258-4201-920f-7280aa475736/____.txt",
+        "anonymousStatus": 200,
+        "httpContentType": "text/plain; charset=utf-8",
+        "disposition": "inline; filename=\"____.txt\"; filename*=UTF-8''____.txt"
+      }
+    ],
+    "passed": true,
+    "requestId": "m-c92db5f628574d67af556df0b0406fc7"
+  },
+  "published": false,
+  "automaticUpgradeVerified": false
+}
