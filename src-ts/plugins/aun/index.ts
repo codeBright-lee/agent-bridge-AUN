@@ -38,7 +38,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.37", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.38", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -53,10 +53,9 @@ function attachmentDownloadLinks(refs: readonly Record<string, unknown>[]): stri
 }
 
 function withAttachmentDownloadLinks(text: string | undefined, kind: string, refs: readonly Record<string, unknown>[]): string | undefined {
-  if (kind !== "file") return text;
   const links = attachmentDownloadLinks(refs);
   if (!links.length) return text;
-  return `${text || "文件已生成。"}\n文件下载链接：\n${links.join("\n")}`;
+  return `${text || "附件已生成。"}\n${kind === "file" ? "文件" : "附件"}下载链接：\n${links.join("\n")}`;
 }
 
 function withFailureDownloadLinks(text: string | undefined, refs: readonly Record<string, unknown>[]): string | undefined {
@@ -829,7 +828,8 @@ export class AunPlugin implements Plugin {
           groupsCount = groups.size;
           for (const [kind, group] of groups) {
             const payloadText = withAttachmentDownloadLinks(text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), kind, group);
-            const payload: Record<string, unknown> = { type: kind, text: payloadText, attachments: group };
+            // AUN 网页会隐藏带普通正文的单图卡片，图片说明需另发文本。
+            const payload: Record<string, unknown> = { type: kind, ...(kind === "image" ? {} : { text: payloadText }), attachments: group };
             if (message.threadId) payload.thread_id = message.threadId;
             if (message.messageId) payload.ref_message_id = message.messageId;
             fallbackText = payloadText;
@@ -841,6 +841,16 @@ export class AunPlugin implements Plugin {
             this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
             sending = false;
             sent++;
+            if (kind === "image" && payloadText) {
+              try {
+                const { attachments: _attachments, ...caption } = payload;
+                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText }, encrypt: true }) as { status?: unknown } | undefined;
+                if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 图片说明发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
+                this.context?.logger.info("AUN 图片说明已发送", { ...trace, stage: "发送图片说明" });
+              } catch (error) {
+                throw new AgentOperationError("AUN_ATTACHMENT_CAPTION_SEND_FAILED", "图片已发送，发送 AUN 图片说明（结果未确认，不自动重发）", error);
+              }
+            }
           }
         } catch (error) {
           deliveryFailed = true;
