@@ -269,6 +269,804 @@
     "passed": true,
     "requestId": "m-c92db5f628574d67af556df0b0406fc7"
   },
-  "published": false,
-  "automaticUpgradeVerified": false
+  "published": true,
+  "automaticUpgradeVerified": true,
+  "releaseCommit": "6f259ac",
+  "automaticUpgradeScope": "仅表示 .246 上本轮三个正式插件，不能表示远程整机或核心已全部正式升级",
+  "registryVerification": {
+    "passed": true,
+    "packages": [
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.39",
+        "integrity": "sha512-9IhNOcjMErb42WCkOrTJJMktuK8leIhNDhhL3sjdJd8x5S6ffPdSod5Jib7JECoWgi8MTDp18pvtsfSEZj+TOg==",
+        "sha256": "5bd43ee59e6c99a4b1d3af671ba9aa2481715fb965f5560e3ad5ef71ce776893",
+        "fileCount": 15,
+        "publisher": "m2lihui",
+        "verifiedAt": "2026-10-29T12:34:25.226Z"
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.32",
+        "integrity": "sha512-R9aeuFyyK/xdBi1MwVfPfe1lWW42WUxvo3Ux0PKyWQl+BdFzVefhDUzhv7wDDrpsL1OJIHIPEAw0h4SlTMbstQ==",
+        "sha256": "9019093ba9a76e79995e86790c153a7ec31d7c065b26f78e8f3bd805ea10aa75",
+        "fileCount": 13,
+        "publisher": "m2lihui",
+        "verifiedAt": "2026-10-29T12:34:28.224Z"
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.14",
+        "integrity": "sha512-55jdGxR2gQBy7hs0YG5IFPggYe8jgTHQtS1Rc95n6twQZ1PjbYzW+IvWvCLS+VafhWCFtMmFiz63DLkF+Zqz3Q==",
+        "sha256": "90880b1acf70497d1eed235783c5073eed4275ecaf4fcc88d5f2171a90d88205",
+        "fileCount": 15,
+        "publisher": "m2lihui",
+        "verifiedAt": "2026-10-29T12:34:30.448Z"
+      }
+    ]
+  },
+  "automaticUpgrade": {
+    "host": "DESKTOP-HANKUMD",
+    "startedAt": "2026-10-29T12:29:29.0955150Z",
+    "finishedAt": "2026-10-29T12:34:14.7480452Z",
+    "passed": true,
+    "daemon": [
+      {
+        "ProcessId": 16340,
+        "ParentProcessId": 3184,
+        "CommandLine": "\"C:\\Progra~1\\nodejs\\node.exe\" C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\dist\\src-ts\\cli.js start"
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "events": [
+      {
+        "time": "2026-10-29T12:34:03.318Z",
+        "message": "插件升级成功：dsh",
+        "packageName": "agent-bridge-dsh",
+        "version": "1.0.14"
+      },
+      {
+        "time": "2026-10-29T12:34:00.093Z",
+        "message": "插件升级成功：doubao",
+        "packageName": "agent-bridge-doubao",
+        "version": "1.0.32"
+      },
+      {
+        "time": "2026-10-29T12:33:56.181Z",
+        "message": "插件升级成功：aun",
+        "packageName": "agent-bridge-aun",
+        "version": "1.0.39"
+      }
+    ],
+    "runningFiles": [
+      {
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+        "files": 15,
+        "id": "aun",
+        "version": "1.0.39"
+      },
+      {
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+        "files": 13,
+        "id": "doubao",
+        "version": "1.0.32"
+      },
+      {
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+        "files": 15,
+        "id": "dsh",
+        "version": "1.0.14"
+      }
+    ]
+  },
+  "postAutomaticUpgrade": {
+    "run": "merge246-npm-after-auto-upgrade-d84e8e0d-89f6-42fd-b964-9fb051f52c27",
+    "peer": "pa246-peer-1793243912248.agentid.cn",
+    "startedAt": "2026-10-29T12:38:43.431Z",
+    "exchanges": [
+      {
+        "target": "doubao246.agentid.cn",
+        "thread": "merge246-npm-candidate-da8e8c9d-5a3e-4cb8-bd88-724aa2022029-doubao",
+        "requestId": "m-d042e023315b42a8bca02f267464ea97",
+        "nonce": "AUTO_32f9b45856d042dba37d3d445a9e272e",
+        "messageId": "m-983d3ea841fc40c3aa19d8c4c8358831",
+        "text": "NPM_DOUBAO_bf1ac74c45e64ea9a04187b7cdec5aad\n\n19+23 = 42\n\nAUTO_32f9b45856d042dba37d3d445a9e272e"
+      },
+      {
+        "target": "dshfor246.agentid.cn",
+        "thread": "merge246-generated-media-dsh-9d3088a2-e8b2-4d06-a24b-f14012b0205d",
+        "requestId": "m-8101341067c04ca8895b53bb0356b427",
+        "nonce": "AUTO_5ae5251cbbe64b61816bc99700e88089",
+        "messageId": "m-df18ee62692f47d1a62f45ced3bdfa9f",
+        "text": "此前生成文件使用的完整标记是：MEDIA_c9416b4d\n\nAUTO_5ae5251cbbe64b61816bc99700e88089"
+      }
+    ],
+    "passed": true
+  },
+  "registryVersions": {
+    "checkedAt": "2026-10-29T12:46:24Z",
+    "packages": [
+      {
+        "name": "mu-agent-bridge",
+        "version": "1.0.73",
+        "requires": null,
+        "integrity": "sha512-ZYiYm+WMjjcP8P4Ix9r1OCJQj7FA4TLRE+v1GF83xnc6GvSTPIAyqQq/mDRH9Ek2x+ToszQm8kPmg7wP4xuY9g=="
+      },
+      {
+        "name": "agent-bridge-abweb",
+        "version": "1.0.12",
+        "requires": null,
+        "integrity": "sha512-jR1C5apzaFCUnsuDPbe3t3xu3OTWDRBMU1YOGnTOYb4dTmzKKjms2k7/4vC7Tv1Ba1pIRJTx9R3p16xGST/hhw=="
+      },
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.39",
+        "requires": null,
+        "integrity": "sha512-9IhNOcjMErb42WCkOrTJJMktuK8leIhNDhhL3sjdJd8x5S6ffPdSod5Jib7JECoWgi8MTDp18pvtsfSEZj+TOg=="
+      },
+      {
+        "name": "agent-bridge-chatgpt",
+        "version": "1.0.11",
+        "requires": null,
+        "integrity": "sha512-+K/8PrBcFXcBNc5BxZR+1DHGkkPiX+B9EHpCYAtc28kfAgLwoqGio3x6D298cCMbZVw/68gf1whl8hdF6+rRjg=="
+      },
+      {
+        "name": "agent-bridge-claude-cli",
+        "version": "1.0.1",
+        "requires": {
+          "mu-agent-bridge": ">=1.0.42"
+        },
+        "integrity": "sha512-vJ1PoohGG/mUCZg3XJuuAJAZHHTX6sQQJ+QU6/EH03WjBSlbc+5r9I8fGE1tdoH4L+tLs9jhOJQ1Uk7jo9EInw=="
+      },
+      {
+        "name": "agent-bridge-codex-cli",
+        "version": "1.0.1",
+        "requires": {
+          "mu-agent-bridge": ">=1.0.42"
+        },
+        "integrity": "sha512-5sXUwilIV38lvr/DQonGkE/6pzx27hnTUZx/L3eD2nX/IdrRqmFpdEZnHf7V+2TJ1InOuDglXZBNYY8VbJGQ/g=="
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.32",
+        "requires": null,
+        "integrity": "sha512-R9aeuFyyK/xdBi1MwVfPfe1lWW42WUxvo3Ux0PKyWQl+BdFzVefhDUzhv7wDDrpsL1OJIHIPEAw0h4SlTMbstQ=="
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "version": "1.0.14",
+        "requires": {
+          "mu-agent-bridge": ">=1.0.35"
+        },
+        "integrity": "sha512-55jdGxR2gQBy7hs0YG5IFPggYe8jgTHQtS1Rc95n6twQZ1PjbYzW+IvWvCLS+VafhWCFtMmFiz63DLkF+Zqz3Q=="
+      },
+      {
+        "name": "agent-bridge-feishu",
+        "version": "1.0.7",
+        "requires": null,
+        "integrity": "sha512-+qM+1ZDcyrxNrP3S11cXvhy0J14CaO96iURvZWYxHXvKOs6mYyNg2YlyXR735Q0H8LOYyODCPnU4xzOoio9g0g=="
+      },
+      {
+        "name": "agent-bridge-pa",
+        "version": "1.0.4",
+        "requires": {
+          "mu-agent-bridge": ">=1.0.74"
+        },
+        "integrity": "sha512-NAHyeo6Lkym4ZN+CjfzR9ijNP7WebEhpi3lvh2Iv+pn5FHW6GiqnRGFjlHGNDvNBJtvjm/KzYdcgP+/rsch1aA=="
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.27",
+        "requires": null,
+        "integrity": "sha512-/s/pH/610ZweXX/mCy42qatoZysXpAUi4XrfqIUwnpzwC/JZUEERWuZ3wDGXVWDCBnrmElpaMJo9mXMoElFBtg=="
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.34",
+        "requires": null,
+        "integrity": "sha512-+w33atWFz2EXx9ac91ejx9sHjW4/C6hvaFaMqF9cEVMrKFvQ8JMYAZ2sfJ9HDG2J+xd7A0TACdUTzTFtp0Au8w=="
+      },
+      {
+        "name": "agent-bridge-zcode",
+        "version": "1.0.6",
+        "requires": null,
+        "integrity": "sha512-nFpMrPq/JFtoq62zrVp+UEvDp3nJennmMqAPGVudOBKuvTy24OuoKOTa+qR8d5YWdB0UkEk1QN5fb1c8daPnmQ=="
+      }
+    ]
+  },
+  "remoteMonitoring": {
+    "141": {
+      "time": "2026-10-29T13:21:39.1019805Z",
+      "host": "LIHUI-PC",
+      "health": {
+        "status": "ok",
+        "plugins": 12
+      },
+      "core": {
+        "packageName": "mu-agent-bridge",
+        "currentVersion": "1.0.73",
+        "latestVersion": "1.0.73",
+        "state": "latest",
+        "checkedAt": "2026-10-29T13:20:57.433Z"
+      },
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.39",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true,
+          "versionStatus": {
+            "packageName": "agent-bridge-aun",
+            "currentVersion": "1.0.39",
+            "latestVersion": "1.0.39",
+            "state": "latest",
+            "checkedAt": "2026-10-29T13:20:58.542Z"
+          }
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.32",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true,
+          "versionStatus": {
+            "packageName": "agent-bridge-doubao",
+            "currentVersion": "1.0.32",
+            "latestVersion": "1.0.32",
+            "state": "latest",
+            "checkedAt": "2026-10-29T13:20:58.026Z"
+          }
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.12",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true,
+          "versionStatus": {
+            "packageName": "agent-bridge-dsh",
+            "currentVersion": "1.0.12",
+            "latestVersion": "1.0.14",
+            "state": "update-available",
+            "checkedAt": "2026-10-29T13:20:57.306Z"
+          }
+        }
+      ],
+      "runtimeFiles": {
+        "time": "2026-10-29T13:21:06.5462640Z",
+        "host": "LIHUI-PC",
+        "packages": [
+          {
+            "id": "aun",
+            "version": "1.0.39",
+            "matched": true,
+            "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+            "fileCount": 15,
+            "status": "ready"
+          },
+          {
+            "id": "doubao",
+            "version": "1.0.32",
+            "matched": true,
+            "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "fileCount": 13,
+            "status": "ready"
+          }
+        ],
+        "blocked": [
+          {
+            "expected": "1.0.14",
+            "status": "ready",
+            "id": "dsh",
+            "version": "1.0.12"
+          }
+        ],
+        "health": {
+          "status": "ok",
+          "plugins": 12
+        }
+      },
+      "coreIntegrity": {
+        "version": "1.0.73",
+        "files": 256,
+        "root": "C:\\Users\\M2LIH\\AppData\\Local\\nvm\\v22.22.0\\node_modules\\mu-agent-bridge",
+        "matched": false,
+        "mismatches": [
+          {
+            "file": "dist/src-ts/plugins/abweb/public/app.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "dist/src-ts/plugins/workbuddy/cdp-client.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "plugins/workbuddy/dist/src-ts/plugins/workbuddy/cdp-client.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "dist/src-ts/plugins/personal-assistant/index.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "plugins/personal-assistant/dist/src-ts/plugins/personal-assistant/index.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "dist/src-ts/plugins/personal-assistant/model-client.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "plugins/personal-assistant/dist/src-ts/plugins/personal-assistant/model-client.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "dist/tests-ts/personal-assistant.test.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "dist/src-ts/version-manager.js",
+            "reason": "hash mismatch"
+          },
+          {
+            "file": "dist/tests-ts/workbuddy-plugin.test.js",
+            "reason": "hash mismatch"
+          }
+        ],
+        "time": "2026-10-29T12:49:18.3679694Z",
+        "packageName": "mu-agent-bridge"
+      },
+      "blockedReasons": [
+        "DSH 1.0.14 定时升级下载完成，启动 fetch failed 后回滚 1.0.12；DSH 桌面没有 CDP 参数，9226 无监听",
+        "个人助理 1.0.4 要求核心 >=1.0.74，不在本轮三插件范围内",
+        "核心 1.0.73 的 256 个正式文件中有 10 个不同，本次未覆盖"
+      ],
+      "recovery": {
+        "at": "2026-10-29T12:43:46Z",
+        "action": "确认旧进程及端口均不存在后启动原 mab 计划任务",
+        "evidence": "原任务日志包含 JavaScript heap out of memory 和系统资源不足",
+        "desktopProcessesStopped": false,
+        "uiHttpStatus": 200,
+        "uiCacheControl": "no-store"
+      },
+      "updatePolicy": {
+        "mode": "auto-install"
+      },
+      "upgradeLogs": [
+        {
+          "time": "2026-10-29T13:21:03.671Z",
+          "source": "插件生命周期",
+          "message": "插件已启动：dsh",
+          "fields": {
+            "version": "1.0.12"
+          }
+        },
+        {
+          "time": "2026-10-29T13:21:03.671Z",
+          "source": "插件升级",
+          "message": "插件升级失败并已回滚：dsh",
+          "fields": {
+            "packageName": "agent-bridge-dsh",
+            "error": "fetch failed"
+          }
+        },
+        {
+          "time": "2026-10-29T13:21:03.647Z",
+          "source": "插件生命周期",
+          "message": "插件启动失败：dsh",
+          "fields": {
+            "error": "fetch failed"
+          }
+        },
+        {
+          "time": "2026-10-29T13:21:03.493Z",
+          "source": "插件生命周期",
+          "message": "插件已停止：dsh",
+          "fields": {
+            "reason": "reload"
+          }
+        },
+        {
+          "time": "2026-10-29T13:21:03.419Z",
+          "source": "插件升级",
+          "message": "插件下载完成：dsh",
+          "fields": {
+            "packageName": "agent-bridge-dsh",
+            "version": "1.0.14"
+          }
+        },
+        {
+          "time": "2026-10-29T13:21:02.522Z",
+          "source": "插件升级",
+          "message": "开始下载插件：agent-bridge-dsh",
+          "fields": {
+            "version": "1.0.14"
+          }
+        },
+        {
+          "time": "2026-10-29T13:21:02.521Z",
+          "source": "插件升级",
+          "message": "开始升级插件：dsh",
+          "fields": {
+            "packageName": "agent-bridge-dsh",
+            "version": "1.0.14"
+          }
+        },
+        {
+          "time": "2026-10-29T13:16:01.243Z",
+          "source": "插件生命周期",
+          "message": "插件已启动：dsh",
+          "fields": {
+            "version": "1.0.12"
+          }
+        },
+        {
+          "time": "2026-10-29T13:16:01.243Z",
+          "source": "插件升级",
+          "message": "插件升级失败并已回滚：dsh",
+          "fields": {
+            "packageName": "agent-bridge-dsh",
+            "error": "fetch failed"
+          }
+        },
+        {
+          "time": "2026-10-29T13:16:01.226Z",
+          "source": "插件生命周期",
+          "message": "插件启动失败：dsh",
+          "fields": {
+            "error": "fetch failed"
+          }
+        },
+        {
+          "time": "2026-10-29T13:16:01.043Z",
+          "source": "插件生命周期",
+          "message": "插件已停止：dsh",
+          "fields": {
+            "reason": "reload"
+          }
+        },
+        {
+          "time": "2026-10-29T13:16:00.978Z",
+          "source": "插件升级",
+          "message": "插件下载完成：dsh",
+          "fields": {
+            "packageName": "agent-bridge-dsh",
+            "version": "1.0.14"
+          }
+        }
+      ],
+      "dshDesktop": [
+        {
+          "ProcessId": 32260,
+          "Name": "DeepSeek Harness.exe",
+          "CommandLine": "\"D:\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe\""
+        }
+      ],
+      "listeners": [
+        {
+          "LocalAddress": "0.0.0.0",
+          "LocalPort": 26107,
+          "OwningProcess": 57120
+        }
+      ],
+      "allTargetPluginsLatest": false,
+      "followUpActions": {
+        "readOnly": true,
+        "manualUpgradeRequested": false,
+        "daemonRestarted": false,
+        "desktopProcessesRestarted": false,
+        "cdpAccessed": false
+      }
+    },
+    "225": {
+      "time": "2026-10-29T13:11:26.7505130Z",
+      "host": "DESKTOP-807RE41",
+      "health": {
+        "status": "ok",
+        "plugins": 11
+      },
+      "core": {
+        "packageName": "mu-agent-bridge",
+        "currentVersion": "1.0.73",
+        "latestVersion": "1.0.73",
+        "state": "latest",
+        "checkedAt": "2026-10-29T12:49:02.882Z"
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.13",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\abweb",
+          "error": null
+        },
+        {
+          "id": "aun",
+          "version": "1.0.39",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+          "error": null
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.32",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+          "error": null
+        },
+        {
+          "id": "feishu",
+          "version": "1.0.7",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\feishu",
+          "error": null
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.27",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+          "error": null
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.34",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+          "error": null
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.12",
+          "status": "failed",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\chatgpt",
+          "error": "ChatGPT CDP 连接超时：fetch failed"
+        },
+        {
+          "id": "claude-cli",
+          "version": "1.0.2",
+          "status": "failed",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\claude-cli",
+          "error": "Error: 请配置已存在的绝对工作目录 cwd"
+        },
+        {
+          "id": "codex-cli",
+          "version": "1.0.2",
+          "status": "failed",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\codex-cli",
+          "error": "Error: 请配置已存在的绝对工作目录 cwd"
+        },
+        {
+          "id": "personal-assistant",
+          "version": "1.0.1",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\personal-assistant",
+          "error": null
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.12",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\dsh",
+          "error": null
+        }
+      ],
+      "runtimeFiles": {
+        "time": "2026-10-29T13:12:57.2997498Z",
+        "host": "DESKTOP-807RE41",
+        "packages": [
+          {
+            "id": "aun",
+            "version": "1.0.39",
+            "matched": true,
+            "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+            "fileCount": 15,
+            "status": "ready"
+          },
+          {
+            "id": "doubao",
+            "version": "1.0.32",
+            "matched": true,
+            "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "fileCount": 13,
+            "status": "ready"
+          }
+        ],
+        "blocked": [
+          {
+            "expected": "1.0.14",
+            "status": "ready",
+            "id": "dsh",
+            "version": "1.0.12"
+          }
+        ],
+        "health": {
+          "status": "ok",
+          "plugins": 11
+        }
+      },
+      "allLatest": false,
+      "blockedReasons": [
+        "DSH 1.0.14 连接失败后回滚 1.0.12，保留用户手动桌面实例及自动升级设置",
+        "个人助理 1.0.4 要求核心 >=1.0.74，不在本轮三个插件范围内"
+      ],
+      "allTargetPluginsLatest": false,
+      "observationSource": "用户要求停止操作前保留的本地快照；本次未连接或查询 .225",
+      "aunUpgradeEvidence": "AUN 1.0.39 ready，15 个文件匹配；没有完整自动升级成功日志，不认定无中断自动升级成功",
+      "earlierRecovery": {
+        "beforeUserStopInstruction": true,
+        "action": "AUN 停在 stopping 时执行 mab restart，补建 mab 登录计划任务并恢复启动认证",
+        "oldDaemonPid": 6208,
+        "newDaemonPid": 33064,
+        "desktopProcessesStopped": false,
+        "desktopTaskCancellationVerified": false
+      },
+      "userBoundary": {
+        "noFurtherHostAccess": true,
+        "preserveAutomaticUpdates": true,
+        "doNotRestartDesktopOrCdp": true
+      }
+    },
+    "246": {
+      "time": "2026-10-29T13:21:41.2876611Z",
+      "host": "DESKTOP-HANKUMD",
+      "health": {
+        "status": "ok",
+        "plugins": 12
+      },
+      "updatePolicy": {
+        "mode": "auto-install"
+      },
+      "core": {
+        "packageName": "mu-agent-bridge",
+        "currentVersion": "1.0.76",
+        "latestVersion": "1.0.73",
+        "state": "latest",
+        "checkedAt": "2026-10-29T13:18:44.522Z"
+      },
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.39",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true,
+          "versionStatus": {
+            "packageName": "agent-bridge-aun",
+            "currentVersion": "1.0.39",
+            "latestVersion": "1.0.39",
+            "state": "latest",
+            "checkedAt": "2026-10-29T13:18:44.581Z"
+          }
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.32",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true,
+          "versionStatus": {
+            "packageName": "agent-bridge-doubao",
+            "currentVersion": "1.0.32",
+            "latestVersion": "1.0.32",
+            "state": "latest",
+            "checkedAt": "2026-10-29T13:18:45.225Z"
+          }
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.14",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true,
+          "versionStatus": {
+            "packageName": "agent-bridge-dsh",
+            "currentVersion": "1.0.14",
+            "latestVersion": "1.0.14",
+            "state": "latest",
+            "checkedAt": "2026-10-29T13:18:45.751Z"
+          }
+        }
+      ],
+      "runtimeFiles": {
+        "host": "DESKTOP-HANKUMD",
+        "time": "2026-10-29T13:21:09.0130796Z",
+        "passed": true,
+        "packages": [
+          {
+            "status": "ready",
+            "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+            "files": 15,
+            "id": "aun",
+            "version": "1.0.39"
+          },
+          {
+            "status": "ready",
+            "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+            "files": 13,
+            "id": "doubao",
+            "version": "1.0.32"
+          },
+          {
+            "status": "ready",
+            "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+            "files": 15,
+            "id": "dsh",
+            "version": "1.0.14"
+          }
+        ],
+        "desktop": [
+          {
+            "ProcessId": 4980,
+            "Name": "WorkBuddy.exe"
+          },
+          {
+            "ProcessId": 1756,
+            "Name": "WorkBuddy.exe"
+          },
+          {
+            "ProcessId": 13760,
+            "Name": "WorkBuddy.exe"
+          },
+          {
+            "ProcessId": 4812,
+            "Name": "WorkBuddy.exe"
+          },
+          {
+            "ProcessId": 10796,
+            "Name": "WorkBuddy.exe"
+          },
+          {
+            "ProcessId": 11284,
+            "Name": "Doubao.exe"
+          },
+          {
+            "ProcessId": 13228,
+            "Name": "WorkBuddy.exe"
+          }
+        ],
+        "health": {
+          "status": "ok",
+          "plugins": 12
+        },
+        "core": {
+          "packageName": "mu-agent-bridge",
+          "currentVersion": "1.0.76",
+          "latestVersion": "1.0.73",
+          "state": "latest",
+          "checkedAt": "2026-10-29T13:18:44.522Z"
+        }
+      },
+      "allTargetPluginsLatest": true,
+      "followUpActions": {
+        "readOnly": true,
+        "manualUpgradeRequested": false,
+        "daemonRestarted": false,
+        "desktopProcessesRestarted": false,
+        "cdpAccessed": false
+      },
+      "coreScope": "三个插件为正式 registry 包；核心仍是 runtime-076-final 测试目录的 1.0.76，本次未更新核心"
+    }
+  },
+  "corePublished": false,
+  "recordUpdatedAt": "2026-10-29T13:23:36.365301+00:00",
+  "followUpScope": "仅只读核对 .141 与 .246 的 AUN、豆包、DSH 正式包；.225 停止操作，保留自动升级；没有手动触发升级或重启桌面进程",
+  "followUpRegistryTargets": {
+    "agent-bridge-aun": "1.0.39",
+    "agent-bridge-doubao": "1.0.32",
+    "agent-bridge-dsh": "1.0.14"
+  }
 }
