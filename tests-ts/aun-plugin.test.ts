@@ -9,6 +9,8 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
 
+import { ZcodePlugin } from "../src-ts/plugins/zcode";
+
 const commandPath = "/api/plugins/aun/commands";
 
 test("AUN 图片回复使用标准附件并回到原 Peer 和话题", async () => {
@@ -1405,4 +1407,25 @@ test("AUN 显式关联先停用所选 EvolCore Agent 并切换 ecagent，不改�
     assert.equal(calls.length, 6);
     assert.deepEqual((await plugin.health()).details?.bindings, { [selected]: "workbuddy", [local]: "dsh" });
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("ZCode 关联 AID 后接收 Peer 消息并把回复送回原话题", async () => {
+  const zcode = new ZcodePlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    createTask: async () => undefined,
+    direct: async text => `ZCode 回复：${text}`,
+  } });
+  await zcode.activate({ config: { aid: "local.agentid.cn" }, logger: { info() {}, warn() {}, error() {} } } as any);
+  try {
+    await withAunAttachmentPlugin(async (receive, sent, _storage, _logs, aun) => {
+      assert.equal((await aun.health()).details?.bindings && ((await aun.health()).details!.bindings as Record<string, string>)["local.agentid.cn"], "zcode");
+      await receive({ from: "peer.agentid.cn", message_id: "zcode-aun-1", payload: { text: "验证 ZCode", thread_id: "zcode-topic" } });
+      assert.deepEqual(sent, [{ to: "peer.agentid.cn", payload: { type: "text", text: "ZCode 回复：验证 ZCode", thread_id: "zcode-topic" }, encrypt: true }]);
+    }, async message => {
+      assert.equal(message.agentPlugin, "zcode");
+      const response = await zcode.handle({ task: message.text, sessionId: "zcode-peer" });
+      await message.reply(response.text);
+    }, { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "zcode" } });
+  } finally { await zcode.deactivate("stop"); }
 });

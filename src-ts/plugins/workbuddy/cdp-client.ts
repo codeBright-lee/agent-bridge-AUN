@@ -25,7 +25,7 @@ export interface WorkbuddyClient {
   close(): void;
   direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>;
   readonly attachmentInput?: boolean;
-  complete?(request: AgentRequest, expert?: string, newTask?: boolean): Promise<AgentResponse>;
+  complete?(request: AgentRequest, expert?: string, newTask?: boolean, expectedConversationId?: string | null): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
   activateConversation?(conversationId: string, preserveDraft?: boolean): Promise<void>;
@@ -35,7 +35,7 @@ export interface WorkbuddyClient {
   createTask?(name?: string): Promise<void>;
   claimDailyPoints?(): Promise<{ clicked: string[]; skipped: number }>;
 }
-export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; targetName?: string }
+export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
 export const chineseLocaleScript = `(() => {
@@ -52,8 +52,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   private socket?: WebSocket; private sequence = 0; private readonly pending = new Map<number, Pending>();
   private pendingInteraction?: WorkbuddyInteraction;
   private pendingInteractionCleanup?: string[];
-  private readonly port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch; private readonly targetName: string;
-  constructor(options: WorkbuddyCdpOptions = {}) { this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229"); this.timeoutMs = options.timeoutMs ?? 30_000; this.fetchImpl = options.fetchImpl ?? fetch; this.targetName = options.targetName ?? "WorkBuddy"; }
+  private readonly port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch;
+  constructor(options: WorkbuddyCdpOptions = {}) { this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229"); this.timeoutMs = options.timeoutMs ?? 30_000; this.fetchImpl = options.fetchImpl ?? fetch; }
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
   pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.sessionId; }
   async conversationId(): Promise<string | undefined> {
@@ -116,8 +116,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`);
     if (!response.ok) throw new Error(`WorkBuddy CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
-    const page = targets.find((target) => target.type === "page" && `${target.title} ${target.url}`.toLocaleLowerCase().includes(this.targetName.toLocaleLowerCase()));
-    if (!page?.webSocketDebuggerUrl) throw new Error(`未找到 ${this.targetName} 页面 target（端口 ${this.port}）`);
+    const page = targets.find((target) => target.type === "page" && /workbuddy/i.test(`${target.title} ${target.url}`));
+    if (!page?.webSocketDebuggerUrl) throw new Error(`未找到 WorkBuddy 页面 target（端口 ${this.port}）`);
     this.socket = new WebSocket(page.webSocketDebuggerUrl); this.socket.onmessage = (event) => this.onMessage(String(event.data));
     const socket = this.socket;
     socket.onclose = () => { if (this.socket === socket) this.close(); };

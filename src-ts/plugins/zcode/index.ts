@@ -1,6 +1,7 @@
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
-import { WorkbuddyCdpClient, type WorkbuddyClient } from "../workbuddy/cdp-client";
+import type { WorkbuddyClient } from "../workbuddy/cdp-client";
+import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
 
 export const zcodeManifest = {
@@ -21,8 +22,8 @@ export class ZcodePlugin {
 
   async activate(context: PluginContext): Promise<void> {
     const port = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
-    const client = this.options.client ?? new WorkbuddyCdpClient({ port, targetName: "zcode" });
-    this.delegate = new WorkbuddyPlugin({ client });
+    const client = this.options.client ?? new ZcodeCdpClient({ port });
+    this.delegate = new WorkbuddyPlugin({ client, expertSelection: false });
     await this.delegate.activate({ ...context, config: { ...context.config, transport: "cdp", cdpPort: port, autoStart: false, dailyPoints: false } });
   }
 
