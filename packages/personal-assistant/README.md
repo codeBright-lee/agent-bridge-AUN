@@ -4,7 +4,7 @@
 
 ## 配置
 
-`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 是可使用管理能力的 AUN 对端 AID 白名单，`allowedAgents` 是允许调用的 Agent 插件 ID 白名单；Agent 能力清单仍会报告其他插件，但白名单外的 Agent 标记为不可调用。两项默认都为空，不能使用通配符。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
+`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 是可使用管理能力的 AUN 对端 AID 白名单，`allowedAgents` 是允许调用的 Agent 插件 ID 白名单；Agent 能力清单仍会报告其他插件，但白名单外的 Agent 标记为不可调用。两项默认都为空；`allowedPeers` 支持 `"*"` 表示所有来源，`allowedAgents` 仍须逐项列出目标。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
 
 个人助理要求核心 `mu-agent-bridge >=1.0.37`，插件使用 Node.js 22.16 或更高版本。
 
@@ -37,4 +37,6 @@ mab aun bind assistant.agentid.cn personal-assistant
 
 用自然语言询问今天的工作小结时，个人助理通过 `sessions_today` 读取已归档且通过核心 `grants` 授权的记录，归档默认关闭。未归档记录和原生插件历史不会纳入该小结；显式 `/sessions today --summary` 仍按核心命令读取获 `nativeGrants` 授权的原生插件历史。其他 `/sessions list`、`show`、`summary` 命令沿用核心已有的 `grants`/`nativeGrants` 权限和快照规则。只读总结器使用核心独立的 summarizer 配置，不会调用普通 Agent 执行总结。
 
-个人助理仅支持文本输入。模型端点必须是本地管理员配置的 HTTPS 或 HTTP 地址，插件禁止跟随重定向；模型响应和工具结果都有大小及调用次数限制。
+个人助理接收文本任务，目标 Agent 返回的图片和文件会通过原 AUN 通道回传，模型只接收文件名和类型。相同逻辑会话保留最近 20 条、合计最多 32000 字符的短期对话；最多保留 32 个会话，插件重载或进程重启后清空。此短期上下文不属于 `/sessions` 归档。旧版 AUN 缺少管理接口时，身份列表兼容现有只读接口；创建和绑定仍要求新版管理接口。
+
+模型端点必须是本地管理员配置的 HTTPS 或 HTTP 地址，插件禁止跟随重定向；模型响应和工具结果都有大小及调用次数限制。

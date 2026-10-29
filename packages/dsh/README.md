@@ -1,13 +1,23 @@
 # DeepSeek Harness 插件
 
-供 `mu-agent-bridge` 使用的 DSH 插件。安装：`npm install -g agent-bridge-dsh`。运行前需要在本机安装并配置 DeepSeek Harness。
+此插件通过 CDP 操作 DSH 桌面输入框，桥接消息和模型回复会出现在 DSH 的会话历史中。安装：`npm install -g agent-bridge-dsh`。需要 `mu-agent-bridge >=1.0.71`、DSH 桌面版和 Node.js 22 及以上版本。
 
-1.0.6 起要求 `mu-agent-bridge >=1.0.35`，以确保新会话首轮标记传递到 DSH；旧核心发布包会把未创建的桥接会话标识当作已有 DSH 会话。
+## 启动 DSH
 
-## 版本说明
+先确认 DSH 没有正在执行的任务，再退出 DSH。使用原 Windows 用户和原桌面数据目录启动，并开启本地调试端口：
 
-1.0.6：支持统一附件输入及本轮 `present` 工具声明的文件、图片和视频回传。附件先写入隔离临时目录，并提供原样回传副本；模型须成功调用 `present` 才会发送。输出仅接受指定输出目录的直接子文件，任务结束后清理。默认 patch 会挂载 headless 原本未启用的 `present` 工具；自定义 `patchPath` 也需挂载 `@deepseek-ai/dsh-tool-present`。
+```powershell
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe" --remote-debugging-port=9226
+```
 
-文件内容由真实文件工具读取；图片理解取决于当前模型是否声明图片能力，当前默认 `deepseek-chat` 不应视为支持图片或视频理解。视频仍可按原字节复制回传，不提供图片或视频生成接口。
+端口只监听本机回环地址。插件不会代为启动或重启 DSH；端口未开启、连接的不是 DSH 会话页或桌面断连时，请求会明确失败，不会回退后台 CLI。
 
-单个附件最多 32 MiB，每条最多 8 个、总计 64 MiB。回传文件保留已匹配原附件的 MIME，其他产物按图片签名或常见扩展名识别；未知类型使用 `application/octet-stream`。
+## 配置
+
+默认调试端口为 `9226`，可在插件配置中用 `cdpPort` 修改。`timeoutMs` 默认 `240000`，表示等待回复的毫秒数。`sessionsRoot` 默认读取 `DSH_HOME/sessions`，未设置 `DSH_HOME` 时读取 `%USERPROFILE%\\.dsh\\sessions`。
+
+`executablePath` 和 `patchPath` 是旧版本配置兼容字段，当前 CDP 请求不使用它们。
+
+## 文件和图片
+
+普通文字会原样发送，不追加附件处理说明。收到真实文件或图片时，插件通过 DSH 原生上传控件附加到消息；文件读写仍由 DSH 当前模型、工具权限和工作区决定。对于支持附件回传的 AUN 通道，插件仅回传本轮成功 `present` 且位于临时输出目录中的文件，完成后清理临时文件。单个附件最多 32 MiB，每条最多 8 个、总计 64 MiB。

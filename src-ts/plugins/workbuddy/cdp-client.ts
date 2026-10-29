@@ -110,7 +110,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async connect(): Promise<void> {
     if (this.connected()) return;
     this.close();
-    const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`);
+    let response: Response;
+    try { response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`); }
+    catch (error) { throw new Error(`WorkBuddy CDP 连接失败（端口 ${this.port}）；桌面升级后请在后台使用“重启桌面”恢复连接`, { cause: error }); }
     if (!response.ok) throw new Error(`WorkBuddy CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
     const page = targets.find((target) => target.type === "page" && /workbuddy/i.test(`${target.title} ${target.url}`));

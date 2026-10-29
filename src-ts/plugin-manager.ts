@@ -320,9 +320,9 @@ export class PluginManager {
               const response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
-                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && config.allowedPeers.includes(message.peerId)
-                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId) : undefined;
-                const request: import("./agent").AgentRequest = { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(ability ? { management: ability } : {}) };
+                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
+                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { onMessage, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
+                const request: import("./agent").AgentRequest = { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
                 const issued = ability ? this.issuedManagement.get(ability) : undefined;
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
@@ -438,7 +438,7 @@ export class PluginManager {
       ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
   }
-  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string): RequestManagement {
+  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput">): RequestManagement {
     const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;
     const checkActive = () => {
       const current = this.plugins.get(pluginId);
@@ -451,7 +451,7 @@ export class PluginManager {
       const config = await this.config(pluginId);
       checkActive();
       const peers = Array.isArray(config.allowedPeers) ? config.allowedPeers : [];
-      if (!peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
+      if (!peers.includes("*") && !peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
       if (agentId !== undefined) {
         const agents = Array.isArray(config.allowedAgents) ? config.allowedAgents : [];
         if (!agents.includes(agentId)) throw new AgentError("目标 Agent 不在允许列表中");
@@ -505,12 +505,30 @@ export class PluginManager {
         const sessionId = id === "workbuddy" && target.instance?.sessionOperations?.includes("new")
           ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
           : undefined;
-        const response = await this.handle(id, { task, ...(sessionId ? { sessionId } : {}) });
+        const response = await this.handle(id, { task, ...output, ...(sessionId ? { sessionId } : {}) });
         if (loaded.instance !== this.plugins.get(pluginId)?.instance) throw new AgentError("管理插件已重载");
         await allowed(id);
         return response;
       },
-      listAunIdentities: async () => { await allowed(); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.list(); await allowed(); return result; },
+      listAunIdentities: async () => {
+        await allowed();
+        const aun = this.plugins.get("aun")?.instance;
+        let result: unknown;
+        if (aun?.aunManagement) result = await aun.aunManagement.list();
+        else if (aun?.identity) {
+          // 旧 AUN 只有身份列表和健康绑定；兼容只读查询，不开放创建或绑定操作。
+          const groups = await aun.identity.list();
+          const health = await aun.health();
+          const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+          const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? [])])].filter(aid => aidPattern.test(aid)).sort();
+          const raw = health.details?.bindings;
+          const bindings = raw && typeof raw === "object" && !Array.isArray(raw)
+            ? Object.fromEntries(Object.entries(raw).filter(([aid, id]) => aidPattern.test(aid) && typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id))) : {};
+          result = { aids, bindings };
+        } else throw new AgentError("AUN 身份管理不可用");
+        await allowed();
+        return result;
+      },
       createAunIdentity: async input => { await allowed(); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.create(input); await allowed(); return result; },
       bindAunIdentity: async input => { await allowed(input.agentId); const target = this.plugins.get(input.agentId); if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready") throw new AgentError("只能关联已就绪的 Agent 插件"); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.bind(input); await allowed(input.agentId); return result; },
       runSessionCommand: async command => { await allowed(); if (typeof command !== "string" || command.length > 2_000 || !/^\/sessions(?:\s|$)/.test(command.trimStart())) throw new AgentError("仅支持 /sessions 只读命令"); const result = await this.sessionManagement.command(command, { source, sessionId: logicalSessionId }); await allowed(); if (result === undefined) throw new AgentError("不支持的 /sessions 命令"); return result; },

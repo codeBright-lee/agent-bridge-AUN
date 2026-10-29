@@ -68,6 +68,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       const result = await management.callAgent(String(args.id), String(args.task));
       return {
         text: result.text,
+        ...((result.attachments?.length || result.images?.length) ? { attachments: (result.attachments?.length ? result.attachments : result.images)!.map(({ filename, contentType }) => ({ filename, contentType })), attachmentDelivery: "附件将随最终回复自动回传，由通道确认发送结果，无需模型另行读取或发送。" } : {}),
         ...(result.sessionId ? { sessionId: result.sessionId } : {}),
       };
     }

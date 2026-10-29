@@ -1,4 +1,6 @@
-import type { AgentRequest, AgentResponse } from "../../agent";
+import { asAttachments, validateAttachments } from "../../attachments";
+import type { ModelMessage } from "./model-client";
+import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import type { PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
 import { PersonalAssistantModelClient } from "./model-client";
 import { parseExplicitCommand } from "./tools";
@@ -49,6 +51,7 @@ export class PersonalAssistantPlugin {
   private readonly fetcher?: typeof fetch;
   private ownerContext?: OwnerContextStore;
   private readonly threads = new Map<string, string>();
+  private readonly histories = new Map<string, ModelMessage[]>();
 
   constructor(options: { fetch?: typeof fetch } = {}) { this.fetcher = options.fetch; }
 
@@ -57,7 +60,7 @@ export class PersonalAssistantPlugin {
     const config = context.config as Config;
     try {
       const endpoint = validEndpoint(config.endpoint);
-      if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(isAid) || !config.allowedAgents.every(isPluginId)) throw new Error("allowedPeers 或 allowedAgents 配置无效");
+      if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(isPluginId)) throw new Error("allowedPeers 或 allowedAgents 配置无效");
       if (config.modelProvider !== undefined && !["openai", "claude-cli"].includes(config.modelProvider)) throw new Error("不支持该模型来源");
       const claudeMode = config.modelProvider === "claude-cli";
       if (claudeMode && context.modelInputGuard !== true) throw new Error("当前核心不支持安全的 Claude 模型调用，请升级核心");
@@ -70,6 +73,7 @@ export class PersonalAssistantPlugin {
         ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), ecPath: validEcPath(config.ecPath) })
         : undefined;
       this.threads.clear();
+      this.histories.clear();
       this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
       this.state = "ready";
       this.stateMessage = "";
@@ -85,6 +89,7 @@ export class PersonalAssistantPlugin {
     this.client = undefined;
     this.ownerContext = undefined;
     this.threads.clear();
+    this.histories.clear();
     this.context = undefined;
     this.state = "failed";
     this.stateMessage = "插件已停止";
@@ -113,7 +118,7 @@ export class PersonalAssistantPlugin {
     if (command?.kind === "agent-call") {
       try {
         const result = await management.callAgent(command.agentId, command.task);
-        return { text: result.text };
+        return { ...result, sessionId: request.sessionId };
       } catch { return { text: `调用 Agent ${command.agentId} 失败，请检查白名单和目标状态。` }; }
     }
     if (command?.kind === "create") {
@@ -125,17 +130,34 @@ export class PersonalAssistantPlugin {
       catch { return { text: "AUN 身份绑定失败，请检查身份、目标和权限。" }; }
     }
     if (!this.client || this.state !== "ready") return { text: "个人助理模型尚未配置，暂时无法处理请求。" };
+    const attachments: AgentAttachment[] = [];
+    const scopedManagement: RequestManagement = { ...management, callAgent: async (id, task) => {
+      const result = await management.callAgent(id, task);
+      const items = result.attachments?.length ? result.attachments : asAttachments(result.images);
+      validateAttachments([...attachments, ...items]);
+      attachments.push(...items);
+      return result;
+    } };
     try {
       let context: string | undefined;
       try {
         const ownerContext = await this.ownerContext?.get();
         if (ownerContext) context = `读取状态：${ownerContext.status}；缓存年龄：${ownerContext.ageMs} 毫秒。\n${ownerContext.content}`;
       } catch { /* 共享资料不可用时保留常规助理能力 */ }
-      return { text: await this.client.complete(request.task, management, request.signal, requestTimeout(request.timeoutMs), context) };
+      const history = request.sessionId && !request.newSession ? this.histories.get(request.sessionId) ?? [] : [];
+      const text = await this.client.complete(request.task, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, history);
+      if (request.sessionId) {
+        const next: ModelMessage[] = [...history, { role: "user", content: request.task }, { role: "assistant", content: text }];
+        while (next.length > 20 || next.reduce((total, message) => total + String(message.content ?? "").length, 0) > 32_000) next.splice(0, 2);
+        this.histories.delete(request.sessionId);
+        this.histories.set(request.sessionId, next);
+        if (this.histories.size > 32) this.histories.delete(this.histories.keys().next().value!);
+      }
+      return { text, ...(attachments.length ? { attachments } : {}) };
     }
     catch (error) {
       this.context?.logger?.warn("个人助理请求失败", { error: "模型或管理工具请求失败" });
-      return { text: error instanceof Error && error.message === "个人助理请求超时或已取消" ? error.message : "个人助理暂时无法完成请求，请稍后重试。" };
+      return { text: error instanceof Error && error.message === "个人助理请求超时或已取消" ? error.message : "个人助理暂时无法完成请求，请稍后重试。", ...(attachments.length ? { attachments } : {}) };
     }
   }
 }

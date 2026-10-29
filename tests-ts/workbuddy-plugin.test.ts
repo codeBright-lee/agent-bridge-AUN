@@ -1385,3 +1385,10 @@ test("WorkBuddy 诊断快照读取失败时保留原始校验错误", async () =
     return true;
   });
 });
+
+
+test("WorkBuddy 升级后 CDP 端口未监听时提示现有桌面恢复操作", async () => {
+  const failure = new Error("fetch failed", { cause: Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" }) });
+  const client = new WorkbuddyCdpClient({ port: 19229, fetchImpl: async () => { throw failure; } });
+  await assert.rejects(() => client.connect(), (error: any) => /19229/.test(error.message) && /重启桌面/.test(error.message) && error.cause === failure);
+});
