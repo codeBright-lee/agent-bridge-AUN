@@ -8,7 +8,7 @@ import { WorkbuddyPlugin } from "../workbuddy";
 import { findWindowsExecutable, launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 
 export const zcodeManifest = {
-  id: "zcode", version: "1.0.5", displayName: "ZCode", type: "agent" as const,
+  id: "zcode", version: "1.0.7", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };

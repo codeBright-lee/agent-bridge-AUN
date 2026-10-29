@@ -39,8 +39,14 @@ function fixture(timeoutMs = 50) {
     })) : [],
   });
   const editor = { get innerText() { return page.draft; }, focus() {}, getAttribute: () => String(page.editable) };
+  const errorNodes = {
+    errors: { get innerText() { return page.errors; } },
+    quotaError: { get innerText() { return page.quotaError; } },
+    chatError: { get innerText() { return page.chatError; } },
+  };
   const send = { get disabled() { return !page.draft; }, getAttribute: () => null, click() {
     page.sent++;
+    page.errors = page.quotaError = page.chatError = "";
     if (page.sessionId === "draft") page.sessionId = "session_test";
     page.rows.push({ id: "2", role: "user", text: page.draft }, { id: "3", role: "assistant", text: page.reply });
     page.draft = "";
@@ -51,18 +57,18 @@ function fixture(timeoutMs = 50) {
       if (selector.includes('[data-task-list-show-more="true"]')) return page.expanded + 1 < page.taskPages.length ? { getAttribute: () => null, click() { page.expanded++; } } : null;
       if (selector.startsWith('[data-testid="task-item-')) {
         const id = selector.slice('[data-testid="task-item-'.length, -2);
-        return page.taskPages.slice(0, page.expanded + 1).flat().includes(id) ? { getAttribute: () => null, click() { page.sessionId = id; } } : null;
+        return page.taskPages.slice(0, page.expanded + 1).flat().includes(id) ? { getAttribute: () => null, click() { page.sessionId = id; page.errors = page.quotaError = page.chatError = ""; } } : null;
       }
       if (selector.includes("data-permission-option-kind")) return permissionList()?.querySelectorAll()[0] ?? null;
       if (selector === '[data-testid="v4-composer-input"]') return editor;
       if (selector === '[data-testid="v4-session-pane-workspace-main"]') return { getAttribute: () => page.sessionId };
       if (selector === '[data-testid="v4-composer-send"]') return send;
-      if (selector === '[data-testid="task-new-button"]') return { getAttribute: () => null, click() { page.draft = ""; page.sessionId = "draft"; page.rows = []; } };
+      if (selector === '[data-testid="task-new-button"]') return { getAttribute: () => null, click() { page.draft = ""; page.sessionId = "draft"; page.rows = []; page.errors = page.quotaError = page.chatError = ""; } };
       if (selector.startsWith('[data-testid="v4-feedback-like-')) return page.completed ? {} : null;
       if (/停止|Stop|chat-loading/.test(selector)) return page.running ? {} : null;
-      if (selector.includes('v4-session-quota-banner') && page.quotaError) return content(page.quotaError);
-      if (selector.includes('chat-error-banner') && page.chatError) return content(page.chatError);
-      if (/role="alert"|error/.test(selector)) return page.errors ? content(page.errors) : null;
+      if (selector.includes('v4-session-quota-banner') && page.quotaError) return errorNodes.quotaError;
+      if (selector.includes('chat-error-banner') && page.chatError) return errorNodes.chatError;
+      if (/role="alert"|error/.test(selector)) return page.errors ? errorNodes.errors : null;
       return null;
     },
     querySelectorAll(selector: string) {
@@ -85,7 +91,7 @@ function fixture(timeoutMs = 50) {
   internal.cdp = async (method: string, params: { text: string }) => {
     assert.equal(method, "Input.insertText"); page.inserted++; page.draft += params.text;
   };
-  return { page, client, document, internal };
+  return { page, client, document, internal, errorNodes };
 }
 
 test("ZCode 快照按真实 v4 DOM 区分用户、助手与工具行", () => {
@@ -144,6 +150,61 @@ test("ZCode 恢复被显示更多折叠的原任务，不新建或发送消息",
   assert.equal(page.inserted, 0);
 });
 
+test("ZCode 旧会话错误横幅不阻止新建或恢复其他任务", async () => {
+  for (const operation of ["new", "restore"] as const) {
+    const { page, client } = fixture(1000);
+    page.chatError = "[1313][请求频率已受到限制。]";
+    page.taskPages.push(["session_original"]);
+    if (operation === "new") await client.createTask();
+    else await client.activateConversation("session_original");
+    assert.equal(page.sessionId, operation === "new" ? "draft" : "session_original");
+    assert.equal(page.chatError, "");
+    assert.equal(page.inserted, 0);
+    assert.equal(page.sent, 0);
+  }
+});
+
+test("ZCode 同一会话有旧错误横幅时仍可提交新请求", async () => {
+  const { page, client } = fixture();
+  page.chatError = "[1313][上一轮请求频率已受到限制。]";
+  assert.equal((await client.complete({ task: "用户重新发起请求" }, undefined, false, "session_test")).text, "本轮回复");
+  assert.equal(page.sessionId, "session_test");
+  assert.equal(page.inserted, 1);
+  assert.equal(page.sent, 1);
+});
+
+test("ZCode 提交后旧错误横幅延迟消失时继续等本轮回复", async () => {
+  const { page, client, internal } = fixture();
+  const previousError = "[1313][上一轮错误]";
+  page.chatError = previousError;
+  const evaluate = internal.evaluate;
+  let polls = 0;
+  internal.evaluate = async (expression: string) => {
+    if (page.sent && expression === zcodeSnapshotScript) page.chatError = ++polls < 4 ? previousError : "";
+    return evaluate(expression);
+  };
+  assert.equal((await client.complete({ task: "用户主动重试", timeoutMs: 3000 })).text, "本轮回复");
+  assert.ok(polls >= 4);
+  assert.equal(page.sent, 1);
+});
+
+test("ZCode 重试后文案相同的新错误和同一横幅的新文案都及时回传", async () => {
+  for (const remount of [true, false]) {
+    const { page, client, internal, errorNodes } = fixture();
+    page.chatError = "[1313][请求频率限制]";
+    const evaluate = internal.evaluate;
+    internal.evaluate = async (expression: string) => {
+      if (page.sent && expression === zcodeSnapshotScript) {
+        page.chatError = remount ? "[1313][请求频率限制]" : "[1313][本轮请求频率限制]";
+        if (remount) errorNodes.chatError = { get innerText() { return page.chatError; } };
+      }
+      return evaluate(expression);
+    };
+    await assert.rejects(client.complete({ task: "用户主动重试", timeoutMs: 1000 }), /1313/);
+    assert.equal(page.sent, 1);
+  }
+});
+
 test("ZCode 展开后仍无原任务时保留当前任务并报错", async () => {
   const { page, client } = fixture(1000);
   page.taskPages.push(["session_other"]);
@@ -153,14 +214,15 @@ test("ZCode 展开后仍无原任务时保留当前任务并报错", async () =>
   assert.equal(page.sent, 0);
 });
 
-test("ZCode 有草稿、生成或权限等待时不展开历史列表", async () => {
-  for (const kind of ["draft", "running", "permission"] as const) {
+test("ZCode 旧错误不影响草稿、生成和权限等待的任务切换保护", async () => {
+  for (const operation of ["new", "restore"] as const) for (const kind of ["draft", "running", "permission"] as const) {
     const { page, client } = fixture();
+    page.chatError = "[1313][上一轮请求频率已受到限制。]";
     page.taskPages.push(["session_original"]);
     if (kind === "draft") page.draft = "用户草稿";
     if (kind === "running") page.running = true;
     if (kind === "permission") page.permission = { prompt: "确认权限", labels: ["允许", "拒绝"] };
-    await assert.rejects(client.activateConversation("session_original"), /草稿|生成|权限/);
+    await assert.rejects(operation === "new" ? client.createTask() : client.activateConversation("session_original"), /草稿|生成|权限/);
     assert.equal(page.expanded, 0);
     assert.equal(page.sessionId, "session_test");
   }
@@ -299,25 +361,37 @@ test("ZCode 点击发送时复核所属任务未开始运行", async () => {
   assert.equal(page.sent, 0);
 });
 
-test("ZCode 页面错误不能当成成功回复", async () => {
-  const { page, client } = fixture();
-  page.errors = "服务暂不可用";
+test("ZCode 本轮提交后的页面错误不能当成成功回复", async () => {
+  const { page, client, internal } = fixture();
+  const evaluate = internal.evaluate;
+  internal.evaluate = async (expression: string) => {
+    if (page.sent) page.errors = "服务暂不可用";
+    return evaluate(expression);
+  };
   await assert.rejects(() => client.direct("测试", 100), /服务暂不可用/);
-  assert.equal(page.sent, 0);
+  assert.equal(page.sent, 1);
 });
 
-test("ZCode 真实配额错误横幅及时报错且不发送任务", async () => {
-  const { page, client } = fixture();
-  page.quotaError = "当前系统繁忙，请切换模型、升级账户，或稍后再试。";
+test("ZCode 本轮真实配额错误横幅及时回传且不重复发送", async () => {
+  const { page, client, internal } = fixture();
+  const evaluate = internal.evaluate;
+  internal.evaluate = async (expression: string) => {
+    if (page.sent) page.quotaError = "当前系统繁忙，请切换模型、升级账户，或稍后再试。";
+    return evaluate(expression);
+  };
   await assert.rejects(() => client.direct("验收", 1000), /系统繁忙/);
-  assert.equal(page.sent, 0);
+  assert.equal(page.sent, 1);
 });
 
-test("ZCode v4 chat-error-banner 配额错误及时报错且不等待超时", async () => {
-  const { page, client } = fixture();
-  page.chatError = "[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。]";
+test("ZCode v4 chat-error-banner 本轮配额错误及时回传且不等待超时", async () => {
+  const { page, client, internal } = fixture();
+  const evaluate = internal.evaluate;
+  internal.evaluate = async (expression: string) => {
+    if (page.sent) page.chatError = "[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。]";
+    return evaluate(expression);
+  };
   await assert.rejects(() => client.direct("验收", 1000), /1313|公平使用/);
-  assert.equal(page.sent, 0);
+  assert.equal(page.sent, 1);
 });
 
 test("ZCode 输入校验失败时不点击发送", async () => {

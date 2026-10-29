@@ -12,13 +12,13 @@ const permissionSelector = 'button[data-permission-option-kind]';
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 type Snapshot = {
-  sessionId?: string; editor: boolean; draft: string; running: boolean; send: boolean; error: string;
+  sessionId?: string; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
   completed: boolean;
   interaction?: Interaction;
   rows: Array<{ id: string; role: "user" | "assistant"; text: string; finished?: boolean }>;
 };
 type Interaction = { id: string; prompt: string; options: string[]; labels: string[] };
-type Turn = { beforeIds: string[]; task: string; conversationId?: string; sessionId?: string };
+type Turn = { beforeIds: string[]; task: string; conversationId?: string; sessionId?: string; previousError?: { id?: string; text: string } };
 type ReplyImage = { src: string; title?: string };
 
 // shortcut: 依据 ZCode v4 的可测试 DOM 适配，桌面改版时需重新完成真机验收。
@@ -27,6 +27,7 @@ export const zcodeSnapshotScript = `(() => {
   const editor = root?.querySelector(${JSON.stringify(editorSelector)});
   const running = root?.closest('[data-testid="side-pane-full-view-host"]')?.getAttribute('data-running');
   const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
+  const error = root?.querySelector('[role="alert"],[data-testid="chat-error"],[data-testid="chat-error-banner"],[data-testid="v4-session-quota-banner"]');
   const list = root?.querySelector(${JSON.stringify(permissionSelector)})?.closest('[role="listbox"]');
   const interaction = list ? {
     // React 以权限请求 ID 为 key 重建面板，节点标识可拒绝文案相同的新请求。
@@ -48,7 +49,7 @@ export const zcodeSnapshotScript = `(() => {
     editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
     running: running === 'true' || Boolean(root?.querySelector(${JSON.stringify(busySelector)})),
     send: Boolean(root?.querySelector(${JSON.stringify(sendSelector)})),
-    error: root?.querySelector('[role="alert"],[data-testid="chat-error"],[data-testid="chat-error-banner"],[data-testid="v4-session-quota-banner"]')?.innerText.trim() || '', rows,
+    error: error?.innerText.trim() || '', errorId: error ? (error.__agentBridgeErrorId ??= crypto.randomUUID()) : undefined, rows,
     completed: running === 'false', interaction,
   };
 })()`;
@@ -199,7 +200,8 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       })()`);
       if (!sent) throw new Error("ZCode 页面或输入发生变化，未发送消息");
       stage = "等待 ZCode 回复（任务已提交，桌面未被停止，请勿重复提交）";
-      return await this.waitForReply(request, { beforeIds, task: request.task.trim(), conversationId: before.sessionId, sessionId: request.sessionId });
+      return await this.waitForReply(request, { beforeIds, task: request.task.trim(), conversationId: before.sessionId, sessionId: request.sessionId,
+        previousError: before.error ? { id: before.errorId, text: before.error } : undefined });
     } catch (error) { throw new AgentOperationError("ZCODE_TASK_FAILED", stage, error); }
   }
 
@@ -243,9 +245,11 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       await sleep(200);
       const current = await this.snapshot();
       request.signal?.throwIfAborted();
-      if (current.error) throw new Error(current.error);
       if (turn.conversationId && current.sessionId !== turn.conversationId) throw new Error("ZCode 桌面任务已切换，未返回其他任务的消息");
       turn.conversationId ??= current.sessionId;
+      if (turn.previousError && current.errorId === turn.previousError.id && current.error === turn.previousError.text) continue;
+      turn.previousError = undefined;
+      if (current.error) throw new Error(current.error);
       const userIndex = current.rows.findIndex(row => row.role === "user" && !beforeIds.has(row.id) && row.text === turn.task);
       const following = userIndex < 0 ? [] : current.rows.slice(userIndex + 1);
       if (following.some(row => row.role === "user")) throw new Error("ZCode 桌面追加了新的用户消息，未混入其他轮次回复");
@@ -281,7 +285,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   }
 
   private assertIdle(state: Snapshot): void {
-    if (state.error) throw new Error(state.error);
+    // 旧轮次的错误横幅不阻止用户重试，本轮错误在提交后回传。
     if (!state.editor) throw new Error("ZCode 输入框未就绪，请先登录并打开主任务页面");
     if (state.draft) throw new Error("ZCode 有未发送的用户草稿，请先在桌面处理");
     if (state.interaction) throw new Error("ZCode 正在等待权限确认，请先处理原任务的选择");
@@ -312,7 +316,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   private async clickIdle(selector: string): Promise<boolean> {
     return await this.evaluate(`(() => {
       const state = ${zcodeSnapshotScript};
-      if (state.error || !state.editor || state.draft || state.running || state.interaction) throw new Error('ZCode 有草稿、待确认权限、正在生成或页面未就绪，未切换任务');
+      if (!state.editor || state.draft || state.running || state.interaction) throw new Error('ZCode 有草稿、待确认权限、正在生成或页面未就绪，未切换任务');
       const item = document.querySelector(${JSON.stringify(selector)});
       if (!item || item.disabled || item.getAttribute('aria-disabled') === 'true') return false;
       item.click(); return true;

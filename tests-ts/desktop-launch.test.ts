@@ -31,8 +31,9 @@ test("豆包自动发现支持 LOCALAPPDATA 下的用户安装目录", async () 
     await writeFile(executable, "");
     process.env.LOCALAPPDATA = root;
     Object.defineProperty(process, "platform", { value: "win32" });
-    assert.equal(await findWindowsExecutable("Doubao.exe"), executable);
-    assert.equal(await findWindowsExecutable("Doubao.exe", join(root, "missing", "Doubao.exe")), executable);
+    const unregistered = async () => ({ stdout: "" });
+    assert.equal(await findWindowsExecutable("Doubao.exe", undefined, unregistered), executable);
+    assert.equal(await findWindowsExecutable("Doubao.exe", join(root, "missing", "Doubao.exe"), unregistered), executable);
   } finally {
     Object.defineProperty(process, "platform", platform);
     if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
