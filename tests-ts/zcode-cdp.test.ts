@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, writeFile, rm, mkdir, truncate, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { randomUUID } from "node:crypto";
 import { ZcodeCdpClient, zcodeSnapshotScript } from "../src-ts/plugins/zcode/cdp-client";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
+import type { AgentAttachment } from "../src-ts/agent";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES } from "../src-ts/attachments";
 
 function fixture(timeoutMs = 50) {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
-  const page = { draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
+  const page = { renderedUser: undefined as string | undefined, draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, files: {} as Record<string, Array<{ path: string; remote?: string; plain?: boolean }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
   function permissionList(): any {
     if (!page.permission) return null;
@@ -31,11 +35,15 @@ function fixture(timeoutMs = 50) {
     lists.set(permission, list);
     return list;
   }
-  const content = (text: string, rowId?: string) => ({
-    innerText: text,
+  const content = (text: string, rowId?: string, user = false) => ({
+    innerText: user && page.renderedUser !== undefined ? page.renderedUser : text,
+    ...(user ? { __reactFiber_test: { memoizedProps: { rowId, contentText: text } } } : {}),
     querySelectorAll: (query: string) => query.includes("data-markdown-image") ? (page.images[rowId ?? ""] ?? []).map(image => ({
       getAttribute: (name: string) => name === "src" ? image.src : null,
       closest: () => ({ getAttribute: (name: string) => name === "title" ? image.title ?? null : null }),
+    })) : query === "button[title]" ? (page.files[rowId ?? ""] ?? []).map(file => ({
+      getAttribute: (name: string) => name === "title" ? file.path : null,
+      __reactFiber_test: { memoizedProps: file.plain ? {} : { fileLink: { path: file.path, workspaceRemoteSessionId: file.remote } } },
     })) : [],
   });
   const editor = { get innerText() { return page.draft; }, focus() {}, getAttribute: () => String(page.editable) };
@@ -77,7 +85,7 @@ function fixture(timeoutMs = 50) {
       return page.rows.map(row => ({
         getAttribute: (name: string) => name === "data-row-id" ? row.id : null,
         classList: { contains: (name: string) => name === "group/assistant-row" && row.role === "assistant" },
-        querySelector: (query: string) => query.includes("data-v4-user-input") ? row.role === "user" ? content(row.text) : null : row.role === "assistant" ? content(row.text, row.id) : null,
+        querySelector: (query: string) => query.includes("data-v4-user-input") ? row.role === "user" ? content(row.text, row.id, true) : null : row.role === "assistant" ? content(row.text, row.id) : null,
       }));
     },
   };
@@ -99,6 +107,17 @@ test("ZCode 快照按真实 v4 DOM 区分用户、助手与工具行", () => {
   page.rows.push({ id: "2", role: "user", text: "请回复" }, { id: "3", role: "tool", text: "思考与工具输出" });
   const state = runInNewContext(zcodeSnapshotScript, { document });
   assert.deepEqual(JSON.parse(JSON.stringify(state.rows)), [{ id: "1", role: "assistant", text: "旧回复", finished: true }, { id: "2", role: "user", text: "请回复" }]);
+});
+
+test("ZCode 本轮匹配使用 React 原始用户文本，不使用格式化后的渲染文字", async () => {
+  const { page, client, document } = fixture();
+  const task = "运行 $d 中的命令并回复本轮结果";
+  page.renderedUser = "运行 D 中的命令并回复本轮结果";
+  const result = await client.complete({ task, timeoutMs: 2000 });
+  assert.equal(result.text, "本轮回复");
+  assert.equal(page.sent, 1);
+  const state = runInNewContext(zcodeSnapshotScript, { document });
+  assert.equal(state.rows.find((row: { role: string; text: string }) => row.role === "user")?.text, task);
 });
 
 test("ZCode 重载任务的输入框只读时等待可编辑再输入，持续只读时不发送", async () => {
@@ -310,10 +329,45 @@ test("ZCode 读取最终图片时再次核对任务和轮次", async () => {
   }
 });
 
+test("ZCode 最终回复仍在更新时等待稳定附件而不误报换轮", async () => {
+  const { page, client, internal } = fixture();
+  const image = { src: "data:image/png;base64,iVBORw0KGgoBAgM=", title: "本轮图片.png" };
+  page.images["3"] = [image];
+  const evaluate = internal.evaluate;
+  let changed = false;
+  internal.evaluate = async (expression: string) => {
+    const value = await evaluate(expression);
+    if (!changed && expression.includes("data-markdown-image")) {
+      changed = true;
+      const reply = page.rows.at(-1)!;
+      const text = reply.text;
+      setTimeout(() => {
+        reply.text = "正文挂载中";
+        setTimeout(() => { reply.text = text; }, 500);
+      }, 150);
+    }
+    return value;
+  };
+  const result = await client.complete({ task: "生成图片", timeoutMs: 3000 });
+  assert.equal(result.text, "本轮回复");
+  assert.equal(result.attachments?.[0].filename, "本轮图片.png");
+  assert.equal(changed, true);
+});
+
 test("ZCode 完成回复没有正文和图片时不虚报附件已生成", async () => {
   const { page, client } = fixture();
   page.reply = "";
   await assert.rejects(client.complete({ task: "返回图片", timeoutMs: 600 }), /超时/);
+});
+
+test("ZCode 图片无替代文字时以正式文件链接的名称回传并去重", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-image-link-name-"));
+  try {
+    const path = join(dir, "正式图片.png"); const data = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]); await writeFile(path, data);
+    const { page, client } = fixture(); page.images["3"] = [{ src: `data:image/png;base64,${data.toString("base64")}` }]; page.files["3"] = [{ path }];
+    const result = await client.complete({ task: "生成图片", timeoutMs: 2000 });
+    assert.equal(result.attachments?.length, 1); assert.equal(result.attachments?.[0].filename, "正式图片.png"); assert.deepEqual(Buffer.from(result.attachments![0].data), data);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("ZCode 等待正文完成后异步挂载的图片", async () => {
@@ -327,6 +381,100 @@ test("ZCode 等待正文完成后异步挂载的图片", async () => {
   };
   const result = await client.complete({ task: "异步生成图片", timeoutMs: 3000 });
   assert.equal(result.attachments?.[0].filename, "延迟图.png");
+});
+
+test("ZCode 最终助手行的正式文件链接回传普通文件、视频，并与预览图片去重", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-files-"));
+  try {
+    const text = Buffer.from("本轮文件\n");
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+    const mp4 = Buffer.from("0000ftypisom0000");
+    for (const [name, data] of [["结果.txt", text], ["图片.png", png], ["视频.mp4", mp4]] as const) await writeFile(join(dir, name), data);
+    const { page, client } = fixture();
+    const current = ["结果.txt", "图片.png", "视频.mp4"].map(name => ({ path: join(dir, name) }));
+    page.files = { "1": [{ path: join(dir, "旧文件.txt") }], "2": current, "3": [...current, current[0], { path: join(dir, "任意提示.txt"), plain: true }], tool: current };
+    page.images["3"] = [{ src: `data:image/png;base64,${png.toString("base64")}`, title: join(dir, "图片.png") }];
+    const result = await client.complete({ task: "生成并交付三个文件", timeoutMs: 3000 });
+    assert.equal(result.attachments?.length, 3);
+    for (const [name, data, type, kind] of [["结果.txt", text, "text/plain", "file"], ["图片.png", png, "image/png", "image"], ["视频.mp4", mp4, "video/mp4", "file"]] as const) {
+      const file: AgentAttachment | undefined = result.attachments!.find(item => item.filename === name);
+      assert.ok(file, name); assert.equal(file.contentType, type); assert.equal(file.kind, kind); assert.deepEqual(Buffer.from(file.data), data);
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ZCode 仅文件回复也回传，并保留未知格式的文件字节", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-file-only-"));
+  try {
+    const path = join(dir, "结果.bin"); const bytes = Buffer.from([0, 1, 2, 255]); await writeFile(path, bytes);
+    const { page, client } = fixture(); page.reply = ""; page.files["3"] = [{ path }];
+    const result = await client.complete({ task: "交付文件", timeoutMs: 2000 });
+    assert.deepEqual(Buffer.from(result.attachments![0].data), bytes); assert.equal(result.attachments![0].contentType, "application/octet-stream"); assert.ok(result.text);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ZCode 文件链接拒绝相对路径、网络路径和远程工作区", async () => {
+  for (const file of [{ path: "relative.txt" }, { path: "https://example.com/a.txt" }, { path: "\\\\server\\share\\a.txt" }, { path: "\\root-relative.txt" }, { path: "//server/share/a.txt" }, { path: join(tmpdir(), "a.txt"), remote: "ssh-private" }]) {
+    const { page, client } = fixture(); page.files["3"] = [file];
+    await assert.rejects(client.complete({ task: "交付文件", timeoutMs: 2500 }), /文件.*路径|远程工作区/);
+  }
+});
+
+test("ZCode 文件读取明确报告缺失、目录、超限和伪装视频", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-file-errors-"));
+  try {
+    await mkdir(join(dir, "目录")); await writeFile(join(dir, "超限.bin"), "a"); await truncate(join(dir, "超限.bin"), MAX_ATTACHMENT_BYTES + 1); await writeFile(join(dir, "伪装.mp4"), "not a video");
+    for (const [name, expected] of [["缺失.txt", /读取失败/], ["目录", /普通文件/], ["超限.bin", /32 MiB/], ["伪装.mp4", /视频.*类型/]] as const) {
+      const { page, client } = fixture(); page.files["3"] = [{ path: join(dir, name) }];
+      await assert.rejects(client.complete({ task: "交付文件", timeoutMs: 2500 }), expected);
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ZCode 在文件路径被替换的读取窗口拒绝新文件", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-file-replaced-"));
+  const fsp = require("node:fs/promises") as typeof import("node:fs/promises");
+  try {
+    const path = join(dir, "原文件.txt"); await writeFile(path, "原始交付内容");
+    const originalOpen = fsp.open;
+    t.mock.method(fsp, "open", async (...args: Parameters<typeof fsp.open>) => {
+      await fsp.rename(path, join(dir, "原文件备份.txt")); await writeFile(path, "替换后的内容");
+      return originalOpen(...args);
+    });
+    await assert.rejects((fixture().internal).replyFileAttachments([path], []), /读取前已变化/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ZCode 文件附件超出数量时明确失败", async () => {
+  const { page, client } = fixture(); page.files["3"] = Array.from({ length: MAX_ATTACHMENTS + 1 }, (_, i) => ({ path: join(tmpdir(), `${i}.txt`) }));
+  await assert.rejects(client.complete({ task: "交付文件", timeoutMs: 2500 }), /8 个/);
+});
+
+test("ZCode 附件回传前复核会话、链接与取消状态", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-file-state-"));
+  try {
+    const path = join(dir, "结果.txt"); await writeFile(path, "测试");
+    for (const change of ["session", "link", "cancel"] as const) {
+      const { page, client, internal } = fixture(); page.files["3"] = [{ path }];
+      const controller = new AbortController(); const read = internal.replyFileAttachments.bind(client);
+      internal.replyFileAttachments = async (...args: unknown[]) => { const result = await read(...args); if (change === "session") page.sessionId = "另一个任务"; else if (change === "link") page.files["3"] = []; else controller.abort(new Error("已取消")); return result; };
+      await assert.rejects(client.complete({ task: "交付文件", timeoutMs: 2000, signal: controller.signal }), /变化|取消/);
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ZCode 文件读取遵循普通文件检查及合并附件总量限制", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "zcode-file-limits-"));
+  try {
+    const target = join(dir, "源文件.txt"); await writeFile(target, "abc");
+    if (process.platform !== "win32") {
+      const link = join(dir, "链接.txt"); await symlink(target, link);
+      await assert.rejects((fixture().internal).replyFileAttachments([link], []), /普通文件/);
+    } else t.diagnostic("Windows 符号链接创建需要额外系统权限；普通文件和大小限制仍执行");
+    const paths = [];
+    for (let i = 0; i < 3; i++) { const path = join(dir, `${i}.bin`); await writeFile(path, "a"); await truncate(path, 22 * 1024 * 1024); paths.push(path); }
+    await assert.rejects((fixture().internal).replyFileAttachments(paths, []), /64 MiB/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("ZCode 有用户草稿或正在生成时不输入、不发送", async () => {

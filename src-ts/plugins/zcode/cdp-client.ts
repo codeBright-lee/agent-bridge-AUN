@@ -1,6 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { AgentOperationError, type AgentRequest, type AgentResponse } from "../../agent";
-import { attachmentFilename, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
+import { randomUUID, createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
+import { extname, isAbsolute, normalize } from "node:path";
+import { AgentOperationError, type AgentRequest, type AgentResponse, type AgentAttachment } from "../../agent";
+import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { formatInteraction, interactionChoice, type WorkbuddyClient } from "../workbuddy/cdp-client";
 
 const editorSelector = '[data-testid="v4-composer-input"]';
@@ -20,6 +23,7 @@ type Snapshot = {
 type Interaction = { id: string; prompt: string; options: string[]; labels: string[] };
 type Turn = { beforeIds: string[]; task: string; conversationId?: string; sessionId?: string; previousError?: { id?: string; text: string } };
 type ReplyImage = { src: string; title?: string };
+type ReplyArtifacts = { images: ReplyImage[]; files: string[] };
 
 // shortcut: 依据 ZCode v4 的可测试 DOM 适配，桌面改版时需重新完成真机验收。
 export const zcodeSnapshotScript = `(() => {
@@ -41,7 +45,13 @@ export const zcodeSnapshotScript = `(() => {
     const assistant = row.classList.contains('group/assistant-row') && row.querySelector('[data-conversation-selectable="true"]');
     const content = user || assistant;
     const id = row.getAttribute('data-row-id');
-    return content && id ? [{ id, role: user ? 'user' : 'assistant', text: content.innerText.trim(),
+    let text = content ? content.innerText.trim() : '';
+    if (user && id) {
+      for (let fiber = user[Object.keys(user).find(key => key.startsWith('__reactFiber'))]; fiber; fiber = fiber.return) {
+        if (String(fiber.memoizedProps?.rowId) === id && typeof fiber.memoizedProps?.contentText === 'string') { text = fiber.memoizedProps.contentText.trim(); break; }
+      }
+    }
+    return content && id ? [{ id, role: user ? 'user' : 'assistant', text,
       ...(assistant ? { finished: Boolean(root.querySelector('[data-testid="v4-feedback-like-' + id + '"]')) } : {}) }] : [];
   });
   return {
@@ -54,15 +64,18 @@ export const zcodeSnapshotScript = `(() => {
   };
 })()`;
 
-export const zcodeReplyImagesScript = `(expected, rowId) => {
+export const zcodeReplyArtifactsScript = `(expected, rowId) => {
   const state = ${zcodeSnapshotScript};
-  if (state.error || state.running || state.interaction || !state.completed || state.sessionId !== expected.sessionId || JSON.stringify(state.rows) !== JSON.stringify(expected.rows)) throw new Error('ZCode 任务或回复轮次已变化，未读取图片');
+  if (state.error || state.sessionId !== expected.sessionId || JSON.stringify(state.rows.filter(row => row.role === 'user')) !== JSON.stringify(expected.rows.filter(row => row.role === 'user'))) throw new Error('ZCode 任务或回复轮次已变化，未读取附件');
+  // 完成标记出现后正文仍可能重绘，同一轮先等下一次稳定快照。
+  if (state.running || state.interaction || !state.completed || JSON.stringify(state.rows) !== JSON.stringify(expected.rows)) return null;
   const root = document.querySelector(${JSON.stringify(paneSelector)});
   const row = [...(root?.querySelectorAll('[data-row-id]') || [])].find(item => item.getAttribute('data-row-id') === rowId);
-  const nodes = row?.querySelector('[data-conversation-selectable="true"]')?.querySelectorAll('img[data-markdown-image][data-streamdown="image"]') || [];
+  const content = row?.querySelector('[data-conversation-selectable="true"]');
+  const nodes = content?.querySelectorAll('img[data-markdown-image][data-streamdown="image"]') || [];
   if (nodes.length > ${MAX_ATTACHMENTS}) throw new Error('ZCode 回复图片数量超过 8 个');
   let total = 0;
-  return [...nodes].map(image => {
+  const images = [...nodes].map(image => {
     const src = image.getAttribute('src') || '';
     const size = (src.length - src.indexOf(',') - 1) / 4 * 3 - (src.endsWith('==') ? 2 : src.endsWith('=') ? 1 : 0);
     if (size > ${MAX_ATTACHMENT_BYTES}) throw new Error('ZCode 单张图片超过 32 MiB');
@@ -70,6 +83,21 @@ export const zcodeReplyImagesScript = `(expected, rowId) => {
     if (total > ${MAX_TOTAL_ATTACHMENT_BYTES}) throw new Error('ZCode 图片总大小超过 64 MiB');
     return { src, title: image.closest('[data-image-thumbnail-trigger]')?.getAttribute('title') || undefined };
   });
+  const files = new Set();
+  for (const node of content?.querySelectorAll('button[title]') || []) {
+    const key = Object.keys(node).find(key => key.startsWith('__reactFiber'));
+    // 只读取正式 Markdown 文件按钮的已解析路径，不扫描回复或工具输出中的任意路径。
+    for (let fiber = node[key]; fiber; fiber = fiber.return) {
+      const link = fiber.memoizedProps?.fileLink;
+      if (!link) continue;
+      if (link.workspaceRemoteSessionId) throw new Error('ZCode 远程工作区文件无法在本机读取');
+      if (typeof link.path !== 'string' || link.path !== node.getAttribute('title')) throw new Error('ZCode 文件链接路径已变化');
+      files.add(link.path);
+      if (files.size > ${MAX_ATTACHMENTS}) throw new Error('单条消息最多包含 8 个附件');
+      break;
+    }
+  }
+  return { images, files: [...files] };
 }`;
 
 type Pending = { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout };
@@ -239,7 +267,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     const beforeIds = new Set(turn.beforeIds);
     const deadline = Date.now() + (request.timeoutMs ?? 3_600_000);
     let previous = "";
-    let emptyImageSince: number | undefined;
+    let previousSince = 0;
     while (Date.now() < deadline) {
       request.signal?.throwIfAborted();
       await sleep(200);
@@ -263,23 +291,27 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       }
       const completed = current.completed && reply?.finished;
       if (!current.running && current.send && completed && reply) {
-        const images = await this.evaluate(`(${zcodeReplyImagesScript})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`) as ReplyImage[];
+        const artifacts = await this.evaluate(`(${zcodeReplyArtifactsScript})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`) as ReplyArtifacts | null;
         request.signal?.throwIfAborted();
-        if (reply.text || images.length) {
-          if (!images.length) {
-            emptyImageSince ??= Date.now();
-            if (Date.now() - emptyImageSince < 1_000) { previous = ""; continue; }
-          } else emptyImageSince = undefined;
-          const signature = JSON.stringify({ text: reply.text, images });
+        if (!artifacts) { previous = ""; previousSince = 0; continue; }
+        if (reply.text || artifacts.images.length || artifacts.files.length) {
+          const signature = JSON.stringify({ text: reply.text, artifacts });
           if (signature === previous) {
-            const attachments = this.replyAttachments(images);
+            if (Date.now() - previousSince < 1_000) continue;
+            const attachments = await this.replyFileAttachments(artifacts.files, this.replyAttachments(artifacts.images));
+            const verified = await this.evaluate(`(${zcodeReplyArtifactsScript})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`);
+            if (!verified) { previous = ""; previousSince = 0; continue; }
+            if (JSON.stringify(verified) !== JSON.stringify(artifacts)) throw new Error("ZCode 回复附件已变化，未回传其他文件");
+            request.signal?.throwIfAborted();
             return { text: reply.text || "附件已生成。", ...(attachments.length ? { attachments } : {}) };
           }
           previous = signature;
+          previousSince = Date.now();
           continue;
         }
       }
       previous = "";
+      previousSince = 0;
     }
     throw new Error("ZCode 回复超时，未确认本轮任务完成；桌面任务未被停止，请勿重复提交");
   }
@@ -310,6 +342,51 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       return { kind: "image" as const, data, filename: attachmentFilename(basename), contentType };
     });
     validateAttachments(attachments);
+    return attachments;
+  }
+  private async replyFileAttachments(paths: string[], attachments: AgentAttachment[]): Promise<AgentAttachment[]> {
+    const mimeTypes: Record<string, string> = {
+      ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".pdf": "application/pdf",
+      ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".zip": "application/zip",
+      ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+    };
+    const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+    const seen = new Set<string>();
+    for (const path of paths) {
+      if (!isAbsolute(path) || path.startsWith("\\") || path.startsWith("//") || process.platform === "win32" && path.startsWith("/") || /[\u0000-\u001f\u007f]/.test(path)) throw new Error("ZCode 文件链接路径无效");
+      const key = normalize(path);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const filename = attachmentFilename(path);
+      let data: Buffer;
+      try {
+        const before = await lstat(path);
+        if (!before.isFile()) throw new Error("ZCode 附件不是普通文件");
+        const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        try {
+          const info = await handle.stat();
+          if (!info.isFile()) throw new Error("ZCode 附件不是普通文件");
+          if (before.dev !== info.dev || before.ino > 0 && before.ino !== info.ino) throw new Error("ZCode 附件路径在读取前已变化");
+          if (info.size < 1 || info.size > MAX_ATTACHMENT_BYTES) throw new Error("ZCode 附件大小无效，单个附件不能超过 32 MiB");
+          const buffer = Buffer.alloc(info.size + 1); let offset = 0;
+          while (offset < buffer.length) {
+            const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+            if (!bytesRead) break;
+            offset += bytesRead;
+          }
+          const after = await handle.stat();
+          if (offset !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs) throw new Error("ZCode 附件在读取时发生变化");
+          data = buffer.subarray(0, offset);
+        } finally { await handle.close(); }
+      } catch (error) { throw new Error(`ZCode 文件读取失败：${filename}（${error instanceof Error ? error.message : String(error)}）`); }
+      const imageType = detectImageContentType(data);
+      const contentType = imageType ?? mimeTypes[extname(path).toLowerCase()] ?? "application/octet-stream";
+      if (contentType === "video/mp4" && (data.length < 12 || data.subarray(4, 8).toString() !== "ftyp")) throw new Error("ZCode 视频内容与类型不符");
+      const duplicate = imageType && attachments.find(item => item.kind === "image" && digest(item.data) === digest(data));
+      if (duplicate) { duplicate.filename = filename; continue; }
+      attachments.push({ kind: imageType ? "image" : "file", data, filename, contentType });
+      validateAttachments(attachments);
+    }
     return attachments;
   }
   private async snapshot(): Promise<Snapshot> { return await this.evaluate(zcodeSnapshotScript) as Snapshot; }
