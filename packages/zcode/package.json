@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-zcode",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "agent-bridge 的 ZCode 桌面端 CDP 插件。",
   "keywords": ["mu-agent-bridge-plugin", "mu-agent-bridge-agent"],
   "repository": {

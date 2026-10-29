@@ -4,10 +4,11 @@ import { runInNewContext } from "node:vm";
 import { randomUUID } from "node:crypto";
 import { ZcodeCdpClient, zcodeSnapshotScript } from "../src-ts/plugins/zcode/cdp-client";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES } from "../src-ts/attachments";
 
 function fixture() {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
-  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined };
+  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined };
   const lists = new WeakMap<Permission, any>();
   function permissionList(): any {
     if (!page.permission) return null;
@@ -30,7 +31,13 @@ function fixture() {
     lists.set(permission, list);
     return list;
   }
-  const content = (text: string) => ({ innerText: text });
+  const content = (text: string, rowId?: string) => ({
+    innerText: text,
+    querySelectorAll: (query: string) => query.includes("data-markdown-image") ? (page.images[rowId ?? ""] ?? []).map(image => ({
+      getAttribute: (name: string) => name === "src" ? image.src : null,
+      closest: () => ({ getAttribute: (name: string) => name === "title" ? image.title ?? null : null }),
+    })) : [],
+  });
   const editor = { get innerText() { return page.draft; }, focus() {}, getAttribute: () => "true" };
   const send = { get disabled() { return !page.draft; }, getAttribute: () => null, click() {
     page.sent++;
@@ -58,7 +65,7 @@ function fixture() {
       return page.rows.map(row => ({
         getAttribute: (name: string) => name === "data-row-id" ? row.id : null,
         classList: { contains: (name: string) => name === "group/assistant-row" && row.role === "assistant" },
-        querySelector: (query: string) => query.includes("data-v4-user-input") ? row.role === "user" ? content(row.text) : null : row.role === "assistant" ? content(row.text) : null,
+        querySelector: (query: string) => query.includes("data-v4-user-input") ? row.role === "user" ? content(row.text) : null : row.role === "assistant" ? content(row.text, row.id) : null,
       }));
     },
   };
@@ -87,6 +94,100 @@ test("ZCode 填写 Lexical 编辑器并只返回本轮助手文本", async () =>
   assert.equal(await client.direct("请回复本轮文本", 2000), "本轮回复");
   assert.equal(page.inserted, 1);
   assert.equal(page.sent, 1);
+});
+
+test("ZCode 最终助手行中的 data URI 图片作为附件返回", async () => {
+  const { page, client } = fixture();
+  const data = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+  const image = { src: `data:image/png;base64,${data.toString("base64")}`, title: "C:/Users/M2LIH/.zcode/visualizations/sales-bar-chart.png" };
+  page.images = { "1": [image], "2": [image], "3": [image], "tool": [image] };
+  page.rows.push({ id: "tool", role: "tool", text: "工具预览" });
+  const result = await client.complete({ task: "生成销售图表", timeoutMs: 2000 });
+  assert.equal(result.attachments?.length, 1);
+  assert.equal(result.attachments?.[0].filename, "sales-bar-chart.png");
+  assert.equal(result.attachments?.[0].kind, "image");
+  assert.equal(result.attachments?.[0].contentType, "image/png");
+  assert.deepEqual(Buffer.from(result.attachments?.[0].data ?? []), data);
+});
+
+test("ZCode 支持仅含图片的回复、多张图片及无路径时的文件名", async () => {
+  const { page, client } = fixture();
+  page.reply = "";
+  page.images["3"] = [
+    { src: "data:image/jpeg;base64,/9j/AQ==", title: "C:\\临时目录\\图表.jpg" },
+    { src: `data:image/webp;base64,${Buffer.from("RIFF0000WEBP").toString("base64")}` },
+  ];
+  const result = await client.complete({ task: "生成两张图", timeoutMs: 2000 });
+  assert.equal(result.attachments?.length, 2);
+  assert.equal(result.attachments?.[0].filename, "图表.jpg");
+  assert.equal(result.attachments?.[1].contentType, "image/webp");
+  assert.match(result.attachments?.[1].filename ?? "", /^zcode-.+\.webp$/);
+  assert.ok(result.text);
+});
+
+test("ZCode 拒绝非图片来源、损坏编码、错误 MIME 和无效文件名", async () => {
+  for (const image of [
+    { src: "https://example.com/result.png" },
+    { src: "data:text/plain;base64,SGVsbG8=" },
+    { src: "data:image/png;base64,bm90LWltYWdl" },
+    { src: "data:image/png;base64,/9j/AQ==" },
+    { src: "data:image/jpeg;base64,/9j/AQ==!" },
+    { src: "data:image/jpeg;base64,/9j/AQ" },
+    { src: "data:image/jpeg;base64,/9j/AQ==", title: "坏\u0000图.jpg" },
+  ]) {
+    const { page, client } = fixture();
+    page.images["3"] = [image];
+    await assert.rejects(client.complete({ task: "返回图片", timeoutMs: 2000 }), /图片|编码|文件名/, JSON.stringify(image));
+    assert.equal(page.sent, 1);
+  }
+});
+
+test("ZCode 图片返回前限制附件数量、单项和总大小", async () => {
+  for (const images of [
+    Array(MAX_ATTACHMENTS + 1).fill({ src: "data:image/jpeg;base64,/9j/AQ==" }),
+    [{ src: "data:image/png;base64," + "A".repeat(Math.ceil((MAX_ATTACHMENT_BYTES + 1) / 3) * 4) }],
+    Array(3).fill({ src: "data:image/png;base64," + "A".repeat(Math.ceil(MAX_TOTAL_ATTACHMENT_BYTES / 3 / 3) * 4 + 4) }),
+  ]) {
+    const { page, client } = fixture();
+    page.images["3"] = images;
+    await assert.rejects(client.complete({ task: "返回超限图片", timeoutMs: 2000 }), /32|64|8/);
+    assert.equal(page.sent, 1);
+  }
+});
+
+test("ZCode 读取最终图片时再次核对任务和轮次", async () => {
+  for (const change of ["session", "user"]) {
+    const { page, client, internal } = fixture();
+    page.images["3"] = [{ src: "data:image/jpeg;base64,/9j/AQ==" }];
+    const evaluate = internal.evaluate;
+    internal.evaluate = async (expression: string) => {
+      if (expression.includes("data-markdown-image")) {
+        if (change === "session") page.sessionId = "其他任务";
+        else page.rows.push({ id: "4", role: "user", text: "人工追加" });
+      }
+      return evaluate(expression);
+    };
+    await assert.rejects(client.complete({ task: "私有图片", timeoutMs: 2000 }), /变化|切换|轮次/);
+  }
+});
+
+test("ZCode 完成回复没有正文和图片时不虚报附件已生成", async () => {
+  const { page, client } = fixture();
+  page.reply = "";
+  await assert.rejects(client.complete({ task: "返回图片", timeoutMs: 600 }), /超时/);
+});
+
+test("ZCode 等待正文完成后异步挂载的图片", async () => {
+  const { page, client, internal } = fixture();
+  const image = { src: "data:image/png;base64,iVBORw0KGgoBAgM=", title: "延迟图.png" };
+  let reads = 0;
+  const evaluate = internal.evaluate;
+  internal.evaluate = async (expression: string) => {
+    if (expression.includes("data-markdown-image") && ++reads === 1) setTimeout(() => { page.images["3"] = [image]; }, 500);
+    return evaluate(expression);
+  };
+  const result = await client.complete({ task: "异步生成图片", timeoutMs: 3000 });
+  assert.equal(result.attachments?.[0].filename, "延迟图.png");
 });
 
 test("ZCode 有用户草稿或正在生成时不输入、不发送", async () => {
@@ -292,6 +393,21 @@ test("ZCode peer 的编号或选项文字选择继续原轮次，不作为新聊
     assert.equal(page.inserted, 1);
     assert.equal(client.pendingInteractionSessionId?.(), undefined);
   }
+});
+
+test("ZCode 权限确认后将原轮生成图片交给插件返回", async () => {
+  const { page, client } = permissionFixture();
+  client.connected = () => true;
+  const plugin = new ZcodePlugin({ client });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } } as any);
+  try {
+    assert.match((await plugin.handle({ task: "生成图表", sessionId: "peer-A", timeoutMs: 1000 })).text, /权限/);
+    page.images["3"] = [{ src: "data:image/jpeg;base64,/9j/AQ==", title: "result.jpg" }];
+    const result = await plugin.handle({ task: "允许", sessionId: "peer-A", timeoutMs: 2000 });
+    assert.equal(result.attachments?.length, 1);
+    assert.equal(result.attachments?.[0].filename, "result.jpg");
+    assert.equal(page.sent, 1);
+  } finally { await plugin.deactivate("stop"); }
 });
 
 test("ZCode 无效选择再次返回选项，并保持等待", async () => {

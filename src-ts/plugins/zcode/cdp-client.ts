@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { AgentOperationError, type AgentRequest, type AgentResponse } from "../../agent";
+import { attachmentFilename, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { formatInteraction, interactionChoice, type WorkbuddyClient } from "../workbuddy/cdp-client";
 
 const editorSelector = '[data-testid="v4-composer-input"]';
@@ -17,6 +19,7 @@ type Snapshot = {
 };
 type Interaction = { id: string; prompt: string; options: string[]; labels: string[] };
 type Turn = { beforeIds: string[]; task: string; conversationId?: string; sessionId?: string };
+type ReplyImage = { src: string; title?: string };
 
 // shortcut: 依据 ZCode v4 的可测试 DOM 适配，桌面改版时需重新完成真机验收。
 export const zcodeSnapshotScript = `(() => {
@@ -49,6 +52,24 @@ export const zcodeSnapshotScript = `(() => {
     completed: running === 'false', interaction,
   };
 })()`;
+
+export const zcodeReplyImagesScript = `(expected, rowId) => {
+  const state = ${zcodeSnapshotScript};
+  if (state.error || state.running || state.interaction || !state.completed || state.sessionId !== expected.sessionId || JSON.stringify(state.rows) !== JSON.stringify(expected.rows)) throw new Error('ZCode 任务或回复轮次已变化，未读取图片');
+  const root = document.querySelector(${JSON.stringify(paneSelector)});
+  const row = [...(root?.querySelectorAll('[data-row-id]') || [])].find(item => item.getAttribute('data-row-id') === rowId);
+  const nodes = row?.querySelector('[data-conversation-selectable="true"]')?.querySelectorAll('img[data-markdown-image][data-streamdown="image"]') || [];
+  if (nodes.length > ${MAX_ATTACHMENTS}) throw new Error('ZCode 回复图片数量超过 8 个');
+  let total = 0;
+  return [...nodes].map(image => {
+    const src = image.getAttribute('src') || '';
+    const size = (src.length - src.indexOf(',') - 1) / 4 * 3 - (src.endsWith('==') ? 2 : src.endsWith('=') ? 1 : 0);
+    if (size > ${MAX_ATTACHMENT_BYTES}) throw new Error('ZCode 单张图片超过 32 MiB');
+    total += size;
+    if (total > ${MAX_TOTAL_ATTACHMENT_BYTES}) throw new Error('ZCode 图片总大小超过 64 MiB');
+    return { src, title: image.closest('[data-image-thumbnail-trigger]')?.getAttribute('title') || undefined };
+  });
+}`;
 
 type Pending = { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout };
 export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
@@ -203,6 +224,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     const beforeIds = new Set(turn.beforeIds);
     const deadline = Date.now() + (request.timeoutMs ?? 3_600_000);
     let previous = "";
+    let emptyImageSince: number | undefined;
     while (Date.now() < deadline) {
       request.signal?.throwIfAborted();
       await sleep(200);
@@ -223,10 +245,24 @@ export class ZcodeCdpClient implements WorkbuddyClient {
         continue;
       }
       const completed = current.completed && reply?.finished;
-      if (!current.running && current.send && completed && reply?.text && reply.text === previous) {
-        return { text: reply.text };
+      if (!current.running && current.send && completed && reply) {
+        const images = await this.evaluate(`(${zcodeReplyImagesScript})(${JSON.stringify(current)}, ${JSON.stringify(reply.id)})`) as ReplyImage[];
+        request.signal?.throwIfAborted();
+        if (reply.text || images.length) {
+          if (!images.length) {
+            emptyImageSince ??= Date.now();
+            if (Date.now() - emptyImageSince < 1_000) { previous = ""; continue; }
+          } else emptyImageSince = undefined;
+          const signature = JSON.stringify({ text: reply.text, images });
+          if (signature === previous) {
+            const attachments = this.replyAttachments(images);
+            return { text: reply.text || "附件已生成。", ...(attachments.length ? { attachments } : {}) };
+          }
+          previous = signature;
+          continue;
+        }
       }
-      previous = current.running || !completed ? "" : reply?.text ?? "";
+      previous = "";
     }
     throw new Error("ZCode 回复超时，未确认本轮任务完成；桌面任务未被停止，请勿重复提交");
   }
@@ -237,6 +273,27 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     if (state.draft) throw new Error("ZCode 有未发送的用户草稿，请先在桌面处理");
     if (state.interaction) throw new Error("ZCode 正在等待权限确认，请先处理原任务的选择");
     if (state.running) throw new Error("ZCode 正在生成回复，请等待当前任务结束");
+  }
+  private replyAttachments(images: ReplyImage[] | undefined) {
+    if (!images?.length) return [];
+    if (images.length > MAX_ATTACHMENTS) throw new Error("ZCode 回复图片数量超过 8 个");
+    let total = 0;
+    const attachments = images.map((image) => {
+      if (image.src.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 64) throw new Error("ZCode 单张图片超过 32 MiB");
+      const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(image.src);
+      if (!match) throw new Error("ZCode 图片地址不支持");
+      const contentType = match[1].toLowerCase();
+      const size = match[2].length / 4 * 3 - (match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0);
+      if (size > MAX_ATTACHMENT_BYTES) throw new Error("ZCode 单张图片超过 32 MiB");
+      total += size;
+      if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error("ZCode 图片总大小超过 64 MiB");
+      const data = Buffer.from(match[2], "base64");
+      if (data.toString("base64") !== match[2]) throw new Error("ZCode 图片编码无效");
+      const basename = image.title?.split(/[\\/]/).pop() || `zcode-${randomUUID()}.${contentType.slice(6)}`;
+      return { kind: "image" as const, data, filename: attachmentFilename(basename), contentType };
+    });
+    validateAttachments(attachments);
+    return attachments;
   }
   private async snapshot(): Promise<Snapshot> { return await this.evaluate(zcodeSnapshotScript) as Snapshot; }
   private async clickIdle(selector: string): Promise<boolean> {
