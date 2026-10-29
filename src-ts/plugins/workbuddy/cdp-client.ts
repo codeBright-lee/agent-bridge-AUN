@@ -12,8 +12,8 @@ type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: str
 const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"]';
 
 function interactionText(value: string): string { return value.normalize("NFKC").replace(/[\uFEFF\u200B]/g, "").trim(); }
-function formatInteraction(value: WorkbuddyInteraction): string { return [value.prompt, ...value.options.map((option, index) => `${index + 1}. ${option}`)].filter(Boolean).join("\n"); }
-function interactionChoice(value: string, options: readonly string[]): number | undefined {
+export function formatInteraction(value: WorkbuddyInteraction): string { return [value.prompt, ...value.options.map((option, index) => `${index + 1}. ${option}`)].filter(Boolean).join("\n"); }
+export function interactionChoice(value: string, options: readonly string[]): number | undefined {
   const input = interactionText(value).replace(/^[第\s]*(\d+)[、.。:：)]?\s*$/, "$1");
   const number = Number(input);
   if (Number.isInteger(number) && number >= 1 && number <= options.length && String(number) === input) return number - 1;
@@ -25,7 +25,7 @@ export interface WorkbuddyClient {
   close(): void;
   direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>;
   readonly attachmentInput?: boolean;
-  complete?(request: AgentRequest, expert?: string, newTask?: boolean): Promise<AgentResponse>;
+  complete?(request: AgentRequest, expert?: string, newTask?: boolean, expectedConversationId?: string | null): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
   activateConversation?(conversationId: string, preserveDraft?: boolean): Promise<void>;

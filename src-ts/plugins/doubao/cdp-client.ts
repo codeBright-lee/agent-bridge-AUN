@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AgentOperationError, errorDetails } from "../../agent";
 import type { AgentAttachment, AgentImage, AgentResponse } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
@@ -11,7 +12,7 @@ export interface DoubaoHistoryConversation { id: string; title: string; createdA
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
 export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
-export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; fetchImpl?: typeof fetch; timeoutMs?: number; }
+export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; fetchImpl?: typeof fetch; timeoutMs?: number; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
 
 export function doubaoStreamErrorMessage(data: string): string {
   let code = "";
@@ -34,10 +35,15 @@ export function doubaoStreamErrorMessage(data: string): string {
 }
 
 const defaults = { port: Number(process.env.DOUBAO_CDP_PORT ?? "9227"), conversationId: process.env.DOUBAO_CONVERSATION_ID ?? "", botId: process.env.DOUBAO_BOT_ID ?? "7338286299411103781", timeoutMs: Number(process.env.DOUBAO_TIMEOUT_MS ?? "180000") };
+const MAX_PREALLOCATION_ATTEMPTS = 3;
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(new Error("请求已取消"));
-  return new Promise((resolve, reject) => { const timer = setTimeout(resolve, ms); signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("请求已取消")); }, { once: true }); });
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(new Error("请求已取消")); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 export function requestBody(text: string, conversationId: string, botId: string, pluginList: string[] = [], attachments: DoubaoUploadedAttachment[] = []): string {
@@ -195,20 +201,30 @@ export class DoubaoCdpClient implements DoubaoClient {
   private conversationId = "";
   private readonly closeController = new AbortController();
   private readonly pending = new Map<number, Pending>();
-  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList">> & Pick<DoubaoClientOptions, "fetchImpl">;
-  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl }; this.conversationId = this.options.conversationId; }
+  private readonly options: Required<Pick<DoubaoClientOptions, "port" | "conversationId" | "botId" | "timeoutMs" | "pluginList">> & Pick<DoubaoClientOptions, "fetchImpl" | "logger" | "recoverCdp">;
+  constructor(options: DoubaoClientOptions = {}) { this.options = { port: options.port ?? defaults.port, conversationId: options.conversationId ?? defaults.conversationId, botId: options.botId ?? defaults.botId, pluginList: options.pluginList ?? [], timeoutMs: options.timeoutMs ?? defaults.timeoutMs, fetchImpl: options.fetchImpl, logger: options.logger, recoverCdp: options.recoverCdp }; this.conversationId = this.options.conversationId; }
   connected(): boolean { return this.socket?.readyState === 1; }
   async connect(): Promise<void> {
     if (this.closeController.signal.aborted) throw new Error("豆包 CDP 已关闭");
     if (this.connected()) return;
     if (this.connecting) return this.connecting;
-    const opening = this.openConnection();
+    const opening = (async () => {
+      for (let attempt = 1; ; attempt++) {
+        try { await this.openConnection(); return; }
+        catch (error) {
+          if (attempt >= 3 || !isRecoverableCdpError(error) || this.closeController.signal.aborted) throw error;
+          this.options.logger?.warn(`豆包 CDP ${this.options.port} 建连失败，准备第 ${attempt + 1}/3 次重试：${errorDetails(error)}`);
+          await sleep(1000, this.closeController.signal);
+        }
+      }
+    })();
     this.connecting = opening;
     try { await opening; }
+    catch (error) { throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", `连接豆包 CDP（端口 ${this.options.port}）`, error); }
     finally { if (this.connecting === opening) this.connecting = undefined; }
   }
   private async openConnection(): Promise<void> {
-    const response = await (this.options.fetchImpl ?? fetch)(`http://127.0.0.1:${this.options.port}/json`);
+    const response = await (this.options.fetchImpl ?? fetch)(`http://127.0.0.1:${this.options.port}/json`, { signal: AbortSignal.any([this.closeController.signal, AbortSignal.timeout(Math.min(this.options.timeoutMs, 10_000))]) });
     if (!response.ok) throw new Error(`豆包 CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
     const page = targets.find(t => t.type === "page" && (t.url ?? "").includes(`/chat/${this.options.conversationId}`)) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("doubao-chat/chat")) ?? targets.find(t => t.type === "page" && (t.url ?? "").includes("/chat/"));
@@ -217,7 +233,9 @@ export class DoubaoCdpClient implements DoubaoClient {
     this.conversationId = this.options.conversationId || (page.url ?? "").match(/\/chat\/([^/?#]+)/)?.[1] || "";
     const socket = new WebSocket(page.webSocketDebuggerUrl); this.socket = socket; socket.onmessage = event => this.onMessage(String(event.data));
     await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => { disconnect(new Error("豆包 CDP WebSocket 连接超时")); socket.close(); }, Math.min(this.options.timeoutMs, 10_000));
       const disconnect = (error: Error) => {
+        clearTimeout(timer);
         if (this.socket === socket) {
           this.socket = undefined;
           for (const pending of this.pending.values()) pending.reject(error);
@@ -225,7 +243,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         }
         reject(error);
       };
-      socket.onopen = () => resolve();
+      socket.onopen = () => { clearTimeout(timer); resolve(); };
       socket.onclose = () => disconnect(new Error("豆包 CDP 已断开"));
       socket.onerror = () => { disconnect(new Error("豆包 CDP WebSocket 连接失败")); socket.close(); };
     });
@@ -297,14 +315,66 @@ export class DoubaoCdpClient implements DoubaoClient {
     if (requestSignal.aborted) throw new Error("请求已取消");
     const target = conversationId ?? this.conversationId;
     const uploaded = attachments?.length ? await this.uploadAttachments(attachments, requestSignal) : [];
-    await this.evaluate(buildInjection(requestBody(text, target, this.options.botId, this.options.pluginList, uploaded)));
+    const body = requestBody(text, target, this.options.botId, this.options.pluginList, uploaded);
+    let attempts = 1;
+    const requestId = JSON.parse(body).option.unique_key as string;
     const deadline = Date.now() + this.options.timeoutMs;
+    const recover = async (error: unknown) => {
+      this.options.logger?.warn(`豆包 CDP ${this.options.port} 任务连接断开，重连并读取原任务 ${requestId}，不会重复提交：${errorDetails(error)}`);
+      // Runtime.evaluate 超时不一定触发 WebSocket close；先丢弃失效 socket，避免 connect() 误判为已连接。
+      const staleSocket = this.socket;
+      if (staleSocket && this.connected()) {
+        this.socket = undefined;
+        for (const pending of this.pending.values()) pending.reject(new Error("豆包 CDP 已断开，正在恢复连接"));
+        this.pending.clear();
+        try { staleSocket.close(); } catch { /* 旧连接关闭失败时继续重新发现页面 */ }
+      }
+      try { await this.connect(); }
+      catch (cause) {
+        if (!this.options.recoverCdp || !errorDetails(cause).includes("ECONNREFUSED")) throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", "恢复豆包 CDP（原任务结果未确认）", cause);
+        this.options.logger?.warn(`豆包 CDP ${this.options.port} 在读取原任务时拒绝连接，调用受控桌面恢复：${errorDetails(cause)}`);
+        try {
+          await this.options.recoverCdp();
+          if (!this.connected()) await this.connect();
+        } catch (recoveryError) { throw new AgentOperationError("DOUBAO_CDP_UNAVAILABLE", "受控恢复豆包桌面进程后的 CDP 重连（原任务结果未确认）", recoveryError); }
+      }
+      let restored: unknown;
+      try { restored = await this.evaluate("window.__mab_doubao_request_id"); }
+      catch (cause) { throw new AgentOperationError("DOUBAO_RESULT_UNKNOWN", "确认豆包原任务（未重复提交）", cause); }
+      if (restored !== requestId) throw new AgentOperationError("DOUBAO_RESULT_UNKNOWN", "恢复豆包原任务", new Error("原页面上下文或任务标识已丢失，结果未知；保留原会话，未重复提交"));
+    };
+    const submit = async () => {
+      try { await this.evaluate(buildInjection(body)); }
+      catch (error) {
+        if (isRecoverableCdpError(error)) await recover(error);
+        else throw new AgentOperationError("DOUBAO_SUBMIT_UNKNOWN", "通过 CDP 提交豆包任务（接收状态未知，未重复提交）", error);
+      }
+    };
+    await submit();
     while (Date.now() < deadline || signal?.aborted) {
       // 上游取消只结束等待，页面请求结束前继续占用原队列。
       await sleep(1000, this.closeController.signal);
-      const result = await this.evaluate("window.__mab_doubao_result"); if (typeof result !== "string") continue;
-      const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string };
-      if (parsed.failed) throw new Error("豆包媒体生成失败");
+      let result: unknown;
+      try { result = await this.evaluate("window.__mab_doubao_result"); }
+      catch (error) {
+        if (!isRecoverableCdpError(error)) throw new AgentOperationError("DOUBAO_CDP_READ_FAILED", "通过 CDP 读取豆包任务结果", error);
+        await recover(error);
+        continue;
+      }
+      if (typeof result !== "string") continue;
+      const parsed = JSON.parse(result) as { ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean };
+      if (parsed.failed) {
+        const failure = parsed.reason ?? `豆包任务失败${parsed.errorCode ? `（错误码 ${parsed.errorCode}）` : ""}`;
+        if (signal?.aborted) throw new AgentOperationError("DOUBAO_REQUEST_CANCELLED", "等待豆包平台响应", new Error(`${failure}；请求已取消，不再重试`));
+        const retryable = parsed.errorCode === "718013001" && parsed.retryable === true && parsed.acknowledged === false && parsed.progressed === false;
+        if (retryable && attempts < MAX_PREALLOCATION_ATTEMPTS && Date.now() < deadline) {
+          attempts++;
+          this.options.logger?.warn(`豆包平台 718013001 未接收任务，复用原会话和请求 ${requestId}，第 ${attempts}/${MAX_PREALLOCATION_ATTEMPTS} 次尝试`);
+          await submit();
+          continue;
+        }
+        throw new AgentOperationError(parsed.errorCode ? "DOUBAO_PLATFORM_ERROR" : "DOUBAO_STREAM_FAILED", "等待豆包平台流式响应（CDP 提交已完成）", new Error(`${failure}${retryable ? `；已尝试 ${attempts} 次，保留原会话` : ""}`));
+      }
       if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`);
       let artifacts = parsed.artifacts ?? [];
       if (parsed.pending || parsed.expectVideo) {
@@ -332,7 +402,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       }
       if (signal?.aborted && parsed.pending !== true && !parsed.expectVideo) throw new Error("豆包请求已取消，已确认本轮页面请求结束，未返回正文或附件");
     }
-    throw new Error("等待豆包回复超时");
+    throw new AgentOperationError("DOUBAO_REPLY_TIMEOUT", "等待豆包回复", new Error("等待豆包回复超时，尚未确认原任务结束；保留原会话，未重复提交"));
   }
   private async uploadAttachments(attachments: AgentAttachment[], signal: AbortSignal): Promise<DoubaoUploadedAttachment[]> {
     const token = randomUUID();
@@ -366,6 +436,10 @@ export class DoubaoCdpClient implements DoubaoClient {
   private onMessage(raw: string): void { let message: { id?: number }; try { message = JSON.parse(raw); } catch { return; } if (message.id === undefined) return; const pending = this.pending.get(message.id); if (!pending) return; this.pending.delete(message.id); pending.resolve(message); }
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> { const socket = this.socket; if (!socket || !this.connected()) throw new Error("豆包 CDP 尚未连接"); const id = ++this.sequence; const result = new Promise<any>((resolve, reject) => this.pending.set(id, { resolve, reject })); let timer: NodeJS.Timeout; try { socket.send(JSON.stringify({ id, method, params })); return await Promise.race([result, new Promise((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs); })]); } finally { clearTimeout(timer!); } }
   private async evaluate(expression: string, awaitPromise = false): Promise<unknown> { const response = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }); if (response.result?.exceptionDetails) throw new Error(`豆包页面 JS 异常: ${JSON.stringify(response.result.exceptionDetails).slice(0, 300)}`); return response.result?.result?.value; }
+}
+
+function isRecoverableCdpError(error: unknown): boolean {
+  return /豆包 CDP (?:已断开|尚未连接|WebSocket 连接(?:失败|超时))|CDP Runtime.evaluate 超时|ECONN(?:RESET|REFUSED)|fetch failed|TimeoutError/i.test(errorDetails(error));
 }
 
 function buildResolveArtifactsInjection(artifacts: DoubaoArtifact[]): string {
@@ -561,8 +635,10 @@ function buildInjection(body: string): string {
     window.__mab_doubao_controller?.abort();
     const controller = new AbortController();
     window.__mab_doubao_controller = controller;
+    window.__mab_doubao_request_id = ${JSON.stringify(JSON.parse(body).option.unique_key)};
     const merge = ${mergeDoubaoReply.toString()};
     (async () => {
+      let acknowledged = false, progressed = false, errorCode = '', retryable = false;
       try {
         const requestUrl = new URL(${JSON.stringify(url)});
         const resources = [];
@@ -589,6 +665,7 @@ function buildInjection(body: string): string {
           if (!value || typeof value !== 'object') return;
           if (value.ext?.has_video_gen === '1' || value.ext?.has_video_gen === 1) expectVideo = true;
           if ([2074, 10020].includes(Number(value.block_type))) {
+            progressed = true;
             const key = value.block_id || value.id || value.block_type + ':' + JSON.stringify(value.content || value.content_obj);
             const previous = blocks.get(key) || {};
             blocks.set(key, { ...previous, ...value, ...(value.content ? { content: { ...previous.content, ...value.content } } : {}) });
@@ -598,7 +675,15 @@ function buildInjection(body: string): string {
         const consume = (block) => {
           const event = (block.match(/^event:\s*(.+)$/m) || [])[1] || '', data = (block.match(/^data:\s*(.+)$/m) || [])[1] || '';
           if (event) events.push(event);
-          if (event === 'STREAM_ERROR') throw new Error((${doubaoStreamErrorMessage.toString()})(data));
+          if (event === 'SSE_ACK') acknowledged = true;
+          if (['STREAM_CHUNK', 'CHUNK_DELTA', 'STREAM_MSG_NOTIFY', 'FULL_MSG_NOTIFY', 'SSE_REPLY_END'].includes(event)) progressed = true;
+          if (event === 'STREAM_ERROR') {
+            let parsed; try { parsed = JSON.parse(data); } catch { parsed = {}; }
+            errorCode = String(parsed.error_code ?? parsed.code ?? parsed.error?.error_code ?? parsed.error?.code ?? '');
+            const reason = (${doubaoStreamErrorMessage.toString()})(data);
+            retryable = errorCode === '718013001' && !reason.includes('风控');
+            throw new Error(reason);
+          }
           if (!data) return;
           let json; try { json = JSON.parse(data); } catch { return; }
           if (event === 'SSE_ACK' && !conversationId && typeof json.ack_client_meta?.conversation_id === 'string' && /^\d+$/.test(json.ack_client_meta.conversation_id)) conversationId = json.ack_client_meta.conversation_id;
@@ -611,17 +696,17 @@ function buildInjection(body: string): string {
           }
           const meta = json.meta || json.message;
           if (meta?.conversation_id === conversationId && meta.user_type === 2 && meta.message_id) messageIds.add(String(meta.message_id));
-          if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) reply = merge(reply, patch.patch_value?.tts_content || '');
-          if (event === 'CHUNK_DELTA' && typeof json.text === 'string') reply = merge(reply, json.text);
-          if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) reply = merge(reply, text);
-          if (event === 'SSE_REPLY_END') reply = merge(reply, json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || '');
+          if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) { const text = patch.patch_value?.tts_content || ''; if (text) progressed = true; reply = merge(reply, text); }
+          if (event === 'CHUNK_DELTA' && typeof json.text === 'string') { if (json.text) progressed = true; reply = merge(reply, json.text); }
+          if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) { if (text) progressed = true; reply = merge(reply, text); }
+          if (event === 'SSE_REPLY_END') { const text = json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''; if (text) progressed = true; reply = merge(reply, text); }
         };
         for (;;) { const item = await reader.read(); if (item.done) break; buffer += decoder.decode(item.value, { stream: true }).replace(/\r\n/g, '\n'); let index; while ((index = buffer.indexOf('\n\n')) >= 0) { consume(buffer.slice(0, index)); buffer = buffer.slice(index + 2); } }
         if (buffer.trim()) consume(buffer);
         const media = (${responseArtifactsScript})([...blocks.values()]);
         const ok = Boolean(reply.trim() || media.artifacts.length || media.pending || expectVideo);
-        if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify({ ok, reply, conversationId, ...media, expectVideo, questionIds: [...questionIds], messageIds: [...messageIds], reason: ok ? '' : 'SSE 未提取到文本或附件; events=' + events.slice(0, 20).join(',') });
-      } catch (error) { if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify({ ok: false, reason: String(error) }); }
+        if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify({ ok, reply, conversationId, ...media, expectVideo, acknowledged, progressed, errorCode, questionIds: [...questionIds], messageIds: [...messageIds], reason: ok ? '' : 'SSE 未提取到文本或附件; events=' + events.slice(0, 20).join(',') });
+      } catch (error) { if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify({ ok: false, failed: true, acknowledged, progressed, errorCode, retryable, reason: String(error) }); }
     })(); return 'started';
   })()`;
 }

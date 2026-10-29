@@ -19,7 +19,7 @@ export const workbuddyManifest = {
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
 
-export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number }
+export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean }
 type Transport = "auto" | "cli" | "cdp";
 type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime"> & Partial<Pick<PluginContext, "dataDir">>;
 
@@ -219,8 +219,16 @@ export class WorkbuddyPlugin {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     validateAttachments(request.attachments);
     const run = this.enqueue(async () => {
-      try { return await this.complete(request); }
-      finally { await this.synchronizeSession(); }
+      request.signal?.throwIfAborted();
+      try {
+        const response = await this.complete(request);
+        await this.synchronizeSession();
+        return response;
+      } catch (error) {
+        // 失败时桌面可能已切换，保留原绑定并要求重新校验或恢复。
+        this.desktopSessionValid = false;
+        throw error;
+      }
     });
     const response = await run;
     return { ...response, sessionId: request.sessionId ?? response.sessionId };
@@ -229,7 +237,12 @@ export class WorkbuddyPlugin {
   private async synchronizeSession(): Promise<void> {
     if (this.activeSessionId && this.desktopSessionValid && this.client?.conversationId) {
       try {
-        this.activeDesktopConversationId = await this.client.conversationId();
+        const conversationId = await this.client.conversationId();
+        if (this.activeDesktopConversationId && conversationId !== this.activeDesktopConversationId) {
+          this.desktopSessionValid = false;
+          throw new Error("WorkBuddy 桌面任务已切换，已保留原会话绑定");
+        }
+        this.activeDesktopConversationId = conversationId;
         if (this.activeDesktopConversationId) this.sessionBindings.set(this.activeSessionId, { conversationId: this.activeDesktopConversationId, expert: this.activeExpert });
         await this.persistKnownSessions();
       } catch (error) {
@@ -296,7 +309,7 @@ export class WorkbuddyPlugin {
     let stage = "连接 WorkBuddy 桌面";
     try {
       const timeout = request.timeoutMs ?? this.timeoutMs;
-      const expert = modelRequest ? undefined : extractExpertQuery(request.task);
+      const expert = modelRequest || this.options.expertSelection === false ? undefined : extractExpertQuery(request.task);
       const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
       const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
       if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
@@ -319,7 +332,7 @@ export class WorkbuddyPlugin {
         if (request.sessionId) this.activeExpert = expert;
         this.expertSession = true;
         try {
-          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false);
+          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined);
           return { text: await this.client.direct(request.task, timeout, select) };
         }
         catch (error) { if (select) this.desktopSessionValid = false; throw error; }
@@ -330,7 +343,7 @@ export class WorkbuddyPlugin {
       if (!request.sessionId) this.expertSession = false;
       if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
       try {
-        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset);
+        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined);
         return { text: await this.client.direct(request.task, timeout, undefined, reset) };
       }
       catch (error) { if (reset) this.desktopSessionValid = false; throw error; }
