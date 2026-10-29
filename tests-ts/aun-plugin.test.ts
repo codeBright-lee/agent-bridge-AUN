@@ -13,40 +13,39 @@ import { ZcodePlugin } from "../src-ts/plugins/zcode";
 
 const commandPath = "/api/plugins/aun/commands";
 
-test("AUN 图片回复使用标准附件并回到原 Peer 和话题", async () => {
+test("AUN 图片回复使用标准公开对象在原 Peer 会话中预览", async () => {
   const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
     storage.sendResult = { status: "delivered" };
     await receive({ from: "peer.agentid.cn", message_id: "pic-1", payload: { text: "画猫", thread_id: "topic-1" } });
     assert.equal(storage.writes.length, 1);
     assert.deepEqual(storage.writes[0].data, image.data);
-    assert.equal(storage.writes[0].options.public, false);
-    assert.equal(storage.writes[0].options.overwrite, false);
-    assert.deepEqual(storage.shares[0].allowedAids, ["peer.agentid.cn"]);
+    assert.equal(storage.writes[0].options.public, true);
+    assert.equal(storage.writes[0].options.overwrite, true);
+    assert.equal(storage.shares.length, 0);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, "peer.agentid.cn");
     assert.equal(sent[0].encrypt, true);
-    const imageUrl = `https://local.agentid.cn/${storage.writes[0].path.slice(1)}?t=Ab3xK9mZ2q`;
     assert.deepEqual(sent[0].payload, {
-      type: "image", text: `生成完成\n图片下载链接（预览不可用时）：\n${imageUrl}`, thread_id: "topic-1", ref_message_id: "pic-1",
+      type: "image", text: "生成完成", thread_id: "topic-1", ref_message_id: "pic-1",
       attachments: [{
-        owner_aid: "local.agentid.cn", bucket: "default", object_key: storage.writes[0].path.slice(1), url: imageUrl, filename: "生成图.png", content_type: "image/png",
+        owner_aid: "local.agentid.cn", object_key: storage.writes[0].path.slice(1), filename: "生成图.png", content_type: "image/png",
         size_bytes: image.data.length, sha256: createHash("sha256").update(image.data).digest("hex"),
       }],
     });
   }, async (message) => { await message.replyAttachments?.([image], "生成完成"); });
 });
 
-test("AUN 图片发送失败时向原 Peer 回传受限下载链接", async () => {
+test("AUN 图片发送失败时向原 Peer 回传可直接读取的下载链接", async () => {
   const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "生成图.png", contentType: "image/png" };
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
     storage.sendResult = { status: "failed" };
     await receive({ from: "peer.agentid.cn", message_id: "pic-failed-1", payload: { text: "画猫", thread_id: "topic-1" } });
     const fallback = sent.find((item) => item.payload.type === "text");
     assert.ok(fallback);
-    assert.match(fallback.payload.text, /图片下载链接/);
+    assert.match(fallback.payload.text, /附件下载链接/);
     assert.match(fallback.payload.text, /https:\/\/local\.agentid\.cn\/shared\//);
-    assert.match(fallback.payload.text, /\?t=Ab3xK9mZ2q/);
+    assert.doesNotMatch(fallback.payload.text, /\?t=/);
     assert.equal(fallback.payload.thread_id, "topic-1");
     assert.match(fallback.payload.text, /failed/);
   }, async (message) => { await message.replyAttachments!([image]); });
@@ -60,8 +59,8 @@ test("AUN 未返回附件发送状态时报告未确认并附下载链接", asyn
     const fallback = sent.find((item) => item.payload.type === "text");
     assert.ok(fallback);
     assert.match(fallback.payload.text, /未返回状态/);
-    assert.match(fallback.payload.text, /图片下载链接/);
-    assert.match(fallback.payload.text, /\?t=Ab3xK9mZ2q/);
+    assert.match(fallback.payload.text, /附件下载链接/);
+    assert.doesNotMatch(fallback.payload.text, /\?t=/);
   }, async (message) => { await message.replyAttachments!([image]); });
 });
 
@@ -72,7 +71,7 @@ test("AUN 含下载链接的失败回信加密失败时不降级明文", async (
     await receive({ from: "peer.agentid.cn", message_id: "pic-e2ee-1", payload: { text: "画猫", thread_id: "topic-1" } });
     assert.equal(sent.length, 2);
     assert.ok(sent.every((item) => item.encrypt === true));
-    assert.match(sent[1].payload.text, /图片下载链接/);
+    assert.match(sent[1].payload.text, /附件下载链接/);
   }, async (message) => { await message.replyAttachments!([image]); });
 });
 
@@ -83,9 +82,26 @@ test("AUN 普通文件发送失败时也提供原文件下载链接", async () =
     await receive({ from: "peer.agentid.cn", message_id: "file-failed-1", payload: { text: "生成文件", thread_id: "topic-1" } });
     const fallback = sent.find((item) => item.payload.type === "text");
     assert.ok(fallback);
-    assert.match(fallback.payload.text, /https:\/\/local\.agentid\.cn\/shared\/.*\?t=Ab3xK9mZ2q/);
+    assert.match(fallback.payload.text, /https:\/\/local\.agentid\.cn\/shared\//);
+    assert.doesNotMatch(fallback.payload.text, /\?t=/);
     assert.equal(fallback.encrypt, true);
     assert.equal(fallback.payload.thread_id, "topic-1");
+  }, async (message) => { await message.replyAttachments!([file]); });
+});
+
+test("AUN 普通文件成功回传时提供下载链接和标准文件附件", async () => {
+  const file = { kind: "file" as const, data: new Uint8Array([1, 2, 3]), filename: "结果.txt", contentType: "text/plain" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    await receive({ from: "peer.agentid.cn", message_id: "file-link-1", payload: { text: "生成文件", thread_id: "topic-file" } });
+    const url = `https://local.agentid.cn/${storage.writes[0].path.slice(1)}`;
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].payload.type, "file");
+    assert.equal(sent[0].payload.text, `文件已生成。\n文件下载链接：\n${url}`);
+    assert.equal(sent[0].payload.thread_id, "topic-file");
+    assert.equal(sent[0].payload.ref_message_id, "file-link-1");
+    assert.equal(sent[0].payload.attachments[0].filename, file.filename);
+    assert.equal(storage.writes[0].options.public, true);
+    assert.equal(storage.shares.length, 0);
   }, async (message) => { await message.replyAttachments!([file]); });
 });
 const commandRequest = (body: unknown) => (async function* () { yield Buffer.from(JSON.stringify(body)); })();
@@ -266,8 +282,8 @@ test("AUN 混合附件按 EvolCore 标准格式发送图片和文件", async () 
     assert.deepEqual(sent.map((item) => item.payload.type), ["image", "file"]);
     assert.deepEqual(sent.map((item) => [item.to, item.encrypt, item.payload.thread_id, item.payload.ref_message_id]), [["peer.agentid.cn", true, "topic-1", "request-1"], ["peer.agentid.cn", true, "topic-1", "request-1"]]);
     assert.deepEqual(sent.map((item) => item.payload.attachments[0].filename), ["图片.png", "报告.txt"]);
-    assert.ok(storage.writes.every((item: any) => /^[A-Za-z0-9._/-]+$/.test(item.path) && item.options.public === false && item.options.overwrite === false));
-    assert.ok(storage.shares.every((item: any) => item.expireInSeconds === 86400 && item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
+    assert.ok(storage.writes.every((item: any) => /^[A-Za-z0-9._/-]+$/.test(item.path) && item.options.public === true && item.options.overwrite === true));
+    assert.equal(storage.shares.length, 0);
   }, async (message) => { await message.replyAttachments!(items, "结果"); });
 });
 
@@ -280,7 +296,8 @@ test("AUN 视频按可预览消息发送，与普通文件分组并保留原会�
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
     await receive({ from: "peer.agentid.cn", message_id: "video-1", payload: { text: "返回产物", thread_id: "topic-video" } });
     assert.deepEqual(sent.map((item) => item.payload.type), ["video", "file"]);
-    assert.deepEqual(sent.map((item) => item.payload.text), ["视频已生成。", "文件已生成。"]);
+    assert.equal(sent[0].payload.text, "视频已生成。");
+    assert.equal(sent[1].payload.text, `文件已生成。\n文件下载链接：\nhttps://local.agentid.cn/${storage.writes[1].path.slice(1)}`);
     assert.deepEqual(sent.map((item) => item.payload.attachments.map((ref: any) => ref.filename)), [["视频.mp4", "视频.webm"], ["报告.txt"]]);
     for (const item of sent) {
       assert.equal(item.to, "peer.agentid.cn");
@@ -289,9 +306,8 @@ test("AUN 视频按可预览消息发送，与普通文件分组并保留原会�
       assert.equal(item.payload.ref_message_id, "video-1");
     }
     assert.equal(storage.writes.length, 3);
-    assert.deepEqual(storage.writes.map((item: any) => item.options.public), [true, false, true]);
-    assert.equal(storage.shares.length, 1);
-    assert.ok(storage.shares.every((item: any) => item.allowedAids.length === 1 && item.allowedAids[0] === "peer.agentid.cn"));
+    assert.deepEqual(storage.writes.map((item: any) => item.options.public), [true, true, true]);
+    assert.equal(storage.shares.length, 0);
   }, async (message) => { await message.replyAttachments!(items); });
 });
 

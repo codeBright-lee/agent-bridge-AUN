@@ -38,7 +38,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.36", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.37", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -48,14 +48,15 @@ const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
 const successfulSendStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
 
 function attachmentDownloadLinks(refs: readonly Record<string, unknown>[]): string[] {
-  return refs.flatMap((ref) => typeof ref.url === "string" && ref.url ? [ref.url] : []);
+  return refs.flatMap((ref) => typeof ref.url === "string" && ref.url ? [ref.url]
+    : typeof ref.owner_aid === "string" && typeof ref.object_key === "string" ? [`https://${ref.owner_aid}/${ref.object_key}`] : []);
 }
 
 function withAttachmentDownloadLinks(text: string | undefined, kind: string, refs: readonly Record<string, unknown>[]): string | undefined {
-  if (kind !== "image") return text;
+  if (kind !== "file") return text;
   const links = attachmentDownloadLinks(refs);
   if (!links.length) return text;
-  return `${text || "图片已生成。"}\n图片下载链接（预览不可用时）：\n${links.join("\n")}`;
+  return `${text || "文件已生成。"}\n文件下载链接：\n${links.join("\n")}`;
 }
 
 function withFailureDownloadLinks(text: string | undefined, refs: readonly Record<string, unknown>[]): string | undefined {
@@ -816,7 +817,7 @@ export class AunPlugin implements Plugin {
         try {
           if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
           const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
-          this.context?.logger.info("AUN FS 文件上传与授权完成", { ...trace, stage: "上传并授权附件", files: items.map(item => ({ filename: item.filename, sizeBytes: item.data.byteLength })) });
+          this.context?.logger.info("AUN FS 标准附件上传完成", { ...trace, stage: "上传附件", files: items.map(item => ({ filename: item.filename, sizeBytes: item.data.byteLength })) });
           if (!uploadedRefs || uploadedItems !== items) { uploadedItems = items; uploadedRefs = refs; }
           const groups = new Map<string, typeof refs>();
           for (const [index, item] of items.entries()) {
