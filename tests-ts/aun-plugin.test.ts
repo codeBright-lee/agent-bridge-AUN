@@ -126,6 +126,63 @@ test("AUN 新建会话失败向原对端和话题回信", async () => {
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
+test("AUN 回传遇到传输断开时重连并重试一次", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-reply-retry-"));
+  let receive!: (payload: unknown) => void | Promise<void>;
+  let connects = 0;
+  let sends = 0;
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() {} }; }
+      async connect() { connects++; }
+      async close() {}
+      async call(_method: string, _params: Record<string, unknown>) {
+        sends++;
+        if (sends === 1) throw Object.assign(new Error("client is not connected"), { name: "ConnectionError" });
+        return { status: "sent" };
+      }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async (message) => { await message.reply("恢复后的回复"); } } });
+  try {
+    await plugin.activate({ dataDir: root, config: { bindings: { "local.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await receive({ from: "peer.agentid.cn", message_id: "retry-1", payload: { text: "请回复" } });
+    assert.equal(connects, 2);
+    assert.equal(sends, 2);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 平台错误不触发连接重试", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-no-retry-business-error-"));
+  let connects = 0;
+  let sends = 0;
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      on() { return { unsubscribe() {} }; }
+      async connect() { connects++; }
+      async close() {}
+      async call() { sends++; throw Object.assign(new Error("Gateway HTTP 404: not found"), { name: "NotFoundError" }); }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: { bindings: { "local.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await assert.rejects((plugin as any).callAunWithRecovery("local.agentid.cn", { to: "peer.agentid.cn", payload: { type: "text", text: "回复" } }), /404/);
+    assert.equal(connects, 1);
+    assert.equal(sends, 1);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN 绑定目标未就绪时不调用插件且不改动其它 AID", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-unready-binding-"));
   let receive!: (payload: unknown) => void | Promise<void>;

@@ -100,7 +100,7 @@ export class AunPlugin implements Plugin {
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void } }>();
+  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void }; reconnecting?: Promise<void> }>();
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private readonly createdAids = new Set<string>();
@@ -835,7 +835,7 @@ export class AunPlugin implements Plugin {
             fallbackLinks = attachmentDownloadLinks(group);
             sending = true;
             // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
-            const sendResult = await client.call("message.send", { to: message.peerId, payload, encrypt: true }) as { status?: unknown } | undefined;
+            const sendResult = await this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true }) as { status?: unknown } | undefined;
             if (typeof sendResult?.status !== "string" || !successfulSendStatuses.has(sendResult.status)) throw new Error(`AUN 附件发送状态未确认：${sendResult?.status === undefined ? "未返回状态" : String(sendResult.status)}`);
             this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
             sending = false;
@@ -870,10 +870,28 @@ export class AunPlugin implements Plugin {
     const payload: Record<string, unknown> = { type: "text", text };
     if (threadId) payload.thread_id = threadId;
     const params = { to: peerId, payload, encrypt: true };
-    try { await this.clients.get(aid)!.client.call("message.send", params); }
+    try { await this.callAunWithRecovery(aid, params); }
     catch (error) {
       if (encryptedOnly || !this.isE2eeError(error)) throw error;
-      await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
+      await this.callAunWithRecovery(aid, { ...params, encrypt: false });
+    }
+  }
+
+  private async callAunWithRecovery(aid: string, params: Record<string, unknown>): Promise<unknown> {
+    const connection = this.clients.get(aid);
+    if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
+    try { return await connection.client.call("message.send", params); }
+    catch (error) {
+      if (!isAunWriteNotStarted(error)) throw error;
+      this.context?.logger.warn("AUN 发送前连接已断开，正在恢复 AUN 到 Peer 的连接并重试一次", { aid, peer: params.to, stage: "恢复 AUN 连接", error: safeError(errorDetails(error)) });
+      try {
+        connection.reconnecting ??= connection.client.connect({ auto_reconnect: true }).finally(() => { connection.reconnecting = undefined; });
+        await connection.reconnecting;
+      } catch (cause) {
+        throw new AgentOperationError("AUN_RECONNECT_FAILED", "恢复 AUN 到 Peer 的连接（消息确认未写出）", cause);
+      }
+      try { return await connection.client.call("message.send", params); }
+      catch (cause) { throw new AgentOperationError("AUN_SEND_FAILED", "AUN 重连后发送消息（仅重试一次）", cause); }
     }
   }
 
@@ -894,6 +912,14 @@ export default AunPlugin;
 
 function safeError(error: unknown): string {
   return redact(error instanceof Error ? error.message : String(error));
+}
+
+function isAunWriteNotStarted(error: unknown): boolean {
+  for (let current = error; current && typeof current === "object"; current = (current as { cause?: unknown }).cause) {
+    const value = current as { name?: unknown; message?: unknown };
+    if (value.name === "ConnectionError" && typeof value.message === "string" && /^(?:client is not connected|transport not connected|send cancelled before write:|transport closed$)/i.test(value.message)) return true;
+  }
+  return false;
 }
 
 async function readResponse(response: Response, limit: number): Promise<string> {
