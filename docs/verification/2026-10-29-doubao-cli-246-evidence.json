@@ -1,0 +1,388 @@
+{
+  "sourceCommit": "d85275b",
+  "branch": "doubao",
+  "host": "molian@192.168.31.246",
+  "peer": "devproj.agentid.cn",
+  "target": "doubao246.agentid.cn",
+  "thread": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+  "npmPublished": false,
+  "package": {
+    "name": "agent-bridge-doubao",
+    "version": "1.0.31",
+    "candidateOnly": true,
+    "tarballSha256": "115f1d8f976f58e363e163a14b074d5e82b2b02f4420b2e20bdfeace41bf6ccd",
+    "matchedFiles": 13,
+    "files": [
+      {
+        "sha256": "7e5301ded28f83f1ba960eaec148a8f5a9f6a07f101f3a2c0e25800f237e9c69",
+        "path": "README.md"
+      },
+      {
+        "sha256": "5f2f7c5a6013b49e4be0f4b00983855033c11330969dd598dab1ef66aaef0c84",
+        "path": "config.schema.json"
+      },
+      {
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "path": "dist/src-ts/agent.js"
+      },
+      {
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "path": "dist/src-ts/attachments.js"
+      },
+      {
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "path": "dist/src-ts/plugin.js"
+      },
+      {
+        "sha256": "389095a950a013be18d83c61b0cd7fa08995df3b4e6430fd81a636f14fc5c8be",
+        "path": "dist/src-ts/plugins/desktop-launch.js"
+      },
+      {
+        "sha256": "f439f3689a48dfd95c17c3b5060f4fdf71fd68a57ab9a79c58446158de021d3b",
+        "path": "dist/src-ts/plugins/doubao/attachments.js"
+      },
+      {
+        "sha256": "cc136c2f6d30dc0b85bd1c7022b481e36249831598462ab852ef729ea08c2643",
+        "path": "dist/src-ts/plugins/doubao/cdp-client.js"
+      },
+      {
+        "sha256": "c62eecf6c37696c885fca7835c2d89706ef5eac4c2c410f4c9f3680bbea3f07e",
+        "path": "dist/src-ts/plugins/doubao/index.js"
+      },
+      {
+        "sha256": "d5bfc05b721d2271acb35337e3689f7f7c5aa9915ddcf078eafe26e098f6f410",
+        "path": "dist/src-ts/plugins/doubao/native-task.js"
+      },
+      {
+        "sha256": "0ef19d98b3af5e598ae304fadb32be24487adad8a6ce781830aa3875ab601151",
+        "path": "dist/src-ts/plugins/doubao/session-history.js"
+      },
+      {
+        "sha256": "3b9d816538e731e7cf8585a884414ae6611151f3b1f0d9922df50bef95c2b5ba",
+        "path": "package.json"
+      },
+      {
+        "sha256": "922eb6eacefafcf8daf37177737b7a1a4e96e3da299061e2f319eae363c9f4b5",
+        "path": "plugin.json"
+      }
+    ],
+    "installedPath": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+  },
+  "rounds": [
+    {
+      "requestMessageId": "m-9a62af4686bd400184c4206d9c96a875",
+      "replyMessageId": "m-71786266c0c54020b211c3fed05799e6",
+      "native": {
+        "requestId": "df909b5e-60f0-4ef5-b70a-0658b6e69fad",
+        "conversationId": "38450054160763138",
+        "messageId": "60102922770118658",
+        "agentMode": "1",
+        "runtimeType": 2,
+        "sandboxAuthType": 1,
+        "hasSandbox": true,
+        "operations": [
+          {
+            "fileType": "shell",
+            "operation": "Bash",
+            "result": "DESKTOP-HANKUMD\r\nDOUBAO_CLI_246_8d3c0c1ea5f84fe9b1a0bc3bb3421d8b\r\n",
+            "exit_code": 0
+          }
+        ],
+        "status": {
+          "session": "Success"
+        }
+      }
+    },
+    {
+      "afterPluginReload": true,
+      "requestMessageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+      "replyMessageId": "m-d5687c82cd6340e4ae0c6b3f0e3e690e",
+      "previousMarkerRecovered": true,
+      "native": {
+        "requestId": "125d8f75-b1db-453b-b2a0-c0f7f0b56761",
+        "conversationId": "38450054160763138",
+        "messageId": "60112952495027202",
+        "agentMode": "1",
+        "runtimeType": 2,
+        "sandboxAuthType": 1,
+        "hasSandbox": true,
+        "operations": [
+          {
+            "fileType": "shell",
+            "operation": "node --version; [DateTime]::UtcNow.ToString(\"yyyyMMddHHmmss\"); Write-Output \"CLI_RELOAD_e7cac2efdffa4231a767db59296a4a82\"",
+            "result": "v22.23.2\r\n20261029120612\r\nCLI_RELOAD_e7cac2efdffa4231a767db59296a4a82\r\n",
+            "exit_code": 0
+          }
+        ],
+        "status": {
+          "session": "Success"
+        }
+      }
+    }
+  ],
+  "configChecks": [
+    {
+      "path": "aun\\config.json",
+      "same": true
+    },
+    {
+      "path": "update-policy.json",
+      "same": true
+    }
+  ],
+  "backupPath": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\backups\\20261029-remote-doubao",
+  "finalState": {
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "daemonPids": [
+      16340
+    ],
+    "logs": [
+      {
+        "time": "2026-10-29T12:06:21.269Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:21.269Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:21.269Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:21.269Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:02.855Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 收到任务",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:02.855Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 收到任务",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:02.855Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-10-29T12:06:02.855Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-2a19b1a599d14c179a36ba6c2f0a0738",
+          "agentPlugin": "doubao",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:25.088Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:25.088Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:25.088Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:25.087Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:12.622Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 收到任务",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:12.622Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:12.622Z",
+        "level": "info",
+        "source": "mab",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-10-29T12:02:12.621Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 收到任务",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "doubao-cli-246-0476552e-3e27-40ed-a6e5-210b62e8152d",
+          "messageId": "m-9a62af4686bd400184c4206d9c96a875",
+          "agentPlugin": "doubao",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      }
+    ],
+    "doubao": {
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+      "health": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "version": "1.0.31"
+    },
+    "binding": "doubao",
+    "desktopStillRunning": true,
+    "aunStatus": "ready",
+    "taskState": "Running"
+  }
+}
