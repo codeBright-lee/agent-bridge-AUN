@@ -136,6 +136,7 @@ export class DoubaoPlugin {
       conversationId: typeof context.config.conversationId === "string" ? context.config.conversationId : undefined,
       botId: typeof context.config.botId === "string" ? context.config.botId : undefined,
       pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,
+      mode: context.config.mode === "chat" ? "chat" : "local-computer",
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
       logger: { warn: message => context.logger?.warn?.(message) },
       recoverCdp: async () => {

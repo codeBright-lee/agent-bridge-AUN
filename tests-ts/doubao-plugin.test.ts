@@ -101,14 +101,14 @@ test("豆包模型来源由服务端创建独立会话，不切换用户桌面",
 });
 
 test("豆包在访问页面前明确拒绝视频与不支持的文件类型", async () => {
-  const client = new DoubaoCdpClient();
+  const client = new DoubaoCdpClient({ mode: "chat" });
   for (const [filename, contentType, error] of [["clip.mp4", "video/mp4", /不支持视频/], ["archive.zip", "application/zip", /不支持.*文件类型/]] as const) {
     await assert.rejects((client.complete as any)("读取附件", undefined, [{ kind: "file", data: Buffer.from("data"), filename, contentType }]), error);
   }
 });
 
 test("豆包上传和清理同时失败时保留两个错误", async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 3000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 3000 }) as any;
   let uploadName = "";
   client.evaluate = async (expression: string) => {
     if (expression.includes("const transfer = new DataTransfer")) { uploadName = expression.match(/"uploadName":"([^"]+)"/)![1]; return "started"; }
@@ -124,7 +124,7 @@ test("豆包上传和清理同时失败时保留两个错误", async () => {
 });
 
 test("豆包上传启动阶段异常也清理本次附件", async () => {
-  const client = new DoubaoCdpClient() as any;
+  const client = new DoubaoCdpClient({ mode: "chat" }) as any;
   let cleaned = false;
   client.evaluate = async (expression: string) => {
     if (expression.includes("names.includes")) { cleaned = true; return "cleaned"; }
@@ -221,7 +221,7 @@ test("豆包完整回复等待本轮异步视频，并将图片、文件、视�
       return new Response(JSON.stringify({ code: 0, data: { play_infos: [{ main: videoUrl }] } }));
     },
   };
-  const client = new DoubaoCdpClient({ conversationId: "own", timeoutMs: 5000, fetchImpl: async (input) => new Response(String(input) === imageUrl ? png : String(input) === videoUrl ? mp4 : "marker", { headers: { "content-type": String(input) === imageUrl ? "image/png" : String(input) === videoUrl ? "video/mp4" : "text/plain" } }) }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", conversationId: "own", timeoutMs: 5000, fetchImpl: async (input) => new Response(String(input) === imageUrl ? png : String(input) === videoUrl ? mp4 : "marker", { headers: { "content-type": String(input) === imageUrl ? "image/png" : String(input) === videoUrl ? "video/mp4" : "text/plain" } }) }) as any;
   client.connect = async () => {};
   client.evaluate = async (expression: string) => runInNewContext(expression, page);
   const result = await client.complete("生成产物");
@@ -246,7 +246,7 @@ test("豆包并发请求串行完成上传、回复和下载后再开始下一�
       return new Response(`event: STREAM_MSG_NOTIFY\ndata: ${JSON.stringify({ content: { content_block: text === "请求甲" ? [block] : [{ content: { text_block: { text: "第二轮回复" } } }] } })}\n\nevent: CHUNK_DELTA\ndata: ${JSON.stringify({ text: text === "请求甲" ? "第一轮回复" : "" })}\n\n`);
     },
   };
-  const client = new DoubaoCdpClient({ conversationId: "test", timeoutMs: 5000, fetchImpl: async () => {
+  const client = new DoubaoCdpClient({ mode: "chat", conversationId: "test", timeoutMs: 5000, fetchImpl: async () => {
     downloadStarted.resolve(); await downloadGate.promise;
     return new Response(png, { headers: { "content-type": "image/png" } });
   } }) as any;
@@ -284,7 +284,7 @@ for (const late of ["成功", "失败"]) {
       navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] },
       fetch: () => { if (++requests === 1) return firstResponse.promise; nextStarted.resolve(); return nextResponse.promise; },
     };
-    const client = new DoubaoCdpClient({ conversationId: "test", timeoutMs: 20 }) as any;
+    const client = new DoubaoCdpClient({ mode: "chat", conversationId: "test", timeoutMs: 20 }) as any;
     client.connect = async () => {};
     client.evaluate = async (expression: string) => runInNewContext(expression, page);
     await assert.rejects(client.complete("请求甲"), /等待豆包回复超时/);
@@ -313,7 +313,7 @@ test("豆包流式合并不吞掉正文中重复出现的词", () => {
 });
 
 test("豆包预分配失败且未确认时复用原请求有限重试", { timeout: 10_000 }, async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   const bodies: string[] = [];
   let requests = 0;
   const page = { window: {}, URL, AbortController, TextDecoder, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] }, fetch: async (_url: string, init: RequestInit) => {
@@ -330,7 +330,7 @@ test("豆包预分配失败且未确认时复用原请求有限重试", { timeou
 });
 
 test("豆包预分配失败重试耗尽时保留平台错误码", { timeout: 10_000 }, async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   let requests = 0;
   const page = { window: {}, URL, AbortController, TextDecoder, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] }, fetch: async () => {
     requests++;
@@ -348,7 +348,7 @@ test("豆包已确认或已有进展的流错误不自动重发", { timeout: 10_
     'event: CHUNK_DELTA\ndata: {"text":"已开始"}\n\nevent: STREAM_ERROR\ndata: {"error_code":718013001,"error_msg":"预分配会话位置信息失败"}\n\n',
     'event: STREAM_CHUNK\ndata: {"patch_op":[{"patch_value":{"content_block":[{"block_type":10020,"is_finish":false,"content":{"file_block":{"name":"生成中.pdf","uri":"pending"}}}]}}]}\n\nevent: STREAM_ERROR\ndata: {"error_code":718013001,"error_msg":"预分配会话位置信息失败"}\n\n',
   ]) {
-    const client = new DoubaoCdpClient({ timeoutMs: 2_000 }) as any;
+    const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 2_000 }) as any;
     let requests = 0;
     const page = { window: {}, URL, AbortController, TextDecoder, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] }, fetch: async () => { requests++; return new Response(stream); } };
     client.connect = async () => {};
@@ -359,7 +359,7 @@ test("豆包已确认或已有进展的流错误不自动重发", { timeout: 10_
 });
 
 test("豆包轮询期间 CDP 断开时重连后继续读取原结果且不重发", async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   let connected = 0;
   let disconnected = false;
   let submissions = 0;
@@ -380,7 +380,7 @@ test("豆包轮询期间 CDP 断开时重连后继续读取原结果且不重发
 });
 
 test("豆包任务执行中 CDP 端口拒绝连接时恢复桌面并读取原任务，不重复提交", async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000, recoverCdp: async () => { recoveries++; connected = true; } } as any) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000, recoverCdp: async () => { recoveries++; connected = true; } } as any) as any;
   let connected = false, connections = 0, recoveries = 0, disconnected = false, submissions = 0;
   let requestId = "";
   client.connected = () => connected;
@@ -430,7 +430,7 @@ test("豆包 CDP 命令超时但旧 socket 仍打开时重建连接并继续读�
     close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.(); }
   }
   globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
-  const client = new DoubaoCdpClient({ timeoutMs: 2_500, fetchImpl: async () => new Response(JSON.stringify([
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 2_500, fetchImpl: async () => new Response(JSON.stringify([
     { type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: `ws://page-${++discoveries}` },
   ])) });
   const cdp = (client as any).cdp.bind(client);
@@ -444,7 +444,7 @@ test("豆包 CDP 命令超时但旧 socket 仍打开时重建连接并继续读�
 });
 
 test("豆包等待流结束时不重复注入请求", async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   let submissions = 0, polls = 0;
   client.connect = async () => {};
   client.evaluate = async (expression: string) => {
@@ -456,7 +456,7 @@ test("豆包等待流结束时不重复注入请求", async () => {
 });
 
 test("豆包重连后原页面任务丢失时明确报告结果未知，不重发", async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   let submissions = 0;
   client.connect = async () => {};
   client.evaluate = async (expression: string) => {
@@ -469,7 +469,7 @@ test("豆包重连后原页面任务丢失时明确报告结果未知，不重�
 
 test("豆包 CDP 连接暂时失败会重试并记录恢复，耗尽时保留端口和原因", async () => {
   const logs: string[] = [];
-  const client = new DoubaoCdpClient({ port: 19227, timeoutMs: 4_000, logger: { warn: (message: string) => logs.push(message) } } as any) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", port: 19227, timeoutMs: 4_000, logger: { warn: (message: string) => logs.push(message) } } as any) as any;
   let attempts = 0;
   client.openConnection = async () => { if (++attempts < 3) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } }); };
   await client.connect();
@@ -483,7 +483,7 @@ test("豆包 CDP 连接暂时失败会重试并记录恢复，耗尽时保留端
 
 test("豆包预分配失败遇到取消不再重试", async () => {
   const controller = new AbortController();
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   let submissions = 0;
   const page = { window: {}, URL, AbortController, TextDecoder, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] }, fetch: async () => {
     submissions++; controller.abort();
@@ -496,7 +496,7 @@ test("豆包预分配失败遇到取消不再重试", async () => {
 });
 
 test("豆包提交后 CDP 回执丢失时恢复原任务，不重复执行", async () => {
-  const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
   let submissions = 0, connections = 0;
   const page = { window: {}, URL, AbortController, TextDecoder, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] }, fetch: async () => {
     submissions++;
@@ -519,7 +519,7 @@ test("豆包风控和未知网络错误不重发任务，保留具体平台原�
     { error_code: 12345, error_msg: "平台临时拒绝" },
     undefined,
   ]) {
-    const client = new DoubaoCdpClient({ timeoutMs: 4_000 }) as any;
+    const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000 }) as any;
     let submissions = 0;
     const page = { window: {}, URL, AbortController, TextDecoder, navigator: { userAgent: "Chrome/147.0.0.0 SamanthaDoubao/2.32.6" }, performance: { getEntriesByType: () => [] }, fetch: async () => {
       submissions++;
@@ -573,7 +573,7 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   }
   globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
   let downloads = 0;
-  const client = new DoubaoCdpClient({ fetchImpl: async (input) => {
+  const client = new DoubaoCdpClient({ mode: "chat", fetchImpl: async (input) => {
     if (String(input).endsWith("/json")) return new Response(JSON.stringify([{ type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: "ws://test" }]));
     assert.equal(String(input), imageUrl); downloads++;
     return new Response(png, { headers: { "content-type": "image/png" } });
@@ -649,7 +649,7 @@ test("豆包插件保留完整图片结果并兼容旧的纯文本客户端", as
 
 test("未配置豆包参数时保留默认 CDP 端口", async () => {
   let url = "";
-  const client = new DoubaoCdpClient({ port: undefined, conversationId: undefined, botId: undefined, timeoutMs: undefined, fetchImpl: async (input) => { url = String(input); return new Response("[]"); } });
+  const client = new DoubaoCdpClient({ mode: "chat", port: undefined, conversationId: undefined, botId: undefined, timeoutMs: undefined, fetchImpl: async (input) => { url = String(input); return new Response("[]"); } });
   await assert.rejects(client.connect(), /未找到豆包/);
   assert.match(url, /:\d+\/json$/);
 });
@@ -707,6 +707,10 @@ test("豆包新建会话协议区分空会话和已有会话", () => {
   const existing = JSON.parse(requestBody("继续", "123", "bot"));
   assert.equal(existing.option.need_create_conversation, false);
   assert.equal(existing.client_meta.local_conversation_id, undefined);
+  const localComputer = JSON.parse(requestBody("执行", "123", "bot", [], [], "local-computer"));
+  assert.equal(localComputer.option.agent_mode, 1);
+  assert.equal(localComputer.option.aggregate_params.agent_mode, "1");
+  assert.equal(localComputer.ext.agent_mode, "1");
 });
 
 test("停止豆包客户端时向页面发送请求取消指令", async () => {
@@ -726,7 +730,7 @@ test("停止豆包客户端时向页面发送请求取消指令", async () => {
   }
   globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
   try {
-    const client = new DoubaoCdpClient({ fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "https://www.doubao.com/chat/test", webSocketDebuggerUrl: "ws://test" }])) });
+    const client = new DoubaoCdpClient({ mode: "chat", fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "https://www.doubao.com/chat/test", webSocketDebuggerUrl: "ws://test" }])) });
     await client.connect();
     const pending = client.direct("停止测试").catch((error: unknown) => String(error));
     await new Promise((resolve) => setImmediate(resolve));
@@ -758,7 +762,7 @@ test("豆包并发连接复用同一次页面发现和 WebSocket，活动命令�
     close() { this.readyState = 3; this.onclose?.(); }
   }
   globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
-  const client = new DoubaoCdpClient({ fetchImpl: async () => {
+  const client = new DoubaoCdpClient({ mode: "chat", fetchImpl: async () => {
     if (++discoveries === 2) await secondDiscovery.promise;
     return new Response(JSON.stringify([{ type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: "ws://test" }]));
   } });
@@ -803,7 +807,7 @@ test("豆包更新断开 CDP 后清理待响应命令，下次请求连接新页
   }
   globalThis.WebSocket = TestWebSocket as unknown as typeof WebSocket;
   let discoveries = 0;
-  const client = new DoubaoCdpClient({ timeoutMs: 2000, fetchImpl: async () => new Response(JSON.stringify([
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 2000, fetchImpl: async () => new Response(JSON.stringify([
     { type: "page", url: "doubao://doubao-chat/chat/test", webSocketDebuggerUrl: `ws://page-${++discoveries}` },
   ])) });
   try {
@@ -1201,7 +1205,7 @@ test("豆包模型断线时优先恢复连接且不新建会话", async () => {
 
 test("豆包取消后仍读取真实页面请求的迟到结果，不提前释放内部队列", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  const client = new DoubaoCdpClient({ timeoutMs: 10 }) as any;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 10 }) as any;
   const controller = new AbortController();
   let polled = false;
   let settled = false;
