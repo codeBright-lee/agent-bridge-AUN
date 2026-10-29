@@ -45,10 +45,10 @@ export const zcodeSnapshotScript = `(() => {
   });
   return {
     sessionId: id && id !== 'draft' ? id : undefined,
-    editor: Boolean(editor), draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
+    editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
     running: running === 'true' || Boolean(root?.querySelector(${JSON.stringify(busySelector)})),
     send: Boolean(root?.querySelector(${JSON.stringify(sendSelector)})),
-    error: root?.querySelector('[role="alert"],[data-testid="chat-error"],[data-testid="v4-session-quota-banner"]')?.innerText.trim() || '', rows,
+    error: root?.querySelector('[role="alert"],[data-testid="chat-error"],[data-testid="chat-error-banner"],[data-testid="v4-session-quota-banner"]')?.innerText.trim() || '', rows,
     completed: running === 'false', interaction,
   };
 })()`;
@@ -94,7 +94,13 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   async connect(): Promise<void> {
     if (this.connected()) return;
     this.close();
-    const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, { signal: AbortSignal.timeout(this.timeoutMs) });
+    const url = `http://127.0.0.1:${this.port}/json`;
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    const response = await this.fetchImpl(url, { signal }).catch(error => {
+      // 重载桌面后连接池可能残留旧连接，仅重试只读发现请求。
+      if ((error as { cause?: { code?: string } }).cause?.code !== "ECONNRESET") throw error;
+      return this.fetchImpl(url, { signal });
+    });
     if (!response.ok) throw new Error(`ZCode CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Array<{ type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string }>;
     const page = Array.isArray(targets) ? targets.find(target => target.type === "page" && /zcode/i.test(`${target.title} ${target.url}`)) : undefined;
@@ -133,6 +139,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   async conversationId(): Promise<string | undefined> { return (await this.snapshot()).sessionId; }
 
   async createTask(): Promise<void> {
+    await this.waitFor(async () => (await this.snapshot()).editor, "ZCode 输入框未就绪，请等待任务加载或先登录");
     if (!await this.clickIdle('[data-testid="task-new-button"]')) throw new Error("ZCode 新建任务入口未找到");
     await this.waitFor(async () => { const state = await this.snapshot(); return state.editor && !state.sessionId && !state.rows.length && !state.draft && !state.running; }, "ZCode 新任务状态校验失败");
     this.pendingInteraction = undefined;
@@ -141,6 +148,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   async activateConversation(conversationId: string): Promise<void> {
     if (!conversationId.trim()) throw new Error("ZCode 会话标识不能为空");
     if ((await this.snapshot()).sessionId === conversationId) return;
+    await this.waitFor(async () => (await this.snapshot()).editor, "ZCode 输入框未就绪，请等待任务加载或先登录");
     const selector = `[data-testid=${JSON.stringify(`task-item-${conversationId}`)}]`;
     await this.waitFor(async () => {
       if (await this.clickIdle(selector)) return true;
@@ -166,8 +174,9 @@ export class ZcodeCdpClient implements WorkbuddyClient {
         if (this.pendingInteraction.turn.sessionId !== request.sessionId) throw new Error("ZCode 正在等待另一个会话的选择");
         return await this.continueInteraction(request, expectedConversationId);
       }
-      if (newTask) await this.createTask();
-      const before = await this.snapshot();
+      let before = await this.snapshot();
+      if (!before.editor) await this.waitFor(async () => { before = await this.snapshot(); return before.editor; }, "ZCode 输入框未就绪，请等待任务加载或先登录", request.signal);
+      if (newTask) { await this.createTask(); before = await this.snapshot(); }
       this.assertIdle(before);
       if (expectedConversationId !== undefined && (before.sessionId ?? null) !== expectedConversationId) throw new Error("ZCode 桌面任务已切换，与逻辑会话预期任务不符，未输入消息");
       const beforeIds = before.rows.map(row => row.id);

@@ -8,7 +8,7 @@ import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES } fro
 
 function fixture(timeoutMs = 50) {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
-  const page = { draft: "", sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
+  const page = { draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
   function permissionList(): any {
     if (!page.permission) return null;
@@ -38,7 +38,7 @@ function fixture(timeoutMs = 50) {
       closest: () => ({ getAttribute: (name: string) => name === "title" ? image.title ?? null : null }),
     })) : [],
   });
-  const editor = { get innerText() { return page.draft; }, focus() {}, getAttribute: () => "true" };
+  const editor = { get innerText() { return page.draft; }, focus() {}, getAttribute: () => String(page.editable) };
   const send = { get disabled() { return !page.draft; }, getAttribute: () => null, click() {
     page.sent++;
     if (page.sessionId === "draft") page.sessionId = "session_test";
@@ -61,6 +61,7 @@ function fixture(timeoutMs = 50) {
       if (selector.startsWith('[data-testid="v4-feedback-like-')) return page.completed ? {} : null;
       if (/停止|Stop|chat-loading/.test(selector)) return page.running ? {} : null;
       if (selector.includes('v4-session-quota-banner') && page.quotaError) return content(page.quotaError);
+      if (selector.includes('chat-error-banner') && page.chatError) return content(page.chatError);
       if (/role="alert"|error/.test(selector)) return page.errors ? content(page.errors) : null;
       return null;
     },
@@ -92,6 +93,45 @@ test("ZCode 快照按真实 v4 DOM 区分用户、助手与工具行", () => {
   page.rows.push({ id: "2", role: "user", text: "请回复" }, { id: "3", role: "tool", text: "思考与工具输出" });
   const state = runInNewContext(zcodeSnapshotScript, { document });
   assert.deepEqual(JSON.parse(JSON.stringify(state.rows)), [{ id: "1", role: "assistant", text: "旧回复", finished: true }, { id: "2", role: "user", text: "请回复" }]);
+});
+
+test("ZCode 重载任务的输入框只读时等待可编辑再输入，持续只读时不发送", async () => {
+  for (const loads of [true, false]) {
+    const { page, client, internal, document } = fixture(loads ? 1000 : 20);
+    page.editable = false;
+    assert.equal(runInNewContext(zcodeSnapshotScript, { document }).editor, false);
+    const evaluate = internal.evaluate;
+    let polls = 0;
+    internal.evaluate = async (expression: string) => {
+      if (expression === zcodeSnapshotScript && ++polls === 3 && loads) page.editable = true;
+      return evaluate(expression);
+    };
+    const cdp = internal.cdp;
+    internal.cdp = async (...args: unknown[]) => { assert.equal(page.editable, true); return cdp(...args); };
+    if (loads) assert.equal((await client.complete({ task: "继续原任务" })).text, "本轮回复");
+    else await assert.rejects(client.complete({ task: "继续原任务" }), /输入框未就绪/);
+    assert.equal(page.sent, loads ? 1 : 0);
+    assert.equal(page.inserted, loads ? 1 : 0);
+  }
+});
+
+test("ZCode 冷启动后新建或恢复任务前等待编辑器解除只读", async () => {
+  for (const operation of ["new", "restore"] as const) {
+    const { page, client, internal } = fixture(1000);
+    page.editable = false;
+    page.taskPages.push(["session_original"]);
+    const evaluate = internal.evaluate;
+    let polls = 0;
+    internal.evaluate = async (expression: string) => {
+      if (++polls === 3) page.editable = true;
+      return evaluate(expression);
+    };
+    if (operation === "new") await client.createTask();
+    else await client.activateConversation("session_original");
+    assert.equal(page.sessionId, operation === "new" ? "draft" : "session_original");
+    assert.equal(page.inserted, 0);
+    assert.equal(page.sent, 0);
+  }
 });
 
 test("ZCode 恢复被显示更多折叠的原任务，不新建或发送消息", async () => {
@@ -270,6 +310,13 @@ test("ZCode 真实配额错误横幅及时报错且不发送任务", async () =>
   const { page, client } = fixture();
   page.quotaError = "当前系统繁忙，请切换模型、升级账户，或稍后再试。";
   await assert.rejects(() => client.direct("验收", 1000), /系统繁忙/);
+  assert.equal(page.sent, 0);
+});
+
+test("ZCode v4 chat-error-banner 配额错误及时报错且不等待超时", async () => {
+  const { page, client } = fixture();
+  page.chatError = "[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。]";
+  await assert.rejects(() => client.direct("验收", 1000), /1313|公平使用/);
   assert.equal(page.sent, 0);
 });
 
