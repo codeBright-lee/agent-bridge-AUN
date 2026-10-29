@@ -1,0 +1,322 @@
+{
+  "date": "2026-10-29",
+  "branch": "main",
+  "baseCommit": "f1312d3",
+  "testHost": "192.168.31.246",
+  "aunWebObserverHost": "192.168.31.141",
+  "coreVersion": "1.0.76",
+  "aunVersion": "1.0.38",
+  "peer": "lihui7.agentid.cn",
+  "runtimeFilesHashMatched": 283,
+  "allScenariosPassed": false,
+  "productionCodeChanged": false,
+  "npmPublished": false,
+  "plugins": [
+    {
+      "id": "workbuddy",
+      "version": "1.1.34",
+      "aid": "209530905.agentid.cn",
+      "requestId": "309d066c-214e-4683-8530-493f2e9acb44",
+      "threadId": "thread-be9a9f39-9b39-404d-9ab7-b1effa976c95",
+      "marker": "WB_MEDIA_20261029_1820",
+      "imageDisplayed": {
+        "width": 128,
+        "height": 96
+      },
+      "fileDownloadVerified": true,
+      "videoReturned": false,
+      "finding": "桌面 PresentFiles 已交付三个文件，插件按视频扩展名和 video/ MIME 主动过滤 MP4，AUN 只收到 PNG 与 TXT。",
+      "fileSavedFromAunWeb": false
+    },
+    {
+      "id": "qwenwork",
+      "version": "1.0.27",
+      "aid": "qw246.agentid.cn",
+      "initialRequestId": "730f7af2-517a-4c0b-8880-a1f082016ab5",
+      "retryRequestId": "f9f584fc-0086-4188-b7bc-feb37518d064",
+      "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+      "marker": "QW_MEDIA_20261029_1823",
+      "initialAttemptPassed": false,
+      "retryDeliveryPassed": true,
+      "imageDisplayed": {
+        "alt": "生成图片.png",
+        "width": 128,
+        "height": 96,
+        "ready": "is-ready"
+      },
+      "videoPlayed": {
+        "src": "https://aun.evolai.cn/api/storage-proxy?url=https%3A%2F%2Fqw246.agentid.cn%2Fshared%2Fa1d63079-08e2-4a32-b941-414193db00ea%2F____.mp4",
+        "ready": 4,
+        "width": 160,
+        "height": 90,
+        "duration": 1,
+        "currentTime": 1,
+        "ended": true
+      },
+      "fileDownloadVerified": true,
+      "finding": "首次桌面任务耗时 8 分 40 秒，超过插件 240 秒等待上限；任务未被停止。原话题请求仅重新交付已有文件后，三类附件约 20 秒内全部返回。",
+      "fileSavedFromAunWeb": false
+    },
+    {
+      "id": "dsh",
+      "version": "1.0.13",
+      "aid": "dshfor246.agentid.cn",
+      "requestId": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+      "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+      "marker": "DSH_MEDIA_20261029_1828",
+      "generatedAndReturned": true,
+      "imageDisplayed": {
+        "alt": "生成图片.png",
+        "width": 128,
+        "height": 96,
+        "ready": "is-ready"
+      },
+      "videoPlayed": {
+        "src": "https://aun.evolai.cn/api/storage-proxy?url=https%3A%2F%2Fdshfor246.agentid.cn%2Fshared%2Fa39d8a98-b3e5-4f92-9649-358b1ac20274%2F____.mp4",
+        "ready": 4,
+        "width": 160,
+        "height": 90,
+        "duration": 1,
+        "currentTime": 1,
+        "ended": true
+      },
+      "fileDownloadVerified": true,
+      "sdkPeerIndependentRun": "merge246-generated-media-dsh-8b08239e-8678-4a97-bdce-89ad61df4b5b",
+      "fileSavedFromAunWeb": true
+    }
+  ],
+  "files": [
+    {
+      "target": "209530905.agentid.cn",
+      "messageId": "m-751574a8801c40b0bc187bf58ebab1af",
+      "requestId": "309d066c-214e-4683-8530-493f2e9acb44",
+      "threadId": "thread-be9a9f39-9b39-404d-9ab7-b1effa976c95",
+      "type": "image",
+      "filename": "生成图片.png",
+      "url": "https://209530905.agentid.cn/shared/fd134b7e-3055-4776-b186-9d1c348af755/____.png",
+      "size": 344,
+      "sha256": "b60f0dfcaafa0868be2a04dbf03b3ae20121d4c6ffb43ce2438c519dafa10841",
+      "httpStatus": 200,
+      "contentType": "image/png",
+      "encrypted": true,
+      "imageTextEmpty": true
+    },
+    {
+      "target": "209530905.agentid.cn",
+      "messageId": "m-b435c9b03ed64901835e10beffcfee03",
+      "requestId": "309d066c-214e-4683-8530-493f2e9acb44",
+      "threadId": "thread-be9a9f39-9b39-404d-9ab7-b1effa976c95",
+      "type": "file",
+      "filename": "生成文件.txt",
+      "url": "https://209530905.agentid.cn/shared/c09ef972-ba84-43ba-a59a-895fdcb7582c/____.txt",
+      "size": 23,
+      "sha256": "497e8c73ef1bd56b69fec9e989cc27702a2566107c3489eea32b06f8f1e2d304",
+      "httpStatus": 200,
+      "contentType": "text/plain; charset=utf-8",
+      "encrypted": true,
+      "textExact": true
+    },
+    {
+      "target": "qw246.agentid.cn",
+      "messageId": "m-211a3e5946cb47c6893f0a40d7e6c79e",
+      "requestId": "f9f584fc-0086-4188-b7bc-feb37518d064",
+      "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+      "type": "image",
+      "filename": "生成图片.png",
+      "url": "https://qw246.agentid.cn/shared/7ee31b7e-6d94-4d77-bce4-bc2163cbaa0e/____.png",
+      "size": 211,
+      "sha256": "827681068a6d967eeafbd36315a3a261dd9ee42890d2ee45cba7349931b64111",
+      "httpStatus": 200,
+      "contentType": "image/png",
+      "encrypted": true,
+      "imageTextEmpty": true
+    },
+    {
+      "target": "qw246.agentid.cn",
+      "messageId": "m-5ccd8312c44d43a98d7301e0c44c2f03",
+      "requestId": "f9f584fc-0086-4188-b7bc-feb37518d064",
+      "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+      "type": "video",
+      "filename": "生成视频.mp4",
+      "url": "https://qw246.agentid.cn/shared/a1d63079-08e2-4a32-b941-414193db00ea/____.mp4",
+      "size": 2224,
+      "sha256": "f48d6941a74f07c5dcf64dfe168f2490f93c795bb5e32f4e6279085b7d34f4dd",
+      "httpStatus": 200,
+      "contentType": "video/mp4",
+      "encrypted": true,
+      "rangeStatus": 206
+    },
+    {
+      "target": "qw246.agentid.cn",
+      "messageId": "m-bf1da71fa0d247e88d95e3545b855ac9",
+      "requestId": "f9f584fc-0086-4188-b7bc-feb37518d064",
+      "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+      "type": "file",
+      "filename": "生成文件.txt",
+      "url": "https://qw246.agentid.cn/shared/984187f9-57c8-40f5-bcfd-cee2904ad0ec/____.txt",
+      "size": 23,
+      "sha256": "f2feaa3477d3b5383a6577a25303118528ee2056294aac517c14ce8ddf9789cd",
+      "httpStatus": 200,
+      "contentType": "text/plain; charset=utf-8",
+      "encrypted": true,
+      "textExact": true
+    },
+    {
+      "target": "dshfor246.agentid.cn",
+      "messageId": "m-1b4fd1455c2f4cf8813893d087f7d686",
+      "requestId": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+      "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+      "type": "file",
+      "filename": "生成文件.txt",
+      "url": "https://dshfor246.agentid.cn/shared/5d81cc4a-fcf3-4fcc-8855-7025050d7e65/____.txt",
+      "size": 24,
+      "sha256": "a59feb05f50008bf58b6e9aafc96a5d42c3c6340b3db820db4a71c5e7988499a",
+      "httpStatus": 200,
+      "contentType": "text/plain; charset=utf-8",
+      "encrypted": true,
+      "textExact": true
+    },
+    {
+      "target": "dshfor246.agentid.cn",
+      "messageId": "m-540561da13ff4b6a9d48d7166ad95cb2",
+      "requestId": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+      "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+      "type": "video",
+      "filename": "生成视频.mp4",
+      "url": "https://dshfor246.agentid.cn/shared/a39d8a98-b3e5-4f92-9649-358b1ac20274/____.mp4",
+      "size": 2252,
+      "sha256": "3c67ae3286fc60fef814d22a11f042f589379c11d28cbab33effe7ebb5ecc588",
+      "httpStatus": 200,
+      "contentType": "video/mp4",
+      "encrypted": true,
+      "rangeStatus": 206
+    },
+    {
+      "target": "dshfor246.agentid.cn",
+      "messageId": "m-c32034c464ed4f10afaca06e8ae19833",
+      "requestId": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+      "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+      "type": "image",
+      "filename": "生成图片.png",
+      "url": "https://dshfor246.agentid.cn/shared/760a672e-21c0-4a5a-8978-0cf4cb8e0295/____.png",
+      "size": 289,
+      "sha256": "f27f4ee7f25190081950b5ab057c1f29b1de6b48763636dbe9da9cb370bc72a2",
+      "httpStatus": 200,
+      "contentType": "image/png",
+      "encrypted": true,
+      "imageTextEmpty": true
+    }
+  ],
+  "attachmentContextChecks": {
+    "passed": true,
+    "checks": [
+      {
+        "target": "209530905.agentid.cn",
+        "type": "image",
+        "threadId": "thread-be9a9f39-9b39-404d-9ab7-b1effa976c95",
+        "ref": "309d066c-214e-4683-8530-493f2e9acb44",
+        "message": "m-751574a8801c40b0bc187bf58ebab1af",
+        "urlInReply": true
+      },
+      {
+        "target": "209530905.agentid.cn",
+        "type": "file",
+        "threadId": "thread-be9a9f39-9b39-404d-9ab7-b1effa976c95",
+        "ref": "309d066c-214e-4683-8530-493f2e9acb44",
+        "message": "m-b435c9b03ed64901835e10beffcfee03",
+        "urlInReply": true
+      },
+      {
+        "target": "qw246.agentid.cn",
+        "type": "image",
+        "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+        "ref": "f9f584fc-0086-4188-b7bc-feb37518d064",
+        "message": "m-211a3e5946cb47c6893f0a40d7e6c79e",
+        "urlInReply": true
+      },
+      {
+        "target": "qw246.agentid.cn",
+        "type": "video",
+        "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+        "ref": "f9f584fc-0086-4188-b7bc-feb37518d064",
+        "message": "m-5ccd8312c44d43a98d7301e0c44c2f03",
+        "urlInReply": true
+      },
+      {
+        "target": "qw246.agentid.cn",
+        "type": "file",
+        "threadId": "thread-e7f2ae6c-1246-4009-aa3f-4e768bb5ad97",
+        "ref": "f9f584fc-0086-4188-b7bc-feb37518d064",
+        "message": "m-bf1da71fa0d247e88d95e3545b855ac9",
+        "urlInReply": true
+      },
+      {
+        "target": "dshfor246.agentid.cn",
+        "type": "file",
+        "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+        "ref": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+        "message": "m-1b4fd1455c2f4cf8813893d087f7d686",
+        "urlInReply": true
+      },
+      {
+        "target": "dshfor246.agentid.cn",
+        "type": "video",
+        "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+        "ref": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+        "message": "m-540561da13ff4b6a9d48d7166ad95cb2",
+        "urlInReply": true
+      },
+      {
+        "target": "dshfor246.agentid.cn",
+        "type": "image",
+        "threadId": "thread-35418fb2-b75e-41a2-a9cc-fcbcd7372a67",
+        "ref": "ee09fbd8-fd8c-47b4-9963-a7eb070d6fd1",
+        "message": "m-c32034c464ed4f10afaca06e8ae19833",
+        "urlInReply": true
+      }
+    ]
+  },
+  "scopeLimits": [
+    "手机端未实测",
+    "WorkBuddy 视频过滤未在本轮修改",
+    "千问长任务超过等待上限后的自动补发未在本轮修复",
+    "未部署其它主机或发布 npm",
+    "WorkBuddy、千问 TXT 已点击网页下载，但未在默认 Downloads 核对到对应文件，仅确认公开地址下载与字节校验通过"
+  ],
+  "browserSavedFiles": [
+    {
+      "Name": "生成文件.txt",
+      "Size": 24,
+      "Sha256": "a59feb05f50008bf58b6e9aafc96a5d42c3c6340b3db820db4a71c5e7988499a",
+      "Time": "2026-10-29T10:55:40.2436416Z"
+    }
+  ],
+  "finalStatus": {
+    "Health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "Plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.38",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.13",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.27",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.34",
+        "status": "ready"
+      }
+    ]
+  }
+}
