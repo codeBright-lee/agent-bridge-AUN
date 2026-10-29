@@ -3,6 +3,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   window.__mab_doubao_controller?.abort();
   const controller = new AbortController();
   window.__mab_doubao_controller = controller;
+  window.__mab_doubao_read_artifacts = undefined;
   window.__mab_doubao_request_id = body.option.unique_key;
   window.__mab_doubao_result = null;
   const finish = result => {
@@ -74,7 +75,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     }, message: { content_blocks_v2: item.content_block, unique_id: item.local_message_id, ext: extra } }));
     controller.signal.throwIfAborted();
     const handle = messageService.sendMessage({ messages, sessionId: body.option.unique_key, session: { reportParams: { is_local_computer_on: 1 } }, sendMode: 'normal' });
-    controller.signal.addEventListener('abort', () => { Promise.resolve(handle.cancel()).catch(() => {}); }, { once: true });
+    controller.signal.addEventListener('abort', () => { Promise.resolve().then(() => handle.cancel()).catch(() => {}); }, { once: true });
     const localIds = new Set(body.messages.map(item => item.local_message_id)), replies = new Map();
     const questionIds = new Set(), messageIds = new Set();
     let expectVideo = false, conversationId = body.client_meta.conversation_id;
@@ -103,11 +104,12 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       return { ...media, pending: media.pending || (expectVideo && !media.artifacts.some(item => item.kind === 'video')) };
     };
     // 异步媒体按本轮引用读取原生消息列表，不依赖人工当前打开的会话。
+    if (window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
     window.__mab_doubao_read_artifacts = async requestId => {
       if (requestId !== body.option.unique_key || window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
       controller.signal.throwIfAborted();
       if (typeof messageService.fetchAndUpdateMessageList !== 'function') throw Error('豆包本地电脑异步产物读取接口不可用');
-      const page = await messageService.fetchAndUpdateMessageList(conversationId, { limit: 50 });
+      const page = await messageService.fetchAndUpdateMessageList({ conversationId, options: { limit: 50 } });
       for (const message of page?.messages || []) {
         if (message.conversation_id !== conversationId) continue;
         const reference = message.ext?.reference_info;

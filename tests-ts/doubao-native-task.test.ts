@@ -22,7 +22,11 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
           yield { ...value.messages[0], message_id: "question", conversation_id: "real-conversation" };
           yield { message_id: "answer", conversation_id: "real-conversation", reply_id: "question", content_blocks_v2: [{ content: { text_block: { text: "命令已执行" } } }], ...(options.failure ? { error_details: { has_error: true, error_msg: "执行失败" } } : {}) };
         })() };
-      }, fetchAndUpdateMessageList: async () => ({ messages: options.historyMessages || [] }) }) };
+      }, fetchAndUpdateMessageList: async (request: any) => {
+        assert.equal(typeof request.conversationId, "string");
+        assert.equal(request.options.limit, 50);
+        return { messages: options.historyMessages || [] };
+      } }) };
     } },
   };
   const markers: Record<string, string> = {
@@ -142,6 +146,27 @@ test("豆包本地电脑旧请求晚结束时不覆盖其他 peer 的正文与�
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "second");
   assert.equal(JSON.parse(page.window.__mab_doubao_result).conversationId, "second");
+});
+
+test("豆包旧请求迟到时不能覆盖新请求的异步产物读取器", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const page = nativePage({
+    messages: async function* (value) {
+      const id = value.messages[0].conversation_id;
+      if (id === "first") await gate;
+      yield { message_id: id, conversation_id: id, reply_id: "question-" + id, content_blocks_v2: [{ content: { text_block: { text: "已提交" } } }], ext: { has_video_gen: "1" } };
+    },
+    historyMessages: [{ message_id: "second-video", conversation_id: "second", reply_id: "question-second", content_blocks_v2: [{ block_type: 2074, is_finish: true, content: { creation_block: { creations: [{ video: { status: 3, vid: "second-video" } }] } } }] }],
+  });
+  start(page, "first");
+  for (let i = 0; i < 100 && page.sent.length === 0; i++) await new Promise(resolve => setImmediate(resolve));
+  start(page, "second");
+  for (let i = 0; i < 100 && !page.window.__mab_doubao_result; i++) await new Promise(resolve => setImmediate(resolve));
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const media = await page.window.__mab_doubao_read_artifacts(page.window.__mab_doubao_request_id);
+  assert.equal(media.artifacts[0].vid, "second-video");
 });
 
 test("豆包默认客户端通过原生发送链解析文件 URI、视频 VID 和图片", async () => {
