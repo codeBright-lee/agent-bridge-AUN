@@ -28,7 +28,8 @@ export class PreferenceMemory {
     if (!fact || [...fact].length > 2000) throw new Error("个人偏好正文须为1至2000个Unicode字符");
     const source = evidence.explicit ? evidence.task : input.evidence?.trim();
     if (!source || !evidence.task.includes(source)) throw new Error("个人偏好缺少当前用户原话依据");
-    const state = evidence.explicit || (/(?:以后|今后|从今|始终|一直|总是|默认|长期|每次|记住|偏好|习惯|prefer|always|from now on|by default)/i.test(source) && !/(?:这次|本次|今天|暂时|临时|可能|也许|推测|或许|不要记住|别记住|this time|today|perhaps|maybe)/i.test(evidence.task)) ? "active" : "candidate";
+    const context = evidence.task.split(/[，。！？；;\n]/).filter(clause => clause.includes(source)).join("；") || source;
+    const state = evidence.explicit || (/(?:以后|今后|从今|始终|一直|总是|默认|长期|每次|记住|偏好|习惯|prefer|always|from now on|by default)/i.test(source) && !/(?:这次|本次|今天|暂时|临时|可能|也许|推测|或许|不要记住|别记住|this time|today|perhaps|maybe)/i.test(context)) ? "active" : "candidate";
     return this.change(entries => {
       const index = input.id ? entries.findIndex(entry => entry.id === input.id) : -1;
       if (input.id && index < 0) throw new Error("个人偏好不存在");
@@ -36,7 +37,16 @@ export class PreferenceMemory {
       if (previous && input.revision !== previous.revision) throw new Error("个人偏好修订号冲突，请重新读取");
       if (previous?.state === "active" && state === "candidate") throw new Error("候选偏好不能覆盖已生效偏好");
       const duplicate = entries.find(entry => entry.fact === fact && entry.id !== previous?.id);
-      if (duplicate) return duplicate;
+      if (duplicate) {
+        if (duplicate.state === "candidate" && state === "active") {
+          duplicate.state = "active";
+          duplicate.evidence = source;
+          duplicate.sessionId = evidence.sessionId;
+          duplicate.revision++;
+          duplicate.updatedAt = new Date().toISOString();
+        }
+        return duplicate;
+      }
       if (!previous && entries.length >= 32) throw new Error("个人偏好最多32条");
       const now = new Date().toISOString();
       const entry: PreferenceEntry = { id: previous?.id ?? randomUUID(), fact, state, evidence: source, sessionId: evidence.sessionId, revision: (previous?.revision ?? 0) + 1, createdAt: previous?.createdAt ?? now, updatedAt: now };

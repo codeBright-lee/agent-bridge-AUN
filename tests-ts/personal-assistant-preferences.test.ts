@@ -13,6 +13,34 @@ async function fixture() {
 }
 const save = (memory: PreferenceMemory, fact: string, task = "以后" + fact) => memory.write({ action: "save", fact, evidence: task }, { task, sessionId: "s1" }) as Promise<PreferenceEntry>;
 
+test("相同事实的新长期声明提升候选并保留唯一记录", async () => {
+  const { dir, memory } = await fixture();
+  try {
+    const candidate = await save(memory, "回复简短", "这次回复简短");
+    const active = await memory.write({ action: "save", fact: "回复简短", evidence: "以后回复简短" }, { task: "以后回复简短", sessionId: "s2" }) as PreferenceEntry;
+    assert.equal(active.id, candidate.id);
+    assert.equal(active.state, "active");
+    assert.equal(active.revision, candidate.revision + 1);
+    assert.equal(active.createdAt, candidate.createdAt);
+    assert.equal(active.evidence, "以后回复简短");
+    assert.equal(active.sessionId, "s2");
+    assert.deepEqual(await save(memory, "回复简短"), active);
+    assert.deepEqual(await save(memory, "回复简短", "这次回复简短"), active);
+    assert.equal((await memory.list()).length, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("偏好分类只受原话所在子句影响并保留否定限定", async () => {
+  const { dir, memory } = await fixture();
+  try {
+    const active = await memory.write({ action: "save", fact: "回复短一点", evidence: "以后回复短一点" }, { task: "请总结今天的工作；以后回复短一点", sessionId: "s1" }) as PreferenceEntry;
+    assert.equal(active.state, "active");
+    assert.equal((await save(memory, "使用WorkBuddy", "今天暂时用WorkBuddy")).state, "candidate");
+    const negated = await memory.write({ action: "save", fact: "回复英文", evidence: "以后回复英文" }, { task: "不要记住以后回复英文", sessionId: "s1" }) as PreferenceEntry;
+    assert.equal(negated.state, "candidate");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test("明确长期偏好生效，临时或推断为候选，无依据拒绝", async () => {
   const { dir, memory } = await fixture();
   try {
