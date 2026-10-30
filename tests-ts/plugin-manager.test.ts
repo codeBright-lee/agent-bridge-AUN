@@ -753,6 +753,36 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
   }
 });
 
+test("管理能力可读取合法 AUN 请求的可信调用者", async () => {
+  const root = await mkdtemp(join(tmpdir(), "agent-bridge-management-caller-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    for (const [id, type, capabilities, code] of [
+      ["personal-assistant", "agent", ["chat", "management"], "handle:async(r)=>{(globalThis.managementCallers??=[]).push(await r.management.getCaller?.());return {text:'已读取'}}"],
+      ["aun", "channel", ["channel"], "activate:async(c)=>{globalThis.callerManagementIngress=c.ingress},handle:async()=>({text:''})"],
+    ] as const) {
+      const dir = join(root, id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, capabilities, version: "1.0.0", entry: "index.js", apiVersion: "1" }));
+      await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),${code}};`);
+    }
+    await manager.discover();
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: [] });
+    for (const id of ["personal-assistant", "aun"]) await manager.start(id);
+    for (const peerId of ["admin.agentid.cn", "second.agentid.cn"]) {
+      await (globalThis as any).callerManagementIngress.publish({ channel: "aun", peerId, text: "读取调用者", agentPlugin: "personal-assistant", reply: async () => undefined });
+    }
+    const callers = (globalThis as any).managementCallers;
+    assert.deepEqual(callers, [{ channel: "aun", peerId: "admin.agentid.cn" }, { channel: "aun", peerId: "second.agentid.cn" }]);
+    assert.notEqual(callers[0].peerId, callers[1].peerId);
+  } finally {
+    for (const id of ["aun", "personal-assistant"]) if (manager.get(id)?.instance) await manager.stop(id);
+    delete (globalThis as any).callerManagementIngress;
+    delete (globalThis as any).managementCallers;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("个人助理调用 WorkBuddy 时按管理来源隔离并复用目标会话", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-management-workbuddy-"));
   const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });

@@ -15,6 +15,7 @@ export interface AgentAbility {
 }
 
 export interface RequestManagement {
+  getCaller?(): Promise<{ channel: "aun"; peerId: string }>;
   listAgents(): Promise<AgentAbility[]>;
   callAgent(id: string, task: string): Promise<AgentResponse>;
   listAunIdentities(): Promise<unknown>;

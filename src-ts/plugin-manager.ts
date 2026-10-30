@@ -561,6 +561,7 @@ export class PluginManager {
       return { loaded, config };
     };
     const management: RequestManagement = {
+      getCaller: async () => { await allowed(); return { channel: "aun", peerId }; },
       listAgents: async () => {
         const { config } = await allowed();
         const aun = this.plugins.get("aun");
