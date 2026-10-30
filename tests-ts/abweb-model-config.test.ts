@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import Ajv2020 from "ajv/dist/2020";
 
 class Element {
   hidden = false;
   disabled = false;
+  checked = false;
   value = "";
   textContent = "";
   placeholder = "";
@@ -23,13 +25,12 @@ class Element {
   close() { this.open = false; }
 }
 
-test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱敏密钥和隐藏配置", async () => {
+async function openAssistant(config: Record<string, unknown>) {
   const script = await readFile("src-ts/plugins/abweb/public/app.js", "utf8");
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   const calls: Array<{ path: string; method: string; body?: any }> = [];
   const plugin = { id: "personal-assistant", type: "agent", displayName: "个人助理", status: "ready", version: "1.0.0", path: "/plugins/personal-assistant" };
-  const config = { modelProvider: "plugin", modelPlugin: "workbuddy", apiKey: "******", endpoint: "http://127.0.0.1:1234/v1/chat/completions", model: "local", allowedPeers: ["peer.agentid.cn"], allowedAgents: ["dsh"], ownerAid: "owner.agentid.cn", timeoutMs: 120000 };
   runInNewContext(script, {
     document: { querySelector: node, createElement: () => new Element(), hidden: false },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -50,6 +51,11 @@ test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱�
   configure.onclick!();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(node("#assistant-config-dialog").open, true);
+  return { node, calls };
+}
+
+test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱敏密钥和隐藏配置", async () => {
+  const { node, calls } = await openAssistant({ modelProvider: "plugin", modelPlugin: "workbuddy", apiKey: "******", endpoint: "http://127.0.0.1:1234/v1/chat/completions", model: "local", allowedPeers: ["peer.agentid.cn"], allowedAgents: ["dsh"], ownerAid: "owner.agentid.cn", timeoutMs: 120000 });
   assert.equal(node("#assistant-model-provider").value, "plugin:workbuddy");
   const choices = node("#assistant-model-provider").children;
   assert.ok(choices.some(option => option.value === "plugin:qwenwork" && !option.disabled));
@@ -63,4 +69,84 @@ test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱�
   assert.ok(saved);
   assert.deepEqual(saved.body, { modelPlugin: "qwenwork" });
   assert.ok(calls.some(call => call.path === "/api/model-providers"));
+});
+
+test("ABWeb 技能与习惯在旧配置使用默认值，未修改时不提交配置", async () => {
+  const html = await readFile("src-ts/plugins/abweb/public/index.html", "utf8");
+  assert.ok(html.includes("<h3>技能与习惯</h3>"));
+  for (const id of ["assistant-skills-enabled", "assistant-skills-learn-mode", "assistant-skills-read-dirs", "assistant-memory-mode"]) {
+    assert.ok(html.includes('id="' + id + '"'), id);
+    assert.ok(html.includes('for="' + id + '"'), id);
+  }
+  const { node, calls } = await openAssistant({ allowedPeers: ["*"], allowedAgents: ["*"] });
+  assert.equal(node("#assistant-skills-enabled").checked, true);
+  assert.equal(node("#assistant-skills-learn-mode").value, "draft");
+  assert.equal(node("#assistant-skills-read-dirs").value, "");
+  assert.equal(node("#assistant-memory-mode").value, "stated");
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.filter(call => call.method === "PATCH").length, 0);
+});
+
+test("ABWeb 技能与习惯回填已有配置，未修改的对象不随模型保存提交", async () => {
+  const dirs = ["C:\\Users\\用户\\my skills", "/opt/my skills"];
+  const { node, calls } = await openAssistant({ modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: ["*"], allowedAgents: ["*"], skills: { enabled: false, learnMode: "auto", readDirs: dirs }, memory: { mode: "off" } });
+  assert.equal(node("#assistant-skills-enabled").checked, false);
+  assert.equal(node("#assistant-skills-learn-mode").value, "auto");
+  assert.equal(node("#assistant-skills-read-dirs").value, dirs.join("\n"));
+  assert.equal(node("#assistant-memory-mode").value, "off");
+  node("#assistant-model-provider").value = "plugin:qwenwork";
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.find(call => call.method === "PATCH")?.body, { modelPlugin: "qwenwork" });
+});
+
+test("ABWeb 修改技能开关时保留学习模式和目录，保留模型来源、密钥与习惯配置", async () => {
+  const { node, calls } = await openAssistant({ modelProvider: "plugin", modelPlugin: "workbuddy", apiKey: "******", allowedPeers: ["*"], allowedAgents: ["*"], skills: { enabled: false, learnMode: "auto", readDirs: ["/opt/my skills"] }, memory: { mode: "off" } });
+  node("#assistant-skills-enabled").checked = true;
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.find(call => call.method === "PATCH")?.body, { skills: { enabled: true, learnMode: "auto", readDirs: ["/opt/my skills"] } });
+});
+
+test("ABWeb 保存学习模式、逐行目录和习惯模式，保留路径中的空格", async () => {
+  const { node, calls } = await openAssistant({ allowedPeers: ["*"], allowedAgents: ["*"] });
+  const dirs = ["C:\\Users\\用户\\my skills", "/opt/my skills"];
+  node("#assistant-skills-learn-mode").value = "off";
+  node("#assistant-skills-read-dirs").value = "  " + dirs[0] + "  \n\n" + dirs[1] + "\r\n";
+  node("#assistant-memory-mode").value = "off";
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.find(call => call.method === "PATCH")?.body, { skills: { enabled: true, learnMode: "off", readDirs: dirs }, memory: { mode: "off" } });
+});
+
+test("ABWeb 只修改习惯模式时不提交技能对象", async () => {
+  const { node, calls } = await openAssistant({ allowedPeers: ["*"], allowedAgents: ["*"], skills: { learnMode: "auto" } });
+  assert.equal(node("#assistant-skills-enabled").checked, true);
+  assert.equal(node("#assistant-skills-read-dirs").value, "");
+  node("#assistant-memory-mode").value = "off";
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.find(call => call.method === "PATCH")?.body, { memory: { mode: "off" } });
+});
+
+test("个人助理两份配置 Schema 声明技能与习惯默认值并拒绝无效配置", async () => {
+  const schemas = await Promise.all(["plugins", "packages"].map(async root => JSON.parse(await readFile(root + "/personal-assistant/config.schema.json", "utf8"))));
+  assert.deepEqual(schemas[0], schemas[1]);
+  for (const schema of schemas) {
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
+    const base = { allowedPeers: ["*"], allowedAgents: ["*"] };
+    assert.deepEqual(schema.properties.skills.default, { enabled: true, learnMode: "draft", readDirs: [] });
+    assert.deepEqual(schema.properties.memory.default, { mode: "stated" });
+    assert.equal(validate(base), true);
+    assert.equal(validate({ ...base, skills: {}, memory: {} }), true);
+    assert.equal(validate({ ...base, skills: { enabled: false, learnMode: "auto", readDirs: ["C:\\Users\\用户\\my skills", "/opt/my skills"] }, memory: { mode: "off" } }), true);
+    for (const patch of [
+      { skills: { enabled: "true" } }, { skills: { learnMode: "unknown" } },
+      { skills: { readDirs: [""] } }, { skills: { readDirs: ["  "] } },
+      { skills: { readDirs: Array.from({ length: 9 }, (_, i) => "/skills/" + i) } },
+      { skills: { readDirs: [3] } }, { skills: { readDirs: "目录" } }, { skills: { unknown: true } }, { skills: null },
+      { memory: { mode: "auto" } }, { memory: { unknown: true } }, { memory: null },
+    ]) assert.equal(validate({ ...base, ...patch }), false, JSON.stringify(patch));
+  }
 });

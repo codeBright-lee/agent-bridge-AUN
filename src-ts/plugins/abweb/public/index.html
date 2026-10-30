@@ -32,7 +32,7 @@
     </form>
   </dialog>
   <dialog id="assistant-config-dialog" aria-labelledby="assistant-config-title">
-    <h2 id="assistant-config-title">个人助理模型配置</h2>
+    <h2 id="assistant-config-title">个人助理配置</h2>
     <form id="assistant-config-form">
       <label for="assistant-model-provider">模型来源</label><select id="assistant-model-provider" required></select>
       <label for="assistant-model">OpenAI 兼容模型名称</label><input id="assistant-model" placeholder="仅 HTTP 来源需要">
@@ -42,6 +42,12 @@
       <label for="assistant-allowed-peers">允许使用助理的 Peer AID（每行一个，* 表示全部）</label><textarea id="assistant-allowed-peers" rows="3" placeholder="*"></textarea>
       <label for="assistant-allowed-agents">允许调用的 Agent 插件 ID（每行一个，* 表示全部）</label><textarea id="assistant-allowed-agents" rows="3" placeholder="*"></textarea>
       <p class="muted">默认两项均为 *，允许所有 Peer 和已就绪 Agent；留空表示不授权。插件来源沿用客户端登录及当前模型，AID 关联请在 Channel 设置中完成。</p>
+      <h3>技能与习惯</h3>
+      <label for="assistant-skills-enabled"><input id="assistant-skills-enabled" type="checkbox" checked style="width: auto; min-height: auto"> 启用技能</label>
+      <label for="assistant-skills-learn-mode">技能学习方式</label><select id="assistant-skills-learn-mode"><option value="draft">生成草稿，确认后采用</option><option value="auto">自动学习并采用</option><option value="off">关闭学习</option></select>
+      <label for="assistant-skills-read-dirs">只读技能目录（每行一个，最多 8 个）</label><textarea id="assistant-skills-read-dirs" rows="3" placeholder="C:&#92;Users&#92;用户名&#92;skills"></textarea>
+      <p class="muted">填写后台主机上的规范绝对路径，由运行时校验；留空仅使用内置和已学习技能。</p>
+      <label for="assistant-memory-mode">习惯记录方式</label><select id="assistant-memory-mode"><option value="stated">仅记录明确表达的习惯</option><option value="off">关闭习惯记录</option></select>
       <p id="assistant-config-error" class="error" role="alert" hidden></p>
       <div><button id="assistant-config-save" type="submit">保存配置</button><button id="assistant-config-cancel" type="button">取消</button></div>
     </form>

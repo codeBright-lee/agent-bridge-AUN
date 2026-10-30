@@ -271,6 +271,10 @@
     node<HTMLInputElement>("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
     node<HTMLTextAreaElement>("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
     node<HTMLTextAreaElement>("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+    node<HTMLInputElement>("#assistant-skills-enabled").checked = config.skills?.enabled ?? true;
+    node<HTMLSelectElement>("#assistant-skills-learn-mode").value = config.skills?.learnMode ?? "draft";
+    node<HTMLTextAreaElement>("#assistant-skills-read-dirs").value = (config.skills?.readDirs ?? []).join("\n");
+    node<HTMLSelectElement>("#assistant-memory-mode").value = config.memory?.mode ?? "stated";
     node<HTMLElement>("#assistant-config-error").hidden = true;
     node<HTMLDialogElement>("#assistant-config-dialog").showModal();
   }
@@ -293,8 +297,20 @@
       const values = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
       if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field])) body[field] = values;
     }
+    const previousSkills = assistantOriginal.skills as { enabled?: boolean; learnMode?: string; readDirs?: string[] } | undefined;
+    const skills = {
+      ...previousSkills,
+      enabled: node<HTMLInputElement>("#assistant-skills-enabled").checked,
+      learnMode: node<HTMLSelectElement>("#assistant-skills-learn-mode").value,
+      readDirs: node<HTMLTextAreaElement>("#assistant-skills-read-dirs").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+    };
+    if (skills.enabled !== (previousSkills?.enabled ?? true) || skills.learnMode !== (previousSkills?.learnMode ?? "draft") || JSON.stringify(skills.readDirs) !== JSON.stringify(previousSkills?.readDirs ?? [])) body.skills = skills;
+    const previousMemory = assistantOriginal.memory as { mode?: string } | undefined;
+    const mode = node<HTMLSelectElement>("#assistant-memory-mode").value;
+    if (mode !== (previousMemory?.mode ?? "stated")) body.memory = { ...previousMemory, mode };
+    if (!Object.keys(body).length) { node<HTMLDialogElement>("#assistant-config-dialog").close(); save.disabled = false; return; }
     void request("/api/plugins/personal-assistant/config", "PATCH", body).then(result => {
-      node<HTMLDialogElement>("#assistant-config-dialog").close(); showResult("个人助理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "模型来源配置已更新。", false); return load(false);
+      node<HTMLDialogElement>("#assistant-config-dialog").close(); showResult("个人助理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "个人助理配置已更新。", false); return load(false);
     }).catch(cause => { const detail = node<HTMLElement>("#assistant-config-error"); detail.textContent = String(cause); detail.hidden = false; }).finally(() => { save.disabled = false; });
   };
   function renderMessages(messages: Array<{ time: string; pluginId: string; direction: "request" | "reply" | "error"; text: string; peer?: string; agentAid?: string }>): void {

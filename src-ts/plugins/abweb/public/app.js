@@ -430,6 +430,10 @@
         node("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
         node("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
         node("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+        node("#assistant-skills-enabled").checked = config.skills?.enabled ?? true;
+        node("#assistant-skills-learn-mode").value = config.skills?.learnMode ?? "draft";
+        node("#assistant-skills-read-dirs").value = (config.skills?.readDirs ?? []).join("\n");
+        node("#assistant-memory-mode").value = config.memory?.mode ?? "stated";
         node("#assistant-config-error").hidden = true;
         node("#assistant-config-dialog").showModal();
     }
@@ -462,9 +466,27 @@
             if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field]))
                 body[field] = values;
         }
+        const previousSkills = assistantOriginal.skills;
+        const skills = {
+            ...previousSkills,
+            enabled: node("#assistant-skills-enabled").checked,
+            learnMode: node("#assistant-skills-learn-mode").value,
+            readDirs: node("#assistant-skills-read-dirs").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+        };
+        if (skills.enabled !== (previousSkills?.enabled ?? true) || skills.learnMode !== (previousSkills?.learnMode ?? "draft") || JSON.stringify(skills.readDirs) !== JSON.stringify(previousSkills?.readDirs ?? []))
+            body.skills = skills;
+        const previousMemory = assistantOriginal.memory;
+        const mode = node("#assistant-memory-mode").value;
+        if (mode !== (previousMemory?.mode ?? "stated"))
+            body.memory = { ...previousMemory, mode };
+        if (!Object.keys(body).length) {
+            node("#assistant-config-dialog").close();
+            save.disabled = false;
+            return;
+        }
         void request("/api/plugins/personal-assistant/config", "PATCH", body).then(result => {
             node("#assistant-config-dialog").close();
-            showResult("个人助理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "模型来源配置已更新。", false);
+            showResult("个人助理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "个人助理配置已更新。", false);
             return load(false);
         }).catch(cause => { const detail = node("#assistant-config-error"); detail.textContent = String(cause); detail.hidden = false; }).finally(() => { save.disabled = false; });
     };
