@@ -542,6 +542,7 @@ export class PluginManager {
     const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;
     const cancellation = this.plugins.get(pluginId)?.cancellation;
     const checkActive = () => {
+      output?.signal?.throwIfAborted();
       const current = this.plugins.get(pluginId);
       if (!issued.active || !current?.instance || current.instance !== issued.instance) throw new AgentError("管理能力请求已结束或已撤销");
       cancellation?.signal.throwIfAborted();
