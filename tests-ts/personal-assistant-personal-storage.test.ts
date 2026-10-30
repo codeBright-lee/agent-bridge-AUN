@@ -3,7 +3,7 @@ import fs = require("node:fs/promises");
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { PersonalStorage } from "../src-ts/plugins/personal-assistant/personal-storage";
 
@@ -141,6 +141,40 @@ test("最多512个用户，已有用户仍可更新", async () => {
     await existing.update("x", () => ({ content: "x", result: null }));
     assert.equal(await existing.read("x"), "x");
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("多用户扫描按用户计数而非共用10万节点额度", async () => {
+  const dir = await fixture();
+  try {
+    const storage = new PersonalStorage(dir, caller, async () => undefined);
+    await storage.update("memory.json", () => ({ content: "旧资料", result: null }));
+    const users = join(dir, "users");
+    const realLstat = fs.lstat;
+    const realReaddir = fs.readdir;
+    const directory = { isSymbolicLink: () => false, isFile: () => false, isDirectory: () => true } as Awaited<ReturnType<typeof fs.lstat>>;
+    const file = { ...directory, size: 0, isFile: () => true, isDirectory: () => false } as Awaited<ReturnType<typeof fs.lstat>>;
+    mock.method(fs, "lstat", async (...args: Parameters<typeof fs.lstat>) => {
+      const path = String(args[0]);
+      if (!path.startsWith(users + "/virtual-")) return realLstat(...args);
+      return /(?:SKILL\.md|meta\.json|ref-\d\.md)$/.test(path) ? file : directory;
+    });
+    mock.method(fs, "readdir", async (...args: Parameters<typeof fs.readdir>) => {
+      const path = String(args[0]);
+      if (path === users) {
+        const names = [basename(userRoot(dir)), ...Array.from({ length: 84 }, (_, i) => "virtual-" + i)];
+        return (args[1] as { withFileTypes?: boolean } | undefined)?.withFileTypes ? names.map(name => ({ name, isDirectory: () => true })) : names;
+      }
+      if (!path.startsWith(users + "/virtual-")) return realReaddir(...args);
+      if (/virtual-\d+$/.test(path)) return ["skills"];
+      if (path.endsWith("/skills")) return Array.from({ length: 50 }, (_, i) => "skill-" + i);
+      if (path.endsWith("/references")) return Array.from({ length: 8 }, (_, i) => "ref-" + i + ".md");
+      if (path.endsWith("/previous")) return ["SKILL.md", "meta.json", "references"];
+      return ["SKILL.md", "meta.json", "references", "previous"];
+    });
+    await storage.update("memory.json", () => ({ content: "新资料", result: null }));
+    mock.restoreAll();
+    assert.equal(await storage.read("memory.json"), "新资料");
+  } finally { mock.restoreAll(); await rm(dir, { recursive: true, force: true }); }
 });
 
 test("整目录入口拒绝普通文件和过大的旧技能，失败不改旧文件", async () => {

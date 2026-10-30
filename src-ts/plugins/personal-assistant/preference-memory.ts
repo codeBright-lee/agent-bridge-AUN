@@ -29,7 +29,7 @@ export class PreferenceMemory {
     const source = evidence.explicit ? evidence.task : input.evidence?.trim();
     if (!source || !evidence.task.includes(source)) throw new Error("个人偏好缺少当前用户原话依据");
     const context = evidence.task.split(/[，。！？；;\n]/).filter(clause => clause.includes(source)).join("；") || source;
-    const state = evidence.explicit || (/(?:以后|今后|从今|始终|一直|总是|默认|长期|每次|记住|偏好|习惯|prefer|always|from now on|by default)/i.test(source) && !/(?:这次|本次|今天|暂时|临时|可能|也许|推测|或许|不要记住|别记住|this time|today|perhaps|maybe)/i.test(context)) ? "active" : "candidate";
+    const state = evidence.explicit || (/(?:以后|今后|从今|始终|一直|总是|默认|长期|每次|记住|偏好|习惯|喜欢|prefer|always|from now on|by default)/i.test(source) && !/(?:这次|本次|今天|暂时|临时|可能|也许|推测|或许|不要记住|别记住|不喜欢|不太喜欢|并非喜欢|this time|today|perhaps|maybe)/i.test(context)) ? "active" : "candidate";
     return this.change(entries => {
       const index = input.id ? entries.findIndex(entry => entry.id === input.id) : -1;
       if (input.id && index < 0) throw new Error("个人偏好不存在");

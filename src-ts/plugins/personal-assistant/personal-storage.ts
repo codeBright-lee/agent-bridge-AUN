@@ -158,9 +158,13 @@ export class PersonalStorage {
     const info = await metadata(users);
     if (info?.isSymbolicLink() || (info && !info.isDirectory())) throw new Error("个人资料用户目录无效");
     const entries = info ? await readdir(users, { withFileTypes: true }) : [];
-    if (!await metadata(root) && entries.length >= 512) throw new Error("个人资料用户数量超过512限制");
+    if (entries.length > 512 || (!await metadata(root) && entries.length >= 512)) throw new Error("个人资料用户数量超过512限制");
     let total = 0;
-    await walk(users, async (_file, _name, size) => { total += size; });
+    // 每用户独立计数；50技能×2版本×10文件及其父目录远低于10万节点。
+    for (const entry of entries) {
+      if (!entry.isDirectory()) throw new Error("个人资料用户目录无效");
+      await walk(join(users, entry.name), async (_file, _name, size) => { total += size; });
+    }
     if (total + increase > MAX_BYTES) throw new Error("个人资料容量超过256MiB限制");
   }
 }

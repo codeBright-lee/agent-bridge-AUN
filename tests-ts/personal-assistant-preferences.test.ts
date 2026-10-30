@@ -41,6 +41,15 @@ test("偏好分类只受原话所在子句影响并保留否定限定", async ()
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test("直接表达喜欢的长期偏好生效，推断表达仍候选", async () => {
+  const { dir, memory } = await fixture();
+  try {
+    assert.equal((await save(memory, "简短中文回复", "我喜欢简短中文回复")).state, "active");
+    assert.equal((await save(memory, "图表回复", "可能喜欢图表回复")).state, "candidate");
+    assert.equal((await save(memory, "英文回复", "我不喜欢英文回复")).state, "candidate");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test("明确长期偏好生效，临时或推断为候选，无依据拒绝", async () => {
   const { dir, memory } = await fixture();
   try {
