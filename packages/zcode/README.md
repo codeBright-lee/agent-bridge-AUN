@@ -2,23 +2,29 @@
 
 ZCode 桌面端 CDP Agent 插件，支持文本收发和健康检查。适配 ZCode v4 的 Lexical 输入框与时间线，复用 WorkBuddy 插件的请求队列和逻辑会话绑定。
 
-先退出 ZCode，再在已登录的 Windows 桌面会话中启动：
+在已登录的 Windows 桌面会话中运行 daemon，后台启动或重载插件即可连接 ZCode。CDP 端口拒绝连接时，插件默认从 Windows 注册表（App Paths、应用打开命令）、当前用户／公共开始菜单快捷方式自动查找 `ZCode.exe`，再查当前环境的安装目录，并传入 CDP 参数启动。无需填写某个用户名下的固定路径。
+
+若 ZCode 已通过普通方式打开但未开启 CDP，请从托盘菜单选择“退出”，再重载插件；关闭窗口通常只是隐藏到托盘，Electron 单实例无法在运行中追加调试参数。插件不会关闭人工启动的桌面。也可手动从快捷方式解析程序后启动：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\ZCode\ZCode.exe" --remote-debugging-port=9231
+$shell = New-Object -ComObject WScript.Shell
+$link = Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter ZCode.lnk -Recurse | Select-Object -First 1
+& ($shell.CreateShortcut($link.FullName).TargetPath) --remote-debugging-port=9231
 ```
 
-仅在 ZCode 已完全退出时，新启动参数才会生效；直接从 Windows SSH 会话启动可能落入会话 0，应从交互桌面启动。插件本身不启动、重启或关闭 ZCode。
+仅在 ZCode 已完全退出时，新启动参数才会生效；直接从 Windows SSH 会话启动可能落入会话 0，应让 daemon 在交互桌面运行。插件停止或重载时会结束自身启动且仍持有的进程；人工启动的桌面只断开连接，重载后继续复用。
 
 配置示例：
 
 ```json
-{"cdpPort":9231,"timeoutMs":60000}
+{"cdpPort":9231,"timeoutMs":60000,"autoStart":true,"startupTimeoutMs":30000,"startupArgs":["--lang=zh-CN"]}
 ```
 
-默认端口为 `9231`，也可以设置 `ZCODE_CDP_PORT`；配置优先级沿用平台端口解析规则。发送消息时，插件保护桌面草稿和正在运行的任务，只读取本轮用户消息之后新增的助手回复，等待生成结束且内容稳定后返回。回复中的 PNG、JPEG 或 WebP 图片会作为附件回传；超时或断线后不会自动重发任务，请先检查桌面状态。
+默认端口为 `9231`，也可以设置 `ZCODE_CDP_PORT`；配置优先级沿用平台端口解析规则。发送消息时，插件保护桌面草稿和正在运行的任务，只读取本轮用户消息之后新增的助手回复，等待生成结束且内容稳定后返回。回复中的 PNG、JPEG 或 WebP 图片，以及最终助手回复中正式文件链接交付的普通文件和视频，会作为附件回传；超时或断线后不会自动重发任务，请先检查桌面状态。
 
-通过通道发送时，逻辑会话绑定 ZCode 原生任务；可使用 `/new` 创建新任务。恢复历史绑定时会按原生任务 ID 自动展开侧栏的“显示更多”列表；找不到原任务时会保留现有会话，不会创建替代任务。有草稿、生成中或待确认权限时不会切换任务。当前只支持文本输入，不支持 WorkBuddy 专家选择或历史目录读取。
+`executablePath` 为可选的安装路径覆盖，留空即自动发现；`startupArgs` 按数组原样传入，无需拼接命令或添加引号。CDP 地址固定为回环地址，端口由 `cdpPort` 管理，附加参数不能覆盖二者。设置 `autoStart:false` 可只连接已开启 CDP 的桌面。
+
+通过通道发送时，逻辑会话绑定 ZCode 原生任务；可使用 `/new` 创建新任务。恢复历史绑定时会按原生任务 ID 自动展开侧栏的“显示更多”列表；找不到原任务时会保留现有会话，不会创建替代任务。有草稿、生成中或待确认权限时不会切换任务。上一轮的错误横幅不阻止新建、切换任务或用户主动重试；本轮提交后出现的错误会回传给 peer AID。当前只支持文本输入，不支持 WorkBuddy 专家选择或历史目录读取。附件采集仅针对本轮最终助手回复，不扫描旧消息或工具输出中的任意路径；读取本机普通文件，保留文件名和字节，图片预览与文件链接按内容去重。单条最多 8 个附件，单个 32 MiB、合计 64 MiB，沿用平台限制；远程工作区文件不能直接从 daemon 主机读取。
 
 远程验收可通过 SSH 将远端回环端口转发到本地，再让插件连接本地端口；日常使用可在 ZCode 所在主机运行 daemon。CDP 只需监听回环地址。
 

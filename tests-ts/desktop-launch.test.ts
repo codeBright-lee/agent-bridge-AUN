@@ -31,8 +31,9 @@ test("豆包自动发现支持 LOCALAPPDATA 下的用户安装目录", async () 
     await writeFile(executable, "");
     process.env.LOCALAPPDATA = root;
     Object.defineProperty(process, "platform", { value: "win32" });
-    assert.equal(await findWindowsExecutable("Doubao.exe"), executable);
-    assert.equal(await findWindowsExecutable("Doubao.exe", join(root, "missing", "Doubao.exe")), executable);
+    const unregistered = async () => ({ stdout: "" });
+    assert.equal(await findWindowsExecutable("Doubao.exe", undefined, unregistered), executable);
+    assert.equal(await findWindowsExecutable("Doubao.exe", join(root, "missing", "Doubao.exe"), unregistered), executable);
   } finally {
     Object.defineProperty(process, "platform", platform);
     if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
@@ -103,6 +104,15 @@ test("管理式启动增加独立用户目录并只记录本次启动进程", as
     assert.equal(ownedPid, 4567);
     assert.deepEqual(launchArgs, ["--remote-debugging-port=9229", `--user-data-dir=${join(root, "profile")}`]);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("管理式启动把 spawn 异步错误转成可捕获异常并清理归属", async () => {
+  let owned: number | undefined;
+  await assert.rejects(
+    () => import("../src-ts/plugins/desktop-launch").then(({ launchManagedAndWait }) => launchManagedAndWait(join(tmpdir(), `missing-desktop-${Date.now()}.exe`), [], undefined, async () => { throw new Error("仍在连接"); }, 400, process => { owned = process?.pid; })),
+    error => (error as NodeJS.ErrnoException).code === "ENOENT",
+  );
+  assert.equal(owned, undefined);
 });
 
 test("使用客户端原有用户目录时，管理式启动不覆盖用户数据目录", async () => {
@@ -205,6 +215,27 @@ test("豆包优先使用注册表或开始菜单路径，并从启动器定位�
     assert.equal(await findWindowsExecutable("Doubao.exe", undefined, run), client);
   } finally {
     Object.defineProperty(process, "platform", platform);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ZCode 从安装注册信息或开始菜单发现自定义路径，失效时查当前用户目录", async () => {
+  const root = await mkdtemp(join(tmpdir(), "zcode-discovery-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const previous = process.env.LOCALAPPDATA;
+  try {
+    const registered = join(root, "自定义应用", "ZCode.exe");
+    const fallback = join(root, "Programs", "ZCode", "ZCode.exe");
+    await mkdir(join(root, "自定义应用"), { recursive: true });
+    await mkdir(join(root, "Programs", "ZCode"), { recursive: true });
+    await writeFile(registered, ""); await writeFile(fallback, "");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    process.env.LOCALAPPDATA = root;
+    assert.equal(await findWindowsExecutable("ZCode.exe", undefined, async () => ({ stdout: registered })), registered);
+    assert.equal(await findWindowsExecutable("ZCode.exe", undefined, async () => ({ stdout: join(root, "已卸载", "ZCode.exe") })), fallback);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (previous === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = previous;
     await rm(root, { recursive: true, force: true });
   }
 });

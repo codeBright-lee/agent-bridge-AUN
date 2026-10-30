@@ -1,0 +1,114 @@
+{
+  "host": "molian@192.168.31.246",
+  "candidate104": {
+    "result": "ZCODE_AUTO_START_RELOAD_AUN_TWO_TURNS_OK",
+    "version": "1.0.4",
+    "target": "zcode246-start-test.agentid.cn",
+    "peerAid": "pa246-peer-1793243912248.agentid.cn",
+    "token": "ZCODE_START_AUN_246_1793274125160",
+    "thread": "zcode-start-aun-1793274125160",
+    "native": "session_46641b2222f4330af36e4ae107774303",
+    "received": [
+      "ZCODE_START_AUN_246_1793274125160",
+      "ZCODE_START_AUN_246_1793274125160"
+    ],
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp"
+      }
+    },
+    "bindings": {
+      "sessionIds": [
+        "b389d228-e8d4-4a91-b807-4f2e2a27f142"
+      ],
+      "active": {
+        "sessionId": "b389d228-e8d4-4a91-b807-4f2e2a27f142",
+        "conversationId": "session_46641b2222f4330af36e4ae107774303",
+        "expert": null
+      },
+      "bindings": {
+        "b389d228-e8d4-4a91-b807-4f2e2a27f142": {
+          "conversationId": "session_46641b2222f4330af36e4ae107774303",
+          "expert": null
+        }
+      }
+    },
+    "startupArgs": [
+      "--lang=zh-CN",
+      "--force-renderer-accessibility"
+    ],
+    "verifiedAt": "2026-10-29T11:42:42.733Z"
+  },
+  "registry105": {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.5",
+    "shasum": "62a2af1fe9688c0a3af5bcd3e6823f18666dbded",
+    "integrity": "sha512-DqRSTk6xh2R+B3mjvr53gOmr4QkFMmYzsP2kQXJC1nYAOrGo5GDjA/llWdkCpTKzjCnCPoFwhda2N5kKqSvwUA==",
+    "entryCount": 15
+  },
+  "final105": {
+    "verifiedAt": "2026-10-29T12:07:03.4616571Z",
+    "plugin": {
+      "id": "zcode",
+      "version": "1.0.5",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp"
+      }
+    },
+    "binding": "zcode",
+    "processes": [
+      {
+        "ProcessId": 6732,
+        "ParentProcessId": 6636,
+        "SessionId": 2,
+        "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe",
+        "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe --remote-debugging-address=127.0.0.1 --remote-debugging-port=9231"
+      }
+    ],
+    "listener": [
+      {
+        "LocalAddress": "127.0.0.1",
+        "OwningProcess": 6732
+      }
+    ],
+    "registryMatchingFiles": 15
+  },
+  "rateErrorReturn105": {
+    "result": "REGISTRY_DAEMON_REAL_RATE_ERROR_RETURNED",
+    "target": "zcode246.agentid.cn",
+    "peerAid": "pa246-peer-1793243912248.agentid.cn",
+    "token": "ZCODE_FORMAL_246_1793275533324",
+    "thread": "zcode-formal-1793274550319",
+    "received": [
+      "消息处理失败：ZCODE_TASK_FAILED：准备 ZCode 桌面任务失败：[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。详情请参阅《订阅服务协议》，如有疑问请前往Coding Plan-个人套餐概览页顶部查看。][2026102919492486f221d9743349c9]\n展开详情\n复制\n反馈问题（ZCODE_TASK_FAILED）；原因：[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。详情请参阅《订阅服务协议》，如有疑问请前往Coding Plan-个人套餐概览页顶部查看。][2026102919492486f221d9743349c9]\n展开详情\n复制\n反馈问题"
+    ],
+    "verifiedAt": "2026-10-29T12:05:33.803Z"
+  },
+  "tests": {
+    "specialized": {
+      "total": 126,
+      "pass": 125,
+      "skip": 1,
+      "fail": 0
+    },
+    "full": {
+      "total": 835,
+      "pass": 831,
+      "skip": 4,
+      "fail": 0
+    },
+    "windowsProcessCleanup": {
+      "pass": 1
+    }
+  },
+  "limitations": [
+    "发布后正式 daemon 的普通首轮成功，第二轮被桌面 1313 账户公平使用限流拒绝；1.0.5 已验证真实限流错误回传，但未将该错误当作普通续聊成功。",
+    "本轮未重新验收图片生成、权限选择或其他主机。"
+  ]
+}
