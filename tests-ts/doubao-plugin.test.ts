@@ -177,6 +177,33 @@ test("豆包只收集本轮原生块中完成的图片、文件和视频，不�
   assert.deepEqual(extract(null), { artifacts: [], pending: false });
 });
 
+test("豆包本地电脑文件操作块只回传工作区内的真实文件", async t => {
+  const workspace = await mkdtemp(join(tmpdir(), "mab-doubao-files-"));
+  const filename = "倍距点数轴题.docx";
+  const filePath = join(workspace, filename);
+  const data = Buffer.from("word-file-content");
+  await writeFile(filePath, data);
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
+  const result = extract([
+    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "file", path: filePath } } },
+    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "shell", path: filePath } } },
+  ], workspace);
+  assert.deepEqual(result, { artifacts: [{ kind: "file", filename, path: filePath, workspace }], pending: false });
+
+  const attachment = await doubao.downloadDoubaoArtifact(result.artifacts[0] as any);
+  assert.equal(attachment.kind, "file");
+  assert.equal(attachment.filename, filename);
+  assert.deepEqual(attachment.data, data);
+
+  const outside = await mkdtemp(join(tmpdir(), "mab-doubao-outside-"));
+  const outsidePath = join(outside, "outside.docx");
+  await writeFile(outsidePath, data);
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await assert.rejects(doubao.downloadDoubaoArtifact({ ...result.artifacts[0], path: outsidePath } as any), /工作区/);
+});
+
 test("豆包本地电脑富媒体卡片采集完成原图，忽略工具预览和未完成卡片", () => {
   const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
   const image = { status: 2, image_ori: { url: imageUrl }, image_thumb: { url: "https://example.com/thumb.png" } };
