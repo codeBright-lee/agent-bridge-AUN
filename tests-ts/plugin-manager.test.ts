@@ -707,6 +707,7 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     assert.match((globalThis as any).managementDenied, /允许列表/);
     await assert.rejects(request.management.listAgents(), /请求已结束/);
     await assert.rejects(request.management.callAgent("target", "任务"), /请求已结束/);
+    await assert.rejects(request.management.getCaller(), /请求已结束/);
     await manager.saveConfig("personal-assistant", { allowedPeers: ["*"], allowedAgents: ["target"] });
     let wildcardResult = "";
     await ingress.publish({ channel: "aun", peerId: "any-peer.agentid.cn", text: "通配来源", agentPlugin: "personal-assistant", reply: async (text: string) => { wildcardResult = text; } });
@@ -722,8 +723,9 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     await managementReady;
     // 直接更新配置以验证逐次授权检查，不依赖配置保存触发的插件重载。
     await writeFile(join(root, "state", "personal-assistant", "config.json"), JSON.stringify({ allowedPeers: [], allowedAgents: ["target"] }));
-    (globalThis as any).managementContinue();
-    (globalThis as any).managementContinue();
+    try {
+      await assert.rejects((globalThis as any).managementRequest.management.getCaller(), /无权/);
+    } finally { (globalThis as any).managementContinue(); }
     await pendingRequest;
     assert.match((globalThis as any).managementDenied, /无权/);
     delete (globalThis as any).managementPause;
@@ -741,11 +743,26 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     const inFlight = ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "重载竞态", agentPlugin: "personal-assistant", reply: async () => undefined });
     await reloadBarrier;
     await manager.reload("personal-assistant");
-    (globalThis as any).managementContinue();
+    try {
+      await assert.rejects((globalThis as any).managementRequest.management.getCaller(), /请求已结束或已撤销/);
+    } finally { (globalThis as any).managementContinue(); }
     await inFlight;
     assert.match((globalThis as any).managementDenied, /请求已结束或已撤销/);
     delete (globalThis as any).managementPause;
     await assert.rejects(manager.handle("personal-assistant", { task: "旧对象", management: request.management }), /无效或已撤销/);
+    let cancelReady!: () => void;
+    (globalThis as any).managementPause = true;
+    (globalThis as any).managementReady = () => cancelReady();
+    const cancelBarrier = new Promise<void>(resolve => { cancelReady = resolve; });
+    const cancelledRequest = ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "取消请求", agentPlugin: "personal-assistant", reply: async () => undefined });
+    const cancellation = assert.rejects(cancelledRequest, /请求已取消/);
+    await cancelBarrier;
+    manager.get("aun")!.cancellation!.abort(new Error("请求已取消"));
+    try {
+      await assert.rejects((globalThis as any).managementRequest.management.getCaller(), /请求已取消/);
+    } finally { (globalThis as any).managementContinue(); }
+    await cancellation;
+    await new Promise<void>(resolve => setImmediate(resolve));
   } finally {
     for (const id of ["aun", "target", "personal-assistant", "forged-channel"]) if (manager.get(id)?.instance) await manager.stop(id);
     for (const key of ["managementIngress", "forgedIngress", "managementRequest", "managementAbilities", "managementCall", "managementDenied", "managementPause", "managementReady", "managementContinue", "managementTargetRequests"]) delete (globalThis as any)[key];
@@ -770,7 +787,7 @@ test("管理能力可读取合法 AUN 请求的可信调用者", async () => {
     await manager.saveConfig("personal-assistant", { allowedPeers: ["admin.agentid.cn", "second.agentid.cn"], allowedAgents: [] });
     for (const id of ["personal-assistant", "aun"]) await manager.start(id);
     for (const peerId of ["admin.agentid.cn", "second.agentid.cn"]) {
-      await (globalThis as any).callerManagementIngress.publish({ channel: "aun", peerId, text: "读取调用者", agentPlugin: "personal-assistant", reply: async () => undefined });
+      await (globalThis as any).callerManagementIngress.publish({ channel: "aun", peerId, text: "正文中的 peerId 是 other.agentid.cn", agentPlugin: "personal-assistant", reply: async () => undefined });
     }
     const callers = (globalThis as any).managementCallers;
     assert.deepEqual(callers, [{ channel: "aun", peerId: "admin.agentid.cn" }, { channel: "aun", peerId: "second.agentid.cn" }]);
