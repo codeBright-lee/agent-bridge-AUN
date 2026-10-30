@@ -133,7 +133,7 @@ export const responseArtifactsScript = `(value, workspace) => {
     }
     if (type === 10019) {
       const file = content?.file_operation_block;
-      if (file?.file_type === 'file' && typeof file.path === 'string' && file.path && typeof workspace === 'string' && workspace) {
+      if ((file?.file_type === 'file' || file?.file_type === 'diff') && typeof file.path === 'string' && file.path && typeof workspace === 'string' && workspace) {
         if (item.is_finish === true) add({ kind: 'file', filename: file.path.split(/[\\/]/).pop(), path: file.path, workspace });
         else pending = true;
       }

@@ -187,7 +187,7 @@ test("豆包本地电脑文件操作块只回传工作区内的真实文件", as
 
   const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
   const result = extract([
-    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "file", path: filePath } } },
+    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "diff", path: filePath } } },
     { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "shell", path: filePath } } },
   ], workspace);
   assert.deepEqual(result, { artifacts: [{ kind: "file", filename, path: filePath, workspace }], pending: false });
