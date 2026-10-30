@@ -6,7 +6,7 @@ import { abortable, type AgentRequest, type AgentResponse, type SessionControlRe
 import { AgentOperationError } from "../../agent";
 import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
-import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
+import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
@@ -19,7 +19,7 @@ export const workbuddyManifest = {
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
 
-export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean }
+export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
 type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime"> & Partial<Pick<PluginContext, "dataDir">>;
 
@@ -54,7 +54,8 @@ export class WorkbuddyPlugin {
   private cliPath?: string;
   private model?: string;
   private transport: Transport = "auto";
-  private timeoutMs = 3_600_000;
+  private readonly replyTimeoutLimitMs: number;
+  private timeoutMs = WORKBUDDY_MAX_WAIT_MS;
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private activeSessionId?: string;
@@ -77,7 +78,7 @@ export class WorkbuddyPlugin {
   sessionOperations: readonly string[] = [];
   sessionHistory?: SessionHistoryProvider;
 
-  constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
+  constructor(private readonly options: WorkbuddyPluginOptions = {}) { this.replyTimeoutLimitMs = options.replyTimeoutLimitMs ?? WORKBUDDY_MAX_WAIT_MS; }
 
   get attachmentInput(): boolean { return Boolean(this.client?.attachmentInput && this.client.complete && this.transport !== "cli" && (!this.cliPath || this.transport === "cdp")); }
 
@@ -85,7 +86,7 @@ export class WorkbuddyPlugin {
     const config = context.config;
     if (config.transport !== undefined && !["auto", "cli", "cdp"].includes(String(config.transport))) throw new Error("transport 只能是 auto、cli 或 cdp");
     this.transport = (config.transport as Transport | undefined) ?? "auto";
-    this.timeoutMs = typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 3_600_000;
+    this.timeoutMs = Math.min(typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 3_600_000, this.replyTimeoutLimitMs);
     this.model = typeof config.model === "string" && config.model.trim() ? config.model : undefined;
     this.cliPath = findCli(typeof config.cliPath === "string" ? config.cliPath : undefined);
     this.failure = undefined;
@@ -308,7 +309,7 @@ export class WorkbuddyPlugin {
   private async complete(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
     let stage = "连接 WorkBuddy 桌面";
     try {
-      const timeout = request.timeoutMs ?? this.timeoutMs;
+      const timeout = Math.min(request.timeoutMs ?? this.timeoutMs, this.replyTimeoutLimitMs);
       const expert = modelRequest || this.options.expertSelection === false ? undefined : extractExpertQuery(request.task);
       const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
       const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;

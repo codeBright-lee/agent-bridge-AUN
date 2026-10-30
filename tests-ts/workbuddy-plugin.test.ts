@@ -340,7 +340,7 @@ test("workbuddy 不回传视频产物，保留图片和普通附件", async () =
   assert.equal(cancelled, true);
 });
 
-test("workbuddy 默认允许长任务等待一小时并遵守显式超时", async () => {
+test("workbuddy 最多等待二十分钟并遵守较短的显式超时", async () => {
   const timeouts: Array<number | undefined> = [];
   const plugin = new WorkbuddyPlugin({ client: {
     connect: async () => undefined, close() {}, connected: () => true,
@@ -350,7 +350,8 @@ test("workbuddy 默认允许长任务等待一小时并遵守显式超时", asyn
   try {
     await plugin.handle({ task: '生成视频' });
     await plugin.handle({ task: '继续', timeoutMs: 1234 });
-    assert.deepEqual(timeouts, [3_600_000, 1234]);
+    await plugin.handle({ task: '旧版长等待', timeoutMs: 3_600_000 });
+    assert.deepEqual(timeouts, [1_200_000, 1234, 1_200_000]);
   } finally { await plugin.deactivate('stop'); }
 });
 

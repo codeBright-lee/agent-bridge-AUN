@@ -69,6 +69,21 @@ test("ZCode 将包含专家称呼的消息作为普通文本发送", async () =>
   finally { await plugin.deactivate("stop"); }
 });
 
+test("ZCode 复用会话层时保留原有等待配置", async () => {
+  const timeouts: Array<number | undefined> = [];
+  const plugin = new ZcodePlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    direct: async (_text, timeout) => { timeouts.push(timeout); return "回复"; },
+  } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } } as any);
+  try {
+    await plugin.handle({ task: "默认" });
+    await plugin.handle({ task: "短等待", timeoutMs: 1234 });
+    await plugin.handle({ task: "既有长等待", timeoutMs: 7_200_000 });
+    assert.deepEqual(timeouts, [3_600_000, 1234, 7_200_000]);
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("ZCode 失败后保留原任务绑定，续聊必须恢复原任务", async () => {
   let desktop = "A";
   let fail = false;
