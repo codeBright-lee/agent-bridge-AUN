@@ -1,0 +1,50 @@
+{
+  "date": "2026-10-29",
+  "branch": "feature/zcode-cdp",
+  "host": "192.168.31.246",
+  "package": {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.8",
+    "sha1": "5fe8e0c7b3fd264de95dec0f65cfc2e8f62aa7c0",
+    "integrity": "sha512-uF0nRVWQ+bUb8lLzbUJNqf58+q+ClZuHQhDKDIf8VQI8pxv0ca4qz+I4DM1idcLr9k2Vf/1my9ON6JeZNztbPw==",
+    "fileCount": 15
+  },
+  "tests": {
+    "full": { "total": 850, "passed": 846, "failed": 0, "skipped": 4 },
+    "zcodeCdp": { "total": 110, "passed": 109, "failed": 0, "skipped": 1 },
+    "windowsFiles": { "total": 57, "passed": 57, "failed": 0, "skipped": 0 }
+  },
+  "formal": {
+    "target": "zcode246.agentid.cn",
+    "peerAid": "lihui7.agentid.cn",
+    "topic": "附件验收-ZCODE_MEDIA_WEB_179328116",
+    "thread": "thread-38e5e838-55d8-4c5c-837d-bbe131a1e0ca",
+    "permissionMessage": "m-255f5ecddfb54d68a6d6b959ff6b6b25",
+    "permissionChoice": "3",
+    "files": [
+      { "filename": "result.txt", "size": 30, "sha256": "61d9e78ed479e9684616c18bde1b8cf64b6ac5bd89ae96a0e3545bc0096abbc9", "messageId": "m-25779c8c99f04d3aa6de188610c07485", "contentType": "text/plain", "contentMatches": true },
+      { "filename": "image.png", "size": 344, "sha256": "b60f0dfcaafa0868be2a04dbf03b3ae20121d4c6ffb43ce2438c519dafa10841", "messageId": "m-53a43d4be050470c8177840ee25b1953", "contentType": "image/png", "width": 128, "height": 96 },
+      { "filename": "video.mp4", "size": 2252, "sha256": "3c67ae3286fc60fef814d22a11f042f589379c11d28cbab33effe7ebb5ecc588", "messageId": "m-1ea5fd9e9411409da2b8ff412b41c3ae", "contentType": "video/mp4", "width": 160, "height": 90, "duration": 1, "ended": true, "rangeStatus": 206 }
+    ],
+    "anonymousDownload": true,
+    "webCard": { "imageSize": [128, 96], "videoSize": [160, 90], "fileCard": true, "inPagePlayback": "未完成：Chrome 后台省电策略中止播放" }
+  },
+  "candidate": {
+    "target": "zcode246-start-test.agentid.cn",
+    "peerAid": "pa246-peer-1793243912248.agentid.cn",
+    "thread": "zcode-media-1793280935040",
+    "token": "ZCODE_MEDIA_CANDIDATE_1793280935040",
+    "files": ["result.txt", "image.png", "video.mp4"],
+    "peerDownloadAndDecode": true
+  },
+  "runtime": {
+    "zcode": "ready",
+    "aun": "ready",
+    "version": "1.0.8",
+    "binding": { "zcode246.agentid.cn": "zcode" },
+    "cdp": "127.0.0.1:9231",
+    "desktopIdle": true,
+    "pendingInteraction": false
+  },
+  "limitations": ["手机端未测", "ZCode 服务端仍可能返回 1313 限流"]
+}

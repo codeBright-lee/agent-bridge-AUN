@@ -32,7 +32,7 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
   if (process.platform !== "win32") return undefined;
   const registered = await findRegisteredWindowsExecutable(fileName, run);
   if (registered) return registered;
-  const pattern = /doubao|豆包|qwen|qwwork|千问|deepseek|harness|dsh/i;
+  const pattern = /doubao|豆包|qwen|qwwork|千问|deepseek|harness|dsh|zcode/i;
   const roots = [...new Set([
     process.env.DSH_INSTALL_DIR,
     "D:\\Programs\\DeepSeek Harness",
@@ -52,7 +52,7 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
 
 async function findRegisteredWindowsExecutable(fileName: string, run: WindowsDiscoveryRunner): Promise<string | undefined> {
   const target = fileName.replace(/'/g, "''");
-  const script = `$ErrorActionPreference='SilentlyContinue';$target='${target}'
+  const script = `$ErrorActionPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;$target='${target}'
 function Emit-Path($value){if(-not $value){return};$value=[Environment]::ExpandEnvironmentVariables(([string]$value).Trim());if($value.StartsWith('"')){$end=$value.IndexOf('"',1);if($end -gt 1){$value=$value.Substring(1,$end-1)}}elseif($value -match '^(\S+?\.exe)(?:\s|$)'){$value=$Matches[1]};if($value -match '(?i)\.exe$'){[Console]::WriteLine($value)}}
 $keys=@("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKCU:\\Software\\Classes\\Applications\\$target\\shell\\open\\command","HKLM:\\Software\\Classes\\Applications\\$target\\shell\\open\\command")
 foreach($key in $keys){$item=Get-Item $key -ErrorAction SilentlyContinue;if($item){Emit-Path $item.GetValue('')}}
@@ -118,9 +118,15 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
 export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
   if (profileDirectory) await mkdir(profileDirectory, { recursive: true });
   const child = launch(executable, profileDirectory ? [...args, `--user-data-dir=${profileDirectory}`] : args);
+  // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。
+  const events = child as ChildProcess;
+  const started = typeof events.once === "function" ? new Promise<void>((resolve, reject) => {
+    events.once("error", reject);
+    events.once("spawn", resolve);
+  }) : Promise.resolve();
   child.unref();
   onProcess(child);
-  try { return await waitFor(connect, timeoutMs, 250); }
+  try { await started; return await waitFor(connect, timeoutMs, 250); }
   catch (error) {
     await terminateOwnedProcess(child).catch(() => undefined);
     onProcess(undefined);
