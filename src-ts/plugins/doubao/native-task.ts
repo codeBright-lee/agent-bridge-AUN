@@ -1,0 +1,127 @@
+// shortcut: 依赖桌面端原生模块导出，豆包升级接口后需重新校验；接口缺失时拒绝发送。
+export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getRequestUrl) => {
+  window.__mab_doubao_controller?.abort();
+  const controller = new AbortController();
+  window.__mab_doubao_controller = controller;
+  window.__mab_doubao_read_artifacts = undefined;
+  window.__mab_doubao_request_id = body.option.unique_key;
+  window.__mab_doubao_result = null;
+  const finish = result => {
+    if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify(result);
+  };
+  (async () => {
+    window.__mab_doubao_request_url = getRequestUrl().href;
+    const chunks = window['@flow-web/desktop:stable'];
+    if (!Array.isArray(chunks)) throw Error('豆包本地电脑原生接口不可用，请检查桌面端版本');
+    let requireNative;
+    chunks.push([['mab_task_' + body.option.unique_key], {}, value => { requireNative = value; }]);
+    const factories = new Map(chunks.flatMap(chunk => Object.entries(chunk[1] || {})));
+    const load = (marker, extra = '') => {
+      for (const [id, factory] of factories) if (String(factory).includes(marker) && String(factory).includes(extra)) return requireNative(id);
+      throw Error('豆包本地电脑接口缺失：' + marker);
+    };
+    const named = name => load(name + ':()=>')[name];
+    const only = (module, predicate) => {
+      const matches = Object.values(module).filter(value => typeof value === 'function' && predicate(value));
+      if (matches.length !== 1) throw Error('豆包本地电脑原生接口不兼容');
+      return matches[0];
+    };
+    const environment = await named('sandboxEnvironmentController').query();
+    if (!environment.isReady || !environment.environmentId) throw Error('豆包本地电脑环境未就绪，请在当前桌面登录态中检查本地电脑功能');
+    const getStore = only(load('chat-ioc-manager: cannot bind empty store'), value => String(value).includes('it is async store'));
+    const state = getStore('chatInputStore').getState();
+    const agentMode = named('AgentMode').MOA;
+    const mode = state.modeSelectConfigs?.menu_item_list?.find(item => Number(item.agent_mode) === agentMode);
+    if (!mode) throw Error('当前豆包登录态未提供任务模式，不能使用本地电脑');
+    const modeId = state.modeSelectConfigsV2?.mode_list?.item_list?.find(item => Number(item.agent_mode) === agentMode)?.mode_id || mode.default_mode;
+    if (!modeId) throw Error('豆包本地电脑任务模式标识缺失');
+    const getAuthorization = only(load('new WeakMap', 'sandboxAuthType:'), value => value.length === 0);
+    const authorization = getAuthorization();
+    if (!authorization || typeof authorization.sandboxAuthType !== 'number') throw Error('无法读取豆包本地电脑授权设置');
+    const getService = only(load('chat-ioc-manager: cannot bind empty service'), value => value.constructor.name === 'AsyncFunction');
+    const service = await getService('chatIMService');
+    const messageService = await service?.getMessageService();
+    if (!messageService?.sendMessage) throw Error('豆包本地电脑消息服务未就绪');
+    const scope = body.client_meta.conversation_id || body.client_meta.local_conversation_id;
+    const taskApi = load('buildGeneralAgentCompletionTaskParam:()=>');
+    const clientOption = await taskApi.buildGeneralAgentCompletionTaskParam(scope);
+    if (!clientOption.sandbox_id || !clientOption.workspace) throw Error('豆包本地电脑工作区或运行环境不可用');
+    const runtimeType = taskApi.GeneralAgentRuntimeType.LocalPC;
+    const modify = only(load('general_agent_conversation_modify_params'), value => value.constructor.name === 'AsyncFunction');
+    const changes = await modify({ completionTaskParam: clientOption, messageConversationId: scope, primaryWorkspace: clientOption.workspace, runtimeType, sandboxAuthType: authorization.sandboxAuthType });
+    const general = { ...changes, runtime_type: runtimeType, server_do_compare: true, client_option: {
+      ...clientOption, sandbox_id: undefined, sandbox_env_id: clientOption.sandbox_id,
+      shared_folder_path: [clientOption.workspace], sandbox_auth_type: authorization.sandboxAuthType,
+    } };
+    const connector = await named('getFeishuConnectorEnabledForConversation')(scope);
+    const connectorInfo = only(load('connector_info_list', 'wrapped:!0'), value => {
+      const source = String(value); return source.includes('connector_id:') && source.includes('switch:') && source.includes('connector_vendor:');
+    });
+    const extra = {
+      agent_mode: String(agentMode), use_deep_think: String(mode.menu_type ?? mode.item_id), mode_id: String(modeId),
+      model_item_key: mode.model_item_key, model_extra_params: JSON.stringify(mode.model_extra_params || {}),
+      reasoning_effort: String(mode.reasoning_effort_config?.default_level ?? body.option.model_config.reasoning_effort),
+      general_task_param: JSON.stringify(general), mention_plugin_list: body.option.aggregate_params.mention_plugin_list,
+      ...(connector ? { connector_info_list: JSON.stringify([connectorInfo(connector.enabled, connector.id)]) } : {}),
+      ...(!body.client_meta.conversation_id ? {
+        conversation_init_option: JSON.stringify({ need_ack_conversation: true }),
+        conversation_init_ext: JSON.stringify({ mode_id: String(modeId), agent_task_param: JSON.stringify(changes.agent_task_param) }),
+      } : {}),
+    };
+    const create = named('createSendMessage');
+    const messages = body.messages.map(item => create({ conversationContext: {
+      conversation_id: body.client_meta.conversation_id || undefined,
+      local_conversation_id: body.client_meta.conversation_id ? undefined : scope, bot_id: body.client_meta.bot_id,
+    }, message: { content_blocks_v2: item.content_block, unique_id: item.local_message_id, ext: extra } }));
+    controller.signal.throwIfAborted();
+    const handle = messageService.sendMessage({ messages, sessionId: body.option.unique_key, session: { reportParams: { is_local_computer_on: 1 } }, sendMode: 'normal' });
+    controller.signal.addEventListener('abort', () => { Promise.resolve().then(() => handle.cancel()).catch(() => {}); }, { once: true });
+    const localIds = new Set(body.messages.map(item => item.local_message_id)), replies = new Map();
+    const questionIds = new Set(), messageIds = new Set();
+    let expectVideo = false, conversationId = body.client_meta.conversation_id;
+    const collect = message => {
+      const statuses = Object.values(message.final_status || {});
+      if (statuses.some(status => ['Broken', 'CancelError', 'Cancelled', 'Canceled'].includes(status))) throw Error('豆包本地电脑任务已中止');
+      if (message.error_details?.has_error || statuses.some(status => ['Error', 'PanicError', 'ExpectError'].includes(status))) throw Error(message.error_details?.error_msg || '豆包本地电脑任务执行失败');
+      if (message.ext?.has_video_gen === '1' || message.ext?.has_video_gen === 1) expectVideo = true;
+      if (message.message_id) {
+        messageIds.add(message.message_id);
+        replies.set(message.message_id, message.content_blocks_v2 || message.content_blocks || message.content_block || []);
+      }
+    };
+    for await (const message of handle.subscribe()) {
+      if (message.conversation_id) conversationId = message.conversation_id;
+      if (localIds.has(message.local_message_id) || localIds.has(message.unique_id)) {
+        if (message.error_details?.has_error) throw Error('豆包本地电脑任务发送失败');
+        if (message.message_id) questionIds.add(message.message_id);
+        continue;
+      }
+      if (message.reply_id) questionIds.add(message.reply_id);
+      collect(message);
+    }
+    const mediaSnapshot = () => {
+      const media = readArtifacts([...replies.values()]);
+      return { ...media, pending: media.pending || (expectVideo && !media.artifacts.some(item => item.kind === 'video')) };
+    };
+    // 异步媒体按本轮引用读取原生消息列表，不依赖人工当前打开的会话。
+    if (window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
+    window.__mab_doubao_read_artifacts = async requestId => {
+      if (requestId !== body.option.unique_key || window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
+      controller.signal.throwIfAborted();
+      if (typeof messageService.fetchAndUpdateMessageList !== 'function') throw Error('豆包本地电脑异步产物读取接口不可用');
+      const page = await messageService.fetchAndUpdateMessageList({ conversationId, options: { limit: 50 } });
+      for (const message of page?.messages || []) {
+        if (message.conversation_id !== conversationId) continue;
+        const reference = message.ext?.reference_info;
+        const match = typeof reference === 'string' ? reference.match(/"referenced_message_id"\s*:\s*(?:"([^"\n]+)"|(\d+))/) : null;
+        const referenceId = match?.[1] || match?.[2];
+        if (messageIds.has(message.message_id) || questionIds.has(message.reply_id) || questionIds.has(referenceId)) collect(message);
+      }
+      return mediaSnapshot();
+    };
+    const media = mediaSnapshot();
+    const reply = readTexts([...replies.values()].map(blocks => blocks.filter(block => !block.parent_id && block.control_info?.is_visible !== false))).join('\n').trim();
+    if (!reply && !media.artifacts.length && !media.pending) throw Error('豆包本地电脑任务未返回结果');
+    finish({ ok: true, reply, conversationId, ...media, requestId: body.option.unique_key, questionIds: [...questionIds], messageIds: [...messageIds] });
+  })().catch(error => { finish({ failed: true, requestId: body.option.unique_key, reason: error?.message || String(error) }); });
+}`;

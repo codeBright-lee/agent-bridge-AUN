@@ -1,76 +1,235 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 import { updateCoreAtStartup } from "../src-ts/core-updater";
 
-async function fixture() {
+const execFileAsync = promisify(execFile);
+
+async function fixture(directory = "测试目录/package", version = "1.0.0") {
   const root = await mkdtemp(join(tmpdir(), "mab-core-update-"));
-  const packageRoot = join(root, "node_modules", "mu-agent-bridge");
-  const globalRoot = join(root, "node_modules");
+  const packageRoot = join(root, directory);
   await mkdir(join(packageRoot, "dist", "src-ts"), { recursive: true });
-  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.0.0" }));
-  await writeFile(join(packageRoot, "dist", "src-ts", "cli.js"), "old");
-  return { root, packageRoot, globalRoot };
+  await writeFile(join(packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version }));
+  await writeFile(join(packageRoot, "dist", "src-ts", "cli.js"), `console.log(${JSON.stringify(version)});`);
+  await writeFile(join(packageRoot, "dist", "obsolete.js"), "旧发布文件");
+  await writeFile(join(packageRoot, "local-config.json"), "保留本地配置");
+  await mkdir(join(packageRoot, "node_modules", "local-tool"), { recursive: true });
+  await writeFile(join(packageRoot, "node_modules", "local-tool", "index.js"), "保留本地依赖");
+  await mkdir(join(packageRoot, "plugins", "local-plugin"), { recursive: true });
+  await mkdir(join(packageRoot, "plugins", "dsh", "9.0.0"), { recursive: true });
+  await writeFile(join(packageRoot, "plugins", "local-plugin", "plugin.json"), "本地插件");
+  await writeFile(join(packageRoot, "plugins", "dsh", "9.0.0", "plugin.json"), "高版本插件");
+  return { root, packageRoot, stateDir: join(root, "state") };
 }
 
-test("mab start 在核心有新版本时安装、启动并等待健康检查", async () => {
-  const value = await fixture();
-  const events: string[] = [];
-  try {
-    const updated = await updateCoreAtStartup({
-      packageRoot: value.packageRoot,
-      globalRoot: value.globalRoot,
-      stateDir: join(value.root, "state"),
-      npm: async (args) => {
-        events.push(args.join(" "));
-        if (args[0] === "view") return '"1.1.0"';
-        await writeFile(join(value.packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.1.0" }));
-        await writeFile(join(value.packageRoot, "dist", "src-ts", "cli.js"), "new");
-        return "";
-      },
-      stopDaemon: async () => { events.push("stop"); },
-      startDaemon: async () => { events.push("start"); },
-      waitForHealth: async () => true,
-    });
-    assert.equal(updated, true);
-    assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.1.0");
-    assert.deepEqual(events, ["view mu-agent-bridge version --json", "stop", "install -g mu-agent-bridge@1.1.0 --no-fund --no-audit", "start"]);
-  } finally { await rm(value.root, { recursive: true, force: true }); }
-});
+async function stagePackage(args: string[], version = "1.1.0") {
+  const prefixIndex = args.indexOf("--prefix");
+  assert.notEqual(prefixIndex, -1, "安装应在暂存目录执行");
+  assert.ok(args.includes("--install-strategy=nested"), "依赖需要随核心一起迁移");
+  const candidate = join(args[prefixIndex + 1], "node_modules", "mu-agent-bridge");
+  await mkdir(join(candidate, "dist", "src-ts"), { recursive: true });
+  await mkdir(join(candidate, "node_modules", "fixture-dependency"), { recursive: true });
+  await writeFile(join(candidate, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version }));
+  await writeFile(join(candidate, "dist", "src-ts", "cli.js"), 'console.log(require("../../package.json").version + ":" + require("fixture-dependency"));');
+  await writeFile(join(candidate, "node_modules", "fixture-dependency", "index.js"), 'module.exports="依赖可用";');
+  if (process.platform !== "win32") {
+    await mkdir(join(candidate, "node_modules", ".bin"));
+    await symlink("../fixture-dependency/index.js", join(candidate, "node_modules", ".bin", "fixture"));
+  }
+  await writeFile(join(candidate, "LICENSE"), "新发布文件");
+  await mkdir(join(candidate, "plugins", "dsh"), { recursive: true });
+  await writeFile(join(candidate, "plugins", "dsh", "plugin.json"), "新版内置插件");
+  return "";
+}
 
-test("新 daemon 健康检查失败时恢复旧核心包并继续旧进程", async () => {
+for (const directory of ["node_modules/mu-agent-bridge", "测试目录/package"]) {
+  test(`${directory} 的低版本升级后仍由原路径运行新核心及依赖`, async () => {
+    const value = await fixture(directory);
+    const events: string[] = [];
+    try {
+      const updated = await updateCoreAtStartup({
+        ...value,
+        npm: async args => {
+          events.push(args[0]);
+          if (args[0] === "root") return join(value.root, "node_modules");
+          if (args[0] === "view") return '"1.1.0"';
+          return stagePackage(args);
+        },
+        stopDaemon: async () => { events.push("stop"); },
+        startDaemon: async () => {
+          events.push("start");
+          const { stdout } = await execFileAsync(process.execPath, [join(value.packageRoot, "dist", "src-ts", "cli.js")]);
+          assert.equal(stdout.trim(), "1.1.0:依赖可用");
+        },
+        waitForHealth: async () => true,
+      });
+      assert.equal(updated, true);
+      assert.deepEqual(events, ["view", "install", "stop", "start"]);
+      assert.equal(await readFile(join(value.packageRoot, "local-config.json"), "utf8"), "保留本地配置");
+      assert.equal(await readFile(join(value.packageRoot, "node_modules", "local-tool", "index.js"), "utf8"), "保留本地依赖");
+      assert.equal(await readFile(join(value.packageRoot, "plugins", "local-plugin", "plugin.json"), "utf8"), "本地插件");
+      assert.equal(await readFile(join(value.packageRoot, "plugins", "dsh", "9.0.0", "plugin.json"), "utf8"), "高版本插件");
+      assert.equal(await readFile(join(value.packageRoot, "plugins", "dsh", "plugin.json"), "utf8"), "新版内置插件");
+      if (process.platform !== "win32") assert.equal(await readlink(join(value.packageRoot, "node_modules", ".bin", "fixture")), "../fixture-dependency/index.js");
+      await assert.rejects(readFile(join(value.packageRoot, "dist", "obsolete.js")), { code: "ENOENT" });
+      assert.deepEqual(await readdir(value.stateDir), []);
+    } finally { await rm(value.root, { recursive: true, force: true }); }
+  });
+
+  for (const currentVersion of ["1.1.0", "9.0.0"]) {
+    test(`${directory} 的当前版本 ${currentVersion} 不被 npmjs 的相同或较低版本覆盖`, async () => {
+      const value = await fixture(directory, currentVersion);
+      const calls: string[] = [];
+      try {
+        const updated = await updateCoreAtStartup({
+          ...value,
+          npm: async args => { calls.push(args[0]); return args[0] === "root" ? join(value.root, "node_modules") : '"1.1.0"'; },
+          stopDaemon: async () => { assert.fail("不应停止当前后台"); },
+          startDaemon: async () => { assert.fail("不应启动其他版本"); },
+          waitForHealth: async () => true,
+        });
+        assert.equal(updated, false);
+        assert.deepEqual(calls, ["view"]);
+        assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, currentVersion);
+      } finally { await rm(value.root, { recursive: true, force: true }); }
+    });
+  }
+}
+
+test("新 daemon 健康检查失败时恢复原路径的旧核心及文件", async () => {
   const value = await fixture();
   const events: string[] = [];
+  let healthChecks = 0;
   try {
     const updated = await updateCoreAtStartup({
-      packageRoot: value.packageRoot,
-      globalRoot: value.globalRoot,
-      stateDir: join(value.root, "state"),
-      npm: async (args) => {
-        if (args[0] === "view") return '"1.1.0"';
-        await writeFile(join(value.packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.1.0" }));
-        return "";
-      },
+      ...value,
+      npm: async args => args[0] === "root" ? join(value.root, "node_modules") : args[0] === "view" ? '"1.1.0"' : stagePackage(args),
       stopDaemon: async () => { events.push("stop"); },
-      startDaemon: async () => { events.push("start"); },
-      waitForHealth: async () => { events.push("health"); return false; },
+      startDaemon: async () => {
+        const { stdout } = await execFileAsync(process.execPath, [join(value.packageRoot, "dist", "src-ts", "cli.js")]);
+        events.push(stdout.trim());
+      },
+      waitForHealth: async () => ++healthChecks > 1,
     });
     assert.equal(updated, false);
-    assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.0.0");
-    assert.deepEqual(events, ["stop", "start", "health", "stop", "start"]);
+    assert.deepEqual(events, ["stop", "1.1.0:依赖可用", "stop", "1.0.0"]);
+    assert.equal(await readFile(join(value.packageRoot, "dist", "obsolete.js"), "utf8"), "旧发布文件");
+    assert.equal(await readFile(join(value.packageRoot, "local-config.json"), "utf8"), "保留本地配置");
+    await assert.rejects(readFile(join(value.packageRoot, "LICENSE")), { code: "ENOENT" });
   } finally { await rm(value.root, { recursive: true, force: true }); }
 });
 
-test("核心已是最新或不是 npm 全局安装时不停止 daemon", async () => {
+test("并发检查遇到已有进程的升级锁时中止，避免启动入口继续覆盖后台", async () => {
   const value = await fixture();
-  let stops = 0;
+  const lock = join(value.stateDir, "core-update.lock");
+  await mkdir(lock, { recursive: true });
+  await writeFile(join(lock, String(process.pid)), "");
   try {
-    const current = await updateCoreAtStartup({ packageRoot: value.packageRoot, globalRoot: value.globalRoot, stateDir: join(value.root, "state"), npm: async () => '"1.0.0"', stopDaemon: async () => { stops++; }, startDaemon: async () => undefined, waitForHealth: async () => true });
-    const local = await updateCoreAtStartup({ packageRoot: value.packageRoot, globalRoot: value.root, stateDir: join(value.root, "state"), npm: async () => '"2.0.0"', stopDaemon: async () => { stops++; }, startDaemon: async () => undefined, waitForHealth: async () => true });
-    assert.equal(current, false);
-    assert.equal(local, false);
-    assert.equal(stops, 0);
+    await assert.rejects(updateCoreAtStartup({
+      ...value,
+      npm: async () => assert.fail("锁冲突时不能调用 npm"),
+      stopDaemon: async () => assert.fail("锁冲突时不能停止后台"),
+      startDaemon: async () => assert.fail("锁冲突时不能启动后台"),
+      waitForHealth: async () => false,
+    }), /已有核心升级检查正在运行/);
+    assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.0.0");
+    assert.deepEqual(await readdir(lock), [String(process.pid)]);
   } finally { await rm(value.root, { recursive: true, force: true }); }
 });
+
+test("回滚后的旧后台仍不健康时清理本次进程并保留备份", async () => {
+  const value = await fixture();
+  const stops: Array<number | undefined> = [];
+  let launches = 0;
+  try {
+    await assert.rejects(updateCoreAtStartup({
+      ...value,
+      npm: async args => args[0] === "view" ? '"1.1.0"' : stagePackage(args),
+      stopDaemon: async pid => { stops.push(pid); },
+      startDaemon: async () => ({ pid: 1000 + ++launches }),
+      waitForHealth: async () => false,
+    }), /旧 daemon 恢复后的健康检查失败/);
+    assert.deepEqual(stops, [undefined, 1001, 1002]);
+    assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.0.0");
+    const remaining = await readdir(value.stateDir);
+    assert.equal(remaining.length, 1);
+    assert.match(remaining[0], /^mab-core-update-/);
+    assert.equal(JSON.parse(await readFile(join(value.stateDir, remaining[0], "backup", "package.json"), "utf8")).version, "1.0.0");
+  } finally { await rm(value.root, { recursive: true, force: true }); }
+});
+
+test("退出进程遗留的升级锁由下一次检查清理", async () => {
+  const value = await fixture();
+  const lock = join(value.stateDir, "core-update.lock");
+  await mkdir(lock, { recursive: true });
+  await writeFile(join(lock, "2147483647"), "");
+  let views = 0;
+  try {
+    const updated = await updateCoreAtStartup({
+      ...value,
+      npm: async () => { views++; return '"1.0.0"'; },
+      stopDaemon: async () => assert.fail("版本相同时不能停止后台"),
+      startDaemon: async () => assert.fail("版本相同时不能启动后台"),
+      waitForHealth: async () => false,
+    });
+    assert.equal(updated, false);
+    assert.equal(views, 1);
+    assert.deepEqual(await readdir(value.stateDir), []);
+  } finally { await rm(value.root, { recursive: true, force: true }); }
+});
+
+test("两个检查并发时只有锁持有者可以调用 npm", async () => {
+  const value = await fixture();
+  let release!: () => void;
+  let entered!: () => void;
+  const pending = new Promise<void>(done => { release = done; });
+  const started = new Promise<void>(done => { entered = done; });
+  let checks = 0;
+  const options = {
+    ...value,
+    npm: async () => { checks++; entered(); await pending; return '"1.0.0"'; },
+    stopDaemon: async () => assert.fail("版本相同时不能停止后台"),
+    startDaemon: async () => assert.fail("版本相同时不能启动后台"),
+    waitForHealth: async () => false,
+  };
+  const first = updateCoreAtStartup(options);
+  try {
+    await started;
+    await assert.rejects(updateCoreAtStartup(options), /已有核心升级检查正在运行/);
+    assert.equal(checks, 1);
+  } finally {
+    release();
+    await first;
+    await rm(value.root, { recursive: true, force: true });
+  }
+});
+
+for (const failure of ["下载失败", "包版本不匹配"]) {
+  test(`${failure} 时保留原后台和安装内容`, async () => {
+    const value = await fixture();
+    const logs: string[] = [];
+    try {
+      const updated = await updateCoreAtStartup({
+        ...value,
+        npm: async args => {
+          if (args[0] === "root") return join(value.root, "node_modules");
+          if (args[0] === "view") return '"1.1.0"';
+          if (failure === "下载失败") throw new Error(failure);
+          return stagePackage(args, "1.0.9");
+        },
+        stopDaemon: async () => { assert.fail("下载和验证完成前不能停止后台"); },
+        startDaemon: async () => { assert.fail("不应启动无效包"); },
+        waitForHealth: async () => true,
+        log: (_level, message, fields) => { logs.push(message + JSON.stringify(fields)); },
+      });
+      assert.equal(updated, false);
+      assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, "1.0.0");
+      assert.ok(logs.some(line => /下载失败|版本不匹配/.test(line)), JSON.stringify(logs));
+      assert.deepEqual(await readdir(value.stateDir), []);
+    } finally { await rm(value.root, { recursive: true, force: true }); }
+  });
+}

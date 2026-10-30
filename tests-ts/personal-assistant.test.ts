@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ChannelSessions } from "../src-ts/channel-sessions";
 import { AgentOperationError } from "../src-ts/agent";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
 import { executeTool, parseToolArguments, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
@@ -13,6 +17,122 @@ const management = {
   runSessionCommand: async (command: string) => `执行：${command}`,
   summarizeToday: async () => ({ supported: true, text: "今天完成了任务。", sources: [], complete: true }),
 };
+
+test("个人助理 Agent 通配符贯通模型工具，不把全部允许误判为名单外", async () => {
+  let round = 0;
+  let listed = false;
+  let called = false;
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    const messages = JSON.parse(String(init?.body)).messages;
+    if (round++) {
+      listed = messages.some((message: any) => message.role === "tool" && message.content.includes('"callable":true'));
+      called = messages.some((message: any) => message.role === "tool" && message.content.includes("已处理：通配任务"));
+    }
+    return new Response(JSON.stringify({ choices: [{ message: round === 1 ? { role: "assistant", tool_calls: [
+      { id: "list", type: "function", function: { name: "agents_list", arguments: "{}" } },
+      { id: "call", type: "function", function: { name: "agents_call", arguments: JSON.stringify({ id: "qwenwork", task: "通配任务" }) } },
+    ] } : { role: "assistant", content: "已完成" } }] }));
+  } });
+  try {
+    await plugin.activate({ config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: ["*"] } } as never);
+    assert.equal((await plugin.health()).status, "ready");
+    assert.equal((await plugin.handle({ task: "调用千问", management } as never)).text, "已完成");
+    assert.ok(listed && called);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("个人助理经真实通道会话入口执行 /new 并隔离旧上下文", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-channel-new-"));
+  const prompts: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    prompts.push(JSON.parse(String(init?.body)).messages);
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] }));
+  } });
+  try {
+    await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: [] } } as never);
+    const p = plugin as any;
+    assert.ok(p.sessionOperations?.includes("new"));
+    const sessions = new ChannelSessions(dataDir);
+    const send = (text: string) => sessions.run({ channel: "aun", recipientId: "pa.agentid.cn", peerId: "devproj.agentid.cn", text, reply: async () => {} }, "personal-assistant", (sessionId, newSession) => plugin.handle({ task: text, sessionId, newSession, management } as never), request => p.controlSession(request));
+    const first = await send("旧记号");
+    assert.match((await send("/new")).text, /新会话/);
+    const second = await send("新消息");
+    assert.notEqual(first.logicalSessionId, second.logicalSessionId);
+    assert.equal(prompts[1].length, 2);
+    assert.doesNotMatch(JSON.stringify(prompts[1]), /旧记号/);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("后续模型请求保留上轮管理工具调用及结果且失败轮次不写入历史", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-tool-continuity-"));
+  const prompts: any[] = [];
+  let fail = false;
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    prompts.push(JSON.parse(String(init?.body)).messages);
+    if (fail) throw new Error("请求失败");
+    const message = prompts.length === 1
+      ? { role: "assistant", content: null, tool_calls: [{ id: "call-1", type: "function", function: { name: "agents_call", arguments: '{"id":"workbuddy","task":"记住 PA_TOOL"}' } }] }
+      : { role: "assistant", content: "已完成" };
+    return new Response(JSON.stringify({ choices: [{ message }] }));
+  } });
+  try {
+    await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: ["workbuddy"] } } as never);
+    await plugin.handle({ task: "调用 WorkBuddy 记住 PA_TOOL", sessionId: "one", management } as never);
+    await plugin.handle({ task: "接着做", sessionId: "one", management } as never);
+    assert.deepEqual(prompts[2].map((m: any) => m.role), ["system", "user", "assistant", "tool", "assistant", "user"]);
+    assert.match(prompts[2][3].content, /PA_TOOL/);
+    fail = true;
+    await plugin.handle({ task: "失败输入", sessionId: "one", management } as never);
+    fail = false;
+    await plugin.handle({ task: "再次续聊", sessionId: "one", management } as never);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /失败输入/);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("Claude 临时模型调用沿用个人助理历史，不依赖 CLI 持久会话", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-claude-continuity-"));
+  const prompts: any[] = [];
+  const plugin = new PersonalAssistantPlugin();
+  try {
+    await plugin.activate({ dataDir, config: { modelProvider: "claude-cli", allowedPeers: ["*"], allowedAgents: [] }, modelInputGuard: true, callPlugin: async (_id: string, request: any) => {
+      prompts.push(JSON.parse(request.task).messages);
+      return { text: JSON.stringify({ role: "assistant", content: "记号 PA_CLAUDE", tool_calls: [] }) };
+    } } as never);
+    await plugin.handle({ task: "记住 PA_CLAUDE", sessionId: "one", management } as never);
+    await plugin.handle({ task: "继续", sessionId: "one", management } as never);
+    assert.deepEqual(prompts[1].map((m: any) => m.role), ["system", "user", "assistant", "user"]);
+    assert.equal(prompts[1][1].content, "记住 PA_CLAUDE");
+    await plugin.handle({ task: "另一位 Peer", sessionId: "two", management } as never);
+    assert.equal(prompts[2].length, 2);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("个人助理在同一 AUN 会话中恢复模型历史并隔离新会话", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-session-memory-"));
+  const requests: Array<{ messages: Array<{ role: string; content?: unknown }> }> = [];
+  let answer = 0;
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content?: unknown }> };
+    requests.push(body);
+    answer++;
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: answer === 1 ? "第一条记号 PA_FIRST" : answer === 2 ? "第二条已记住 PA_FIRST" : "新会话没有旧记号", tool_calls: [] } }] }), { status: 200 });
+  };
+  const context = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" };
+  try {
+    const first = new PersonalAssistantPlugin({ fetch: fetcher });
+    await first.activate(context as never);
+    assert.equal((await first.handle({ task: "记住 PA_FIRST", sessionId: "peer-thread", management } as never)).text, "第一条记号 PA_FIRST");
+    await first.deactivate("reload");
+
+    const resumed = new PersonalAssistantPlugin({ fetch: fetcher });
+    await resumed.activate(context as never);
+    assert.equal((await resumed.handle({ task: "请引用刚才的记号", sessionId: "peer-thread", management } as never)).text, "第二条已记住 PA_FIRST");
+    assert.deepEqual(requests[1].messages.slice(-3).map(message => [message.role, message.content]), [["user", "记住 PA_FIRST"], ["assistant", "第一条记号 PA_FIRST"], ["user", "请引用刚才的记号"]]);
+    assert.equal((await resumed.handle({ task: "新会话测试", sessionId: "peer-thread-new", management } as never)).text, "新会话没有旧记号");
+    assert.deepEqual(requests[2].messages.slice(-2).map(message => [message.role, message.content]), [["system", requests[2].messages[0].content], ["user", "新会话测试"]]);
+    await resumed.deactivate("stop");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
 
 test("个人助理保留工具调用历史并返回最终文本", async () => {
   const requests: unknown[] = [];
@@ -71,10 +191,13 @@ test("个人助理通过显式桌面模型来源生成并校验管理决策", as
   assert.equal(result.text, "来自千问的模型回复");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].id, "qwenwork");
+  const firstPrompt = JSON.parse(calls[0].request.prompt);
   assert.equal(calls[0].request.prompt.includes("agents_call"), true);
-  assert.match(calls[0].request.prompt, /^你是个人助理的模型推理器/);
-  assert.match(calls[0].request.prompt, /只决定 content/);
+  assert.match(firstPrompt.instructions, /只决定 content/);
+  assert.match(firstPrompt.instructions, /responseSchema/);
   assert.match(calls[0].request.sessionId, /^[a-f0-9]{64}$/);
+  assert.equal(firstPrompt.responseSchema.required.includes("tool_calls"), true);
+  assert.equal(firstPrompt.messages.at(-1).content, "只回答测试");
   assert.equal("management" in calls[0].request, false);
   assert.equal("onMessage" in calls[0].request, false);
 });
@@ -86,6 +209,20 @@ test("通用模型来源返回纯文本时作为最终回复，不执行管理�
   const result = await plugin.handle({ task: "只回答测试", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
   assert.equal(result.text, "桌面模型的普通回答");
   assert.equal(executed, 0);
+});
+
+test("CLI 模型请求格式失败在回复和日志中说明具体原因", async () => {
+  for (const provider of ["claude-cli", "codex-cli"]) {
+    const reason = `${provider === "claude-cli" ? "Claude" : "Codex"} CLI 模型请求必须是包含 responseSchema 的 JSON 对象`;
+    const logs: unknown[] = [];
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: provider, allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn: (_message: string, fields: unknown) => logs.push(fields), error() {} }, callModelProvider: async () => { throw new Error(reason); } } as never);
+    try {
+      const result = await plugin.handle({ task: "测试", management } as never);
+      assert.ok(result.text.includes(reason));
+      assert.ok(JSON.stringify(logs).includes(reason));
+    } finally { await plugin.deactivate("stop"); }
+  }
 });
 
 test("本机 OpenAI 兼容模型允许无密钥调用", async () => {
@@ -381,7 +518,7 @@ test("Agent 任务上限与核心保持二万字符且工具结果不含附件�
   const definition = toolDefinitions().find((tool) => tool.function.name === "agents_call")!;
   assert.equal((definition.function.parameters.properties as { task: { maxLength: number } }).task.maxLength, 20_000);
   const result = await executeTool("agents_call", { id: "qwenwork", task: "处理任务" }, { ...management, callAgent: async () => ({ text: "完成", sessionId: "session-1", attachments: [{ data: new Uint8Array([1, 2, 3]), filename: "secret.txt", contentType: "text/plain", kind: "file" }], images: [{ data: new Uint8Array([4, 5]), filename: "image.png", contentType: "image/png" }] }) } as never, ["qwenwork"]);
-  assert.deepEqual(result, { text: "完成", sessionId: "session-1" });
+  assert.deepEqual(result, { text: "完成", sessionId: "session-1", attachments: [{ filename: "secret.txt", contentType: "text/plain" }], attachmentDelivery: "附件将随最终回复自动回传，由通道确认发送结果，无需模型另行读取或发送。" });
 });
 
 test("上游小于一秒的超时仍会中止请求", async () => {
@@ -406,4 +543,88 @@ test("模型异常日志不回显密钥或任意错误文字", async () => {
   await plugin.handle({ task: "查询 Agent", management } as never);
   assert.equal(logs.length, 1);
   assert.doesNotMatch(JSON.stringify(logs), /secret-value|arbitrary-provider-error/);
+});
+
+
+test("个人助理显式调用保留目标图片且不替换助理会话", async () => {
+  const plugin = new PersonalAssistantPlugin();
+  const images = [{ data: new Uint8Array([137,80,78,71,13,10,26,10]), filename: "画像.png", contentType: "image/png" }];
+  const result = await plugin.handle({ task: "/assistant agent call workbuddy 生成人像", sessionId: "助理会话", management: { ...management, callAgent: async () => ({ text: "完成", sessionId: "目标会话", images }) } as never });
+  assert.deepEqual(result.images, images);
+  assert.notEqual(result.sessionId, "目标会话");
+});
+
+test("个人助理自然语言调用回传真实附件，模型只接收附件信息且后续请求不复用附件", async () => {
+  const inputs: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_url, init) => {
+    inputs.push(JSON.parse(String(init?.body)));
+    const message = inputs.length === 1
+      ? { role: "assistant", tool_calls: [{ id: "图片调用", type: "function", function: { name: "agents_call", arguments: '{"id":"workbuddy","task":"生成画像"}' } }] }
+      : { role: "assistant", content: "完成" };
+    return new Response(JSON.stringify({ choices: [{ message }] }));
+  } });
+  await plugin.activate({ config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: ["*"], allowedAgents: ["workbuddy"] } } as never);
+  assert.equal((await plugin.health()).status, "ready");
+  const attachments = [{ kind: "file" as const, data: new TextEncoder().encode("仅回传给通道的文件正文"), filename: "结果.txt", contentType: "text/plain" }];
+  const mg = { ...management, callAgent: async () => ({ text: "已生成", attachments }) };
+  const result = await plugin.handle({ task: "调用 WorkBuddy", sessionId: "原会话", management: mg as never });
+  assert.deepEqual(result.attachments, attachments);
+  assert.match(inputs[1].messages.at(-1).content, /结果.txt/);
+  assert.match(inputs[1].messages.at(-1).content, /附件将随最终回复自动回传/);
+  assert.match(inputs[0].messages[0].content, /不能读取附件字节不代表不能回传/);
+  assert.doesNotMatch(JSON.stringify(inputs), /仅回传给通道的文件正文|\"data\"/);
+  const next = await plugin.handle({ task: "谢谢", sessionId: "原会话", management: mg as never });
+  assert.equal(next.attachments, undefined);
+});
+
+test("个人助理保存同会话上下文，隔离其他会话并在重载后保留", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-context-reload-"));
+  const inputs: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_url, init) => {
+    inputs.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已收到" } }] }));
+  } });
+  t.after(async () => { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); });
+  const ctx = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] } } as never;
+  await plugin.activate(ctx);
+  await plugin.handle({ task: "画一位成年人", sessionId: "甲", management: management as never });
+  await plugin.handle({ task: "风格要古装西域", sessionId: "甲", management: management as never });
+  assert.deepEqual(inputs[1].messages.slice(1).map((m: any) => m.content), ["画一位成年人", "已收到", "风格要古装西域"]);
+  await plugin.handle({ task: "另一个用户", sessionId: "乙", management: management as never });
+  assert.equal(inputs[2].messages.length, 2);
+  await plugin.deactivate("reload");
+  await plugin.activate(ctx);
+  await plugin.handle({ task: "重载后", sessionId: "甲", management: management as never });
+  assert.deepEqual(inputs[3].messages.slice(1).map((m: any) => m.content), ["画一位成年人", "已收到", "风格要古装西域", "已收到", "重载后"]);
+});
+
+
+test("个人助理的通配来源配置通过 Schema，未知通配形式仍拒绝", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const schema = JSON.parse(await readFile("plugins/personal-assistant/config.schema.json", "utf8"));
+  const pattern = new RegExp(schema.properties.allowedPeers.items.pattern);
+  assert.equal(pattern.test("*"), true);
+  assert.equal(pattern.test("owner.agentid.cn"), true);
+  assert.equal(pattern.test("*.agentid.cn"), false);
+});
+
+test("个人助理持久上下文按整轮裁剪并限制会话数量", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-context-limits-"));
+  const inputs: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_url, init) => {
+    inputs.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "收到" } }] }));
+  } });
+  t.after(async () => { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); });
+  await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] } } as never);
+  const send = (sessionId: string, task: string) => plugin.handle({ sessionId, task, management: management as never });
+  for (let i = 0; i < 22; i++) await send("连续", String(i));
+  assert.equal(inputs.at(-1).messages.length, 42);
+  assert.equal(inputs.at(-1).messages[1].content, "1");
+  await send("连续", "长".repeat(120_000));
+  await send("连续", "边界");
+  assert.equal(inputs.at(-1).messages.length, 2);
+  for (let i = 0; i < 129; i++) await send(String(i), "独立会话");
+  await send("0", "已淘汰");
+  assert.equal(inputs.at(-1).messages.length, 2);
 });

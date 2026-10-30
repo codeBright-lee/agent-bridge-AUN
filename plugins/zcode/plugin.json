@@ -1,0 +1,11 @@
+{
+  "id": "zcode",
+  "version": "1.0.3",
+  "type": "agent",
+  "displayName": "ZCode",
+  "entry": "dist/src-ts/plugins/zcode/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": ["chat", "health"],
+  "configSchema": "config.schema.json"
+}

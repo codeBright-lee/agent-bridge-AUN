@@ -52,7 +52,7 @@ export interface AbwebPluginHealth {
 
 const MANIFEST: AbwebPluginManifest = {
   id: "abweb",
-  version: "1.0.13",
+  version: "1.0.14",
   displayName: "Agent Bridge Web",
   entry: "dist/index.js",
   apiVersion: "1",

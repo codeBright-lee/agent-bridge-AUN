@@ -1,0 +1,995 @@
+{
+  "date": "2026-10-30",
+  "branch": "main",
+  "featureCommit": "497212e61fb60e092e59140be892605e3bc650ac",
+  "host": "molian@192.168.31.246",
+  "releaseStatus": "blocked",
+  "npmPublished": false,
+  "local": {
+    "full": {
+      "total": 858,
+      "passed": 854,
+      "failed": 0,
+      "skipped": 4
+    },
+    "special": {
+      "total": 136,
+      "passed": 136,
+      "failed": 0,
+      "skipped": 0
+    },
+    "packagePrecheck": "passed",
+    "isolatedInstallation": "passed"
+  },
+  "artifacts": [
+    {
+      "name": "mu-agent-bridge",
+      "version": "1.0.77",
+      "filename": "mu-agent-bridge-1.0.77.tgz",
+      "integrity": "sha512-Hoe7xwZ35k/y8tl2arbwfU0afPaqz49O+/llLCsCS1R441VgTKsy4XfTlxys3vu3K60AzaTHxuzqVxZPe4iXXQ==",
+      "shasum": "c6e81683624532144dfa119a00f6b4f8fd7e6da0",
+      "sha256": "395143138a3a7a8f461c74b32f3afb76ab1542adc2296da9bb70ada803f5c090",
+      "fileCount": 288
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.6",
+      "filename": "agent-bridge-pa-1.0.6.tgz",
+      "integrity": "sha512-Aj8hLhllWUqUiXcNbe9ge77SWCCX2oQLsK35x4k7HbPBXCW9aHjpRhQJGE4w91/onAkh2u7zNMfpajzvBN1nYg==",
+      "shasum": "bd445032265a517eb3f0595b83b1641d47a9bda2",
+      "sha256": "a75b85dca554b1bb84828d9bba3ffe9b64e87bfdb6b4c0bc90d940bfcbfdf49d",
+      "fileCount": 15
+    },
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.14",
+      "filename": "agent-bridge-abweb-1.0.14.tgz",
+      "integrity": "sha512-gz5z7lNqvnaLftdq/wkgQ9enuKs/SjJDZKE/PJbcVjfg2ZDXYG2CWxkWIrr0n9z6udVbfL1agr3++F50OJqCXg==",
+      "shasum": "8b9b5c2b1c3282ce23d53fec24c42dd47f7fe3a6",
+      "sha256": "7341b8414f0771135fca50fce10d8bd48ff80fdb62e34fca5004498183f820dd",
+      "fileCount": 12
+    }
+  ],
+  "registry": {
+    "checkedAt": "2026-10-30T02:29:53.230Z",
+    "packages": [
+      {
+        "name": "mu-agent-bridge",
+        "candidate": "1.0.77",
+        "latest": "1.0.73",
+        "candidatePublished": false
+      },
+      {
+        "name": "agent-bridge-pa",
+        "candidate": "1.0.6",
+        "latest": "1.0.4",
+        "candidatePublished": false
+      },
+      {
+        "name": "agent-bridge-abweb",
+        "candidate": "1.0.14",
+        "latest": "1.0.12",
+        "candidatePublished": false
+      }
+    ]
+  },
+  "baseline": {
+    "mode": "baseline",
+    "run": "session-access-f6a15254-04a5-45e5-8173-bb6cc113d58d",
+    "startedAt": "2026-10-30T02:07:34.787Z",
+    "peer": "pa246-peer-1793243912248.agentid.cn",
+    "exchanges": [
+      {
+        "label": "旧版拒绝未精确授权的原生历史",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-f6a15254-04a5-45e5-8173-bb6cc113d58d",
+        "requestMessageId": "m-762410ae708f4628b12a86d57f9e2d0c",
+        "replyMessageId": "m-dac295e26c8d4ab588df1d99e2940b9b",
+        "durationMs": 390,
+        "characters": 23,
+        "sha256": "2f41fbabb141b9b60324ad1419d5fe694f8e9ac5f861d7301ef3184d41346012",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "finishedAt": "2026-10-30T02:07:35.682Z"
+  },
+  "rollback": {
+    "mode": "rollback",
+    "startedAt": "2026-10-30T02:17:28.877Z",
+    "events": [
+      {
+        "event": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.76",
+          "latestVersion": "1.0.77"
+        }
+      },
+      {
+        "event": "stop",
+        "pid": 20076
+      },
+      {
+        "event": "start",
+        "pid": 21336,
+        "launcher": "existing-scheduled-task"
+      },
+      {
+        "event": "health",
+        "pid": 21336,
+        "version": "1.0.77"
+      },
+      {
+        "event": "rejectHealth",
+        "reason": "验收注入健康拒绝，验证旧版真实恢复"
+      },
+      {
+        "event": "stop",
+        "pid": 21336
+      },
+      {
+        "event": "updater",
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.76"
+        }
+      },
+      {
+        "event": "start",
+        "pid": 20012,
+        "launcher": "existing-scheduled-task"
+      },
+      {
+        "event": "health",
+        "pid": 20012,
+        "version": "1.0.76"
+      }
+    ],
+    "passed": true,
+    "desktopBefore": [
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      }
+    ],
+    "beforeVersion": "1.0.76",
+    "afterVersion": "1.0.76",
+    "desktopAfter": [
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      }
+    ],
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 20012
+    },
+    "finishedAt": "2026-10-30T02:18:07.405Z"
+  },
+  "upgrade": {
+    "mode": "upgrade",
+    "startedAt": "2026-10-30T02:18:17.149Z",
+    "events": [
+      {
+        "event": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.76",
+          "latestVersion": "1.0.77"
+        }
+      },
+      {
+        "event": "stop",
+        "pid": 20012
+      },
+      {
+        "event": "start",
+        "pid": 16408,
+        "launcher": "existing-scheduled-task"
+      },
+      {
+        "event": "health",
+        "pid": 16408,
+        "version": "1.0.77"
+      },
+      {
+        "event": "updater",
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.77"
+        }
+      }
+    ],
+    "passed": true,
+    "desktopBefore": [
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      }
+    ],
+    "beforeVersion": "1.0.76",
+    "afterVersion": "1.0.77",
+    "desktopAfter": [
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      }
+    ],
+    "verifiedFiles": 288,
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 16408
+    },
+    "finishedAt": "2026-10-30T02:18:40.449Z"
+  },
+  "persistentRollback": {
+    "separateSshSession": true,
+    "checkedAt": "2026-10-30T02:18:17.0307552Z",
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "pid": 20012
+  },
+  "persistentUpgrade": {
+    "separateSshSession": true,
+    "checkedAt": "2026-10-30T02:18:54.5365073Z",
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "pid": 16408
+  },
+  "candidate": {
+    "mode": "candidate",
+    "run": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+    "startedAt": "2026-10-30T02:22:20.828Z",
+    "peer": "pa246-peer-1793243912248.agentid.cn",
+    "exchanges": [
+      {
+        "label": "dsh 原生目录",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-a814a5fc28be402084b76610e27e99b3",
+        "replyMessageId": "m-2686a50a39ea4471b1681c5d519843ad",
+        "durationMs": 250,
+        "characters": 3571,
+        "sha256": "ed27f0384d3bf10b0c33fb609a388e3bc87fa553c4628401372673e5f27b5c21",
+        "passed": true
+      },
+      {
+        "label": "dsh 原生正文",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-230dc39383814545baf5c47203c35d26",
+        "replyMessageId": "m-b7474cecee47455e8b85ee78eb1a6bcd",
+        "durationMs": 642,
+        "characters": 4749,
+        "sha256": "03c1a7c73e9aeceeb067214266cadc0965a3f4a4e77f42dcf8847d9814bcb18d",
+        "passed": true
+      },
+      {
+        "label": "doubao 原生目录",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-35d262c317d1447ab8dcb838bd9f9719",
+        "replyMessageId": "m-d319ad9493324812841c2addc93e2b99",
+        "durationMs": 76,
+        "characters": 33,
+        "sha256": "89631d03ddff2c94d3948002da8e2207508a210dd505cb77638b7be3614ef49d",
+        "passed": false
+      },
+      {
+        "label": "qwenwork 原生目录",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-c7e957fd8dc4465cb465709893a1b381",
+        "replyMessageId": "m-ce7f1ab7a63142629d0b52924fc5e148",
+        "durationMs": 806,
+        "characters": 20,
+        "sha256": "2245dd1894a8fb039d7b79392084dfb449fe50eae49facb2307ea0ebd13f7f3e",
+        "passed": false
+      },
+      {
+        "label": "workbuddy 原生目录",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-e10b6245b0784a4fb33c8ae6c1b18729",
+        "replyMessageId": "m-61cff2fd842d4b0baa94459b5348be74",
+        "durationMs": 78,
+        "characters": 189,
+        "sha256": "e653787abd728092d4cf6280eb6ba69ec94d07c46f418d7acdc54842f08f27ce",
+        "passed": true
+      },
+      {
+        "label": "workbuddy 原生正文",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-27cda143eae94550b04e6693e270cca3",
+        "replyMessageId": "m-7592d43268054e2e90c2369bf73713e5",
+        "durationMs": 87,
+        "characters": 830,
+        "sha256": "4f7c4c60f2cc663c34a637b3f4e23a7bc597d9b967437e3533a35566148f31af",
+        "passed": true
+      },
+      {
+        "label": "归档与跨来源会话目录",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec",
+        "requestMessageId": "m-d02f44658197438ca642af980a9f7319",
+        "replyMessageId": "m-ba269869c9394f56b18af0b7bb129d15",
+        "durationMs": 71,
+        "characters": 4714,
+        "sha256": "0e33d736862febe83e74e9446cb7b1550777247d949d9a3608325fcd8c2d646a",
+        "passed": true
+      },
+      {
+        "label": "新建前无话题目录",
+        "target": "pa246.agentid.cn",
+        "thread": "",
+        "requestMessageId": "m-896abef6f4bb40428396d1ad20c0215d",
+        "replyMessageId": "m-37848565d6fa42cf84dd9f5734bf707b",
+        "durationMs": 84,
+        "characters": 3571,
+        "sha256": "7de46426fe32bc83606c9d8abae11036ac6f72311c3c03d0932a5f375b655f84",
+        "passed": true
+      },
+      {
+        "label": "真实 new 管理会话",
+        "target": "pa246.agentid.cn",
+        "thread": "",
+        "requestMessageId": "m-af8dabd4c6c4447ab0a684f1961b62f9",
+        "replyMessageId": "m-e1934110ffa74e17a4df8e08401139e0",
+        "durationMs": 76,
+        "characters": 10,
+        "sha256": "6caaa6ceb4fc2bddc1fa2763ef606b23dd3ae44beb9221282e0bb56ebd32361c",
+        "passed": true
+      },
+      {
+        "label": "旧清单编号不跨 new 复用",
+        "target": "pa246.agentid.cn",
+        "thread": "",
+        "requestMessageId": "m-16dc7c3d18f14245bdad5bbe5c6fa3a4",
+        "replyMessageId": "m-47960e910b85440ebd618954683ec62e",
+        "durationMs": 67,
+        "characters": 45,
+        "sha256": "2f5aed776d0989264526e1e521394a9915f71d01daf087231cd781c872056b98",
+        "passed": true
+      },
+      {
+        "label": "new 后无需重新授权",
+        "target": "pa246.agentid.cn",
+        "thread": "",
+        "requestMessageId": "m-2682af7327fe4b39a6908c246860ee92",
+        "replyMessageId": "m-77d929e69c3b46bda4a7e69f9eba8cfa",
+        "durationMs": 86,
+        "characters": 3571,
+        "sha256": "7acb14f01d4f61db83fbdc8c91618fbb7321954ab73580eb8cc497e1022a26a1",
+        "passed": true
+      },
+      {
+        "label": "个人助理调用 workbuddy",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec-workbuddy",
+        "requestMessageId": "m-f9c15c9e9c23413eb927e679cb2a08a8",
+        "replyMessageId": "m-875191928c6d4ec881dd6fdd14390f5b",
+        "durationMs": 17678,
+        "characters": 28,
+        "sha256": "7810c89a57650c1710e6c946157f5a2ff2bebd57198f5992f969e3341dbc1c08",
+        "passed": true
+      },
+      {
+        "label": "个人助理调用 dsh",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec-dsh",
+        "requestMessageId": "m-05f769caacbd4611927d6ec184567222",
+        "replyMessageId": "m-1d2d8ffb904d457aafbf66b58c9f7dba",
+        "durationMs": 11332,
+        "characters": 22,
+        "sha256": "c5b4254643166992e7115067be39b2e96018daea209f6ccccacd9f5fbc4f69d3",
+        "passed": true
+      },
+      {
+        "label": "个人助理调用 qwenwork",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec-qwenwork",
+        "requestMessageId": "m-df70c7ff4585440395aa3a2c6fd6bcf2",
+        "replyMessageId": "m-bfcb010d6a754b70ad782bdede73a330",
+        "durationMs": 30751,
+        "characters": 22,
+        "sha256": "9e1fa3a629fde4f0cf17a8532278ac59a737535e42b849f177a1c2fac55bfd48",
+        "passed": false
+      },
+      {
+        "label": "个人助理调用 doubao",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec-doubao",
+        "requestMessageId": "m-9f2ba207c1f94d1aadf3f132dc9a7566",
+        "replyMessageId": "m-34e78b5745d048c5b1b5f6ab6a1b80c7",
+        "durationMs": 10041,
+        "characters": 25,
+        "sha256": "d31101d7dc26f5dc7a48c94a04cea8fa4c97b0a69895df6c9aa8209a45fdaf3f",
+        "passed": true
+      },
+      {
+        "label": "个人助理模型工具列举",
+        "target": "pa246.agentid.cn",
+        "thread": "session-access-98ac06fd-233c-4347-9aa6-8bb5d0e038ec-model",
+        "requestMessageId": "m-c36eddacf3c343c5b70905bdb92c24b2",
+        "replyMessageId": "m-d8581e71f3c34711b07c1d97c85e6830",
+        "durationMs": 58105,
+        "characters": 282,
+        "sha256": "43ea3040b950fa2c25529ccdcb87b6c54798b0fa912e88fe2b7db5195be696df",
+        "passed": true
+      }
+    ],
+    "failures": [
+      {
+        "label": "doubao 原生历史",
+        "error": "doubao 原生目录 回复校验失败：原生历史不可用：豆包历史目录读取失败，请检查桌面端接口或版本兼容性"
+      },
+      {
+        "label": "qwenwork 原生历史",
+        "error": "qwenwork 原生目录 回复校验失败：原生历史不可用：千问会话目录只读查询失败"
+      },
+      {
+        "label": "个人助理调用 qwenwork",
+        "error": "个人助理调用 qwenwork 回复校验失败：PA_ACCESS_QWENWORK_086"
+      }
+    ],
+    "passed": false,
+    "error": "3 项真机验收失败\n\n3 !== 0\n",
+    "finishedAt": "2026-10-30T02:24:31.607Z"
+  },
+  "doubaoDiagnosis": {
+    "checkedAt": "2026-10-30T02:20:52.119Z",
+    "page": "/chat/38450225762574850",
+    "error": "豆包历史读取失败",
+    "cause": "require(...).V is not a function"
+  },
+  "qwenDiagnosis": {
+    "checkedAt": "2026-10-30T02:26:42.796Z",
+    "queries": [
+      {
+        "path": "chats.list",
+        "keys": [
+          "id",
+          "error"
+        ],
+        "error": {
+          "json": {
+            "message": "IDENTITY_SCOPE_STALE",
+            "code": -32009,
+            "data": {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "stack": null,
+              "path": "chats.list",
+              "details": {
+                "kind": "local_identity",
+                "reason": "IDENTITY_SCOPE_STALE"
+              }
+            }
+          },
+          "meta": {
+            "values": {
+              "data.stack": [
+                "undefined"
+              ]
+            },
+            "v": 1
+          }
+        },
+        "dataKeys": []
+      },
+      {
+        "path": "chats.listArchived",
+        "keys": [
+          "id",
+          "error"
+        ],
+        "error": {
+          "json": {
+            "message": "IDENTITY_SCOPE_STALE",
+            "code": -32009,
+            "data": {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "stack": null,
+              "path": "chats.listArchived",
+              "details": {
+                "kind": "local_identity",
+                "reason": "IDENTITY_SCOPE_STALE"
+              }
+            }
+          },
+          "meta": {
+            "values": {
+              "data.stack": [
+                "undefined"
+              ]
+            },
+            "v": 1
+          }
+        },
+        "dataKeys": []
+      },
+      {
+        "path": "chats.listDeleted",
+        "keys": [
+          "id",
+          "error"
+        ],
+        "error": {
+          "json": {
+            "message": "IDENTITY_SCOPE_STALE",
+            "code": -32009,
+            "data": {
+              "code": "CONFLICT",
+              "httpStatus": 409,
+              "stack": null,
+              "path": "chats.listDeleted",
+              "details": {
+                "kind": "local_identity",
+                "reason": "IDENTITY_SCOPE_STALE"
+              }
+            }
+          },
+          "meta": {
+            "values": {
+              "data.stack": [
+                "undefined"
+              ]
+            },
+            "v": 1
+          }
+        },
+        "dataKeys": []
+      }
+    ],
+    "marker": [
+      "PA_ACCESS_QWENWORK_086"
+    ]
+  },
+  "bundledRegistryAudit": [
+    {
+      "id": "aun",
+      "local": "1.0.39",
+      "latest": "1.0.39",
+      "published": true,
+      "differentFiles": [
+        "dist/src-ts/plugins/aun/index.js"
+      ]
+    },
+    {
+      "id": "doubao",
+      "local": "1.0.32",
+      "latest": "1.0.32",
+      "published": true,
+      "differentFiles": [
+        "dist/src-ts/plugins/doubao/index.js"
+      ]
+    },
+    {
+      "id": "qwenwork",
+      "local": "1.0.27",
+      "latest": "1.0.27",
+      "published": true,
+      "differentFiles": [
+        "dist/src-ts/plugins/qwenwork/index.js"
+      ]
+    },
+    {
+      "id": "workbuddy",
+      "local": "1.1.34",
+      "latest": "1.1.34",
+      "published": true,
+      "differentFiles": [
+        "dist/src-ts/plugins/workbuddy/cdp-client.js",
+        "dist/src-ts/plugins/desktop-launch.js",
+        "dist/src-ts/plugins/workbuddy/index.js",
+        "README.md"
+      ]
+    },
+    {
+      "id": "feishu",
+      "local": "1.0.7",
+      "latest": "1.0.7",
+      "published": true,
+      "differentFiles": [
+        "dist/src-ts/agent.js"
+      ]
+    },
+    {
+      "id": "zcode",
+      "local": "1.0.3",
+      "latest": "1.0.8",
+      "published": true,
+      "differentFiles": [
+        "dist/src-ts/plugins/workbuddy/cdp-client.js",
+        "dist/src-ts/plugins/workbuddy/index.js"
+      ]
+    },
+    {
+      "id": "chatgpt",
+      "local": "1.0.12",
+      "latest": "1.0.11",
+      "published": false
+    },
+    {
+      "id": "claude-cli",
+      "local": "1.0.2",
+      "latest": "1.0.1",
+      "published": false
+    },
+    {
+      "id": "codex-cli",
+      "local": "1.0.2",
+      "latest": "1.0.1",
+      "published": false
+    }
+  ],
+  "candidateState": {
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.39",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.32",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.14",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.8",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.14",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\abweb"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.12",
+        "status": "failed",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\chatgpt"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.2",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\claude-cli"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.2",
+        "status": "failed",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\codex-cli"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.7",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\feishu"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.6",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\personal-assistant"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.27",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\qwenwork"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.34",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\workbuddy"
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 16408
+    },
+    "desktop": [
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      }
+    ],
+    "permission": {
+      "allowedAgents": [
+        "*"
+      ],
+      "allowFrom": [
+        "*"
+      ],
+      "allowedPeers": [
+        "*"
+      ]
+    },
+    "checkedAt": "2026-10-30T02:27:32.1179833Z"
+  },
+  "restore": {
+    "mode": "restore",
+    "startedAt": "2026-10-30T02:27:33.047Z",
+    "events": [
+      {
+        "event": "stop",
+        "pid": 16408
+      },
+      {
+        "event": "start",
+        "pid": 18472,
+        "launcher": "existing-scheduled-task"
+      },
+      {
+        "event": "health",
+        "pid": 18472,
+        "version": "1.0.76"
+      }
+    ],
+    "passed": true,
+    "desktopBefore": [
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      }
+    ],
+    "beforeVersion": "1.0.77",
+    "afterVersion": "1.0.76",
+    "desktopAfter": [
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      }
+    ],
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 18472
+    },
+    "finishedAt": "2026-10-30T02:27:41.104Z"
+  },
+  "restoredState": {
+    "checkedAt": "2026-10-30T02:28:14.4943708Z",
+    "separateSshSession": true,
+    "permission": {
+      "allowedAgents": [
+        "workbuddy",
+        "dsh"
+      ],
+      "allowedPeers": [
+        "*"
+      ]
+    },
+    "desktop": [
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      }
+    ],
+    "address": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 18472
+    },
+    "taskState": "Running",
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "coreVersion": "1.0.76",
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.39",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.32",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.14",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.8",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.13",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\abweb"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.12",
+        "status": "failed",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\chatgpt"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.2",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\claude-cli"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.2",
+        "status": "failed",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\codex-cli"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.7",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\feishu"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.5",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\personal-assistant"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.27",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\qwenwork"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.34",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\workbuddy"
+      }
+    ]
+  },
+  "restoredProcessCheck": {
+    "checkedAt": "2026-10-30T02:32:54.7532908Z",
+    "daemonCount": 1,
+    "pid": 18472,
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "taskState": "Running"
+  },
+  "candidateBranch": "workbuddy-tiemout-error"
+}

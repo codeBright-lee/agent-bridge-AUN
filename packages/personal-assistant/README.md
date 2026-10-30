@@ -4,9 +4,11 @@
 
 ## 配置
 
-`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 是可使用管理能力的 AUN 对端 AID 白名单，`allowedAgents` 是允许调用的 Agent 插件 ID 白名单；Agent 能力清单仍会报告其他插件，但白名单外的 Agent 标记为不可调用。两项默认都为空。`allowedPeers` 可填写 `["*"]` 接受所有 AUN Peer；这会向任意来源开放个人助理管理能力。`allowedAgents` 仍必须列出具体插件 ID，不支持通配符。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
+`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers`、`allowedAgents` 默认均为 `["*"]`，接受所有 AUN Peer，允许调用五个桌面 Agent、CLI 及后续安装的普通 Agent。绑定个人助理 AID 后无需进入 ABWeb 设置白名单即可测试，目标 Agent 仍须已就绪；自身和其他管理型 Agent 不可作为派活目标。两项名单支持精确的 `*` 或具体身份/插件 ID。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
 
-个人助理要求包含通用模型来源入口的核心 `mu-agent-bridge >=1.0.72`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
+需要限制时，在 ABWeb 的个人助理配置中将 `allowedPeers` 改为指定的 AID、将 `allowedAgents` 改为允许的插件 ID。显式空数组表示拒绝全部，保存后及重载后都不会恢复为默认开放。升级保留已有白名单与空列表，只有缺失字段采用新默认值；已有配置需要全部开放时，将两项名单都设为 `["*"]`。模型来源及 AID 绑定继续沿用原配置。
+
+个人助理要求支持插件默认配置的核心 `mu-agent-bridge >=1.0.74`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
 
 在 ABWeb 的“已安装插件 → 个人助理 → 配置模型”选择来源。插件列表来自 daemon 的能力接口，包含已声明模型来源的五个桌面 Agent（WorkBuddy、千问办公、豆包、DSH、ChatGPT）及 Codex CLI、Claude CLI；未就绪的插件保留显示并给出原因，不会自动替换已选来源。选择“OpenAI 兼容接口”时填写地址和模型名；本地免密服务可以留空密钥。保存表单只修改有变化的字段，空白密钥保留原值，隐藏的 Owner、能力及 AID 配置不会被覆盖。
 
@@ -16,13 +18,15 @@
 {
   "modelProvider": "plugin",
   "modelPlugin": "qwenwork",
-  "allowedPeers": ["peer.agentid.cn"],
-  "allowedAgents": ["workbuddy", "dsh"],
   "timeoutMs": 120000
 }
 ```
 
+上述示例省略白名单，使用默认的所有 AUN Peer 和所有已就绪的普通 Agent。
+
 `modelPlugin` 决定个人助理使用哪个插件生成决策，`allowedAgents` 决定允许向哪些 Agent 派发任务，二者独立。桌面来源沿用桌面已登录账号和当前模型，无需填写 API Key；CLI 沿用 daemon 用户的默认模型。WorkBuddy 桌面来源需要 `transport: "cdp"`；CLI 需要先配置独立的绝对工作目录并登录。来源插件及核心都需更新到支持通用模型入口的版本。
+
+同一 AUN 会话的模型上下文保存在个人助理数据目录的 `model-sessions.json` 中，没有按闲置时长失效的计时器。重载后会继续读取；在普通私聊发送 `/new` 会生成新的会话，不带入旧内容（话题内 `/new` 沿用核心的拒绝规则）。最多保留最近 128 个会话，每会话 40 条消息及 120000 个序列化字符，超限按完整轮次删除旧历史。历史包含用户正文和工具结果，请按聊天记录保护本地文件；不写入模型配置密钥或附件二进制。写盘失败会记录警告并保留内存历史，但此时重载可能丢失尚未落盘的内容。
 
 模型会话使用原通道、接收 AID、Peer 与 thread 的逻辑会话及来源 ID 隔离；桌面映射保存在原插件数据目录中，重载后可恢复。模型请求与普通任务共用原插件队列，不发送聊天心跳，不为调用模型启动或重启桌面；用户有草稿、正在生成或等待确认时会拒绝切换。取消先结束个人助理等待；桌面仍在生成时继续占用队列，确认生成结束后才释放，不把迟到正文送入后续会话。
 
@@ -57,6 +61,8 @@ mab aun bind assistant.agentid.cn personal-assistant
 
 需要确定性地转发给某个已授权 Agent 时，可直接发送 `/assistant agent call <agent-id> <任务>`，例如 `/assistant agent call workbuddy 请仅回复联调标记`。核心会再次校验 Agent 白名单和就绪状态；此命令不经过模型工具判断。
 
-用自然语言询问今天的工作小结时，个人助理通过 `sessions_today` 读取已归档且通过核心 `grants` 授权的记录，归档默认关闭。未归档记录和原生插件历史不会纳入该小结；显式 `/sessions today --summary` 仍按核心命令读取获 `nativeGrants` 授权的原生插件历史。其他 `/sessions list`、`show`、`summary` 命令沿用核心已有的 `grants`/`nativeGrants` 权限和快照规则。只读总结器使用核心独立的 summarizer 配置，不会调用普通 Agent 执行总结。
+用自然语言询问今天的工作小结时，个人助理通过 `sessions_today` 读取已归档记录，归档采集默认关闭。未归档记录和原生插件历史不会纳入该小结；显式 `/sessions today --summary` 按核心命令读取插件提供的原生历史。会话查询的 `allowFrom` 默认 `["*"]`，各项查询和小结均允许读取本机其他 Peer 的记录，旧配置缺少此字段也按全部允许处理。需要限制时设置具体 Peer 名单，或设置 `allowFrom: []` 使用精确的 `grants`/`nativeGrants`。清单编号仍绑定当前来源和逻辑会话；`/new` 后重新列举即可，默认无需再次授权。只读总结器使用核心独立的 summarizer 配置，不会调用普通 Agent 执行总结。
 
 个人助理仅支持文本输入。模型端点必须是本地管理员配置的 HTTPS 或 HTTP 地址，插件禁止跟随重定向；模型响应和工具结果都有大小及调用次数限制。
+
+子 Agent 返回的真实附件随个人助理最终回复回传，模型仅看到附件元数据；是否发送成功由通道确认。即使后续模型调用失败，已经取得的附件也会随错误说明返回。

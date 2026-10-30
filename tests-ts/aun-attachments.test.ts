@@ -43,17 +43,20 @@ test("AUN 入站下载先 stat、限制读取并校验哈希", async () => {
   assert.match(calls[1], /limit[^0-9]*33554433/);
 });
 
-test("AUN 出站上传保持私有并按对端创建 24 小时分享", async () => {
+test("AUN 出站上传使用公开标准对象引用，不创建私有分享", async () => {
   const calls: Array<[string, unknown]> = [];
   const storage = {
     async writeBytes(path: string, bytes: Uint8Array, options: Record<string, unknown>) { calls.push(["write", { path, bytes, options }]); return { contentType: "text/plain", size_bytes: 3, sha256 }; },
     lowlevel: { async createShareLink(options: Record<string, unknown>) { calls.push(["share", options]); return { owner_aid: "self.agentid.cn", bucket: "default", object_key: options.objectKey, share_id: "Ab3xK9mZ2q", path_url: `https://self.agentid.cn/${options.objectKey}?t=Ab3xK9mZ2q`, allowed_aids: options.allowedAids }; } },
   };
   const result = await uploadAunAttachments({ storage } as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "报告.txt", contentType: "text/plain" }]);
-  assert.equal(result[0].url, "https://self.agentid.cn/" + result[0].object_key + "?t=Ab3xK9mZ2q");
-  assert.deepEqual((calls.find(([kind]) => kind === "share")?.[1] as any).allowedAids, ["peer.agentid.cn"]);
-  assert.equal((calls.find(([kind]) => kind === "share")?.[1] as any).expireInSeconds, 86400);
-  assert.equal((calls.find(([kind]) => kind === "write")?.[1] as any).options.public, false);
+  assert.deepEqual(result[0], {
+    owner_aid: "self.agentid.cn", object_key: (calls.find(([kind]) => kind === "write")?.[1] as any).path.slice(1),
+    filename: "报告.txt", content_type: "text/plain", size_bytes: 3, sha256,
+  });
+  assert.equal((calls.find(([kind]) => kind === "write")?.[1] as any).options.public, true);
+  assert.equal((calls.find(([kind]) => kind === "write")?.[1] as any).options.overwrite, true);
+  assert.equal(calls.filter(([kind]) => kind === "share").length, 0);
 });
 
 test("AUN 视频上传遵循 EvolCore 标准对象引用，不创建私有分享", async () => {
@@ -68,14 +71,14 @@ test("AUN 视频上传遵循 EvolCore 标准对象引用，不创建私有分享
   assert.deepEqual(result, [{ owner_aid: "self.agentid.cn", object_key: writes[0].path.slice(1), filename: "视频.mp4", content_type: "video/mp4", size_bytes: 3, sha256 }]);
 });
 
-test("AUN 分享失败不会回退为公开上传", async () => {
-  let writeOptions: Record<string, unknown> | undefined;
+test("AUN 标准附件上传失败时不会创建分享", async () => {
+  let shareCalls = 0;
   const storage = {
-    async writeBytes(_path: string, _bytes: Uint8Array, options: Record<string, unknown>) { writeOptions = options; return {}; },
-    lowlevel: { async createShareLink() { throw new Error("拒绝分享"); } },
+    async writeBytes() { throw new Error("存储不可用"); },
+    lowlevel: { async createShareLink() { shareCalls++; throw new Error("不应创建分享"); } },
   };
-  await assert.rejects(() => uploadAunAttachments({ storage } as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "a.txt", contentType: "text/plain" }]), /分享/);
-  assert.equal(writeOptions?.public, false);
+  await assert.rejects(() => uploadAunAttachments({ storage } as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "a.txt", contentType: "text/plain" }]), /上传 AUN FS 文件/);
+  assert.equal(shareCalls, 0);
 });
 
 test("AUN 元数据与正文的哈希不符时拒绝入站附件", async () => {
@@ -91,12 +94,11 @@ test("AUN 入站附件拒绝越界路径和过大元数据，读取前失败", a
   assert.equal(reads, 0);
 });
 
-test("AUN 私有分享拒绝服务端返回的公开授权或不匹配元数据", async () => {
-  const client = { storage: {
-    async writeBytes() { return { size: 3, sha256, contentType: "text/plain" }; },
-    lowlevel: { async createShareLink(options: Record<string, unknown>) { return { object_key: options.objectKey, share_id: "Ab3xK9mZ2q", allowed_aids: ["*"], path_url: `https://self.agentid.cn/${options.objectKey}?t=Ab3xK9mZ2q` }; } },
-  } };
-  await assert.rejects(() => uploadAunAttachments(client as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "a.txt", contentType: "text/plain" }]), /分享/);
+test("AUN 标准附件拒绝上传结果中的错配对象或哈希", async () => {
+  for (const metadata of [{ owner_aid: "other.agentid.cn" }, { object_key: "shared/other.txt" }, { sha256: "0".repeat(64) }]) {
+    const client = { storage: { async writeBytes() { return { size: 3, sha256, contentType: "text/plain", ...metadata }; } } };
+    await assert.rejects(() => uploadAunAttachments(client as any, "self.agentid.cn", "peer.agentid.cn", [{ kind: "file", data, filename: "a.txt", contentType: "text/plain" }]), /引用|哈希/);
+  }
 });
 
 test("AUN 通用图片类型按普通文件传入", async () => {

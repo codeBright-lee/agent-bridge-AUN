@@ -486,6 +486,39 @@ test("插件启动前拒绝缺失依赖", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("插件整体默认配置用于启动并保留用户显式限制", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-config-defaults-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    for (const id of ["with-defaults", "without-defaults"]) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", configSchema: "config.schema.json", apiVersion: "1", capabilities: ["chat"] }));
+      await writeFile(join(dir, "config.schema.json"), JSON.stringify({ type: "object", properties: { allowedPeers: { type: "array", items: { type: "string" }, default: ["*"] }, allowedAgents: { type: "array", items: { type: "string" } }, aid: { type: "string" } }, ...(id === "with-defaults" ? { default: { allowedPeers: ["*"], allowedAgents: ["workbuddy"] } } : {}) }));
+      await writeFile(join(dir, "index.js"), "module.exports=class{async activate(c){this.config=c.config}async deactivate(){}async health(){return {status:'ready'}}async handle(){return {text:JSON.stringify(this.config)}}};");
+    }
+    await manager.discover();
+    const defaults = { allowedPeers: ["*"], allowedAgents: ["workbuddy"] };
+    assert.deepEqual(await manager.config("with-defaults"), defaults);
+    await manager.start("with-defaults");
+    assert.deepEqual(JSON.parse((await manager.handle("with-defaults", { task: "查看配置" })).text), defaults);
+    await manager.saveConfig("with-defaults", { aid: "assistant.agentid.cn" });
+    assert.deepEqual(await manager.config("with-defaults"), { ...defaults, aid: "assistant.agentid.cn" });
+    await manager.saveConfig("with-defaults", { allowedPeers: [], allowedAgents: [] });
+    assert.deepEqual(await manager.config("with-defaults"), { allowedPeers: [], allowedAgents: [], aid: "assistant.agentid.cn" });
+    await manager.reload("with-defaults");
+    assert.deepEqual(JSON.parse((await manager.handle("with-defaults", { task: "查看限制" })).text).allowedPeers, []);
+    assert.deepEqual(await manager.config("without-defaults"), {});
+    for (const value of ["{损坏", "null", "[]", '"无效配置"']) {
+      await writeFile(join(root, "state", "with-defaults", "config.json"), value);
+      await assert.rejects(manager.config("with-defaults"), /配置.*无法读取|配置.*无效/);
+    }
+  } finally {
+    if (manager.get("with-defaults")?.instance) await manager.stop("with-defaults");
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("插件配置按 schema 重载并拒绝无效值", async () => {
   const root = await mkdtemp(join(tmpdir(), "agent-bridge-config-"));
   try {
@@ -817,9 +850,11 @@ test("通道完整转发附件并兼容旧 images，缺少回复能力时明确�
     await (globalThis as any).attachmentIngress.publish(message);
     assert.equal((globalThis as any).attachmentRequest.task, "原文");
     assert.deepEqual((globalThis as any).attachmentRequest.attachments, [item]);
+    assert.equal((globalThis as any).attachmentRequest.attachmentOutput, true);
     assert.deepEqual(received, { items: [{ ...png, kind: "image" }], text: "生成结果" });
     let failureText = "";
     await assert.rejects(() => (globalThis as any).attachmentIngress.publish({ ...message, replyAttachments: undefined, reply: async (text: string) => { failureText = text; } }), /不支持附件回传/);
+    assert.equal((globalThis as any).attachmentRequest.attachmentOutput, undefined);
     assert.match(failureText, /不支持附件回传/);
   } finally {
     for (const id of ["source", "agent"]) if (manager.get(id)?.instance) await manager.stop(id);
@@ -1014,7 +1049,7 @@ test("启动失败清理实例和路由，再次启动及重载可以恢复", as
   } finally { for(const key of ['recoveryFail','recoveryCleaned','recoveryOffline']) delete (globalThis as any)[key]; await rm(root,{recursive:true,force:true}); }
 });
 
-test("归档只信任真实通道，管理命令不会执行 Agent 或归档产物", async () => {
+test("限制模式下归档只信任真实通道，管理命令不会执行 Agent 或归档产物", async () => {
   const root = await mkdtemp(join(tmpdir(), "manager-session-history-"));
   const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
   let summaryRequest = "";
@@ -1041,7 +1076,7 @@ test("归档只信任真实通道，管理命令不会执行 Agent 或归档产�
     await assert.rejects((globalThis as any).historyIngress_fake.publish(message("伪造")), /通道|来源/);
     await ingress.publish(message("默认不归档"));
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
-    await manager.sessionManagement.saveConfig({ enabled: true, grants: [] });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [] });
     await ingress.publish(message("正文", "peer", "same-message"));
     await ingress.publish(message("正文", "peer", "same-message"));
     const archived = (await manager.sessionManagement.archive.listSessions()).sessions;
@@ -1056,7 +1091,7 @@ test("归档只信任真实通道，管理命令不会执行 Agent 或归档产�
     await ingress.publish(message("最近 4 小时有哪些话题", "admin"));
     assert.match(replies.at(-1)!, /无权/);
     assert.equal((globalThis as any).historyCalls, before);
-    await manager.sessionManagement.saveConfig({ enabled: true, grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const ref = replies.at(-1)!.split("\n")[0].split(" ")[0];
     await ingress.publish(message(`/sessions summary --from ${ref} 比较内容`, "admin"));
@@ -1070,7 +1105,7 @@ test("归档只信任真实通道，管理命令不会执行 Agent 或归档产�
     await ingress.publish(message("/sessions list", "admin"));
     assert.ok(!replies.at(-1)!.includes("agent2"));
     const sources = (await manager.sessionManagement.archive.listSessions()).sessions.map(item => item.source);
-    await manager.sessionManagement.saveConfig({ enabled: true, grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const refs = replies.at(-1)!.split("\n").filter(line => /^[a-f0-9]{12}\./.test(line)).map(line => line.split(" ")[0]);
     assert.equal(refs.length, 2);
@@ -1240,5 +1275,36 @@ test("不兼容的新托管候选不遮蔽可用内置插件", async () => {
       assert.equal(manager.get("demo")!.record.path, bundled);
       assert.equal(manager.get("demo")!.record.status, "discovered");
     } finally { await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+
+test("个人助理兼容旧 AUN 的只读身份查询，保留绑定并转交附件回传能力", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-pa-legacy-aun-"));
+  const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state") });
+  try {
+    for (const [id, type, capabilities, code] of [
+      ["aun", "channel", ["channel"], "activate:async(c)=>{globalThis.legacyPaIngress=c.ingress},identity:{list:async()=>({evolcore:['worker.agentid.cn'],muAgentBridge:['pa.agentid.cn'],localMuAgentBridge:['local.agentid.cn']})},health:async()=>({status:'ready',details:{bindings:{'worker.agentid.cn':'workbuddy'}}})"],
+      ["personal-assistant", "agent", ["chat","management"], "handle:async(r)=>{globalThis.legacyPaIdentities=await r.management.listAunIdentities();return r.management.callAgent('workbuddy',r.task)}"],
+      ["workbuddy", "agent", ["chat"], "sessionOperations:['new'],handle:async(r)=>{globalThis.legacyPaTarget=r;await r.onMessage('执行中');return {text:'完成'}}"],
+    ] as const) {
+      const dir = join(root, id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, capabilities, version: "1.0.0", entry: "index.js", apiVersion: "1" }));
+      await writeFile(join(dir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),${code}};`);
+    }
+    await manager.discover();
+    await manager.saveConfig("workbuddy", { executablePath: process.execPath });
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["*"], allowedAgents: ["workbuddy"] });
+    for (const id of ["workbuddy", "personal-assistant", "aun"]) await manager.start(id);
+    const replies: string[] = [];
+    await (globalThis as any).legacyPaIngress.publish({ channel: "aun", peerId: "owner.agentid.cn", agentPlugin: "personal-assistant", text: "生成图片", reply: async (s: string) => { replies.push(s); }, replyAttachments: async () => {} });
+    assert.deepEqual((globalThis as any).legacyPaIdentities, { aids: ["local.agentid.cn", "pa.agentid.cn", "worker.agentid.cn"], bindings: { "worker.agentid.cn": "workbuddy" } });
+    assert.equal((globalThis as any).legacyPaTarget.attachmentOutput, true);
+    assert.equal((globalThis as any).legacyPaTarget.management, undefined);
+    assert.deepEqual(replies, ["执行中", "完成"]);
+  } finally {
+    for (const id of ["aun", "personal-assistant", "workbuddy"]) if (manager.get(id)?.instance) await manager.stop(id);
+    for (const key of ["legacyPaIngress", "legacyPaIdentities", "legacyPaTarget"]) delete (globalThis as any)[key];
+    await rm(root, { recursive: true, force: true });
   }
 });

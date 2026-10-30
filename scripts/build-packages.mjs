@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
-const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant"];
+const ids = ["qwenwork", "abweb", "dsh", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant"];
 
 for (const id of ids) {
   const target = join(root, "packages", id, "dist", "src-ts");
@@ -11,6 +11,7 @@ for (const id of ids) {
   await mkdir(target, { recursive: true });
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
   await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
+  if (id === "zcode") await cp(join(compiled, "plugins", "workbuddy"), join(target, "plugins", "workbuddy"), { recursive: true });
   if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {
     await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));
@@ -20,8 +21,8 @@ for (const id of ids) {
     await cp(join(compiled, "plugins", "qwenwork", "openai-adapter.js"), join(target, "plugins", "qwenwork", "openai-adapter.js"));
   }
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
-  if (["aun", "workbuddy", "qwenwork", "dsh", "doubao", "chatgpt"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
-  if (["doubao", "qwenwork", "workbuddy", "chatgpt", "dsh"].includes(id)) await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
+  if (["aun", "workbuddy", "zcode", "qwenwork", "dsh", "doubao", "chatgpt", "personal-assistant"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
+  if (["doubao", "qwenwork", "workbuddy", "zcode", "chatgpt", "dsh"].includes(id)) await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
   if (id === "qwenwork" || id === "chatgpt") await cp(join(compiled, "plugins", "cdp-draft.js"), join(target, "plugins", "cdp-draft.js"));
   if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
 

@@ -6,7 +6,7 @@ import { abortable, type AgentRequest, type AgentResponse, type SessionControlRe
 import { AgentOperationError } from "../../agent";
 import { validateAttachments } from "../../attachments";
 import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
-import { WorkbuddyCdpClient, type WorkbuddyClient } from "./cdp-client";
+import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from "./cdp-client";
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
@@ -14,12 +14,12 @@ import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.34", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.35", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
 
-export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number }
+export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
 type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime"> & Partial<Pick<PluginContext, "dataDir">>;
 
@@ -54,7 +54,8 @@ export class WorkbuddyPlugin {
   private cliPath?: string;
   private model?: string;
   private transport: Transport = "auto";
-  private timeoutMs = 3_600_000;
+  private readonly replyTimeoutLimitMs: number;
+  private timeoutMs = WORKBUDDY_MAX_WAIT_MS;
   private queue: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private activeSessionId?: string;
@@ -77,7 +78,7 @@ export class WorkbuddyPlugin {
   sessionOperations: readonly string[] = [];
   sessionHistory?: SessionHistoryProvider;
 
-  constructor(private readonly options: WorkbuddyPluginOptions = {}) {}
+  constructor(private readonly options: WorkbuddyPluginOptions = {}) { this.replyTimeoutLimitMs = options.replyTimeoutLimitMs ?? WORKBUDDY_MAX_WAIT_MS; }
 
   get attachmentInput(): boolean { return Boolean(this.client?.attachmentInput && this.client.complete && this.transport !== "cli" && (!this.cliPath || this.transport === "cdp")); }
 
@@ -85,7 +86,7 @@ export class WorkbuddyPlugin {
     const config = context.config;
     if (config.transport !== undefined && !["auto", "cli", "cdp"].includes(String(config.transport))) throw new Error("transport 只能是 auto、cli 或 cdp");
     this.transport = (config.transport as Transport | undefined) ?? "auto";
-    this.timeoutMs = typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 3_600_000;
+    this.timeoutMs = Math.min(typeof config.timeoutMs === "number" && config.timeoutMs > 0 ? config.timeoutMs : 3_600_000, this.replyTimeoutLimitMs);
     this.model = typeof config.model === "string" && config.model.trim() ? config.model : undefined;
     this.cliPath = findCli(typeof config.cliPath === "string" ? config.cliPath : undefined);
     this.failure = undefined;
@@ -212,15 +213,23 @@ export class WorkbuddyPlugin {
   async health(): Promise<PluginHealth> {
     if (this.client?.connected()) return { status: "ready", details: { transport: "cdp" } };
     if (this.transport !== "cdp" && this.cliPath && existsSync(this.cliPath)) return { status: "ready", details: { transport: "cli" } };
-    return { status: "failed", message: this.failure ?? "WorkBuddy 未连接", details: { transport: this.transport } };
+    return { status: "failed", message: this.failure ?? "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接", details: { transport: this.transport } };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("消息内容不能为空");
     validateAttachments(request.attachments);
     const run = this.enqueue(async () => {
-      try { return await this.complete(request); }
-      finally { await this.synchronizeSession(); }
+      request.signal?.throwIfAborted();
+      try {
+        const response = await this.complete(request);
+        await this.synchronizeSession();
+        return response;
+      } catch (error) {
+        // 失败时桌面可能已切换，保留原绑定并要求重新校验或恢复。
+        this.desktopSessionValid = false;
+        throw error;
+      }
     });
     const response = await run;
     return { ...response, sessionId: request.sessionId ?? response.sessionId };
@@ -229,7 +238,12 @@ export class WorkbuddyPlugin {
   private async synchronizeSession(): Promise<void> {
     if (this.activeSessionId && this.desktopSessionValid && this.client?.conversationId) {
       try {
-        this.activeDesktopConversationId = await this.client.conversationId();
+        const conversationId = await this.client.conversationId();
+        if (this.activeDesktopConversationId && conversationId !== this.activeDesktopConversationId) {
+          this.desktopSessionValid = false;
+          throw new Error("WorkBuddy 桌面任务已切换，已保留原会话绑定");
+        }
+        this.activeDesktopConversationId = conversationId;
         if (this.activeDesktopConversationId) this.sessionBindings.set(this.activeSessionId, { conversationId: this.activeDesktopConversationId, expert: this.activeExpert });
         await this.persistKnownSessions();
       } catch (error) {
@@ -295,8 +309,8 @@ export class WorkbuddyPlugin {
   private async complete(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
     let stage = "连接 WorkBuddy 桌面";
     try {
-      const timeout = request.timeoutMs ?? this.timeoutMs;
-      const expert = modelRequest ? undefined : extractExpertQuery(request.task);
+      const timeout = Math.min(request.timeoutMs ?? this.timeoutMs, this.replyTimeoutLimitMs);
+      const expert = modelRequest || this.options.expertSelection === false ? undefined : extractExpertQuery(request.task);
       const usesCli = Boolean(this.cliPath && this.transport !== "cdp" && !expert);
       const hasAttachments = Array.isArray(request.attachments) && request.attachments.length > 0;
       if (hasAttachments && !this.attachmentInput) throw new Error("WorkBuddy 当前传输不支持附件输入");
@@ -319,7 +333,7 @@ export class WorkbuddyPlugin {
         if (request.sessionId) this.activeExpert = expert;
         this.expertSession = true;
         try {
-          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false);
+          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined);
           return { text: await this.client.direct(request.task, timeout, select) };
         }
         catch (error) { if (select) this.desktopSessionValid = false; throw error; }
@@ -330,7 +344,7 @@ export class WorkbuddyPlugin {
       if (!request.sessionId) this.expertSession = false;
       if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
       try {
-        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset);
+        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined);
         return { text: await this.client.direct(request.task, timeout, undefined, reset) };
       }
       catch (error) { if (reset) this.desktopSessionValid = false; throw error; }

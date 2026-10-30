@@ -14,7 +14,7 @@ const KNOWN_EVENTS = new Set([
   "agent-preset/selected", "agent/inbox/spliced", "approval/asked", "approval/decided", "approval/policy", "assistant/attempt", "assistant/message",
   "command/done", "command/run", "compaction/end", "compaction/prune", "compaction/start", "compaction/summary", "deliverables/presented",
   "developer/message", "feedback/message-delete", "feedback/message-put", "feedback/record", "goal/change", "hook/invoked", "hook/result",
-  "image/offload", "llm/retry", "llm/retry-started", "model/selection", "permission/preset", "plan/mode", "request/context", "request/header",
+  "image/offload", "job/registered", "job/settled", "llm/retry", "llm/retry-started", "model/selection", "permission/preset", "plan/mode", "request/context", "request/header",
   "sandbox/mode", "schedule/change", "session-log-deepseek/delivery-accepted", "session/end-seed", "session/title", "session/title-llm-request",
   "step/end", "step/start", "subagent/catalog", "subagent/descriptor", "subagent/model-selection-policy", "system/message", "team/member",
   "team/message/delivered", "team/message/queued", "team/task", "todo/write", "tool-workflow/agent-end", "tool-workflow/agent-start",
@@ -24,7 +24,7 @@ const KNOWN_EVENTS = new Set([
 
 interface HistoryOptions { sessionsRoot?: string; unavailableReason?(): string }
 interface FileEntry { path: string; id: string; mtime: number; generation: number; compressed: boolean }
-interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[] }
+interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> }
 const unsupported = (reason: string): SessionHistoryUnsupported => ({ supported: false, reason });
 const validTime = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && Number.isFinite(new Date(value).getTime());
 
@@ -124,6 +124,18 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
     };
   }
 
+  async readDeliveryState(sessionId: string): Promise<{ cwd: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> }> {
+    if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 512) throw new Error("DSH 会话标识无效");
+    const root = await this.realRoot();
+    if (typeof root !== "string") throw new Error(root.reason);
+    const discovered = await this.discover(root);
+    const entry = discovered.entries.find(item => item.id === sessionId);
+    if (!entry) throw new Error("DSH 会话尚无可读取的持久化日志");
+    const parsed = await this.readEntry(root, entry);
+    if (!parsed.complete || !parsed.cwd) throw new Error(parsed.reasons.join("；") || "DSH 会话工作目录无法验证");
+    return { cwd: parsed.cwd, sequence: parsed.sequence, presented: parsed.presented };
+  }
+
   private async realRoot(): Promise<string | SessionHistoryUnsupported> {
     try {
       const resolved = await realpath(this.root);
@@ -183,7 +195,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
 
   private async readEntry(root: string, entry: FileEntry): Promise<ParsedSession> {
     const reasons: string[] = [];
-    const fail = (reason: string): ParsedSession => ({ session: { id: entry.id, title: entry.id }, turns: [], complete: false, reasons: [...new Set([...reasons, reason])] });
+    const fail = (reason: string): ParsedSession => ({ session: { id: entry.id, title: entry.id }, turns: [], complete: false, reasons: [...new Set([...reasons, reason])], sequence: -1, presented: [] });
     try {
       if (!await this.inside(root, entry.path)) return fail("DSH 会话日志路径越界或为符号链接");
       const before = await lstat(entry.path);
@@ -206,12 +218,23 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
       const header = JSON.parse(rows[0]) as Record<string, unknown>;
       if (header.type !== "session" || header.version !== 4 || header.id !== entry.id || !validTime(header.createdAt) || typeof header.isSeeded !== "boolean" || !Number.isSafeInteger(header.delegationDepth) || (header.delegationDepth as number) < 0) return fail("DSH 会话头格式或身份无法验证");
       const turns: SessionHistoryTurn[] = [];
+      const presented: Array<{ sequence: number; paths: string[] }> = [];
       let complete = true;
+      let sequence = -1;
       for (let index = 1; index < rows.length; index++) {
         let event: any;
         try { event = JSON.parse(rows[index]); } catch { return fail("DSH 会话日志包含损坏记录"); }
         if (!event || event.seq !== index - 1 || typeof event.type !== "string" || !validTime(event.time) || typeof event.data !== "object" || event.data === null) return fail("DSH 会话事件序号、时间或结构无法验证");
+        sequence = event.seq;
         if (!KNOWN_EVENTS.has(event.type) && event.ignorable !== true) { complete = false; reasons.push(`存在未知且不可安全忽略的 DSH 事件：${event.type}`); continue; }
+        if (event.type === "deliverables/presented") {
+          const files = event.data.files;
+          if (!Array.isArray(files) || files.some((file: any) => !file || typeof file.path !== "string" || !file.path.trim())) {
+            complete = false; reasons.push("DSH present 事件缺少有效文件路径"); continue;
+          }
+          presented.push({ sequence, paths: files.map((file: { path: string }) => file.path) });
+          continue;
+        }
         if (event.type !== "user/message" && event.type !== "assistant/message") continue;
         const declaredRole = event.type === "user/message" ? event.data.role : event.data.message?.role;
         if (declaredRole !== undefined && declaredRole !== (event.type === "user/message" ? "user" : "assistant")) { complete = false; reasons.push("DSH 消息事件与角色声明冲突，已排除"); continue; }
@@ -227,7 +250,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
         const message = parts.join("\n").trim();
         if (message) turns.push({ id: `${entry.id}:${event.seq}`, role: event.type === "user/message" ? "user" : "assistant", text: message, time: new Date(event.time).toISOString() });
       }
-      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)] };
+      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(typeof header.cwd === "string" ? { cwd: header.cwd } : {}), sequence, presented };
     } catch (error) {
       return fail(error instanceof Error && /maximum output length|larger than/.test(error.message) ? "DSH 解压日志超过读取上限" : "DSH 会话日志无法按官方 v4 格式完整解析");
     }

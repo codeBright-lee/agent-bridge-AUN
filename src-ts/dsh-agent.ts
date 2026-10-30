@@ -30,7 +30,7 @@ function outputContentType(filename: string, data: Uint8Array): string {
   return detectImageContentType(data) ?? outputMimeTypes[extname(filename).toLowerCase()] ?? "application/octet-stream";
 }
 
-async function readPresentedFiles(directory: string, paths: readonly string[], cwd: string, inputs: readonly AgentAttachment[], returnPaths: readonly string[]): Promise<AgentAttachment[]> {
+export async function readPresentedFiles(directory: string, paths: readonly string[], cwd: string, inputs: readonly AgentAttachment[] = [], returnPaths: readonly string[] = []): Promise<AgentAttachment[]> {
   if (paths.length > MAX_ATTACHMENTS) throw new Error("单条消息最多包含 8 个附件");
   const result: AgentAttachment[] = [];
   const root = resolve(directory);
@@ -87,7 +87,11 @@ export class DshAgent implements Agent {
       for (const [index, item] of (request.attachments ?? []).entries()) await writeFile(join(workDirectory, `${index}-${attachmentFilename(item.filename)}`), item.data, { mode: 0o600 });
       const inputPaths = (request.attachments ?? []).map((item, index) => ({ path: join(workDirectory, `${index}-${attachmentFilename(item.filename)}`), returnPath: join(outputDirectory, `${index}-${attachmentFilename(item.filename)}`), filename: item.filename, contentType: item.contentType }));
       for (const [index, item] of (request.attachments ?? []).entries()) await writeFile(inputPaths[index].returnPath, item.data, { mode: 0o600 });
-      const task = modelRequest ? request.task : `${request.task}\n\n请使用真实文件工具读取输入附件；生成的回传文件必须写入 outputDirectory 的直接子文件，并调用 present 工具声明文件。原附件已准备 returnPath 副本，原样回传时直接 present 此路径，无需 shell 复制。图片或视频无法理解时请明确说明，仍可原样回传。\n附件传输：\n${JSON.stringify({ inputs: inputPaths, outputDirectory })}`;
+      const task = modelRequest ? request.task : inputPaths.length
+        ? `${request.task}\n\n请读取输入附件；如需回传文件，将文件写入 outputDirectory 的直接子文件并调用 present。原附件可直接使用 returnPath。\n附件传输：\n${JSON.stringify({ inputs: inputPaths, outputDirectory })}`
+        : request.attachmentOutput
+          ? `${request.task}\n\n如需回传文件，将文件写入 outputDirectory 的直接子文件并调用 present。\n附件传输：\n${JSON.stringify({ outputDirectory })}`
+          : request.task;
       const args = ["--expose-internals", paths.cli, "--profile", "headless", "--patch", paths.patch, "--json"];
       if (request.sessionId && !request.newSession) args.push("--session-id", request.sessionId);
       args.push("-");

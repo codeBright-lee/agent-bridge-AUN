@@ -1,7 +1,7 @@
 # mu-agent-bridge 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
-当前插件包括千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包 `doubao`、基于 CodeBuddy CLI 的 `workbuddy`、远程 ChatGPT/Codex CDP 插件 `chatgpt`、个人助理管理 Agent `personal-assistant`，以及插件化管理后台 `abweb`。插件之间独立失败，管理 API 和 OpenAI 兼容接口由同一个本地控制服务提供。
+当前插件包括千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包 `doubao`、基于 CodeBuddy CLI 的 `workbuddy`、ZCode 桌面端 CDP 插件 `zcode`、远程 ChatGPT/Codex CDP 插件 `chatgpt`、个人助理管理 Agent `personal-assistant`，以及插件化管理后台 `abweb`。插件之间独立失败，管理 API 和 OpenAI 兼容接口由同一个本地控制服务提供。
 
 ## 快速开始
 
@@ -22,7 +22,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 如果 26107 被旧的 mab 进程占用，可执行 `mab restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`mab stop` 只停止 daemon，
-`mab update` 会结束旧 daemon、安装最新核心包并启动新版本。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
+`mab update` 和 ABWeb 的后台升级按钮使用相同规则：只有 npmjs 的 `mu-agent-bridge@latest` 高于当前版本时才升级，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自 AUN 插件自身的密钥库，不依赖 `ec` 命令，`ec stop` 后仍会显示。
 未配置 `aun_path` 时密钥库默认使用共享 AUN 目录（`AUN_HOME`/`EVOLCORE_HOME` 或
@@ -43,24 +43,26 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 `AGENT_BRIDGE_PLUGINS_DIR`、`AGENT_BRIDGE_STATE_DIR`。默认插件目录是仓库的 `plugins/`，状态目录
 是 Windows 的 `%APPDATA%\agent-bridge\state`。
 
-跨会话读取支持按来源授权的 AUN/飞书托管记录，以及另外授权的 ChatGPT、WorkBuddy 受限原生历史，并通过独立无工具端点总结。归档默认关闭，千问办公暂不支持原生历史。配置与 `/sessions` 命令见[跨会话读取说明](docs/cross-session-reading.md)。
+跨会话读取默认 `allowFrom: ["*"]`，允许所有 Peer 查询本机各来源的 AUN/飞书归档和插件已提供的原生历史，可通过独立无工具端点总结。归档采集默认关闭；读取范围仍受各插件历史能力限制。个人助理也默认接受所有 Peer、允许调用所有已就绪的普通 Agent；需要限制时可配置名单。配置与 `/sessions` 命令见[跨会话读取说明](docs/cross-session-reading.md)。
 
 ## npm 插件
 
-默认包 `mu-agent-bridge` 已内置 abweb、AUN、千问办公、DSH、豆包、飞书、WorkBuddy、ChatGPT/Codex、Codex CLI、Claude CLI 和个人助理共十一个插件，直接安装即可使用：
+默认包 `mu-agent-bridge` 已内置 abweb、AUN、千问办公、DSH、豆包、飞书、WorkBuddy、ZCode、ChatGPT/Codex、Codex CLI、Claude CLI 和个人助理共十二个插件，直接安装即可使用：
 
 ```powershell
 npm install -g mu-agent-bridge@latest
 mab start
 ```
 
-十一个插件会从核心包的 `plugins/` 目录自动发现。插件仍分别发布为独立 npm 包，可用于单独测试、升级或替换版本。安装与发布说明见
+十二个插件会从核心包的 `plugins/` 目录自动发现。插件仍分别发布为独立 npm 包，可用于单独测试、升级或替换版本。安装与发布说明见
 [`docs/npm-publishing.md`](docs/npm-publishing.md)。
 
 `mab start` 启动时会查询核心包和托管插件的 npm 最新版本，检查状态保存于 mab 状态目录的
 `versions.json`，abweb 的“版本管理”区域可查看。托管插件发现新版本后会自动下载、验证并替换；
-升级失败会恢复旧插件并继续启动。Windows 的 `start-mab.ps1` 登录计划任务会在启动 daemon 前
-更新全局核心包，健康检查失败时恢复备份。全局单独安装的插件及 Linux 核心自动升级暂不受管理。
+升级失败会恢复旧插件并继续启动。核心在启动及运行中定时检查 npmjs，仅升级较低版本，不降级高版本测试包。
+核心先暂存并验证新包与依赖，再备份和更新当前启动目录中的发布文件；保留其他本地文件，新 daemon 健康检查失败时恢复旧文件。Windows 的 `start-mab.ps1` 登录任务、命令行和 ABWeb 共用核心升级器，计划任务不必更换启动路径。全局单独安装的插件暂不自动升级。
+
+插件候选包校验通过后，最多等待旧任务两小时；到期以 `PLUGIN_UPGRADE_WAIT_TIMEOUT` 结束桥接任务，最多再给旧插件五秒清理，然后继续升级，失败仍回滚。升级清理会要求保留桌面进程；千问、豆包和 ChatGPT 需使用支持该选项的配套插件。桌面原生生成可能继续，核心会拦截迟到回复；普通停止和重载不套用此期限。详见[升级等待设计](docs/superpowers/specs/2026-10-30-plugin-upgrade-deadline-design.md)。
 
 可用 `mab status` 查看后台、插件以及 AUN 已连接 AID 和关联 Agent 的状态。AUN 插件自己加载本地
 `~/.evolcore/AIDs` 并建立连接，不要求先启动 `ec start`，也不调用 `ec agent list/show`。
@@ -82,10 +84,12 @@ abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，�
 
 `workbuddy` 插件包名为 `agent-bridge-workbuddy`，显式关联后按对端保持会话。默认问答使用独立的 `@tencent-ai/codebuddy-code` CLI，须单独登录；没有 CLI 时使用桌面端 CDP。CLI 未登录时不会自动切换到桌面账号。个人助理选择 WorkBuddy 桌面模型来源时请设置 `transport: "cdp"`。
 
+`zcode` 插件包名为 `agent-bridge-zcode`，通过 ZCode v4 桌面端 CDP 收发文本。请先从交互桌面以 `--remote-debugging-port=9231` 启动 ZCode；默认端口为 `9231`，可在插件配置设置 `cdpPort`，或使用 `ZCODE_CDP_PORT` 覆盖。插件保护未发送的草稿，不自动启动或重启桌面；启动和会话说明见 [插件文档](packages/zcode/README.md)。
+
 插件仍在 daemon 的同一个 Node.js 进程内运行。修改插件入口依赖后应重启 daemon，避免模块缓存
 影响新代码。
 
-npm 尚未发布时，核心包内置的十一个默认插件仍会出现在插件列表。abweb 的“安装本地插件”
+npm 尚未发布时，核心包内置的十二个默认插件仍会出现在插件列表。abweb 的“安装本地插件”
 可填写 **Windows 主机上**包含 `plugin.json` 的目录路径，例如编译后的
 `C:\path\to\agent_bridge\packages\dsh`；安装后可在下拉框中启动。已内置的千问办公无需再次安装。
 “安装 npm 插件”只适用于包已经公开发布的情况。npm 发布令牌仅供发布脚本向 npm 官网认证，

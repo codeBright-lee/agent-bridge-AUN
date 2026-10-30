@@ -50,6 +50,39 @@ test("DSH 原生日志枚举全部持久会话并读取用户/助手正文与事
   } finally { await f.close(); }
 });
 
+test("DSH 日志返回工作目录、事件序号和本轮 present 文件", async () => {
+  const f = await fixture();
+  try {
+    await f.session("delivery", [
+      event(0, "user/message", { content: [{ type: "text", text: "旧请求" }] }),
+      event(1, "deliverables/presented", { turn: 1, callId: "present-1", files: [{ path: "report.txt" }] }),
+    ]);
+    const state = await (f.provider as any).readDeliveryState("session-delivery");
+    assert.deepEqual(state, { cwd: "C:\\project", sequence: 1, presented: [{ sequence: 1, paths: ["report.txt"] }] });
+  } finally { await f.close(); }
+});
+
+test("DSH 文件任务的作业生命周期事件不阻断附件与正文读取，未知事件仍拒绝交付", async () => {
+  const f = await fixture();
+  try {
+    const job = { jobId: "pwsh-test", owner: "session-jobs", kind: "pwsh", label: "不应回传的命令", startedAt: 1792512000000 };
+    const events = [
+      event(0, "user/message", { content: [{ type: "text", text: "生成文件" }] }),
+      event(1, "job/registered", job),
+      event(2, "job/settled", { ...job, finishedAt: 1792512001000, status: "completed", cause: "producer", producerReported: true, detail: "exit code: 0" }),
+      event(3, "deliverables/presented", { turn: 1, callId: "present-test", files: [{ path: "report.txt" }] }),
+      event(4, "assistant/message", { message: { content: [{ type: "text", text: "文件已生成" }] } }),
+    ];
+    await f.session("jobs", events);
+    assert.deepEqual(await f.provider.readDeliveryState("session-jobs"), { cwd: "C:\\project", sequence: 4, presented: [{ sequence: 3, paths: ["report.txt"] }] });
+    const body = await f.provider.readSession({ sessionId: "session-jobs", limit: 10 });
+    assert.equal(body.supported && body.complete, true);
+    assert.deepEqual(body.supported && body.turns.map(turn => turn.text), ["生成文件", "文件已生成"]);
+    await f.session("jobs", [...events, event(5, "job/future-event", {})]);
+    await assert.rejects(f.provider.readDeliveryState("session-jobs"), /未知且不可安全忽略.*job\/future-event/);
+  } finally { await f.close(); }
+});
+
 test("DSH 遇到未知事件、未知代际或越界游标时显式报告不完整/拒绝", async () => {
   const f = await fixture();
   try {

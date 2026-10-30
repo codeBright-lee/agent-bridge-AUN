@@ -1,4 +1,5 @@
-import { AgentOperationError, type AgentRequest, type AgentResponse } from "../../agent";
+import { asAttachments, validateAttachments } from "../../attachments";
+import { AgentOperationError, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
 import { PersonalAssistantModelClient } from "./model-client";
@@ -6,10 +7,11 @@ import { parseExplicitCommand, toolDefinitions } from "./tools";
 import { createRemoteAbilityClient } from "./remote-ability";
 import { createOwnerContextStore, type OwnerContextStore } from "./owner-context";
 import { claudeCliCompletion, responseSchema } from "./claude-cli-model";
+import { PersonalAssistantSessionMemory } from "./session-memory";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.1",
+  version: "1.0.6",
   type: "agent" as const,
   displayName: "个人助理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -45,6 +47,7 @@ interface MinimalContext {
 
 export class PersonalAssistantPlugin {
   readonly manifest = personalAssistantManifest;
+  readonly sessionOperations = ["new"] as const;
   private context?: MinimalContext;
   private client?: PersonalAssistantModelClient;
   private state: PluginHealth["status"] = "failed";
@@ -60,7 +63,7 @@ export class PersonalAssistantPlugin {
     const config = context.config as Config;
     try {
       const endpoint = validEndpoint(config.endpoint);
-      if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(isPluginId)) throw new Error("allowedPeers 或 allowedAgents 配置无效");
+      if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(value => value === "*" || isPluginId(value))) throw new Error("allowedPeers 或 allowedAgents 配置无效");
       if (config.modelProvider !== undefined && !["openai", "claude-cli", "plugin"].includes(config.modelProvider)) throw new Error("不支持该模型来源");
       const claudeMode = config.modelProvider === "claude-cli";
       const pluginMode = config.modelProvider === "plugin";
@@ -79,12 +82,15 @@ export class PersonalAssistantPlugin {
       this.threads.clear();
       const callModelProvider = context.callModelProvider;
       const pluginCompletion = pluginMode && modelPlugin && callModelProvider ? async (messages: import("./model-client").ModelMessage[], signal: AbortSignal, sessionId: string) => (await callModelProvider(modelPlugin, {
-        prompt: '你是个人助理的模型推理器。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。最终回答示例：{"role":"assistant","content":"回复正文","tool_calls":[]}。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。以下是本轮输入：\n' + JSON.stringify({ instructions: "依据 messages 处理本轮用户请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。", messages, tools: toolDefinitions(), responseSchema }),
+        prompt: JSON.stringify({ instructions: "你是个人助理的模型推理器。依据 messages 处理本轮请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。", messages, tools: toolDefinitions(), responseSchema }),
         sessionId,
         timeoutMs: validTimeout(config.timeoutMs),
         signal,
       })).text : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
+      const sessionMemory = modelConfigured && typeof context.dataDir === "string" && context.dataDir
+        ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
+        : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
       this.context = { config: context.config, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
@@ -109,6 +115,11 @@ export class PersonalAssistantPlugin {
     return { status: this.state, ...(this.stateMessage ? { message: this.stateMessage } : {}), details: { modelConfigured: Boolean(this.client) } };
   }
 
+  async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
+    if (request.operation !== "new") throw new Error("个人助理只支持新建会话");
+    return { text: "个人助理已创建新会话", sessionId: randomUUID() };
+  }
+
   async handle(request: AgentRequest): Promise<AgentResponse> {
     const management = (request as RequestWithManagement).management;
     if (!management) return { text: "请通过已授权的 AUN 身份访问管理能力。" };
@@ -128,7 +139,7 @@ export class PersonalAssistantPlugin {
     if (command?.kind === "agent-call") {
       try {
         const result = await management.callAgent(command.agentId, command.task);
-        return { text: result.text };
+        return { ...result, sessionId: request.sessionId };
       } catch { return { text: `调用 Agent ${command.agentId} 失败，请检查白名单和目标状态。` }; }
     }
     if (command?.kind === "create") {
@@ -140,6 +151,14 @@ export class PersonalAssistantPlugin {
       catch { return { text: "AUN 身份绑定失败，请检查身份、目标和权限。" }; }
     }
     if (!this.client || this.state !== "ready") return { text: "个人助理模型尚未配置，暂时无法处理请求。" };
+    const attachments: AgentAttachment[] = [];
+    const scopedManagement: RequestManagement = { ...management, callAgent: async (id, task) => {
+      const result = await management.callAgent(id, task);
+      const items = result.attachments?.length ? result.attachments : asAttachments(result.images);
+      validateAttachments([...attachments, ...items]);
+      attachments.push(...items);
+      return result;
+    } };
     const requestId = randomUUID();
     const startedAt = Date.now();
     const provider = this.context?.config.modelProvider === "plugin"
@@ -153,14 +172,14 @@ export class PersonalAssistantPlugin {
         if (ownerContext) context = `读取状态：${ownerContext.status}；缓存年龄：${ownerContext.ageMs} 毫秒。\n${ownerContext.content}`;
       } catch { /* 共享资料不可用时保留常规助理能力 */ }
       const modelSessionId = sessionKey;
-      const result = await this.client.complete(request.task, management, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId);
+      const result = await this.client.complete(request.task, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId);
       this.context?.logger?.info("个人助理请求完成", { requestId, provider, durationMs: Date.now() - startedAt });
-      return { text: result };
+      return { text: result, ...(attachments.length ? { attachments } : {}) };
     }
     catch (error) {
       const detail = modelFailure(error, provider);
       this.context?.logger?.warn("个人助理请求失败", { requestId, provider, session: sessionKey, stage: detail.stage, code: detail.code, durationMs: Date.now() - startedAt, ...(detail.message ? { error: detail.message } : {}) });
-      return { text: detail.text };
+      return { text: detail.text, ...(attachments.length ? { attachments } : {}) };
     }
   }
 }
@@ -207,6 +226,7 @@ function safeFailureMessage(error: unknown): string | undefined {
   const message = error instanceof Error ? error.message : "";
   if (/^模型(?:服务请求失败：HTTP \d{3}|服务不允许重定向|响应超过大小限制|响应不是有效的工具决策 JSON|响应格式无效|未返回有效回复|返回了空回复|工具调用次数超过限制|返回的工具调用无效)$/.test(message)) return message;
   if (/^(?:插件 [a-z0-9-]+ 未声明模型来源能力|模型来源插件 [a-z0-9-]+ 未安装)$/.test(message)) return message;
+  if (/^(?:Claude|Codex) CLI 模型请求(?:必须是包含 responseSchema 的 JSON 对象|缺少有效 responseSchema)$/.test(message)) return message;
   const unavailable = /^模型来源插件“[^”\r\n]{1,64}”未就绪：([\s\S]+)$/.exec(message);
   const reason = unavailable?.[1] ?? message;
   if (/^(?:ready|degraded|failed|disabled|installed|discovered|starting|stopping|插件未实现模型来源接口)$/.test(reason)) return `模型来源未就绪：${reason}`;

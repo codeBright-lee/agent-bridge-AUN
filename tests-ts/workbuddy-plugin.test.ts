@@ -24,6 +24,86 @@ test("WorkBuddy 登录页阻止新建验证任务并提示先登录", async () =
   await assert.rejects(() => client.createTask(), /尚未登录.*桌面端登录/);
   assert.equal(calls, 1);
 });
+
+test("WorkBuddy 恢复会话等待输入组件切换，不只检查侧栏选中", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let clicked = false;
+  let checks = 0;
+  const button = { className: "_selected_", matches: () => true, getAttribute: () => "saved", click() { clicked = true; } };
+  const editor = { __reactFiberTest: { memoizedProps: { get viewConversationId() { return checks >= 3 ? "saved" : "previous"; } } } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [button], querySelector: () => editor } });
+  client.waitFor = async (expression: string) => {
+    assert.equal(clicked, true);
+    for (checks = 1; checks <= 3; checks++) if (await client.evaluate(expression)) break;
+  };
+  await client.activateConversation("saved");
+  assert.equal(checks, 3);
+});
+
+test("WorkBuddy 旧版输入组件没有会话属性时仍能恢复侧栏任务", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  const button = { className: "_selected_", matches: () => true, getAttribute: () => "saved", click() {} };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [button], querySelector: () => ({}) } });
+  client.waitFor = async (expression: string) => { assert.equal(await client.evaluate(expression), true); };
+  await client.activateConversation("saved");
+});
+
+test("WorkBuddy 预期会话与侧栏或输入组件不符时拒绝输入", async () => {
+  for (const [expected, selected, input] of [["saved", "other", "saved"], ["saved", "saved", "other"], [null, "other", "other"]]) {
+    const client = new WorkbuddyCdpClient() as any;
+    let inputs = 0;
+    const editor = { __reactFiberTest: { memoizedProps: { viewConversationId: input } } };
+    client.evaluate = async (expression: string) => expression.includes("_selected_")
+      ? runInNewContext(expression, { document: { querySelectorAll: () => [{ className: "_selected_", getAttribute: () => selected }], querySelector: () => editor } })
+      : expression.includes("JSON.stringify") ? "[]" : true;
+    client.cdp = async () => { inputs++; };
+    client.readInteraction = async () => undefined;
+    client.waitForReply = async () => ({ text: "不应发送" });
+    await assert.rejects(client.complete({ task: "在线不？", sessionId: "logical" }, undefined, false, expected), /桌面任务|会话/);
+    assert.equal(inputs, 0);
+  }
+});
+
+test("WorkBuddy 输入后会话切换时不点击发送", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let selected = "saved";
+  let clicks = 0;
+  const editor = { innerText: "在线不？", focus() {}, __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; } } } };
+  const button = { disabled: false, click() { clicks++; } };
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("_selected_") || expression.includes('button[aria-label="发送"]')) return runInNewContext(expression, { window: { getSelection() {} }, document: {
+      querySelectorAll: () => [{ className: "_selected_", getAttribute: () => selected }],
+      querySelector: (selector: string) => selector.includes("contenteditable") ? editor : button,
+      createRange: () => ({ selectNodeContents() {} }),
+    } });
+    return expression.includes("JSON.stringify") ? "[]" : true;
+  };
+  client.cdp = async (method: string) => { if (method === "Input.insertText") selected = "other"; };
+  client.readInteraction = async () => undefined;
+  client.waitForReply = async () => ({ text: "不应发送" });
+  await assert.rejects(client.complete({ task: "在线不？", sessionId: "logical" }, undefined, false, "saved"), /桌面任务|会话|未发送/);
+  assert.equal(clicks, 0);
+});
+
+test("WorkBuddy 续接选项点击前再次核对桌面会话", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let selected = "saved";
+  let clicks = 0;
+  const editor = { __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; } } } };
+  const option = { disabled: false, getAttribute: () => null, click() { clicks++; } };
+  client.pendingInteraction = { prompt: "确认？", options: ["确认"], sessionId: "logical" };
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("option.click()")) selected = "other";
+    if (expression.includes("_selected_") || expression.includes("option.click()")) return runInNewContext(expression, { document: {
+      querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => selected }] : [option],
+      querySelector: () => editor,
+    } });
+    return "[]";
+  };
+  client.waitForReply = async () => ({ text: "不应确认" });
+  await assert.rejects(client.complete({ task: "1", sessionId: "logical" }, undefined, false, "saved"), /桌面任务|会话|未确认/);
+  assert.equal(clicks, 0);
+});
 import { runInNewContext } from "node:vm";
 import { WorkbuddyPlugin, workbuddyManifest, extractExpertQuery } from "../src-ts/plugins/workbuddy";
 import { WorkbuddyCdpClient, chineseLocaleScript } from "../src-ts/plugins/workbuddy/cdp-client";
@@ -340,7 +420,7 @@ test("workbuddy 不回传视频产物，保留图片和普通附件", async () =
   assert.equal(cancelled, true);
 });
 
-test("workbuddy 默认允许长任务等待一小时并遵守显式超时", async () => {
+test("workbuddy 最多等待二十分钟并遵守较短的显式超时", async () => {
   const timeouts: Array<number | undefined> = [];
   const plugin = new WorkbuddyPlugin({ client: {
     connect: async () => undefined, close() {}, connected: () => true,
@@ -350,7 +430,8 @@ test("workbuddy 默认允许长任务等待一小时并遵守显式超时", asyn
   try {
     await plugin.handle({ task: '生成视频' });
     await plugin.handle({ task: '继续', timeoutMs: 1234 });
-    assert.deepEqual(timeouts, [3_600_000, 1234]);
+    await plugin.handle({ task: '旧版长等待', timeoutMs: 3_600_000 });
+    assert.deepEqual(timeouts, [1_200_000, 1234, 1_200_000]);
   } finally { await plugin.deactivate('stop'); }
 });
 
@@ -455,6 +536,117 @@ test("workbuddy CDP 页面已停止但没有完成标记时仍回传可见文本
   };
   assert.deepEqual(await client.complete({ task: "继续", timeoutMs: 2_200 }), { text: "视频已停止" });
   assert.ok(polls >= 2);
+});
+
+test("WorkBuddy 隐藏正文回退读取 textContent 且排除隐藏思考区", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  const content = { innerText: "", textContent: "内部推理已完成 10s在线。有事直接说。", querySelectorAll: () => [{ innerText: "", textContent: "内部推理" }, { innerText: "", textContent: "已完成 10s" }] };
+  const message = { getAttribute: () => "reply", querySelector: (selector: string) => selector === "[data-assistant-content]" ? content : {} };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [message], querySelector: () => null } });
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  assert.deepEqual(await client.waitForReply(new Set(), 1200), { text: "在线。有事直接说。" });
+});
+
+test("WorkBuddy 等待期间会话切换立即拒绝其他任务的正文和产物", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  const forwarded: string[] = [];
+  let artifacts = 0;
+  client.conversationId = async () => "other";
+  const message = { getAttribute: () => "foreign", querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: "其他任务结果" } : {} };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => "other" }] : [message],
+    querySelector: () => ({}),
+  } });
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => { artifacts++; return []; };
+  await assert.rejects(client.waitForReply(new Set(), 2000, undefined, undefined, "logical", async (text: string) => { forwarded.push(text); }, undefined, "saved"), (error: any) => error.code === "WORKBUDDY_CONVERSATION_CHANGED");
+  assert.deepEqual(forwarded, []);
+  assert.equal(artifacts, 0);
+});
+
+test("WorkBuddy 缺少新任务标识时不能把首次选中的旧会话当成本次任务", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  client.conversationId = async () => "other";
+  const message = { getAttribute: () => "foreign", querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: "其他任务结果" } : {} };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => "other" }] : [message],
+    querySelector: () => ({}),
+  } });
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  await assert.rejects(client.waitForReply(new Set(), 1200, undefined, undefined, "logical", undefined, undefined, null), (error: any) => error.code === "WORKBUDDY_CONVERSATION_CHANGED");
+});
+
+for (const [mode, label] of [["created", "等待侧栏及输入组件同步后绑定新 ID"], ["navigation", "提交后立即点击旧任务时拒绝绑定"], ["timeout", "分配 ID 超时后清理监听"], ["changed", "输入组件就绪前再切换时拒绝绑定"]]) {
+  test(`WorkBuddy 首页${label}`, async () => {
+    const client = new WorkbuddyCdpClient({ timeoutMs: 150 }) as any;
+    let selected: string | null = null;
+    let input: string | null = null;
+    const listeners = new Map<string, () => void>();
+    const bound: unknown[] = [];
+    const editor = { innerText: "", focus() {}, __reactFiberTest: { memoizedProps: { get viewConversationId() { return input; } } } };
+    const button = { disabled: false, click() {
+      listeners.get("click")?.();
+      if (mode === "created" || mode === "changed") selected = "created";
+      if (mode === "created") setTimeout(() => { input = "created"; }, 0);
+      if (mode === "navigation") setTimeout(() => { listeners.get("click")?.(); selected = input = "other"; }, 0);
+      if (mode === "changed") setTimeout(() => { selected = input = "other"; }, 75);
+    } };
+    client.evaluate = async (expression: string) => runInNewContext(expression, { setTimeout, clearTimeout, setInterval, clearInterval, window: { getSelection() {} }, document: {
+      querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? ["other", ...(selected === "created" ? ["created"] : [])].map(id => ({ className: selected === id ? "_selected_" : "", getAttribute: () => id })) : [],
+      querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('button[aria-label="发送"]') ? button : null,
+      createRange: () => ({ selectNodeContents() {} }),
+      addEventListener: (name: string, callback: () => void) => { listeners.set(name, callback); },
+      removeEventListener: (name: string) => { listeners.delete(name); },
+    } });
+    client.cdp = async (method: string, params: any) => { if (method === "Input.insertText") editor.innerText = params.text; };
+    client.waitForReply = async (...args: unknown[]) => { bound.push(args[7]); return { text: "已完成" }; };
+    const response = client.complete({ task: "在线不？", sessionId: "logical" }, undefined, false, null);
+    if (mode === "created") {
+      assert.deepEqual(await response, { text: "已完成" });
+      assert.deepEqual(bound, ["created"]);
+    } else {
+      await assert.rejects(response, /会话|任务标识/);
+      assert.deepEqual(bound, []);
+    }
+    assert.equal(listeners.size, 0);
+  });
+}
+
+test("WorkBuddy 正文快照之后切换会话也不能读取其他任务的确认选项", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let selected = "saved";
+  const editor = { __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; } } } };
+  const message = { getAttribute: () => "reply", querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: "本轮正文" } : {} };
+  const option = { innerText: "其他会话选项", closest: () => ({ innerText: "其他会话确认？", getAttribute: () => "foreign", querySelector: () => ({ innerText: "其他会话正文" }) }) };
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("conversation-input-area")) selected = "other";
+    return runInNewContext(expression, { document: {
+      querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => selected }] : selector === ".cr-agent[data-message-id]" ? [message] : [option],
+      querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
+    } });
+  };
+  client.readArtifacts = async () => [];
+  await assert.rejects(client.waitForReply(new Set(), 1200, undefined, undefined, "logical", undefined, undefined, "saved"), (error: any) => error.code === "WORKBUDDY_CONVERSATION_CHANGED");
+  assert.equal(client.pendingInteraction, undefined);
+});
+
+test("WorkBuddy 产物读取前及异步读取期间切换会话均拒绝成功回传", async () => {
+  for (const initial of ["other", "saved"]) {
+    const client = new WorkbuddyCdpClient() as any;
+    let selected = initial;
+    const editor = { __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; } } } };
+    const message = { getAttribute: () => "reply", querySelector: () => null, querySelectorAll: () => [{ getAttribute: () => "file:///result.txt" }] };
+    client.evaluate = async (expression: string) => runInNewContext(expression, { URL, btoa, fetch: async () => {
+      selected = "other";
+      return new Response("结果", { headers: { "content-type": "text/plain" } });
+    }, document: {
+      querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => selected }] : [message],
+      querySelector: () => editor,
+    } });
+    await assert.rejects(client.readArtifacts(new Set(["reply"]), "saved"), (error: any) => error.code === "WORKBUDDY_CONVERSATION_CHANGED");
+  }
 });
 
 test("workbuddy CDP 选择后仍在处理时不能把工具状态当成最终回复", async () => {
@@ -1004,6 +1196,110 @@ test("workbuddy CDP 新建接受旧版界面清空消息并取消旧任务选中
   assert.equal(messages, 0);
 });
 
+test("workbuddy CDP 新建时立即分配会话 ID 后允许发送首条消息", async () => {
+  let conversationId = "old-conversation";
+  let messages = 1;
+  const editor: any = { innerText: "", focus() {}, querySelector: () => null, __reactFiberTest: { memoizedProps: { get viewConversationId() { return conversationId; } } }, cloneNode: () => ({ textContent: "", querySelectorAll: () => [{ remove() {} }] }) };
+  const createButton = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { conversationId = "new-conversation"; messages = 0; } };
+  const sendButton = { disabled: false, click() {} };
+  const document = {
+    querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => conversationId }] : selector.includes("conversation-input-area") ? [] : [createButton],
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('button[aria-label="发送"]') ? sendButton : null,
+    createRange: () => ({ selectNodeContents() {} }),
+  };
+  const client = new WorkbuddyCdpClient({ timeoutMs: 500 }) as any;
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document, location: { href: "app://workbuddy/task/old" }, window: { getSelection() {} } });
+  client.cdp = async (_method: string, params: any) => { if (params.text) editor.innerText = params.text; };
+  let bound: unknown;
+  client.waitForReply = async (...args: unknown[]) => { bound = args[7]; return { text: "已完成" }; };
+  client.connected = () => true;
+  client.connect = async () => undefined;
+  const plugin = new WorkbuddyPlugin({ client });
+  await plugin.activate({ config: { transport: "cdp", dailyPoints: false }, logger: { info() {}, warn() {}, error() {} } });
+  assert.equal((await plugin.handle({ task: "在线不？", sessionId: "logical" })).text, "已完成");
+  assert.equal(bound, "new-conversation");
+});
+
+for (const mode of ["同步", "微任务", "异步", "切换", "超时", "目录中切换", "搜索延迟", "搜索回退", "搜索失败"] as const) {
+test(`WorkBuddy 新建逻辑会话后专家召唤${mode}分配 ID 时校验专家会话`, async () => {
+  const client = new WorkbuddyCdpClient({ timeoutMs: 220 }) as any;
+  let selected = "old-conversation";
+  let editorId = selected;
+  let messages = 1;
+  let sentTo: string | undefined;
+  let catalogOpen = false;
+  let summoned = false;
+  let searchReady = mode !== "搜索延迟" && mode !== "搜索回退" && mode !== "搜索失败";
+  const listeners = new Map<string, () => void>();
+  const editor = { innerText: "", focus() {}, querySelector: () => null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }), __reactFiberTest: { memoizedProps: { get viewConversationId() { return editorId; } } } };
+  const create = { textContent: "新建任务", disabled: false, getAttribute: () => null, click() { selected = editorId = "new-conversation"; messages = 0; } };
+  const send = { disabled: false, click() { sentTo = selected; } };
+  const summon = { getAttribute: () => null, click() {
+    assert.equal(selected, "new-conversation");
+    summoned = true;
+    catalogOpen = false;
+    if (mode === "同步" || mode === "搜索延迟" || mode === "搜索回退") selected = editorId = "expert-created";
+    if (mode === "微任务") void Promise.resolve().then(() => { selected = editorId = "expert-created"; });
+    if (mode === "异步") setTimeout(() => { selected = "expert-created"; setTimeout(() => { editorId = selected; }, 60); }, 20);
+    if (mode === "切换") setTimeout(() => { listeners.get("click")?.(); selected = editorId = "foreign"; }, 0);
+  } };
+  const card = { querySelector: (selector: string) => selector.includes("_role_") ? { textContent: searchReady ? "测试专家" : "其他专家" } : summon };
+  const input = { value: "测试专家", dispatchEvent() {}, focus() {} };
+  const entry = { textContent: "专家·技能·连接器", click() { catalogOpen = true; if (mode === "目录中切换") selected = "foreign"; if (mode === "搜索延迟") setTimeout(() => { searchReady = true; }, 20); } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { setTimeout, clearTimeout, setInterval, clearInterval, location: { href: "app://workbuddy/task/old" }, HTMLInputElement: { prototype: {} }, Event: class {}, window: { getSelection() {} }, document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => selected }] : selector === '.cr-agent[data-message-id]' ? Array(messages).fill({}) : selector === "article[role=\"button\"]" ? [card] : selector.includes("expert_summon_click") ? [summon] : selector === 'button,[role="button"],a' ? [entry] : selector === 'button,[role="button"],[role="tab"]' ? [create] : [],
+    querySelector: (selector: string) => selector.includes("contenteditable") ? catalogOpen ? null : editor : selector.includes("搜索专家") ? input : selector.includes('button[aria-label="发送"]') ? send : null,
+    createRange: () => ({ selectNodeContents() {} }),
+    addEventListener: (name: string, callback: () => void) => { listeners.set(name, callback); },
+    removeEventListener: (name: string) => { listeners.delete(name); },
+  } });
+  client.cdp = async (_method: string, params: any) => { if (params.text) { if (catalogOpen) { input.value = params.text; if (mode === "搜索回退" && params.text === "测试") searchReady = true; } else editor.innerText = params.text; } };
+  let bound: unknown;
+  client.waitForReply = async (...args: unknown[]) => { bound = args[7]; return { text: "专家已回复" }; };
+  client.connected = () => true;
+  client.connect = async () => undefined;
+  const plugin = new WorkbuddyPlugin({ client });
+  await plugin.activate({ config: { transport: "cdp", dailyPoints: false }, logger: { info() {}, warn() {}, error() {} } });
+  const response = plugin.handle({ task: "只要测试专家，帮我处理", sessionId: "logical" });
+  if (mode === "切换" || mode === "超时" || mode === "目录中切换" || mode === "搜索失败") {
+    await assert.rejects(response, /会话|未输入|未就绪|未找到/);
+    assert.equal(sentTo, undefined);
+    assert.equal(bound, undefined);
+  } else {
+    assert.equal((await response).text, "专家已回复");
+    assert.equal(sentTo, "expert-created");
+    assert.equal(bound, "expert-created");
+    assert.equal((plugin as any).activeDesktopConversationId, "expert-created");
+  }
+  assert.equal(summoned, mode !== "目录中切换" && mode !== "搜索失败");
+  assert.equal(listeners.size, 0);
+});
+}
+
+test("WorkBuddy 新建状态核验后切换到旧会话时不能输入首条消息", async () => {
+  const client = new WorkbuddyCdpClient({ timeoutMs: 20 }) as any;
+  let selected = "old";
+  let switched = false;
+  let inputs = 0;
+  const editor = { innerText: "", focus() {}, querySelector: () => null, cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }), __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; } } } };
+  const create = { textContent: "新建任务", disabled: false, getAttribute: () => null, click() { selected = "created"; } };
+  const document = {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => selected }] : selector.includes("cr-agent") || selector.includes("conversation-input-area") ? [] : [create],
+    querySelector: () => editor,
+    createRange: () => ({ selectNodeContents() {} }),
+  };
+  client.evaluate = async (expression: string) => {
+    const result = runInNewContext(expression, { document, location: { href: "app://task" }, window: { getSelection() {} } });
+    if (expression.includes("clearedToUnselected") && result) { selected = "foreign"; switched = true; }
+    return result;
+  };
+  client.cdp = async () => { inputs++; };
+  client.waitForReply = async () => ({ text: "不应发送" });
+  await assert.rejects(async () => { await client.createTask(); await client.complete({ task: "在线不？", sessionId: "logical" }, undefined, false, null); }, /会话|输入|新任务/);
+  assert.equal(switched, true);
+  assert.equal(inputs, 0);
+});
+
 test("workbuddy CDP 等待新建任务入口完成渲染后再点击", async () => {
   let lookups = 0;
   let clicked = false;
@@ -1502,9 +1798,14 @@ test("WorkBuddy 模型在点击切换会话前再次保护新增草稿", async (
   assert.equal(clicks, 0);
 });
 
-test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接和页面错误不启动", async () => {
+test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接和页面错误不启动", async (t) => {
   const { mock } = await import("node:test");
-  const desktop = await import("../src-ts/plugins/workbuddy/desktop-launch");
+  const desktopModule = await import("../src-ts/plugins/workbuddy/desktop-launch");
+  const desktop = (desktopModule as any).launchWorkbuddyDesktop ? desktopModule as any : (desktopModule as any).default;
+  if (typeof desktop?.launchWorkbuddyDesktop !== "function") {
+    t.skip("当前测试加载器未暴露可替换的桌面启动函数");
+    return;
+  }
   let connected = true;
   let launches = 0;
   let pageError = false;
@@ -1514,7 +1815,8 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     close() {}, connected: () => connected,
     direct: async () => { if (pageError) throw new Error("页面入口不可用"); return "恢复成功"; },
   };
-  const stub = mock.method(desktop, "launchWorkbuddyDesktop", (file: string, args: string[], profile: string, port: number) => {
+  let stub;
+  try { stub = mock.method(desktop, "launchWorkbuddyDesktop", (file: string, args: string[], profile: string, port: number) => {
     launches++;
     assert.equal(file, process.execPath);
     assert.ok(args.includes("--remote-debugging-port=9229"));
@@ -1522,7 +1824,10 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     assert.equal(port, 9229);
     connected = true;
     return { unref() {}, exitCode: 0 } as any;
-  });
+  }); } catch {
+    t.skip("当前测试加载器不支持替换桌面启动模块");
+    return;
+  }
   try {
     await (plugin as any).connectOrStart({ executablePath: process.execPath }, { info() {}, warn() {}, error() {} }, 9229);
     assert.equal(launches, 0);
@@ -1540,4 +1845,10 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
     await assert.rejects(plugin.handle({ task: "禁止自动启动" }), /ECONNREFUSED/);
     assert.equal(launches, 2);
   } finally { stub.mock.restore(); await plugin.deactivate("stop"); }
+});
+
+test("WorkBuddy 升级后 CDP 端口未监听时提示现有桌面恢复操作", async () => {
+  const failure = new Error("fetch failed", { cause: Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" }) });
+  const client = new WorkbuddyCdpClient({ port: 19229, fetchImpl: async () => { throw failure; } });
+  await assert.rejects(() => client.connect(), (error: any) => /19229/.test(error.message) && /重启桌面/.test(error.message) && error.cause === failure);
 });

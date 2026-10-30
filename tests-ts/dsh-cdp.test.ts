@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { AgentRequest } from "../src-ts/agent";
+import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
+
+class FakeWebSocket {
+  readyState = 0;
+  onopen?: () => void;
+  onclose?: () => void;
+  onerror?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  sent: Array<{ method: string; params: Record<string, unknown> }> = [];
+  state = { sessionId: "dsh-session-1", editorText: "", conversationText: "已有历史", busy: false, turnCount: 1, blank: false, pendingAttachments: [] as string[] };
+  flowNodes = [
+    { kind: "user", text: "已有历史\n12:00", userText: "已有历史" },
+    { kind: "assistant-step", part: "response", text: "旧回复" },
+    { kind: "turn-tail", text: "12:00" },
+  ];
+  messages = ["已有历史"];
+  pendingAttachmentLabel = "待发送附件";
+  inserted = "";
+  readonly sessionRows = ["dsh-session-1", "dsh-session-2"];
+
+  constructor() { queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
+  send(raw: string): void {
+    const request = JSON.parse(raw) as { id: number; method: string; params: Record<string, unknown> };
+    this.sent.push(request);
+    if (request.method === "Input.insertText") {
+      this.inserted = String(request.params.text);
+      this.state.editorText = this.inserted;
+    }
+    if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown" && request.params.key === "Enter") {
+      this.messages.push(this.inserted, "桌面模型回复");
+      this.flowNodes.push(
+        { kind: "user", text: `${this.inserted}\n13:15`, userText: this.inserted },
+        { kind: "turn-process", text: "已完成\n已完成，用时 1 秒" },
+        { kind: "assistant-step", part: "reasoning", text: "内部思考" },
+        { kind: "assistant-step", part: "response", text: "桌面模型回复" },
+        { kind: "turn-tail", text: "13:15" },
+      );
+      this.state.conversationText = `${this.messages.join("\n\n")}\n13:15\n已完成，用时 1 秒\n13:15`;
+      this.state.editorText = "";
+      this.state.turnCount++;
+    }
+    if (request.method === "DOM.setFileInputFiles") {
+      this.state.pendingAttachments = (request.params.files as string[]).map(path => path.replaceAll("\\", "/").split("/").at(-1)!);
+    }
+    const expression = String(request.params.expression);
+    const value = request.method === "Runtime.evaluate"
+      ? expression.includes("[data-conversation-content]")
+        ? JSON.stringify({ ...this.state, conversationText: expression.includes('[data-chat-flow-kind="user"]')
+          ? this.flowNodes.filter(node => (node.kind === "user" || node.kind === "assistant-step") && node.part !== "reasoning").map(node => node.kind === "user" && expression.includes("conversation.user.text.node") ? node.userText : node.text).join("\n\n")
+          : this.flowNodes.map(node => node.text).join("\n\n"), pendingAttachments: expression.includes(`aria-label*=\"${this.pendingAttachmentLabel}\"`) ? this.state.pendingAttachments : [] })
+        : expression.includes("const id =")
+          ? Function("document", `return ${expression}`)({ querySelectorAll: () => this.sessionRows.map(id => ({
+            getAttribute: (key: string) => key === "data-row-key" ? `session:${id}` : null,
+            matches: (selector: string) => selector.includes('[role="treeitem"]'),
+            closest: () => null,
+            click: () => { this.state.sessionId = id; },
+          })) })
+          : true
+      : undefined;
+    const result = request.method === "Runtime.evaluate" ? { result: { value } }
+      : request.method === "DOM.getDocument" ? { root: { nodeId: 1 } }
+        : request.method === "DOM.querySelector" ? { nodeId: 2 }
+          : {};
+    queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result }) }));
+  }
+  close(): void { this.readyState = 3; this.onclose?.(); }
+}
+
+test("DSH CDP 只连接 DSH 会话页，并将用户原文提交到可见历史", async () => {
+  let socket: FakeWebSocket | undefined;
+  const client = new DshCdpClient({
+    port: 9226,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "DeepSeek Harness", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  await client.connect();
+  assert.equal(await client.activeSession(), "dsh-session-1");
+  const request: AgentRequest = { task: "请只回答：CDP历史可见" };
+  const result = await client.complete(request);
+  assert.equal(socket?.inserted, request.task);
+  assert.equal(result.text, "桌面模型回复");
+  assert.ok(socket?.sent.some(item => item.method === "Input.dispatchKeyEvent" && item.params.key === "Enter"));
+  client.close();
+});
+
+test("DSH CDP 通过桌面文件控件上传真实附件", async () => {
+  let socket: FakeWebSocket | undefined;
+  const client = new DshCdpClient({
+    port: 9226,
+    timeoutMs: 3_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  await client.connect();
+  const result = await client.complete({
+    task: "请分析这个文件",
+    attachments: [{ kind: "file", filename: "说明.txt", contentType: "text/plain", data: Buffer.from("真实文件内容") }],
+  });
+  assert.deepEqual(socket?.state.pendingAttachments, ["说明.txt"]);
+  assert.match(socket?.inserted ?? "", /请读取本条已上传附件：说明\.txt/);
+  assert.ok(socket?.sent.some(item => item.method === "DOM.setFileInputFiles"));
+  assert.equal(result.text, "桌面模型回复");
+  client.close();
+});
+
+test("DSH CDP 不连接其他 Electron 页面", async () => {
+  const client = new DshCdpClient({
+    port: 9226,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", title: "设置", url: "dsh-app://shell/update-dialog.html", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/other" }])),
+    webSocketFactory: () => { throw new Error("不能连接非 DSH 会话页面"); },
+  });
+  await assert.rejects(client.connect(), /未找到 DSH 桌面会话页/);
+});
+
+test("DSH CDP 点击侧栏 treeitem 恢复已有会话，并保护当前草稿和任务", async () => {
+  let socket: FakeWebSocket | undefined;
+  const client = new DshCdpClient({
+    timeoutMs: 100,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    socket!.state.editorText = "用户未发送的草稿";
+    await assert.rejects(client.activateSession("dsh-session-2"), /未发送内容或附件/);
+    assert.equal(await client.activeSession(), "dsh-session-1");
+    socket!.state.editorText = "";
+    socket!.state.busy = true;
+    await assert.rejects(client.activateSession("dsh-session-2"), /正在生成回复/);
+    socket!.state.busy = false;
+    await client.activateSession("dsh-session-2");
+    assert.equal(await client.activeSession(), "dsh-session-2");
+    await assert.rejects(client.activateSession("不存在的会话"), /未找到可切换的会话/);
+  } finally { client.close(); }
+});
+
+test("DSH 新建允许桌面复用已确认的空白会话，拒绝复用历史会话", async () => {
+  let socket: FakeWebSocket | undefined;
+  const client = new DshCdpClient({
+    timeoutMs: 100,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  await client.connect();
+  await assert.rejects(client.createSession(), /新会话状态未确认/);
+  socket!.state.blank = true;
+  socket!.state.turnCount = 0;
+  socket!.state.conversationText = "探索未至之境";
+  assert.equal(await client.createSession(), "dsh-session-1");
+  client.close();
+});

@@ -7,7 +7,7 @@ import type { SessionHistoryProvider, SessionHistorySession, SessionHistoryTurn 
 
 interface Grant { managerSource: string; managerSessionId: string; sources: string[]; }
 interface NativeGrant { managerSource: string; managerSessionId: string; providers: Array<{ pluginId: string; scope: string }>; }
-interface Settings { enabled: boolean; grants: Grant[]; nativeGrants?: NativeGrant[]; summarizer?: SessionSummaryConfig; }
+interface Settings { enabled: boolean; allowFrom: string[]; grants: Grant[]; nativeGrants?: NativeGrant[]; summarizer?: SessionSummaryConfig; }
 interface Context { source: string; sessionId: string; }
 interface NativeRecord { pluginId: string; provider: SessionHistoryProvider; identity: object; status: string; }
 interface NativeSnapshot { context: Context; expires: number; revision: number; pluginId: string; sessions: Array<{ id: string; title: string; updatedAt?: string; pluginId: string; provider: SessionHistoryProvider; identity: object; scope: string; complete: boolean; reasons: string[] }>; }
@@ -24,7 +24,7 @@ export function isDailySummaryRequest(text: string): boolean {
 
 export class SessionManagement {
   readonly archive: SessionArchive;
-  private settings: Settings = { enabled: false, grants: [] };
+  private settings: Settings = { enabled: false, allowFrom: ["*"], grants: [] };
   private loaded?: Promise<void>;
   private writes: Promise<unknown> = Promise.resolve();
   private readonly snapshots = new Map<string, Snapshot>();
@@ -39,11 +39,15 @@ export class SessionManagement {
     this.loaded ??= (async () => {
       try { this.settings = this.validate(JSON.parse(await readFile(join(this.directory, "session-management.json"), "utf8"))); }
       catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.audit("配置读取", { actor: "local", count: 0, status: "invalid" });
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          this.audit("配置读取", { actor: "local", count: 0, status: "invalid" });
+          throw new ManagementError("会话设置读取失败，请检查本机配置");
+        }
       }
       this.archive.setEnabled(this.settings.enabled);
     })();
-    await this.loaded;
+    try { await this.loaded; }
+    catch (error) { this.loaded = undefined; throw error; }
   }
   async config() {
     await this.load();
@@ -99,13 +103,17 @@ export class SessionManagement {
   private checkRevision(revision: number): void {
     if (revision !== this.revision) throw new ManagementError("权限或归档设置已变更，请重新执行 /sessions list");
   }
-  private sources(context: Context): string[] {
+  private allowsAllHistory(context: Context): boolean {
+    return this.settings.allowFrom.includes("*") || this.settings.allowFrom.includes(JSON.parse(context.source)[3]);
+  }
+  private sources(context: Context): string[] | undefined {
+    if (this.allowsAllHistory(context)) return undefined;
     const grant = this.settings.grants.find(item => item.managerSource === context.source && item.managerSessionId === context.sessionId);
     return [...new Set([context.source, ...(grant?.sources ?? [])])];
   }
-  private async catalog(sources: string[], agentPlugin?: string) {
+  private async catalog(sources: string[] | undefined, agentPlugin?: string) {
     const result = await this.archive.snapshotSessions();
-    return { sessions: result.sessions.filter(item => sources.includes(item.source) && (!agentPlugin || item.agentPlugin === agentPlugin)), complete: result.complete };
+    return { sessions: result.sessions.filter(item => (!sources || sources.includes(item.source)) && (!agentPlugin || item.agentPlugin === agentPlugin)), complete: result.complete };
   }
   async summarizeToday(context: Context, now = new Date()): Promise<SessionSummaryResult> {
     await this.load();
@@ -384,6 +392,7 @@ export class SessionManagement {
     return `${header}\n${result.text}`;
   }
   private authorizedNative(context: Context, pluginId: string, scope?: string): void {
+    if (this.allowsAllHistory(context)) return;
     const grant = this.settings.nativeGrants?.find(item => item.managerSource === context.source && item.managerSessionId === context.sessionId);
     if (!grant?.providers.some(item => item.pluginId === pluginId && (scope === undefined || item.scope === scope))) throw new ManagementError("无权读取该原生插件历史，请由本机管理员精确授权");
   }
@@ -499,7 +508,7 @@ export class SessionManagement {
       const catalog = await this.catalog(sources, plugin);
       const archived = catalog.sessions;
       const known = new Set(archived.map(item => item.sessionId));
-      const bound = (await this.bindings?.list() ?? []).filter(item => sources.includes(item.source) && (!plugin || item.agentPlugin === plugin) && !known.has(item.logicalSessionId)).map(item => ({ sessionId: item.logicalSessionId, source: item.source, agentPlugin: item.agentPlugin, channel: JSON.parse(item.source)[0] as string, updatedAt: item.updatedAt }));
+      const bound = (await this.bindings?.list() ?? []).filter(item => (!sources || sources.includes(item.source)) && (!plugin || item.agentPlugin === plugin) && !known.has(item.logicalSessionId)).map(item => ({ sessionId: item.logicalSessionId, source: item.source, agentPlugin: item.agentPlugin, channel: JSON.parse(item.source)[0] as string, updatedAt: item.updatedAt }));
       const sessions = [...archived, ...bound].filter(item => item.sessionId !== context.sessionId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
       this.checkRevision(revision);
       const key = randomUUID().replace(/-/g, "").slice(0, 12);
@@ -520,13 +529,16 @@ export class SessionManagement {
     const snapshot = match && this.snapshots.get(match[1]);
     if (!snapshot || snapshot.revision !== this.revision || snapshot.expires < Date.now() || snapshot.context.source !== context.source || snapshot.context.sessionId !== context.sessionId) throw new ManagementError("编号无效或已过期，请重新执行 /sessions list");
     const session = snapshot.sessions[Number(match![2]) - 1];
-    if (!session || !this.sources(context).includes(session.source) || session.sessionId === context.sessionId) throw new ManagementError("无权读取所选会话，请重新列举");
+    const sources = this.sources(context);
+    if (!session || (sources && !sources.includes(session.source)) || session.sessionId === context.sessionId) throw new ManagementError("无权读取所选会话，请重新列举");
     return session;
   }
   private validate(value: unknown, previousKey?: string, previousEndpoint?: string): Settings {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new ManagementError("归档设置必须是对象");
     const input = value as Record<string, unknown>;
-    if (Object.keys(input).some(key => !["enabled", "grants", "nativeGrants", "summarizer"].includes(key)) || typeof input.enabled !== "boolean" || !Array.isArray(input.grants) || input.grants.length > 500) throw new ManagementError("归档设置字段无效");
+    if (Object.keys(input).some(key => !["enabled", "allowFrom", "grants", "nativeGrants", "summarizer"].includes(key)) || typeof input.enabled !== "boolean" || !Array.isArray(input.grants) || input.grants.length > 500) throw new ManagementError("归档设置字段无效");
+    const allowFrom = input.allowFrom === undefined ? ["*"] : input.allowFrom;
+    if (!Array.isArray(allowFrom) || allowFrom.length > 500 || allowFrom.some(value => value !== "*" && !exactIdentifier(value, 512)) || new Set(allowFrom).size !== allowFrom.length) throw new ManagementError("allowFrom 来源白名单无效");
     const managers = new Set<string>();
     const grants = input.grants.map((raw: unknown) => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ManagementError("来源授权无效");
@@ -572,7 +584,7 @@ export class SessionManagement {
       const apiKey = config.apiKey === undefined && config.endpoint === previousEndpoint ? previousKey : config.apiKey as string | undefined;
       summarizer = { endpoint: config.endpoint as string, model: config.model, ...(apiKey ? { apiKey } : {}) };
     }
-    return { enabled: input.enabled, grants, ...(nativeGrants ? { nativeGrants } : {}), ...(summarizer ? { summarizer } : {}) };
+    return { enabled: input.enabled, allowFrom, grants, ...(nativeGrants ? { nativeGrants } : {}), ...(summarizer ? { summarizer } : {}) };
   }
 }
 

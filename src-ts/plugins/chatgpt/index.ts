@@ -1,7 +1,7 @@
 import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash } from "node:crypto";
 import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQuery, SessionHistoryPage, SessionHistoryReadPage, SessionHistorySession } from "../../session-history";
-import type { PluginContext, PluginHealth, PluginLogger } from "../../plugin";
+import type { PluginContext, PluginDeactivateOptions, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 import { findChatgptExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
@@ -137,11 +137,11 @@ export class ChatgptPlugin {
     }
   }
 
-  async deactivate(): Promise<void> {
+  async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
     await this.queue;
     await this.store?.drain();
     this.client?.close();
-    await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
     this.ownedProcess = undefined;
     this.reconnect = undefined;
     this.client = undefined;

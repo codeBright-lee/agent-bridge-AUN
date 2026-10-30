@@ -1,16 +1,17 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
+import { execFile } from "node:child_process";
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
-import { resolveRuntimePort, type ModelProviderRequest } from "../../plugin";
-import { findWindowsExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { resolveRuntimePort, type ModelProviderRequest, type PluginDeactivateOptions } from "../../plugin";
+import { findWindowsExecutable, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.24",
+  version: "1.0.32",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -18,6 +19,86 @@ export const doubaoManifest = {
   capabilities: ["chat", "health", "model-provider"],
   configSchema: "config.schema.json",
 };
+
+const doubaoLoginEntries = [
+  "Local State",
+  "saman_app_state",
+  "saman_shell_db_storage",
+  "saman_shell_persistent_storage_v1",
+  "Default/Network",
+  "Default/Local Storage",
+  "Default/IndexedDB",
+  "Default/Session Storage",
+  "Default/WebStorage",
+  "Default/DoubaoStorage",
+  "Default/Preferences",
+  "Default/Secure Preferences",
+  "Default/Remote_State",
+  "Default/Remote_State_Aha_Chromium",
+];
+
+function runRobocopy(args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => execFile("robocopy.exe", args, { windowsHide: true }, error => {
+    if (!error) return resolve();
+    const rawCode = (error as NodeJS.ErrnoException).code;
+    const code = typeof rawCode === "number" ? rawCode : Number(rawCode);
+    if (Number.isFinite(code) && code <= 7) resolve();
+    else reject(error);
+  }));
+}
+
+async function copyWithWindowsBackup(from: string, staged: string): Promise<void> {
+  const sourceInfo = await stat(from);
+  const robocopyTarget = `${staged}.robocopy`;
+  await rm(robocopyTarget, { recursive: true, force: true });
+  await mkdir(robocopyTarget, { recursive: true });
+  const args = [
+    sourceInfo.isDirectory() ? from : dirname(from),
+    robocopyTarget,
+    sourceInfo.isDirectory() ? "*" : basename(from),
+    ...(sourceInfo.isDirectory() ? ["/E"] : []),
+    "/B", "/COPY:DAT", "/DCOPY:DAT", "/R:0", "/W:0", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/XF", "LOCK", "LOG", "LOG.old", "lockfile",
+  ];
+  try {
+    await runRobocopy(args);
+    const copied = sourceInfo.isDirectory() ? robocopyTarget : join(robocopyTarget, basename(from));
+    await rm(staged, { recursive: true, force: true });
+    await rename(copied, staged);
+  } finally {
+    await rm(robocopyTarget, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+async function copyDoubaoLoginState(target: string): Promise<void> {
+  const source = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data");
+  await mkdir(target, { recursive: true });
+  for (const entry of doubaoLoginEntries) {
+    const from = join(source, entry);
+    const to = join(target, entry);
+    const staged = `${to}.mab-copy`;
+    try {
+      await rm(staged, { recursive: true, force: true });
+      await mkdir(dirname(staged), { recursive: true });
+      try {
+        await cp(from, staged, {
+          recursive: true,
+          force: true,
+          filter: value => !new Set(["LOCK", "LOG", "LOG.old", "lockfile"]).has(value.split(/[\\/]/).at(-1) ?? ""),
+        });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EBUSY") throw error;
+        try { await copyWithWindowsBackup(from, staged); }
+        catch { await rm(staged, { recursive: true, force: true }).catch(() => undefined); continue; }
+      }
+      await rm(to, { recursive: true, force: true });
+      await rename(staged, to);
+    } catch (error) {
+      await rm(staged, { recursive: true, force: true }).catch(() => undefined);
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "EBUSY") throw error;
+    }
+  }
+}
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
@@ -55,7 +136,13 @@ export class DoubaoPlugin {
       conversationId: typeof context.config.conversationId === "string" ? context.config.conversationId : undefined,
       botId: typeof context.config.botId === "string" ? context.config.botId : undefined,
       pluginList: Array.isArray(context.config.pluginList) ? context.config.pluginList.filter((value): value is string => typeof value === "string") : undefined,
+      mode: context.config.mode === "chat" ? "chat" : "local-computer",
       timeoutMs: typeof context.config.timeoutMs === "number" ? context.config.timeoutMs : undefined,
+      logger: { warn: message => context.logger?.warn?.(message) },
+      recoverCdp: async () => {
+        if (!this.reconnect) throw new Error("豆包插件尚未配置 CDP 恢复流程");
+        await this.reconnect();
+      },
     });
     this.sessionHistory = new DoubaoSessionHistoryProvider({
       scope: `doubao:${resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227)}`,
@@ -66,12 +153,27 @@ export class DoubaoPlugin {
       try { await this.client!.connect(); }
       catch (first) {
         if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+          if (!errorDetails(first).includes("ECONNREFUSED")) throw first;
           const executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new Error("未找到 Doubao.exe，请配置 executablePath");
           const port = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
           context.logger?.warn?.(`正在恢复豆包：${executable}，等待 CDP ${port}`);
-          try { await restartOwnedAndWait(this.ownedProcess, executable, [`--remote-debugging-port=${port}`], join(this.dataDir ?? join(homedir(), ".agent-bridge", "doubao"), "desktop-profile"), () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; }); return; }
-          catch (error) { first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+          try {
+            // 只重启桥接持有的进程；人工实例占用默认目录时使用下方独立目录。
+            await restartOwnedAndWait(this.ownedProcess, executable, [`--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; });
+            return;
+          } catch (error) {
+            first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${error instanceof Error ? error.message : String(error)}`);
+            const profile = join(this.dataDir ?? join(homedir(), ".agent-bridge", "doubao"), "desktop-profile");
+            try {
+              await copyDoubaoLoginState(profile);
+              context.logger?.warn?.(`默认豆包用户目录不可用，改用登录状态副本：${profile}`);
+              await restartOwnedAndWait(this.ownedProcess, executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; });
+              return;
+            } catch (fallbackError) {
+              first = new Error(`已启动豆包，但 CDP ${port} 未就绪：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+            }
+          }
         }
         throw first;
       }
@@ -85,9 +187,11 @@ export class DoubaoPlugin {
     }
   }
 
-  async deactivate(): Promise<void> {
+  async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
     await this.queue;
-    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close(); await terminateOwnedProcess(this.ownedProcess).catch(() => undefined); this.ownedProcess = undefined; this.client = undefined; this.state = "stopped";
+    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close();
+    if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    this.ownedProcess = undefined; this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {
@@ -111,7 +215,7 @@ export class DoubaoPlugin {
 
   private async ensureConnected(): Promise<void> {
     if (this.state !== "ready" || !this.client) throw new Error("豆包插件未就绪");
-    if (!this.client.connected()) await this.reconnect?.();
+    if (!this.client.connected()) await this.reconnect!();
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
@@ -136,8 +240,9 @@ export class DoubaoPlugin {
       const run = this.enqueue(async () => {
         request.signal.throwIfAborted();
         stage = "连接豆包模型（connect）";
+        await this.ensureConnected();
         const client = this.client;
-        if (this.state !== "ready" || !client?.connected() || !client.complete) throw new Error("豆包 CDP 未连接，模型请求不会启动或重启桌面");
+        if (!client?.complete) throw new Error("豆包客户端不支持模型调用");
         stage = "等待豆包模型生成（generate）";
         // 空服务端标识会原子创建独立会话，无需切换用户桌面页面。
         const response = await client.complete(request.prompt, request.signal, undefined, this.bindings.get(request.sessionId) ?? "");

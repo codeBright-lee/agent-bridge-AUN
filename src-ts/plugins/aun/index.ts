@@ -38,13 +38,31 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.35", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.39", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
   managementPage: "/abweb/channels/aun",
 };
 const newSessionCommand = /^\/new(?:[ \t]+[^\r\n]+)?$/;
+const successfulSendStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
+
+function attachmentDownloadLinks(refs: readonly Record<string, unknown>[]): string[] {
+  return refs.flatMap((ref) => typeof ref.url === "string" && ref.url ? [ref.url]
+    : typeof ref.owner_aid === "string" && typeof ref.object_key === "string" ? [`https://${ref.owner_aid}/${ref.object_key}`] : []);
+}
+
+function withAttachmentDownloadLinks(text: string | undefined, kind: string, refs: readonly Record<string, unknown>[]): string | undefined {
+  const links = attachmentDownloadLinks(refs);
+  if (!links.length) return text;
+  return `${text || "附件已生成。"}\n${kind === "file" ? "文件" : "附件"}下载链接：\n${links.join("\n")}`;
+}
+
+function withFailureDownloadLinks(text: string | undefined, refs: readonly Record<string, unknown>[]): string | undefined {
+  const links = attachmentDownloadLinks(refs);
+  if (!links.length || text?.includes("下载链接")) return text;
+  return `${text || "附件已生成。"}\n附件下载链接（消息未确认时）：\n${links.join("\n")}`;
+}
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
   const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<AunSdk>;
@@ -82,7 +100,7 @@ export class AunPlugin implements Plugin {
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void } }>();
+  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void }; reconnecting?: Promise<void> }>();
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private readonly createdAids = new Set<string>();
@@ -778,7 +796,8 @@ export class AunPlugin implements Plugin {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin,
-      reply: async (text) => {
+      reply: async (text, signal) => {
+        signal?.throwIfAborted();
         if (!text.trim()) return;
         try {
           await this.sendText(aid, message.peerId, text, message.threadId);
@@ -788,15 +807,19 @@ export class AunPlugin implements Plugin {
           throw new AgentOperationError("AUN_TEXT_SEND_FAILED", "发送 AUN 文本消息（结果未确认，不自动重发）", error);
         }
       },
-      replyAttachments: async (items, text) => {
+      replyAttachments: async (items, text, signal) => {
+        signal?.throwIfAborted();
         if (!items.length) return;
         let sent = 0;
         let groupsCount = 0;
         let sending = false;
+        let fallbackText: string | undefined;
+        let fallbackLinks: string[] = [];
         try {
           if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
           const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
-          this.context?.logger.info("AUN FS 文件上传与授权完成", { ...trace, stage: "上传并授权附件", files: items.map(item => ({ filename: item.filename, sizeBytes: item.data.byteLength })) });
+          signal?.throwIfAborted();
+          this.context?.logger.info("AUN FS 标准附件上传完成", { ...trace, stage: "上传附件", files: items.map(item => ({ filename: item.filename, sizeBytes: item.data.byteLength })) });
           if (!uploadedRefs || uploadedItems !== items) { uploadedItems = items; uploadedRefs = refs; }
           const groups = new Map<string, typeof refs>();
           for (const [index, item] of items.entries()) {
@@ -807,21 +830,40 @@ export class AunPlugin implements Plugin {
           }
           groupsCount = groups.size;
           for (const [kind, group] of groups) {
-            const payload: Record<string, unknown> = { type: kind, text: text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), attachments: group };
+            signal?.throwIfAborted();
+            const payloadText = withAttachmentDownloadLinks(text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), kind, group);
+            // AUN 网页会隐藏带普通正文的单图卡片，图片说明需另发文本。
+            const payload: Record<string, unknown> = { type: kind, ...(kind === "image" ? {} : { text: payloadText }), attachments: group };
             if (message.threadId) payload.thread_id = message.threadId;
             if (message.messageId) payload.ref_message_id = message.messageId;
+            fallbackText = payloadText;
+            fallbackLinks = attachmentDownloadLinks(group);
             sending = true;
             // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
-            await client.call("message.send", { to: message.peerId, payload, encrypt: true });
+            const sendResult = await this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true }) as { status?: unknown } | undefined;
+            if (typeof sendResult?.status !== "string" || !successfulSendStatuses.has(sendResult.status)) throw new Error(`AUN 附件发送状态未确认：${sendResult?.status === undefined ? "未返回状态" : String(sendResult.status)}`);
             this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
             sending = false;
             sent++;
+            if (kind === "image" && payloadText) {
+              try {
+                signal?.throwIfAborted();
+                const { attachments: _attachments, ...caption } = payload;
+                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText }, encrypt: true }) as { status?: unknown } | undefined;
+                if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 图片说明发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
+                this.context?.logger.info("AUN 图片说明已发送", { ...trace, stage: "发送图片说明" });
+              } catch (error) {
+                throw new AgentOperationError("AUN_ATTACHMENT_CAPTION_SEND_FAILED", "图片已发送，发送 AUN 图片说明（结果未确认，不自动重发）", error);
+              }
+            }
           }
         } catch (error) {
+          signal?.throwIfAborted();
           deliveryFailed = true;
           const failure = sending ? new AgentOperationError("AUN_ATTACHMENT_SEND_FAILED", "发送 AUN 附件消息（FS 上传已完成）", error) : error;
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}`, message.threadId); } catch { /* 尽力反馈 */ }
+          const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true); } catch { /* 尽力反馈 */ }
           throw failure;
         }
       },
@@ -841,14 +883,32 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async sendText(aid: string, peerId: string, text: string, threadId?: string): Promise<void> {
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false): Promise<void> {
     const payload: Record<string, unknown> = { type: "text", text };
     if (threadId) payload.thread_id = threadId;
     const params = { to: peerId, payload, encrypt: true };
-    try { await this.clients.get(aid)!.client.call("message.send", params); }
+    try { await this.callAunWithRecovery(aid, params); }
     catch (error) {
-      if (!this.isE2eeError(error)) throw error;
-      await this.clients.get(aid)!.client.call("message.send", { ...params, encrypt: false });
+      if (encryptedOnly || !this.isE2eeError(error)) throw error;
+      await this.callAunWithRecovery(aid, { ...params, encrypt: false });
+    }
+  }
+
+  private async callAunWithRecovery(aid: string, params: Record<string, unknown>): Promise<unknown> {
+    const connection = this.clients.get(aid);
+    if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
+    try { return await connection.client.call("message.send", params); }
+    catch (error) {
+      if (!isAunWriteNotStarted(error)) throw error;
+      this.context?.logger.warn("AUN 发送前连接已断开，正在恢复 AUN 到 Peer 的连接并重试一次", { aid, peer: params.to, stage: "恢复 AUN 连接", error: safeError(errorDetails(error)) });
+      try {
+        connection.reconnecting ??= connection.client.connect({ auto_reconnect: true }).finally(() => { connection.reconnecting = undefined; });
+        await connection.reconnecting;
+      } catch (cause) {
+        throw new AgentOperationError("AUN_RECONNECT_FAILED", "恢复 AUN 到 Peer 的连接（消息确认未写出）", cause);
+      }
+      try { return await connection.client.call("message.send", params); }
+      catch (cause) { throw new AgentOperationError("AUN_SEND_FAILED", "AUN 重连后发送消息（仅重试一次）", cause); }
     }
   }
 
@@ -869,6 +929,14 @@ export default AunPlugin;
 
 function safeError(error: unknown): string {
   return redact(error instanceof Error ? error.message : String(error));
+}
+
+function isAunWriteNotStarted(error: unknown): boolean {
+  for (let current = error; current && typeof current === "object"; current = (current as { cause?: unknown }).cause) {
+    const value = current as { name?: unknown; message?: unknown };
+    if (value.name === "ConnectionError" && typeof value.message === "string" && /^(?:client is not connected|transport not connected|send cancelled before write:|transport closed$)/i.test(value.message)) return true;
+  }
+  return false;
 }
 
 async function readResponse(response: Response, limit: number): Promise<string> {

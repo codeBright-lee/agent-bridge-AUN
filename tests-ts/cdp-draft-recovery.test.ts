@@ -13,11 +13,14 @@ function desktop(text: string) {
   let generating = false;
   let newChat = false;
   let sends = 0;
+  let hidden = false;
+  let restored = 0;
   const editor = { innerText: text, focus() { active = true; }, querySelectorAll: () => [send] };
-  const send = { disabled: false, getAttribute: () => null, click() { sends++; editor.innerText = ""; } };
+  const send = { disabled: false, getAttribute: () => null, click() { if (hidden) return; sends++; editor.innerText = ""; } };
   const create = { disabled: false, textContent: "New chat", getAttribute: () => null, click() { newChat = true; } };
   const target = { getAttribute: (key: string) => key.endsWith("host-id") ? "h" : key.endsWith("thread-id") ? "target" : String(newChat), click() { newChat = true; } };
   const document = {
+    get hidden() { return hidden; },
     get activeElement() { return active ? editor : null; },
     get URL() { return `file:///index.html?chat=${newChat ? "new" : "old"}`; },
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor
@@ -29,9 +32,160 @@ function desktop(text: string) {
     createRange: () => ({ selectNodeContents() {} }),
     execCommand(command: string) { assert.equal(command, "delete"); editor.innerText = ""; return true; },
   };
-  const context = { document, location: { get href() { return document.URL; } }, window: { getSelection: () => ({ removeAllRanges() {}, addRange() {} }) } };
-  return { editor, document, get sends() { return sends; }, get newChat() { return newChat; }, set generating(value: boolean) { generating = value; }, evaluate: async (expression: string) => runInNewContext(expression, context) };
+  const window = { getSelection: () => ({ removeAllRanges() {}, addRange() {} }), desktopApi: { async focusMainWindow() { restored++; hidden = false; } } };
+  const context = { document, location: { get href() { return document.URL; } }, window };
+  return { editor, document, window, send, get sends() { return sends; }, get restored() { return restored; }, get hidden() { return hidden; }, set hidden(value: boolean) { hidden = value; }, get newChat() { return newChat; }, set generating(value: boolean) { generating = value; }, evaluate: async (expression: string) => runInNewContext(expression, context) };
 }
+
+for (const moment of ["插入后", "点击前复查"] as const) {
+  test(`千问${moment}最小化后恢复窗口，文字只插入一次、任务只发送一次`, async () => {
+    const page = desktop("");
+    const client = new QwenCdpClient({ timeoutMs: 10 });
+    let inserts = 0;
+    let minimized = false;
+    (client as any).evaluate = async (expression: string) => {
+      if (moment === "点击前复查" && !minimized && expression.includes('.click()')) {
+        minimized = true;
+        page.hidden = true;
+      }
+      return page.evaluate(expression);
+    };
+    (client as any).cdp = async (_method: string, params: { text: string }) => {
+      inserts++;
+      page.editor.innerText += params.text;
+      if (moment === "插入后") page.hidden = true;
+    };
+    await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+    assert.equal(inserts, 1);
+    assert.equal(page.sends, 1);
+    assert.equal(page.restored, 1);
+    assert.equal(page.editor.innerText, "");
+  });
+}
+
+test("千问确认首次点击尚未发生时只再次检查提交，不重复插入文字", async () => {
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 100 });
+  let inserts = 0;
+  let clickChecks = 0;
+  (client as any).evaluate = async (expression: string) => {
+    if (expression.includes("document.querySelector('button[aria-label=\"发送消息\"]').click()") && ++clickChecks === 1) page.hidden = true;
+    return page.evaluate(expression);
+  };
+  (client as any).cdp = async (_method: string, params: { text: string }) => { inserts++; page.editor.innerText += params.text; };
+  await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+  assert.equal(inserts, 1);
+  assert.equal(clickChecks, 2);
+  assert.equal(page.sends, 1);
+  assert.equal(page.restored, 1);
+});
+
+test("千问点击后最小化且正在生成时恢复确认，不再次点击", async () => {
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 10 });
+  let clicks = 0;
+  page.send.click = () => { clicks++; page.hidden = true; page.generating = true; };
+  const restore = page.window.desktopApi.focusMainWindow;
+  page.window.desktopApi.focusMainWindow = async () => { await restore(); page.editor.innerText = ""; page.generating = false; };
+  (client as any).evaluate = page.evaluate;
+  (client as any).cdp = async (_method: string, params: { text: string }) => { page.editor.innerText += params.text; };
+  await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+  assert.equal(clicks, 1);
+  assert.equal(page.restored, 1);
+  assert.equal(page.editor.innerText, "");
+});
+
+test("千问等待回复期间最小化，恢复渲染后取得本轮回复且不重发", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 1000 });
+  let minimized = false;
+  const reply = { innerText: "本轮回复", getAttribute: () => "new-reply" };
+  page.document.querySelectorAll = (() => page.sends && !page.hidden ? [reply] : []) as unknown as typeof page.document.querySelectorAll;
+  const restore = page.window.desktopApi.focusMainWindow;
+  page.window.desktopApi.focusMainWindow = async () => { await restore(); page.generating = false; };
+  (client as any).evaluate = async (expression: string) => {
+    const result = await page.evaluate(expression);
+    if (!minimized && page.sends && expression.includes('return Boolean(input && !input.innerText.trim())')) {
+      minimized = true;
+      page.hidden = true;
+      page.generating = true;
+    }
+    return result;
+  };
+  (client as any).cdp = async (_method: string, params: { text: string }) => { page.editor.innerText += params.text; };
+  let settled = false;
+  const running = client.complete("自动任务", 20_000, undefined, "本轮回复").finally(() => { settled = true; });
+  for (let index = 0; index < 4 && !settled; index++) {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(2000);
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  if (!settled) {
+    t.mock.timers.reset();
+    assert.fail("窗口未恢复，未取得本轮回复");
+  }
+  assert.equal((await running).text, "本轮回复");
+  assert.equal(page.sends, 1);
+  assert.equal(page.restored, 1);
+});
+
+for (const mode of ["按钮未就绪", "点击前按钮失效", "用户修改文字", "用户切换会话", "开始生成", "点击结果未知", "未确认提交", "插入响应断线"] as const) {
+  test(`千问提交失败：${mode}时只清理可确认属于本次请求的输入`, async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "mab-submit-"));
+    const prompt = "自动任务\n[[NOOP]]";
+    const page = desktop("");
+    const client = new QwenCdpClient({ dataDir, timeoutMs: 10 });
+    const canClear = mode === "按钮未就绪" || mode === "点击前按钮失效";
+    let clicks = 0;
+    page.send.disabled = mode !== "点击前按钮失效" && mode !== "点击结果未知" && mode !== "未确认提交";
+    page.send.click = () => {
+      clicks++;
+      if (mode === "点击结果未知") throw new Error("点击响应断线");
+    };
+    (client as any).evaluate = async (expression: string) => {
+      if (mode === "点击前按钮失效" && expression.includes('.click()')) page.send.disabled = true;
+      return page.evaluate(expression);
+    };
+    (client as any).cdp = async (method: string, params: { text: string }) => {
+      assert.equal(method, "Input.insertText");
+      page.editor.innerText += params.text;
+      if (mode === "用户修改文字") page.editor.innerText += "用户补充";
+      if (mode === "用户切换会话") Object.defineProperty(page.document, "URL", { value: "file:///index.html?chat=other" });
+      if (mode === "开始生成") page.generating = true;
+      if (mode === "插入响应断线") throw Object.assign(new Error("connection reset"), { code: "ECONNRESET" });
+    };
+    try {
+      await assert.rejects(client.complete(prompt, 0), mode === "插入响应断线" ? /QWEN_SUBMIT_FAILED.*ECONNRESET/ : /QWEN_SUBMIT_FAILED/);
+      assert.equal(page.editor.innerText, canClear ? "" : prompt + (mode === "用户修改文字" ? "用户补充" : ""));
+      assert.equal(clicks, mode === "点击结果未知" || mode === "未确认提交" ? 1 : 0);
+      const files = await readdir(dataDir);
+      assert.deepEqual(files, canClear ? ["draft-recovery.jsonl"] : []);
+      if (canClear) {
+        const backup = JSON.parse(await readFile(join(dataDir, "draft-recovery.jsonl"), "utf8"));
+        assert.equal(backup.text, prompt);
+        assert.equal(backup.url, "file:///index.html?chat=old");
+      }
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
+  });
+}
+
+test("千问等待发送按钮延迟就绪后只提交一次", async () => {
+  const page = desktop("");
+  const client = new QwenCdpClient({ timeoutMs: 1000 });
+  page.send.disabled = true;
+  (client as any).evaluate = page.evaluate;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  (client as any).cdp = async (_method: string, params: { text: string }) => {
+    page.editor.innerText += params.text;
+    timer = setTimeout(() => { page.send.disabled = false; }, 50);
+  };
+  try {
+    await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
+    assert.equal(page.sends, 1);
+    assert.equal(page.editor.innerText, "");
+  } finally { clearTimeout(timer); }
+});
 
 for (const kind of ["qwenwork", "chatgpt"] as const) {
   for (const operation of ["send", "new", ...(kind === "chatgpt" ? ["switch"] : [])]) {
@@ -90,6 +244,19 @@ test("备份失败、备份期间内容变化时不能清理草稿", async () =>
       return page.evaluate(expression);
     }, "[contenteditable]", "[stop]", dataDir), /内容发生变化/);
     assert.equal(page.editor.innerText, "用户刚输入的新内容");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("备份期间切换到相同草稿的另一会话时不能清理", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "mab-draft-"));
+  const page = desktop("相同的草稿");
+  let calls = 0;
+  try {
+    await assert.rejects(recoverCdpDraft(async expression => {
+      if (++calls === 2) Object.defineProperty(page.document, "URL", { value: "file:///index.html?chat=other" });
+      return page.evaluate(expression);
+    }, "[contenteditable]", "[stop]", dataDir), /内容发生变化/);
+    assert.equal(page.editor.innerText, "相同的草稿");
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 

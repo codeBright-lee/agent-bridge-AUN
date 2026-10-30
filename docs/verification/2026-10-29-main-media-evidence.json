@@ -1,0 +1,226 @@
+{
+  "branch": "main",
+  "candidate": {
+    "core": "1.0.76",
+    "aun": "1.0.38",
+    "published": false
+  },
+  "tests": {
+    "total": 824,
+    "pass": 820,
+    "fail": 0,
+    "skippedWindowsOnLinux": 4,
+    "aunPass": 83
+  },
+  "packageSha256": {
+    "agent-bridge-abweb-1.0.13.tgz": "680da3e1ce6944138987f8c05a7c7b9e680304da7d61156f78abe43312e6d91a",
+    "agent-bridge-aun-1.0.38.tgz": "6f930e5865256744bfcf06e42a5f7ae2c236c5c40f2920586feb59b618ca920a",
+    "agent-bridge-chatgpt-1.0.12.tgz": "b15fb8a01bd0eb240cf49b3c155edc06be79a282191cd97fddd2930943b4969b",
+    "agent-bridge-claude-cli-1.0.2.tgz": "dad90bab5a7e9c6dbc8ad3c2f29482ce65577e7e8f444531ff2dd42799d38a0f",
+    "agent-bridge-codex-cli-1.0.2.tgz": "5e2d3f3df86a8fc5be5952d47994c3bd239db3e0ce985fdb546c028c8f82c981",
+    "agent-bridge-doubao-1.0.31.tgz": "4cf8a6cbf00bbe6f2e0e1406b0840d596fb39394e086714b71b1448bc74d7fe1",
+    "agent-bridge-dsh-1.0.13.tgz": "541f5d925dcf39106125848cfed4db355c423035bfcd93ae42f3ab9656268613",
+    "agent-bridge-feishu-1.0.7.tgz": "0d5ad978c87e1361c134da98d15b2dc844dd6367061093e8054a2d8c76afa4ae",
+    "agent-bridge-pa-1.0.5.tgz": "2205a1f1504b86c5bec3e83e6954ac38aac466e225581069194af67f3fd9d116",
+    "agent-bridge-qwenwork-1.0.27.tgz": "4723be47f744b7d6e38deff13b4da33ecfefc0f68f34d4850b6d01f4f81e481d",
+    "agent-bridge-workbuddy-1.1.34.tgz": "19251f99d2156fdc5389046571f74735ae9287aa9ad787fdcee1e7c528797661",
+    "agent-bridge-zcode-1.0.3.tgz": "e1d91883ac819bff5cb64db3a75a2b2e5d7cc70d214281addfbb4cfd42e4a2cd",
+    "mu-agent-bridge-1.0.76.tgz": "05448e4c2247267fb91372da7e9534a75533b2d5768747bf7a57b6032066913d"
+  },
+  "isolated": {
+    "packages": 13,
+    "pluginEntries": 24,
+    "runtimeFiles": 283
+  },
+  "generatedMedia": {
+    "run": "merge246-generated-media-pa-2a85eb79-013b-40dc-9aff-7a62686e1ba2",
+    "passed": true,
+    "target": "pa246.agentid.cn",
+    "files": [
+      {
+        "filename": "生成图片.png",
+        "type": "image",
+        "contentType": "image/png",
+        "size": 344,
+        "sha256": "b60f0dfcaafa0868be2a04dbf03b3ae20121d4c6ffb43ce2438c519dafa10841",
+        "url": "https://pa246.agentid.cn/shared/81e9afd5-be65-4c77-a9a9-e20b50277bd3/____.png",
+        "anonymousStatus": 200,
+        "httpContentType": "image/png",
+        "disposition": "inline; filename=\"____.png\"; filename*=UTF-8''____.png"
+      },
+      {
+        "filename": "生成视频.mp4",
+        "type": "video",
+        "contentType": "video/mp4",
+        "size": 2252,
+        "sha256": "3c67ae3286fc60fef814d22a11f042f589379c11d28cbab33effe7ebb5ecc588",
+        "url": "https://pa246.agentid.cn/shared/8e012958-0553-4538-9f29-7d6827b85d1a/____.mp4",
+        "anonymousStatus": 200,
+        "httpContentType": "video/mp4",
+        "disposition": "inline; filename=\"____.mp4\"; filename*=UTF-8''____.mp4",
+        "rangeStatus": 206
+      },
+      {
+        "filename": "生成文件.txt",
+        "type": "file",
+        "contentType": "text/plain",
+        "size": 15,
+        "sha256": "5cecbccc47f66f3ac58a84ebc17f47b96f8016e7408154f755d2e1a8adee5dd5",
+        "url": "https://pa246.agentid.cn/shared/1788499e-313a-44ba-bf13-9f74434b4ca3/____.txt",
+        "anonymousStatus": 200,
+        "httpContentType": "text/plain; charset=utf-8",
+        "disposition": "inline; filename=\"____.txt\"; filename*=UTF-8''____.txt"
+      }
+    ],
+    "messageTypes": [
+      "image",
+      "text",
+      "video",
+      "file"
+    ]
+  },
+  "realAunWebImage": {
+    "marker": "IMG_CARD_20261029",
+    "target": "doubao246.agentid.cn",
+    "passed": true,
+    "media": [
+      {
+        "tag": "IMG",
+        "src": "blob:https://aun.evolai.cn/4f4e7aff-b81f-4fba-94a9-19cb58c81cb3",
+        "width": 2048,
+        "height": 2048
+      }
+    ]
+  },
+  "notVerified": [
+    "最终候选的新视频和普通文件在 AUN 网页内播放或点击下载：.141 Chrome 已关闭",
+    "手机端显示",
+    "ChatGPT、Codex CLI、ZCode 缺少配置或客户端",
+    "旧 DSH headless 会话迁移到桌面会话",
+    "个人助理调用 DSH 的子任务会话续接：当前仅 WorkBuddy 子调用有稳定会话 ID，DSH 每次新建，随机标记复述失败"
+  ],
+  "npmPublished": false,
+  "rollback": {
+    "passed": true,
+    "rollbackVersion": "1.0.75",
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "pid": 8964,
+    "time": "2026-10-29T09:59:57.1125495Z"
+  },
+  "finalRuntime": {
+    "core": "1.0.76",
+    "runtimeFiles": 283,
+    "health": {
+      "status": "ok",
+      "plugins": 12
+    },
+    "pid": 6636,
+    "singleDaemon": true,
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.13",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "aun",
+        "version": "1.0.38",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.12",
+        "status": "failed",
+        "error": "ChatGPT CDP 连接超时：fetch failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.2",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.2",
+        "status": "failed",
+        "error": "Error: 请配置已存在的绝对工作目录 cwd"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.31",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.13",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.7",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.5",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.27",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.34",
+        "status": "ready",
+        "error": null
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.3",
+        "status": "failed",
+        "error": "fetch failed"
+      }
+    ],
+    "desktop": [
+      {
+        "LocalPort": 9229,
+        "OwningProcess": 4980
+      },
+      {
+        "LocalPort": 9228,
+        "OwningProcess": 16096
+      },
+      {
+        "LocalPort": 9227,
+        "OwningProcess": 11284
+      },
+      {
+        "LocalPort": 9226,
+        "OwningProcess": 12464
+      }
+    ],
+    "ready": true,
+    "taskDirectory": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final"
+  },
+  "updatePolicyRestored": "auto-install",
+  "paDshPostrestartContinuation": {
+    "thread": "merge246-generated-media-pa-2a85eb79-013b-40dc-9aff-7a62686e1ba2",
+    "marker": "POSTRESTART_dc20701e",
+    "expected": "MEDIA_ba8478a0",
+    "passed": false,
+    "requestId": "m-f8b3a3b5dc9e43b78e1f2ab251e1a77f",
+    "error": "未记住重启前的随机标记"
+  }
+}

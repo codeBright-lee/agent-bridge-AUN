@@ -8,6 +8,7 @@ export async function recoverCdpDraft(
   editorSelector: string,
   stopSelector: string,
   dataDir = join(tmpdir(), "agent-bridge-draft-recovery"),
+  expected?: { text: string; url: string },
 ): Promise<void> {
   const state = await evaluate(`(() => ({
     text: document.querySelector(${JSON.stringify(editorSelector)})?.innerText ?? null,
@@ -16,12 +17,14 @@ export async function recoverCdpDraft(
   }))()`) as { text: string | null; generating: boolean; url: string };
   if (state.generating) throw new Error("桌面端正在生成回复，不能清理输入或切换会话");
   if (state.text === null) throw new Error("桌面端输入框未就绪");
+  if (expected && (state.text !== expected.text || state.url !== expected.url)) return;
   if (!state.text?.trim()) return;
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   await appendFile(join(dataDir, "draft-recovery.jsonl"), JSON.stringify({ time: new Date().toISOString(), url: state.url, text: state.text }) + "\n", { encoding: "utf8", mode: 0o600 });
   const cleared = await evaluate(`(() => {
     const editor = document.querySelector(${JSON.stringify(editorSelector)});
-    const unchanged = () => editor && editor.innerText === ${JSON.stringify(state.text)}
+    const unchanged = () => editor && document.querySelector(${JSON.stringify(editorSelector)}) === editor
+      && editor.innerText === ${JSON.stringify(state.text)} && (document.URL ?? '') === ${JSON.stringify(state.url)}
       && !document.querySelector(${JSON.stringify(stopSelector)});
     if (!unchanged()) return false;
     editor.focus();

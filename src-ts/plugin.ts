@@ -76,6 +76,10 @@ export interface ChannelIdentity {
   bind(pluginId: string, aid: string, port: number): Promise<void>;
   unbind(pluginId: string, aid: string, port: number): Promise<void>;
 }
+export interface PluginDeactivateOptions {
+  /** 升级只替换插件，保留桌面原生任务及进程。 */
+  preserveDesktop?: boolean;
+}
 export interface Plugin {
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
@@ -90,7 +94,7 @@ export interface Plugin {
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;
   readonly sessionHistory?: SessionHistoryProvider;
   activate(context: PluginContext): Promise<void>;
-  deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>;
+  deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void>;
   health(): Promise<PluginHealth>;
   handle(request: AgentRequest): Promise<AgentResponse>;
 }

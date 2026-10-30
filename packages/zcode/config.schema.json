@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "aid": { "type": "string", "description": "关联的 AID" },
+    "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9231, "description": "ZCode CDP 端口" },
+    "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "单次回复等待时间（毫秒）" }
+  },
+  "additionalProperties": false
+}

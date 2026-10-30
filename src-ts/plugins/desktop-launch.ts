@@ -6,11 +6,12 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 export type ManagedDesktopProcess = Pick<ChildProcess, "pid" | "unref" | "exitCode" | "signalCode">;
+type WindowsDiscoveryRunner = (file: string, args: string[], options?: { timeout?: number; windowsHide?: boolean }) => Promise<{ stdout: string }>;
 
 const versionDirectory = /^(?:app[-_ ]?)?v?\d+(?:[.-]\d+)+$/i;
 
-/** 在 Windows 常见安装目录中查找桌面程序，避免依赖单一盘符。 */
-export async function findWindowsExecutable(fileName: string, configured?: string): Promise<string | undefined> {
+/** 先从 Windows 注册信息和开始菜单解析，失败时再查常见安装目录。 */
+export async function findWindowsExecutable(fileName: string, configured?: string, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<string | undefined> {
   if (configured?.trim()) {
     const configuredPath = resolve(configured);
     if (fileName.toLowerCase() === "doubao.exe") {
@@ -29,12 +30,15 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     if (existsSync(configuredPath)) return configuredPath;
   }
   if (process.platform !== "win32") return undefined;
+  const registered = await findRegisteredWindowsExecutable(fileName, run);
+  if (registered) return registered;
   const pattern = /doubao|豆包|qwen|qwwork|千问|deepseek|harness|dsh/i;
   const roots = [...new Set([
     process.env.DSH_INSTALL_DIR,
     "D:\\Programs\\DeepSeek Harness",
     "D:\\DSH",
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs"),
+    process.env.LOCALAPPDATA,
     process.env.ProgramFiles,
     process.env["ProgramFiles(x86)"],
     ...Array.from({ length: 24 }, (_, index) => `${String.fromCharCode(67 + index)}:\\`),
@@ -44,6 +48,34 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     if (found) return found;
   }
   return undefined;
+}
+
+async function findRegisteredWindowsExecutable(fileName: string, run: WindowsDiscoveryRunner): Promise<string | undefined> {
+  const target = fileName.replace(/'/g, "''");
+  const script = `$ErrorActionPreference='SilentlyContinue';$target='${target}'
+function Emit-Path($value){if(-not $value){return};$value=[Environment]::ExpandEnvironmentVariables(([string]$value).Trim());if($value.StartsWith('"')){$end=$value.IndexOf('"',1);if($end -gt 1){$value=$value.Substring(1,$end-1)}}elseif($value -match '^(\S+?\.exe)(?:\s|$)'){$value=$Matches[1]};if($value -match '(?i)\.exe$'){[Console]::WriteLine($value)}}
+$keys=@("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKCU:\\Software\\Classes\\Applications\\$target\\shell\\open\\command","HKLM:\\Software\\Classes\\Applications\\$target\\shell\\open\\command")
+foreach($key in $keys){$item=Get-Item $key -ErrorAction SilentlyContinue;if($item){Emit-Path $item.GetValue('')}}
+$dirs=@();if($env:APPDATA){$dirs+=[IO.Path]::Combine($env:APPDATA,'Microsoft\\Windows\\Start Menu\\Programs')};if($env:ProgramData){$dirs+=[IO.Path]::Combine($env:ProgramData,'Microsoft\\Windows\\Start Menu\\Programs')};$shell=New-Object -ComObject WScript.Shell
+foreach($dir in $dirs){Get-ChildItem $dir -Filter '*.lnk' -File -Recurse -ErrorAction SilentlyContinue|ForEach-Object{$link=$shell.CreateShortcut($_.FullName);if($link.TargetPath -and [IO.Path]::GetFileName($link.TargetPath) -ieq $target){Emit-Path $link.TargetPath}}}`;
+  try {
+    const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
+    for (const candidate of stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
+      const found = await resolveRegisteredCandidate(fileName, candidate);
+      if (found) return found;
+    }
+  } catch { /* 注册表或开始菜单不可读时继续使用目录兜底 */ }
+  return undefined;
+}
+
+async function resolveRegisteredCandidate(fileName: string, candidate: string): Promise<string | undefined> {
+  const candidatePath = resolve(candidate.replace(/^"|"$/g, ""));
+  if (fileName.toLowerCase() === "doubao.exe" && basename(dirname(candidatePath)).toLowerCase() === "application") {
+    const client = join(dirname(candidatePath), "app", fileName);
+    if (existsSync(client)) return client;
+  }
+  if (existsSync(candidatePath) && basename(candidatePath).toLowerCase() === fileName.toLowerCase()) return candidatePath;
+  return findExecutableInTree(dirname(candidatePath), fileName, /^/, 3);
 }
 
 export async function findExecutableInTree(directory: string, fileName: string, pattern: RegExp, depth: number): Promise<string | undefined> {

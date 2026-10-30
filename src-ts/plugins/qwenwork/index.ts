@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { abortable, AgentOperationError } from "../../agent";
-import type { ModelProviderRequest } from "../../plugin";
+import type { ModelProviderRequest, PluginDeactivateOptions } from "../../plugin";
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
@@ -25,7 +25,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.25",
+  version: "1.0.27",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -55,7 +55,7 @@ export interface PluginHealth { status: "starting" | "ready" | "degraded" | "sto
 export interface QwenworkPluginContract {
   readonly manifest: QwenworkManifest;
   activate(context: PluginContext): Promise<void>;
-  deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void>;
+  deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void>;
   health(): Promise<PluginHealth>;
   handle(request: AgentRequest): Promise<AgentResponse>;
 }
@@ -199,8 +199,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
   }
 
-  async deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void> {
-    const reloadDesktop = reason === "reload" && Boolean(this.client) && !this.relayTarget;
+  async deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void> {
+    const reloadDesktop = !options?.preserveDesktop && reason === "reload" && Boolean(this.client) && !this.relayTarget;
     await this.cleanup();
     if (reloadDesktop) {
       if (this.restartDesktopHook) await this.restartDesktopHook();
