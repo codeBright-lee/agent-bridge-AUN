@@ -9,9 +9,9 @@ export interface ChannelMessage {
   text: string;
   threadId?: string;
   agentPlugin?: string;
-  reply: (text: string) => Promise<void>;
+  reply: (text: string, signal?: AbortSignal) => Promise<void>;
   attachments?: AgentAttachment[];
-  replyAttachments?: (items: AgentAttachment[], text?: string) => Promise<void>;
+  replyAttachments?: (items: AgentAttachment[], text?: string, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface ChannelIngress {

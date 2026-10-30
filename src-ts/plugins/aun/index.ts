@@ -796,7 +796,8 @@ export class AunPlugin implements Plugin {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin,
-      reply: async (text) => {
+      reply: async (text, signal) => {
+        signal?.throwIfAborted();
         if (!text.trim()) return;
         try {
           await this.sendText(aid, message.peerId, text, message.threadId);
@@ -806,7 +807,8 @@ export class AunPlugin implements Plugin {
           throw new AgentOperationError("AUN_TEXT_SEND_FAILED", "发送 AUN 文本消息（结果未确认，不自动重发）", error);
         }
       },
-      replyAttachments: async (items, text) => {
+      replyAttachments: async (items, text, signal) => {
+        signal?.throwIfAborted();
         if (!items.length) return;
         let sent = 0;
         let groupsCount = 0;
@@ -816,6 +818,7 @@ export class AunPlugin implements Plugin {
         try {
           if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
           const refs = uploadedRefs && uploadedItems === items ? uploadedRefs : await uploadAunAttachments({ storage: client.storage }, aid, message.peerId, items);
+          signal?.throwIfAborted();
           this.context?.logger.info("AUN FS 标准附件上传完成", { ...trace, stage: "上传附件", files: items.map(item => ({ filename: item.filename, sizeBytes: item.data.byteLength })) });
           if (!uploadedRefs || uploadedItems !== items) { uploadedItems = items; uploadedRefs = refs; }
           const groups = new Map<string, typeof refs>();
@@ -827,6 +830,7 @@ export class AunPlugin implements Plugin {
           }
           groupsCount = groups.size;
           for (const [kind, group] of groups) {
+            signal?.throwIfAborted();
             const payloadText = withAttachmentDownloadLinks(text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), kind, group);
             // AUN 网页会隐藏带普通正文的单图卡片，图片说明需另发文本。
             const payload: Record<string, unknown> = { type: kind, ...(kind === "image" ? {} : { text: payloadText }), attachments: group };
@@ -843,6 +847,7 @@ export class AunPlugin implements Plugin {
             sent++;
             if (kind === "image" && payloadText) {
               try {
+                signal?.throwIfAborted();
                 const { attachments: _attachments, ...caption } = payload;
                 const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText }, encrypt: true }) as { status?: unknown } | undefined;
                 if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 图片说明发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
@@ -853,6 +858,7 @@ export class AunPlugin implements Plugin {
             }
           }
         } catch (error) {
+          signal?.throwIfAborted();
           deliveryFailed = true;
           const failure = sending ? new AgentOperationError("AUN_ATTACHMENT_SEND_FAILED", "发送 AUN 附件消息（FS 上传已完成）", error) : error;
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";

@@ -222,6 +222,20 @@ test("千问办公仅在重载时请求结束桌面进程", async () => {
   assert.equal(restarts, 1);
 });
 
+test("千问办公升级清理保留桌面进程", async () => {
+  let restarts = 0;
+  let closed = 0;
+  const plugin = new QwenworkPlugin({
+    httpPort: 0, restartDesktop: async () => { restarts++; },
+    client: { connect: async () => undefined, close: () => { closed++; }, connected: () => true, send: async () => undefined, direct: async () => "回复" },
+  });
+  await plugin.activate({ config: {}, dataDir: "." });
+  await plugin.deactivate("reload", { preserveDesktop: true });
+  assert.equal(restarts, 0);
+  assert.equal(closed, 1);
+  assert.equal((await plugin.health()).status, "stopped");
+});
+
 test("千问办公 /new 调用真实新任务并返回逻辑会话标识", async () => {
   let created = 0;
   const plugin = new QwenworkPlugin({

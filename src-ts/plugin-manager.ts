@@ -8,8 +8,8 @@ import { promisify } from "node:util";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
-import { AgentError } from "./agent";
-import { AgentAbility, ModelProviderRequest, ModelProviderResponse, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, RequestManagement } from "./plugin";
+import { abortable, AgentError, AgentOperationError } from "./agent";
+import { AgentAbility, ModelProviderRequest, ModelProviderResponse, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
@@ -31,11 +31,12 @@ export type TrustDecision = "allow" | "deny";
 export interface PluginTrustConfig { providers: Record<string, TrustDecision>; plugins: Record<string, TrustDecision>; }
 export interface PluginTrustEntry { id: string; packageName?: string; publisher?: string; providerOverride?: TrustDecision; pluginOverride?: TrustDecision; trusted: boolean; autoUpdate: boolean; }
 export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
-interface Loaded { record: PluginRecord; instance?: Plugin; }
+interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
 const execFileAsync = promisify(execFile);
+const PLUGIN_UPGRADE_WAIT_MS = 2 * 60 * 60 * 1000;
 
 export class PluginManager {
   private controlUrl?: string;
@@ -178,8 +179,17 @@ export class PluginManager {
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
       if (manifest.id !== id || resolvePluginId(packageName, meta.agentBridge.id) !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
       this.validateCandidate(manifest, meta.agentBridge);
-      await this.stop(id, "reload");
-      stopped = true;
+      const deadline = new AbortController();
+      const cancellation = loaded.cancellation;
+      const error = new AgentOperationError("PLUGIN_UPGRADE_WAIT_TIMEOUT", "等待旧插件任务结束", new Error("升级已等待两小时，强制结束桥接任务并继续升级"));
+      this.log("info", `插件升级等待旧任务结束：${id}`, { waitMs: PLUGIN_UPGRADE_WAIT_MS, deadline: new Date(Date.now() + PLUGIN_UPGRADE_WAIT_MS).toISOString() }, "插件升级");
+      const timer = setTimeout(() => {
+        this.log("warn", `插件升级等待超时，强制结束桥接任务：${id}`, { code: error.code, waitMs: PLUGIN_UPGRADE_WAIT_MS }, "插件升级");
+        cancellation?.abort(error);
+        deadline.abort(error);
+      }, PLUGIN_UPGRADE_WAIT_MS);
+      try { await this.stop(id, "reload", deadline.signal); }
+      finally { clearTimeout(timer); stopped = !loaded.instance; }
       if (hadPrefix) await rename(prefix, backup);
       await rename(staging, prefix);
       this.plugins.delete(id); await this.discoverManagedPackages();
@@ -220,12 +230,12 @@ export class PluginManager {
     if (!Number.isInteger(request.timeoutMs) || request.timeoutMs < 1000 || request.timeoutMs > 120_000) throw new AgentError("模型来源超时时间无效");
     if (!(request.signal instanceof AbortSignal)) throw new AgentError("模型来源请求缺少取消信号");
     // 模型来源只接收最小调用契约，避免把未来扩展字段误传给桌面或 CLI 插件。
-    const result = await loaded.instance.modelProvider.complete({
+    const result = await this.runPluginTask(loaded, request.signal, signal => loaded.instance!.modelProvider!.complete({
       prompt: request.prompt,
       sessionId: request.sessionId,
       timeoutMs: request.timeoutMs,
-      signal: request.signal,
-    });
+      signal,
+    }));
     if (!result || typeof result.text !== "string" || !result.text.trim() || Buffer.byteLength(result.text) > 1024 * 1024) throw new AgentError(`模型来源插件“${loaded.record.displayName}”返回空内容或超大响应`);
     return { text: result.text };
   }
@@ -280,7 +290,7 @@ export class PluginManager {
       if (!checkHealth || (await loaded.instance.health()).status === "ready") return;
     }
     if (loaded.instance) {
-      try { await loaded.instance.deactivate("reload"); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
+      try { await loaded.instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
       this.unregisterHttpRoutes(id); loaded.instance = undefined;
     }
     if (path.has(id)) { const reason = `插件存在循环依赖：${[...path, id].join(" -> ")}`; loaded.record.status = "failed"; loaded.record.error = reason; throw new AgentError(reason); }
@@ -293,6 +303,9 @@ export class PluginManager {
     let instance: Plugin | undefined;
     try {
       instance = await this.load(loaded.record);
+      const cancellation = loaded.cancellation = new AbortController();
+      loaded.tasks = new Set();
+      const http = loaded.http = this.createHttpRegistry(id);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
       const config = await this.config(id);
       const pluginLogger: PluginLogger = {
@@ -304,20 +317,26 @@ export class PluginManager {
         dataDir,
         config,
         logger: pluginLogger,
-        http: this.createHttpRegistry(id),
+        http,
         modelInputGuard: true,
         callPlugin: async (targetId, request) => {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
           if (request.management) throw new AgentError("插件间调用不能传递管理能力");
-          return this.handle(targetId, request);
+          cancellation.signal.throwIfAborted();
+          if (loaded.cancellation !== cancellation || !loaded.instance) throw new AgentError("插件实例已停止，旧调用已失效");
+          return this.handle(targetId, { ...request, signal: request.signal ? AbortSignal.any([request.signal, cancellation.signal]) : cancellation.signal });
         },
         callModelProvider: async (targetId, request) => {
           if (targetId === id) throw new AgentError(`插件不能调用自身: ${id}`);
-          return this.completeModelProvider(targetId, request);
+          cancellation.signal.throwIfAborted();
+          if (loaded.cancellation !== cancellation || !loaded.instance) throw new AgentError("插件实例已停止，旧调用已失效");
+          return this.completeModelProvider(targetId, { ...request, signal: AbortSignal.any([request.signal, cancellation.signal]) });
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
         ingress: {
-          publish: async (message) => {
+          publish: message => this.runPluginTask(loaded, undefined, async signal => {
+            if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
+            if (loaded.record.status !== "ready") throw new AgentError("通道插件正在停止或尚未就绪，不再接收新任务");
             if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
             const trustedChannel = loaded.record.type === "channel" && (id === "aun" || id === "feishu");
             if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
@@ -327,7 +346,8 @@ export class PluginManager {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
               const current = await this.sessions.current(message, target);
               const result = await this.sessionManagement.command(message.text, { source: current.source, sessionId: current.logicalSessionId });
-              await message.reply(result!);
+              signal.throwIfAborted();
+              await abortable(message.reply(result!, signal), signal);
               return;
             }
             if (trustedChannel) await this.sessionManagement.ready();
@@ -338,14 +358,16 @@ export class PluginManager {
             try {
               const agentInstance = this.plugins.get(target)?.instance;
               const control = agentInstance?.sessionOperations?.includes("new")
-                ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request)
+                ? (request: import("./agent").SessionControlRequest) => this.controlSession(target, request, signal)
                 : undefined;
               const task = !message.text.trim() && message.attachments?.length ? "请处理收到的附件" : message.text;
               const forwarded = new Set<string>();
               const sent: Array<{ text: string; attachments?: AgentAttachment[] }> = [];
               const onMessage = async (text: string) => {
+                signal.throwIfAborted();
                 if (!text.trim() || forwarded.has(text)) return;
-                await message.reply(text);
+                await abortable(message.reply(text, signal), signal);
+                signal.throwIfAborted();
                 forwarded.add(text);
                 sent.push({ text });
                 this.recordMessage(target, "reply", text, message.peerId);
@@ -354,18 +376,21 @@ export class PluginManager {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
                 const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
-                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { onMessage, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
-                const request: import("./agent").AgentRequest = { task, sessionId, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
+                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
+                signal.throwIfAborted();
+                const request: import("./agent").AgentRequest = { task, sessionId, signal, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
                 const issued = ability ? this.issuedManagement.get(ability) : undefined;
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
                 finally { if (issued) issued.active = false; }
               }, control);
+              signal.throwIfAborted();
               const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
               validateAttachments(attachments);
               if (attachments.length) {
-                if (!message.replyAttachments) { await message.reply("当前通道不支持附件回传"); throw new AgentError("当前通道不支持附件回传"); }
-                await message.replyAttachments(attachments, response.text);
+                if (!message.replyAttachments) { await abortable(message.reply("当前通道不支持附件回传", signal), signal); throw new AgentError("当前通道不支持附件回传"); }
+                await abortable(message.replyAttachments(attachments, response.text, signal), signal);
+                signal.throwIfAborted();
                 sent.push({ text: response.text, attachments });
                 this.recordMessage(target, "reply", response.text, message.peerId);
               } else await onMessage(response.text);
@@ -390,7 +415,7 @@ export class PluginManager {
               if (remaining) this.activeIngress.set(source, remaining);
               else this.activeIngress.delete(source);
             }
-          },
+          }),
         },
         runtime: { controlUrl: this.controlUrl, ports: {
           qwenwork: Number(process.env.AGENT_BRIDGE_QWEN_CDP_PORT ?? process.env.QWEN_CDP_PORT ?? "9228"),
@@ -402,18 +427,43 @@ export class PluginManager {
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
     } catch (error) {
       if (instance) {
-        try { await instance.deactivate("reload"); } catch (cleanupError) { this.log("warn", `插件启动失败后的清理失败：${id}`, { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }, "插件生命周期"); }
+        try { await instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (cleanupError) { this.log("warn", `插件启动失败后的清理失败：${id}`, { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }, "插件生命周期"); }
         this.unregisterHttpRoutes(id);
       }
+      loaded.http?.unregister();
+      loaded.cancellation?.abort(new AgentError("插件启动失败，调用已取消"));
       loaded.instance = undefined;
       loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); this.log("error", `插件启动失败：${id}`, { error: loaded.record.error }, "插件生命周期"); throw error;
     }
   }
-  async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop"): Promise<void> {
+  async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance) {
       loaded.record.status = "stopping";
-      try { await loaded.instance.deactivate(reason); } finally { this.unregisterHttpRoutes(id); loaded.instance = undefined; }
+      const instance = loaded.instance;
+      const stopping = Promise.resolve().then(async () => {
+        if (deadline) await Promise.allSettled([...(loaded.tasks ?? [])]);
+        await instance.deactivate(reason, deadline ? { preserveDesktop: true } : undefined);
+      });
+      try {
+        try { await abortable(stopping, deadline); }
+        catch (error) {
+          if (!deadline?.aborted) throw error;
+          let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const cleaned = await Promise.race([
+              stopping.then(() => true, () => false),
+              new Promise<boolean>(resolve => { cleanupTimer = setTimeout(() => resolve(false), 5_000); }),
+            ]);
+            if (!cleaned) this.log("warn", `旧插件未完成清理，已隔离并继续升级：${id}`, { code: "PLUGIN_UPGRADE_CLEANUP_TIMEOUT" }, "插件升级");
+          } finally { clearTimeout(cleanupTimer); }
+        }
+      } finally {
+        loaded.http?.unregister();
+        this.unregisterHttpRoutes(id);
+        if (deadline) loaded.cancellation?.abort(new AgentError("插件已停止，旧实例调用已取消"));
+        loaded.instance = undefined;
+      }
     } else this.unregisterHttpRoutes(id);
     loaded.record.status = "disabled";
     this.log("info", `插件已停止：${id}`, { reason }, "插件生命周期");
@@ -488,16 +538,18 @@ export class PluginManager {
       ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
   }
-  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput">): RequestManagement {
+  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput" | "signal">): RequestManagement {
     const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;
+    const cancellation = this.plugins.get(pluginId)?.cancellation;
     const checkActive = () => {
       const current = this.plugins.get(pluginId);
       if (!issued.active || !current?.instance || current.instance !== issued.instance) throw new AgentError("管理能力请求已结束或已撤销");
+      cancellation?.signal.throwIfAborted();
     };
     const allowed = async (agentId?: string): Promise<{ loaded: Loaded; config: Record<string, unknown> }> => {
       checkActive();
       const loaded = this.plugins.get(pluginId);
-      if (!loaded?.instance || loaded.record.status !== "ready" || !loaded.record.capabilities.includes("management")) throw new AgentError("当前插件未声明管理能力或未就绪");
+      if (!loaded?.instance || (loaded.record.status !== "ready" && !(loaded.record.status === "stopping" && this.upgrades.has(pluginId))) || !loaded.record.capabilities.includes("management")) throw new AgentError("当前插件未声明管理能力或未就绪");
       const config = await this.config(pluginId);
       checkActive();
       const peers = Array.isArray(config.allowedPeers) ? config.allowedPeers : [];
@@ -555,7 +607,8 @@ export class PluginManager {
         const sessionId = id === "workbuddy" && target.instance?.sessionOperations?.includes("new")
           ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
           : undefined;
-        const response = await this.handle(id, { task, ...output, ...(sessionId ? { sessionId } : {}) });
+        const signal = output?.signal ? AbortSignal.any([output.signal, cancellation!.signal]) : cancellation!.signal;
+        const response = await this.handle(id, { task, ...output, signal, ...(sessionId ? { sessionId } : {}) });
         if (loaded.instance !== this.plugins.get(pluginId)?.instance) throw new AgentError("管理插件已重载");
         await allowed(id);
         return response;
@@ -589,6 +642,16 @@ export class PluginManager {
     return management;
   }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
+  private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const local = loaded.cancellation!.signal;
+    const signal = upstream ? AbortSignal.any([upstream, local]) : local;
+    signal.throwIfAborted();
+    const task = abortable(work(signal), signal);
+    const tasks = loaded.tasks!;
+    tasks.add(task);
+    try { return await task; }
+    finally { tasks.delete(task); }
+  }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);
     if (!loaded?.instance || loaded.record.status !== "ready") {
@@ -605,15 +668,20 @@ export class PluginManager {
     }
     validateAttachments(request.attachments);
     if (request.attachments?.length && !loaded.instance.attachmentInput) throw new AgentError(`插件 ${id} 不支持接收附件`);
-    return loaded.instance.handle(request);
+    const instance = loaded.instance;
+    return this.runPluginTask(loaded, request.signal, signal => instance.handle({
+      ...request, signal,
+      ...(request.onMessage ? { onMessage: async (text: string) => { signal.throwIfAborted(); await request.onMessage!(text); } } : {}),
+    }));
   }
-  async controlSession(id: string, request: import("./agent").SessionControlRequest) {
+  async controlSession(id: string, request: import("./agent").SessionControlRequest, signal?: AbortSignal) {
     const loaded = this.plugins.get(id);
     if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`插件 ${id} 未就绪，无法控制会话`);
     if (!loaded.instance.sessionOperations?.includes(request.operation)) throw new AgentError(`插件 ${id} 不支持新建会话`);
-    const response = loaded.instance.controlSession
-      ? await loaded.instance.controlSession(request)
-      : { text: `${loaded.record.displayName} 已创建新会话`, sessionId: request.sessionId };
+    const instance = loaded.instance;
+    const response = await this.runPluginTask(loaded, signal, async () => instance.controlSession
+      ? instance.controlSession(request)
+      : { text: `${loaded.record.displayName} 已创建新会话`, sessionId: request.sessionId });
     if (typeof response.sessionId !== "string" || !response.sessionId.trim()) throw new AgentError("插件未返回有效的新会话标识，原会话绑定保持不变");
     return response;
   }
@@ -628,15 +696,20 @@ export class PluginManager {
     return true;
   }
   private createHttpRegistry(pluginId: string) {
+    const disposers = new Set<() => void>();
+    let closed = false;
+    const check = () => { if (closed) throw new AgentError("插件 HTTP 注册表已停止"); };
+    const remember = (dispose: () => void) => { disposers.add(dispose); return () => { dispose(); disposers.delete(dispose); }; };
     return {
       register: (routeOrMethod: PluginHttpRoute | string, pathOrHandler?: string | PluginHttpHandler | PluginLegacyHttpHandler, maybeHandler?: PluginHttpHandler): (() => void) => {
-        if (typeof routeOrMethod === "object") return this.registerHttpRoute(pluginId, routeOrMethod.method, routeOrMethod.path, routeOrMethod.handler);
-        if (typeof pathOrHandler === "string" && maybeHandler) return this.registerHttpRoute(pluginId, routeOrMethod, pathOrHandler, maybeHandler);
-        if (typeof pathOrHandler === "function") return this.registerLegacyRoute(pluginId, routeOrMethod, pathOrHandler as PluginLegacyHttpHandler);
+        check();
+        if (typeof routeOrMethod === "object") return remember(this.registerHttpRoute(pluginId, routeOrMethod.method, routeOrMethod.path, routeOrMethod.handler));
+        if (typeof pathOrHandler === "string" && maybeHandler) return remember(this.registerHttpRoute(pluginId, routeOrMethod, pathOrHandler, maybeHandler));
+        if (typeof pathOrHandler === "function") return remember(this.registerLegacyRoute(pluginId, routeOrMethod, pathOrHandler as PluginLegacyHttpHandler));
         throw new AgentError("invalid plugin HTTP route");
       },
-      registerRoute: (path: string, handler: PluginLegacyHttpHandler): (() => void) => this.registerLegacyRoute(pluginId, path, handler),
-      unregister: (): void => this.unregisterHttpRoutes(pluginId),
+      registerRoute: (path: string, handler: PluginLegacyHttpHandler): (() => void) => { check(); return remember(this.registerLegacyRoute(pluginId, path, handler)); },
+      unregister: (): void => { closed = true; for (const dispose of disposers) dispose(); disposers.clear(); },
     };
   }
   private registerHttpRoute(pluginId: string, method: string, path: string, handler: PluginHttpHandler): () => void {
@@ -646,8 +719,9 @@ export class PluginManager {
     const key = this.routeKey(normalizedMethod, normalizedPath);
     const existing = this.httpRoutes.get(key);
     if (existing) throw new AgentError(`HTTP route already registered: ${normalizedMethod} ${normalizedPath}`);
-    this.httpRoutes.set(key, { pluginId, method: normalizedMethod, path: normalizedPath, handler });
-    return () => { if (this.httpRoutes.get(key)?.pluginId === pluginId) this.httpRoutes.delete(key); };
+    const route = { pluginId, method: normalizedMethod, path: normalizedPath, handler };
+    this.httpRoutes.set(key, route);
+    return () => { if (this.httpRoutes.get(key) === route) this.httpRoutes.delete(key); };
   }
   private registerLegacyRoute(pluginId: string, path: string, handler: PluginLegacyHttpHandler): () => void {
     if (typeof handler !== "function") throw new AgentError("invalid plugin HTTP route");
@@ -662,8 +736,9 @@ export class PluginManager {
       if (result?.headers) for (const [name, value] of Object.entries(result.headers)) response.setHeader(name, value);
       response.end(result?.body ?? "");
     };
-    this.httpRoutes.set(key, { pluginId, method: "*", path: normalizedPath, handler: nativeHandler });
-    return () => { if (this.httpRoutes.get(key)?.pluginId === pluginId) this.httpRoutes.delete(key); };
+    const route = { pluginId, method: "*", path: normalizedPath, handler: nativeHandler };
+    this.httpRoutes.set(key, route);
+    return () => { if (this.httpRoutes.get(key) === route) this.httpRoutes.delete(key); };
   }
   private unregisterHttpRoutes(pluginId: string): void { for (const [key, route] of this.httpRoutes) if (route.pluginId === pluginId) this.httpRoutes.delete(key); }
   private routeKey(method: string, path: string): string { return `${method.toUpperCase()} ${path}`; }

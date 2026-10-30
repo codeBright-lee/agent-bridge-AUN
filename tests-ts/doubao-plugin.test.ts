@@ -16,6 +16,23 @@ import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 const imageUrl = "https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc_gen_image/test.png?signature=test";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 
+test("豆包升级清理保留桌面，普通停止仍关闭桥接持有的进程", async t => {
+  const terminated: unknown[] = [];
+  t.mock.method(desktopLaunch, "terminateOwnedProcess", async (child: unknown) => { if (child) terminated.push(child); });
+  let closed = 0;
+  const plugin = new DoubaoPlugin({ connect: async () => undefined, close: async () => { closed++; }, connected: () => true, direct: async () => "回复" });
+  const owned = { pid: 12345 };
+  await plugin.activate({ config: {} });
+  (plugin as any).ownedProcess = owned;
+  await plugin.deactivate("reload", { preserveDesktop: true });
+  assert.equal(closed, 1);
+  assert.deepEqual(terminated, []);
+  await plugin.activate({ config: {} });
+  (plugin as any).ownedProcess = owned;
+  await plugin.deactivate();
+  assert.deepEqual(terminated, [owned]);
+});
+
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (reason: unknown) => void;

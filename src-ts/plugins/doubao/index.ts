@@ -5,7 +5,7 @@ import { abortable, AgentOperationError, errorDetails, type AgentRequest, type A
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
-import { resolveRuntimePort, type ModelProviderRequest } from "../../plugin";
+import { resolveRuntimePort, type ModelProviderRequest, type PluginDeactivateOptions } from "../../plugin";
 import { findWindowsExecutable, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
 
@@ -187,9 +187,11 @@ export class DoubaoPlugin {
     }
   }
 
-  async deactivate(): Promise<void> {
+  async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
     await this.queue;
-    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close(); await terminateOwnedProcess(this.ownedProcess).catch(() => undefined); this.ownedProcess = undefined; this.client = undefined; this.state = "stopped";
+    this.disposer?.(); this.disposer = undefined; this.reconnect = undefined; await this.client?.close();
+    if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    this.ownedProcess = undefined; this.client = undefined; this.state = "stopped";
   }
 
   async health(): Promise<{ status: "degraded" | "ready"; message?: string; details: Record<string, unknown> }> {

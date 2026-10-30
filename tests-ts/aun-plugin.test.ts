@@ -280,6 +280,25 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 
+test("AUN 升级取消发生在 FS 上传结束时不再发送迟到附件或下载链接", async () => {
+  const controller = new AbortController();
+  const item = { kind: "file" as const, data: new Uint8Array([42]), filename: "结果.txt", contentType: "text/plain" };
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    const write = storage.writeBytes.bind(storage);
+    storage.writeBytes = async (...args: unknown[]) => {
+      const result = await write(...args);
+      controller.abort(new Error("PLUGIN_UPGRADE_WAIT_TIMEOUT：升级等待两小时，桥接任务已取消"));
+      return result;
+    };
+    await receive({ from: "peer.agentid.cn", message_id: "upgrade-cancel-file", payload: { text: "生成文件" } });
+    assert.equal(storage.writes.length, 1);
+    assert.equal(sent.filter(item => item.payload.type === "file").length, 0);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].payload.text, /PLUGIN_UPGRADE_WAIT_TIMEOUT/);
+    assert.doesNotMatch(sent[0].payload.text, /https:\/\/|附件下载链接/);
+  }, async message => { await message.replyAttachments!([item], "迟到文件", controller.signal); });
+});
+
 test("AUN 未手动关联的 AID 忽略消息、附件和旧默认 Agent 配置", async () => {
   let published = false;
   await withAunAttachmentPlugin(async (receive, sent, storage) => {

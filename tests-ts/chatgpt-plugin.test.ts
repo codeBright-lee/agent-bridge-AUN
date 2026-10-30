@@ -2,6 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { ChatgptCdpClient, ChatgptPlugin, chatgptManifest } from "../src-ts/plugins/chatgpt";
+import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
+
+test("ChatGPT 升级清理保留桌面，普通停止仍关闭桥接持有的进程", async t => {
+  const terminated: unknown[] = [];
+  t.mock.method(desktopLaunch, "terminateOwnedProcess", async (child: unknown) => { if (child) terminated.push(child); });
+  let closed = 0;
+  const plugin = new ChatgptPlugin({ client: { connect: async () => undefined, close: () => { closed++; }, connected: () => true, direct: async () => "回复" } });
+  const context = { config: {}, logger: { info() {}, warn() {}, error() {} } };
+  const owned = { pid: 12345 };
+  await plugin.activate(context);
+  (plugin as any).ownedProcess = owned;
+  await plugin.deactivate("reload", { preserveDesktop: true });
+  assert.equal(closed, 1);
+  assert.deepEqual(terminated, []);
+  await plugin.activate(context);
+  (plugin as any).ownedProcess = owned;
+  await plugin.deactivate();
+  assert.deepEqual(terminated, [owned]);
+});
 
 test("ChatGPT 插件通过已连接 CDP 客户端转发请求", async () => {
   const calls: string[] = [];
