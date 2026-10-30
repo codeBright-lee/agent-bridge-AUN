@@ -177,6 +177,17 @@ test("豆包只收集本轮原生块中完成的图片、文件和视频，不�
   assert.deepEqual(extract(null), { artifacts: [], pending: false });
 });
 
+test("豆包本地电脑富媒体卡片采集完成原图，忽略工具预览和未完成卡片", () => {
+  const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
+  const image = { status: 2, image_ori: { url: imageUrl }, image_thumb: { url: "https://example.com/thumb.png" } };
+  const card = { block_type: 10084, is_finish: true, content: { rich_media_layout_block: { media: [{ type: 6, creation: { type: 1, image } }, { type: 0 }] } } };
+  assert.deepEqual(extract([
+    { block_type: 10010, is_finish: true, content: { gen_image_block: { images: [{ uri: "https://example.com/preview", full_size_url: ["https://example.com/preview"] }] } } },
+    card, card,
+  ]), { artifacts: [{ kind: "image", url: imageUrl }], pending: false });
+  assert.deepEqual(extract({ ...card, is_finish: false }), { artifacts: [], pending: true });
+});
+
 test("豆包异步产物只匹配同会话、本轮回复或原始问题引用", () => {
   const file = { block_type: 10020, is_finish: true, content_obj: { name: "result.txt", uri: "own-file" } };
   const question = "59158521582734851";
@@ -292,6 +303,53 @@ test("豆包并发请求串行完成上传、回复和下载后再开始下一�
   assert.equal(results[1].attachments, undefined);
 });
 
+test("豆包本地电脑任务持续产生流式进度时超过静默超时仍等待最终回复", { timeout: 10_000 }, async () => {
+  const client = new DoubaoCdpClient({ timeoutMs: 1_100 }) as any;
+  let requestId = "", polls = 0, progressSequence = 0, completed = false;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("buildGeneralAgentCompletionTaskParam")) {
+      requestId = expression.match(/"unique_key":"([^"]+)"/)?.[1] ?? "";
+      assert.ok(requestId);
+      setTimeout(() => { progressSequence = 1; }, 600);
+      setTimeout(() => { progressSequence = 2; }, 1_300);
+      setTimeout(() => { completed = true; }, 2_300);
+      return "started";
+    }
+    if (expression === "window.__mab_doubao_result") {
+      polls++;
+      return completed ? JSON.stringify({ requestId, ok: true, reply: "图片已生成", conversationId: "123" }) : null;
+    }
+    if (expression === "window.__mab_doubao_progress") return { requestId, sequence: progressSequence };
+  };
+
+  const result = await client.complete("生成图片");
+  assert.equal(result.text, "图片已生成");
+  assert.equal(polls, 3);
+});
+
+for (const state of ["无输出", "进度不再变化", "其他请求的进度"] as const) {
+  test(`豆包本地电脑${state}不能持续延长等待`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const client = new DoubaoCdpClient({ timeoutMs: 2_000 }) as any;
+    let requestId = "", polls = 0;
+    client.connect = async () => {};
+    client.evaluate = async (expression: string) => {
+      if (expression.includes("buildGeneralAgentCompletionTaskParam")) {
+        requestId = expression.match(/"unique_key":"([^"]+)"/)?.[1] ?? "";
+        assert.ok(requestId);
+        return "started";
+      }
+      if (expression === "window.__mab_doubao_result") { polls++; return null; }
+      if (expression === "window.__mab_doubao_progress") return { requestId: state === "其他请求的进度" ? "other-request" : requestId, sequence: state === "无输出" ? 0 : state === "进度不再变化" ? 1 : polls };
+    };
+    const result = assert.rejects(client.complete("等待本轮回复"), (error: any) => error.code === "DOUBAO_REPLY_TIMEOUT");
+    for (let i = 0; i < 5; i++) { await new Promise(setImmediate); t.mock.timers.tick(1_000); }
+    await result;
+    assert.equal(polls, state === "进度不再变化" ? 3 : 2);
+  });
+}
+
 for (const late of ["成功", "失败"]) {
   test(`豆包前轮超时后的晚${late}回调不覆盖下一轮结果`, { timeout: 10_000 }, async () => {
     const firstResponse = deferred<Response>(), nextResponse = deferred<Response>(), nextStarted = deferred<void>();
@@ -395,6 +453,47 @@ test("豆包轮询期间 CDP 断开时重连后继续读取原结果且不重发
   assert.equal(connected, 2);
   assert.equal(submissions, 1);
 });
+
+for (const recoveredState of ["已完成", "有新进度", "无新进度", "仍然断开"] as const) {
+  test(`豆包本地电脑流恢复跨过截止时间后核对原任务：${recoveredState}`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const client = new DoubaoCdpClient({ timeoutMs: 2_000 }) as any;
+    let requestId = "", sequence = 0, submissions = 0, disconnected = false, reads = 0, connections = 0;
+    client.connect = async () => {
+      if (++connections > 1) t.mock.timers.tick(2_500);
+    };
+    client.evaluate = async (expression: string) => {
+      if (expression.includes("buildGeneralAgentCompletionTaskParam")) {
+        submissions++;
+        requestId = expression.match(/"unique_key":"([^"]+)"/)?.[1] ?? "";
+        return "started";
+      }
+      if (expression === "window.__mab_doubao_request_id") return requestId;
+      if (expression === "window.__mab_doubao_result") {
+        reads++;
+        if (!disconnected && reads === 2) {
+          disconnected = true;
+          throw new Error("豆包 CDP 已断开");
+        }
+        assert.ok(reads <= 4, "没有新进度时不得无限重连");
+        if (reads > 2 && recoveredState === "仍然断开") throw new Error("豆包 CDP 已断开");
+        if (reads > 2 && recoveredState === "有新进度") sequence = 1;
+        return reads > (recoveredState === "有新进度" ? 3 : 2) && (recoveredState === "已完成" || recoveredState === "有新进度")
+          ? JSON.stringify({ requestId, ok: true, reply: "断线期间完成的回复", conversationId: "123" }) : null;
+      }
+      if (expression === "window.__mab_doubao_progress") return { requestId, sequence };
+    };
+
+    const running = client.complete("断线期间持续生成", undefined, undefined, "");
+    void running.catch(() => undefined);
+    for (let i = 0; i < 5; i++) { await new Promise(setImmediate); t.mock.timers.tick(1_000); }
+    if (recoveredState === "已完成" || recoveredState === "有新进度") assert.equal((await running).text, "断线期间完成的回复");
+    else await assert.rejects(running, (error: any) => error.code === "DOUBAO_REPLY_TIMEOUT");
+    assert.equal(reads, recoveredState === "有新进度" ? 4 : 3, "恢复后应重新读取原请求结果");
+    assert.equal(connections, 2);
+    assert.equal(submissions, 1, "恢复不应重复提交任务");
+  });
+}
 
 test("豆包任务执行中 CDP 端口拒绝连接时恢复桌面并读取原任务，不重复提交", async () => {
   const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 4_000, recoverCdp: async () => { recoveries++; connected = true; } } as any) as any;

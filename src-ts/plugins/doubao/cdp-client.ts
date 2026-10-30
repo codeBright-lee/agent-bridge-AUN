@@ -109,8 +109,9 @@ export const responseArtifactsScript = `(value) => {
     if (Array.isArray(item)) { for (const child of item) visit(child); return; }
     if (!item || typeof item !== 'object') return;
     const type = Number(item.block_type), content = item.content || item.content_obj;
-    if (type === 2074) {
-      for (const creation of (content?.creation_block || content)?.creations || []) {
+    if (type === 2074 || type === 10084) {
+      const creations = type === 10084 ? (content?.rich_media_layout_block?.media || []).map(media => media?.creation).filter(Boolean) : (content?.creation_block || content)?.creations || [];
+      for (const creation of creations) {
         const image = creation.image, video = creation.video;
         if (image?.status === 2 && item.is_finish === true && image.image_ori?.url) add({ kind: 'image', url: image.image_ori.url });
         if (image && (image.status === 1 || item.is_finish === false)) pending = true;
@@ -326,7 +327,9 @@ export class DoubaoCdpClient implements DoubaoClient {
     const body = requestBody(text, target, this.options.botId, this.options.pluginList, uploaded, this.options.mode);
     let attempts = 1;
     const requestId = JSON.parse(body).option.unique_key as string;
-    const deadline = Date.now() + this.options.timeoutMs;
+    let deadline = Date.now() + this.options.timeoutMs;
+    let progressSequence = 0;
+    let recovered = false;
     const recover = async (error: unknown) => {
       this.options.logger?.warn(`豆包 CDP ${this.options.port} 任务连接断开，重连并读取原任务 ${requestId}，不会重复提交：${errorDetails(error)}`);
       // Runtime.evaluate 超时不一定触发 WebSocket close；先丢弃失效 socket，避免 connect() 误判为已连接。
@@ -354,20 +357,34 @@ export class DoubaoCdpClient implements DoubaoClient {
     const submit = async () => {
       try { await this.evaluate(this.options.mode === "chat" ? buildInjection(body) : buildLocalComputerInjection(body)); }
       catch (error) {
-        if (isRecoverableCdpError(error)) await recover(error);
+        if (isRecoverableCdpError(error)) { await recover(error); recovered = true; }
         else throw new AgentOperationError("DOUBAO_SUBMIT_UNKNOWN", "通过 CDP 提交豆包任务（接收状态未知，未重复提交）", error);
       }
     };
     await submit();
-    while (Date.now() < deadline || signal?.aborted) {
+    while (Date.now() < deadline || signal?.aborted || recovered) {
       // 上游取消只结束等待，页面请求结束前继续占用原队列。
-      await sleep(1000, this.closeController.signal);
+      // 重连耗时可能跨过期限，只额外读取一次，避免漏掉断线期间完成的原任务。
+      const finalRead = recovered && Date.now() >= deadline;
+      if (recovered) recovered = false;
+      else await sleep(1000, this.closeController.signal);
       let result: unknown;
-      try { result = await this.evaluate("window.__mab_doubao_result"); }
+      let progress: { requestId?: string; sequence?: number } | undefined;
+      try {
+        result = await this.evaluate("window.__mab_doubao_result");
+        if (typeof result !== "string" && this.options.mode === "local-computer") progress = await this.evaluate("window.__mab_doubao_progress") as typeof progress;
+      }
       catch (error) {
         if (!isRecoverableCdpError(error)) throw new AgentOperationError("DOUBAO_CDP_READ_FAILED", "通过 CDP 读取豆包任务结果", error);
+        if (finalRead && !signal?.aborted) break;
         await recover(error);
+        recovered = true;
         continue;
+      }
+      // 只按本轮新流事件续期，反复读取同一快照不能延长等待。
+      if (progress?.requestId === requestId && typeof progress.sequence === "number" && Number.isSafeInteger(progress.sequence) && progress.sequence > progressSequence) {
+        progressSequence = progress.sequence;
+        deadline = Date.now() + this.options.timeoutMs;
       }
       if (typeof result !== "string") continue;
       const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean };

@@ -10,7 +10,7 @@
     "botId": { "type": "string", "description": "豆包 bot ID" },
     "mode": { "type": "string", "enum": ["local-computer", "chat"], "default": "local-computer", "description": "默认使用本地电脑任务模式，继承当前桌面登录态的工作区和授权；chat 为纯聊天" },
     "pluginList": { "type": "array", "items": { "type": "string" }, "description": "请求时显式启用的豆包伙伴标识，例如飞书伙伴" },
-    "timeoutMs": { "type": "integer", "minimum": 1000, "description": "等待回复超时时间（毫秒）" },
+    "timeoutMs": { "type": "integer", "minimum": 1000, "description": "等待回复超时时间（毫秒），默认 180000；本地电脑模式按本轮新流事件续期" },
     "token": { "type": "string", "secret": true }
   },
   "additionalProperties": false

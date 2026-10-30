@@ -5,6 +5,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   window.__mab_doubao_controller = controller;
   window.__mab_doubao_read_artifacts = undefined;
   window.__mab_doubao_request_id = body.option.unique_key;
+  let progressSequence = 0;
+  window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: progressSequence };
   window.__mab_doubao_result = null;
   const finish = result => {
     if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify(result);
@@ -90,6 +92,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       }
     };
     for await (const message of handle.subscribe()) {
+      if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: ++progressSequence };
       if (message.conversation_id) conversationId = message.conversation_id;
       if (localIds.has(message.local_message_id) || localIds.has(message.unique_id)) {
         if (message.error_details?.has_error) throw Error('豆包本地电脑任务发送失败');

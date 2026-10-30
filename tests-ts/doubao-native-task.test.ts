@@ -48,6 +48,40 @@ test("豆包客户端默认使用本地电脑，纯聊天需要显式选择", ()
   assert.equal((new DoubaoCdpClient({ mode: "chat" }) as any).options.mode, "chat");
 });
 
+test("豆包本地电脑生成图片持续输出时可跨过三分钟等待并返回图片附件", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const imageUrl = "https://p1-flow-imagex-sign.byteimg.com/long-image.png";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII=", "base64");
+  const page = nativePage({ messages: async function* (value) {
+    yield { ...value.messages[0], message_id: "question", conversation_id: "123" };
+    for (let i = 1; i <= 4; i++) {
+      await new Promise(resolve => setTimeout(resolve, 60_000));
+      yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: `正在生成第 ${i} 步` } } }] };
+    }
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [
+      { content: { text_block: { text: "图片已生成" } } },
+      { block_type: 10084, is_finish: true, content: { rich_media_layout_block: { media: [{ type: 6, creation: { type: 1, image: { status: 2, image_ori: { url: imageUrl } } } }] } } },
+    ] };
+  } });
+  const client = new DoubaoCdpClient({ fetchImpl: async input => {
+    assert.equal(String(input), imageUrl);
+    return new Response(png, { headers: { "content-type": "image/png" } });
+  } }) as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const running = client.complete("生成图片", undefined, undefined, "");
+  void running.catch(() => undefined);
+  for (let i = 0; i < 242; i++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1_000);
+  }
+  const result = await running;
+  assert.equal(result.text, "图片已生成");
+  assert.equal(result.images.length, 1);
+  assert.deepEqual(Buffer.from(result.images[0].data), png);
+  assert.equal(page.sent.length, 1, "持续等待不能重新提交生成任务");
+});
+
 function start(page: ReturnType<typeof nativePage>, conversationId: string) {
   runInNewContext(buildLocalComputerInjection(requestBody("请执行命令", conversationId, "bot", ["feishu"], [], "local-computer")), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
 }
@@ -65,6 +99,8 @@ test("豆包本地电脑请求使用原生模式、工作区、授权和伙伴�
   assert.equal(result.ok, true);
   assert.equal(result.reply, "命令已执行");
   assert.equal(result.conversationId, "real-conversation");
+  assert.equal(page.window.__mab_doubao_progress.requestId, result.requestId);
+  assert.equal(page.window.__mab_doubao_progress.sequence, 2);
   assert.equal(new URL(page.window.__mab_doubao_request_url).origin, "https://www.doubao.com");
   assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
   assert.equal(page.sent.length, 1);
