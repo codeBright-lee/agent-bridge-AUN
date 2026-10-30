@@ -40,6 +40,7 @@ function parseDisabled(text: string | undefined): string[] {
 
 export class SkillStore {
   private readonly options: Options;
+  private warnings: string[] = [];
 
   constructor(private readonly storage: PersonalStorage, options: Options) {
     if (!Array.isArray(options.readDirs) || options.readDirs.length > 8 || options.readDirs.some(dir => typeof dir !== "string" || !dir.trim() || dir.includes("\0") || !isAbsolute(dir) || normalize(dir) !== dir)) throw new Error("技能共享目录须为规范绝对路径且最多 8 个");
@@ -134,6 +135,8 @@ export class SkillStore {
 
   async reload(): Promise<void> { await this.index(); }
 
+  diagnostics(): readonly string[] { return [...this.warnings]; }
+
   private enabled(): void { if (!this.options.enabled) throw new Error("技能功能已关闭"); }
 
   private replaceSkill(current: Readonly<Record<string, string>>, name: string, next: Record<string, string>): Record<string, string> {
@@ -156,6 +159,7 @@ export class SkillStore {
   }
 
   private async index(): Promise<IndexedSkill[]> {
+    this.warnings = [];
     this.enabled();
     const directories = await this.storage.list("skills");
     const disabled = new Set(parseDisabled(await this.storage.read("skills-state.json", 512 * 1024)));
@@ -163,20 +167,20 @@ export class SkillStore {
     for (const directory of directories.filter(entry => entry.directory).slice(0, 50)) {
       let content: string | undefined;
       let meta: string | undefined;
-      try { skillName(directory.name); } catch { continue; }
+      try { skillName(directory.name); } catch { this.warnings.push("个人技能名称无效，已跳过"); continue; }
       try {
         content = await this.storage.read(`skills/${directory.name}/SKILL.md`, MAX_BODY);
         meta = await this.storage.read(`skills/${directory.name}/meta.json`, 4096);
       } catch (error) {
-        if (/个人资料文件大小超过限制|个人资料路径不允许符号链接/.test(error instanceof Error ? error.message : "")) continue;
+        if (/个人资料文件大小超过限制|个人资料路径不允许符号链接|个人资料路径不是目录/.test(error instanceof Error ? error.message : "") || /^(?:ENOTDIR|EACCES|EPERM)$/.test((error as NodeJS.ErrnoException).code ?? "")) { this.warnings.push("个人技能文件不可用，已跳过"); continue; }
         throw error;
       }
-      try { entries.push({ summary: summarize(directory.name, content ?? "", parseMeta(meta)), path: `skills/${directory.name}` }); } catch { continue; }
+      try { entries.push({ summary: summarize(directory.name, content ?? "", parseMeta(meta)), path: `skills/${directory.name}` }); } catch { this.warnings.push("个人技能内容或元数据无效，已跳过"); continue; }
     }
     const seen = new Set<string>();
     for (const configured of this.options.readDirs) {
       let root: string;
-      try { root = await realpath(configured); } catch { continue; }
+      try { root = await realpath(configured); } catch { this.warnings.push("共享目录不可访问，已跳过"); continue; }
       if (seen.has(root)) continue;
       seen.add(root);
       const hash = createHash("sha256").update(root).digest("hex").slice(0, 16);
@@ -187,21 +191,26 @@ export class SkillStore {
         if (++scanned > 4096) throw new Error("共享目录扫描数量超过上限");
         let children: Awaited<ReturnType<typeof boundedEntries>>;
         try { children = await boundedEntries(path); }
-        catch (error) { if (/(?:ENOENT|ENOTDIR|EACCES|EPERM)/.test((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
-        if (children.some(child => child.name === "SKILL.md" && child.file)) {
+        catch (error) { if (/(?:ENOENT|ENOTDIR|EACCES|EPERM)/.test((error as NodeJS.ErrnoException).code ?? "")) { this.warnings.push("共享技能目录不可访问，已跳过"); return; } throw error; }
+        const document = children.find(child => child.name === "SKILL.md");
+        if (document) {
+          if (!document.file) { this.warnings.push("共享技能文件不可用，已跳过"); return; }
           if (++count > 512) throw new Error("共享目录技能数量超过 512 个扫描上限");
           let size: number;
-          try { size = await regularFile(root, join(path, "SKILL.md")); } catch { return; }
+          try { size = await regularFile(root, join(path, "SKILL.md")); } catch { this.warnings.push("共享技能文件不可用，已跳过"); return; }
           bytes += size;
           if (bytes > 8 * 1024 * 1024) throw new Error("共享目录元数据容量超过 8 MiB 上限");
           try {
             const info = metadata(await readSharedFile(root, join(path, "SKILL.md"), MAX_BODY));
             const id = `shared/${hash}/${info.name}`;
             entries.push({ summary: { id, ...info, source: "shared", state: disabled.has(id) ? "disabled" : "active", revision: 0, verified: false }, path, root });
-          } catch { /* 单个损坏技能不影响其他目录项。 */ }
+          } catch { this.warnings.push("共享技能内容或元数据无效，已跳过"); }
         } else if (!classified) for (const child of children.filter(child => child.directory)) await scan(join(path, child.name), true);
       };
-      for (const child of (await boundedEntries(root)).filter(child => child.directory)) await scan(join(root, child.name), false);
+      let children: Awaited<ReturnType<typeof boundedEntries>>;
+      try { children = await boundedEntries(root); }
+      catch (error) { if (/(?:ENOENT|ENOTDIR|EACCES|EPERM)/.test((error as NodeJS.ErrnoException).code ?? "")) { this.warnings.push("共享目录不可访问，已跳过"); continue; } throw error; }
+      for (const child of children.filter(child => child.directory)) await scan(join(root, child.name), false);
     }
     return entries;
   }

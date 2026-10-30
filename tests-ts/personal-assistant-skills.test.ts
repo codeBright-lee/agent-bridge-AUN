@@ -281,3 +281,35 @@ test("YAML 多行和别名可解析，正文自报状态不能冒充宿主证据
   await assert.rejects(store.restore(saved.id), /元数据|上一版/);
   assert.equal((await store.read(saved.id)).revision, 1);
 }));
+
+test("损坏技能和缺失共享目录留下固定诊断，不影响有效条目", async () => fixture(async (dir, storage, store) => {
+  await store.save({ name: "good", content: content("good") }, user);
+  await storage.replaceDirectory("skills/broken", () => ({ files: { "SKILL.md": "隐私正文损坏", "meta.json": "{}" }, result: undefined }));
+  const root = join(dir, "shared-private-path");
+  await shared(root, "shared-good");
+  await shared(root, "shared-broken", "shared-broken", "隐私共享正文损坏");
+  const scanned = new SkillStore(storage, { ...options, readDirs: [root, join(dir, "missing-private-path")] });
+  assert.deepEqual(scanned.diagnostics(), []);
+  assert.deepEqual((await scanned.list()).map(entry => entry.name).sort(), ["good", "shared-good"]);
+  const diagnostics = scanned.diagnostics();
+  assert.equal(diagnostics.length, 3);
+  assert.ok(diagnostics.every(message => /技能|共享目录/.test(message)));
+  assert.doesNotMatch(JSON.stringify(diagnostics), /隐私|shared-private-path|missing-private-path|ENOENT|YAML/);
+  assert.ok(!JSON.stringify(diagnostics).includes(dir));
+  await storage.replaceDirectory("skills/broken", () => ({ files: {}, result: undefined }));
+  await rm(join(root, "shared-broken"), { recursive: true });
+  await mkdir(join(dir, "missing-private-path"));
+  await scanned.reload();
+  assert.equal(scanned.diagnostics().length, 1);
+  assert.equal(diagnostics.length, 3);
+}));
+
+test("共享根目录不是目录时只记录固定诊断", async () => fixture(async (dir, storage) => {
+  const file = join(dir, "private-location.txt");
+  await writeFile(file, "私人正文");
+  const store = new SkillStore(storage, { ...options, readDirs: [file] });
+  await store.reload();
+  assert.deepEqual(await store.list(), []);
+  assert.equal(store.diagnostics().length, 1);
+  assert.doesNotMatch(JSON.stringify(store.diagnostics()), /private-location|私人正文|ENOTDIR/);
+}));
