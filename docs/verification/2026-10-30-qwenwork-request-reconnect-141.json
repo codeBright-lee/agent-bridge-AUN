@@ -1,0 +1,65 @@
+{
+  "host": "m2lih@192.168.31.141",
+  "sshIdentityFile": "~/.ssh/id_ed25519_19216831_99",
+  "result": {
+    "kind": "隔离候选真机测试",
+    "sourceCommit": "a2e71fd",
+    "startedAt": "2026-10-30T08:45:00.199Z",
+    "cases": [
+      {
+        "mode": "handle",
+        "marker": "QW141_RECONNECT_HANDLE_AFB345EF",
+        "reply": "QW141_RECONNECT_HANDLE_AFB345EF",
+        "connects": 1,
+        "completions": 1,
+        "occurrences": 1,
+        "health": {
+          "status": "ready",
+          "details": {
+            "cdpPort": 9228,
+            "httpPort": 0,
+            "restarts": 1,
+            "recovering": false
+          }
+        }
+      },
+      {
+        "mode": "http",
+        "marker": "QW141_RECONNECT_HTTP_6D8951C0",
+        "reply": "QW141_RECONNECT_HTTP_6D8951C0",
+        "connects": 1,
+        "completions": 1,
+        "occurrences": 1,
+        "health": {
+          "status": "ready",
+          "details": {
+            "cdpPort": 9228,
+            "httpPort": 0,
+            "restarts": 2,
+            "recovering": false
+          }
+        }
+      }
+    ],
+    "entrySha256": "b435732fda89aa03689fc6de8fb7e5f9f14a1673504d054115ff5a3b9f39958f",
+    "ok": true,
+    "restoredPreviousView": true,
+    "finishedAt": "2026-10-30T08:45:34.921Z"
+  },
+  "runnerSha256": "dd2121d5edf324815601a21a629e79df84921e41d0478e9ad67ed6601a5ebf28",
+  "candidateArchiveSha256": "0e21d89c6a6fd20c3c63f6dd43722de5240d5666ffa51ffd1674c313569f79e5",
+  "installedPlugin": {
+    "version": "1.0.27",
+    "entrySha256": "a784da6d5aee8a9e59ca356c89cd192b990d99cd8c1d888661433b2970d3a2f1",
+    "hasEnsureConnected": false
+  },
+  "daemonHealth": {
+    "status": "ready",
+    "details": {
+      "cdpPort": 9228,
+      "httpPort": 17893,
+      "restarts": 0,
+      "recovering": false
+    }
+  }
+}
