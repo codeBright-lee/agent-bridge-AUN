@@ -8,6 +8,8 @@ import { createRemoteAbilityClient } from "./remote-ability";
 import { createOwnerContextStore, type OwnerContextStore } from "./owner-context";
 import { claudeCliCompletion, responseSchema } from "./claude-cli-model";
 import { PersonalAssistantSessionMemory } from "./session-memory";
+import { LearningRuntime, learningOptions } from "./learning-runtime";
+import { executeLearningCommand, parseLearningCommand } from "./learning-commands";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
@@ -40,6 +42,7 @@ interface Config {
 
 interface RequestWithManagement extends AgentRequest { readonly management?: RequestManagement }
 interface MinimalContext {
+  dataDir?: string;
   config: Readonly<Record<string, unknown>>;
   logger?: PluginLogger;
   callModelProvider?: PluginContext["callModelProvider"];
@@ -62,6 +65,7 @@ export class PersonalAssistantPlugin {
     this.context = context;
     const config = context.config as Config;
     try {
+      learningOptions(context.config, context.dataDir);
       const endpoint = validEndpoint(config.endpoint);
       if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(value => value === "*" || isPluginId(value))) throw new Error("allowedPeers 或 allowedAgents 配置无效");
       if (config.modelProvider !== undefined && !["openai", "claude-cli", "plugin"].includes(config.modelProvider)) throw new Error("不支持该模型来源");
@@ -91,7 +95,7 @@ export class PersonalAssistantPlugin {
         ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
         : undefined;
       this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
-      this.context = { config: context.config, logger: context.logger, callModelProvider };
+      this.context = { config: context.config, dataDir: context.dataDir, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
     } catch (error) {
@@ -123,7 +127,8 @@ export class PersonalAssistantPlugin {
   async handle(request: AgentRequest): Promise<AgentResponse> {
     const management = (request as RequestWithManagement).management;
     if (!management) return { text: "请通过已授权的 AUN 身份访问管理能力。" };
-    const command = parseExplicitCommand(request.task);
+    const learningCommand = parseLearningCommand(request.task);
+    const command = learningCommand ? undefined : parseExplicitCommand(request.task);
     if (command?.kind === "invalid") return { text: "不支持该管理命令，请检查命令格式后重试。" };
     if (command?.kind === "sessions") {
       try { return { text: await management.runSessionCommand(command.command) }; }
@@ -150,6 +155,19 @@ export class PersonalAssistantPlugin {
       try { return { text: safeJson(await management.bindAunIdentity({ aid: command.aid, agentId: command.agentId, replace: command.replace })) }; }
       catch { return { text: "AUN 身份绑定失败，请检查身份、目标和权限。" }; }
     }
+    let learning: LearningRuntime;
+    try { learning = await LearningRuntime.create(management, request.signal, learningOptions(this.context?.config ?? {}, this.context?.dataDir), request.task, request.sessionId ?? randomUUID()); }
+    catch { return { text: "个人技能与习惯暂不可用，请检查配置和当前请求权限。" }; }
+    let modelTask = request.task;
+    let skillContext: string | undefined;
+    if (learningCommand) {
+      try {
+        const result = await executeLearningCommand(learningCommand, learning);
+        if (result.text !== undefined) return { text: result.text };
+        modelTask = result.modelTask ?? request.task;
+        skillContext = result.skillContext;
+      } catch (error) { return { text: error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message) ? error.message : "个人技能与习惯命令执行失败，请检查配置和权限。" }; }
+    }
     if (!this.client || this.state !== "ready") return { text: "个人助理模型尚未配置，暂时无法处理请求。" };
     const attachments: AgentAttachment[] = [];
     const scopedManagement: RequestManagement = { ...management, callAgent: async (id, task) => {
@@ -168,11 +186,11 @@ export class PersonalAssistantPlugin {
     try {
       let context: string | undefined;
       try {
-        const ownerContext = await this.ownerContext?.get();
+        const ownerContext = learning.isExplicitLearning ? undefined : await this.ownerContext?.get();
         if (ownerContext) context = `读取状态：${ownerContext.status}；缓存年龄：${ownerContext.ageMs} 毫秒。\n${ownerContext.content}`;
       } catch { /* 共享资料不可用时保留常规助理能力 */ }
       const modelSessionId = sessionKey;
-      const result = await this.client.complete(request.task, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId);
+      const result = await this.client.complete(modelTask, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId, { system: skillContext, runtime: learning });
       this.context?.logger?.info("个人助理请求完成", { requestId, provider, durationMs: Date.now() - startedAt });
       return { text: result, ...(attachments.length ? { attachments } : {}) };
     }

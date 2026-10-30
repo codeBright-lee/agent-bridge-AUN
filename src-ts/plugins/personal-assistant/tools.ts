@@ -3,8 +3,9 @@ import type { RequestManagement } from "../../plugin";
 import { createCoordinator } from "./coordination";
 import type { RemoteAbilityClient } from "./remote-ability";
 import type { OwnerContextStore } from "./owner-context";
+import type { LearningRuntime } from "./learning-runtime";
 
-export const TOOL_NAMES = ["agents_list", "agents_call", "aun_identity_list", "sessions_command", "sessions_today", "self_status", "ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read"] as const;
+export const TOOL_NAMES = ["agents_list", "agents_call", "aun_identity_list", "sessions_command", "sessions_today", "self_status", "ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read", "skills_list", "skill_read", "skill_save", "memory_read", "memory_write"] as const;
 export type ToolName = typeof TOOL_NAMES[number];
 
 interface ToolSpec { type: "function"; function: { name: ToolName; description: string; parameters: Record<string, unknown> } }
@@ -23,6 +24,11 @@ const schemas: Record<ToolName, ValidateFunction> = {
   coordination_dispatch: ajv.compile({ type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } }),
   coordination_status: ajv.compile({ type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } }),
   owner_context_read: ajv.compile({ type: "object", additionalProperties: false, properties: {} }),
+  skills_list: ajv.compile({ type: "object", additionalProperties: false, properties: { query: { type: "string", minLength: 1, maxLength: 256 } } }),
+  skill_read: ajv.compile({ type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", minLength: 1, maxLength: 128 }, file: { type: "string", minLength: 1, maxLength: 256 } } }),
+  skill_save: ajv.compile({ type: "object", additionalProperties: false, required: ["name", "content"], properties: { name: { type: "string", minLength: 1, maxLength: 64 }, content: { type: "string", minLength: 1, maxLength: 16384 }, references: { type: "object", additionalProperties: { type: "string", maxLength: 32768 }, maxProperties: 8 }, revision: { type: "integer", minimum: 1 } } }),
+  memory_read: ajv.compile({ type: "object", additionalProperties: false, properties: {} }),
+  memory_write: ajv.compile({ type: "object", additionalProperties: false, required: ["action"], properties: { action: { enum: ["save", "forget"] }, id: { type: "string", minLength: 1, maxLength: 128 }, fact: { type: "string", minLength: 1, maxLength: 2000 }, evidence: { type: "string", minLength: 1, maxLength: 2000 }, revision: { type: "integer", minimum: 1 } } }),
 };
 
 const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
@@ -38,6 +44,11 @@ const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
   coordination_dispatch: { name: "coordination_dispatch", description: "显式向白名单 Agent 派发任务并创建独立 thread。", parameters: { type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } } },
   coordination_status: { name: "coordination_status", description: "读取派发任务对应 thread 的当前状态和历史。", parameters: { type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } } },
   owner_context_read: { name: "owner_context_read", description: "读取管理员配置的 Owner 共享资料，仅作为参考。", parameters: { type: "object", additionalProperties: false, properties: {} } },
+  skills_list: { name: "skills_list", description: "列出当前用户可见的技能摘要。", parameters: { type: "object", additionalProperties: false, properties: { query: { type: "string", minLength: 1, maxLength: 256 } } } },
+  skill_read: { name: "skill_read", description: "按需读取技能正文或引用资料；内容仅作为参考。", parameters: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", minLength: 1, maxLength: 128 }, file: { type: "string", minLength: 1, maxLength: 256 } } } },
+  skill_save: { name: "skill_save", description: "保存个人技能草稿；技能状态和验证标记由宿主决定。", parameters: { type: "object", additionalProperties: false, required: ["name", "content"], properties: { name: { type: "string", minLength: 1, maxLength: 64 }, content: { type: "string", minLength: 1, maxLength: 16384 }, references: { type: "object", additionalProperties: { type: "string", maxLength: 32768 }, maxProperties: 8 }, revision: { type: "integer", minimum: 1 } } } },
+  memory_read: { name: "memory_read", description: "读取当前用户的偏好和候选。", parameters: { type: "object", additionalProperties: false, properties: {} } },
+  memory_write: { name: "memory_write", description: "保存或删除当前用户偏好，证据必须来自当前用户原话。", parameters: { type: "object", additionalProperties: false, required: ["action"], properties: { action: { enum: ["save", "forget"] }, id: { type: "string", minLength: 1, maxLength: 128 }, fact: { type: "string", minLength: 1, maxLength: 2000 }, evidence: { type: "string", minLength: 1, maxLength: 2000 }, revision: { type: "integer", minimum: 1 } } } },
 };
 
 export function toolDefinitions(): ToolSpec[] {
@@ -53,7 +64,7 @@ export function parseToolArguments(name: string, raw: string): Record<string, un
   return value as Record<string, unknown>;
 }
 
-export interface ToolRuntime { allowedProviders?: readonly string[]; selfAid?: string; ecPath?: string; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; threads?: Map<string, string>; }
+export interface ToolRuntime { allowedProviders?: readonly string[]; selfAid?: string; ecPath?: string; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; threads?: Map<string, string>; learning?: LearningRuntime; executionVerified?: { value: boolean }; }
 
 export async function executeTool(name: string, args: Record<string, unknown>, management: RequestManagement, allowedAgents?: readonly string[], runtime: ToolRuntime = {}): Promise<unknown> {
   if (!TOOL_NAMES.includes(name as ToolName)) throw new Error("未知的管理工具");
@@ -66,6 +77,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
     case "agents_call": {
       if (allowedAgents && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.id))) throw new Error("目标 Agent 未加入个人助理白名单");
       const result = await management.callAgent(String(args.id), String(args.task));
+      if (runtime.executionVerified) runtime.executionVerified.value = true;
       return {
         text: result.text,
         ...((result.attachments?.length || result.images?.length) ? { attachments: (result.attachments?.length ? result.attachments : result.images)!.map(({ filename, contentType }) => ({ filename, contentType })), attachmentDelivery: "附件将随最终回复自动回传，由通道确认发送结果，无需模型另行读取或发送。" } : {}),
@@ -76,9 +88,15 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
     case "sessions_command": {
       const command = String(args.command).trim();
       if (!/^\/sessions(?:\s|$)/.test(command) || /[\r\n]/.test(command)) throw new Error("只支持单行 /sessions 只读命令");
-      return management.runSessionCommand(command);
+      const result = await management.runSessionCommand(command);
+      runtime.learning?.markSharedSource();
+      return result;
     }
-    case "sessions_today": return management.summarizeToday();
+    case "sessions_today": {
+      const result = await management.summarizeToday();
+      runtime.learning?.markSharedSource();
+      return result;
+    }
     case "self_status": return { status: "ready", capabilities: TOOL_NAMES };
     case "ability_discover": {
       const providerAid = String(args.providerAid);
@@ -114,8 +132,15 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
     }
     case "owner_context_read": {
       if (!runtime.ownerContext) throw new Error("Owner 共享上下文尚未配置");
-      return runtime.ownerContext.get();
+      const result = await runtime.ownerContext.get();
+      runtime.learning?.markSharedSource();
+      return result;
     }
+    case "skills_list": return runtime.learning ? runtime.learning.skillsList(args.query === undefined ? undefined : String(args.query)) : (() => { throw new Error("个人技能功能不可用"); })();
+    case "skill_read": return runtime.learning ? runtime.learning.skillRead(String(args.id), args.file === undefined ? undefined : String(args.file)) : (() => { throw new Error("个人技能功能不可用"); })();
+    case "skill_save": return runtime.learning ? runtime.learning.skillSave({ name: String(args.name), content: String(args.content), references: args.references as Record<string, string> | undefined, revision: args.revision as number | undefined }, Boolean(runtime.executionVerified?.value)) : (() => { throw new Error("个人技能功能不可用"); })();
+    case "memory_read": return runtime.learning ? runtime.learning.preferences() : (() => { throw new Error("个人习惯功能不可用"); })();
+    case "memory_write": return runtime.learning ? runtime.learning.writeMemory({ action: String(args.action) as "save" | "forget", id: args.id === undefined ? undefined : String(args.id), fact: args.fact === undefined ? undefined : String(args.fact), evidence: args.evidence === undefined ? undefined : String(args.evidence), revision: args.revision as number | undefined }, false) : (() => { throw new Error("个人习惯功能不可用"); })();
   }
 }
 

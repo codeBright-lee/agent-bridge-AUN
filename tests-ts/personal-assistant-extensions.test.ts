@@ -21,7 +21,8 @@ test("协调派活要求核心可用状态、Agent 白名单和绑定 AID 同时
   const args = { agentId: "worker", aid: "worker.agentid.cn", task: "执行工作" };
   await assert.rejects(executeTool("coordination_dispatch", args, management, [], { selfAid: "assistant.agentid.cn" }), /白名单/);
   await assert.rejects(executeTool("coordination_dispatch", { ...args, aid: "other.agentid.cn" }, management, ["worker"], { selfAid: "assistant.agentid.cn" }), /不可派活/);
-  assert.deepEqual(toolDefinitions().map((tool) => tool.function.name).slice(-6), ["ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read"]);
+  const names = toolDefinitions().map((tool) => tool.function.name);
+  assert.deepEqual(names.slice(names.indexOf("ability_discover"), names.indexOf("owner_context_read") + 1), ["ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read"]);
 });
 
 test("thread 状态查询只允许当前插件进程已派发的 thread", async () => {
