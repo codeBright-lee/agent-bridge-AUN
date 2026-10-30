@@ -1,0 +1,33 @@
+# 个人助理技能与用户习惯验证记录
+
+验证日期：2026-10-30。运行环境：Node.js v22.22.2、npm。本记录对应分支 `feat/personal-assistant-extensions`，核心版本 `1.0.76`、个人助理插件包 `agent-bridge-pa@1.0.5`。
+
+本分支按[实现计划](../superpowers/plans/2026-10-30-personal-assistant-skills-memory.md)由多子 agent 并行实现后顺序集成。原协调进程在任务五集成前中断；本次接续将任务五提交 `4a0c919`（运行接入）和技能分支收尾 `4eb7623`（引用路径深度限制）cherry-pick 回集成分支，并补齐任务六的分发验证与本记录。两个 cherry-pick 均无冲突，集成分支未混入主工作区改动。
+
+## 自动化验证
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run build` | TypeScript 编译通过 |
+| 专项测试：`node --test` 依次运行 `personal-assistant-learning`、`personal-assistant-personal-storage`、`personal-assistant-preferences`、`personal-assistant-skills`、`personal-assistant-extensions`、`plugin-manager`、`personal-assistant` | 121/121 通过、0 失败 |
+| `npm test`（含完整构建） | 927 项：923 通过、4 跳过、0 失败 |
+| `npm run build:packages` | 插件包构建通过 |
+| `npm pack`（`packages/personal-assistant`，在隔离临时目录） | `agent-bridge-pa-1.0.5.tgz`，21 个文件；包含 `learning-commands.js`、`learning-runtime.js`、`personal-storage.js`、`preference-memory.js`、`skill-files.js`、`skill-store.js` 等新增模块及 manifest、schema、README；无本地配置或 `node_modules` |
+| 隔离目录安装加载（`/tmp` 独立工程 `npm install` 本地 tgz） | 入口正常加载，`PersonalAssistantPlugin`、`learning-commands`、`learning-runtime`、`PersonalStorage`、`PreferenceMemory`、`SkillStore` 均可访问；manifest 版本 `1.0.5` 与包一致；schema 含 `skills`（enabled/learnMode/readDirs）与 `memory`（mode）；依赖声明 `yaml@2.9.1` |
+| 无模型命令冒烟（安装产物直接调用） | `memory set` 路径写入并读出 active 条目；`skill save` 生成 `personal/daily-summary` 草稿，`enable` 后 `read` 内容一致 |
+| `git diff --check` | 通过 |
+
+`npm test` 的 4 个跳过项均为仓库既有的 Windows 专用测试，当前 Linux 环境按原设计跳过。
+
+## 覆盖的个人助理路径
+
+- 请求级可信调用者：有效 AUN 请求返回真实 Peer，正文伪造 Peer 无效；请求结束、撤权、取消、重载后拒绝。
+- 私有存储：按 Peer 哈希隔离用户目录，跨实例写队列、路径穿越与符号链接拒绝、容量上限、损坏文件固定中文错误、取消后不落盘、失败保留旧内容。
+- 偏好保存：明确表述直接生效、推断为候选，修订号并发控制，候选确认与忘记，跨用户互不可见。
+- 技能库：YAML frontmatter 校验、引用路径限制（含深度 5 段限制）、共享目录只读扫描、跨用户停用、上一版保存与恢复、`draft/auto/off` 学习模式。
+- 运行接入：五个新模型工具（`skills_list`、`skill_read`、`skill_save`、`memory_read`、`memory_write`）复用原六轮八次循环；工具参数拒绝指定用户、路径根和验证状态；`/assistant memory`、`/assistant skill` 确定性命令无需模型；`/new`、重载、更换模型来源后资料保留。
+- ABWeb 配置：原配置对话框新增“技能与习惯”字段，PATCH 仅提交改变项，不回传脱敏密钥。
+
+## 未执行
+
+未连接真实 AUN Gateway、真实模型服务或 `skills.readDirs` 指向的真实共享目录；未在 Windows 或指定测试主机运行；未发布 npm 包，未部署 `.246`，未合并到 `main`，未推送远程。`learnMode: "auto"` 的真实执行验证依赖实际工具成功结果，目前仅由本地可控模型测试覆盖。

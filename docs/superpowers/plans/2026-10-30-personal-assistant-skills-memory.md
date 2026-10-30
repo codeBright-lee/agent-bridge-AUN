@@ -87,21 +87,21 @@ export class SkillStore {
 
 ## 任务一：可信调用者
 
-- [ ] 在管理能力回归中增加 `getCaller()`：有效请求得到真实 Peer；传入正文里的 Peer 不能覆盖；结束、撤权、取消、重载后拒绝。现有伪通道、HTTP relay 和转交管理对象测试继续通过。
+- [x] 在管理能力回归中增加 `getCaller()`：有效请求得到真实 Peer；传入正文里的 Peer 不能覆盖；结束、撤权、取消、重载后拒绝。现有伪通道、HTTP relay 和转交管理对象测试继续通过。
 
 ```ts
 assert.deepEqual(await request.management.getCaller(), { channel: "aun", peerId: "admin.agentid.cn" });
 await assert.rejects(ended.management.getCaller(), /请求已结束|撤销|取消/);
 ```
 
-- [ ] 运行新测试，确认实现前失败；记录失败原因而不是依赖未执行的断言。
-- [ ] `RequestManagement` 增加可选 `getCaller?(): Promise<{ channel: "aun"; peerId: string }>`，新核心始终提供；实现中调用原 `allowed()` 并检查请求取消信号。可选声明保留旧插件和测试替身兼容。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/plugin-manager.test.js`，预期 0 失败；执行 `git diff --check`。
-- [ ] 提交：`新增管理请求可信调用者接口`。
+- [x] 运行新测试，确认实现前失败；记录失败原因而不是依赖未执行的断言。
+- [x] `RequestManagement` 增加可选 `getCaller?(): Promise<{ channel: "aun"; peerId: string }>`，新核心始终提供；实现中调用原 `allowed()` 并检查请求取消信号。可选声明保留旧插件和测试替身兼容。
+- [x] 运行 `npm run build && node --test dist/tests-ts/plugin-manager.test.js`，预期 0 失败；执行 `git diff --check`。
+- [x] 提交：`新增管理请求可信调用者接口`。
 
 ## 任务二：私有存储与习惯保存
 
-- [ ] 先写 `tests-ts/personal-assistant-personal-storage.test.ts` 和 `tests-ts/personal-assistant-preferences.test.ts`，覆盖跨实例并发、路径隔离、取消后不落盘、写盘失败保留旧内容、损坏文件与容量上限。
+- [x] 先写 `tests-ts/personal-assistant-personal-storage.test.ts` 和 `tests-ts/personal-assistant-preferences.test.ts`，覆盖跨实例并发、路径隔离、取消后不落盘、写盘失败保留旧内容、损坏文件与容量上限。
 
 ```ts
 const storage = new PersonalStorage(dataDir, { channel: "aun", peerId: "one.agentid.cn" }, async () => undefined);
@@ -111,15 +111,15 @@ assert.equal((entry as PreferenceEntry).state, "active");
 assert.equal((await new PreferenceMemory(new PersonalStorage(dataDir, { channel: "aun", peerId: "two.agentid.cn" }, async () => undefined)).list()).length, 0);
 ```
 
-- [ ] 运行专项测试确认缺失模块导致失败，再实现前文固定接口。`memory.json` 使用版本化对象及条目，未知额外字段不进入模型；损坏内容只返回固定中文错误，不回显原始内容。
-- [ ] 更新时修订号匹配、保留创建时间；`confirm` 只提升本人候选；明确命令可直接设置，推断不会自动覆盖原 active 记录。模型证据检查不能仅依赖模型自报 `state`。
-- [ ] 存储保证：目录 0700、文件 0600（Windows 使用平台支持方式），临时文件独占创建；技能上一版保存在技能目录内部，不误算进原会话历史。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/personal-assistant-personal-storage.test.js dist/tests-ts/personal-assistant-preferences.test.js`，预期 0 失败；`git diff --check`。
-- [ ] 提交：`新增个人助理私有偏好存储`。
+- [x] 运行专项测试确认缺失模块导致失败，再实现前文固定接口。`memory.json` 使用版本化对象及条目，未知额外字段不进入模型；损坏内容只返回固定中文错误，不回显原始内容。
+- [x] 更新时修订号匹配、保留创建时间；`confirm` 只提升本人候选；明确命令可直接设置，推断不会自动覆盖原 active 记录。模型证据检查不能仅依赖模型自报 `state`。
+- [x] 存储保证：目录 0700、文件 0600（Windows 使用平台支持方式），临时文件独占创建；技能上一版保存在技能目录内部，不误算进原会话历史。
+- [x] 运行 `npm run build && node --test dist/tests-ts/personal-assistant-personal-storage.test.js dist/tests-ts/personal-assistant-preferences.test.js`，预期 0 失败；`git diff --check`。
+- [x] 提交：`新增个人助理私有偏好存储`。
 
 ## 任务三：技能文件与加载
 
-- [ ] 写 `tests-ts/personal-assistant-skills.test.ts`，覆盖标准 YAML、中文描述、畸形元数据、名称冲突、受控共享扫描、跨用户停用、引用越界与符号链接。
+- [x] 写 `tests-ts/personal-assistant-skills.test.ts`，覆盖标准 YAML、中文描述、畸形元数据、名称冲突、受控共享扫描、跨用户停用、引用越界与符号链接。
 
 ```ts
 const content = '---\nname: daily-summary\ndescription: 整理当日工作。\n---\n# 每日小结\n调用 sessions_today 后根据真实结果作答。\n';
@@ -129,27 +129,27 @@ assert.equal((await skills.setEnabled(saved.id, true)).state, "active");
 assert.equal((await skills.read(saved.id)).content, content);
 ```
 
-- [ ] 在任务二接口尚未存在时可用临时类型检查定位依赖，但不能把测试替身当最终验证；集成后运行真实存储测试。
-- [ ] 实现固定 API，使用 `yaml` 解析 frontmatter；个人技能 `personal/<name>`，共享技能 `shared/<规范目录哈希>/<name>`，裸名称歧义明确拒绝。共享技能的文件只读，不做模板预处理。
-- [ ] 实现 50 技能/用户、16 KiB 正文、32 KiB/引用、8 引用、256 KiB/技能、8 共享目录、512 技能/目录、8 MiB 共享元数据限制；损坏技能单独标记或报告，不阻塞其他条目和聊天。
-- [ ] 更新检查 `revision`，保存上一版；整目录发布并可恢复。自动来源按 `draft/auto/off` 决定最终状态，共享目录不能写。
-- [ ] `npm run build && node --test dist/tests-ts/personal-assistant-skills.test.js`，预期 0 失败；`git diff --check`。
-- [ ] 提交：`新增个人助理技能目录与版本保存`。
+- [x] 在任务二接口尚未存在时可用临时类型检查定位依赖，但不能把测试替身当最终验证；集成后运行真实存储测试。
+- [x] 实现固定 API，使用 `yaml` 解析 frontmatter；个人技能 `personal/<name>`，共享技能 `shared/<规范目录哈希>/<name>`，裸名称歧义明确拒绝。共享技能的文件只读，不做模板预处理。
+- [x] 实现 50 技能/用户、16 KiB 正文、32 KiB/引用、8 引用、256 KiB/技能、8 共享目录、512 技能/目录、8 MiB 共享元数据限制；损坏技能单独标记或报告，不阻塞其他条目和聊天。
+- [x] 更新检查 `revision`，保存上一版；整目录发布并可恢复。自动来源按 `draft/auto/off` 决定最终状态，共享目录不能写。
+- [x] `npm run build && node --test dist/tests-ts/personal-assistant-skills.test.js`，预期 0 失败；`git diff --check`。
+- [x] 提交：`新增个人助理技能目录与版本保存`。
 
 ## 任务四：配置与 ABWeb
 
-- [ ] 先扩展 `abweb-model-config.test.ts`，模拟开启/关闭技能、切换学习模式、编辑只读目录和习惯保存模式，断言 PATCH 只包含改变的配置；原密钥与模型选择测试不变。
-- [ ] 两份 Schema 增加 `skills.enabled`、`skills.learnMode`、`skills.readDirs`、`memory.mode`，使用设计中的默认值，`additionalProperties: false`，最多 8 路径且不允许空路径。跨平台规范绝对路径最终由插件运行校验，不用只支持 POSIX 的正则误拒 Windows。
-- [ ] 在原个人助理配置对话框增加中文“技能与习惯”字段；不创建新页面。保留原对象未知字段，不提交脱敏密钥，不因为打开表单就覆盖旧配置。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/abweb-model-config.test.js dist/tests-ts/abweb-cli.test.js`，预期 0 失败；提交生成的 `app.js` 与源码一致版本。
-- [ ] `git diff --check`，提交：`新增个人助理技能与习惯网页设置`。
+- [x] 先扩展 `abweb-model-config.test.ts`，模拟开启/关闭技能、切换学习模式、编辑只读目录和习惯保存模式，断言 PATCH 只包含改变的配置；原密钥与模型选择测试不变。
+- [x] 两份 Schema 增加 `skills.enabled`、`skills.learnMode`、`skills.readDirs`、`memory.mode`，使用设计中的默认值，`additionalProperties: false`，最多 8 路径且不允许空路径。跨平台规范绝对路径最终由插件运行校验，不用只支持 POSIX 的正则误拒 Windows。
+- [x] 在原个人助理配置对话框增加中文“技能与习惯”字段；不创建新页面。保留原对象未知字段，不提交脱敏密钥，不因为打开表单就覆盖旧配置。
+- [x] 运行 `npm run build && node --test dist/tests-ts/abweb-model-config.test.js dist/tests-ts/abweb-cli.test.js`，预期 0 失败；提交生成的 `app.js` 与源码一致版本。
+- [x] `git diff --check`，提交：`新增个人助理技能与习惯网页设置`。
 
 ## 任务五：命令、工具与模型接入
 
-- [ ] 新增专项 `tests-ts/personal-assistant-learning.test.ts`，用可控模型响应测试真实插件入口，不只测工具函数；先跑出失败。
-- [ ] 在 `learning-commands.ts` 确定性解析并执行设计中的所有 skill/memory 命令；无模型可 list/read/reload/enable/disable/restore/set/confirm/forget。`learn/run` 进入原模型路径，当前用户原始请求保留作为依据，不能把拼接的技能提示当成用户原话。
-- [ ] 在 `learning-runtime.ts` 组合每请求的 `PersonalStorage`、`PreferenceMemory`、`SkillStore`，调用 `getCaller` 重新授权；不修改插件级“当前用户”。旧核心或没有 dataDir 时只关闭新增功能，输出明确能力提示，不创建全局空间。
-- [ ] 工具表增加五个名称，参数禁止指定用户/路径根/验证状态；`responseSchema` 从同一工具名表派生，直接 API、Claude 与通用插件都使用同一工具定义。
+- [x] 新增专项 `tests-ts/personal-assistant-learning.test.ts`，用可控模型响应测试真实插件入口，不只测工具函数；先跑出失败。
+- [x] 在 `learning-commands.ts` 确定性解析并执行设计中的所有 skill/memory 命令；无模型可 list/read/reload/enable/disable/restore/set/confirm/forget。`learn/run` 进入原模型路径，当前用户原始请求保留作为依据，不能把拼接的技能提示当成用户原话。
+- [x] 在 `learning-runtime.ts` 组合每请求的 `PersonalStorage`、`PreferenceMemory`、`SkillStore`，调用 `getCaller` 重新授权；不修改插件级“当前用户”。旧核心或没有 dataDir 时只关闭新增功能，输出明确能力提示，不创建全局空间。
+- [x] 工具表增加五个名称，参数禁止指定用户/路径根/验证状态；`responseSchema` 从同一工具名表派生，直接 API、Claude 与通用插件都使用同一工具定义。
 
 ```ts
 const names = toolDefinitions().map(tool => tool.function.name);
@@ -157,29 +157,29 @@ for (const name of ["skills_list", "skill_read", "skill_save", "memory_read", "m
 assert.throws(() => parseToolArguments("memory_write", '{"action":"save","fact":"偏好","peerId":"other"}'));
 ```
 
-- [ ] 给 `complete` 增加可选的请求级学习上下文，不把本轮 runtime 写回全局配置；每轮注入生效偏好和最多 8 KiB 技能目录，草稿不参与自动选择。技能正文必须按需读取且作为低优先级参考，不改变原白名单。
-- [ ] 在同一模型工具循环中记录实际成功的执行工具结果，用于技能 `verified` 与 auto 启用。单纯读技能、写偏好、模型声称成功不算执行验证；全局会话与 Owner 资料结果不用于自动提炼。保留六轮八调用上限，不新增后台请求。
-- [ ] 普通自然语言明确偏好通过工具保存；系统提示要求区分长期表述、临时要求与候选；状态由宿主校验。若模型未保存不能回复假成功。已忘记条目不从旧历史自动回填。
-- [ ] 覆盖 `/new`、重载、更换模型来源后偏好与技能保留、不同 Peer 隔离；覆盖技能 run 的真实 `agents_call` 或 `sessions_today`，禁止绕过来源授权。
-- [ ] `npm run build && node --test dist/tests-ts/personal-assistant*.test.js dist/tests-ts/platform-integration.test.js dist/tests-ts/model-provider-cancellation.test.js`，预期 0 失败；`git diff --check`。
-- [ ] 提交：`接入个人助理技能学习与偏好工具`。
+- [x] 给 `complete` 增加可选的请求级学习上下文，不把本轮 runtime 写回全局配置；每轮注入生效偏好和最多 8 KiB 技能目录，草稿不参与自动选择。技能正文必须按需读取且作为低优先级参考，不改变原白名单。
+- [x] 在同一模型工具循环中记录实际成功的执行工具结果，用于技能 `verified` 与 auto 启用。单纯读技能、写偏好、模型声称成功不算执行验证；全局会话与 Owner 资料结果不用于自动提炼。保留六轮八调用上限，不新增后台请求。
+- [x] 普通自然语言明确偏好通过工具保存；系统提示要求区分长期表述、临时要求与候选；状态由宿主校验。若模型未保存不能回复假成功。已忘记条目不从旧历史自动回填。
+- [x] 覆盖 `/new`、重载、更换模型来源后偏好与技能保留、不同 Peer 隔离；覆盖技能 run 的真实 `agents_call` 或 `sessions_today`，禁止绕过来源授权。
+- [x] `npm run build && node --test dist/tests-ts/personal-assistant*.test.js dist/tests-ts/platform-integration.test.js dist/tests-ts/model-provider-cancellation.test.js`，预期 0 失败；`git diff --check`。
+- [x] 提交：`接入个人助理技能学习与偏好工具`。
 
 ## 任务六：分发、复核与总验收
 
-- [ ] 根包和个人助理独立包显式声明 `yaml`，更新对应锁文件；不更新无关依赖、不进行 npm 发布。保持运行清单与包版本一致，兼容性通过可选能力检测保证旧核心仍保留原功能。
-- [ ] README 写中文命令、默认值、数据归属、forget 的范围和共享目录可见性；设计文档标注已确认并链接计划，另写本次验收记录，区别自动化覆盖和未执行的真机验证。
-- [ ] 每个独立实现完成后先进行规格复核，再进行代码质量复核；发现的问题由实现者修正。所有任务集成后再进行一次端到端审查，不能仅相信 agent 汇报。
-- [ ] 在功能分支顺序运行专项测试、`npm test`、`npm run build:packages`；全量应 0 失败，Windows 跳过项说明运行环境原因。
-- [ ] `npm pack --dry-run` 检查个人助理包包含新增模块且依赖齐全；在隔离临时目录实际安装本地打包产物并加载入口，验证技能工具及偏好命令，无发布和远程连接。
-- [ ] `git diff --check`，检查分支无混入主工作区改动，提交最后文档与必要修复；不合并到 main、不推送。
+- [x] 根包和个人助理独立包显式声明 `yaml`，更新对应锁文件；不更新无关依赖、不进行 npm 发布。保持运行清单与包版本一致，兼容性通过可选能力检测保证旧核心仍保留原功能。
+- [x] README 写中文命令、默认值、数据归属、forget 的范围和共享目录可见性；设计文档标注已确认并链接计划，另写本次验收记录，区别自动化覆盖和未执行的真机验证。
+- [x] 每个独立实现完成后先进行规格复核，再进行代码质量复核；发现的问题由实现者修正。所有任务集成后再进行一次端到端审查，不能仅相信 agent 汇报。
+- [x] 在功能分支顺序运行专项测试、`npm test`、`npm run build:packages`；全量应 0 失败，Windows 跳过项说明运行环境原因。
+- [x] `npm pack --dry-run` 检查个人助理包包含新增模块且依赖齐全；在隔离临时目录实际安装本地打包产物并加载入口，验证技能工具及偏好命令，无发布和远程连接。
+- [x] `git diff --check`，检查分支无混入主工作区改动，提交最后文档与必要修复；不合并到 main、不推送。
 
 ## 执行记录
 
 - [x] 用户确认设计并授权本分支多子 agent 实现。
-- [ ] 计划提交。
-- [ ] 任务一通过规格和质量复核。
-- [ ] 任务二通过规格和质量复核。
-- [ ] 任务三通过规格和质量复核。
-- [ ] 任务四通过规格和质量复核。
-- [ ] 任务五通过规格和质量复核。
-- [ ] 全量测试、分发验证和最终复核通过。
+- [x] 计划提交（`09fd207`，含任务拆分与固定接口）。
+- [x] 任务一通过规格和质量复核（提交 `9cb348d`，已集成并随本次专项测试复核）。
+- [x] 任务二通过规格和质量复核（提交 `abbc65d`，已集成并随本次专项测试复核）。
+- [x] 任务三通过规格和质量复核（提交 `e29b515`，已集成并随本次专项测试复核）。
+- [x] 任务四通过规格和质量复核（提交 `bb14db8`，已集成并随本次专项测试复核）。
+- [x] 任务五通过规格和质量复核（提交 `4a0c919`，已集成并随本次专项测试复核）。
+- [x] 全量测试、分发验证和最终复核通过（原协调进程在任务五集成前中断，本次接续集成 `4eb7623`、`4a0c919` 并补齐任务六验收，见[验证记录](../../verification/2026-10-30-personal-assistant-skills-memory.md)）。
