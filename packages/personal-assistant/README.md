@@ -66,3 +66,50 @@ mab aun bind assistant.agentid.cn personal-assistant
 个人助理仅支持文本输入。模型端点必须是本地管理员配置的 HTTPS 或 HTTP 地址，插件禁止跟随重定向；模型响应和工具结果都有大小及调用次数限制。
 
 子 Agent 返回的真实附件随个人助理最终回复回传，模型仅看到附件元数据；是否发送成功由通道确认。即使后续模型调用失败，已经取得的附件也会随错误说明返回。
+
+## 技能与个人习惯
+
+个人助理按核心提供的真实 AUN Peer 保存资料，同一 Peer 跨 `/new`、插件重载和模型来源共用；不同 Peer 不合并。资料存放在个人助理数据目录的 `users/<用户哈希>/`，原会话历史格式保持不变。旧核心没有 `getCaller()` 或没有插件数据目录时，仅关闭新增功能并提示升级，已有聊天和管理命令仍可使用。
+
+默认设置如下，也可在 ABWeb 原“配置模型”对话框的“技能与习惯”中修改：
+
+```json
+{
+  "skills": { "enabled": true, "learnMode": "draft", "readDirs": [] },
+  "memory": { "mode": "stated" }
+}
+```
+
+说“以后回复短一点”等明确长期偏好时，模型可调用 `memory_write` 直接保存；宿主核对当前用户原话，临时或推断内容只作候选，不覆盖已生效偏好。`memory.mode: "off"` 停止模型提炼和自动注入，资料保留。确定性的命令不需要配置模型：
+
+```text
+/assistant memory list
+/assistant memory set 用户偏好先看结论
+/assistant memory confirm <id>
+/assistant memory forget <id>
+```
+
+`forget` 删除长期记录，后续不再注入；不会擦除既有聊天或模型服务端记录，也不会从旧历史自动补回。需要不带旧聊天继续时发送 `/new`，其他未删除的长期偏好仍保留。每人最多 32 条，生效和候选合计最多 2000 个 Unicode 字符。
+
+技能使用包含 `name`、`description` 的 YAML frontmatter 和 Markdown 正文，名称为最多 64 字符的小写英文、数字与连字符。正文按需通过 `skill_read` 提供给模型，引用只接受 `references/` 下的 Markdown 文件，不执行技能里的脚本、模板或安装命令；技能不会增加管理权限。模型工具 `skills_list`、`skill_read`、`skill_save` 与偏好工具共用原六轮八次调用预算。
+
+```text
+/assistant skill list
+/assistant skill read <id>
+/assistant skill learn daily-summary
+/assistant skill run <id> 整理今天工作
+/assistant skill enable <id>
+/assistant skill disable <id>
+/assistant skill restore <id>
+/assistant skill reload
+```
+
+只有 `learn/run` 需要模型。用户主动 `learn` 保存启用版，验证状态单独标注；模型自动提炼默认保存草稿。`learnMode: "auto"` 仅在宿主有实际成功执行依据时自动启用，`off` 停止自动提炼但仍允许用户主动学习。`skills.enabled: false` 关闭技能入口并保留文件。更新须携带已读取的修订号，`restore` 恢复上一版。
+
+主动学习时不自动注入 Owner 资料；本轮读取全局会话或 Owner 资料后，不能再据此保存个人技能。普通聊天仍可使用这些资料，但该轮不自动提炼技能，避免把共享内容沉淀为个人记录。已有聊天中的转述无法自动识别来源，需要严格隔离时请先发送 `/new`，仅提供本人流程后再学习。
+
+管理员可在 `skills.readDirs` 配置最多 8 个本机规范绝对目录；这些共享资料对所有获准访问个人助理的 Peer 可见，请只放打算共享的内容。仅扫描根下技能目录及一层分类，源文件只读；不直接配置整个 Hermes home。个人标识为 `personal/<name>`，共享标识为 `shared/<目录哈希>/<name>`；重名时使用完整标识。停用共享技能仅影响本人，不修改共享文件。
+
+个人技能每人最多 50 个，正文最多 16 KiB，最多 8 个引用、每个 32 KiB，总计 256 KiB；每个共享根最多扫描 512 个技能和 8 MiB 元数据，每轮目录摘要最多 8 KiB。全部个人资料最多 512 个用户、256 MiB（含上一版）。达到上限会拒绝新增，不自动清理旧数据。偏好和技能通常会发送给所选模型，请勿保存密码、令牌或私钥。
+
+个人资料写入由同一 daemon 内的队列协调，不支持多个进程同时写同一目录。技能目录发布失败会尝试恢复旧版；进程在目录切换间被强杀时可能留下暂存或备份目录，需要人工恢复。请勿在 daemon 写入期间用外部程序修改这些目录。偏好分类使用保守词法规则，复杂表达可用明确命令设置或确认。

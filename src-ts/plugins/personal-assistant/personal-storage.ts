@@ -93,6 +93,7 @@ export class PersonalStorage {
         }
         await this.authorize();
         await this.target(root, path);
+        // shortcut: 双重命名仅处理进程内失败，多进程写入或强杀恢复需升级为带日志的发布协议。
         if (await metadata(target)) { await rename(target, backup); moved = true; }
         try {
           await this.authorize();

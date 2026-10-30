@@ -82,6 +82,8 @@ abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，�
 
 个人助理的独立 npm 包名为 `agent-bridge-pa`，运行时 ID、源码和数据目录仍用 `personal-assistant`。在 ABWeb 的“已安装插件 → 个人助理 → 配置模型”选择已安装来源：五个桌面 Agent、Codex CLI、Claude CLI，或 OpenAI 兼容接口；列表由后台动态发现。来源未就绪时显示原因并保留原配置。专用 AUN AID 仍关联到 `personal-assistant`，Peer 和可调用 Agent 仍受原白名单限制。详见[个人助理使用说明](packages/personal-assistant/README.md)。
 
+个人助理支持按 AUN Peer 保存长期偏好、加载个人或共享 `SKILL.md`，并在当前会话提炼技能。`/assistant memory` 提供查看、设置、确认和忘记，`/assistant skill` 提供查看、学习、运行、启停与恢复；默认自动提炼为草稿。ABWeb 原配置对话框可设置“技能与习惯”，资料跨新会话和模型来源保留。共享目录由管理员显式配置，内容会对获准访问个人助理的 Peer 可见。
+
 `workbuddy` 插件包名为 `agent-bridge-workbuddy`，显式关联后按对端保持会话。默认问答使用独立的 `@tencent-ai/codebuddy-code` CLI，须单独登录；没有 CLI 时使用桌面端 CDP。CLI 未登录时不会自动切换到桌面账号。个人助理选择 WorkBuddy 桌面模型来源时请设置 `transport: "cdp"`。
 
 `zcode` 插件包名为 `agent-bridge-zcode`，通过 ZCode v4 桌面端 CDP 收发文本。请先从交互桌面以 `--remote-debugging-port=9231` 启动 ZCode；默认端口为 `9231`，可在插件配置设置 `cdpPort`，或使用 `ZCODE_CDP_PORT` 覆盖。插件保护未发送的草稿，不自动启动或重启桌面；启动和会话说明见 [插件文档](packages/zcode/README.md)。
