@@ -62,7 +62,7 @@ test("明确长期偏好生效，临时或推断为候选，无依据拒绝", as
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("精确去重、按id修订检查且不覆盖相反的生效偏好", async () => {
+test("精确去重、按id修订检查且修正既有偏好须更新原记录", async () => {
   const { dir, memory, storage } = await fixture();
   try {
     const first = await save(memory, "回复简短");
@@ -75,6 +75,14 @@ test("精确去重、按id修订检查且不覆盖相反的生效偏好", async 
     assert.equal(updated.createdAt, first.createdAt);
     await assert.rejects(memory.write({ action: "save", id: first.id, revision: first.revision, fact: "回复更短", evidence: "以后回复更短" }, { task: "以后回复更短", sessionId: "s3" }), /修订/);
     await assert.rejects(memory.write({ action: "save", id: updated.id, revision: updated.revision, fact: "回复更长", evidence: "这次回复更长" }, { task: "这次回复更长", sessionId: "s3" }), /生效|候选/);
+    // 修正原记录时把事实改成另一条记录的既有内容，必须明确报错，不得返回旧记录让两条同时生效。
+    await assert.rejects(
+      memory.write({ action: "save", id: updated.id, revision: updated.revision, fact: contrary.fact, evidence: "以后回复详细" }, { task: "以后回复详细", sessionId: "s4" }),
+      /相同内容/,
+    );
+    const list = await memory.list();
+    assert.equal(list.filter(entry => entry.fact === contrary.fact).length, 1);
+    assert.equal(list.find(entry => entry.id === updated.id)!.fact, "回复极简");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

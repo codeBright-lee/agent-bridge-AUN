@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { RequestManagement } from "../src-ts/plugin";
 import { executeTool, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
 
@@ -27,4 +29,18 @@ test("协调派活要求核心可用状态、Agent 白名单和绑定 AID 同时
 
 test("thread 状态查询只允许当前插件进程已派发的 thread", async () => {
   await assert.rejects(executeTool("coordination_status", { aid: "worker.agentid.cn", threadId: "thread-1" }, management, [], { selfAid: "assistant.agentid.cn", threads: new Map() }), /不属于/);
+});
+
+test("派活和只读查询不计入技能执行验证", async () => {
+  // 成功执行依据仅限 agents_call 真实调用白名单 Agent；只读查询与派活（异步发起，返回 pending 不代表完成）均不计入。
+  const executionVerified = { value: false };
+  const remoteAbility = { discover: async () => [], call: async () => ({ status: "completed" }), getRequest: async () => ({ status: "pending" }) };
+  await executeTool("ability_call", { providerAid: "provider.agentid.cn", path: "query", params: {} }, management, [], { allowedProviders: ["provider.agentid.cn"], remoteAbility: remoteAbility as never, executionVerified });
+  assert.equal(executionVerified.value, false);
+  const names = toolDefinitions().map((tool) => tool.function.name);
+  assert.ok(names.includes("coordination_dispatch" as never));
+  // coordination_dispatch 依赖 EvolCore CLI 且为异步派活，验证策略不在该工具内标记执行成功。
+  const source = await readFile("src-ts/plugins/personal-assistant/tools.ts", "utf8");
+  const dispatchCase = source.slice(source.indexOf('case "coordination_dispatch"'), source.indexOf('case "coordination_status"'));
+  assert.ok(!dispatchCase.includes("executionVerified.value = true"), "coordination_dispatch 不应设置执行验证标记");
 });

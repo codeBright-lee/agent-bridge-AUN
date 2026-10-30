@@ -153,8 +153,8 @@ export class SkillStore {
   private async resolve(id: string): Promise<IndexedSkill> {
     if (typeof id !== "string" || (!/^(?:personal\/[a-z0-9-]{1,64}|shared\/[a-f0-9]{16}\/[a-z0-9-]{1,64})$/.test(id) && !/^[a-z0-9-]{1,64}$/.test(id))) throw new Error("技能标识路径无效");
     const matches = (await this.index()).filter(entry => entry.summary.id === id || entry.summary.name === id);
-    if (matches.length > 1) throw new Error("技能名称存在歧义或重名，请指定完整标识");
-    if (!matches.length) throw new Error("技能不存在或内容损坏");
+    if (matches.length > 1) throw new Error("技能名称存在歧义或重名，请指定完整标识；同一共享目录内重名时需管理员删除或重命名其中一个");
+    if (!matches.length) throw new Error("技能不存在、内容损坏或同名冲突被隐藏；请查看 warnings 或用完整标识读取");
     return matches[0];
   }
 
@@ -211,6 +211,15 @@ export class SkillStore {
       try { children = await boundedEntries(root); }
       catch (error) { if (/(?:ENOENT|ENOTDIR|EACCES|EPERM)/.test((error as NodeJS.ErrnoException).code ?? "")) { this.warnings.push("共享目录不可访问，已跳过"); continue; } throw error; }
       for (const child of children.filter(child => child.directory)) await scan(join(root, child.name), false);
+    }
+    // 同一共享根目录内出现同名技能时 ID 相同，无法用完整标识区分：从列表隐藏并给出诊断，由管理员删除或重命名重复项。
+    const sharedNames = new Map<string, number>();
+    for (const entry of entries) if (entry.summary.source === "shared") sharedNames.set(entry.summary.id, (sharedNames.get(entry.summary.id) ?? 0) + 1);
+    for (const [id, count] of sharedNames) {
+      if (count > 1) {
+        this.warnings.push(`共享目录内存在 ${count} 个同名技能 ${id}，已从列表隐藏；请管理员删除或重命名其中一个`);
+        entries.splice(0, entries.length, ...entries.filter(entry => entry.summary.id !== id));
+      }
     }
     return entries;
   }

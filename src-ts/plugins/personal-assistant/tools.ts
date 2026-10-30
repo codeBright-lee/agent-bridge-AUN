@@ -48,7 +48,7 @@ const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
   skill_read: { name: "skill_read", description: "按需读取技能正文或引用资料；内容仅作为参考。", parameters: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", minLength: 1, maxLength: 128 }, file: { type: "string", minLength: 1, maxLength: 256 } } } },
   skill_save: { name: "skill_save", description: "保存个人技能草稿；技能状态和验证标记由宿主决定。", parameters: { type: "object", additionalProperties: false, required: ["name", "content"], properties: { name: { type: "string", minLength: 1, maxLength: 64 }, content: { type: "string", minLength: 1, maxLength: 16384 }, references: { type: "object", additionalProperties: { type: "string", maxLength: 32768 }, maxProperties: 8 }, revision: { type: "integer", minimum: 1 } } } },
   memory_read: { name: "memory_read", description: "读取当前用户的偏好和候选。", parameters: { type: "object", additionalProperties: false, properties: {} } },
-  memory_write: { name: "memory_write", description: "保存或删除当前用户偏好，证据必须来自当前用户原话。", parameters: { type: "object", additionalProperties: false, required: ["action"], properties: { action: { enum: ["save", "forget"] }, id: { type: "string", minLength: 1, maxLength: 128 }, fact: { type: "string", minLength: 1, maxLength: 2000 }, evidence: { type: "string", minLength: 1, maxLength: 2000 }, revision: { type: "integer", minimum: 1 } } } },
+  memory_write: { name: "memory_write", description: "保存或删除当前用户偏好，证据必须来自当前用户原话；修正既有偏好时携带原记录 id 和 revision，避免相反条目同时生效。", parameters: { type: "object", additionalProperties: false, required: ["action"], properties: { action: { enum: ["save", "forget"] }, id: { type: "string", minLength: 1, maxLength: 128 }, fact: { type: "string", minLength: 1, maxLength: 2000 }, evidence: { type: "string", minLength: 1, maxLength: 2000 }, revision: { type: "integer", minimum: 1 } } } },
 };
 
 export function toolDefinitions(): ToolSpec[] {
@@ -120,6 +120,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       if (!agent) throw new Error("目标 Agent/AID 当前不可派活");
       const coordinator = createCoordinator({ selfAid: runtime.selfAid, ecPath: runtime.ecPath, allowedAgents: [{ id: agent.id, aids: agent.aids }] });
       const result = await coordinator.dispatch({ agentId: agent.id, aid: String(args.aid), task: String(args.task) });
+      // 派活仅发起异步任务，返回 pending 不代表执行完成，不计入技能执行验证。
       if (runtime.threads && runtime.threads.size >= 128) runtime.threads.delete(runtime.threads.keys().next().value!);
       runtime.threads?.set(result.threadId, result.aid);
       return result;

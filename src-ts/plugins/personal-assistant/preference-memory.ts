@@ -38,6 +38,8 @@ export class PreferenceMemory {
       if (previous?.state === "active" && state === "candidate") throw new Error("候选偏好不能覆盖已生效偏好");
       const duplicate = entries.find(entry => entry.fact === fact && entry.id !== previous?.id);
       if (duplicate) {
+        // 按 id 把事实改成另一条记录的既有内容会让两条同时生效，明确拒绝而不是静默返回旧记录。
+        if (previous) throw new Error("已存在相同内容的偏好记录，请改为更新或删除该记录");
         if (duplicate.state === "candidate" && state === "active") {
           duplicate.state = "active";
           duplicate.evidence = source;

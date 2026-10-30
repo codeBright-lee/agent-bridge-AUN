@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonalStorage } from "../src-ts/plugins/personal-assistant/personal-storage";
@@ -96,7 +97,12 @@ test("同一共享根目录内同名技能不可静默覆盖", async () => fixtu
   await shared(root, "first", "same");
   await shared(root, "分组/second", "same");
   const store = new SkillStore(storage, { ...options, readDirs: [root] });
-  await assert.rejects(store.read("same"), /歧义|重名/);
+  // 重名技能从列表隐藏，但诊断必须报告冲突并说明管理员解决方式。
+  assert.equal((await store.list()).filter(s => s.name === "same").length, 0);
+  const hash = createHash("sha256").update(await realpath(root)).digest("hex").slice(0, 16);
+  assert.ok(store.diagnostics().some(warning => warning.includes(`shared/${hash}/same`) && warning.includes("管理员")), store.diagnostics().join("\n"));
+  await assert.rejects(store.read("same"), /同名冲突被隐藏/);
+  await assert.rejects(store.read(`shared/${hash}/same`), /同名冲突被隐藏/);
 }));
 
 test("共享停用只影响本人且不改共享文件，跨实例状态更新不丢失", async () => fixture(async (dir, storage) => {
