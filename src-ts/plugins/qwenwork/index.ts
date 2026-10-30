@@ -25,7 +25,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.27",
+  version: "1.0.28",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",

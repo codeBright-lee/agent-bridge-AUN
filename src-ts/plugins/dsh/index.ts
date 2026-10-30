@@ -12,7 +12,7 @@ import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.14",
+  version: "1.0.15",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
