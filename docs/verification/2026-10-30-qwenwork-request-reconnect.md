@@ -4,7 +4,7 @@
 
 - 主目录 `/home/lihui/dev-lih/agent_bridge` 保持在 `main`。
 - 修复位于 `.worktrees/qwenwork-reload` 的 `qwenwork-reload` 分支。
-- 已获取 `origin/main`，并合入本地主线 `edcb941`；最终合并提交为 `8fcba1e`。主线验收记录曾被修订，文档冲突采用最新主线内容。
+- 已获取 `origin/main`，并合入本地主线 `6129746`；最终合并提交为 `169e38b`，千问修复提交为 `a2e71fd`。主线验收记录曾被修订，文档冲突采用最新主线内容。
 - 本次未推送、发布或部署，也未修改正式版本号。
 
 ## 已复现的代码缺口
@@ -17,7 +17,8 @@
 
 - 先增加回归测试，再运行旧实现：21 项中 10 项按预期失败，包含原始断线错误和 HTTP 500；模型限制测试保持通过。
 - 修复后 `npx tsc` 及 `node --test dist/tests-ts/qwenwork*.test.js`：84 项全部通过。
-- `npm test`（包含 `npm run build:packages`）：917 项，913 通过、4 跳过、0 失败。
+- 千问修复后的 `npm test`（包含 `npm run build:packages`）：917 项，913 通过、4 跳过、0 失败。
+- 合入最新主线 `6129746` 后重新运行 `npm test`：943 项，939 通过、4 跳过、0 失败。主线还更新了共用桌面启动工具，已核对可执行文件发现和托管进程启动改动与千问现有调用兼容。
 - 跳过项均要求 Windows：桌面进程清理、自定义安装目录识别、安装向导隔离旧后台及固定 AUN 端口、卸载顺序。本地 Linux 环境不能执行这些真机测试。
 - `git diff --check`：通过。
 
