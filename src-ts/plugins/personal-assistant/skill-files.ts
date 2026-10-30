@@ -30,7 +30,8 @@ export function metadata(content: string): { name: string; description: string }
 }
 
 export function referencePath(path: string): void {
-  if (typeof path !== "string" || path.length > 512 || path.includes("\\") || /[\x00-\x1f:]/.test(path) || !/^references\/(?:[^/]+\/)*[^/]+\.[mM][dD]$/.test(path) || path.split("/").some(part => part === "." || part === "..") || path.split("/").length > 8) throw new Error("只允许 references 目录内的 Markdown 引用路径");
+  // 完整存储路径还需预留 skills/<name>/previous 三段。
+  if (typeof path !== "string" || path.length > 512 || path.includes("\\") || /[\x00-\x1f:]/.test(path) || !/^references\/(?:[^/]+\/)*[^/]+\.[mM][dD]$/.test(path) || path.split("/").some(part => part === "." || part === "..") || path.split("/").length > 5) throw new Error("只允许 references 目录内的 Markdown 引用路径");
 }
 
 export function validateFiles(content: string, references: Record<string, string>): void {

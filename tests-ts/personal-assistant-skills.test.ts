@@ -313,3 +313,23 @@ test("共享根目录不是目录时只记录固定诊断", async () => fixture(
   assert.equal(store.diagnostics().length, 1);
   assert.doesNotMatch(JSON.stringify(store.diagnostics()), /private-location|私人正文|ENOTDIR/);
 }));
+
+test("引用深度预留技能目录和上一版前缀，超限首次保存及更新均不落盘", async () => fixture(async (_, storage, store) => {
+  for (const path of ["references/a/b/c/d/note.md", "references/a/b/c/d/e/note.md"]) {
+    await assert.rejects(store.save({ name: "too-deep", content: content("too-deep"), references: { [path]: "超限参考" } }, user), /引用|路径|深度/);
+    assert.equal(await storage.read("skills/too-deep/SKILL.md"), undefined);
+  }
+  const path = "references/a/b/c/note.md";
+  const saved = await store.save({ name: "daily-summary", content: content(), references: { [path]: "旧参考" } }, user);
+  assert.equal((await store.read(saved.id, path)).content, "旧参考");
+  const oldMeta = await storage.read("skills/daily-summary/meta.json");
+  await assert.rejects(store.save({ name: saved.name, content: content(saved.name, "不可落盘"), revision: saved.revision, references: { "references/a/b/c/d/note.md": "超限参考" } }, user), /引用|路径|深度/);
+  assert.equal(await storage.read("skills/daily-summary/meta.json"), oldMeta);
+  assert.equal((await store.read(saved.id)).content, content());
+  const updated = await store.save({ name: saved.name, content: content(saved.name, "新正文"), revision: saved.revision, references: { [path]: "新参考" } }, user);
+  assert.equal((await store.read(updated.id, path)).content, "新参考");
+  const restored = await store.restore(updated.id);
+  assert.equal(restored.revision, 3);
+  assert.equal((await store.read(restored.id)).content, content());
+  assert.equal((await store.read(restored.id, path)).content, "旧参考");
+}));
