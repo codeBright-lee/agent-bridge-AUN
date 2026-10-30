@@ -11,6 +11,22 @@ export interface PreferenceEvidence { task: string; sessionId: string; explicit?
 const FILE = "memory.json";
 const FORMAT_ERROR = "个人偏好文件格式无效";
 
+// 保守的中文反义程度词对：同一组内两个方向词同时出现在不同偏好中视为语义相反，须更新原记录而不是并存。
+const CONTRARY_PAIRS: ReadonlyArray<readonly [RegExp, RegExp, string]> = [
+  [/(简短|简明|简练|简略|精简|短一点|更短|短些)/, /(详细|详尽|细致|具体展开|更长|长一点|长些|完整)/, "回复长度"],
+  [/(中文)/, /(英文|英语)/, "回复语言"],
+  [/(表格|表格式|列表式|条目式)/, /(自然段落|整段|散文式)/, "回复格式"],
+  [/(直接给结论|先看结论|结论先行)/, /(先讲过程|先讲背景|先给步骤|循序渐进)/, "组织顺序"],
+  [/(正式|书面|严谨措辞)/, /(口语|随意|轻松语气)/, "语气风格"],
+];
+
+function contraryDimension(a: string, b: string): string | undefined {
+  for (const [left, right, dimension] of CONTRARY_PAIRS) {
+    if ((left.test(a) && right.test(b)) || (left.test(b) && right.test(a))) return dimension;
+  }
+  return undefined;
+}
+
 export class PreferenceMemory {
   constructor(private readonly storage: PersonalStorage) {}
 
@@ -21,7 +37,16 @@ export class PreferenceMemory {
     if (input.action === "forget") {
       const text = input.evidence?.trim();
       if (!evidence.explicit && (!text || !evidence.task.includes(text) || !/(?:忘记|删除|移除|forget|delete|remove)/i.test(text) || !/(?:^|[，。！？;\n])\s*(?:(?:请|麻烦|帮我|请你|请帮我)\s*)?(?:忘记|删除|移除|forget|delete|remove)/i.test(evidence.task) || /(?:不|别|无需|do not|don't|never)[^，。！？;\n]{0,12}(?:忘记|删除|移除|forget|delete|remove)/i.test(evidence.task))) throw new Error("删除偏好需要当前用户明确删除要求");
-      return this.forget(input.id ?? "");
+      // 模型删除路径携带读取时的修订号，防止并发更新后旧请求误删新版本；明确命令入口不带修订号，直接删除。
+      if (input.revision === undefined) return this.forget(input.id ?? "");
+      const id = input.id ?? "";
+      return this.change(entries => {
+        const index = entries.findIndex(entry => entry.id === id);
+        if (index < 0) throw new Error("个人偏好不存在");
+        if (entries[index].revision !== input.revision) throw new Error("个人偏好修订号冲突，请重新读取");
+        entries.splice(index, 1);
+        return { removed: id };
+      });
     }
     if (input.action !== "save") throw new Error("个人偏好操作无效");
     const fact = input.fact?.trim();
@@ -41,6 +66,11 @@ export class PreferenceMemory {
         // 按 id 把事实改成另一条记录的既有内容会让两条同时生效，明确拒绝而不是静默返回旧记录。
         if (previous) throw new Error("已存在相同内容的偏好记录，请改为更新或删除该记录");
         if (duplicate.state === "candidate" && state === "active") {
+          for (const entry of entries) {
+            if (entry.id === duplicate.id || entry.state !== "active") continue;
+            const dimension = contraryDimension(entry.fact, fact);
+            if (dimension) throw new Error(`与已生效偏好“${entry.fact}”在${dimension}上相反，请先删除或修改原记录`);
+          }
           duplicate.state = "active";
           duplicate.evidence = source;
           duplicate.sessionId = evidence.sessionId;
@@ -50,9 +80,26 @@ export class PreferenceMemory {
         return duplicate;
       }
       if (!previous && entries.length >= 32) throw new Error("个人偏好最多32条");
+      // 新增或改写为生效偏好时，与既有生效偏好出现反义维度冲突：模型路径拒绝，要求更新原记录；
+      // 明确命令路径代表用户当场修正，直接更新同维度原记录，不新增相反条目。
+      let target = previous;
+      if (state === "active" && evidence.explicit && !previous) {
+        const contrary = entries.find(entry => entry.state === "active" && contraryDimension(entry.fact, fact));
+        if (contrary) {
+          const index2 = entries.indexOf(contrary);
+          target = entries[index2];
+        }
+      }
+      if (state === "active") {
+        for (const entry of entries) {
+          if (entry.id === target?.id || entry.state !== "active") continue;
+          const dimension = contraryDimension(entry.fact, fact);
+          if (dimension) throw new Error(`与已生效偏好“${entry.fact}”在${dimension}上相反，请先删除或修改原记录`);
+        }
+      }
       const now = new Date().toISOString();
-      const entry: PreferenceEntry = { id: previous?.id ?? randomUUID(), fact, state, evidence: source, sessionId: evidence.sessionId, revision: (previous?.revision ?? 0) + 1, createdAt: previous?.createdAt ?? now, updatedAt: now };
-      if (previous) entries[index] = entry; else entries.push(entry);
+      const entry: PreferenceEntry = { id: target?.id ?? randomUUID(), fact, state, evidence: source, sessionId: evidence.sessionId, revision: (target?.revision ?? 0) + 1, createdAt: target?.createdAt ?? now, updatedAt: now };
+      if (target) entries[entries.indexOf(target)] = entry; else entries.push(entry);
       return entry;
     });
   }

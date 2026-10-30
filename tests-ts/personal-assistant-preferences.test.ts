@@ -62,27 +62,63 @@ test("明确长期偏好生效，临时或推断为候选，无依据拒绝", as
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("精确去重、按id修订检查且修正既有偏好须更新原记录", async () => {
+test("精确去重、按id修订检查且相反偏好须经更新原记录修正", async () => {
   const { dir, memory, storage } = await fixture();
   try {
     const first = await save(memory, "回复简短");
     assert.equal((await save(new PreferenceMemory(storage), "回复简短")).id, first.id);
-    const contrary = await save(memory, "回复详细");
-    assert.notEqual(contrary.id, first.id);
+    // 存储层拒绝把语义相反的新偏好另存为生效条目，模型必须携带原记录 id 和修订号更新。
+    await assert.rejects(save(memory, "回复详细"), /相反/);
+    // 无关维度的偏好不受影响，可并存。
+    const other = await save(memory, "偏好中文");
+    assert.notEqual(other.id, first.id);
+    // 携带 id 和修订号的更新是替换同一偏好的正确路径。
     await assert.rejects(memory.write({ action: "save", id: first.id, fact: "回复极简", evidence: "以后回复极简" }, { task: "以后回复极简", sessionId: "s2" }), /修订/);
-    const updated = await memory.write({ action: "save", id: first.id, revision: first.revision, fact: "回复极简", evidence: "以后回复极简" }, { task: "以后回复极简", sessionId: "s2" }) as PreferenceEntry;
+    const updated = await memory.write({ action: "save", id: first.id, revision: first.revision, fact: "回复详细", evidence: "以后回复详细" }, { task: "以后回复详细", sessionId: "s2" }) as PreferenceEntry;
+    assert.equal(updated.id, first.id);
     assert.equal(updated.revision, first.revision + 1);
     assert.equal(updated.createdAt, first.createdAt);
     await assert.rejects(memory.write({ action: "save", id: first.id, revision: first.revision, fact: "回复更短", evidence: "以后回复更短" }, { task: "以后回复更短", sessionId: "s3" }), /修订/);
     await assert.rejects(memory.write({ action: "save", id: updated.id, revision: updated.revision, fact: "回复更长", evidence: "这次回复更长" }, { task: "这次回复更长", sessionId: "s3" }), /生效|候选/);
-    // 修正原记录时把事实改成另一条记录的既有内容，必须明确报错，不得返回旧记录让两条同时生效。
-    await assert.rejects(
-      memory.write({ action: "save", id: updated.id, revision: updated.revision, fact: contrary.fact, evidence: "以后回复详细" }, { task: "以后回复详细", sessionId: "s4" }),
-      /相同内容/,
-    );
     const list = await memory.list();
-    assert.equal(list.filter(entry => entry.fact === contrary.fact).length, 1);
-    assert.equal(list.find(entry => entry.id === updated.id)!.fact, "回复极简");
+    assert.equal(list.length, 2);
+    assert.deepEqual(list.map(entry => entry.fact).sort(), ["偏好中文", "回复详细"]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("明确命令直接修正相反偏好并更新原记录", async () => {
+  const { dir, memory } = await fixture();
+  try {
+    const first = await save(memory, "回复简短");
+    // /assistant memory set 属用户显式修正：直接更新相反的原记录，不新增条目。
+    const corrected = await memory.write({ action: "save", fact: "回复详细" }, { task: "/memory set 回复详细", sessionId: "s2", explicit: true }) as PreferenceEntry;
+    assert.equal(corrected.id, first.id);
+    assert.equal(corrected.revision, first.revision + 1);
+    assert.equal(corrected.createdAt, first.createdAt);
+    assert.deepEqual((await memory.list()).map(entry => entry.fact), ["回复详细"]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("模型删除携带修订号，过期修订号拒绝删除", async () => {
+  const { dir, memory } = await fixture();
+  try {
+    const first = await save(memory, "回复简短");
+    const updated = await memory.write({ action: "save", id: first.id, revision: first.revision, fact: "先看结论", evidence: "以后先看结论" }, { task: "以后先看结论", sessionId: "s2" }) as PreferenceEntry;
+    // 并发更新后，旧请求持过期修订号删除必须被拒绝。
+    await assert.rejects(
+      memory.write({ action: "forget", id: updated.id, revision: first.revision, evidence: "请忘记" }, { task: "请忘记先看结论", sessionId: "s3" }),
+      /修订/,
+    );
+    assert.equal((await memory.list()).length, 1);
+    // 当前修订号的删除成功；不带修订号的命令路径也保留。
+    await assert.rejects(
+      memory.write({ action: "forget", id: updated.id, revision: updated.revision + 5, evidence: "请忘记" }, { task: "请忘记先看结论", sessionId: "s3" }),
+      /修订/,
+    );
+    assert.deepEqual(await memory.write({ action: "forget", id: updated.id, revision: updated.revision, evidence: "请忘记" }, { task: "请忘记先看结论", sessionId: "s4" }), { removed: updated.id });
+    const other = await save(memory, "偏好表格");
+    assert.deepEqual(await memory.write({ action: "forget", id: other.id, evidence: "请忘记偏好表格" }, { task: "请忘记偏好表格", sessionId: "s5" }), { removed: other.id });
+    assert.equal((await memory.list()).length, 0);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

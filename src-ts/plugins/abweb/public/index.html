@@ -46,7 +46,7 @@
       <label for="assistant-skills-enabled"><input id="assistant-skills-enabled" type="checkbox" checked style="width: auto; min-height: auto"> 启用技能</label>
       <label for="assistant-skills-learn-mode">技能学习方式</label><select id="assistant-skills-learn-mode"><option value="draft">生成草稿，确认后采用</option><option value="auto">自动学习并采用</option><option value="off">关闭学习</option></select>
       <label for="assistant-skills-read-dirs">只读技能目录（每行一个，最多 8 个）</label><textarea id="assistant-skills-read-dirs" rows="3" placeholder="C:&#92;Users&#92;用户名&#92;skills"></textarea>
-      <p class="muted">填写后台主机上的规范绝对路径，由运行时校验；留空仅使用内置和已学习技能。</p>
+      <p class="muted">填写后台主机上的规范绝对路径，由运行时校验；留空仅使用该用户已学习的个人技能。</p>
       <label for="assistant-memory-mode">习惯记录方式</label><select id="assistant-memory-mode"><option value="stated">仅记录明确表达的习惯</option><option value="off">关闭习惯记录</option></select>
       <p id="assistant-config-error" class="error" role="alert" hidden></p>
       <div><button id="assistant-config-save" type="submit">保存配置</button><button id="assistant-config-cancel" type="button">取消</button></div>

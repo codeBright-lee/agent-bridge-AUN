@@ -160,7 +160,7 @@ assert.throws(() => parseToolArguments("memory_write", '{"action":"save","fact":
 - [x] 给 `complete` 增加可选的请求级学习上下文，不把本轮 runtime 写回全局配置；每轮注入生效偏好和最多 8 KiB 技能目录，草稿不参与自动选择。技能正文必须按需读取且作为低优先级参考，不改变原白名单。
 - [x] 在同一模型工具循环中记录实际成功的执行工具结果，用于技能 `verified` 与 auto 启用。单纯读技能、写偏好、模型声称成功不算执行验证；全局会话与 Owner 资料结果不用于自动提炼。保留六轮八调用上限，不新增后台请求。
 - [x] 普通自然语言明确偏好通过工具保存；系统提示要求区分长期表述、临时要求与候选；状态由宿主校验。若模型未保存不能回复假成功。已忘记条目不从旧历史自动回填。
-- [x] 覆盖 `/new`、重载、更换模型来源后偏好与技能保留、不同 Peer 隔离；覆盖技能 run 的真实 `agents_call` 或 `sessions_today`，禁止绕过来源授权。
+- [x] 覆盖 `/new`、重载、更换模型来源后偏好与技能保留、不同 Peer 隔离；覆盖技能 run 的真实 `agents_call` 或 `sessions_today` 调用，禁止绕过来源授权。复查修订：执行验证依据仅限 `agents_call` 真实调用白名单 Agent 并取得结果，`sessions_today` 等只读查询不作为技能执行验证。
 - [x] `npm run build && node --test dist/tests-ts/personal-assistant*.test.js dist/tests-ts/platform-integration.test.js dist/tests-ts/model-provider-cancellation.test.js`，预期 0 失败；`git diff --check`。
 - [x] 提交：`接入个人助理技能学习与偏好工具`。
 

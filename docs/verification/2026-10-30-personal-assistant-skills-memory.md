@@ -9,8 +9,8 @@
 | 命令 | 结果 |
 | --- | --- |
 | `npm run build` | TypeScript 编译通过 |
-| 专项测试：`node --test` 依次运行 `personal-assistant-learning`、`personal-assistant-personal-storage`、`personal-assistant-preferences`、`personal-assistant-skills`、`personal-assistant-extensions`、`personal-assistant-coordination`、`plugin-manager`、`personal-assistant` | 修复复查后：129 项通过（含 8 项复查回归）、0 失败 |
-| `npm test`（含完整构建） | 修复复查后：928 项，924 通过、4 跳过、0 失败 |
+| 专项测试：`node --test` 依次运行 `personal-assistant-learning`、`personal-assistant-personal-storage`、`personal-assistant-preferences`、`personal-assistant-skills`、`personal-assistant-extensions`、`personal-assistant-coordination`、`plugin-manager`、`personal-assistant` | 第二轮复查后：155 项通过（含复查回归）、0 失败 |
+| `npm test`（含完整构建） | 第二轮复查后：930 项，926 通过、4 跳过、0 失败 |
 | `npm run build:packages` | 插件包构建通过 |
 | `npm pack`（`packages/personal-assistant`，在隔离临时目录） | `agent-bridge-pa-1.0.5.tgz`，21 个文件；包含 `learning-commands.js`、`learning-runtime.js`、`personal-storage.js`、`preference-memory.js`、`skill-files.js`、`skill-store.js` 等新增模块及 manifest、schema、README；无本地配置或 `node_modules` |
 | 隔离目录安装加载（`/tmp` 独立工程 `npm install` 本地 tgz） | 入口正常加载，`PersonalAssistantPlugin`、`learning-commands`、`learning-runtime`、`PersonalStorage`、`PreferenceMemory`、`SkillStore` 均可访问；manifest 版本 `1.0.5` 与包一致；schema 含 `skills`（enabled/learnMode/readDirs）与 `memory`（mode）；依赖声明 `yaml@2.9.1` |
@@ -21,13 +21,21 @@
 
 ## 代码复查修复（同日）
 
-只读复查发现 4 项行为问题，已全部修复并补充回归测试：
+只读复查发现 4 项行为问题，已修复并补充回归测试；复审后第二轮继续修复 3 项缺口：
+
+**第一轮：**
 
 1. 按 ID 把偏好改成另一条记录的既有事实时，原先静默返回已有记录而旧记录仍生效；现在明确报错“已存在相同内容的偏好记录”，由用户改为更新或删除该记录。
-2. 相反的长期偏好可同时生效：系统提示与工具说明已要求模型保存前先 `memory_read`，用户修正既有偏好时携带原记录 `id` 和 `revision` 更新或删除，无法确认关系时只保存候选；原确认两条并存行为的测试改为断言修正必须更新原记录。
+2. 相反的长期偏好并存：第一轮仅通过系统提示和工具说明引导模型更新原记录（行为引导，非系统保证）。
 3. 同一共享目录内同名技能从列表静默消失：现在诊断会报告冲突（含完整 ID 与数量）并说明需管理员删除或重命名；读取被隐藏技能时错误提示同名冲突并指向 warnings。
-4. `learnMode: "auto"` 的成功执行依据按文档收窄并写明：仅 `agents_call` 真实调用白名单 Agent 并取得结果计入；只读查询（`sessions_today`、`sessions_command`、`ability_call`）与异步派活（`coordination_dispatch` 返回 pending 不代表完成）均不计入。`coordination_dispatch` 依赖 EvolCore CLI，属参考工程，不能作为执行验证依据，也未新增任何对其 CLI 的直接调用。
+4. `learnMode: "auto"` 的成功执行依据收窄：仅 `agents_call` 真实调用白名单 Agent 并取得结果计入；只读查询（`sessions_today`、`sessions_command`、`ability_call`）与异步派活（`coordination_dispatch` 返回 pending 不代表完成）均不计入。`coordination_dispatch` 依赖 EvolCore CLI，属参考工程，不能作为执行验证依据，也未新增任何对其 CLI 的直接调用。
 5. 设计文档状态更新为已实现并链接验收记录；“当前版本不能直接使用”“不新增解析依赖”“ABWeb 后续增加”等过时表述已按实际实现修订。
+
+**第二轮（复审缺口）：**
+
+6. 相反偏好改为存储层硬保证：保存生效偏好时按保守反义词表（回复长度、语言、格式、组织顺序、语气风格五个维度）检测与既有生效偏好的语义冲突，模型路径直接拒绝并提示更新原记录；用户明确命令（`/assistant memory set`）视为当场修正，自动更新同维度原记录而不新增相反条目。词表保守，未覆盖的表述仍依赖模型提示引导与人工确认。
+7. 技能 `verified` 的含义收窄并在工具说明、学习提示和文档中写明：仅代表保存该技能的请求中曾成功调用白名单 Agent（`agents_call` 取得结果），不代表技能流程已按正文完整执行验证。标记是请求级的，一次成功 Agent 调用后保存的另一技能也会携带该标记；因此 `learnMode: "auto"` 的自动启用也应理解为弱证据。
+8. `memory_write` 的 forget 分支补充修订号校验：模型删除路径携带读取时的 `revision`，并发更新后旧请求的过期修订号删除被拒绝；明确命令入口（`/assistant memory forget`）不带修订号，直接删除。回归测试覆盖过期修订号拒绝与当前修订号成功删除。
 
 ## 覆盖的个人助理路径
 
