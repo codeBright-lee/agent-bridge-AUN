@@ -1,0 +1,151 @@
+{
+  "sourceCommit": "6129746",
+  "host": "192.168.31.246",
+  "candidateOnly": true,
+  "turns": [
+    {
+      "text": "ZCODE_MAIN_246_de6628aa-919",
+      "nativeSession": "session_5df03c43c57f5d39766b64d23e508d20",
+      "durationMs": 40365
+    },
+    {
+      "text": "ZCODE_MAIN_246_de6628aa-919",
+      "nativeSession": "session_5df03c43c57f5d39766b64d23e508d20",
+      "durationMs": 4591
+    }
+  ],
+  "passed": true,
+  "startedAt": "2026-10-30T08:31:41.343Z",
+  "verifiedFiles": 15,
+  "packageSha256": "ca6303fc225dc96c7b29428262cd3354ea755bc30c33252fa9442107a46b4ebf",
+  "packageVersion": "1.0.8",
+  "target": "zcode246-start-test.agentid.cn",
+  "peerAid": "pa246-peer-1793243912248.agentid.cn",
+  "token": "ZCODE_MAIN_246_de6628aa-919",
+  "thread": "zcode-main-fb002414-8292-4e61-96a1-18422c3e5967",
+  "originalSession": "session_10b56f12c407bb036b2147b4f4ca649c",
+  "reloadSessionPreserved": true,
+  "attachments": [
+    {
+      "filename": "image.png",
+      "size": 344,
+      "sha256": "b60f0dfcaafa0868be2a04dbf03b3ae20121d4c6ffb43ce2438c519dafa10841",
+      "contentType": "image/png",
+      "kind": "image"
+    },
+    {
+      "filename": "result.txt",
+      "size": 28,
+      "sha256": "4305222e5c58eec9bc140e174df80ba8e16b879093294c71a53cfd67329f19be",
+      "contentType": "text/plain",
+      "kind": "file"
+    },
+    {
+      "filename": "video.mp4",
+      "size": 2252,
+      "sha256": "3c67ae3286fc60fef814d22a11f042f589379c11d28cbab33effe7ebb5ecc588",
+      "contentType": "video/mp4",
+      "kind": "file"
+    }
+  ],
+  "health": {
+    "status": "ready",
+    "details": {
+      "transport": "cdp"
+    }
+  },
+  "finishedAt": "2026-10-30T08:32:41.410Z",
+  "restoredOriginalSession": true,
+  "formalRuntimeAfterTest": {
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.39",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.35",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.8",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+      }
+    ],
+    "daemonListener": [
+      {
+        "LocalAddress": "127.0.0.1",
+        "OwningProcess": 15780
+      }
+    ],
+    "aunBindings": {
+      "dshfor246.agentid.cn": "dsh",
+      "209530905.agentid.cn": "workbuddy",
+      "pa246.agentid.cn": "personal-assistant",
+      "qw246.agentid.cn": "qwenwork",
+      "doubao246.agentid.cn": "doubao",
+      "zcode246.agentid.cn": "zcode"
+    },
+    "zcodeHealth": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp"
+      }
+    },
+    "cdpListener": [
+      {
+        "LocalAddress": "127.0.0.1",
+        "OwningProcess": 6732
+      }
+    ],
+    "checkedAt": "2026-10-30T08:33:07.6177478Z"
+  },
+  "automatedTests": {
+    "full": {
+      "total": 931,
+      "passed": 927,
+      "failed": 0,
+      "skipped": 4
+    },
+    "zcodeAndDesktop": {
+      "total": 89,
+      "passed": 88,
+      "failed": 0,
+      "skipped": 1
+    },
+    "windowsDesktop": {
+      "total": 16,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "packageFiles": {
+    "package.json": "a257d22ef933d5adc1cbb2c75311dc3fd11d1820fb4d64535b793c0bba0a173f",
+    "plugin.json": "762273b405eb67c6a548f97f8951b1e501d6e9394fbb7900edf9d945aa6c2a4f",
+    "README.md": "0a0cb86ea045916200037704b18762a078b678e8b006a541dc48ac6efaf6ee0e",
+    "config.schema.json": "1f60da5eab94610a20cd8a804b981973ad38e91683dc02f874061f9e67bd7219",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/plugins/desktop-launch.js": "e36139d2c1bc5f9b0d9e7b66966fcd83e3008780803d2b31c75dafeb9102f87b",
+    "dist/src-ts/plugins/workbuddy/desktop-launch.js": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22",
+    "dist/src-ts/plugins/workbuddy/session-history.js": "f60216b973f6f8e11f46f2158124aee79a164e63b904c22e0e8cb40c35543fbd",
+    "dist/src-ts/plugins/workbuddy/cdp-client.js": "914624a6fde4df16224f00d260bcca03a5373e43735898c4aa4d26fdc454250e",
+    "dist/src-ts/plugins/workbuddy/index.js": "5413aff3da0ea85505b68fb24ca28f07a85a449006c6f64cb83b8f2c11c00a2b",
+    "dist/src-ts/plugins/workbuddy/cli-client.js": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b",
+    "dist/src-ts/plugins/zcode/cdp-client.js": "09318faa2e875355e4dbbebd948198bc6198ee5eb854ce85618d50961d4ee403",
+    "dist/src-ts/plugins/zcode/index.js": "88ee5e3407564310362e622406d37ae0d5062261efdb79bcbc61f4da236359e5"
+  },
+  "testScriptSha256": "5138e9d2ed33bb95c37c830547cfc8869519ec16320ee002887ded4de56a6535",
+  "limitations": [
+    "本次为合并代码的隔离候选验证，未覆盖正式插件目录或发布 npm。",
+    "三类文件由验收程序在隔离目录准备，验证桌面链接提取、AUN FS 上传、Peer 下载及字节一致性；未重复验证模型调用文件生成工具、网页卡片或手机端显示。",
+    "没有停止或重新启动桌面程序；冷启动和自有进程清理由自动化用例验证，未中断现有桌面再做冷启动。"
+  ]
+}
