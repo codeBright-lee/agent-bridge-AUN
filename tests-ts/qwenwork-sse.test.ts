@@ -13,6 +13,38 @@ async function listen(server: Server): Promise<number> {
   return address.port;
 }
 
+test("千问 HTTP 请求在提交前恢复 CDP，消息只发送一次", async () => {
+  let connected = true;
+  let connects = 0;
+  const tasks: string[] = [];
+  let handler: ((req: unknown, res: unknown) => void | Promise<void>) | undefined;
+  const plugin = new QwenworkPlugin({ httpPort: 0, healthIntervalMs: 60_000, client: {
+    connect: async () => { connects++; connected = true; }, close() { connected = false; }, connected: () => connected,
+    send: async () => undefined, direct: async text => { tasks.push(text); return "恢复后的回复"; },
+  } });
+  await plugin.activate({ config: {}, dataDir: ".", http: {
+    register(route) { if (route.method === "POST" && route.path === "/v1/chat/completions") handler = route.handler; },
+  } });
+  const server = createServer((req, res) => void handler!(req, res));
+  const port = await listen(server);
+  try {
+    await (plugin as any).requestQueue;
+    connected = false;
+    const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "断线后的第一条" }] }),
+    });
+    const body = await response.json() as { choices: Array<{ message: { content: string } }> };
+    assert.equal(response.status, 200);
+    assert.equal(body.choices[0].message.content, "恢复后的回复");
+    assert.deepEqual(tasks, ["断线后的第一条"]);
+    assert.equal(connects, 2);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await plugin.deactivate("stop");
+  }
+});
+
 test("OpenAI adapter separates SSE events with real blank lines", async () => {
   const exchanges: string[] = [];
   const adapter = new OpenAIAdapter(async () => "hello from qwen", { onExchange: (direction, text) => exchanges.push(`${direction}:${text}`) });
