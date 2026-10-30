@@ -1,0 +1,777 @@
+{
+  "mergeCommit": "675243a",
+  "versionCommit": "830e2df",
+  "registryComparison": [
+    {
+      "id": "abweb",
+      "name": "agent-bridge-abweb",
+      "mainVersion": "1.0.14",
+      "registryVersion": "1.0.12",
+      "registryIntegrity": "sha512-jR1C5apzaFCUnsuDPbe3t3xu3OTWDRBMU1YOGnTOYb4dTmzKKjms2k7/4vC7Tv1Ba1pIRJTx9R3p16xGST/hhw==",
+      "changed": [
+        "dist/src-ts/agent.js",
+        "dist/src-ts/plugins/abweb/index.js",
+        "dist/src-ts/plugins/abweb/public/app.js",
+        "dist/src-ts/plugins/abweb/public/app.ts",
+        "dist/src-ts/plugins/abweb/public/index.html",
+        "dist/src-ts/plugins/abweb/public/style.css",
+        "package.json",
+        "plugin.json"
+      ]
+    },
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "mainVersion": "1.0.39",
+      "registryVersion": "1.0.39",
+      "registryIntegrity": "sha512-9IhNOcjMErb42WCkOrTJJMktuK8leIhNDhhL3sjdJd8x5S6ffPdSod5Jib7JECoWgi8MTDp18pvtsfSEZj+TOg==",
+      "changed": [
+        "dist/src-ts/plugins/aun/index.js"
+      ]
+    },
+    {
+      "id": "chatgpt",
+      "name": "agent-bridge-chatgpt",
+      "mainVersion": "1.0.12",
+      "registryVersion": "1.0.11",
+      "registryIntegrity": "sha512-+K/8PrBcFXcBNc5BxZR+1DHGkkPiX+B9EHpCYAtc28kfAgLwoqGio3x6D298cCMbZVw/68gf1whl8hdF6+rRjg==",
+      "changed": [
+        "dist/src-ts/agent.js",
+        "dist/src-ts/plugins/cdp-draft.js",
+        "dist/src-ts/plugins/chatgpt/cdp-client.js",
+        "dist/src-ts/plugins/chatgpt/index.js",
+        "dist/src-ts/plugins/desktop-launch.js",
+        "package.json",
+        "plugin.json"
+      ]
+    },
+    {
+      "id": "claude-cli",
+      "name": "agent-bridge-claude-cli",
+      "mainVersion": "1.0.2",
+      "registryVersion": "1.0.1",
+      "registryIntegrity": "sha512-vJ1PoohGG/mUCZg3XJuuAJAZHHTX6sQQJ+QU6/EH03WjBSlbc+5r9I8fGE1tdoH4L+tLs9jhOJQ1Uk7jo9EInw==",
+      "changed": [
+        "README.md",
+        "dist/src-ts/agent.js",
+        "dist/src-ts/plugins/claude-cli/index.js",
+        "dist/src-ts/plugins/local-cli/agent.js",
+        "package.json",
+        "plugin.json"
+      ]
+    },
+    {
+      "id": "codex-cli",
+      "name": "agent-bridge-codex-cli",
+      "mainVersion": "1.0.2",
+      "registryVersion": "1.0.1",
+      "registryIntegrity": "sha512-5sXUwilIV38lvr/DQonGkE/6pzx27hnTUZx/L3eD2nX/IdrRqmFpdEZnHf7V+2TJ1InOuDglXZBNYY8VbJGQ/g==",
+      "changed": [
+        "README.md",
+        "dist/src-ts/agent.js",
+        "dist/src-ts/plugins/codex-cli/index.js",
+        "dist/src-ts/plugins/local-cli/agent.js",
+        "package.json",
+        "plugin.json"
+      ]
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "mainVersion": "1.0.32",
+      "registryVersion": "1.0.32",
+      "registryIntegrity": "sha512-R9aeuFyyK/xdBi1MwVfPfe1lWW42WUxvo3Ux0PKyWQl+BdFzVefhDUzhv7wDDrpsL1OJIHIPEAw0h4SlTMbstQ==",
+      "changed": [
+        "dist/src-ts/plugins/desktop-launch.js",
+        "dist/src-ts/plugins/doubao/index.js"
+      ]
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "mainVersion": "1.0.14",
+      "registryVersion": "1.0.14",
+      "registryIntegrity": "sha512-55jdGxR2gQBy7hs0YG5IFPggYe8jgTHQtS1Rc95n6twQZ1PjbYzW+IvWvCLS+VafhWCFtMmFiz63DLkF+Zqz3Q==",
+      "changed": [
+        "dist/src-ts/plugins/desktop-launch.js"
+      ]
+    },
+    {
+      "id": "feishu",
+      "name": "agent-bridge-feishu",
+      "mainVersion": "1.0.7",
+      "registryVersion": "1.0.7",
+      "registryIntegrity": "sha512-+qM+1ZDcyrxNrP3S11cXvhy0J14CaO96iURvZWYxHXvKOs6mYyNg2YlyXR735Q0H8LOYyODCPnU4xzOoio9g0g==",
+      "changed": [
+        "dist/src-ts/agent.js"
+      ]
+    },
+    {
+      "id": "personal-assistant",
+      "name": "agent-bridge-pa",
+      "mainVersion": "1.0.6",
+      "registryVersion": "1.0.4",
+      "registryIntegrity": "sha512-NAHyeo6Lkym4ZN+CjfzR9ijNP7WebEhpi3lvh2Iv+pn5FHW6GiqnRGFjlHGNDvNBJtvjm/KzYdcgP+/rsch1aA==",
+      "changed": [
+        "README.md",
+        "config.schema.json",
+        "dist/src-ts/attachments.js",
+        "dist/src-ts/plugins/personal-assistant/index.js",
+        "dist/src-ts/plugins/personal-assistant/model-client.js",
+        "dist/src-ts/plugins/personal-assistant/session-memory.js",
+        "dist/src-ts/plugins/personal-assistant/tools.js",
+        "package.json",
+        "plugin.json"
+      ]
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "mainVersion": "1.0.27",
+      "registryVersion": "1.0.27",
+      "registryIntegrity": "sha512-/s/pH/610ZweXX/mCy42qatoZysXpAUi4XrfqIUwnpzwC/JZUEERWuZ3wDGXVWDCBnrmElpaMJo9mXMoElFBtg==",
+      "changed": [
+        "dist/src-ts/plugins/desktop-launch.js",
+        "dist/src-ts/plugins/qwenwork/index.js"
+      ]
+    },
+    {
+      "id": "workbuddy",
+      "name": "agent-bridge-workbuddy",
+      "mainVersion": "1.1.35",
+      "registryVersion": "1.1.35",
+      "registryIntegrity": "sha512-IvWz5uUIzZPE6OqgNHwdFHR+3tZ23HzfZtVVhwJXT6dgTm1y3aRS9z6z/s2Jq2LiFaegWGJEdMlBbTnOXUukNQ==",
+      "changed": [
+        "dist/src-ts/plugins/desktop-launch.js"
+      ]
+    },
+    {
+      "id": "zcode",
+      "name": "agent-bridge-zcode",
+      "mainVersion": "1.0.8",
+      "registryVersion": "1.0.8",
+      "registryIntegrity": "sha512-uF0nRVWQ+bUb8lLzbUJNqf58+q+ClZuHQhDKDIf8VQI8pxv0ca4qz+I4DM1idcLr9k2Vf/1my9ON6JeZNztbPw==",
+      "changed": [
+        "dist/src-ts/plugins/workbuddy/cdp-client.js",
+        "dist/src-ts/plugins/workbuddy/index.js",
+        "dist/src-ts/plugins/zcode/index.js"
+      ]
+    }
+  ],
+  "selectedCandidates": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.40",
+      "filename": "agent-bridge-aun-1.0.40.tgz",
+      "integrity": "sha512-Rp6oB+UfnmFKjt0ZIj/+h+SDS3JyoYJOZ3Cmu/GQU7VUUpfRQ26HwPkjmNKFdfp/qXASpaBV2EnZzCXOcty0uA==",
+      "sha256": "0b0c660fc08c3d2f79eeb049f9d53d753dd3166f620687f8059ee24d9a6a6726",
+      "hashes": {
+        "README.md": "42bd468ba89ff38a5ae3088f0d6da4a2ba4f77e4d290a57f25b4628c13dac68f",
+        "config.schema.json": "ffb0660f11222f2b210dbda5a457d33948c6e5dba1dc05dd9c556bd1774fb231",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/aun/attachments.js": "1313d5ca0540df34fa862e00776bc3fd0ef8c583df1990f7c7bee34d5f793269",
+        "dist/src-ts/plugins/aun/certs/root.crt": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910",
+        "dist/src-ts/plugins/aun/evolcore.js": "ec6a91daad5ab60a22900b283801faaa1ec0e6e7c505f382e70ce1591937e90d",
+        "dist/src-ts/plugins/aun/index.js": "c53659dc619b010d284b8bb52944fabadd374115b018b5da289ddf3c8fd3a4ea",
+        "dist/src-ts/plugins/aun/messages.js": "67a9ff4f8d5c8ac8104c82ca3532ac12cc3d6c69bd6099a1e8f4cb9bb7ea1a40",
+        "dist/src-ts/plugins/aun/public/app.js": "582f0f53420ed55a32befc4e4d4b3587596b6f1649002629d39774ea55383cc1",
+        "dist/src-ts/plugins/aun/public/index.html": "76c96aeb1ed82d176061f966757f81a38207102bdbac812955dc5153a875d70d",
+        "dist/src-ts/plugins/aun/public/style.css": "d1c01bac4d00c5e8d235fb67ff62514032c43b58e12748359861e396a2419882",
+        "package.json": "477a1b83c5c1e8d874c071964701d79de99966279b3b56fa0ffc9c09ca33fc3d",
+        "plugin.json": "e87b2ee708d0e0805df039070694831e8918fa40c54bb3843283d35d98bef4a7"
+      }
+    },
+    {
+      "id": "claude-cli",
+      "name": "agent-bridge-claude-cli",
+      "version": "1.0.3",
+      "filename": "agent-bridge-claude-cli-1.0.3.tgz",
+      "integrity": "sha512-obSgZQSeUoPeNC1F+LCydp4GnYUid4VMVuAVdS2VPMHYoJKseWRaGmdo+N56JuQdNQLIkkNLlYLy0C9NfX9XmA==",
+      "sha256": "46b0e6f276b33789fb1201d16a89bd0d71a4f6e8c026eba0a675fa57150ff09d",
+      "hashes": {
+        "README.md": "c53c790aa951bfb1f31781a8590b249ddcf335b8e522a23e1fa09229c97d89ca",
+        "config.schema.json": "2f95c45e87a5c300b4a45a4903fcb702ae6aadb5fe4f8f0b9ac688340984c5b4",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/claude-cli/index.js": "2ba6d7be043e547038ad529da9c1f872ec6a8f374e519610201db6657ca90fa0",
+        "dist/src-ts/plugins/local-cli/agent.js": "8ae2fe2d74a06d8e70e959eef79bdfdac85f53b7b9b371a285722f09f505e008",
+        "package.json": "faf291cc9d99ea65ccbf7d4a7e07b0b920a1b640536c9d8e1fa18154cbc3aa7a",
+        "plugin.json": "580d02d5932553786b0f4d50036dd88263fc075cc2078594af1528176393a05c"
+      }
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.33",
+      "filename": "agent-bridge-doubao-1.0.33.tgz",
+      "integrity": "sha512-uJNm1WjMNolUXCo2Ft6suqnAkQcVCY7HZBF5LJfzyp5TVIfl6vGr/b9YvT6o4RcjwZhzM7B0VN1h6UfPCy0RtA==",
+      "sha256": "bb2c5438f2e6fdc85ed1a3293258b108dedd69a853b3abc7e537a9d63d5be66b",
+      "hashes": {
+        "README.md": "7e5301ded28f83f1ba960eaec148a8f5a9f6a07f101f3a2c0e25800f237e9c69",
+        "config.schema.json": "5f2f7c5a6013b49e4be0f4b00983855033c11330969dd598dab1ef66aaef0c84",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/desktop-launch.js": "e36139d2c1bc5f9b0d9e7b66966fcd83e3008780803d2b31c75dafeb9102f87b",
+        "dist/src-ts/plugins/doubao/attachments.js": "f439f3689a48dfd95c17c3b5060f4fdf71fd68a57ab9a79c58446158de021d3b",
+        "dist/src-ts/plugins/doubao/cdp-client.js": "cc136c2f6d30dc0b85bd1c7022b481e36249831598462ab852ef729ea08c2643",
+        "dist/src-ts/plugins/doubao/index.js": "49ef3ccd8420764774bbb61c5d92a3d01aa53b31c7f24892285b342aa69ec114",
+        "dist/src-ts/plugins/doubao/native-task.js": "d5bfc05b721d2271acb35337e3689f7f7c5aa9915ddcf078eafe26e098f6f410",
+        "dist/src-ts/plugins/doubao/session-history.js": "0ef19d98b3af5e598ae304fadb32be24487adad8a6ce781830aa3875ab601151",
+        "package.json": "e9fb909340cafeb345c195f055eef0b03342ed223a2e4aec7f9ba269d300f5a0",
+        "plugin.json": "ef3777cefb8ace037536111ad72566382d71b586d8b239c0cafb658376b686d3"
+      }
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.15",
+      "filename": "agent-bridge-dsh-1.0.15.tgz",
+      "integrity": "sha512-KBb85WgEAqvP8VON3cpwAV8s8FlyIu9IEZ4lRnnjPGtjxeovJE2xaR+2QAIZwpgxB3tKUVaqK+4X3Pu3HVYcxA==",
+      "sha256": "2a31e9db71fc87e1721d8790b8554e0f04dda59092c0d0982a557136f72a5355",
+      "hashes": {
+        "README.md": "0e44d9385f62d4cdc7d26835dcb42b6d63274353f4ff7d5b4aceb0843e0cd7e6",
+        "config.schema.json": "e33e31d9fd0f131338f87dceda603d649673bb6819eaa71344a706fce64119c7",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/dsh-agent.js": "637d7978a67963e19cdacc3e308150dfd4837886ef53a34cd6bfa8873aacad45",
+        "dist/src-ts/dsh-paths.js": "617cc3d3a0a8dc2b40bbd59d32aae6084063e70a18aa31025685483e5650a4d3",
+        "dist/src-ts/headless-account.patch.yml": "4f29e118c7460b2afc9b2f8ed6677e64a3fe6dadb9bd9ac8a8197bb9e4c0e133",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/desktop-launch.js": "e36139d2c1bc5f9b0d9e7b66966fcd83e3008780803d2b31c75dafeb9102f87b",
+        "dist/src-ts/plugins/dsh/cdp-client.js": "57db33417ac39b29b1010b6f6c6399e2c55f7a405a2e85b25b932f20fe2698d3",
+        "dist/src-ts/plugins/dsh/index.js": "7fe00161ebbef80608878c52f5a2b4fe79dcc6a284bdf7b9da1dd63fffa6d18d",
+        "dist/src-ts/plugins/dsh/session-history.js": "c7919811116fd7e4570955408118aad18f82e46e4cc22702bb333715a0948bba",
+        "dist/src-ts/plugins/qwenwork/openai-adapter.js": "1664f3ef621b305f8fc966ef5622f0a073682d561b2c177d59c20fda793fc2cb",
+        "package.json": "44817aed17adf08e03e4cfa82e52ece92337e0fccfa45547714db0f529ba2918",
+        "plugin.json": "327ee43052273fbbdfb7116c598bf57656cddd6ffb28895cd45939ba1b24dea5"
+      }
+    },
+    {
+      "id": "feishu",
+      "name": "agent-bridge-feishu",
+      "version": "1.0.8",
+      "filename": "agent-bridge-feishu-1.0.8.tgz",
+      "integrity": "sha512-hPu7Fe+I1Qi12aWPrk3pK85dJah6jb83OYwCMLR3J/xgS0+KDw4X0vtb9RxOKD9crpjCvGIvz3VHkXJX/lbOBQ==",
+      "sha256": "f7d932231338b780364e1998b38010885efabfcc9a9c26b4d11b4639fcfe7d27",
+      "hashes": {
+        "README.md": "4fb0183498e671e0b3de55748e605b17e8ca00edfb4ea9fee4af801275114a62",
+        "config.schema.json": "db8c52ecf5d863dd5a204eb6dae39c7b1a8d20373f9e813adb49f523a70778b9",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/channel.js": "d43aa81f5bc89faa359e0f97c814ba25155591ff078fbb9bfd40f8c7c9683230",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/feishu/client.js": "7ee30c9848c8582c23cc22a52d811861c26ebad354ec37654410f7fc8c5bc05b",
+        "dist/src-ts/plugins/feishu/index.js": "3f21f5e1cb080c0b0d846af98ed3d86068ec2d8d47864ff31473ee9850279534",
+        "dist/src-ts/plugins/feishu/public/app.js": "8915aa1d383bdf668368bcfccac9b3a5a1e1a2da44da16fa01b4acd5cde1a153",
+        "dist/src-ts/plugins/feishu/public/index.html": "d21b908c6cc52c6c564d4b27595f48ab2e6228d6fbb05fe1ed46b3e801eca356",
+        "dist/src-ts/plugins/feishu/public/style.css": "04fab0f3ea97f673fc1f464dc3a198b09c9dfcb737e28c339414bab047b806a9",
+        "package.json": "d7e85cc2a860421e11d5108ebc681aca13d2289e3548d394ddf409ea0caee4c0",
+        "plugin.json": "52c6d92cfdc29c3db2dfb76e8b5e0f8f1cd27bd7c8fb69b96200f40d65d5dea3"
+      }
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.28",
+      "filename": "agent-bridge-qwenwork-1.0.28.tgz",
+      "integrity": "sha512-D4kOeZSejuNQ7Wptkd/Z6jbU097p7b4IDiJ4tq41R0IDCAZQ6f24t0qe6U+e39xRqiH6gGBtKoR1hFX5OgunSA==",
+      "sha256": "93f921cec29acacc74dc4181739ade3a1fc414fc33881889d0db24435d099360",
+      "hashes": {
+        "README.md": "24a9aec56fbd3574dd79d9fdbe8d1cf2010b12ba9b1dae2b71972300560e280d",
+        "config.schema.json": "7b083be4c3fb60fa7f951bd20d14281b228fe868bd8d638dea47c1a9d8e9d8a6",
+        "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+        "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+        "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+        "dist/src-ts/plugins/cdp-draft.js": "fd67f06ac1bcd9d5fb88040de2ec764fc366831b2247921ce9d77f6a7e848abe",
+        "dist/src-ts/plugins/desktop-launch.js": "e36139d2c1bc5f9b0d9e7b66966fcd83e3008780803d2b31c75dafeb9102f87b",
+        "dist/src-ts/plugins/qwenwork/cdp-client.js": "701b7aeafc2b30c56c3dbc66184b5db0f630629cf1494d269bfe9e7b4d82a821",
+        "dist/src-ts/plugins/qwenwork/index.js": "d32f6db7510b5566833d1d5af002b5c0316fd09591f853c885763a347e3af088",
+        "dist/src-ts/plugins/qwenwork/openai-adapter.js": "1664f3ef621b305f8fc966ef5622f0a073682d561b2c177d59c20fda793fc2cb",
+        "dist/src-ts/plugins/qwenwork/session-history.js": "aff4e7307dce7a033c89c0b4571a8a87eb4dc07acbd1737f25db5270ae09ee27",
+        "package.json": "1c76b2be261890db73f0ec46f0b52658f6274b37ab0e354132517e9ed2644516",
+        "plugin.json": "16348a3bbb47b7a407ba8bd8e77d13169bb099490cd39af318c204054e93708a"
+      }
+    }
+  ],
+  "baselineVersions": {
+    "141": {
+      "aun": "1.0.39",
+      "claude-cli": "1.0.2",
+      "doubao": "1.0.32",
+      "dsh": "1.0.12",
+      "feishu": "1.0.7",
+      "qwenwork": "1.0.27"
+    },
+    "246": {
+      "aun": "1.0.39",
+      "claude-cli": "1.0.2",
+      "doubao": "1.0.32",
+      "dsh": "1.0.14",
+      "feishu": "1.0.7",
+      "qwenwork": "1.0.27"
+    }
+  },
+  "localChecks": {
+    "full": {
+      "total": 943,
+      "pass": 939,
+      "fail": 0,
+      "skipped": 4
+    },
+    "specialized": {
+      "total": 581,
+      "pass": 580,
+      "fail": 0,
+      "skipped": 1
+    },
+    "windowsDesktopLaunch": {
+      "host": "192.168.31.246",
+      "total": 16,
+      "pass": 16,
+      "fail": 0,
+      "skipped": 0
+    },
+    "dryRunAndIsolatedInstall": true
+  },
+  "live141": {
+    "qwen": {
+      "kind": "隔离候选真机测试",
+      "sourceCommit": "675243a",
+      "packageVersion": "1.0.28",
+      "startedAt": "2026-10-30T09:19:40.804Z",
+      "cases": [
+        {
+          "mode": "handle",
+          "marker": "QW141_RECONNECT_HANDLE_C07AC2B7",
+          "reply": "QW141_RECONNECT_HANDLE_C07AC2B7",
+          "connects": 1,
+          "completions": 1,
+          "occurrences": 1,
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 0,
+              "restarts": 1,
+              "recovering": false
+            }
+          }
+        },
+        {
+          "mode": "http",
+          "marker": "QW141_RECONNECT_HTTP_0484D358",
+          "reply": "QW141_RECONNECT_HTTP_0484D358",
+          "connects": 1,
+          "completions": 1,
+          "occurrences": 1,
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 0,
+              "restarts": 2,
+              "recovering": false
+            }
+          }
+        },
+        {
+          "mode": "new",
+          "connects": 1,
+          "completions": 0,
+          "blank": true
+        }
+      ],
+      "entrySha256": "d32f6db7510b5566833d1d5af002b5c0316fd09591f853c885763a347e3af088",
+      "ok": true,
+      "restoredPreviousView": true,
+      "finishedAt": "2026-10-30T09:20:17.652Z"
+    },
+    "qwenPreserve": {
+      "id": "qwenwork",
+      "version": "1.0.28",
+      "preserveDesktopReload": true,
+      "pid": "16528",
+      "passed": true
+    },
+    "models": {
+      "host": "lihui-pc",
+      "startedAt": "2026-10-30T09:20:11.337Z",
+      "cases": [
+        {
+          "id": "codex-cli",
+          "passed": false,
+          "version": "1.0.3",
+          "error": "Codex CLI：CLI 退出码 1：请检查 CLI 登录、权限和网络"
+        },
+        {
+          "id": "claude-cli",
+          "passed": true,
+          "version": "1.0.3",
+          "marker": "MODEL_claude_cli_e249ff73",
+          "response": "{\"marker\":\"MODEL_claude_cli_e249ff73\"}",
+          "cancelled": true
+        },
+        {
+          "id": "chatgpt",
+          "passed": false,
+          "version": "1.0.13",
+          "error": "Expected values to be strictly equal:\n\ntrue !== false\n"
+        }
+      ],
+      "finishedAt": "2026-10-30T09:20:28.949Z"
+    }
+  },
+  "live246": {
+    "initial": {
+      "host": "DESKTOP-HANKUMD",
+      "startedAt": "2026-10-30T09:23:10.331Z",
+      "target": "zcode246-start-test.agentid.cn",
+      "peerAid": "pa246-peer-1793243912248.agentid.cn",
+      "cases": [
+        {
+          "id": "aun",
+          "version": "1.0.40",
+          "passed": true,
+          "fsSha256": "37f3f1b86875834c06b29b23738da0b11f51418db0b82ae748a7f90c2ddf65d5",
+          "cancelledAfterRealUpload": true,
+          "noLateTextOrAttachment": true
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.9",
+          "passed": false,
+          "turns": [
+            {
+              "thread": "release-08ced579-c064-4da8-b482-88ee86cbfef8",
+              "marker": "RELEASE_ZCODE_644cbf04",
+              "reply": "RELEASE_ZCODE_644cbf04"
+            }
+          ],
+          "error": "ZCode 服务端 1313 限流；未重复提交任务",
+          "restoredOriginalView": true
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.33",
+          "passed": false,
+          "turns": [],
+          "error": "ZCode 服务端 1313 限流；未重复提交任务"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.15",
+          "passed": false,
+          "turns": [],
+          "error": "The expression evaluated to a falsy value:\n\n  assert.ok(active)\n",
+          "restoredOriginalView": true
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.36",
+          "passed": false,
+          "turns": [],
+          "error": "The expression evaluated to a falsy value:\n\n  assert.ok(active)\n",
+          "restoredOriginalView": true
+        }
+      ],
+      "finishedAt": "2026-10-30T09:25:38.989Z"
+    },
+    "retry": {
+      "host": "DESKTOP-HANKUMD",
+      "startedAt": "2026-10-30T09:24:02.279Z",
+      "target": "zcode246-start-test.agentid.cn",
+      "peerAid": "pa246-peer-1793243912248.agentid.cn",
+      "cases": [
+        {
+          "id": "aun",
+          "version": "1.0.40",
+          "passed": true,
+          "fsSha256": "869b777f3a53354301b3d3c64158c152542af9d89e038a9440a8435d26bc2a26",
+          "cancelledAfterRealUpload": true,
+          "noLateTextOrAttachment": true
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.33",
+          "passed": true,
+          "turns": [
+            {
+              "thread": "release-4a0d4fe6-4d76-4c8c-97ec-a56ee523de5c",
+              "marker": "RELEASE_DOUBAO_b7b1fa87",
+              "reply": "RELEASE_DOUBAO_b7b1fa87"
+            },
+            {
+              "thread": "release-959f17df-9d57-436f-a6a6-9b0969d45aa1",
+              "marker": "RELEASE_DOUBAO_b7b1fa87",
+              "reply": "RELEASE_DOUBAO_b7b1fa87"
+            }
+          ]
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.15",
+          "passed": true,
+          "turns": [
+            {
+              "thread": "release-9caf706c-f7cd-4800-b404-16b4da3afc89",
+              "marker": "RELEASE_DSH_cd73783b",
+              "reply": "RELEASE_DSH_cd73783b"
+            },
+            {
+              "thread": "release-2193fc56-464d-4d3c-81ce-04124b6b076f",
+              "marker": "RELEASE_DSH_cd73783b",
+              "reply": "RELEASE_DSH_cd73783b"
+            }
+          ],
+          "restoredOriginalView": true
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.36",
+          "passed": false,
+          "turns": [],
+          "error": "Expected values to be strictly equal:\n\ntrue !== false\n"
+        }
+      ],
+      "finishedAt": "2026-10-30T09:24:42.847Z"
+    }
+  },
+  "withheld": {
+    "agent-bridge-abweb": "既有会话默认权限验收尚未全部通过",
+    "agent-bridge-pa": "既有真实调用及原生历史验收失败，依赖未发布的新核心",
+    "agent-bridge-chatgpt": "桌面正在生成，未执行会干扰用户任务的测试",
+    "agent-bridge-codex-cli": "真实结构化模型调用退出码 1，原因未确定",
+    "agent-bridge-workbuddy": "真实桌面有草稿或正在生成，空闲前不得切换会话",
+    "agent-bridge-zcode": "首轮通过，重载后续聊遇到服务端 1313 限流，未重复提交"
+  },
+  "parentInstallIncident": {
+    "host": "192.168.31.141",
+    "affected": [
+      "C:/Users/M2LIH/package.json",
+      "C:/Users/M2LIH/package-lock.json",
+      "C:/Users/M2LIH/node_modules"
+    ],
+    "preActionBackupAvailable": false,
+    "formalPluginsUseAffectedDirectory": false,
+    "restoredToPreActionState": false,
+    "observedStateSnapshot": "C:/Users/M2LIH/.mab/main-release-20261030-675243a/parent-npm-observed-after-mistake",
+    "correctedIsolatedDirectory": "C:/Users/M2LIH/.mab/main-release-20261030-675243a"
+  },
+  "registryPostPublish": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.40",
+      "integrity": "sha512-Rp6oB+UfnmFKjt0ZIj/+h+SDS3JyoYJOZ3Cmu/GQU7VUUpfRQ26HwPkjmNKFdfp/qXASpaBV2EnZzCXOcty0uA==",
+      "tarballSha256": "0b0c660fc08c3d2f79eeb049f9d53d753dd3166f620687f8059ee24d9a6a6726",
+      "registryVersionMatched": true,
+      "registryIsolatedLoadAndFilesMatch": true
+    },
+    {
+      "id": "claude-cli",
+      "name": "agent-bridge-claude-cli",
+      "version": "1.0.3",
+      "integrity": "sha512-obSgZQSeUoPeNC1F+LCydp4GnYUid4VMVuAVdS2VPMHYoJKseWRaGmdo+N56JuQdNQLIkkNLlYLy0C9NfX9XmA==",
+      "tarballSha256": "46b0e6f276b33789fb1201d16a89bd0d71a4f6e8c026eba0a675fa57150ff09d",
+      "registryVersionMatched": true,
+      "registryIsolatedLoadAndFilesMatch": true
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.33",
+      "integrity": "sha512-uJNm1WjMNolUXCo2Ft6suqnAkQcVCY7HZBF5LJfzyp5TVIfl6vGr/b9YvT6o4RcjwZhzM7B0VN1h6UfPCy0RtA==",
+      "tarballSha256": "bb2c5438f2e6fdc85ed1a3293258b108dedd69a853b3abc7e537a9d63d5be66b",
+      "registryVersionMatched": true,
+      "registryIsolatedLoadAndFilesMatch": true
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.15",
+      "integrity": "sha512-KBb85WgEAqvP8VON3cpwAV8s8FlyIu9IEZ4lRnnjPGtjxeovJE2xaR+2QAIZwpgxB3tKUVaqK+4X3Pu3HVYcxA==",
+      "tarballSha256": "2a31e9db71fc87e1721d8790b8554e0f04dda59092c0d0982a557136f72a5355",
+      "registryVersionMatched": true,
+      "registryIsolatedLoadAndFilesMatch": true
+    },
+    {
+      "id": "feishu",
+      "name": "agent-bridge-feishu",
+      "version": "1.0.8",
+      "integrity": "sha512-hPu7Fe+I1Qi12aWPrk3pK85dJah6jb83OYwCMLR3J/xgS0+KDw4X0vtb9RxOKD9crpjCvGIvz3VHkXJX/lbOBQ==",
+      "tarballSha256": "f7d932231338b780364e1998b38010885efabfcc9a9c26b4d11b4639fcfe7d27",
+      "registryVersionMatched": true,
+      "registryIsolatedLoadAndFilesMatch": true
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.28",
+      "integrity": "sha512-D4kOeZSejuNQ7Wptkd/Z6jbU097p7b4IDiJ4tq41R0IDCAZQ6f24t0qe6U+e39xRqiH6gGBtKoR1hFX5OgunSA==",
+      "tarballSha256": "93f921cec29acacc74dc4181739ade3a1fc414fc33881889d0db24435d099360",
+      "registryVersionMatched": true,
+      "registryIsolatedLoadAndFilesMatch": true
+    }
+  ],
+  "runtimeAfterPublish": {
+    "141": {
+      "host": "lihui-pc",
+      "checkedAt": "2026-10-30T09:32:49.748Z",
+      "health": {
+        "status": "ok",
+        "plugins": 12
+      },
+      "checks": [
+        {
+          "id": "aun",
+          "expected": "1.0.40",
+          "version": "1.0.40",
+          "status": "ready",
+          "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+          "matched": true,
+          "mismatches": [],
+          "verifiedFiles": 15
+        },
+        {
+          "id": "claude-cli",
+          "expected": "1.0.3",
+          "version": "1.0.2",
+          "status": "ready",
+          "path": "C:\\Users\\M2LIH\\AppData\\Local\\nvm\\v22.22.0\\node_modules\\mu-agent-bridge\\plugins\\claude-cli",
+          "matched": false
+        },
+        {
+          "id": "doubao",
+          "expected": "1.0.33",
+          "version": "1.0.33",
+          "status": "ready",
+          "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+          "matched": true,
+          "mismatches": [],
+          "verifiedFiles": 13
+        },
+        {
+          "id": "dsh",
+          "expected": "1.0.15",
+          "version": "1.0.12",
+          "status": "ready",
+          "path": "C:\\Users\\M2LIH\\AppData\\Local\\nvm\\v22.22.0\\node_modules\\mu-agent-bridge\\plugins\\dsh",
+          "matched": false
+        },
+        {
+          "id": "feishu",
+          "expected": "1.0.8",
+          "version": "1.0.8",
+          "status": "ready",
+          "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-feishu\\node_modules\\agent-bridge-feishu",
+          "matched": true,
+          "mismatches": [],
+          "verifiedFiles": 12
+        },
+        {
+          "id": "qwenwork",
+          "expected": "1.0.28",
+          "version": "1.0.27",
+          "status": "ready",
+          "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+          "matched": false
+        }
+      ]
+    },
+    "246": {
+      "host": "DESKTOP-HANKUMD",
+      "checkedAt": "2026-10-30T09:32:50.659Z",
+      "health": {
+        "status": "ok",
+        "plugins": 12
+      },
+      "checks": [
+        {
+          "id": "aun",
+          "expected": "1.0.40",
+          "version": "1.0.39",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+          "matched": false
+        },
+        {
+          "id": "claude-cli",
+          "expected": "1.0.3",
+          "version": "1.0.2",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\claude-cli",
+          "matched": false
+        },
+        {
+          "id": "doubao",
+          "expected": "1.0.33",
+          "version": "1.0.32",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+          "matched": false
+        },
+        {
+          "id": "dsh",
+          "expected": "1.0.15",
+          "version": "1.0.14",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+          "matched": false
+        },
+        {
+          "id": "feishu",
+          "expected": "1.0.8",
+          "version": "1.0.7",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\feishu",
+          "matched": false
+        },
+        {
+          "id": "qwenwork",
+          "expected": "1.0.28",
+          "version": "1.0.27",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\plugins\\qwenwork",
+          "matched": false
+        }
+      ]
+    }
+  },
+  "automaticUpgrade141": {
+    "checkedAt": "2026-10-30T09:33:38.619Z",
+    "events": [
+      {
+        "time": "2026-10-30T09:31:55.138Z",
+        "message": "插件升级失败并已回滚：dsh",
+        "packageName": "agent-bridge-dsh",
+        "error": "fetch failed"
+      },
+      {
+        "time": "2026-10-30T09:31:53.376Z",
+        "message": "插件已升级：doubao",
+        "version": "1.0.33"
+      },
+      {
+        "time": "2026-10-30T09:31:49.304Z",
+        "message": "插件升级失败并已回滚：qwenwork",
+        "packageName": "agent-bridge-qwenwork",
+        "error": "Windows CIM GetOwnerSid 返回 HRESULT 0x80041002，枚举对象已经不存在"
+      },
+      {
+        "time": "2026-10-30T09:31:32.137Z",
+        "message": "插件已升级：feishu",
+        "version": "1.0.8"
+      },
+      {
+        "time": "2026-10-30T09:31:14.388Z",
+        "message": "插件已升级：aun",
+        "version": "1.0.40"
+      }
+    ]
+  },
+  "deploymentStoppedAfterRollback": true,
+  "allSelectedRegistryVerified": true
+}
