@@ -63,7 +63,7 @@ export class PersonalAssistantPlugin {
     const config = context.config as Config;
     try {
       const endpoint = validEndpoint(config.endpoint);
-      if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(isPluginId)) throw new Error("allowedPeers 或 allowedAgents 配置无效");
+      if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(value => value === "*" || isPluginId(value))) throw new Error("allowedPeers 或 allowedAgents 配置无效");
       if (config.modelProvider !== undefined && !["openai", "claude-cli", "plugin"].includes(config.modelProvider)) throw new Error("不支持该模型来源");
       const claudeMode = config.modelProvider === "claude-cli";
       const pluginMode = config.modelProvider === "plugin";

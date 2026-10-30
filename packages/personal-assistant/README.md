@@ -4,9 +4,9 @@
 
 ## 配置
 
-`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers` 默认 `["*"]`，接受所有 AUN Peer；`allowedAgents` 默认 `["workbuddy", "qwenwork", "doubao", "dsh", "chatgpt"]`，允许调用五个桌面 Agent。绑定个人助理 AID 后无需进入 ABWeb 设置白名单即可测试，目标 Agent 仍须已就绪。Agent 能力清单也会报告其他插件，但白名单外的 Agent 标记为不可调用。`allowedAgents` 使用具体插件 ID，不支持通配符。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
+`endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers`、`allowedAgents` 默认均为 `["*"]`，接受所有 AUN Peer，允许调用五个桌面 Agent、CLI 及后续安装的普通 Agent。绑定个人助理 AID 后无需进入 ABWeb 设置白名单即可测试，目标 Agent 仍须已就绪；自身和其他管理型 Agent 不可作为派活目标。两项名单支持精确的 `*` 或具体身份/插件 ID。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。
 
-需要限制时，在 ABWeb 的个人助理配置中将 `allowedPeers` 改为指定的 AID、将 `allowedAgents` 改为允许的插件 ID。显式空数组表示拒绝全部，保存后及重载后都不会恢复为默认开放。升级保留已有白名单与空列表，只有缺失字段采用新默认值；模型来源及 AID 绑定继续沿用原配置。
+需要限制时，在 ABWeb 的个人助理配置中将 `allowedPeers` 改为指定的 AID、将 `allowedAgents` 改为允许的插件 ID。显式空数组表示拒绝全部，保存后及重载后都不会恢复为默认开放。升级保留已有白名单与空列表，只有缺失字段采用新默认值；已有配置需要全部开放时，将两项名单都设为 `["*"]`。模型来源及 AID 绑定继续沿用原配置。
 
 个人助理要求支持插件默认配置的核心 `mu-agent-bridge >=1.0.74`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
 
@@ -22,7 +22,7 @@
 }
 ```
 
-上述示例省略白名单，使用默认的所有 AUN Peer 和五个桌面 Agent。
+上述示例省略白名单，使用默认的所有 AUN Peer 和所有已就绪的普通 Agent。
 
 `modelPlugin` 决定个人助理使用哪个插件生成决策，`allowedAgents` 决定允许向哪些 Agent 派发任务，二者独立。桌面来源沿用桌面已登录账号和当前模型，无需填写 API Key；CLI 沿用 daemon 用户的默认模型。WorkBuddy 桌面来源需要 `transport: "cdp"`；CLI 需要先配置独立的绝对工作目录并登录。来源插件及核心都需更新到支持通用模型入口的版本。
 
@@ -61,7 +61,7 @@ mab aun bind assistant.agentid.cn personal-assistant
 
 需要确定性地转发给某个已授权 Agent 时，可直接发送 `/assistant agent call <agent-id> <任务>`，例如 `/assistant agent call workbuddy 请仅回复联调标记`。核心会再次校验 Agent 白名单和就绪状态；此命令不经过模型工具判断。
 
-用自然语言询问今天的工作小结时，个人助理通过 `sessions_today` 读取已归档且通过核心 `grants` 授权的记录，归档默认关闭。未归档记录和原生插件历史不会纳入该小结；显式 `/sessions today --summary` 仍按核心命令读取获 `nativeGrants` 授权的原生插件历史。其他 `/sessions list`、`show`、`summary` 命令沿用核心已有的 `grants`/`nativeGrants` 权限和快照规则。只读总结器使用核心独立的 summarizer 配置，不会调用普通 Agent 执行总结。
+用自然语言询问今天的工作小结时，个人助理通过 `sessions_today` 读取已归档记录，归档采集默认关闭。未归档记录和原生插件历史不会纳入该小结；显式 `/sessions today --summary` 按核心命令读取插件提供的原生历史。会话查询的 `allowFrom` 默认 `["*"]`，各项查询和小结均允许读取本机其他 Peer 的记录，旧配置缺少此字段也按全部允许处理。需要限制时设置具体 Peer 名单，或设置 `allowFrom: []` 使用精确的 `grants`/`nativeGrants`。清单编号仍绑定当前来源和逻辑会话；`/new` 后重新列举即可，默认无需再次授权。只读总结器使用核心独立的 summarizer 配置，不会调用普通 Agent 执行总结。
 
 个人助理仅支持文本输入。模型端点必须是本地管理员配置的 HTTPS 或 HTTP 地址，插件禁止跟随重定向；模型响应和工具结果都有大小及调用次数限制。
 

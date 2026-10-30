@@ -556,7 +556,7 @@ export class PluginManager {
       if (!peers.includes("*") && !peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
       if (agentId !== undefined) {
         const agents = Array.isArray(config.allowedAgents) ? config.allowedAgents : [];
-        if (!agents.includes(agentId)) throw new AgentError("目标 Agent 不在允许列表中");
+        if (!agents.includes("*") && !agents.includes(agentId)) throw new AgentError("目标 Agent 不在允许列表中");
       }
       return { loaded, config };
     };
@@ -590,7 +590,7 @@ export class PluginManager {
           const aids = identitiesAvailable
             ? Object.entries(bindings).filter(([aid, bound]) => /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(aid) && agentIds.has(bound) && bound === record.id).map(([aid]) => aid).sort()
             : [];
-          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents as unknown[]).includes(record.id));
+          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents.includes("*") || config.allowedAgents.includes(record.id)));
           result.push({ id: latestRecord.id, displayName: latestRecord.displayName, status: latestRecord.status, ...availability, reason: !identitiesAvailable && !availability.reason ? "AUN 身份数据不可用" : availability.reason, capabilities: [...latestRecord.capabilities], aids, callable });
         }
         await allowed();

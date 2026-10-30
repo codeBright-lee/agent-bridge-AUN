@@ -18,6 +18,29 @@ const management = {
   summarizeToday: async () => ({ supported: true, text: "今天完成了任务。", sources: [], complete: true }),
 };
 
+test("个人助理 Agent 通配符贯通模型工具，不把全部允许误判为名单外", async () => {
+  let round = 0;
+  let listed = false;
+  let called = false;
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    const messages = JSON.parse(String(init?.body)).messages;
+    if (round++) {
+      listed = messages.some((message: any) => message.role === "tool" && message.content.includes('"callable":true'));
+      called = messages.some((message: any) => message.role === "tool" && message.content.includes("已处理：通配任务"));
+    }
+    return new Response(JSON.stringify({ choices: [{ message: round === 1 ? { role: "assistant", tool_calls: [
+      { id: "list", type: "function", function: { name: "agents_list", arguments: "{}" } },
+      { id: "call", type: "function", function: { name: "agents_call", arguments: JSON.stringify({ id: "qwenwork", task: "通配任务" }) } },
+    ] } : { role: "assistant", content: "已完成" } }] }));
+  } });
+  try {
+    await plugin.activate({ config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: ["*"] } } as never);
+    assert.equal((await plugin.health()).status, "ready");
+    assert.equal((await plugin.handle({ task: "调用千问", management } as never)).text, "已完成");
+    assert.ok(listed && called);
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("个人助理经真实通道会话入口执行 /new 并隔离旧上下文", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "pa-channel-new-"));
   const prompts: any[] = [];

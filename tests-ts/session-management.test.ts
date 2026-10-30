@@ -16,7 +16,7 @@ test("归档默认关闭，配置私有持久化且密钥读取脱敏", async ()
   const root = await mkdtemp(join(tmpdir(), "mab-management-"));
   try {
     const service = new SessionManagement(root);
-    assert.deepEqual(await service.config(), { enabled: false, grants: [] });
+    assert.deepEqual(await service.config(), { enabled: false, allowFrom: ["*"], grants: [] });
     await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint: "https://example.test/v1", model: "summary", apiKey: "secret" } });
     const config = await new SessionManagement(root).config();
     assert.equal(config.enabled, true);
@@ -28,18 +28,18 @@ test("归档默认关闭，配置私有持久化且密钥读取脱敏", async ()
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("命令精确拦截，跨来源授权绑定当前逻辑会话并且快照不会串用", async () => {
+test("命令精确拦截，限制模式下跨来源授权绑定当前逻辑会话且快照不会串用", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-management-auth-"));
   try {
     const service = new SessionManagement(root);
-    await service.saveConfig({ enabled: true, grants: [] });
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [] });
     for (const peer of ["admin", "other"]) await service.archive.recordTurn({ sessionId: `old-${peer}`, agentPlugin: "demo", channel: "aun", source: source(peer), principal: source(peer), role: "user", text: `秘密-${peer}`, time: new Date().toISOString(), completed: true });
     const context = { source: source("admin"), sessionId: "current" };
     assert.equal(await service.command("引用 /sessions list", context), undefined);
     assert.match((await service.command("/sessions invalid", context))!, /用法/);
     let listing = (await service.command("/sessions list", context))!;
     assert.ok(!listing.includes("old-other"));
-    await service.saveConfig({ enabled: true, grants: [{ managerSource: source("admin"), managerSessionId: "current", sources: [source("other")] }] });
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: source("admin"), managerSessionId: "current", sources: [source("other")] }] });
     listing = (await service.command("/sessions list", context))!;
     assert.match(listing, /old-other/);
     const ref = listing.split("\n").find(line => line.includes("old-other"))!.split(" ")[0];
@@ -324,7 +324,7 @@ test("总结限额提示不会被模型故障掩盖，审计仅记录稳定引�
   }
 });
 
-test("今日总结按本地日历和正文时间筛选，跨页读取且不纳入未来或其他来源", async () => {
+test("限制模式下今日总结按本地日历和正文时间筛选，跨页读取且不纳入未来或其他来源", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-management-today-"));
   let requests = 0;
   let prompt = "";
@@ -342,7 +342,7 @@ test("今日总结按本地日历和正文时间筛选，跨页读取且不纳�
   try {
     const endpoint = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/v1/chat/completions`;
     const service = new SessionManagement(root);
-    await service.saveConfig({ enabled: true, grants: [], summarizer: { endpoint, model: "today" } });
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [], summarizer: { endpoint, model: "today" } });
     const context = { source: source("peer"), sessionId: "manager" };
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -390,7 +390,7 @@ test("今日总结读取期间撤销授权会阻止旧材料发往总结器", as
   try {
     const service = new SessionManagement(root);
     const context = { source: source("admin"), sessionId: "manager" };
-    await service.saveConfig({ enabled: true, grants: [{ managerSource: context.source, managerSessionId: context.sessionId, sources: [source("other")] }] });
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: context.source, managerSessionId: context.sessionId, sources: [source("other")] }] });
     await service.archive.recordTurn({ sessionId: "today", source: source("other"), principal: source("other"), agentPlugin: "demo", channel: "aun", role: "user", completed: true, time: new Date().toISOString(), text: "撤销后不能发送" });
     let entered!: () => void;
     let release!: () => void;
@@ -400,7 +400,7 @@ test("今日总结读取期间撤销授权会阻止旧材料发往总结器", as
     service.archive.readSession = async (...args) => { entered(); await gate; return read(...args); };
     const result = service.summarizeToday(context);
     await reading;
-    await service.saveConfig({ enabled: true, grants: [] });
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [] });
     release();
     await assert.rejects(result, /权限或归档设置已变更/);
   } finally { await rm(root, { recursive: true, force: true }); }
