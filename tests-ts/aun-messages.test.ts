@@ -11,6 +11,15 @@ test("AUN 入站消息过滤自身、白名单外来源和非文本内容", () =
   });
 });
 
+test("AUN 来源白名单使用 * 时接受所有 Peer", () => {
+  assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", "*")?.peerId, "peer.agentid.cn");
+});
+
+test("AUN 来源白名单可用逗号分隔限制来源，包含 * 时仍接受所有 Peer", () => {
+  assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", "other.agentid.cn, *")?.peerId, "peer.agentid.cn");
+  assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", "other.agentid.cn"), undefined);
+});
+
 test("AUN 错误和通知事件不作为任务触发自动互答", () => {
   for (const type of ["error", "notice"]) {
     assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { type, text: "今日额度已用完", thread_id: "test-thread" } }, "self.agentid.cn"), undefined);
@@ -68,4 +77,13 @@ test("AUN 允许携带显式分享令牌的第三方对象", () => {
   assert.equal(message?.attachmentError, undefined);
   assert.equal(message?.attachments?.[0].ownerAid, "third.agentid.cn");
   assert.equal(message?.attachments?.[0].token, "Ab3xK9mZ2q");
+});
+
+
+test("AUN 来源留空或未配置时接受所有 Peer，仍忽略自身与空来源", () => {
+  for (const rule of [undefined, "", "  "]) {
+    assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", rule)?.peerId, "peer.agentid.cn");
+    assert.equal(normalizeAunMessage({ from: "self.agentid.cn", payload: { text: "你好" } }, "self.agentid.cn", rule), undefined);
+    assert.equal(normalizeAunMessage({ from: "", payload: { text: "你好" } }, "self.agentid.cn", rule), undefined);
+  }
 });

@@ -10,7 +10,7 @@ import type { SessionHistoryProvider } from "../src-ts/session-history";
 const source = (peer: string) => JSON.stringify(["aun", "local", "", peer, ""]);
 const context = { source: source("admin"), sessionId: "manager" };
 const readAt = "2026-10-21T00:00:00.000Z";
-const settings = { enabled: false, allowFrom: [], grants: [], nativeGrants: [{ managerSource: context.source, managerSessionId: context.sessionId, providers: [{ pluginId: "demo", scope: "instance:one" }] }] };
+const settings = { enabled: false, allowFrom: ["history-admin.agentid.cn"], grants: [], nativeGrants: [{ managerSource: context.source, managerSessionId: context.sessionId, providers: [{ pluginId: "demo", scope: "instance:one" }] }] };
 const refOf = (text: string) => text.match(/[a-f0-9]{12}\.1/)![0];
 async function setup() {
   const root = await mkdtemp(join(tmpdir(), "mab-native-"));
@@ -30,7 +30,7 @@ async function setup() {
 test("限制模式下原生授权独立于归档授权，无授权或新逻辑会话不调用 provider", async () => {
   const f = await setup();
   try {
-    await f.service.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: context.source, managerSessionId: context.sessionId, sources: [source("other")] }] });
+    await f.service.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [{ managerSource: context.source, managerSessionId: context.sessionId, sources: [source("other")] }] });
     assert.match((await f.service.command("/sessions native-list demo", context))!, /无权/);
     assert.deepEqual(f.calls, []);
     await f.service.saveConfig(settings);
@@ -51,7 +51,7 @@ test("限制模式下原生授权独立于归档授权，无授权或新逻辑�
 test("原生精确授权保持兼容，并拒绝 scope 通配符、重复及多余字段", async () => {
   const f = await setup();
   try {
-    assert.deepEqual(await f.service.config(), { enabled: false, allowFrom: ["*"], grants: [] });
+    assert.deepEqual(await f.service.config(), { enabled: false, allowFrom: [], grants: [] });
     await f.service.saveConfig(settings);
     assert.deepEqual((await f.service.config() as any).nativeGrants, settings.nativeGrants);
     for (const invalid of [
@@ -69,7 +69,7 @@ test("插件实例、scope、配置变更和离线使旧编号失效", async () 
     try {
       await f.service.saveConfig(settings);
       const ref = refOf((await f.service.command("/sessions native-list demo", context))!);
-      if (change === "revoke") await f.service.saveConfig({ enabled: false, allowFrom: [], grants: [], nativeGrants: [] });
+      if (change === "revoke") await f.service.saveConfig({ enabled: false, allowFrom: ["history-admin.agentid.cn"], grants: [], nativeGrants: [] });
       else f[change]();
       assert.match((await f.service.command(`/sessions native-show ${ref}`, context))!, /编号|无权|离线/);
       assert.deepEqual(f.calls, ["list"]);
@@ -124,7 +124,7 @@ test("原生读取期间撤权不返回正文，错误不泄漏 provider 异常"
     await f.service.saveConfig(settings);
     const ref = refOf((await f.service.command("/sessions native-list demo", context))!);
     const original = f.provider.readSession;
-    f.provider.readSession = async query => { const result = await original(query); await f.service.saveConfig({ enabled: false, allowFrom: [], grants: [] }); return result; };
+    f.provider.readSession = async query => { const result = await original(query); await f.service.saveConfig({ enabled: false, allowFrom: ["history-admin.agentid.cn"], grants: [] }); return result; };
     const result = (await f.service.command(`/sessions native-show ${ref}`, context))!;
     assert.match(result, /权限|编号/); assert.ok(!result.includes("不可信正文"));
     assert.match((await f.service.command("/sessions native-list demo", context))!, /无权/);

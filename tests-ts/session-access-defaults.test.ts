@@ -28,7 +28,7 @@ async function fixture(run: (service: SessionManagement, root: string) => Promis
 
 test("会话查询默认允许任意 Peer 读取五个插件历史，换逻辑会话无需重新授权", async () => {
   await fixture(async service => {
-    assert.deepEqual((await service.config() as any).allowFrom, ["*"]);
+    assert.deepEqual((await service.config() as any).allowFrom, []);
     for (const pluginId of desktops) {
       for (const sessionId of ["manager", "after-new"]) {
         const caller = { ...context, sessionId };
@@ -49,7 +49,7 @@ test("旧配置没有 allowFrom 且 grants 为空时也允许查询原生历史"
     await writeFile(join(root, "session-management.json"), JSON.stringify({ enabled: false, grants: [], nativeGrants: [] }));
     const listing = (await service.command("/sessions native-list doubao", context))!;
     assert.match(listing, /doubao-old/);
-    assert.deepEqual((await service.config() as any).allowFrom, ["*"]);
+    assert.deepEqual((await service.config() as any).allowFrom, []);
   });
 });
 
@@ -80,7 +80,7 @@ test("默认跨来源查询与个人助理归档小结可读取其他 Peer 的�
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test("allowFrom 可限制来源，显式空名单恢复精确授权并使旧编号失效", async () => {
+test("allowFrom 可限制来源，清空名单恢复全部允许并使旧编号失效", async () => {
   await fixture(async service => {
     await service.saveConfig({ enabled: false, allowFrom: ["any.agentid.cn"], grants: [] });
     const listing = (await service.command("/sessions native-list dsh", context))!;
@@ -88,7 +88,7 @@ test("allowFrom 可限制来源，显式空名单恢复精确授权并使旧编�
     assert.match((await service.command("/sessions native-list dsh", { ...context, source: source("other.agentid.cn") }))!, /无权/);
     await service.saveConfig({ enabled: false, allowFrom: [], grants: [] });
     assert.match((await service.command(`/sessions native-show ${refOf(listing)}`, context))!, /编号/);
-    assert.match((await service.command("/sessions native-list dsh", context))!, /无权/);
+    assert.match((await service.command("/sessions native-list dsh", context))!, /dsh-old/);
     for (const allowFrom of [true, ["any*"], ["*", "*"], [""], [42]]) {
       await assert.rejects(service.saveConfig({ enabled: false, allowFrom, grants: [] }), /allowFrom|来源/);
     }
@@ -100,7 +100,7 @@ test("历史权限配置损坏时拒绝查询，修复文件后可重新加载",
     const file = join(root, "session-management.json");
     await writeFile(file, JSON.stringify({ enabled: false, allowFrom: 42, grants: [] }));
     await assert.rejects(service.command("/sessions native-list doubao", context), /设置读取失败/);
-    await writeFile(file, JSON.stringify({ enabled: false, allowFrom: [], grants: [] }));
+    await writeFile(file, JSON.stringify({ enabled: false, allowFrom: ["other.agentid.cn"], grants: [] }));
     assert.match((await service.command("/sessions native-list doubao", context))!, /无权/);
   });
 });

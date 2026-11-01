@@ -375,7 +375,7 @@ export class PluginManager {
               const response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
-                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
+                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
                   ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
                 signal.throwIfAborted();
                 const request: import("./agent").AgentRequest = { task, sessionId, signal, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
@@ -552,11 +552,11 @@ export class PluginManager {
       if (!loaded?.instance || (loaded.record.status !== "ready" && !(loaded.record.status === "stopping" && this.upgrades.has(pluginId))) || !loaded.record.capabilities.includes("management")) throw new AgentError("当前插件未声明管理能力或未就绪");
       const config = await this.config(pluginId);
       checkActive();
-      const peers = Array.isArray(config.allowedPeers) ? config.allowedPeers : [];
-      if (!peers.includes("*") && !peers.includes(peerId)) throw new AgentError("当前 AUN 身份无权使用管理能力");
+      const peers = config.allowedPeers;
+      if (!Array.isArray(peers) || (peers.length > 0 && !peers.includes("*") && !peers.includes(peerId))) throw new AgentError("当前 AUN 身份无权使用管理能力");
       if (agentId !== undefined) {
-        const agents = Array.isArray(config.allowedAgents) ? config.allowedAgents : [];
-        if (!agents.includes("*") && !agents.includes(agentId)) throw new AgentError("目标 Agent 不在允许列表中");
+        const agents = config.allowedAgents;
+        if (!Array.isArray(agents) || (agents.length > 0 && !agents.includes("*") && !agents.includes(agentId))) throw new AgentError("目标 Agent 不在允许列表中");
       }
       return { loaded, config };
     };
@@ -590,7 +590,7 @@ export class PluginManager {
           const aids = identitiesAvailable
             ? Object.entries(bindings).filter(([aid, bound]) => /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(aid) && agentIds.has(bound) && bound === record.id).map(([aid]) => aid).sort()
             : [];
-          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents.includes("*") || config.allowedAgents.includes(record.id)));
+          const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents.length === 0 || config.allowedAgents.includes("*") || config.allowedAgents.includes(record.id)));
           result.push({ id: latestRecord.id, displayName: latestRecord.displayName, status: latestRecord.status, ...availability, reason: !identitiesAvailable && !availability.reason ? "AUN 身份数据不可用" : availability.reason, capabilities: [...latestRecord.capabilities], aids, callable });
         }
         await allowed();

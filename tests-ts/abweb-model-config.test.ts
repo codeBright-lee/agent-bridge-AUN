@@ -23,13 +23,13 @@ class Element {
   close() { this.open = false; }
 }
 
-test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱敏密钥和隐藏配置", async () => {
+for (const legacyWildcard of [false, true]) test(`ABWeb 个人助理模型设置保留配置，旧通配名单显示为空白（兼容模式：${legacyWildcard}）`, async () => {
   const script = await readFile("src-ts/plugins/abweb/public/app.js", "utf8");
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   const calls: Array<{ path: string; method: string; body?: any }> = [];
   const plugin = { id: "personal-assistant", type: "agent", displayName: "个人助理", status: "ready", version: "1.0.0", path: "/plugins/personal-assistant" };
-  const config = { modelProvider: "plugin", modelPlugin: "workbuddy", apiKey: "******", endpoint: "http://127.0.0.1:1234/v1/chat/completions", model: "local", allowedPeers: ["peer.agentid.cn"], allowedAgents: ["dsh"], ownerAid: "owner.agentid.cn", timeoutMs: 120000 };
+  const config = { modelProvider: "plugin", modelPlugin: "workbuddy", apiKey: "******", endpoint: "http://127.0.0.1:1234/v1/chat/completions", model: "local", allowedPeers: legacyWildcard ? ["*"] : ["peer.agentid.cn"], allowedAgents: legacyWildcard ? ["*"] : ["dsh"], ownerAid: "owner.agentid.cn", timeoutMs: 120000 };
   runInNewContext(script, {
     document: { querySelector: node, createElement: () => new Element(), hidden: false },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -56,11 +56,13 @@ test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱�
   assert.ok(choices.some(option => option.value === "plugin:workbuddy" && option.disabled && /桌面未连接/.test(option.textContent)));
   assert.ok(choices.every(option => option.value !== "claude-cli"), "未安装的 Claude CLI 不应被硬编码为可用来源");
   assert.equal(node("#assistant-api-key").value, "");
+  assert.equal(node("#assistant-allowed-peers").value, legacyWildcard ? "" : "peer.agentid.cn");
+  assert.equal(node("#assistant-allowed-agents").value, legacyWildcard ? "" : "dsh");
   node("#assistant-model-provider").value = "plugin:qwenwork";
   node("#assistant-config-form").onsubmit!({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   const saved = calls.find(call => call.method === "PATCH" && call.path.endsWith("personal-assistant/config"));
   assert.ok(saved);
-  assert.deepEqual(saved.body, { modelPlugin: "qwenwork" });
+  assert.deepEqual(saved.body, { modelPlugin: "qwenwork", ...(legacyWildcard ? { allowedPeers: [], allowedAgents: [] } : {}) });
   assert.ok(calls.some(call => call.path === "/api/model-providers"));
 });

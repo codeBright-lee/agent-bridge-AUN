@@ -178,8 +178,8 @@ test("个人助理默认白名单允许任意 AUN Peer 调用所有 Agent，显�
     };
     for (const id of [...desktops, "codex-cli", "aun"]) await addPlugin(id);
     await manager.discover();
-    assert.deepEqual((await manager.config("personal-assistant")).allowedPeers, ["*"]);
-    assert.deepEqual((await manager.config("personal-assistant")).allowedAgents, ["*"]);
+    assert.deepEqual((await manager.config("personal-assistant")).allowedPeers, []);
+    assert.deepEqual((await manager.config("personal-assistant")).allowedAgents, []);
     await manager.start("personal-assistant");
     assert.equal((await manager.health("personal-assistant")).status, "ready");
     for (const id of [...desktops, "codex-cli"]) {
@@ -204,7 +204,8 @@ test("个人助理默认白名单允许任意 AUN Peer 调用所有 Agent，显�
     assert.equal(await send("owner.agentid.cn", "workbuddy"), "目标已处理：默认测试");
     assert.match(await send("owner.agentid.cn", "dsh"), /白名单/);
     await manager.saveConfig("personal-assistant", { allowedPeers: [], allowedAgents: [] });
-    assert.match(await send("owner.agentid.cn", "workbuddy"), /授权的 AUN/);
+    assert.equal(await send("owner.agentid.cn", "workbuddy"), "目标已处理：默认测试");
+    assert.equal(await send("new-peer.agentid.cn", "dsh"), "目标已处理：默认测试");
     assert.deepEqual((await manager.config("personal-assistant")).allowedPeers, []);
     assert.deepEqual((await manager.config("personal-assistant")).allowedAgents, []);
   } finally {

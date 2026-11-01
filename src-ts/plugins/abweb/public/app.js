@@ -428,8 +428,8 @@
         node("#assistant-api-key").value = "";
         node("#assistant-api-key").placeholder = config.apiKey ? "已配置，留空保留" : "可选，本地免认证服务可留空";
         node("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
-        node("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
-        node("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+        node("#assistant-allowed-peers").value = config.allowedPeers?.includes("*") ? "" : (config.allowedPeers ?? []).join("\n");
+        node("#assistant-allowed-agents").value = config.allowedAgents?.includes("*") ? "" : (config.allowedAgents ?? []).join("\n");
         node("#assistant-config-error").hidden = true;
         node("#assistant-config-dialog").showModal();
     }
@@ -458,7 +458,8 @@
         if (timeoutMs !== Number(assistantOriginal.timeoutMs ?? 120000))
             body.timeoutMs = timeoutMs;
         for (const [field, selector] of [["allowedPeers", "#assistant-allowed-peers"], ["allowedAgents", "#assistant-allowed-agents"]]) {
-            const values = [...new Set(node(selector).value.split(/[\s,，]+/).filter(Boolean))];
+            const entries = [...new Set(node(selector).value.split(/[\s,，]+/).filter(Boolean))];
+            const values = entries.includes("*") ? [] : entries;
             if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field]))
                 body[field] = values;
         }

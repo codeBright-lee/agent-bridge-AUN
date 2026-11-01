@@ -721,13 +721,13 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     const pendingRequest = ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "撤权竞态", agentPlugin: "personal-assistant", reply: async () => undefined });
     await managementReady;
     // 直接更新配置以验证逐次授权检查，不依赖配置保存触发的插件重载。
-    await writeFile(join(root, "state", "personal-assistant", "config.json"), JSON.stringify({ allowedPeers: [], allowedAgents: ["target"] }));
+    await writeFile(join(root, "state", "personal-assistant", "config.json"), JSON.stringify({ allowedPeers: ["other.agentid.cn"], allowedAgents: ["target"] }));
     (globalThis as any).managementContinue();
     (globalThis as any).managementContinue();
     await pendingRequest;
     assert.match((globalThis as any).managementDenied, /无权/);
     delete (globalThis as any).managementPause;
-    await manager.saveConfig("personal-assistant", { allowedPeers: [], allowedAgents: ["target"] });
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["other.agentid.cn"], allowedAgents: ["target"] });
     let unauthorizedReply = "";
     await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "再次请求", agentPlugin: "personal-assistant", reply: async (text: string) => { unauthorizedReply = text; } });
     assert.equal(unauthorizedReply, "untrusted");
@@ -1076,7 +1076,7 @@ test("限制模式下归档只信任真实通道，管理命令不会执行 Agen
     await assert.rejects((globalThis as any).historyIngress_fake.publish(message("伪造")), /通道|来源/);
     await ingress.publish(message("默认不归档"));
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
-    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [] });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [] });
     await ingress.publish(message("正文", "peer", "same-message"));
     await ingress.publish(message("正文", "peer", "same-message"));
     const archived = (await manager.sessionManagement.archive.listSessions()).sessions;
@@ -1091,7 +1091,7 @@ test("限制模式下归档只信任真实通道，管理命令不会执行 Agen
     await ingress.publish(message("最近 4 小时有哪些话题", "admin"));
     assert.match(replies.at(-1)!, /无权/);
     assert.equal((globalThis as any).historyCalls, before);
-    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const ref = replies.at(-1)!.split("\n")[0].split(" ")[0];
     await ingress.publish(message(`/sessions summary --from ${ref} 比较内容`, "admin"));
@@ -1105,7 +1105,7 @@ test("限制模式下归档只信任真实通道，管理命令不会执行 Agen
     await ingress.publish(message("/sessions list", "admin"));
     assert.ok(!replies.at(-1)!.includes("agent2"));
     const sources = (await manager.sessionManagement.archive.listSessions()).sessions.map(item => item.source);
-    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const refs = replies.at(-1)!.split("\n").filter(line => /^[a-f0-9]{12}\./.test(line)).map(line => line.split(" ")[0]);
     assert.equal(refs.length, 2);

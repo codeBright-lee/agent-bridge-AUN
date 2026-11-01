@@ -12,7 +12,7 @@
     "encryption_seed": { "type": "string" },
     "verify_ssl": { "type": "boolean", "default": true },
     "root_ca_path": { "type": "string" },
-    "allow_from": { "type": "string" },
+    "allow_from": { "type": "string", "default": "", "description": "留空接受所有 AUN Peer；填写 AID 后限制来源，可用英文逗号分隔。" },
     "delivery_mode": { "enum": ["fanout", "queue"] }
   },
   "additionalProperties": false

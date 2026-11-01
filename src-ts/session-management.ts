@@ -24,7 +24,7 @@ export function isDailySummaryRequest(text: string): boolean {
 
 export class SessionManagement {
   readonly archive: SessionArchive;
-  private settings: Settings = { enabled: false, allowFrom: ["*"], grants: [] };
+  private settings: Settings = { enabled: false, allowFrom: [], grants: [] };
   private loaded?: Promise<void>;
   private writes: Promise<unknown> = Promise.resolve();
   private readonly snapshots = new Map<string, Snapshot>();
@@ -104,7 +104,7 @@ export class SessionManagement {
     if (revision !== this.revision) throw new ManagementError("权限或归档设置已变更，请重新执行 /sessions list");
   }
   private allowsAllHistory(context: Context): boolean {
-    return this.settings.allowFrom.includes("*") || this.settings.allowFrom.includes(JSON.parse(context.source)[3]);
+    return this.settings.allowFrom.length === 0 || this.settings.allowFrom.includes("*") || this.settings.allowFrom.includes(JSON.parse(context.source)[3]);
   }
   private sources(context: Context): string[] | undefined {
     if (this.allowsAllHistory(context)) return undefined;
@@ -537,7 +537,7 @@ export class SessionManagement {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new ManagementError("归档设置必须是对象");
     const input = value as Record<string, unknown>;
     if (Object.keys(input).some(key => !["enabled", "allowFrom", "grants", "nativeGrants", "summarizer"].includes(key)) || typeof input.enabled !== "boolean" || !Array.isArray(input.grants) || input.grants.length > 500) throw new ManagementError("归档设置字段无效");
-    const allowFrom = input.allowFrom === undefined ? ["*"] : input.allowFrom;
+    const allowFrom = input.allowFrom === undefined ? [] : input.allowFrom;
     if (!Array.isArray(allowFrom) || allowFrom.length > 500 || allowFrom.some(value => value !== "*" && !exactIdentifier(value, 512)) || new Set(allowFrom).size !== allowFrom.length) throw new ManagementError("allowFrom 来源白名单无效");
     const managers = new Set<string>();
     const grants = input.grants.map((raw: unknown) => {

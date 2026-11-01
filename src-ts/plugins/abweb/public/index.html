@@ -39,9 +39,9 @@
       <label for="assistant-endpoint">OpenAI 兼容地址</label><input id="assistant-endpoint" type="url" placeholder="http://127.0.0.1:11434/v1/chat/completions">
       <label for="assistant-api-key">API 密钥（留空保留已有密钥）</label><input id="assistant-api-key" type="password" autocomplete="new-password">
       <label for="assistant-timeout">模型超时（毫秒）</label><input id="assistant-timeout" type="number" min="1000" max="120000" required>
-      <label for="assistant-allowed-peers">允许使用助理的 Peer AID（每行一个，* 表示全部）</label><textarea id="assistant-allowed-peers" rows="3" placeholder="*"></textarea>
-      <label for="assistant-allowed-agents">允许调用的 Agent 插件 ID（每行一个，* 表示全部）</label><textarea id="assistant-allowed-agents" rows="3" placeholder="*"></textarea>
-      <p class="muted">默认两项均为 *，允许所有 Peer 和已就绪 Agent；留空表示不授权。插件来源沿用客户端登录及当前模型，AID 关联请在 Channel 设置中完成。</p>
+      <label for="assistant-allowed-peers">允许使用助理的 Peer AID（每行一个，留空接受所有）</label><textarea id="assistant-allowed-peers" rows="3" placeholder="留空接受所有 Peer"></textarea>
+      <label for="assistant-allowed-agents">允许调用的 Agent 插件 ID（每行一个，留空允许所有）</label><textarea id="assistant-allowed-agents" rows="3" placeholder="留空允许所有已就绪 Agent"></textarea>
+      <p class="muted">默认留空，接受所有 Peer 并允许调用所有已就绪的普通 Agent；填写具体名单后才限制。插件来源沿用客户端登录及当前模型，AID 关联请在 Channel 设置中完成。</p>
       <p id="assistant-config-error" class="error" role="alert" hidden></p>
       <div><button id="assistant-config-save" type="submit">保存配置</button><button id="assistant-config-cancel" type="button">取消</button></div>
     </form>

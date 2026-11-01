@@ -29,7 +29,8 @@
       agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent");
       if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
       if (refreshForm) {
-        for (const key of ["allow_from", "aun_path"]) configForm.elements[key].value = config[key] || "";
+        configForm.elements.allow_from.value = config.allow_from?.split(",").some(value => value.trim() === "*") ? "" : config.allow_from || "";
+        configForm.elements.aun_path.value = config.aun_path || "";
         configForm.elements.encryption_seed.value = "";
       }
       list.replaceChildren();

@@ -269,8 +269,8 @@
     node<HTMLInputElement>("#assistant-api-key").value = "";
     node<HTMLInputElement>("#assistant-api-key").placeholder = config.apiKey ? "已配置，留空保留" : "可选，本地免认证服务可留空";
     node<HTMLInputElement>("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
-    node<HTMLTextAreaElement>("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
-    node<HTMLTextAreaElement>("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+    node<HTMLTextAreaElement>("#assistant-allowed-peers").value = config.allowedPeers?.includes("*") ? "" : (config.allowedPeers ?? []).join("\n");
+    node<HTMLTextAreaElement>("#assistant-allowed-agents").value = config.allowedAgents?.includes("*") ? "" : (config.allowedAgents ?? []).join("\n");
     node<HTMLElement>("#assistant-config-error").hidden = true;
     node<HTMLDialogElement>("#assistant-config-dialog").showModal();
   }
@@ -290,7 +290,8 @@
     const timeoutMs = Number(node<HTMLInputElement>("#assistant-timeout").value);
     if (timeoutMs !== Number(assistantOriginal.timeoutMs ?? 120000)) body.timeoutMs = timeoutMs;
     for (const [field, selector] of [["allowedPeers", "#assistant-allowed-peers"], ["allowedAgents", "#assistant-allowed-agents"]]) {
-      const values = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
+      const entries = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
+      const values = entries.includes("*") ? [] : entries;
       if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field])) body[field] = values;
     }
     void request("/api/plugins/personal-assistant/config", "PATCH", body).then(result => {
