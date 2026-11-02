@@ -50,7 +50,7 @@ test("WorkBuddy 旧版输入组件没有会话属性时仍能恢复侧栏任务"
 
 test("WorkBuddy 预期会话与侧栏或输入组件不符时拒绝输入", async () => {
   for (const [expected, selected, input] of [["saved", "other", "saved"], ["saved", "saved", "other"], [null, "other", "other"]]) {
-    const client = new WorkbuddyCdpClient() as any;
+    const client = new WorkbuddyCdpClient({ timeoutMs: 1 }) as any;
     let inputs = 0;
     const editor = { __reactFiberTest: { memoizedProps: { viewConversationId: input } } };
     client.evaluate = async (expression: string) => expression.includes("_selected_")

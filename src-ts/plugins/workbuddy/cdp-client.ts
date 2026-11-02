@@ -12,6 +12,7 @@ type WorkbuddyInteraction = { prompt: string; options: string[]; messageId?: str
 const interactionOptionSelector = '.conversation-input-area [role="dialog"] button,.pending-sandbox-panel button,button[class*="conversation-"][class*="__option"]';
 export const WORKBUDDY_MAX_WAIT_MS = 20 * 60 * 1000;
 class WorkbuddyCdpTransportError extends Error {}
+class WorkbuddyConversationStateUnknownError extends Error {}
 
 function interactionText(value: string): string { return value.normalize("NFKC").replace(/[\uFEFF\u200B]/g, "").trim(); }
 export function formatInteraction(value: WorkbuddyInteraction): string { return [value.prompt, ...value.options.map((option, index) => `${index + 1}. ${option}`)].filter(Boolean).join("\n"); }
@@ -40,17 +41,28 @@ export interface WorkbuddyClient {
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
-const conversationMatchesFunction = `(id => {
-    const selected = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || null;
+const conversationStateFunction = `(id => {
+    const selectedElement = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
+    const selected = selectedElement?.getAttribute('data-conversation-id') || null;
     const editor = document.querySelector(${JSON.stringify(editorSelector)});
-    if (selected !== id || !editor) return false;
+    if (!editor) return 'unknown';
     const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
     for (let fiber = editor[key]; fiber; fiber = fiber.return) {
-      if (fiber.memoizedProps && 'viewConversationId' in fiber.memoizedProps) return (fiber.memoizedProps.viewConversationId || null) === id;
+      if (fiber.memoizedProps && 'viewConversationId' in fiber.memoizedProps) {
+        const viewId = fiber.memoizedProps.viewConversationId || null;
+        if (viewId !== selected) return 'unknown';
+        if (!viewId && id !== null) return 'unknown';
+        return viewId === id ? 'match' : 'mismatch';
+      }
     }
     // 旧版界面没有输入组件会话属性，沿用侧栏校验。
-    return true;
+    if (!selected) return id === null ? 'match' : 'unknown';
+    return selected === id ? 'match' : 'mismatch';
   })`;
+const conversationMatchesFunction = `(id => ${conversationStateFunction}(id) === 'match')`;
+function conversationStateScript(conversationId: string | null): string {
+  return `${conversationStateFunction}(${JSON.stringify(conversationId)})`;
+}
 function conversationMatchesScript(conversationId: string | null): string {
   return `${conversationMatchesFunction}(${JSON.stringify(conversationId)})`;
 }
@@ -241,7 +253,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (expectedConversationId === null && this.recentlyCreatedConversationId) expectedConversationId = this.recentlyCreatedConversationId;
       this.recentlyCreatedConversationId = undefined;
       let conversationMatches = expectedConversationId === undefined ? "true" : conversationMatchesScript(expectedConversationId);
-      if (expectedConversationId !== undefined && !await this.evaluate(conversationMatches)) throw new Error("WorkBuddy 桌面任务与预期会话不符，未输入消息或确认选项");
+      if (typeof expectedConversationId === "string") await this.waitForConversation(expectedConversationId, "WorkBuddy 原会话页面未恢复，暂时无法确认会话");
+      else if (expectedConversationId === null && !await this.evaluate(conversationMatches)) throw new Error("WorkBuddy 桌面任务与预期会话不符，未输入消息或确认选项");
       if (!this.pendingInteraction && request.sessionId && !newTask && !expert) {
         const interaction = await this.readInteraction(expectedConversationId);
         if (interaction) this.pendingInteraction = { ...interaction, sessionId: request.sessionId };
@@ -262,7 +275,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         expectedConversationId = this.recentlyCreatedConversationId;
         this.recentlyCreatedConversationId = undefined;
         conversationMatches = conversationMatchesScript(expectedConversationId);
-        if (!await this.evaluate(conversationMatches)) throw new Error("WorkBuddy 新会话已切换，未输入消息");
+        await this.waitForConversation(expectedConversationId, "WorkBuddy 新会话页面未恢复，暂时无法确认会话");
       }
       stage = "填写 WorkBuddy 输入框";
       await this.waitFor(`Boolean(document.querySelector(${JSON.stringify(editorSelector)}))`, "WorkBuddy 输入框未就绪");
@@ -384,9 +397,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     let recoveryAttempts = 0;
     let firstCdpError: unknown;
     let lastCdpError: unknown;
+    let conversationStateUnknown = false;
     let progressError: AgentOperationError | undefined;
     let progressTask: Promise<void> | undefined;
-    const timeoutError = () => new AgentOperationError("WORKBUDDY_REPLY_TIMEOUT", "等待 WorkBuddy 回复", new Error(`已等待 ${Math.round((Date.now() - started) / 1000)} 秒，未读取到可确认完成的回复${firstCdpError ? `；首次 CDP 故障（端口 ${this.port}）：${errorDetails(firstCdpError)}` : ""}${lastCdpError && lastCdpError !== firstCdpError ? `；最后恢复失败：${errorDetails(lastCdpError)}` : ""}；桌面任务未被停止，请勿重复提交`));
+    const timeoutError = () => new AgentOperationError("WORKBUDDY_REPLY_TIMEOUT", "等待 WorkBuddy 回复", new Error(`已等待 ${Math.round((Date.now() - started) / 1000)} 秒，未读取到可确认完成的回复${conversationStateUnknown ? `；WorkBuddy 桌面会话状态未知（CDP 端口 ${this.port}），未读取其他会话数据` : ""}${firstCdpError ? `；首次 CDP 故障（端口 ${this.port}）：${errorDetails(firstCdpError)}` : ""}${lastCdpError && lastCdpError !== firstCdpError ? `；最后恢复失败：${errorDetails(lastCdpError)}` : ""}；桌面任务未被停止，请勿重复提交`));
     const read = async <T>(operation: () => Promise<T>): Promise<T> => {
       for (;;) {
         if (progressError) throw progressError;
@@ -408,8 +422,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             try {
               this.close();
               await this.connect();
-              const currentId = await this.conversationId();
-              if (!originalConversationId || currentId !== originalConversationId) throw new Error(`重连后桌面会话与原任务不一致或无法确认（原会话 ${originalConversationId ?? "未知"}，当前 ${currentId ?? "未知"}）；未切换任务`);
+              if (!originalConversationId) throw new Error("重连后无法确认原任务（原会话 未知）；未切换任务");
+              if (await this.conversationState(originalConversationId) === "mismatch") throw new Error("重连后桌面会话与原任务不一致；未切换任务");
               recovered = true;
               break;
             } catch (failure) {
@@ -431,7 +445,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const forwarded = new Set<string>();
     const progressTimer = onMessage ? setInterval(() => {
       if (signal?.aborted || progressTask || progressError || Date.now() >= deadline) return;
-      progressTask = Promise.resolve().then(() => onMessage!(`WorkBuddy 已等待 ${Math.floor((Date.now() - started) / 1000)} 秒，尚未读取到可确认完成的回复；继续等待原任务，本次上限 ${Math.round(timeoutMs / 1000)} 秒。`))
+      progressTask = Promise.resolve().then(() => onMessage!(`WorkBuddy 已等待 ${Math.floor((Date.now() - started) / 1000)} 秒，${conversationStateUnknown ? "桌面会话状态未知，正在等待页面恢复并核验原任务" : "尚未读取到可确认完成的回复，继续等待原任务"}；本次上限 ${Math.round(timeoutMs / 1000)} 秒。`))
         .catch(error => { progressError = new AgentOperationError("WORKBUDDY_PROGRESS_SEND_FAILED", "向原通道发送 WorkBuddy 进度", error); })
         .finally(() => { progressTask = undefined; });
     }, 30_000) : undefined;
@@ -440,11 +454,33 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         this.replyDeadline = signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline;
         await sleep(Math.min(1000, this.replyDeadline - Date.now()));
         this.replyDeadline = signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline;
+        if (conversationStateUnknown) {
+          previousText.clear();
+          stablePolls.clear();
+        }
+        if (originalConversationId) {
+          const state = await read(() => this.conversationState(originalConversationId!));
+          if (state === "mismatch") throw conversationChangedError();
+          if (state === "unknown") {
+            conversationStateUnknown = true;
+            continue;
+          }
+          conversationStateUnknown = false;
+        }
         const current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => { const conversationId = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id'); const content = element.querySelector('[data-assistant-content]'); const textProperty = content?.innerText?.trim() ? 'innerText' : 'textContent'; let text = content?.[textProperty]?.trim() || ''; for (const thought of content?.querySelectorAll?.('.cr-reasoning,.cr-process-row') || []) text = text.replace(thought[textProperty] || '', ''); text = text.trim(); const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]')); const stopped = Boolean(text) && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]'); return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId }; }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string }>;
         const currentId = current.find(item => item.conversationId)?.conversationId;
-        if (originalConversationId && currentId && currentId !== originalConversationId) throw conversationChangedError();
+        if (originalConversationId && currentId && currentId !== originalConversationId) {
+          conversationStateUnknown = true;
+          continue;
+        }
         originalConversationId ??= currentId;
-        const interaction = await read(() => this.readInteraction(originalConversationId));
+        let interaction: WorkbuddyInteraction | undefined;
+        try { interaction = await read(() => this.readInteraction(originalConversationId)); }
+        catch (error) {
+          if (!(error instanceof WorkbuddyConversationStateUnknownError)) throw error;
+          conversationStateUnknown = true;
+          continue;
+        }
         const candidates = current.filter((item) => item.id && (!beforeIds.has(item.id) || item.id === changedId && item.text !== initialText));
         for (const item of candidates) {
           const id = item.id!;
@@ -465,8 +501,16 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         const reply = candidates.map((item) => item.text?.trim()).filter((text) => text && !forwarded.has(text)).join("\n\n");
         const latestComplete = latest && (latest.finished || Boolean(latest.stopped && (stablePolls.get(latest.id!) ?? 0) >= 2));
         if (latestComplete && completed.length) {
-          const attachments = await read(() => this.readArtifacts(new Set(completed.map((item) => item.id!)), originalConversationId))
-            .catch(error => { if (error instanceof AgentOperationError) throw error; throw new AgentOperationError("WORKBUDDY_ARTIFACT_READ_FAILED", "读取 WorkBuddy 已完成任务的产物（尚未上传 AUN FS）", error); });
+          let attachments: AgentAttachment[];
+          try { attachments = await read(() => this.readArtifacts(new Set(completed.map((item) => item.id!)), originalConversationId)); }
+          catch (error) {
+            if (error instanceof WorkbuddyConversationStateUnknownError) {
+              conversationStateUnknown = true;
+              continue;
+            }
+            if (error instanceof AgentOperationError) throw error;
+            throw new AgentOperationError("WORKBUDDY_ARTIFACT_READ_FAILED", "读取 WorkBuddy 已完成任务的产物（尚未上传 AUN FS）", error);
+          }
           if (attachments.length) return { text: reply ?? "", attachments };
           if (reply || forwarded.size) return { text: reply };
           if (signal?.aborted && latest.finished) throw new AgentOperationError("WORKBUDDY_REQUEST_CANCELLED", "等待 WorkBuddy 取消后的任务结束", new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件"));
@@ -490,13 +534,28 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     }
   }
   private async readInteraction(expectedConversationId?: string | null): Promise<WorkbuddyInteraction | undefined> {
-    const conversationMatches = expectedConversationId === undefined ? "true" : conversationMatchesScript(expectedConversationId);
-    const raw = await this.evaluate(`(() => { if (!(${conversationMatches})) return false; return JSON.stringify((() => { const nodes = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; if (!nodes.length) return null; const root = nodes[0].closest('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval') || nodes[0].parentElement; const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean); let prompt = root?.innerText?.trim() || ''; for (const option of rawOptions) prompt = prompt.replace(option, ''); return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()), messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined, initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '' }; })()); })()`);
+    const conversationState = expectedConversationId === undefined ? "'match'" : conversationStateScript(expectedConversationId);
+    const raw = await this.evaluate(`(() => { const state = ${conversationState}; if (state === 'mismatch') return false; if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__'; return JSON.stringify((() => { const nodes = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; if (!nodes.length) return null; const root = nodes[0].closest('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval') || nodes[0].parentElement; const rawOptions = nodes.map(node => (node.innerText || node.textContent)?.trim() || '').filter(Boolean); let prompt = root?.innerText?.trim() || ''; for (const option of rawOptions) prompt = prompt.replace(option, ''); return { prompt: prompt.replace(/\\n{2,}/g, '\\n').trim(), options: rawOptions.map(option => option.replace(/^\\d+\\s*[.、:：)]?\\s*/, '').trim()), messageId: nodes[0].closest('.cr-agent[data-message-id]')?.getAttribute('data-message-id') || undefined, initialText: nodes[0].closest('.cr-agent[data-message-id]')?.querySelector('[data-assistant-content]')?.innerText?.trim() || '' }; })()); })()`);
     if (raw === false) throw conversationChangedError();
+    if (raw === '__WORKBUDDY_STATE_UNKNOWN__') throw new WorkbuddyConversationStateUnknownError('WorkBuddy 会话状态暂时未知，等待页面恢复');
     if (!raw || raw === "null" || raw === "undefined") return undefined;
     const value = JSON.parse(String(raw)) as Partial<WorkbuddyInteraction>;
     if (!Array.isArray(value.options) || value.options.length === 0 || value.options.some((option) => typeof option !== "string" || !option.trim())) return undefined;
     return { prompt: typeof value.prompt === "string" ? value.prompt : "请选择：", options: value.options, ...(typeof value.messageId === "string" ? { messageId: value.messageId } : {}), ...(typeof value.initialText === "string" ? { initialText: value.initialText } : {}) };
+  }
+  private async conversationState(expectedConversationId: string | null): Promise<"match" | "mismatch" | "unknown"> {
+    const value = await this.evaluate(conversationStateScript(expectedConversationId));
+    return value === "match" || value === "mismatch" ? value : "unknown";
+  }
+  private async waitForConversation(expectedConversationId: string, message: string): Promise<void> {
+    const deadline = Date.now() + this.timeoutMs;
+    while (Date.now() < deadline) {
+      const state = await this.conversationState(expectedConversationId);
+      if (state === "match") return;
+      if (state === "mismatch") throw conversationChangedError();
+      await sleep(200);
+    }
+    throw new WorkbuddyConversationStateUnknownError(message);
   }
   private async injectAttachments(items: readonly AgentAttachment[], temporaryPaths: string[] = []): Promise<void> {
     const before = await this.evaluate(`JSON.stringify([...document.querySelector(${JSON.stringify(editorSelector)}).querySelectorAll('[class*="_fileTag"]')].map(element => element.textContent?.trim()).filter(Boolean))`);
@@ -576,9 +635,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     })()`);
   }
   private async readArtifacts(messageIds: Set<string>, expectedConversationId?: string | null): Promise<AgentAttachment[]> {
-    const conversationMatches = expectedConversationId === undefined ? "true" : conversationMatchesScript(expectedConversationId);
+    const conversationState = expectedConversationId === undefined ? "'match'" : conversationStateScript(expectedConversationId);
     const result = await this.evaluate(`(async () => {
-      if (!(${conversationMatches})) return null;
+      const state = ${conversationState};
+      if (state === 'mismatch') return null;
+      if (state === 'unknown') return '__WORKBUDDY_STATE_UNKNOWN__';
       const ids = new Set(${JSON.stringify([...messageIds])});
       const urls = [];
       for (const message of document.querySelectorAll('.cr-agent[data-message-id]')) {
@@ -630,6 +691,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       return output;
     })()`);
     if (result === null) throw conversationChangedError();
+    if (result === '__WORKBUDDY_STATE_UNKNOWN__') throw new WorkbuddyConversationStateUnknownError('WorkBuddy 会话状态暂时未知，等待页面恢复');
     const attachments: AgentAttachment[] = [];
     for (const item of result as Array<{ filename: string; data: string; contentType: string; fileUrl?: string }>) {
       let data: Uint8Array;
@@ -658,7 +720,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       attachments.push({ kind: imageType ? "image" : "file", data, filename: attachmentFilename(item.filename), contentType });
       validateAttachments(attachments);
     }
-    if (expectedConversationId !== undefined && !await this.evaluate(conversationMatches)) throw conversationChangedError();
+    if (expectedConversationId !== undefined) {
+      const state = await this.conversationState(expectedConversationId);
+      if (state === "mismatch") throw conversationChangedError();
+      if (state === "unknown") throw new WorkbuddyConversationStateUnknownError("WorkBuddy 会话状态暂时未知，等待页面恢复");
+    }
     return attachments;
   }
   private async selectExpert(name: string, expectedConversationId?: string | null): Promise<string> {

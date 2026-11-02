@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -9,6 +10,133 @@ async function tick(t: import("node:test").TestContext, seconds = 1): Promise<vo
 async function disconnected(client: any): Promise<Error> {
   return client.cdp("Runtime.evaluate").then(() => assert.fail("断线调用必须失败"), (error: Error) => error);
 }
+
+for (const loading of ["侧栏和输入框缺失", "输入框缺失", "侧栏缺失", "输入组件标识缺失", "输入组件与侧栏未同步"]) {
+  test(`WorkBuddy ${loading}时状态未知，恢复后只读取原任务`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+    const client = new WorkbuddyCdpClient() as any;
+    let ready = false;
+    let bodyReads = 0;
+    let complete = false;
+    const messages: string[] = [];
+    const message = { getAttribute: () => "reply", querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: "原任务结果" } : {}, querySelectorAll: () => [] };
+    const editor = { __reactFiberTest: { memoizedProps: { get viewConversationId() { return !ready && loading === "输入组件标识缺失" ? null : "original"; } } } };
+    client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+      querySelectorAll: (selector: string) => {
+        if (selector === "[data-conversation-id]") {
+          if (!ready && (loading === "侧栏缺失" || loading === "侧栏和输入框缺失")) return [];
+          return [{ className: "_selected_", getAttribute: () => !ready && loading === "输入组件与侧栏未同步" ? "old" : "original" }];
+        }
+        if (selector === ".cr-agent[data-message-id]") { bodyReads++; return [message]; }
+        return [];
+      },
+      querySelector: (selector: string) => selector.includes("contenteditable") && (ready || !["输入框缺失", "侧栏和输入框缺失"].includes(loading)) ? editor : null,
+    } });
+    client.connect = () => assert.fail("状态未知不能重启连接或桌面");
+    client.cdp = () => assert.fail("状态未知不能重新发送任务");
+    const result = client.waitForReply(new Set(), 60_000, undefined, undefined, "peer", async (text: string) => { messages.push(text); }, undefined, "original").then((value: unknown) => { complete = true; return value; });
+    void result.catch(() => undefined);
+    await tick(t);
+    assert.equal(complete, false);
+    assert.equal(bodyReads, 0);
+    assert.deepEqual(messages, []);
+    ready = true;
+    await tick(t);
+    assert.deepEqual(await result, { text: "原任务结果" });
+    assert.ok(bodyReads > 0);
+  });
+}
+
+test("WorkBuddy 发送前页面会话状态未知时等待原会话恢复，且只发送一次", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient({ timeoutMs: 5000 }) as any;
+  let ready = false;
+  let sends = 0;
+  let inputs = 0;
+  const editor = { innerText: "", focus() {}, __reactFiberTest: { memoizedProps: { viewConversationId: "original" } } };
+  const button = { disabled: false, click() { sends++; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: { getSelection() {} }, document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" && ready ? [{ className: "_selected_", getAttribute: () => "original" }] : [],
+    querySelector: (selector: string) => selector.includes("contenteditable") ? ready ? editor : null : selector.includes('button[aria-label="发送"]') ? button : null,
+    createRange: () => ({ selectNodeContents() {} }),
+  } });
+  client.cdp = async (method: string, params: any) => { if (method === "Input.insertText") { inputs++; editor.innerText = params.text; } };
+  client.waitForReply = async () => ({ text: "原会话回复" });
+  const result = client.complete({ task: "继续", sessionId: "peer" }, undefined, false, "original");
+  await tick(t);
+  assert.equal(inputs, 0);
+  assert.equal(sends, 0);
+  ready = true;
+  await tick(t);
+  assert.deepEqual(await result, { text: "原会话回复" });
+  assert.equal(inputs, 1);
+  assert.equal(sends, 1);
+});
+
+test("WorkBuddy 会话状态持续未知时保留进度提示并按原截止时间返回具体原因", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient({ port: 19229 }) as any;
+  const messages: string[] = [];
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [], querySelector: () => null } });
+  client.connect = () => assert.fail("页面状态未知不能重启 CDP");
+  const result = assert.rejects(client.waitForReply(new Set(), 60_000, undefined, undefined, "peer", async (text: string) => { messages.push(text); }, undefined, "original"), /WORKBUDDY_REPLY_TIMEOUT.*状态未知.*19229/);
+  void result.catch(() => undefined);
+  await tick(t, 31);
+  assert.ok(messages.some(text => /状态未知/.test(text)));
+  await tick(t, 29);
+  await result;
+});
+
+test("WorkBuddy CDP 重连后页面未挂载时继续等待原任务，不消耗剩余重连次数", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient() as any;
+  const failure = await disconnected(client);
+  let connected = false;
+  let ready = false;
+  let reconnects = 0;
+  client.conversationState = async () => { if (!connected) throw failure; return ready ? "match" : "unknown"; };
+  client.connect = async () => { connected = true; reconnects++; };
+  client.conversationId = async () => ready ? "original" : undefined;
+  client.evaluate = async () => JSON.stringify([{ id: "reply", text: "重连后原任务结果", finished: true, conversationId: "original" }]);
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  const result = client.waitForReply(new Set(), 60_000, undefined, undefined, "peer", undefined, undefined, "original");
+  void result.catch(() => undefined);
+  await tick(t, 5);
+  assert.equal(reconnects, 1);
+  ready = true;
+  await tick(t);
+  assert.deepEqual(await result, { text: "重连后原任务结果" });
+});
+
+test("WorkBuddy 产物读取期间页面卸载时丢弃本次结果，恢复后重新核验原任务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient() as any;
+  let ready = true;
+  let downloads = 0;
+  let complete = false;
+  const message = {
+    getAttribute: () => "reply",
+    querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: "原任务附件" } : selector === ".artifact-slot-panel" ? null : {},
+    querySelectorAll: () => [{ getAttribute: () => "file:///result.txt" }],
+  };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { URL, btoa, fetch: async () => { if (++downloads === 1) ready = false; return new Response("原任务文件", { headers: { "content-type": "text/plain" } }); }, document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => "original" }] : selector === ".cr-agent[data-message-id]" ? [message] : [],
+    querySelector: (selector: string) => selector.includes("contenteditable") && ready ? {} : null,
+  } });
+  const result = client.waitForReply(new Set(), 60_000, undefined, undefined, "peer", undefined, undefined, "original").then((value: any) => { complete = true; return value; });
+  void result.catch(() => undefined);
+  await tick(t);
+  assert.equal(downloads, 1);
+  assert.equal(complete, false);
+  ready = true;
+  await tick(t);
+  const response = await result;
+  assert.equal(response.text, "原任务附件");
+  assert.equal(response.attachments[0].filename, "result.txt");
+  assert.equal(Buffer.from(response.attachments[0].data).toString(), "原任务文件");
+  assert.equal(downloads, 2);
+});
 
 test("WorkBuddy 每 30 秒回传等待提示，完成后不再提示且不混入最终正文", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
@@ -63,6 +191,7 @@ for (const kind of ["断线", "发送失败", "请求超时", "发送确认丢�
     client.cdp = async (method: string) => { if (method === "Input.insertText") inputs++; };
     client.connect = async () => { reconnects++; };
     client.conversationId = async () => "original";
+    client.conversationState = async () => "match";
     client.readInteraction = async () => undefined;
     client.readArtifacts = async () => [attachment];
     client.evaluate = async (expression: string) => {
@@ -139,7 +268,7 @@ test("WorkBuddy 重连后桌面会话变化时不读取或切换另一个任务"
   let polls = 0;
   client.evaluate = async () => { polls++; throw failure; };
   client.connect = async () => undefined;
-  client.conversationId = async () => "other";
+  client.conversationState = async () => { if (!polls) { polls++; throw failure; } return "mismatch"; };
   client.activateConversation = () => assert.fail("重连不得切换桌面任务");
   const result = assert.rejects(client.waitForReply(new Set(), 20_000, undefined, undefined, "peer", undefined, undefined, "original"), /WORKBUDDY_CDP_RECOVERY_FAILED.*会话.*不一致/);
   void result.catch(() => undefined);
