@@ -30,6 +30,29 @@ test("豆包沙盒运行时异常只隔离 sandbox_runtime，不删除登录目�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("豆包沙盒异常恢复后以原会话重试请求", async () => {
+  const plugin = new DoubaoPlugin();
+  (plugin as any).sandboxRecoveryConfig = {};
+  let recoveries = 0;
+  (plugin as any).recoverSandboxRuntime = async () => { recoveries++; };
+  let attempts = 0;
+  const client = {
+    complete: async (_text: string, _signal?: AbortSignal, _attachments?: unknown[], conversationId?: string) => {
+      attempts++;
+      assert.equal(conversationId, "conversation-123");
+      if (attempts === 1) throw new Error("450172 NativeSandboxError: sandbox is unavailable");
+      return { text: "恢复后成功", sessionId: conversationId };
+    },
+  };
+
+  assert.deepEqual(await (plugin as any).completeWithSandboxRecovery(client, "继续任务", undefined, undefined, "conversation-123"), {
+    text: "恢复后成功",
+    sessionId: "conversation-123",
+  });
+  assert.equal(recoveries, 1);
+  assert.equal(attempts, 2);
+});
+
 test("豆包升级清理保留桌面，普通停止仍关闭桥接持有的进程", async t => {
   const terminated: unknown[] = [];
   t.mock.method(desktopLaunch, "terminateOwnedProcess", async (child: unknown) => { if (child) terminated.push(child); });
