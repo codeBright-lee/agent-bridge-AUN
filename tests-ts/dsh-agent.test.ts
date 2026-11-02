@@ -34,18 +34,57 @@ test("DSH 插件通过桌面 CDP 发送并返回真实会话标识", async () =>
   await plugin.deactivate();
 });
 
-test("DSH 插件不能在 CDP 断开时回退到后台 CLI", async () => {
+test("DSH CDP 不可用时保持降级并重试，不回退到后台 CLI", async () => {
   const calls: string[] = [];
   const client = {
     connect: async () => { throw new Error("DSH CDP 端口不可达"); },
     close: () => { calls.push("close"); },
     connected: () => false,
+    activeSession: async () => "",
+    createSession: async () => "",
+    activateSession: async () => undefined,
+    complete: async () => ({ text: "" }),
   };
-  const plugin = Reflect.construct(DshPlugin, [{ client }]) as DshPlugin;
-  await assert.rejects(plugin.activate({ config: {} }), /DSH CDP 端口不可达/);
-  assert.equal((await plugin.health()).status, "failed");
+  const plugin = new DshPlugin({ client, recoveryIntervalMs: 60_000 });
+  await plugin.activate({ config: {} });
+  assert.equal((await plugin.health()).status, "degraded");
   assert.deepEqual((await plugin.health()).details, { transport: "cdp", port: 9226, connected: false });
   assert.deepEqual(calls, ["close"]);
+  await plugin.deactivate();
+});
+
+test("DSH CDP 启动或运行中断开后自动恢复，任务只提交一次", async () => {
+  let connected = false;
+  let connects = 0;
+  const tasks: string[] = [];
+  const client = {
+    connect: async () => { if (++connects === 1) throw new Error("fetch failed"); connected = true; },
+    close: () => { connected = false; },
+    connected: () => connected,
+    activeSession: async () => "desktop-session",
+    createSession: async () => "desktop-session",
+    activateSession: async () => undefined,
+    complete: async (request: { task: string }) => { tasks.push(request.task); return { text: "桌面回复" }; },
+  };
+  const plugin = new DshPlugin({ client, recoveryIntervalMs: 10 });
+  try {
+    await plugin.activate({ config: {} });
+    assert.equal((await plugin.health()).status, "degraded");
+    const deadline = Date.now() + 1_000;
+    while ((await plugin.health()).status !== "ready" && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal((await plugin.health()).status, "ready");
+
+    connected = false;
+    const reconnectDeadline = Date.now() + 1_000;
+    while (connects < 3 && Date.now() < reconnectDeadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(connects, 3);
+    assert.equal((await plugin.health()).status, "ready");
+
+    connected = false;
+    assert.deepEqual(await plugin.handle({ task: "断线后新请求" }), { text: "桌面回复", sessionId: "desktop-session" });
+    assert.deepEqual(tasks, ["断线后新请求"]);
+    assert.equal(connects, 4);
+  } finally { await plugin.deactivate(); }
 });
 
 function fakeSpawn(_file: string, _args: string[], _options: object): any {
