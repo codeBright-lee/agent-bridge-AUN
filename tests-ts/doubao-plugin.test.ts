@@ -8,13 +8,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fsPromises = require("node:fs/promises");
 import * as doubao from "../src-ts/plugins/doubao/cdp-client";
-import { DoubaoPlugin } from "../src-ts/plugins/doubao";
+import { DoubaoPlugin, quarantineDoubaoSandboxRuntime } from "../src-ts/plugins/doubao";
 import { DoubaoCdpClient, doubaoStreamErrorMessage, requestBody, responseTextScript } from "../src-ts/plugins/doubao/cdp-client";
 import { buildUploadInjection, cleanupUploadScript } from "../src-ts/plugins/doubao/attachments";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 
 const imageUrl = "https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc_gen_image/test.png?signature=test";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+
+test("豆包沙盒运行时异常只隔离 sandbox_runtime，不删除登录目录", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-sandbox-runtime-"));
+  await mkdir(join(root, "sandbox_runtime"));
+  await writeFile(join(root, "sandbox_runtime", "marker"), "stale");
+  await writeFile(join(root, "Local State"), "login");
+  try {
+    const quarantined = await quarantineDoubaoSandboxRuntime(root);
+    assert.ok(quarantined?.includes("sandbox_runtime.bad-"));
+    await assert.rejects(readFile(join(root, "sandbox_runtime", "marker")));
+    assert.equal(await readFile(join(quarantined!, "marker"), "utf8"), "stale");
+    assert.equal(await readFile(join(root, "Local State"), "utf8"), "login");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("豆包升级清理保留桌面，普通停止仍关闭桥接持有的进程", async t => {
   const terminated: unknown[] = [];
