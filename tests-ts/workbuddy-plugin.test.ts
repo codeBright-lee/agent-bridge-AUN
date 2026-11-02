@@ -1153,7 +1153,8 @@ test("workbuddy CDP 新建核验新身份或空白首页，拒绝旧任务和残
     const cleaned: string[] = [];
     evaluator.cleanupTemporaryFiles = async (paths) => { cleaned.push(...paths); };
     if (succeeds) await client.createTask();
-    else await assert.rejects(() => client.createTask(), /新任务状态校验失败/);
+    else await assert.rejects(() => client.createTask(), draft ? /未发送内容.*草稿.*保留/ : /新任务状态校验失败/);
+    assert.equal(clicked, !draft);
     assert.equal(client.pendingInteractionSessionId(), succeeds ? undefined : "old-session");
     assert.deepEqual(cleaned, succeeds ? ["C:/Temp/旧附件.png"] : []);
     assert.deepEqual(evaluator.pendingInteractionCleanup, succeeds ? undefined : ["C:/Temp/旧附件.png"]);
@@ -1670,7 +1671,7 @@ test("WorkBuddy 会话准备失败也带阶段信息，避免兼容接口退化�
 test("WorkBuddy 新任务校验失败包含前后状态且不泄露草稿和 URL 凭证", async () => {
   let clicked = false;
   const button = { textContent: "新建任务", disabled: false, getAttribute: () => null, click: () => { clicked = true; } };
-  const editor = { querySelector: () => null, cloneNode: () => ({ textContent: "私密草稿内容", querySelectorAll: () => [] }) };
+  const editor = { querySelector: () => null, cloneNode: () => ({ textContent: clicked ? "私密草稿内容" : "", querySelectorAll: () => [] }) };
   const document = {
     querySelectorAll: (selector: string) => selector === '.cr-agent[data-message-id]' ? Array(clicked ? 2 : 1).fill({}) : selector === '[data-conversation-id]' ? [{ className: "_selected_old", getAttribute: () => "old" }] : [button],
     querySelector: () => editor,
