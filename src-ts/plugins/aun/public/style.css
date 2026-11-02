@@ -17,5 +17,14 @@ table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 13p
 th, td { padding: 9px 8px; text-align: left; border-bottom: 1px solid #dce3df; }
 th { background: #edf1ef; color: #566761; }
 td select { max-width: 190px; }
+.ability-options label { display: flex; align-items: center; gap: 6px; }
+.ability-options input { min-height: auto; }
+.ability-owner { min-width: 220px; }
+.ability-owner input { width: 100%; margin-bottom: 6px; }
+td { vertical-align: top; }
+td button { margin: 0 6px 6px 0; }
+button:disabled { cursor: default; opacity: .55; }
+.ability-pending-table { min-width: 1050px; }
+.ability-pending-table pre { margin: 0; min-width: 160px; max-width: 340px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .error { color: #a83427; }
 @media (max-width: 620px) { .fields { grid-template-columns: 1fr; } }

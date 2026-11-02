@@ -4,7 +4,7 @@
 > 日期：2026-11-02
 > 适用范围：mu-agent-bridge 的 AUN 通道及桌面 Agent 插件
 
-实施步骤见[能力上报实施计划](../plans/2026-11-02-agent-ability-reporting.md)。本文和计划均为待实施文档，不表示相关代码已完成。
+实施步骤和当前完成范围见[能力上报实施计划](../plans/2026-11-02-agent-ability-reporting.md)。第一阶段在本地实现能力声明、发布、发现和逐次确认流程；Windows 真机调用闭环须单独验收后才能发布。
 
 ## 1. 目标
 
@@ -57,6 +57,10 @@ AUN 设置页按 AID 展示绑定 Agent 声明的能力，提供发布/撤销选
 
 逐次调用确认与发布授权分开处理。协议 v1 固定 `require_confirm=true`；AUN 设置页提供待确认调用视图，展示认证 Caller、Provider AID、path、契约版本、参数摘要、effects 和过期时间。Owner 只可对这条完整请求明确批准或拒绝，确认绑定请求字段并在过期后失效。没有已认证 Owner 确认会话时返回 `confirmation_unavailable`，不在后台执行或降级。
 
+第一阶段采用宿主明确委托的 Owner 策略：管理员在已配对或本机管理会话中指定 `ability_owners[providerAid]`，Provider 向该 Owner AID 发送一次性挑战；Owner 使用认证、加密的 AUN 消息回复 `/ability-owner <nonce>`，才证明当前管理会话可进行逐项确认。挑战只经 AUN 发送，不返回管理 API；本地仅保存其 SHA256，成功使用后不能重用。此证明只说明控制了管理员指定的 Owner AID，不宣称验证了 AUN 协议的 Ownership 关系；原有 `owner_aid` 也不自动成为 Ability 授权。
+
+Owner 挑战和证明最多十分钟有效，且不超过原管理会话有效期。新的配对令牌代表新的管理会话；主动共享同一令牌即共享该管理会话。本机免配对访问通过随机、HttpOnly、SameSite 的会话 cookie 隔离浏览器。每条调用仍需核对参数和确认指纹，Owner 证明本身不触发执行。
+
 AUN 连接一个绑定 AID 后，仅对 Owner 已明确批准发布的能力按以下顺序处理：
 
 ```text
@@ -68,11 +72,13 @@ AUN 连接 AID
   → 记录发布日志
 ```
 
-协议基准要求 L1 是静态发布快照、L2 `protocol/discover` 才表示在线状态。AUN 仅发布已实现、已授权且有 handler 的能力；将不可变 L3 先写入公开 storage，再将规范位置 L1 作为最后一步更新并读回确认。不得覆盖内容不同的既有 L3、不得删除或覆盖索引中的其它有效能力；path 冲突、既有索引格式无效或写入失败时保留旧索引并报告冲突。AUN 的 `protocol/discover` 只返回当前绑定且 ready 的能力。未就绪影响 L2，不通过清空 L1 伪装为离线。
+协议基准要求 L1 是静态发布快照、L2 `protocol/discover` 才表示在线状态。AUN 仅发布已实现、已授权且有 handler 的能力；将不可变 L3 先写入公开 storage，并通过不携带身份凭据的 HTTPS 读取核对，再将规范位置 L1 作为最后一步更新并读回确认。内容相同的已有文件也须通过公开读取校验；失败时不能启用发布选择。不得覆盖内容不同的既有 L3、不得删除或覆盖索引中的其它有效能力；既有索引格式无效或写入失败时停止并保留可恢复账本。AUN 的 `protocol/discover` 只返回当前绑定、插件记录及无侵入 `health()` 均为 ready 的能力；不会为了发现调用业务 handler 或向桌面发送心跳。未就绪影响 L2，不通过清空 L1 伪装为离线。
 
 `definition_id` 由 AUN 根据规范化契约和插件内部契约修订号稳定生成；插件包不携带 Provider AID、`definition_id` 或发布地址。相同契约保持同一 ID，行为或契约变化须更换 ID。`release_id` 标识一次发布快照，`catalog_revision` 对每个 AID 单调递增。AUN 以本地发布账本区分本工程管理的索引项，撤销时只移除账本拥有的条目。
 
 当插件没有声明或 AID 未绑定 Agent 时，不新增该插件的能力条目；解绑或 Owner 撤销发布时，先停止接受该能力的新调用，再更新 L1 移除对应条目。插件运行状态变化由 L2 反映，不改写 L1 的静态发布快照。
+
+待确认操作保存在 AUN 自己的数据目录，以 `(Provider AID, 认证 Caller, operation_id)` 去重，确认指纹绑定完整请求、执行目标和最晚启动时间。撤销、解绑和 Owner 变更使对应旧待确认记录持久失效，重新发布不能恢复旧授权；重复请求只回放账本结果。`sent_at` 可省略，此时按本机接收时刻计算 TTL，未来时间不会延长启动窗口；批准后实际调用 handler 前再次检查时限。重载时执行中的记录保存为 `unknown`，不能把未知执行结果当成未执行而自动重跑。账本损坏只关闭 Ability 发布和执行，不影响原有普通聊天连接。
 
 ## 5. 能力字段约束
 
@@ -108,7 +114,7 @@ AUN 连接 AID
 - AUN 只在已认证的本机 AID storage 上发布，不接受插件自报的发布者 AID；L1 的 `publisher` 必须是当前已连接 AID。
 - storage 写入失败时记录明确阶段和底层错误，不把插件标成“能力已发布”。
 - 部分文件发布失败时保留旧索引，不生成指向不存在 L3 的新索引；L3 冲突时拒绝覆盖。
-- L1 只表示已发布的能力，不表示桌面 Agent 当前在线；L2 在线发现通过能力 handler 和插件 health 状态共同确认。
+- L1 只表示已发布的能力，不表示桌面 Agent 当前在线；L2 在线发现检查可执行 handler 的声明和只读 health 状态，不执行业务 handler。
 - AUN 将 `protocol/discover` 与 `type=ability` 入站消息从普通聊天队列分流，验证认证来源、调用关联字段、参数 schema、授权、确认与幂等后才调用精确 handler。
 
 ## 8. 分阶段范围

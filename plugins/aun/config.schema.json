@@ -1,19 +1,126 @@
 {
   "type": "object",
   "properties": {
-    "identities": { "type": "array", "items": { "type": "string" } },
-    "created_aids": { "type": "array", "items": { "type": "string" } },
-    "bindings": { "type": "object", "additionalProperties": { "type": "string" } },
-    "binding_times": { "type": "object", "additionalProperties": { "type": "string" } },
-    "aid": { "type": "string", "minLength": 1 },
-    "owner_aid": { "type": "string", "minLength": 1 },
-    "agent_plugin": { "type": "string", "description": "兼容旧配置；消息只按 AID 的显式关联路由。" },
-    "aun_path": { "type": "string", "minLength": 1 },
-    "encryption_seed": { "type": "string" },
-    "verify_ssl": { "type": "boolean", "default": true },
-    "root_ca_path": { "type": "string" },
-    "allow_from": { "type": "string", "default": "", "description": "留空接受所有 AUN Peer；填写 AID 后限制来源，可用英文逗号分隔。" },
-    "delivery_mode": { "enum": ["fanout", "queue"] }
+    "identities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "created_aids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "binding_times": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "aid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "owner_aid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_plugin": {
+      "type": "string",
+      "description": "兼容旧配置；消息只按 AID 的显式关联路由。"
+    },
+    "aun_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "encryption_seed": {
+      "type": "string"
+    },
+    "verify_ssl": {
+      "type": "boolean",
+      "default": true
+    },
+    "root_ca_path": {
+      "type": "string"
+    },
+    "allow_from": {
+      "type": "string",
+      "default": "",
+      "description": "留空接受所有 AUN Peer；填写 AID 后限制来源，可用英文逗号分隔。"
+    },
+    "delivery_mode": {
+      "enum": [
+        "fanout",
+        "queue"
+      ]
+    },
+    "ability_selections": {
+      "type": "object",
+      "default": {},
+      "description": "按 Provider AID 保存明确批准的能力发布路径；默认为不发布。",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "uniqueItems": true
+      }
+    },
+    "ability_ledgers": {
+      "type": "object",
+      "default": {},
+      "description": "AUN 能力发布归属与中断恢复账本，由通道维护。",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "required": [
+            "definition_id",
+            "release_id",
+            "plugin_id",
+            "plugin_version"
+          ],
+          "properties": {
+            "definition_id": {
+              "type": "string"
+            },
+            "release_id": {
+              "type": "string"
+            },
+            "plugin_id": {
+              "type": "string"
+            },
+            "plugin_version": {
+              "type": "string"
+            },
+            "previous_definition_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "ability_owners": {
+      "type": "object",
+      "default": {},
+      "description": "宿主管理员为每个 Provider AID 明确委托的能力确认 Owner；不等于 AUN 协议 Ownership，需验证该 AID 的控制权。",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
+      }
+    }
   },
   "additionalProperties": false
 }

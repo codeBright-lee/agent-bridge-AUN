@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { abortable, AgentError, AgentOperationError } from "./agent";
-import { AgentAbility, ModelProviderRequest, ModelProviderResponse, Plugin, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
+import { AgentAbility, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
@@ -21,6 +21,7 @@ import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
 import { terminateWindowsDesktop } from "./plugins/desktop-launch";
 import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
+import { managementActor, managementSession } from "./plugin-http-auth";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
@@ -31,7 +32,7 @@ export type TrustDecision = "allow" | "deny";
 export interface PluginTrustConfig { providers: Record<string, TrustDecision>; plugins: Record<string, TrustDecision>; }
 export interface PluginTrustEntry { id: string; packageName?: string; publisher?: string; providerOverride?: TrustDecision; pluginOverride?: TrustDecision; trusted: boolean; autoUpdate: boolean; }
 export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
-interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
+interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; abilityContext?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
@@ -304,6 +305,7 @@ export class PluginManager {
     try {
       instance = await this.load(loaded.record);
       const cancellation = loaded.cancellation = new AbortController();
+      const abilityContext = loaded.abilityContext = new AbortController();
       loaded.tasks = new Set();
       const http = loaded.http = this.createHttpRegistry(id);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
@@ -333,6 +335,11 @@ export class PluginManager {
           return this.completeModelProvider(targetId, { ...request, signal: AbortSignal.any([request.signal, cancellation.signal]) });
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
+        pluginVersion: (targetId) => this.plugins.get(targetId)?.record.version,
+        managementActor,
+        managementSession,
+        listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
+        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart),
         ingress: {
           publish: message => this.runPluginTask(loaded, undefined, async signal => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -432,12 +439,14 @@ export class PluginManager {
       }
       loaded.http?.unregister();
       loaded.cancellation?.abort(new AgentError("插件启动失败，调用已取消"));
+      loaded.abilityContext?.abort(new AgentError("插件启动失败，Ability 上下文已撤销"));
       loaded.instance = undefined;
       loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); this.log("error", `插件启动失败：${id}`, { error: loaded.record.error }, "插件生命周期"); throw error;
     }
   }
   async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    loaded.abilityContext?.abort(new AgentError(`插件已${reason === "reload" ? "重载" : reason === "uninstall" ? "卸载" : "停止"}，Ability 上下文已撤销`));
     if (loaded.instance) {
       loaded.record.status = "stopping";
       const instance = loaded.instance;
@@ -651,6 +660,69 @@ export class PluginManager {
     tasks.add(task);
     try { return await task; }
     finally { tasks.delete(task); }
+  }
+  private async abilityTarget(callerId: string, targetId: string, providerAid: string | undefined, signal: AbortSignal): Promise<{ target: Loaded; signal: AbortSignal }> {
+    signal.throwIfAborted();
+    if (callerId !== "aun") throw new AgentError("Ability 只能由 AUN 通道访问");
+    if (!providerAid || !/^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(providerAid)) throw new AgentError("Ability Provider AID 无效");
+    const caller = this.plugins.get(callerId);
+    if (!caller?.instance || caller.record.status !== "ready") throw new AgentError("AUN 通道未就绪，不能访问 Ability");
+    const callerInstance = caller.instance;
+    const target = this.plugins.get(targetId);
+    const targetInstance = target?.instance;
+    const targetContext = target?.abilityContext;
+    if (!targetInstance || target?.record.type !== "agent" || target.record.status !== "ready" || !targetContext || targetContext.signal.aborted) throw new AgentError(`Ability 目标插件 ${targetId} 未就绪`);
+    const aunConfig = await this.config(callerId);
+    signal.throwIfAborted();
+    if (caller.instance !== callerInstance || caller.record.status !== "ready" || target.instance !== targetInstance || target.abilityContext !== targetContext || target.record.status !== "ready" || targetContext.signal.aborted) throw new AgentError("Ability 插件实例已改变，旧调用已失效");
+    const bindings = aunConfig.bindings;
+    if (!bindings || typeof bindings !== "object" || Array.isArray(bindings) || (bindings as Record<string, unknown>)[providerAid] !== targetId) throw new AgentError(`Provider AID ${providerAid} 未关联到插件 ${targetId}`);
+    return { target, signal: AbortSignal.any([signal, targetContext.signal]) };
+  }
+  private abilityDefinitions(target: Loaded): PluginAbilityDefinition[] {
+    const abilities = target.instance?.abilities ?? [];
+    if (!Array.isArray(abilities)) throw new AgentError(`插件 ${target.record.id} 的 Ability 声明无效`);
+    const seen = new Set<string>();
+    return abilities.map(ability => {
+      if (!ability || typeof ability !== "object" || typeof ability.handler !== "function" || !ability.definition || typeof ability.definition !== "object") throw new AgentError(`插件 ${target.record.id} 的 Ability 声明无效`);
+      const definition = structuredClone(ability.definition);
+      if (definition.contract_revision !== undefined && (typeof definition.contract_revision !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(definition.contract_revision))) throw new AgentError(`插件 ${target.record.id} 的 Ability contract_revision 无效`);
+      if (!/^(?!protocol\/|definitions\/)[a-z0-9]+(?:[/-][a-z0-9]+)*$/.test(definition.path) || seen.has(definition.path)) throw new AgentError(`插件 ${target.record.id} 的 Ability path 无效或重复`);
+      if (typeof definition.name !== "string" || !definition.name.trim() || typeof definition.summary !== "string" || !definition.summary.trim()) throw new AgentError(`插件 ${target.record.id} 的 Ability 名称或说明无效`);
+      if (definition.auth_required !== true || definition.require_confirm !== true || definition.idempotency !== "keyed" || definition.aggregation !== "none" || definition.allowed_modes?.length !== 1 || definition.allowed_modes[0] !== "explicit" || !Number.isInteger(definition.dedupe_retention_seconds) || definition.dedupe_retention_seconds < 1 || !Array.isArray(definition.effects) || !definition.effects.length) throw new AgentError(`插件 ${target.record.id} 的 Ability 契约不符合协议 v1`);
+      if (!definition.params_schema || typeof definition.params_schema !== "object" || !definition.result_schema || typeof definition.result_schema !== "object") throw new AgentError(`插件 ${target.record.id} 的 Ability Schema 无效`);
+      seen.add(definition.path);
+      return definition;
+    });
+  }
+  private async listPluginAbilities(callerId: string, targetId: string, providerAid: string | undefined, signal: AbortSignal): Promise<PluginAbilityDefinition[]> {
+    const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
+    abilitySignal.throwIfAborted();
+    const instance = target.instance!;
+    let health: Awaited<ReturnType<Plugin["health"]>>;
+    try { health = await abortable(instance.health(), abilitySignal); }
+    catch (error) { abilitySignal.throwIfAborted(); return []; }
+    abilitySignal.throwIfAborted();
+    if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
+    return this.abilityDefinitions(target);
+  }
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void): Promise<unknown> {
+    const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
+    abilitySignal.throwIfAborted();
+    const ability = target.instance?.abilities?.find(item => item.definition.path === path);
+    if (!ability) throw new AgentError(`插件 ${targetId} 未声明 Ability：${path}`);
+    const definition = this.abilityDefinitions(target).find(item => item.path === path)!;
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    const validateParams = ajv.compile(definition.params_schema);
+    if (!params || typeof params !== "object" || Array.isArray(params) || !validateParams(params)) throw new AgentError(`Ability ${path} 参数无效：${ajv.errorsText(validateParams.errors)}`);
+    const validateResult = ajv.compile(definition.result_schema);
+    const result = await this.runPluginTask(target, abilitySignal, taskSignal => {
+      if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
+      beforeStart?.();
+      return ability.handler(structuredClone(params), { providerAid: providerAid!, path, signal: taskSignal });
+    });
+    if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
+    return structuredClone(result);
   }
   async handle(id: string, request: import("./agent").AgentRequest) {
     const loaded = this.plugins.get(id);

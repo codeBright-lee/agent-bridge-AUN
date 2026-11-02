@@ -6,6 +6,7 @@ import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
 import { findWindowsExecutable, launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { createReadinessAbility } from "./ability";
 
 export const zcodeManifest = {
   id: "zcode", version: "1.0.8", displayName: "ZCode", type: "agent" as const,
@@ -17,6 +18,7 @@ export interface ZcodePluginOptions { client?: WorkbuddyClient; cdpPort?: number
 
 export class ZcodePlugin {
   readonly manifest = zcodeManifest;
+  readonly abilities = [createReadinessAbility(() => this.health())];
   private delegate?: WorkbuddyPlugin;
   private process?: ManagedDesktopProcess;
 

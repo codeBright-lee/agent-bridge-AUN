@@ -32,6 +32,24 @@ export interface AunManagement {
 
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
+export interface PluginAbilityDefinition {
+  /** 能力契约的内部修订号，参与宿主 definition_id 计算，不直接作为公开字段。 */
+  contract_revision?: string;
+  path: string;
+  name: string;
+  summary: string;
+  params_schema: Record<string, unknown>;
+  result_schema: Record<string, unknown>;
+  effects: string[];
+  auth_required: true;
+  require_confirm: true;
+  idempotency: "keyed";
+  allowed_modes: ["explicit"];
+  aggregation: "none";
+  dedupe_retention_seconds: number;
+}
+export interface PluginAbilityInvocation { providerAid: string; path: string; signal: AbortSignal; }
+export interface PluginAbility { definition: PluginAbilityDefinition; handler(params: unknown, context: PluginAbilityInvocation): Promise<unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
 export interface ModelProviderRequest { prompt: string; sessionId: string; timeoutMs: number; signal: AbortSignal; }
 export interface ModelProviderResponse { text: string; }
@@ -59,6 +77,15 @@ export interface PluginContext {
   /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
   readonly modelInputGuard?: boolean;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
+  readonly pluginVersion?: (id: string) => string | undefined;
+  /** 仅返回宿主在当前 HTTP 请求内验证的管理身份，不读取自报身份字段。 */
+  readonly managementActor?: (request: IncomingMessage) => "local" | "authenticated" | undefined;
+  /** 宿主认证的独立管理会话，不包含原始登录令牌。 */
+  readonly managementSession?: (request: IncomingMessage) => import("./plugin-http-auth").ManagementSession | undefined;
+  /** AUN 专用：仅读取当前 Provider AID 已绑定 Agent 的契约，不返回 handler。 */
+  readonly listPluginAbilities?: (id: string, providerAid?: string) => Promise<PluginAbilityDefinition[]>;
+  /** AUN 专用：按精确 path 调用已绑定 Agent 的 handler。 */
+  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; expiresAt?: number; beforeStart?: () => void }) => Promise<unknown>;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }
@@ -89,6 +116,7 @@ export interface Plugin {
   /** 明确支持禁用原生工具的结构化模型推理，旧插件默认不支持。 */
   readonly modelInput?: boolean;
   readonly modelProvider?: PluginModelProvider;
+  readonly abilities?: readonly PluginAbility[];
   controlSession?(request: SessionControlRequest): Promise<AgentResponse>;
   /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;

@@ -5,6 +5,16 @@ import { createRequire } from "node:module";
 import test from "node:test";
 
 const ids = ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
+const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "chatgpt"];
+
+function assertPublicAbilityDefinition(value: unknown, label: string): void {
+  assert.ok(value && typeof value === "object" && !Array.isArray(value), `${label} 必须导出能力定义`);
+  const serialized = JSON.stringify(value);
+  const sensitiveFields = /"(?:port|cdpUrl|executablePath|profilePath|accessToken|refreshToken|password|secret|credential)"\s*:/i;
+  const localDetails = /(?:127\.0\.0\.1|localhost|[A-Za-z]:\\|\/(?:home|users)\/)/i;
+  assert.doesNotMatch(serialized, sensitiveFields, `${label} 不得公开端口、凭据或本机路径字段`);
+  assert.doesNotMatch(serialized, localDetails, `${label} 不得公开本机地址或路径`);
+}
 
 test("独立包和默认插件的运行时依赖可加载且代码版本一致", async () => {
   const load = createRequire(__filename);
@@ -44,6 +54,21 @@ test("五个桌面插件的安装清单声明模型来源能力", async () => {
     for (const root of ["packages", "plugins"]) {
       const manifest = JSON.parse(await readFile(join(process.cwd(), root, id, "plugin.json"), "utf8")) as { capabilities?: string[] };
       assert.ok(manifest.capabilities?.includes("model-provider"), `${root}/${id} 必须声明模型来源能力`);
+    }
+  }
+});
+
+test("六个桌面插件的 npm 包和内置包都带有无本机敏感信息的 Ability 定义", async () => {
+  const load = createRequire(__filename);
+  for (const id of abilityIds) {
+    for (const root of ["packages", "plugins"]) {
+      const directory = join(process.cwd(), root, id);
+      const packageManifest = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { files?: string[] };
+      const artifact = join(directory, "dist", "src-ts", "plugins", id, "ability", "index.js");
+      await access(artifact);
+      if (root === "packages") assert.ok(packageManifest.files?.includes("dist/"), `${id} npm 包必须发布编译产物`);
+      const module = load(artifact) as { readinessDefinition?: unknown };
+      assertPublicAbilityDefinition(module.readinessDefinition, `${root}/${id}`);
     }
   }
 });

@@ -7,6 +7,7 @@ import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./sess
 import { findChatgptExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { createReadinessAbility } from "./ability";
 
 export const chatgptManifest = {
   id: "chatgpt",
@@ -30,6 +31,7 @@ function port(value: unknown, fallback: number): number {
 
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
+  readonly abilities = [createReadinessAbility(() => this.health())];
   get modelProvider() {
     if (!this.client?.createSession || !this.client.listSessions || !this.client.activeSession || !this.client.switchSession || !this.store) return undefined;
     return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };

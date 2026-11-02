@@ -1,0 +1,94 @@
+{
+  "hashes": {
+    "dist/src-ts/plugins/aun/index.js": "b62161045dc0260bff0a0520655a2223699daf5bc09010b78549b143177e1204",
+    "dist/src-ts/plugin-http-auth.js": "fa431a36e504239c72252e80569a52d584f42a341aba93699daff82dba35ea54",
+    "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+    "dist/src-ts/plugins/aun/public/app.js": "579f678ca6fb6c9785264fb7cf5b64acffdd4cf23d2ff2baff585b63129814e4",
+    "dist/src-ts/plugins/aun/public/style.css": "e46999199a3e9754bb11bbe224dddddcf14088e363cedd347dc641c2d42fb196",
+    "dist/src-ts/plugins/aun/certs/root.crt": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910",
+    "dist/src-ts/plugins/aun/messages.js": "f34ef3b3d842ab0bc059bdabd37e3d8b20167dfa49c6ef1bd03700ce50d5888c",
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/plugins/aun/ability-operations.js": "e2308065ca0be4bf8646b48b84f39901db5caa816f840a1eb5a55a083a58f4ea",
+    "dist/src-ts/plugins/aun/public/index.html": "f57126b7a87fb5d8fc533a9f78ae2eea209e0fa6192787058ff1b52281a0270d",
+    "dist/src-ts/plugins/workbuddy/ability/index.js": "3c0ba72c7bd3a1935025e3e0f69217be98c6255ee7348f3343f69f91baee2d90",
+    "dist/src-ts/plugins/aun/attachments.js": "1313d5ca0540df34fa862e00776bc3fd0ef8c583df1990f7c7bee34d5f793269",
+    "dist/src-ts/plugins/aun/ability-operation-store.js": "1d578d4e22ebcf24395e1c113b3758b64e672c85bfe4ff06c3f725457e097417",
+    "dist/src-ts/plugins/aun/ability-owner.js": "fe8bfc2f2b247dd5126018633027abd88fb5a6e01013a20a3df58ca2bea219c7",
+    "dist/src-ts/plugins/aun/ability-publication.js": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da",
+    "dist/src-ts/plugins/aun/evolcore.js": "ec6a91daad5ab60a22900b283801faaa1ec0e6e7c505f382e70ce1591937e90d"
+  },
+  "workbuddyStatus": "ready",
+  "result": {
+    "timestamp": "2026-11-02T12:42:32.876Z",
+    "providerAid": "ability246-mvz81rxx.agentid.cn",
+    "peerAid": "abilitypeer246-mvz81rxx.agentid.cn",
+    "stages": [
+      {
+        "name": "开始",
+        "at": "2026-11-02T12:42:32.897Z",
+        "workbuddy": "ready"
+      },
+      {
+        "name": "隔离身份已创建",
+        "at": "2026-11-02T12:42:33.302Z",
+        "aid": "ability246-mvz81rxx.agentid.cn"
+      },
+      {
+        "name": "隔离身份已创建",
+        "at": "2026-11-02T12:42:33.569Z",
+        "aid": "abilitypeer246-mvz81rxx.agentid.cn"
+      },
+      {
+        "name": "Owner真实加密证明成功",
+        "at": "2026-11-02T12:42:34.531Z"
+      },
+      {
+        "name": "匿名L1L3读取成功",
+        "at": "2026-11-02T12:42:34.929Z",
+        "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+        "catalogRevision": 1
+      },
+      {
+        "name": "Discover真实回投成功",
+        "at": "2026-11-02T12:42:35.218Z"
+      },
+      {
+        "name": "逐次确认与readiness真实回投成功",
+        "at": "2026-11-02T12:42:35.868Z",
+        "calls": 1,
+        "result": {
+          "status": "ready"
+        }
+      },
+      {
+        "name": "真实重复投递幂等成功",
+        "at": "2026-11-02T12:42:36.151Z",
+        "calls": 1
+      },
+      {
+        "name": "测试能力已撤销",
+        "at": "2026-11-02T12:42:36.246Z"
+      }
+    ],
+    "productionTouched": false,
+    "desktopProbe": false,
+    "ok": true,
+    "productionHealthAfter": {
+      "status": "ok",
+      "plugins": 12
+    }
+  },
+  "health": {
+    "status": "ok",
+    "plugins": 12
+  },
+  "productionProcess": {
+    "ProcessId": 19556,
+    "CommandLine": "\"C:\\Progra~1\\nodejs\\node.exe\" C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\dist\\src-ts\\cli.js start"
+  },
+  "verifiedRuntimeFiles": 17,
+  "snapshot": "/tmp/mab-ability-final-index-4as5xesa",
+  "archiveSha256": "d3f291ca7affcf5832e9facdb3c368d43b01d4987f012525ab6aa64c585185f8",
+  "verifiedAtLocal": "2026-11-02 20:42:32–20:42:36 Asia/Shanghai"
+}

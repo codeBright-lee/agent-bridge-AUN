@@ -8,6 +8,7 @@ import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginDeactivateOptions } from "../../plugin";
 import { findWindowsExecutable, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
+import { createReadinessAbility } from "./ability";
 
 export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data")): Promise<string | undefined> {
   const runtime = join(root, "sandbox_runtime");
@@ -111,6 +112,7 @@ async function copyDoubaoLoginState(target: string): Promise<void> {
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
+  readonly abilities = [createReadinessAbility(() => this.health())];
   get modelProvider() {
     if (!this.client?.complete || !this.client.createSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };

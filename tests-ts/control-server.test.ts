@@ -11,6 +11,27 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import childProcess from "node:child_process";
 import { PluginManager } from "../src-ts/plugin-manager";
+import { managementActor } from "../src-ts/plugin-http-auth";
+
+test("插件管理身份只来自宿主认证，并随请求处理结束撤销", async () => {
+  const seen: Array<string | undefined> = [];
+  const manager = { dispatchHttp: async (request: any, response: any) => { seen.push(managementActor(request)); response.statusCode = 200; response.end(); return true; } } as any;
+  const server = new ControlServer({ manager });
+  const pairedToken = "test-paired-session";
+  (server as any).pairedTokens.set(createHash("sha256").update(pairedToken).digest("hex"), Date.now() + 60_000);
+  const requests = [
+    { method: "GET", url: "/plugin/check", headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+    { method: "GET", url: "/plugin/check", headers: { authorization: `Bearer ${pairedToken}` }, socket: { remoteAddress: "192.168.31.246" } },
+    { method: "GET", url: "/plugin/check", headers: {}, socket: { remoteAddress: "192.168.31.246" } },
+  ];
+  for (const request of requests) {
+    await (server as any).handle(request, { statusCode: 0, setHeader() {}, end() {} });
+    assert.equal(managementActor(request as any), undefined);
+  }
+  const tokenServer = new ControlServer({ manager, token: "test-management-token" });
+  await (tokenServer as any).handle({ method: "GET", url: "/plugin/check", headers: { authorization: "Bearer test-management-token" }, socket: { remoteAddress: "192.168.31.246" } }, { statusCode: 0, setHeader() {}, end() {} });
+  assert.deepEqual(seen, ["local", "authenticated", undefined, "authenticated"]);
+});
 
 test("ABWeb 后台升级调用当前安装的统一升级器并记录启动错误", async t => {
   const logs: unknown[][] = [];

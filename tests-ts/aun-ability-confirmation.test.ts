@@ -1,0 +1,421 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { abilityDefinitionId } from "../src-ts/plugins/aun/ability-publication";
+import type { PluginAbilityDefinition } from "../src-ts/plugin";
+
+const providerAid = "local.agentid.cn";
+const ownerAid = "owner.agentid.cn";
+const callerAid = "peer.agentid.cn";
+const definition: PluginAbilityDefinition = {
+  contract_revision: "1",
+  path: "agent/status/readiness", name: "就绪状态", summary: "只返回就绪状态。",
+  params_schema: { type: "object", additionalProperties: false },
+  result_schema: { type: "object", required: ["status"], properties: { status: { enum: ["ready", "failed"] } }, additionalProperties: false },
+  effects: ["state.read"], auth_required: true, require_confirm: true, idempotency: "keyed",
+  allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600,
+};
+const definitionId = abilityDefinitionId({ ...definition });
+
+async function fixture(corruptStore = false) {
+  const root = await mkdtemp(join(tmpdir(), "aun-confirmation-"));
+  if (corruptStore) await writeFile(join(root, "ability-operations.json"), "账本损坏", "utf8");
+  const routes = new Map<string, any>();
+  const sent: Array<Record<string, any>> = [];
+  const storage = new Map<string, Uint8Array>();
+  const { contract_revision: _revision, ...publicDefinition } = definition;
+  storage.set("/.well-known/ability/index.json", Buffer.from(JSON.stringify({
+    schema: "aun.ability.index.v1", publisher: providerAid, version: "1.0.0", catalog_revision: 1,
+    capabilities: [{ ...publicDefinition, definition_id: definitionId, release_id: "发布一", plugin_version: "1.0.0", detail_ref: `${providerAid}:/ability/definitions/${definitionId}/${definition.path}.json` }],
+  })));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    assert.equal(url.origin, `https://${providerAid}`);
+    const bytes = storage.get(url.pathname);
+    return bytes ? new Response(Buffer.from(bytes), { status: 200 }) : new Response("不存在", { status: 404 });
+  }) as typeof fetch;
+  let receive!: (value: unknown) => Promise<void>;
+  let actor = true;
+  let sessionId = "管理会话甲";
+  let executions = 0;
+  let failSend = false;
+  let chats = 0;
+  let definitionReads = 0;
+  let blockingRead = 0;
+  let releaseDefinitionRead!: () => void;
+  let enteredDefinitionRead!: () => void;
+  let definitionReadEntered: Promise<void> | undefined;
+  let definitionReadGate: Promise<void> | undefined;
+  let handlerStartEntered: Promise<void> | undefined;
+  let handlerStartGate: Promise<void> | undefined;
+  let enteredHandlerStart!: () => void;
+  let releaseHandlerStart!: () => void;
+  let handler: () => Promise<unknown> = async () => ({ status: "ready" });
+  let plugin = new AunPlugin({ sdk: {
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: providerAid }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class {
+      storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
+      on(_event: string, listener: typeof receive) { receive = listener; return { unsubscribe() {} }; }
+      async connect() {} async close() {}
+      async call(_method: string, params: Record<string, any>) { if (failSend) throw new Error("测试回投失败"); sent.push(params); return { status: "delivered" }; }
+    },
+  } as unknown as AunSdk, ingress: { publish: async () => { chats++; } } });
+  const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: { [providerAid]: ownerAid }, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
+  const activate = async () => plugin.activate({
+    dataDir: root, config, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }),
+    pluginStatus: () => "ready", pluginVersion: () => "1.0.0", managementActor: () => actor ? "local" : undefined,
+    managementSession: () => actor ? { id: sessionId, expiresAt: Date.now() + 60_000 } : undefined,
+    listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return [definition]; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
+      assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
+      if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
+      invocation.beforeStart?.();
+      executions++; return handler();
+    }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} },
+  } as any);
+  await activate();
+  const http = async (method: string, path: string, body?: unknown) => {
+    const route = routes.get(`${method} /api/plugins/aun/abilities${path}`);
+    assert.ok(route, `缺少 Ability 管理路由：${method} ${path}`);
+    const request = Object.assign((async function* () { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); })(), { socket: { remoteAddress: "127.0.0.1" } });
+    const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(raw: string) { this.body = JSON.parse(raw); } };
+    await route(request, response);
+    return response;
+  };
+  return {
+    root, sent, http, executions: () => executions, chats: () => chats,
+    call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
+    receive: (value: unknown) => receive(value),
+    async proveOwner() {
+      const response = await http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
+      assert.equal(response.statusCode, 200); assert.equal(response.body.nonce, undefined);
+      const challenge = [...sent].reverse().find(item => item.to === ownerAid);
+      const nonce = String(challenge?.payload.text).match(/\/ability-owner ([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(nonce, "Owner 消息应包含一次性验证指令");
+      await receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}` } });
+      return http("GET", "");
+    },
+    async pending() { const response = await http("GET", "/pending"); assert.equal(response.statusCode, 200); return response.body.operations as Array<Record<string, any>>; },
+    confirm: (entry: Record<string, unknown>, approved = true) => http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved }),
+    setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
+    setSendFailure(value: boolean) { failSend = value; }, setHandler(value: () => Promise<unknown>) { handler = value; },
+    delayNextExecutionValidation() { blockingRead = definitionReads + 2; definitionReadGate = new Promise<void>(resolve => { releaseDefinitionRead = resolve; }); definitionReadEntered = new Promise<void>(resolve => { enteredDefinitionRead = resolve; }); },
+    waitForExecutionValidation() { return definitionReadEntered; },
+    releaseExecutionValidation() { releaseDefinitionRead?.(); },
+    delayHandlerStart() { handlerStartGate = new Promise<void>(resolve => { releaseHandlerStart = resolve; }); handlerStartEntered = new Promise<void>(resolve => { enteredHandlerStart = resolve; }); },
+    waitForHandlerStart() { return handlerStartEntered; },
+    releaseHandlerStart() { releaseHandlerStart?.(); },
+    async unbindAndBind() { await plugin.identity.unbind("workbuddy", providerAid, 0); await plugin.identity.bind("workbuddy", providerAid, 0); },
+    async restart() { await plugin.deactivate("reload"); await activate(); },
+    async close() { try { await plugin.deactivate("stop"); } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); } },
+  };
+}
+
+test("待确认调用只有管理会话完成指定 Owner 证明后才能逐次批准，结果持久化且重复操作只回放", async () => {
+  const state = await fixture();
+  try {
+    await state.call();
+    assert.equal(state.sent.at(-1)?.payload.role, "ack");
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "pending");
+    const [entry] = await state.pending();
+    assert.equal(entry.authenticatedCaller, callerAid); assert.equal(entry.providerAid, providerAid);
+    assert.equal(state.executions(), 0);
+    assert.equal((await state.confirm(entry)).statusCode, 403);
+    const verified = await state.proveOwner();
+    assert.equal(verified.body.abilities[providerAid].ownerVerified, true);
+    assert.equal(state.executions(), 0);
+    state.setSession("管理会话乙");
+    assert.equal((await state.confirm(entry)).statusCode, 403);
+    state.setSession("管理会话甲");
+    assert.equal((await state.confirm(entry)).statusCode, 200);
+    assert.equal(state.executions(), 1);
+    assert.equal(state.sent.at(-1)?.to, callerAid);
+    assert.deepEqual(state.sent.at(-1)?.payload.result, { status: "ready" });
+    assert.equal((await state.confirm(entry)).statusCode, 200);
+    await state.restart();
+    await state.call("操作一", "重投一");
+    assert.equal(state.sent.at(-1)?.payload.call_id, "重投一");
+    assert.deepEqual(state.sent.at(-1)?.payload.result, { status: "ready" });
+    assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("明确拒绝会保存拒绝结果；未认证的管理请求无法读取或批准", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call();
+    const [entry] = await state.pending();
+    state.setActor(false);
+    assert.equal((await state.http("GET", "/pending")).statusCode, 403);
+    assert.equal((await state.confirm(entry)).statusCode, 403);
+    state.setActor(true);
+    assert.equal((await state.confirm(entry, false)).statusCode, 200);
+    assert.equal(state.sent.at(-1)?.payload.error.code, "user_denied");
+    await state.call("操作一", "重投拒绝");
+    assert.equal(state.sent.at(-1)?.payload.error.code, "user_denied");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("回投失败后保留已完成结果，重投只读取账本", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call();
+    const [entry] = await state.pending();
+    state.setSendFailure(true);
+    const response = await state.confirm(entry);
+    assert.equal(response.statusCode, 200); assert.equal(response.body.delivered, false);
+    const snapshot = JSON.parse(await readFile(join(state.root, "ability-operations.json"), "utf8"));
+    assert.equal(snapshot.entries[0].state, "succeeded");
+    state.setSendFailure(false);
+    await state.call("操作一", "结果补投");
+    assert.equal(state.sent.at(-1)?.payload.ok, true); assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("handler 失败保存为终态，不会随重复 operation_id 再次执行", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call();
+    const [entry] = await state.pending();
+    state.setHandler(async () => { throw new Error("测试 handler 失败"); });
+    assert.equal((await state.confirm(entry)).statusCode, 200);
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "failed");
+    await state.call("操作一", "失败重投");
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "failed"); assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("Discover 只返回已发布且 handler 当前可用的能力", async () => {
+  const state = await fixture();
+  try {
+    await state.receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: "发现", operation_id: "发现", ability_path: "protocol/discover", params: { spec_version: "aid-ability/2", window_seconds: 5 }, ttl: 5 } });
+    const capabilities = state.sent.at(-1)?.payload.result.capabilities;
+    assert.equal(capabilities.length, 1); assert.equal(capabilities[0].path, definition.path); assert.equal(capabilities[0].definition_id, definitionId);
+    assert.equal(capabilities[0].contract_revision, undefined);
+  } finally { await state.close(); }
+});
+
+test("兼容未携带 sent_at 的合法协议调用，仍用接收时刻限制 TTL", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.call("无sent_at", "无sent_at调用", { sent_at: undefined, ttl: 60 });
+    assert.equal(state.sent.at(-1)?.payload.role, "ack");
+    assert.equal((await state.pending()).length, 1);
+  } finally { await state.close(); }
+});
+
+test("执行中重载会保存 unknown，旧 handler 返回和重复调用都不能再次执行", async () => {
+  const state = await fixture();
+  let release!: () => void;
+  let started!: () => void;
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await state.proveOwner(); await state.call();
+    const [entry] = await state.pending();
+    state.setHandler(async () => { started(); await blocked; return { status: "ready" }; });
+    const confirming = state.confirm(entry);
+    await entered;
+    await state.restart();
+    await state.call("操作一", "重载查询");
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "unknown");
+    release(); await confirming;
+    await state.call("操作一", "旧处理器完成后查询");
+    assert.equal(state.sent.at(-1)?.payload.execution_state, "unknown");
+    assert.equal(state.executions(), 1);
+  } finally { release?.(); await state.close(); }
+});
+
+test("Owner 证明后才能发布，撤销后待确认调用无法执行", async () => {
+  const state = await fixture();
+  try {
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [definition.path] })).statusCode, 409);
+    await state.proveOwner();
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [definition.path] })).statusCode, 200);
+    await state.call();
+    const [entry] = await state.pending();
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [] })).statusCode, 200);
+    const rejected = await state.confirm(entry);
+    assert.equal(rejected.statusCode, 200);
+    assert.equal(rejected.body.result.error.code, "provider_invalidated");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("pending 重载后保留，Owner 证明重新建立后才能执行", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call();
+    const [entry] = await state.pending();
+    await state.restart();
+    assert.equal((await state.confirm(entry)).statusCode, 403);
+    assert.equal((await state.pending())[0].confirmationFingerprint, entry.confirmationFingerprint);
+    await state.proveOwner();
+    assert.equal((await state.confirm(entry)).statusCode, 200);
+    assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("批准后再次校验跨过 TTL 时保存 message_expired，绝不启动 handler", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.call("短时操作", "短时调用", { sent_at: Date.now() - 1000, ttl: 2 });
+    const [entry] = await state.pending();
+    state.delayNextExecutionValidation();
+    const confirming = state.confirm(entry);
+    await state.waitForExecutionValidation();
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    state.releaseExecutionValidation();
+    const response = await confirming;
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.error.code, "message_expired");
+    assert.equal(state.executions(), 0);
+  } finally { state.releaseExecutionValidation(); await state.close(); }
+});
+
+test("撤销并用同一 Owner 和插件版本重新发布不会复活旧 pending", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("撤销后操作");
+    const [entry] = await state.pending();
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [] })).statusCode, 200);
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [definition.path] })).statusCode, 200);
+    const response = await state.confirm(entry);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.error.code, "provider_invalidated");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("Owner policy A→B→A 会持久拒绝旧 pending，重新证明后也不能执行", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("Owner 切换操作");
+    const [entry] = await state.pending();
+    assert.equal((await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid: "other.agentid.cn" })).statusCode, 200);
+    assert.equal((await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid })).statusCode, 200);
+    await state.proveOwner();
+    const response = await state.confirm(entry);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.error.code, "provider_invalidated");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("解绑再绑定同一插件不会复活旧 pending", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("解绑操作");
+    const [entry] = await state.pending();
+    await state.unbindAndBind();
+    await state.proveOwner();
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [definition.path] })).statusCode, 200);
+    const response = await state.confirm(entry);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.error.code, "provider_invalidated");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("账本损坏只禁用 Ability，AUN 仍激活并处理普通聊天", async () => {
+  const state = await fixture(true);
+  try {
+    await state.receive({ from: callerAid, encrypted: true, payload: { text: "普通聊天" } });
+    assert.equal(state.chats(), 1);
+    await state.call("账本不可用调用");
+    assert.equal(state.sent.at(-1)?.payload.error.code, "audit_unavailable");
+    assert.equal(state.executions(), 0);
+    const abilities = await state.http("GET", "");
+    assert.equal(abilities.body.abilities[providerAid].publishAvailable, false);
+    assert.equal(await readFile(join(state.root, "ability-operations.json"), "utf8"), "账本损坏");
+  } finally { await state.close(); }
+});
+
+test("执行前异步校验期间撤销后重新发布，也不能沿用旧批准启动 handler", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("校验中撤销操作");
+    const [entry] = await state.pending();
+    state.delayNextExecutionValidation();
+    const confirming = state.confirm(entry);
+    await state.waitForExecutionValidation();
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [] })).statusCode, 200);
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [definition.path] })).statusCode, 200);
+    state.releaseExecutionValidation();
+    const response = await confirming;
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.execution_state, "not_executed");
+    assert.equal(state.executions(), 0);
+  } finally { state.releaseExecutionValidation(); await state.close(); }
+});
+
+test("Owner 变更的拒绝结果无法落盘时停用 Ability，修复磁盘后旧 pending 仍不能获批", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("失效落盘失败");
+    const [entry] = await state.pending();
+    const ledgerPath = join(state.root, "ability-operations.json");
+    await rm(ledgerPath); await mkdir(ledgerPath);
+    assert.equal((await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid: "other.agentid.cn" })).statusCode, 409);
+    await rm(ledgerPath, { recursive: true });
+    await state.proveOwner();
+    assert.equal((await state.confirm(entry)).statusCode, 503);
+    await state.call("失败后新操作");
+    assert.equal(state.sent.at(-1)?.payload.error.code, "audit_unavailable");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+for (const change of ["撤销", "解绑"] as const) test(`宿主启动异步检查期间${change}再发布，handler 启动前同步拒绝旧批准`, async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call(`宿主等待期间${change}`);
+    const [entry] = await state.pending();
+    state.delayHandlerStart();
+    const confirming = state.confirm(entry);
+    await state.waitForHandlerStart();
+    if (change === "解绑") { await state.unbindAndBind(); await state.proveOwner(); }
+    else assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [] })).statusCode, 200);
+    assert.equal((await state.http("POST", "/publish", { aid: providerAid, paths: [definition.path] })).statusCode, 200);
+    state.releaseHandlerStart();
+    const response = await confirming;
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.error.code, "provider_invalidated");
+    assert.equal(response.body.result.execution_state, "not_executed");
+    assert.equal(state.executions(), 0);
+    await state.call(entry.operationId, `${change}后重投`);
+    assert.equal(state.sent.at(-1)?.payload.error.code, "provider_invalidated");
+    assert.equal(state.executions(), 0);
+  } finally { state.releaseHandlerStart(); await state.close(); }
+});
+
+test("宿主启动异步检查期间管理会话失效，handler 不执行并保存 confirmation_unavailable", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("宿主等待期间会话失效");
+    const [entry] = await state.pending();
+    state.delayHandlerStart();
+    const confirming = state.confirm(entry);
+    await state.waitForHandlerStart();
+    state.setActor(false);
+    state.releaseHandlerStart();
+    const response = await confirming;
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.state, "failed");
+    assert.equal(response.body.result.error.code, "confirmation_unavailable");
+    assert.equal(response.body.result.execution_state, "not_executed");
+    assert.equal(state.executions(), 0);
+  } finally { state.releaseHandlerStart(); await state.close(); }
+});
