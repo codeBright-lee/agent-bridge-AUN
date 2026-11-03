@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { findExecutableInTree, findWindowsExecutable, launchAndWait, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, launchAndWait, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
 
 test("桌面程序发现支持版本子目录和安装器子目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-"));
@@ -85,6 +85,45 @@ test("启动桌面程序后持续重试连接直至成功", async () => {
   assert.equal(result, "connected");
   assert.equal(launches, 1);
   assert.equal(attempts, 3);
+});
+
+test("启动桌面程序时使用当前显示器对应的 IBus 会话总线", { skip: process.platform !== "linux" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-ibus-"));
+  try {
+    await mkdir(join(root, ".config", "ibus", "bus"), { recursive: true });
+    await writeFile(join(root, ".config", "ibus", "bus", "aaa-unix-10"), "IBUS_ADDRESS=unix:path=/tmp/stale-ibus\nIBUS_DAEMON_PID=122\n");
+    await writeFile(join(root, ".config", "ibus", "bus", "machine-unix-73"), "IBUS_ADDRESS=unix:path=/tmp/ibus-session\nIBUS_DAEMON_PID=123\n");
+    const env = desktopLaunchEnvironment({ HOME: root, DISPLAY: ":73.0", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1001/bus" }, path => {
+      if (path.endsWith("aaa-unix-10")) return "IBUS_ADDRESS=unix:path=/tmp/stale-ibus\nIBUS_DAEMON_PID=122\n";
+      if (path === "/proc/122/environ") throw Object.assign(new Error("not running"), { code: "ENOENT" });
+      if (path.endsWith("machine-unix-73")) return "IBUS_ADDRESS=unix:path=/tmp/ibus-session\nIBUS_DAEMON_PID=123\n";
+      if (path === "/proc/123/environ") return "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/desktop-session\0DISPLAY=:73.0\0";
+      throw new Error(`unexpected read: ${path}`);
+    });
+    assert.equal(env.DBUS_SESSION_BUS_ADDRESS, "unix:path=/tmp/desktop-session");
+    assert.equal(env.IBUS_ADDRESS, "unix:path=/tmp/ibus-session");
+    assert.equal(env.GTK_IM_MODULE, "ibus");
+    assert.equal(env.XMODIFIERS, "@im=ibus");
+    const serviceEnv = desktopLaunchEnvironment({ HOME: root, DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1001/bus" }, path => {
+      if (path.endsWith("aaa-unix-10")) return "IBUS_ADDRESS=unix:path=/tmp/stale-ibus\nIBUS_DAEMON_PID=122\n";
+      if (path === "/proc/122/environ") throw Object.assign(new Error("not running"), { code: "ENOENT" });
+      if (path.endsWith("machine-unix-73")) return "IBUS_ADDRESS=unix:path=/tmp/ibus-session\nIBUS_DAEMON_PID=123\n";
+      if (path === "/proc/123/environ") return "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/desktop-session\0DISPLAY=:73.0\0";
+      throw new Error(`unexpected read: ${path}`);
+    });
+    assert.equal(serviceEnv.DISPLAY, ":73.0");
+    assert.equal(serviceEnv.DBUS_SESSION_BUS_ADDRESS, "unix:path=/tmp/desktop-session");
+    const staleDisplayEnv = desktopLaunchEnvironment({ HOME: root, DISPLAY: ":10", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1001/bus" }, path => {
+      if (path.endsWith("aaa-unix-10")) return "IBUS_ADDRESS=unix:path=/tmp/stale-ibus\nIBUS_DAEMON_PID=122\n";
+      if (path === "/proc/122/environ") throw Object.assign(new Error("not running"), { code: "ENOENT" });
+      if (path.endsWith("machine-unix-73")) return "IBUS_ADDRESS=unix:path=/tmp/ibus-session\nIBUS_DAEMON_PID=123\n";
+      if (path === "/proc/123/environ") return "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/desktop-session\0DISPLAY=:73.0\0";
+      throw new Error(`unexpected read: ${path}`);
+    });
+    assert.equal(staleDisplayEnv.DISPLAY, ":73.0");
+    assert.equal(staleDisplayEnv.IBUS_ADDRESS, "unix:path=/tmp/ibus-session");
+    assert.equal(staleDisplayEnv.DBUS_SESSION_BUS_ADDRESS, "unix:path=/tmp/desktop-session");
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("结束桌面程序时只按插件保存的 PID 结束进程树", async () => {

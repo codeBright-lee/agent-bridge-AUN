@@ -104,6 +104,118 @@ test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", a
   }
 });
 
+test("DSH autoStart=false 时 CDP 端口拒绝后不启动桌面", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-disabled-"));
+  const executable = join(directory, "DeepSeek Harness.exe");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  let launches = 0;
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async () => { launches++; throw new Error("不应启动桌面"); });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DshPlugin();
+  try {
+    await plugin.activate({ config: { executablePath: executable, autoStart: false } });
+    assert.equal(launches, 0);
+    assert.equal((await plugin.health()).status, "degraded");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("DSH Chrome 的网页 CDP 断开时不启动本机 DSH 桌面", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async () => { assert.fail("网页插件不能启动桌面客户端"); });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DshChromePlugin();
+  try {
+    await plugin.activate({ config: {} });
+    assert.equal((await plugin.health()).status, "degraded");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+  }
+});
+
+test("DSH Chrome 在 Linux 默认启动带配置端口的独立 Chrome，保留中文输入环境", { skip: process.platform !== "linux" }, async () => {
+  let connects = 0;
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    if (++connects === 1) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  const connected = mock.method(DshCdpClient.prototype, "connected", () => true);
+  const find = mock.method(desktopLaunch, "findChromeExecutable", () => "/usr/bin/google-chrome");
+  let launched = false;
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    launched = true;
+    assert.equal(args[0], "/usr/bin/google-chrome");
+    assert.ok(args[1].includes("--remote-debugging-port=19332"));
+    assert.ok(args[1].includes("--remote-debugging-address=127.0.0.1"));
+    assert.ok(args[1].includes("http://localhost:64220/"));
+    assert.ok(args[2].endsWith("dsh-chrome-profile"));
+    await args[3]();
+  });
+  const plugin = new DshChromePlugin();
+  try {
+    await plugin.activate({ config: { cdpPort: 19332, pageUrlPrefix: "http://localhost:64220/" } });
+    assert.equal(launched, true);
+    assert.equal(connects, 2);
+    assert.equal((await plugin.health()).status, "ready");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); find.mock.restore(); connected.mock.restore(); connect.mock.restore();
+  }
+});
+
+test("DSH Chrome 首次自动启动失败后恢复轮询仍会重试 Chrome", { skip: process.platform !== "linux" }, async () => {
+  let connects = 0;
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    if (++connects < 3) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  const connected = mock.method(DshCdpClient.prototype, "connected", () => connects >= 3);
+  const find = mock.method(desktopLaunch, "findChromeExecutable", () => "/usr/bin/google-chrome");
+  let launches = 0;
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    if (++launches === 1) throw new Error("Chrome 启动超时");
+    await args[3]();
+  });
+  const plugin = new DshChromePlugin({ recoveryIntervalMs: 1 });
+  try {
+    await plugin.activate({ config: {} });
+    for (let attempt = 0; attempt < 50 && (await plugin.health()).status !== "ready"; attempt++) await new Promise(resolve => setTimeout(resolve, 2));
+    assert.equal(launches, 2);
+    assert.equal((await plugin.health()).status, "ready");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); find.mock.restore(); connected.mock.restore(); connect.mock.restore();
+  }
+});
+
+test("DSH Chrome 保留显式关闭自动启动的插件选项", { skip: process.platform !== "linux" }, async () => {
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  let launches = 0;
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async () => { launches++; });
+  const plugin = new DshChromePlugin({ autoStart: false });
+  try {
+    await plugin.activate({ config: {} });
+    assert.equal(launches, 0);
+    assert.equal((await plugin.health()).status, "degraded");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); connect.mock.restore();
+  }
+});
+
 test("DSH CDP 启动或运行中断开后自动恢复，任务只提交一次", async () => {
   let connected = false;
   let connects = 0;

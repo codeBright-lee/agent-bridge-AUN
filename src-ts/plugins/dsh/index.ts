@@ -40,7 +40,7 @@ export class DshPlugin {
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
   sessionHistory?: SessionHistoryProvider;
-  private client?: DshDesktopClient;
+  protected client?: DshDesktopClient;
   private agent?: DshAgent;
   private modelConfig: Readonly<Record<string, unknown>> = {};
   private readonly modelSessions = new Map<string, string>();
@@ -49,17 +49,17 @@ export class DshPlugin {
   private message = "插件尚未启动";
   private adapter?: OpenAIAdapter;
   private activeRequests = 0;
-  private port = 9226;
+  protected port = 9226;
   private queue: Promise<unknown> = Promise.resolve();
   private recovery?: Promise<void>;
   private recoveryTimer?: NodeJS.Timeout;
   private recoveryQueued = false;
   private recoveryFailureLogged = false;
-  private context?: DshPluginContext;
+  protected context?: DshPluginContext;
   private readonly recoveryIntervalMs: number;
   private readonly pendingSessions = new Set<string>();
   private unregister: Array<() => void> = [];
-  private ownedProcess?: ManagedDesktopProcess;
+  protected ownedProcess?: ManagedDesktopProcess;
   private autoStartAttempted = false;
 
   constructor(private readonly options: DshPluginOptions = {}) {
@@ -293,16 +293,21 @@ export class DshPlugin {
   private async connectOrStart(): Promise<void> {
     try { await this.client!.connect(); }
     catch (error) {
-      if (this.autoStartAttempted || this.options.autoStart === false || this.options.client || process.platform !== "win32" || !errorDetails(error).includes("ECONNREFUSED")) throw error;
+      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !errorDetails(error).includes("ECONNREFUSED")) throw error;
       this.autoStartAttempted = true;
-      const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
-      const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
-      if (!executable) throw new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面");
-      const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
-      this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port: this.port });
-      await launchManagedAndWait(executable, [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${this.port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });
-      this.autoStartAttempted = false;
+      try { await this.startDesktop(error); }
+      finally { this.autoStartAttempted = false; }
     }
+  }
+
+  protected async startDesktop(error: unknown): Promise<void> {
+    if (process.platform !== "win32") throw error;
+    const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
+    const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
+    if (!executable) throw new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面");
+    const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
+    this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port: this.port });
+    await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${this.port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });
   }
 
 }
