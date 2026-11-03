@@ -6,7 +6,7 @@ import type { ModelProviderRequest, PluginDeactivateOptions } from "../../plugin
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, launchAndWait, terminateWindowsDesktop } from "../desktop-launch";
+import { findWindowsExecutable, launchAndWait, prepareDesktopPort, terminateWindowsDesktop } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createReadinessAbility } from "./ability";
@@ -166,15 +166,21 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
         });
         this.client = client;
+        let executable: string | undefined;
         try { await client.connect(); }
         catch (first) {
           if (config.autoStart === false || this.injectedClient || process.platform !== "win32") throw first;
-          const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
+          executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
           if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
           context.logger?.info(`正在启动千问办公，等待 CDP ${this.activeCdpPort}`, { executablePath: executable });
-          await this.restartDesktopProcess(executable);
+          this.activeCdpPort = await prepareDesktopPort(executable, this.activeCdpPort);
+          client.setPort?.(this.activeCdpPort);
           try { await launchAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], () => client.connect(), typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000); }
           catch (error) { throw new Error(`已启动千问办公，但 CDP ${this.activeCdpPort} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+        }
+        if (config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+          executable ??= await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
+          if (executable) await terminateWindowsDesktop(executable, this.activeCdpPort);
         }
       }
       this.adapter = new OpenAIAdapter((prompt, signal, _context, onMessage) => this.enqueueTask(() => this.complete(prompt, asNumber(config.timeoutMs, 240_000), signal, onMessage)), {

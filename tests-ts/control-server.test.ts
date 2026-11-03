@@ -70,6 +70,18 @@ test("桌面重启请求交给 mab 后台执行并保留失败原因", async () 
   } finally { await server.stop(); }
 });
 
+test("后台只接受本机关闭请求并交给守护进程做正常收尾", async () => {
+  let shutdowns = 0;
+  const server = new ControlServer({ manager: {} as any, host: "127.0.0.1", port: 0, shutdown: () => { shutdowns++; } });
+  const address = await server.start();
+  try {
+    const response = await fetch(`http://${address.host}:${address.port}/api/shutdown`, { method: "POST" });
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(shutdowns, 1);
+  } finally { await server.stop(); }
+});
+
 test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
   const calls: string[][] = [];
   await configureAidForPlugin("dsh", "test.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });

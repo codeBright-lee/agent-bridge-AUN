@@ -13,13 +13,15 @@ function startupFixture(error = new TypeError("fetch failed", { cause: Object.as
   let connections = 0;
   const launches: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
   const discovery = mock.method(desktop, "findWindowsExecutable", async () => "D:\\自定义安装\\ZCode\\ZCode.exe");
+  mock.method(desktop, "prepareDesktopPort", async (_executable: string, port: number) => port);
+  const cleanup = mock.method(desktop, "terminateWindowsDesktop", async () => []);
   mock.method(ZcodeCdpClient.prototype, "connect", async () => { connections++; if (!online) throw error; });
   mock.method(ZcodeCdpClient.prototype, "connected", () => online);
   mock.method(childProcess, "spawn", (file: string, args: readonly string[], options: any) => {
     launches.push({ file, args, env: options.env }); online = true;
     return { unref() {}, exitCode: null, signalCode: null };
   });
-  return { launches, discovery, connections: () => connections, online(value: boolean) { online = value; }, restore() { mock.restoreAll(); Object.defineProperty(process, "platform", platform); } };
+  return { launches, discovery, cleanup, connections: () => connections, online(value: boolean) { online = value; }, restore() { mock.restoreAll(); Object.defineProperty(process, "platform", platform); } };
 }
 
 const startupContext = (config: Record<string, unknown> = {}) => ({ config, logger: { info() {}, warn() {}, error() {} } }) as any;
@@ -45,7 +47,7 @@ test("ZCode 后台激活自动发现程序并带 CDP 和附加参数启动，重
   } finally { await plugin.deactivate("stop"); fixture.restore(); if (previous === undefined) delete process.env.ELECTRON_RUN_AS_NODE; else process.env.ELECTRON_RUN_AS_NODE = previous; }
 });
 
-test("ZCode 已有 CDP、禁用自动启动和非端口错误均不拉起桌面", async () => {
+test("ZCode 已有 CDP、禁用自动启动和页面错误均不拉起桌面", async () => {
   for (const mode of ["connected", "disabled", "page"] as const) {
     const fixture = startupFixture(mode === "page" ? new Error("未找到 ZCode 页面 target") : undefined);
     const plugin = new ZcodePlugin();
@@ -55,7 +57,9 @@ test("ZCode 已有 CDP、禁用自动启动和非端口错误均不拉起桌面"
       if (mode === "connected") await start;
       else await assert.rejects(start, mode === "page" ? /未找到 ZCode 页面/ : /fetch failed/);
       assert.equal(fixture.launches.length, 0);
-      assert.equal(fixture.discovery.mock.callCount(), 0);
+      assert.equal(fixture.discovery.mock.callCount(), mode === "connected" ? 1 : 0);
+      assert.equal(fixture.cleanup.mock.callCount(), mode === "connected" ? 1 : 0);
+      if (mode === "connected") assert.deepEqual(fixture.cleanup.mock.calls[0].arguments, ["D:\\自定义安装\\ZCode\\ZCode.exe", 9231]);
     } finally { await plugin.deactivate("stop"); fixture.restore(); }
   }
 });

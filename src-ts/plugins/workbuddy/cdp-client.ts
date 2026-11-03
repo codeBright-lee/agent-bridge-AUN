@@ -36,6 +36,7 @@ export interface WorkbuddyClient {
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
   historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
   connected(): boolean;
+  setPort?(port: number): void;
   createTask?(name?: string): Promise<void>;
   claimDailyPoints?(): Promise<{ clicked: string[]; skipped: number }>;
 }
@@ -86,8 +87,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   private pendingInteractionCleanup?: string[];
   private recentlyCreatedConversationId?: string;
   private replyDeadline?: number;
-  private readonly port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch;
+  private port: number; private readonly timeoutMs: number; private readonly fetchImpl: typeof fetch;
   constructor(options: WorkbuddyCdpOptions = {}) { this.port = options.port ?? Number(process.env.WORKBUDDY_CDP_PORT ?? "9229"); this.timeoutMs = options.timeoutMs ?? 30_000; this.fetchImpl = options.fetchImpl ?? fetch; }
+  setPort(port: number): void { this.port = port; }
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
   pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.sessionId; }
   async conversationId(): Promise<string | undefined> {

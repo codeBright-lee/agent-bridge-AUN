@@ -11,7 +11,7 @@ export { listExistingAids } from "./local-aids";
 
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
 
-export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; }
+export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: () => void; }
 export interface ControlAddress { host: string; port: number; }
 export class ControlServer {
   private readonly server: Server;
@@ -76,6 +76,13 @@ export class ControlServer {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`); const method = req.method ?? "GET"; const parts = url.pathname.split("/").filter(Boolean);
+      if (method === "POST" && url.pathname === "/api/shutdown") {
+        if (!isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: "仅允许本机关闭后台" });
+        if (!this.options.shutdown) return this.json(res, 503, { error: "后台未配置正常关闭流程" });
+        this.json(res, 202, { ok: true });
+        setImmediate(this.options.shutdown);
+        return;
+      }
       if (method === "GET" && url.pathname === "/api/pair-code") {
         if (!isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: "配对码只能在本机获取" });
         if (Date.now() >= this.pairingExpiresAt || this.pairingUsed || this.pairingFailures >= 5) {

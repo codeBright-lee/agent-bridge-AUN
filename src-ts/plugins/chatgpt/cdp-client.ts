@@ -36,6 +36,7 @@ export interface ChatgptClient {
   connect(): Promise<void>;
   close(): void;
   connected(): boolean;
+  setPort?(port: number): void;
   readonly attachmentInput?: boolean;
   direct(text: string, timeoutMs?: number, attachments?: readonly AgentAttachment[], signal?: AbortSignal, preserveDraft?: boolean): Promise<string | AgentResponse>;
   listSessions?(): Promise<ChatgptSession[]>;
@@ -83,7 +84,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   private tunnel?: ChildProcess;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
-  private readonly port: number;
+  private port: number;
   private readonly timeoutMs: number;
   private readonly connectionTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
@@ -102,6 +103,7 @@ export class ChatgptCdpClient implements ChatgptClient {
   }
 
   connected(): boolean { return Boolean(this.socket); }
+  setPort(port: number): void { this.port = port; }
 
   async listSessions(): Promise<ChatgptSession[]> {
     const entries = await this.evaluate(`(() => {

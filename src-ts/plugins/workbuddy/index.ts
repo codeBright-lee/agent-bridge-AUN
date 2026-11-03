@@ -10,7 +10,7 @@ import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from 
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
-import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
@@ -480,16 +480,22 @@ export class WorkbuddyPlugin {
   private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string): Promise<void> {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
     const profile = join(dataDir ?? join(homedir(), ".agent-bridge", "workbuddy"), "desktop");
-    const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, port);
+    let activePort = port;
+    const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, activePort);
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     const connectOrLaunch = async () => {
-      try { await this.client!.connect(); return; }
+      try { await this.client!.connect(); }
       catch (first) {
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new Error("未找到 WorkBuddy.exe，请配置 executablePath");
-        logger.info(`WorkBuddy CDP ${port} 不可用，启动带调试参数的桥接实例`);
-        await launchManagedAndWait(executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
+        if (process.platform === "win32") {
+          activePort = await prepareDesktopPort(executable, activePort);
+          (this.client as WorkbuddyCdpClient).setPort(activePort);
+        }
+        logger.info(`WorkBuddy CDP ${activePort} 不可用，启动唯一桥接实例`);
+        await launchManagedAndWait(executable, [`--remote-debugging-port=${activePort}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
       }
+      if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await terminateWindowsDesktop(executable, activePort);
     };
     this.reconnect = async () => {
       try { await this.client!.connect(); }

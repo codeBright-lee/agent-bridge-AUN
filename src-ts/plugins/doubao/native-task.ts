@@ -17,12 +17,21 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     if (!Array.isArray(chunks)) throw Error('豆包本地电脑原生接口不可用，请检查桌面端版本');
     let requireNative;
     chunks.push([['mab_task_' + body.option.unique_key], {}, value => { requireNative = value; }]);
-    const factories = new Map(chunks.flatMap(chunk => Object.entries(chunk[1] || {})));
+    const factories = () => new Map([...chunks.flatMap(chunk => Object.entries(chunk[1] || {})), ...Object.entries(requireNative?.m || {})]);
     const load = (marker, extra = '') => {
-      for (const [id, factory] of factories) if (String(factory).includes(marker) && String(factory).includes(extra)) return requireNative(id);
+      for (const [id, factory] of factories()) if (String(factory).includes(marker) && String(factory).includes(extra)) return requireNative(id);
       throw Error('豆包本地电脑接口缺失：' + marker);
     };
-    const named = name => load(name + ':()=>')[name];
+    const namedModule = name => {
+      const declaration = new RegExp('(?:^|[,{;])\\s*(?:[\\w$]+\\.)*(?:"' + name + '"|\\x27' + name + '\\x27|' + name + ')\\s*(?::|=(?!=)|\\([^)]*\\)\\s*\\{|(?=[,}]))');
+      for (const [id, factory] of factories()) {
+        if (!declaration.test(String(factory))) continue;
+        const module = requireNative(id);
+        if (module?.[name] !== undefined) return module;
+      }
+      throw Error('豆包本地电脑接口缺失：' + name);
+    };
+    const named = name => namedModule(name)[name];
     const only = (module, predicate) => {
       const matches = Object.values(module).filter(value => typeof value === 'function' && predicate(value));
       if (matches.length !== 1) throw Error('豆包本地电脑原生接口不兼容');
@@ -45,7 +54,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const messageService = await service?.getMessageService();
     if (!messageService?.sendMessage) throw Error('豆包本地电脑消息服务未就绪');
     const scope = body.client_meta.conversation_id || body.client_meta.local_conversation_id;
-    const taskApi = load('buildGeneralAgentCompletionTaskParam:()=>');
+    const taskApi = namedModule('buildGeneralAgentCompletionTaskParam');
     const clientOption = await taskApi.buildGeneralAgentCompletionTaskParam(scope);
     if (!clientOption.sandbox_id || !clientOption.workspace) throw Error('豆包本地电脑工作区或运行环境不可用');
     const workspace = clientOption.workspace;
@@ -72,6 +81,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       } : {}),
     };
     const create = named('createSendMessage');
+    if (typeof create !== 'function') throw Error('豆包本地电脑发送接口不兼容：createSendMessage');
     const messages = body.messages.map(item => create({ conversationContext: {
       conversation_id: body.client_meta.conversation_id || undefined,
       local_conversation_id: body.client_meta.conversation_id ? undefined : scope, bot_id: body.client_meta.bot_id,

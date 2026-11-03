@@ -5,7 +5,7 @@ import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../..
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
-import { findWindowsExecutable, launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { createReadinessAbility } from "./ability";
 
 export const zcodeManifest = {
@@ -27,35 +27,43 @@ export class ZcodePlugin {
   get sessionOperations(): readonly string[] { return this.delegate?.sessionOperations ?? []; }
 
   async activate(context: PluginContext): Promise<void> {
-    const port = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
+    let activePort = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
     const args = context.config.startupArgs ?? [];
     if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || /^--remote-debugging-(?:port|address)(?:=|$)/i.test(arg))) throw new Error("startupArgs 必须为字符串数组，CDP 地址和端口由插件配置管理");
-    const client = this.options.client ?? new ZcodeCdpClient({ port });
+    const client = this.options.client ?? new ZcodeCdpClient({ port: activePort });
     if (!this.options.client) {
       const connect = client.connect.bind(client);
       client.connect = async () => {
+        let executable: string | undefined;
         try { await connect(); }
         catch (error) {
-          const failure = error as { code?: string; cause?: { code?: string } };
-          if (context.config.autoStart === false || process.platform !== "win32" || failure.code !== "ECONNREFUSED" && failure.cause?.code !== "ECONNREFUSED") throw error;
-          const executable = await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
+          const failure = error as { code?: string; cause?: { code?: string }; message?: string };
+          const occupied = /ZCode CDP \/json HTTP [45]\d{2}/.test(`${failure.message ?? ""} ${failure.cause instanceof Error ? failure.cause.message : ""}`);
+          if (context.config.autoStart === false || process.platform !== "win32" || failure.code !== "ECONNREFUSED" && failure.cause?.code !== "ECONNREFUSED" && !occupied) throw error;
+          executable = await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new Error("未找到 ZCode.exe，请检查开始菜单安装记录或配置 executablePath");
-          context.logger.info("正在启动 ZCode 并等待 CDP", { executable, port });
+          context.logger.info("正在启动 ZCode 并等待 CDP", { executable, port: activePort });
           const env = { ...process.env };
           delete env.ELECTRON_RUN_AS_NODE;
+          activePort = await prepareDesktopPort(executable, activePort);
+          client.setPort?.(activePort);
           try {
-            await launchManagedAndWait(executable, [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`], undefined, connect, typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.process = child; },
+            await launchManagedAndWait(executable, [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${activePort}`], undefined, connect, typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.process = child; },
               (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }));
           } catch (cause) {
             const code = (cause as NodeJS.ErrnoException).code ?? ((cause as { cause?: NodeJS.ErrnoException }).cause?.code);
             if (code === "ENOENT" || code === "EACCES") throw new Error(`无法启动 ZCode：${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-            throw new Error(`ZCode 已启动，但 CDP ${port} 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效`, { cause });
+            throw new Error(`ZCode 已启动，但 CDP ${activePort} 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效`, { cause });
           }
+        }
+        if (context.config.autoStart !== false && process.platform === "win32") {
+          executable ??= await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
+          if (executable) await terminateWindowsDesktop(executable, activePort);
         }
       };
     }
     this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity });
-    await this.delegate.activate({ ...context, config: { ...context.config, transport: "cdp", cdpPort: port, autoStart: false, dailyPoints: false } });
+    await this.delegate.activate({ ...context, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
   }
 
   async deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void> {

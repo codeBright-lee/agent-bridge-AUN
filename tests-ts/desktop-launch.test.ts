@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, launchAndWait, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
 
 test("桌面程序发现支持版本子目录和安装器子目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-"));
@@ -18,6 +19,33 @@ test("桌面程序发现支持版本子目录和安装器子目录", async () =>
     assert.equal(await findExecutableInTree(root, "Doubao.exe", /doubao/i, 5), doubao);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("桌面 CDP 端口已占用时分配另一个空闲端口", async () => {
+  const server = createNetServer();
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const selected = await selectDesktopPort(address.port);
+    assert.notEqual(selected, address.port);
+    assert.equal(await selectDesktopPort(selected), selected);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test("启动桥接桌面前清理旧实例，并在端口仍被占用时选择新端口", async () => {
+  const server = createNetServer();
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const cleaned: string[] = [];
+    const result = await prepareDesktopPort("WorkBuddyAI.exe", address.port, "win32", async () => { cleaned.push("done"); return [321]; });
+    assert.notEqual(result, address.port);
+    assert.deepEqual(cleaned, ["done"]);
+    assert.equal(server.listening, true);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
 
 test("豆包自动发现支持 LOCALAPPDATA 下的用户安装目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-localappdata-"));
@@ -133,6 +161,28 @@ test("结束桌面程序时只按插件保存的 PID 结束进程树", async () 
   assert.deepEqual(calls, [{ file: "taskkill.exe", args: ["/PID", "3210", "/T", "/F"] }]);
 });
 
+test("清理重复桌面实例时保留有效 CDP 端口对应的进程树", async () => {
+  let script = "";
+  const processIds = await terminateWindowsDesktop("C:\\Programs\\Doubao\\Doubao.exe", 9227, "win32", async (_file, args) => {
+    script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
+    return { stdout: "[3210]" };
+  });
+  assert.deepEqual(processIds, [3210]);
+  assert.match(script, /Get-NetTCPConnection/);
+  assert.match(script, /LocalPort 9227/);
+  assert.match(script, /保留有效 CDP/);
+});
+
+test("Windows 桌面清理只选择带 CDP 启动参数的进程", async () => {
+  let script = "";
+  await terminateWindowsDesktop("C:\\Programs\\WorkBuddy\\WorkBuddy.exe", undefined, "win32", async (_file, args) => {
+    script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
+    return { stdout: "[]" };
+  });
+  assert.ok(script.includes('[\\s"])--remote-debugging-'));
+  assert.ok(script.includes('(?:=|\\s|")'));
+});
+
 test("管理式启动增加独立用户目录并只记录本次启动进程", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-profile-"));
   let ownedPid: number | undefined;
@@ -165,25 +215,52 @@ test("使用客户端原有用户目录时，管理式启动不覆盖用户数�
   assert.deepEqual(args, ["--remote-debugging-port=9229"]);
 });
 
-test("Windows 后台清理已有 CDP 桌面进程，保留不同安装路径的同名程序", { skip: process.platform !== "win32" }, async () => {
+test("Windows 清理重复桌面保留有效 CDP 整棵进程树，并拒绝无关端口归属", { skip: process.platform !== "win32" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-kill-desktop-"));
   const children: ReturnType<typeof spawn>[] = [];
   try {
     for (const folder of ["selected", "other"]) {
       await mkdir(join(root, folder));
-      const executable = join(root, folder, "WorkBuddyAI.exe");
-      await copyFile(join(process.env.SystemRoot!, "System32", "cmd.exe"), executable);
-      const child = spawn(executable, ["/d", "/s", "/c", "ping -n 60 127.0.0.1 >nul & rem --remote-debugging-port=9229"], { windowsHide: true, stdio: "ignore" });
-      await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
-      children.push(child);
+      await copyFile(process.execPath, join(root, folder, "WorkBuddyAI.exe"));
     }
-    const pids = await terminateWindowsDesktop(join(root, "selected", "WorkBuddyAI.exe"));
+    const executable = join(root, "selected", "WorkBuddyAI.exe");
+    const listener = "const s = require('node:net').createServer(); s.listen(0, '127.0.0.1', () => process.send({ port: s.address().port, pid: process.pid }));";
+    const parent = `const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(listener)}], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }); child.once('message', value => process.send(value));`;
+    let active: { port: number; pid: number } | undefined;
+    let otherPort = 0;
+    const fixtures: Array<[string, string, string[]]> = [
+      [executable, parent, ["--remote-debugging-port=9227"]],
+      [executable, "setInterval(() => {}, 60000)", ["--remote-debugging-port=9228"]],
+      [executable, "setInterval(() => {}, 60000)", []],
+      [join(root, "other", "WorkBuddyAI.exe"), listener, []],
+    ];
+    for (const [file, script, extraArgs] of fixtures) {
+      const child = spawn(file, ["-e", script, ...extraArgs], { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      children.push(child);
+      const listening = script === "setInterval(() => {}, 60000)" ? undefined : new Promise<{ port: number; pid: number }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("测试监听端口启动超时")), 10_000);
+        child.once("message", value => { clearTimeout(timer); resolve(value as { port: number; pid: number }); });
+      });
+      await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+      if (listening) {
+        const value = await listening;
+        if (file === executable) active = value;
+        else otherPort = value.port;
+      }
+    }
+    assert.ok(active);
+    await assert.rejects(terminateWindowsDesktop(executable, otherPort), /无法保留有效 CDP/);
+    for (const child of children) process.kill(child.pid!, 0);
+    assert.deepEqual(await terminateWindowsDesktop(executable, active.port), [children[1].pid]);
+    for (const pid of [children[0].pid!, active.pid, children[2].pid!, children[3].pid!]) process.kill(pid, 0);
+    assert.deepEqual(await terminateWindowsDesktop(executable, active.port), []);
+    const pids = await terminateWindowsDesktop(executable);
     assert.deepEqual(pids, [children[0].pid]);
-    process.kill(children[1].pid!, 0);
-    assert.deepEqual(await terminateWindowsDesktop(join(root, "selected", "WorkBuddyAI.exe")), []);
+    for (const pid of [children[2].pid!, children[3].pid!]) process.kill(pid, 0);
+    assert.deepEqual(await terminateWindowsDesktop(executable), []);
   } finally {
     for (const child of children) await terminateOwnedProcess(child);
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
