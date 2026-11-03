@@ -96,15 +96,22 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async activateConversation(conversationId: string, preserveDraft = false): Promise<void> {
     const id = conversationId.trim();
     if (!id) throw new Error("WorkBuddy 会话标识不能为空");
-    const clicked = await this.evaluate(`(() => {
+    const activateOrExpand = `(() => {
       if (${preserveDraft}) { const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); editor?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]') || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话'); }
       const button = [...document.querySelectorAll('[data-conversation-id]')]
         .filter(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)})
         .map(item => item.matches('[role="button"],button') ? item : item.querySelector('[role="button"],button') || item.closest('[role="button"],button'))
         .find(item => item && !item.disabled && item.getAttribute('aria-disabled') !== 'true');
-      if (!button || button.getAttribute('aria-disabled') === 'true' || button.disabled) return false;
-      button.click(); return true;
-    })()`);
+      if (button && button.getAttribute('aria-disabled') !== 'true' && !button.disabled) { button.click(); return true; }
+      const more = [...document.querySelectorAll('button.conversation-show-more-button')].filter(item => /^查看更多(?:\\s*\\(\\d+\\))?$/.test((item.innerText || item.textContent || '').trim()) && !item.disabled && item.getAttribute('aria-disabled') !== 'true');
+      if (more.length) { more.forEach(item => item.click()); return 'expanded'; }
+      return false;
+    })()`;
+    let clicked = await this.evaluate(activateOrExpand);
+    if (clicked === "expanded") {
+      await this.waitFor(`([...document.querySelectorAll('[data-conversation-id]')].some(item => item.getAttribute('data-conversation-id') === ${JSON.stringify(id)}))`, `WorkBuddy 展开任务列表后未找到会话 ${id}；原会话绑定已保留`);
+      clicked = await this.evaluate(activateOrExpand);
+    }
     if (clicked !== true) throw new Error(`WorkBuddy 未找到会话 ${id}`);
     await this.waitFor(conversationMatchesScript(id), "WorkBuddy 原会话切换未完成");
   }
@@ -468,7 +475,41 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           }
           conversationStateUnknown = false;
         }
-        const current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => { const conversationId = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id'); const content = element.querySelector('[data-assistant-content]'); const textProperty = content?.innerText?.trim() ? 'innerText' : 'textContent'; let text = content?.[textProperty]?.trim() || ''; for (const thought of content?.querySelectorAll?.('.cr-reasoning,.cr-process-row') || []) text = text.replace(thought[textProperty] || '', ''); text = text.trim(); const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]')); const stopped = Boolean(text) && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]'); return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId }; }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string }>;
+        const current = JSON.parse(String(await read(() => this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => {
+          const conversationId = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id');
+          const content = element.querySelector('[data-assistant-content]');
+          let text = '';
+          const hasTable = Boolean(content?.querySelector?.('table'));
+          if (hasTable && typeof content.cloneNode === 'function') {
+            const copy = content.cloneNode(true);
+            copy.style.cssText = 'position:fixed;left:-100000px;top:0;opacity:0;pointer-events:none';
+            copy.style.width = content.getBoundingClientRect().width + 'px';
+            content.after(copy);
+            try {
+              for (const thought of copy.querySelectorAll('.cr-reasoning,.cr-process-row')) thought.remove();
+              for (const action of copy.querySelectorAll('.cr-message-quote-table-menu')) action.remove();
+              for (const table of copy.querySelectorAll('table')) {
+                const rows = [...table.querySelectorAll('tr')].map(row => [...row.querySelectorAll('th,td')].map(cell => String(cell.innerText || cell.textContent || '').replace(/[\\r\\n]+/g, ' ').replace(/\\\\/g, '\\\\\\\\').replace(/\\|/g, '\\\\|').trim())).filter(row => row.length);
+                if (!rows.length) continue;
+                const width = Math.max(...rows.map(row => row.length));
+                const line = row => '| ' + Array.from({ length: width }, (_, index) => row[index] || '').join(' | ') + ' |';
+                const markdown = [line(rows[0]), line(Array(width).fill('---')), ...rows.slice(1).map(line)].join('\\n');
+                const replacement = document.createElement('pre');
+                replacement.textContent = markdown;
+                table.replaceWith(replacement);
+              }
+              text = copy.innerText.trim() || copy.textContent.trim();
+            } finally { copy.remove(); }
+          } else {
+            const textProperty = content?.innerText?.trim() ? 'innerText' : 'textContent';
+            text = content?.[textProperty]?.trim() || '';
+            for (const thought of content?.querySelectorAll?.('.cr-reasoning,.cr-process-row') || []) text = text.replace(thought[textProperty] || '', '');
+            text = text.trim();
+          }
+          const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]'));
+          const stopped = Boolean(text) && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]');
+          return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId };
+        }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string }>;
         const currentId = current.find(item => item.conversationId)?.conversationId;
         if (originalConversationId && currentId && currentId !== originalConversationId) {
           conversationStateUnknown = true;

@@ -17,6 +17,72 @@ test("WorkBuddy 恢复会话跳过同 ID 的外层容器，点击内部任务按
   assert.equal(clicked, true);
 });
 
+test("WorkBuddy 恢复折叠在查看更多中的历史会话", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let expanded = false;
+  let selected = "current";
+  let expandClicks = 0;
+  let targetClicks = 0;
+  let loaded = false;
+  let waits = 0;
+  const targetId = "a65060cc-aa04-4773-9348-f8c21a6c005d";
+  const showMore = { textContent: "查看更多 (19)", disabled: false, getAttribute: () => null, click() { expanded = true; expandClicks++; } };
+  const targetButton = {
+    disabled: false,
+    getAttribute: (name: string) => name === "data-conversation-id" ? targetId : null,
+    matches: () => true,
+    click() { selected = targetId; targetClicks++; },
+  };
+  const targetContainer = { getAttribute: () => targetId, matches: () => false, closest: () => null, querySelector: () => targetButton, get className() { return selected === targetId ? "_selected_" : ""; } };
+  const currentButton = { getAttribute: (name: string) => name === "data-conversation-id" ? "current" : null, matches: () => true, get className() { return selected === "current" ? "_selected_" : ""; } };
+  const document = {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]"
+      ? [currentButton, ...(loaded ? [targetContainer, targetButton] : [])]
+      : selector === "button.conversation-show-more-button" && !expanded ? [showMore] : [],
+    querySelector: () => ({}),
+  };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document });
+  client.waitFor = async (expression: string) => {
+    waits++;
+    if (waits === 1) { assert.equal(expanded, true); assert.equal(selected, "current"); loaded = true; }
+    assert.equal(await client.evaluate(expression), true);
+  };
+  await client.activateConversation(targetId);
+  assert.equal(expandClicks, 1);
+  assert.equal(targetClicks, 1);
+  assert.equal(waits, 2);
+});
+
+test("WorkBuddy 恢复不存在的会话不会收起列表或点击其他任务", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let clicks = 0;
+  const collapse = { textContent: "收起", disabled: false, getAttribute: () => null, click() { clicks++; } };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === "button.conversation-show-more-button" ? [collapse] : [],
+  } });
+  await assert.rejects(client.activateConversation("missing"), /未找到会话 missing/);
+  assert.equal(clicks, 0);
+});
+
+test("WorkBuddy 展开历史列表后重新保护新增草稿，不切换任务", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let expanded = false;
+  let draft = "";
+  let targetClicks = 0;
+  const target = { getAttribute: (name: string) => name === "data-conversation-id" ? "saved" : null, matches: () => true, click() { targetClicks++; } };
+  const more = { textContent: "查看更多 (1)", getAttribute: () => null, click() { expanded = true; } };
+  const editor = { cloneNode: () => ({ textContent: draft, querySelectorAll: () => [] }) };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? expanded ? [target] : [] : selector === "button.conversation-show-more-button" && !expanded ? [more] : [],
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
+  } });
+  client.waitFor = async () => { draft = "展开期间输入的草稿"; };
+  await assert.rejects(client.activateConversation("saved", true), /用户草稿/);
+  assert.equal(expanded, true);
+  assert.equal(targetClicks, 0);
+  assert.equal(draft, "展开期间输入的草稿");
+});
+
 test("WorkBuddy 登录页阻止新建验证任务并提示先登录", async () => {
   const client = new WorkbuddyCdpClient();
   let calls = 0;
@@ -542,10 +608,54 @@ test("WorkBuddy 隐藏正文回退读取 textContent 且排除隐藏思考区", 
   const client = new WorkbuddyCdpClient() as any;
   const content = { innerText: "", textContent: "内部推理已完成 10s在线。有事直接说。", querySelectorAll: () => [{ innerText: "", textContent: "内部推理" }, { innerText: "", textContent: "已完成 10s" }] };
   const message = { getAttribute: () => "reply", querySelector: (selector: string) => selector === "[data-assistant-content]" ? content : {} };
-  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: () => [message], querySelector: () => null } });
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: { querySelectorAll: (selector: string) => selector === ".cr-agent[data-message-id]" ? [message] : [], querySelector: () => null } });
   client.readInteraction = async () => undefined;
   client.readArtifacts = async () => [];
   assert.deepEqual(await client.waitForReply(new Set(), 1200), { text: "在线。有事直接说。" });
+});
+
+test("WorkBuddy 回复提取将 DOM 表格保留为 Markdown 表格", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  let renderedText = "概述\n项目\t说明\n任务\t侧栏\n表格后内容";
+  const originalText = renderedText;
+  let includeTableAction = true;
+  const markdownElement = { set textContent(value: string) { this.innerText = value; }, innerText: "" };
+  const row = (values: string[]) => ({ querySelectorAll: (selector: string) => selector === "th,td" ? values.map(text => ({ innerText: text })) : [] });
+  const rows = [row(["项目", "说明"]), row(["任务", "侧栏 \\| 空间\n多行"])];
+  const table = {
+    querySelectorAll: (selector: string) => selector === "tr" ? rows : [],
+    replaceWith(element: typeof markdownElement) { renderedText = `概述\n${element.innerText}\n表格后内容`; },
+  };
+  const tableAction = { remove() { includeTableAction = false; } };
+  const clone = {
+    style: { cssText: "", width: "" },
+    querySelectorAll: (selector: string) => selector === "table" ? [table] : selector === ".cr-message-quote-table-menu" ? [tableAction] : [],
+    remove() { removed = true; },
+    get innerText() { return `${includeTableAction ? "添加到对话\n" : ""}${renderedText}`; },
+  };
+  let removed = false;
+  const content = { innerText: renderedText, querySelector: (selector: string) => selector === "table" ? table : null, cloneNode: () => clone, querySelectorAll: () => [] };
+  (content as any).getBoundingClientRect = () => ({ width: 400 });
+  (content as any).after = (element: unknown) => { assert.equal(element, clone); };
+  const message = { getAttribute: () => "reply", querySelector: (selector: string) => selector === "[data-assistant-content]" ? content : {} };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+    querySelectorAll: (selector: string) => selector === ".cr-agent[data-message-id]" ? [message] : [],
+    querySelector: () => null,
+    createElement: () => markdownElement,
+  } });
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  assert.deepEqual(await client.waitForReply(new Set(), 1200), { text: [
+    "概述",
+    "| 项目 | 说明 |",
+    "| --- | --- |",
+    `| 任务 | ${String.raw`侧栏 \\\| 空间 多行`} |`,
+    "表格后内容",
+  ].join("\n") });
+  assert.equal(clone.style.width, "400px");
+  assert.equal(removed, true);
+  assert.equal(includeTableAction, false);
+  assert.equal(content.innerText, originalText);
 });
 
 test("WorkBuddy 等待期间会话切换立即拒绝其他任务的正文和产物", async () => {
