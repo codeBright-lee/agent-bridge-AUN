@@ -4,7 +4,7 @@ import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQue
 import type { PluginContext, PluginDeactivateOptions, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
-import { findChatgptExecutable, launchManagedAndWait, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findChatgptExecutable, launchManagedAndWait, prepareDesktopPort, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createReadinessAbility } from "./ability";
@@ -112,31 +112,42 @@ export class ChatgptPlugin {
       ? await findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined)
       : undefined;
     const desktopProfile = join(context.dataDir ?? join(homedir(), ".agent-bridge", "chatgpt"), "desktop-profile");
-    const desktopArgs = [`--remote-debugging-port=${port(config.localCdpPort, 9230)}`];
+    let activePort = port(config.localCdpPort, 9230);
+    const desktopArgs = () => [`--remote-debugging-port=${activePort}`];
     const startupTimeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     this.reconnect = async () => {
-      try { await this.client!.connect(); return; }
+      try { await this.client!.connect(); }
       catch (first) {
         if (!desktopExecutable) throw first;
-        await restartOwnedAndWait(this.ownedProcess, desktopExecutable, desktopArgs, desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
+        activePort = await prepareDesktopPort(desktopExecutable, activePort);
+        this.client!.setPort?.(activePort);
+        await restartOwnedAndWait(this.ownedProcess, desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
       }
+      if (desktopExecutable) await terminateWindowsDesktop(desktopExecutable, activePort);
     };
     this.sessionOperations = this.client.createSession ? ["new"] : [];
+    let connected = false;
     try {
       await this.client.connect();
+      connected = true;
     } catch (error) {
       let connectionError = error;
       if (desktopExecutable) {
         try {
-          await launchManagedAndWait(desktopExecutable, desktopArgs, desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
+          activePort = await prepareDesktopPort(desktopExecutable, activePort);
+          this.client.setPort?.(activePort);
+          await launchManagedAndWait(desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
           this.failure = undefined;
-          return;
+          connected = true;
         } catch (launchError) { connectionError = launchError; }
       }
-      this.failure = connectionError instanceof Error ? connectionError.message : String(connectionError);
-      context.logger.warn(this.failure);
-      if (!this.store.sessions.length) throw connectionError;
+      if (!connected) {
+        this.failure = connectionError instanceof Error ? connectionError.message : String(connectionError);
+        context.logger.warn(this.failure);
+        if (!this.store.sessions.length) throw connectionError;
+      }
     }
+    if (connected && desktopExecutable) await terminateWindowsDesktop(desktopExecutable, activePort);
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {

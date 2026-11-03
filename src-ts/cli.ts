@@ -92,10 +92,26 @@ async function checkCoreUpdate(): Promise<boolean> {
 
 async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void> {
   let pid: number | undefined;
+  let port: number | undefined;
   try {
-    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number };
+    const address = JSON.parse(await readFile(resolve(stateDirectory(), "daemon-address.json"), "utf8")) as { pid?: number; port?: number };
     if (Number.isInteger(address.pid) && address.pid! > 0) pid = address.pid;
+    if (Number.isInteger(address.port) && address.port! > 0) port = address.port;
   } catch { /* 地址文件不存在时继续尝试计划任务 */ }
+  if (port && pid) {
+    try {
+      const base = `http://127.0.0.1:${port}`;
+      const response = await fetch(`${base}/api/shutdown`, { method: "POST", signal: AbortSignal.timeout(2000) });
+      if (response.status === 202) {
+        const deadline = Date.now() + 30_000;
+        while (Date.now() < deadline) {
+          try { await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(1000) }); }
+          catch { break; }
+          await new Promise(done => setTimeout(done, 250));
+        }
+      }
+    } catch { /* 正常关闭不可用时继续使用进程级回收 */ }
+  }
   if (process.platform === "win32") {
     const script = "Get-CimInstance Win32_Process -Filter \"name = 'node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
     const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 15_000 });
@@ -243,7 +259,9 @@ async function serve(): Promise<number> {
     throw new Error("局域网监听必须设置 AGENT_BRIDGE_TOKEN");
   }
   const fallbackPorts = (process.env.AGENT_BRIDGE_FALLBACK_PORTS ?? "").split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
-  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json") });
+  let shutdownRequested = false;
+  let requestShutdown = () => { shutdownRequested = true; };
+  const server = new ControlServer({ manager, host, port, fallbackPorts, token: process.env.AGENT_BRIDGE_TOKEN, sessionFile: resolve(stateDirectory(), "paired-sessions.json"), shutdown: () => requestShutdown() });
   const address = await server.start();
   try { manager.setControlUrl(controlUrl(address.host, address.port)); }
   catch { logger.warn("当前监听地址仅提供网络 API，插件动态 CLI 需要本机 loopback 或通配监听地址"); }
@@ -282,6 +300,8 @@ async function serve(): Promise<number> {
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
+  requestShutdown = () => { process.emit("SIGTERM"); };
+  if (shutdownRequested) requestShutdown();
   await new Promise<void>(() => undefined);
   return 0;
 }

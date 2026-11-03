@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { runInNewContext } from "node:vm";
 import childProcess = require("node:child_process");
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, writeFileSync, type PathLike } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fsPromises = require("node:fs/promises");
@@ -267,7 +267,7 @@ test("豆包只收集本轮原生块中完成的图片、文件和视频，不�
   assert.deepEqual(extract(null), { artifacts: [], pending: false });
 });
 
-test("豆包本地电脑文件操作块只回传工作区内的真实文件", async t => {
+test("豆包本地电脑只读回传本轮原生产物块提供的准确路径", async t => {
   const workspace = await mkdtemp(join(tmpdir(), "mab-doubao-files-"));
   const filename = "倍距点数轴题.docx";
   const filePath = join(workspace, filename);
@@ -281,17 +281,84 @@ test("豆包本地电脑文件操作块只回传工作区内的真实文件", as
     { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "shell", path: filePath } } },
   ], workspace);
   assert.deepEqual(result, { artifacts: [{ kind: "file", filename, path: filePath, workspace }], pending: false });
+  assert.deepEqual(extract({ block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "file", path: "C:\\Users\\molian\\Documents\\result.docx" } } }), {
+    artifacts: [{ kind: "file", filename: "result.docx", path: "C:\\Users\\molian\\Documents\\result.docx", workspace: undefined }], pending: false,
+  });
 
   const attachment = await doubao.downloadDoubaoArtifact(result.artifacts[0] as any);
   assert.equal(attachment.kind, "file");
   assert.equal(attachment.filename, filename);
   assert.deepEqual(attachment.data, data);
-
   const outside = await mkdtemp(join(tmpdir(), "mab-doubao-outside-"));
   const outsidePath = join(outside, "outside.docx");
   await writeFile(outsidePath, data);
   t.after(() => rm(outside, { recursive: true, force: true }));
-  await assert.rejects(doubao.downloadDoubaoArtifact({ ...result.artifacts[0], path: outsidePath } as any), /工作区/);
+  const externalArtifact = { ...result.artifacts[0], filename: "outside.docx", path: outsidePath } as any;
+  const fromOutsideWorkspace = await doubao.downloadDoubaoArtifact(externalArtifact);
+  assert.deepEqual(fromOutsideWorkspace.data, data);
+  assert.equal(fromOutsideWorkspace.filename, "outside.docx");
+});
+
+test("豆包相对产物路径基于符号链接工作区的真实路径解析", async t => {
+  const root = await mkdtemp(join(tmpdir(), "mab-doubao-symlink-workspace-"));
+  const workspace = join(root, "real", "workspace");
+  const sibling = join(root, "real", "sibling");
+  const alias = join(root, "workspace-link");
+  await mkdir(workspace, { recursive: true });
+  await mkdir(sibling, { recursive: true });
+  await symlink(workspace, alias, "junction");
+  const data = Buffer.from("resolved through the real workspace");
+  await writeFile(join(sibling, "result.txt"), data);
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const attachment = await doubao.downloadDoubaoArtifact({ kind: "file", filename: "result.txt", path: "../sibling/result.txt", workspace: alias });
+  assert.deepEqual(attachment.data, data);
+});
+
+test("豆包本轮产物被系统拒绝读取时在原会话请求只读权限", { timeout: 8_000 }, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), "mab-doubao-permission-workspace-"));
+  const outside = await mkdtemp(join(tmpdir(), "mab-doubao-permission-output-"));
+  const filePath = join(outside, "result.docx");
+  await writeFile(filePath, "generated document");
+  t.after(async () => { await rm(workspace, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); });
+
+  const submissions: string[] = [];
+  const readablePath = join(workspace, "readable.txt");
+  const secondDeniedPath = join(outside, "second.docx");
+  await writeFile(readablePath, "readable attachment");
+  const results = [
+    { ok: true, reply: "文件已生成", conversationId: "conversation-123", artifacts: [{ kind: "image", url: imageUrl }, { kind: "file", filename: "result.docx", path: filePath, workspace }, { kind: "file", filename: "readable.txt", path: readablePath, workspace }, { kind: "file", filename: "second.docx", path: secondDeniedPath, workspace }] },
+    { ok: true, reply: "豆包申请只读访问该文件所在目录，请授权后继续。", conversationId: "conversation-123", artifacts: [{ kind: "file", filename: "result.docx", path: filePath, workspace }] },
+  ];
+  const client = new DoubaoCdpClient({ timeoutMs: 5_000, fetchImpl: async () => new Response(png, { headers: { "content-type": "image/png" } }) }) as any;
+  const realpath = fsPromises.realpath;
+  const deniedRead = mock.method(fsPromises, "realpath", async (path: PathLike) => {
+    if (String(path) !== filePath && String(path) !== secondDeniedPath) return realpath(path);
+    throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+  });
+  client.connect = async () => {};
+  client.connected = () => true;
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("sandboxEnvironmentController")) { submissions.push(expression); return "started"; }
+    if (expression === "window.__mab_doubao_result") return JSON.stringify(results[submissions.length - 1]);
+    assert.fail(`意外的 CDP 求值：${expression}`);
+  };
+
+  try {
+    const response = await client.complete("生成 Word 文件");
+    assert.equal(response.text, "文件已生成\n\n豆包申请只读访问该文件所在目录，请授权后继续。");
+    assert.equal(response.sessionId, "conversation-123");
+    assert.equal(response.attachments?.length, 2, "权限申请不能丢掉同轮已读取或拒读后仍可读取的附件");
+    assert.equal(response.images?.length, 1);
+    assert.equal(response.attachments?.[1].filename, "readable.txt");
+    assert.deepEqual(response.attachments?.[1].data, Buffer.from("readable attachment"));
+    assert.equal(submissions.length, 2);
+    assert.ok(submissions[1].includes(filePath));
+    assert.ok(submissions[1].includes(secondDeniedPath));
+    assert.ok(submissions[1].includes("权限申请"));
+    assert.ok(submissions[1].includes("不要重新生成"));
+    assert.ok(submissions[1].includes("不要声称权限已授予"));
+  } finally { deniedRead.mock.restore(); }
 });
 
 test("豆包本地电脑富媒体卡片采集完成原图，忽略工具预览和未完成卡片", () => {
@@ -1075,30 +1142,36 @@ test("豆包插件在下一次任务前重新执行连接和启动流程", async
   } finally { await plugin.deactivate(); }
 });
 
-test("豆包自动启动复用默认用户目录，但不结束人工进程", async () => {
+test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-default-profile-"));
   const executable = join(root, "Doubao.exe");
+  const dataDir = join(root, "plugin-data");
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   await writeFile(executable, "");
   let connections = 0;
-  let profile: unknown = "未捕获";
+  const profiles: unknown[] = [];
   const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => {
     connections++;
     if (connections === 1) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   });
-  let terminated = false;
-  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { terminated = true; return []; });
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => { profile = args[3]; });
+  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => { profiles.push(args[3]); });
+  const preparePort = mock.method(desktopLaunch, "prepareDesktopPort", async (path: string, port: number) => {
+    assert.equal(path, executable);
+    assert.equal(port, 9227);
+    return 9230;
+  });
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DoubaoPlugin();
   try {
-    await plugin.activate({ config: { executablePath: executable } });
-    assert.equal(terminated, false);
-    assert.equal(profile, undefined);
+    await plugin.activate({ config: { executablePath: executable }, dataDir });
+    assert.deepEqual(profiles, [join(dataDir, "desktop-profile")]);
+    assert.equal(preparePort.mock.callCount(), 1);
+    assert.equal(restart.mock.calls[0].arguments[2][0], "--remote-debugging-port=9230");
   } finally {
     await plugin.deactivate();
     restart.mock.restore();
-    terminate.mock.restore();
+    preparePort.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
     await rm(root, { recursive: true, force: true });
@@ -1139,10 +1212,16 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
   let connected = true, connections = 0, restarted = false;
   const connect = mock.method(DoubaoCdpClient.prototype, "connect", async () => { connections++; if (!connected) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" }); });
   const connectionState = mock.method(DoubaoCdpClient.prototype, "connected", () => connected);
-  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => { assert.fail("不能结束人工桌面"); return []; });
+  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async (path: string, keepPort?: number) => {
+    assert.equal(path, executable);
+    assert.equal(keepPort, 9227, "清理重复实例时必须保留有效 CDP 进程树");
+    return [];
+  });
+  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
     assert.equal(args[0], undefined, "不得接管人工进程");
     restarted = true; connected = true;
+    args[6]?.({ pid: 12345, exitCode: null, signalCode: null, unref() {} });
     await args[4]();
   });
   const complete = mock.method(DoubaoCdpClient.prototype, "complete", async (_text: string, _signal?: AbortSignal, _attachments?: any, conversationId?: string) => {
@@ -1159,10 +1238,12 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
     assert.deepEqual(await plugin.handle({ task: "恢复原任务", sessionId: "peer-a" }), { text: "原会话已恢复", sessionId: "peer-a" });
     assert.equal(restarted, true);
     assert.equal(connections, 3);
+    assert.equal(terminate.mock.callCount(), 2);
   } finally {
     await plugin.deactivate();
     restart.mock.restore();
     terminate.mock.restore();
+    prepare.mock.restore();
     connect.mock.restore();
     connectionState.mock.restore();
     complete.mock.restore();
@@ -1171,7 +1252,8 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
   }
 });
 
-test("豆包默认用户目录被占用时复制登录状态到桥接目录", async () => {
+test("豆包首次启动先迁移已有登录状态且只启动一个持久化实例", async (t) => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-profile-fallback-"));
   const executable = join(root, "Doubao.exe");
   const localAppData = join(root, "local-app-data");
@@ -1192,20 +1274,17 @@ test("豆包默认用户目录被占用时复制登录状态到桥接目录", as
   });
   const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
     profiles.push(args[3]);
-    if (profiles.length === 1) throw new Error("默认用户目录已被占用");
   });
-  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
+  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   Object.defineProperty(process, "platform", { value: "win32" });
   const plugin = new DoubaoPlugin();
   try {
     await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.equal(profiles[0], undefined);
-    assert.equal(profiles.length, 2);
-    assert.equal(typeof profiles[1], "string");
-    assert.equal(await readFile(join(String(profiles[1]), "Default", "Network", "Cookies"), "utf8"), "logged-in-cookie");
+    assert.deepEqual(profiles, [join(dataDir, "desktop-profile")]);
+    assert.equal(await readFile(join(String(profiles[0]), "Default", "Network", "Cookies"), "utf8"), "logged-in-cookie");
   } finally {
     await plugin.deactivate();
-    terminate.mock.restore();
+    prepare.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
@@ -1215,7 +1294,8 @@ test("豆包默认用户目录被占用时复制登录状态到桥接目录", as
   }
 });
 
-test("豆包登录文件被人工进程锁定时仍完成桥接启动", async () => {
+test("豆包已有持久化登录状态时不再复制默认目录", async (t) => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-locked-profile-"));
   const executable = join(root, "Doubao.exe");
   const localAppData = join(root, "local-app-data");
@@ -1237,9 +1317,8 @@ test("豆包登录文件被人工进程锁定时仍完成桥接启动", async ()
   });
   const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
     profiles.push(args[3]);
-    if (profiles.length === 1) throw new Error("默认用户目录已被占用");
   });
-  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
+  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   const copy = mock.method(fsPromises, "cp", async () => {
     throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
   });
@@ -1247,12 +1326,13 @@ test("豆包登录文件被人工进程锁定时仍完成桥接启动", async ()
   const plugin = new DoubaoPlugin();
   try {
     await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.equal(profiles.length, 2);
+    assert.equal(profiles.length, 1);
+    assert.equal(copy.mock.callCount(), 0);
     assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "existing-login-state");
   } finally {
     await plugin.deactivate();
     copy.mock.restore();
-    terminate.mock.restore();
+    prepare.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
@@ -1262,7 +1342,8 @@ test("豆包登录文件被人工进程锁定时仍完成桥接启动", async ()
   }
 });
 
-test("豆包登录文件可用备份读取时复制完整状态", async () => {
+test("豆包首次迁移登录文件被占用时使用原有备份读取实现", async (t) => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const root = await mkdtemp(join(tmpdir(), "doubao-backup-profile-"));
   const executable = join(root, "Doubao.exe");
   const localAppData = join(root, "local-app-data");
@@ -1282,9 +1363,8 @@ test("豆包登录文件可用备份读取时复制完整状态", async () => {
   });
   const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
     profiles.push(args[3]);
-    if (profiles.length === 1) throw new Error("默认用户目录已被占用");
   });
-  const terminate = mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
+  const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   const copy = mock.method(fsPromises, "cp", async () => {
     throw Object.assign(new Error("文件被占用"), { code: "EBUSY" });
   });
@@ -1302,13 +1382,13 @@ test("豆包登录文件可用备份读取时复制完整状态", async () => {
   const plugin = new DoubaoPlugin();
   try {
     await plugin.activate({ config: { executablePath: executable }, dataDir });
-    assert.equal(profiles.length, 2);
+    assert.equal(profiles.length, 1);
     assert.equal(await readFile(join(dataDir, "desktop-profile", "Local State"), "utf8"), "logged-in-state");
   } finally {
     await plugin.deactivate();
     robocopy.mock.restore();
     copy.mock.restore();
-    terminate.mock.restore();
+    prepare.mock.restore();
     restart.mock.restore();
     connect.mock.restore();
     Object.defineProperty(process, "platform", platform);

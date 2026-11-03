@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdir, readdir } from "node:fs/promises";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -172,16 +173,62 @@ export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | unde
   return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess);
 }
 
-/** 仅在用户确认重启后清理同一用户、同一安装路径的桌面进程。 */
-export async function terminateWindowsDesktop(executable: string): Promise<number[]> {
-  if (process.platform !== "win32") return [];
+export async function selectDesktopPort(preferred: number): Promise<number> {
+  const available = (port: number) => new Promise<boolean>(resolve => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(error => resolve(!error)));
+  });
+  if (await available(preferred)) return preferred;
+  return new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(error => error ? reject(error) : address && typeof address !== "string" ? resolve(address.port) : reject(new Error("无法分配桌面 CDP 端口")));
+    });
+  });
+}
+
+/** 启动桥接桌面前清理同一安装路径的旧实例，再选择可用 CDP 端口。 */
+export async function prepareDesktopPort(executable: string, preferred: number, platform = process.platform, terminate: (path: string) => Promise<number[]> = terminateWindowsDesktop): Promise<number> {
+  if (platform === "win32") await terminate(executable);
+  return selectDesktopPort(preferred);
+}
+
+/** 只清理同一用户、同一安装路径且带 CDP 启动参数的桌面进程。 */
+export async function terminateWindowsDesktop(executable: string, keepPort?: number, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<number[]> {
+  if (platform !== "win32") return [];
+  if (keepPort !== undefined && (!Number.isInteger(keepPort) || keepPort < 1 || keepPort > 65535)) throw new Error("要保留的桌面 CDP 端口无效");
   const script = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $target = '${resolve(executable).replace(/'/g, "''")}'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$processes = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $target } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
+$all = @(Get-CimInstance Win32_Process)
+$processes = @($all | Where-Object { $_.ExecutablePath -ieq $target -and $_.CommandLine -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
 $ids = @($processes.ProcessId)
 $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
+${keepPort === undefined ? "" : `
+# 保留有效 CDP 所属进程树，只结束同安装路径的其它重复实例。
+$owners = @(Get-NetTCPConnection -State Listen -LocalPort ${keepPort} | Select-Object -ExpandProperty OwningProcess -Unique)
+if ($owners.Count -ne 1) { throw '无法确认有效 CDP 端口的唯一进程，未清理桌面实例' }
+$byId = @{}; foreach ($item in $all) { $byId[[int]$item.ProcessId] = $item }
+$current = $byId[[int]$owners[0]]
+$keepRoot = $null
+$visited = @{}
+while ($current -and -not $visited.ContainsKey([int]$current.ProcessId)) {
+  $visited[[int]$current.ProcessId] = $true
+  if ($roots.ProcessId -contains $current.ProcessId) { $keepRoot = $current; break }
+  $parent = $byId[[int]$current.ParentProcessId]
+  if ($parent -and $parent.CreationDate -gt $current.CreationDate) { break }
+  $current = $parent
+}
+if (-not $keepRoot) { throw '无法保留有效 CDP 对应的同用户桌面进程树，未清理桌面实例' }
+$roots = @($roots | Where-Object { $_.ProcessId -ne $keepRoot.ProcessId })
+`}
+$terminated = @()
 foreach ($item in $roots) {
   $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($item.ProcessId)"
   if (-not $current -or $current.CreationDate -ne $item.CreationDate) { continue }
@@ -189,10 +236,11 @@ foreach ($item in $roots) {
   if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue)) { throw "无法结束桌面进程 $($item.ProcessId)" }
   $remaining = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
   if ($remaining -and -not $remaining.WaitForExit(10000)) { throw "等待桌面进程退出超时 $($item.ProcessId)" }
+  $terminated += [int]$item.ProcessId
 }
-ConvertTo-Json -Compress -InputObject @($roots | ForEach-Object { [int]$_.ProcessId })
+ConvertTo-Json -Compress -InputObject @($terminated)
 `;
-  const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 30_000, windowsHide: true });
+  const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { timeout: 30_000, windowsHide: true });
   return JSON.parse(stdout.trim()) as number[];
 }
 

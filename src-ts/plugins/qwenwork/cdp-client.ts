@@ -93,6 +93,7 @@ export interface QwenClient {
   complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean): Promise<AgentResponse>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
+  setPort?(port: number): void;
   healthCheck?(): Promise<void>;
   chatHeartbeat?(): Promise<void>;
   createSession?(name?: string, forceNew?: boolean, preserveDraft?: boolean): Promise<void | string>;
@@ -131,6 +132,8 @@ export class QwenCdpClient implements QwenClient {
       dataDir: options.dataDir,
     };
   }
+
+  setPort(port: number): void { this.options.port = port; }
 
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
 

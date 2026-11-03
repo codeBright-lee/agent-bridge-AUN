@@ -107,7 +107,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
-  private readonly port: number;
+  private port: number;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private pendingInteraction?: { interaction: Interaction; turn: Turn };
@@ -117,6 +117,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
+  setPort(port: number): void { this.port = port; }
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
   pendingInteractionSessionId(): string | undefined { return this.pendingInteraction?.turn.sessionId; }
 
