@@ -372,6 +372,7 @@ export class PluginManager {
               }
               return;
             }
+            const traceId = message.traceId || message.messageId || randomUUID();
             if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
               const current = await this.sessions.current(message, target);
@@ -402,7 +403,11 @@ export class PluginManager {
                 sent.push({ text });
                 this.recordMessage(target, "reply", text, message.peerId);
               };
-              const response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
+              const startedAt = Date.now();
+              this.log("info", "Agent 调用开始", { traceId, messageId: message.messageId ?? "", channel: message.channel, agentPlugin: target, peer: message.peerId, stage: "调用 Agent" }, "消息链路");
+              let response: import("./channel-sessions").ChannelRunResult;
+              try {
+                response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
                 const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
@@ -413,7 +418,12 @@ export class PluginManager {
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
                 finally { if (issued) issued.active = false; }
-              }, control);
+                }, control);
+                this.log("info", "Agent 调用完成", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 返回", durationMs: Date.now() - startedAt, responseLength: response.text.length, attachmentCount: response.attachments?.length ?? response.images?.length ?? 0 }, "消息链路");
+              } catch (error) {
+                this.log("error", "Agent 调用失败", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 错误", durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }, "消息链路");
+                throw error;
+              }
               signal.throwIfAborted();
               const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
               validateAttachments(attachments);

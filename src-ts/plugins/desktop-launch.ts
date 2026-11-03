@@ -18,6 +18,8 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
       let root = dirname(configuredPath);
       while (/^(?:app|launcher|doubao_update)$/i.test(basename(root)) || versionDirectory.test(basename(root))) root = dirname(root);
       const updated = join(root, "Doubao_update", fileName);
+      const installed = join(root, fileName);
+      if (existsSync(updated) && existsSync(installed)) return installed;
       if (existsSync(updated)) return updated;
       const latest = await findExecutableInTree(root, fileName, /^/, 3);
       if (latest) return latest;

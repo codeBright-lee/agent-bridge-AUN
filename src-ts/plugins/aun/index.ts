@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { X509Certificate } from "node:crypto";
+import { X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -986,9 +986,11 @@ export class AunPlugin implements Plugin {
 
   private async onMessage(payload: unknown, aid: string): Promise<void> {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
+    const inboundId = typeof raw?.message_id === "string" ? raw.message_id : randomUUID();
+    this.context?.logger.info("AUN 入站回调", { traceId: inboundId, aid, messageId: typeof raw?.message_id === "string" ? raw.message_id : "", stage: "SDK收到" });
     const agentPlugin = this.bindings[aid];
-    if (!this.acceptingMessages) return;
-    if (!agentPlugin) return;
+    if (!this.acceptingMessages) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
+    if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const ownerCommand = typeof body?.text === "string" && /^\/ability-owner(?:\s|$)/.test(body.text) ? body.text.match(/^\/ability-owner ([0-9a-f]{64})$/) : undefined;
     if (typeof body?.text === "string" && /^\/ability-owner(?:\s|$)/.test(body.text)) {
@@ -999,12 +1001,12 @@ export class AunPlugin implements Plugin {
       return;
     }
     if (isAbilityMessage(payload)) {
-      if (this.revokingAbilityAids.has(aid)) { this.context?.logger.warn("AUN 身份正在撤销能力索引，能力调用已阻止", { aid }); return; }
+      if (this.revokingAbilityAids.has(aid)) { this.context?.logger.warn("AUN 身份正在撤销能力索引，能力调用已阻止", { aid, traceId: inboundId, stage: "撤销保护" }); return; }
       await this.onAbilityMessage(payload, aid); return;
     }
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
-    if (!message) return;
-    if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) return;
+    if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
+    if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
     const pending = this.pendingMessages.get(sourceKey);
     if (pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
@@ -1012,7 +1014,7 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
       return;
     }
-    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => this.processMessage(message, aid, agentPlugin));
+    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => this.processMessage(message, aid, agentPlugin, inboundId));
     this.pendingMessages.set(sourceKey, current);
     try { await current; }
     finally {
@@ -1128,9 +1130,9 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<void> {
+  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string): Promise<void> {
     let deliveryFailed = false;
-    const trace = { aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
+    const trace = { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client;
     let attachments = [] as import("../../agent").AgentAttachment[];
@@ -1154,14 +1156,14 @@ export class AunPlugin implements Plugin {
       return;
     }
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, text: message.text, threadId: message.threadId,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: message.text, threadId: message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin,
       reply: async (text, signal) => {
         signal?.throwIfAborted();
         if (!text.trim()) return;
         try {
-          await this.sendText(aid, message.peerId, text, message.threadId);
+          await this.sendText(aid, message.peerId, text, message.threadId, false, "markdown");
           this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
         } catch (error) {
           deliveryFailed = true;
@@ -1194,7 +1196,7 @@ export class AunPlugin implements Plugin {
             signal?.throwIfAborted();
             const payloadText = withAttachmentDownloadLinks(text || (kind === "image" ? "图片已生成。" : kind === "video" ? "视频已生成。" : "文件已生成。"), kind, group);
             // AUN 网页会隐藏带普通正文的单图卡片，图片说明需另发文本。
-            const payload: Record<string, unknown> = { type: kind, ...(kind === "image" ? {} : { text: payloadText }), attachments: group };
+            const payload: Record<string, unknown> = { type: kind, ...(kind === "image" ? {} : { text: payloadText, format: "markdown" }), attachments: group };
             if (message.threadId) payload.thread_id = message.threadId;
             if (message.messageId) payload.ref_message_id = message.messageId;
             fallbackText = payloadText;
@@ -1210,7 +1212,7 @@ export class AunPlugin implements Plugin {
               try {
                 signal?.throwIfAborted();
                 const { attachments: _attachments, ...caption } = payload;
-                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText }, encrypt: true }) as { status?: unknown } | undefined;
+                const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText, format: "markdown" }, encrypt: true }) as { status?: unknown } | undefined;
                 if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 图片说明发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
                 this.context?.logger.info("AUN 图片说明已发送", { ...trace, stage: "发送图片说明" });
               } catch (error) {
@@ -1224,7 +1226,7 @@ export class AunPlugin implements Plugin {
           const failure = sending ? new AgentOperationError("AUN_ATTACHMENT_SEND_FAILED", "发送 AUN 附件消息（FS 上传已完成）", error) : error;
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
           const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
-          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true); } catch { /* 尽力反馈 */ }
+          try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown"); } catch { /* 尽力反馈 */ }
           throw failure;
         }
       },
@@ -1244,8 +1246,8 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false): Promise<void> {
-    const payload: Record<string, unknown> = { type: "text", text };
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown"): Promise<void> {
+    const payload: Record<string, unknown> = { type: "text", text, ...(format ? { format } : {}) };
     if (threadId) payload.thread_id = threadId;
     const params = { to: peerId, payload, encrypt: true };
     try { await this.callAunWithRecovery(aid, params); }

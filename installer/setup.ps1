@@ -120,6 +120,25 @@ function Invoke-WizardDownloadString {
     finally { $client.Dispose() }
 }
 
+function Get-NpmGlobalDirectory {
+    param([string]$NpmPath, [ValidateSet('prefix', 'root')][string]$Operation)
+    # /d 禁用用户 CMD AutoRun，避免终端美化脚本污染 npm 的路径输出。
+    $rawOutput = @(& $env:ComSpec /d /c ('call "{0}" {1} --global' -f $NpmPath, $Operation) 2>&1)
+    $exitCode = $LASTEXITCODE
+    $lines = @($rawOutput | ForEach-Object { [string]$_ })
+    $candidates = @($lines | ForEach-Object {
+        $line = $_.Trim().Trim('"')
+        if ($line -match '^[A-Za-z]:[\\/][^\r\n]*$') { $line }
+    })
+    if ($exitCode -ne 0 -or -not $candidates) {
+        $detail = ($lines -join ' | ').Trim()
+        throw "无法确定 npm 全局$Operation目录（退出码：$exitCode；输出：$detail）。"
+    }
+    $path = [IO.Path]::GetFullPath([string]($candidates | Select-Object -Last 1))
+    if ($lines.Count -ne $candidates.Count) { Write-SetupLog "npm $Operation 输出包含额外文本，已过滤并使用目录：$path。" }
+    return $path
+}
+
 function Invoke-WizardNpmInstall {
     param([string]$NpmPath, [ValidatePattern('^(latest|\d+\.\d+\.\d+)$')][string]$Version = 'latest')
     $installCommand = 'call "{0}" install --global mu-agent-bridge@{1} --engine-strict --no-fund --no-audit --prefer-online' -f $NpmPath, $Version
@@ -731,8 +750,7 @@ try {
     $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
     if (-not $npmCommand) { throw '找不到 npm，请重新运行配置向导。' }
     $npmDirectory = Split-Path $npmCommand.Source
-    $npmPrefix = (& $npmCommand.Source prefix --global | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $npmPrefix) { throw '无法确定 npm 全局命令目录。' }
+    $npmPrefix = Get-NpmGlobalDirectory $npmCommand.Source 'prefix'
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $userPathEntries = @($userPath -split ';' | Where-Object { $_ })
     foreach ($pathEntry in @($nodeDirectory, $npmDirectory, $npmPrefix)) {
@@ -744,8 +762,7 @@ try {
     Write-SetupLog "Node.js、npm 命令目录和全局 npm 目录已加入当前用户 PATH：$nodeDirectory；$npmDirectory；$npmPrefix。已打开的终端需关闭后重新打开。"
     Write-Host "Node.js 版本检查通过：$activeNodeVersion（最低要求 22.16.0）"
     Write-SetupLog "Node.js 版本检查通过：$activeNodeVersion。"
-    $modulesRoot = (& $npmCommand.Source root --global | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw '无法确定 npm 全局安装目录。' }
+    $modulesRoot = Get-NpmGlobalDirectory $npmCommand.Source 'root'
     $bridgeCli = Join-Path $modulesRoot 'mu-agent-bridge\dist\src-ts\cli.js'
     Write-SetupLog '步骤：停止旧 mab 启动任务和后台，删除旧版本。'
     Stop-BridgeDaemons $bridgeCli

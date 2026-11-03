@@ -78,6 +78,29 @@ test("npm 显式 ID、清单和请求版本必须匹配", { skip: process.platfo
   });
 });
 
+test("通道调度记录 Agent 生命周期且不记录任务正文", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-agent-lifecycle-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    const aunDir = join(root, "plugins", "aun");
+    const agentDir = join(root, "plugins", "agent");
+    await mkdir(aunDir, { recursive: true }); await mkdir(agentDir, { recursive: true });
+    const manifest = (id: string, type: string) => ({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", type, capabilities: type === "channel" ? ["channel"] : ["chat"] });
+    await writeFile(join(aunDir, "plugin.json"), JSON.stringify(manifest("aun", "channel")));
+    await writeFile(join(agentDir, "plugin.json"), JSON.stringify(manifest("agent", "agent")));
+    await writeFile(join(aunDir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.__mabTestIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};`);
+    await writeFile(join(agentDir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'完成'})};`);
+    await manager.discover(); await manager.start("agent"); await manager.start("aun");
+    const message = { channel: "aun", recipientId: "self", peerId: "peer", messageId: "msg-1", text: "秘密任务", agentPlugin: "agent", reply: async () => {} };
+    await (globalThis as any).__mabTestIngress.publish(message);
+    await manager.logs.flush();
+    const logs = (await manager.logs.page()).logs;
+    assert.ok(logs.some(entry => entry.message === "Agent 调用开始" && entry.fields?.messageId === "msg-1"));
+    assert.ok(logs.some(entry => entry.message === "Agent 调用完成" && entry.fields?.messageId === "msg-1"));
+    assert.ok(!logs.some(entry => JSON.stringify(entry).includes("秘密任务")));
+  } finally { await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空列表", { skip: process.platform === "win32" }, async t => {
   const root = await mkdtemp(join(tmpdir(), "mab-plugin-ability-"));
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });

@@ -202,6 +202,18 @@ test("豆包配置指向 launcher 时改用同级实际客户端", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("豆包旧安装根目录的客户端优先于更新器目录中的启动失败副本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-update-side-by-side-"));
+  try {
+    const installed = join(root, "Doubao.exe");
+    const launcher = join(root, "Doubao_update", "launcher", "Doubao.exe");
+    const brokenUpdate = join(root, "Doubao_update", "Doubao.exe");
+    await mkdir(join(root, "Doubao_update", "launcher"), { recursive: true });
+    await writeFile(installed, ""); await writeFile(launcher, ""); await writeFile(brokenUpdate, "");
+    assert.equal(await findWindowsExecutable("Doubao.exe", launcher), installed);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("豆包优先使用注册表或开始菜单路径，并从启动器定位实际客户端", async () => {
   const root = await mkdtemp(join(tmpdir(), "doubao-system-registration-"));
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;

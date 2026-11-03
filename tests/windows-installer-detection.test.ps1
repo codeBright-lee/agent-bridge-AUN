@@ -7,7 +7,15 @@ $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, 
 $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Find-AgentExecutable' }, $true)
 Invoke-Expression $definition.Extent.Text
 $fixture = Join-Path $env:TEMP ('mab-detection-' + [guid]::NewGuid().ToString('N'))
+$previousLocalAppData = $env:LOCALAPPDATA
+$previousProgramFiles = $env:ProgramFiles
+$previousProgramFilesX86 = ${env:ProgramFiles(x86)}
 try {
+    # 只从临时目录发现客户端，不让测试机已安装的版本参与比较。
+    $env:LOCALAPPDATA = $fixture
+    $env:ProgramFiles = Join-Path $fixture 'Program Files'
+    ${env:ProgramFiles(x86)} = Join-Path $fixture 'Program Files (x86)'
+    function Get-PSDrive { @() }
     $root = Join-Path $fixture '自定义目录\qwwork\QwenWorkCN'
     $old = Join-Path $root '1.3.9\QwenWorkCN.exe'
     $latest = Join-Path $root '1.3.10\QwenWorkCN.exe'
@@ -22,7 +30,13 @@ try {
     function Get-ItemProperty { [pscustomobject]@{ DisplayName = '千问办公'; DisplayIcon = ('"' + (Join-Path $root 'uninstallerIcon.ico') + '",0'); InstallLocation = '' } }
     if ((Find-AgentExecutable 'qwenwork' '') -ne $latest) { throw '卸载注册表图标所在的自定义目录未检测到最新版本。' }
     '自定义安装目录检测验证通过。'
-} finally { Remove-Item -LiteralPath $fixture -Recurse -Force }
+} finally {
+    $env:LOCALAPPDATA = $previousLocalAppData
+    $env:ProgramFiles = $previousProgramFiles
+    ${env:ProgramFiles(x86)} = $previousProgramFilesX86
+    Remove-Item Function:\Get-PSDrive
+    Remove-Item -LiteralPath $fixture -Recurse -Force
+}
 
 # 执行真实 GUI 准备代码，DSH 与其它客户端一样保存检测到的真实路径。
 $start = $source.IndexOf('            $agentConfig = Invoke-RestMethod', $source.IndexOf('function Invoke-GuiBindingPlan'))

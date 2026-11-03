@@ -1,10 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
+import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { DshAgent } from "../../dsh-agent";
 import { resolveDshPaths } from "../../dsh-paths";
-import type { ModelProviderRequest, PluginContext, PluginHealth } from "../../plugin";
+import type { ModelProviderRequest, PluginContext, PluginHealth, PluginDeactivateOptions } from "../../plugin";
 import { resolveRuntimePort } from "../../plugin";
+import { findWindowsExecutable, launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -23,7 +24,7 @@ export const dshManifest = {
 };
 
 type Status = "failed" | "ready" | "degraded";
-export interface DshPluginOptions { client?: DshDesktopClient; recoveryIntervalMs?: number }
+export interface DshPluginOptions { client?: DshDesktopClient; recoveryIntervalMs?: number; pluginId?: string; defaultPort?: number; pageUrlPrefix?: string; manifest?: typeof dshManifest; modelProvider?: boolean; sessionHistory?: boolean; autoStart?: boolean }
 type DshPluginContext = {
   config: Readonly<Record<string, unknown>>;
   dataDir?: string;
@@ -33,9 +34,9 @@ type DshPluginContext = {
 };
 
 export class DshPlugin {
-  readonly manifest = dshManifest;
+  readonly manifest: typeof dshManifest;
   readonly abilities = [createReadinessAbility(() => this.health())];
-  readonly modelProvider = { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
+  get modelProvider() { return this.options.modelProvider === false ? undefined : { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) }; }
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
   sessionHistory?: SessionHistoryProvider;
@@ -58,13 +59,17 @@ export class DshPlugin {
   private readonly recoveryIntervalMs: number;
   private readonly pendingSessions = new Set<string>();
   private unregister: Array<() => void> = [];
+  private ownedProcess?: ManagedDesktopProcess;
+  private autoStartAttempted = false;
 
   constructor(private readonly options: DshPluginOptions = {}) {
+    this.manifest = options.manifest ?? dshManifest;
     this.recoveryIntervalMs = options.recoveryIntervalMs ?? 5_000;
   }
 
   async activate(context: DshPluginContext): Promise<void> {
     this.context = context;
+    this.autoStartAttempted = false;
     this.modelConfig = context.config;
     this.modelSessions.clear();
     this.modelSessionsPath = context.dataDir ? join(context.dataDir, "model-provider-sessions.json") : undefined;
@@ -76,24 +81,25 @@ export class DshPlugin {
         for (const [key, value] of Object.entries(saved)) this.modelSessions.set(key, value as string);
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     }
-    this.port = resolveRuntimePort(context.config, context.runtime, "dsh", "DSH_CDP_PORT", 9226);
+    this.port = resolveRuntimePort(context.config, context.runtime, this.options.pluginId ?? "dsh", (this.options.pluginId ?? "dsh").replaceAll("-", "_").toUpperCase() + "_CDP_PORT", this.options.defaultPort ?? 9226);
     const sessionsRoot = typeof context.config.sessionsRoot === "string" ? context.config.sessionsRoot : undefined;
-    this.sessionHistory = new DshSessionHistoryProvider({
+    if (this.options.sessionHistory !== false) this.sessionHistory = new DshSessionHistoryProvider({
       ...(sessionsRoot ? { sessionsRoot } : {}),
       unavailableReason: () => this.status !== "ready" ? "DSH 插件尚未就绪" : this.activeRequests ? "DSH 正在处理任务，暂不读取持久化历史" : "",
     });
     this.client = this.options.client ?? new DshCdpClient({
       port: this.port,
+      pageUrlPrefix: typeof context.config.pageUrlPrefix === "string" ? context.config.pageUrlPrefix : this.options.pageUrlPrefix,
       timeoutMs: typeof context.config.timeoutMs === "number" && context.config.timeoutMs > 0 ? context.config.timeoutMs : undefined,
       connectionTimeoutMs: typeof context.config.startupTimeoutMs === "number" && context.config.startupTimeoutMs > 0 ? context.config.startupTimeoutMs : undefined,
-      readDeliveryState: sessionId => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId),
+      ...(this.sessionHistory instanceof DshSessionHistoryProvider ? { readDeliveryState: (sessionId: string) => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId) } : {}),
     });
-    this.adapter = new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then(result => result.text), {
+    this.adapter = this.options.modelProvider === false ? undefined : new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then(result => result.text), {
       model: "dsh", prefix: "/dsh/v1",
       onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }),
     });
     try {
-      await this.client.connect();
+      await this.connectOrStart();
       this.status = "ready";
       this.message = "";
     } catch (error) {
@@ -103,7 +109,7 @@ export class DshPlugin {
       this.recoveryFailureLogged = true;
       this.client.close();
     }
-    if (context.http) {
+    if (context.http && this.adapter) {
       for (const [method, path] of [["GET", "/dsh/v1/models"], ["POST", "/dsh/v1/chat/completions"], ["OPTIONS", "/dsh/v1/chat/completions"]] as const) {
         const dispose = context.http.register({ method, path, handler: (req, res) => this.adapter!.handle(req as never, res as never) });
         if (typeof dispose === "function") this.unregister.push(dispose);
@@ -113,7 +119,7 @@ export class DshPlugin {
     if (this.status === "ready") context.logger?.info?.("DSH 桌面 CDP 已连接", { port: this.port });
   }
 
-  async deactivate(): Promise<void> {
+  async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
     if (this.recoveryTimer) clearInterval(this.recoveryTimer);
     this.recoveryTimer = undefined;
     this.status = "failed";
@@ -124,6 +130,8 @@ export class DshPlugin {
     await this.adapter?.close();
     this.adapter = undefined;
     this.client?.close();
+    if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    this.ownedProcess = undefined;
     this.client = undefined;
     this.agent = undefined;
     this.sessionHistory = undefined;
@@ -261,7 +269,7 @@ export class DshPlugin {
       this.recovery = (async () => {
         try {
           client.close();
-          await client.connect();
+          await this.connectOrStart();
           if (this.status === "failed") { client.close(); return; }
           this.status = "ready";
           this.message = "";
@@ -281,6 +289,22 @@ export class DshPlugin {
     await this.recovery;
     if (this.status !== "ready" || !this.client.connected()) throw new Error(this.message || "DSH CDP 连接恢复失败");
   }
+
+  private async connectOrStart(): Promise<void> {
+    try { await this.client!.connect(); }
+    catch (error) {
+      if (this.autoStartAttempted || this.options.autoStart === false || this.options.client || process.platform !== "win32" || !errorDetails(error).includes("ECONNREFUSED")) throw error;
+      this.autoStartAttempted = true;
+      const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
+      const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
+      if (!executable) throw new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面");
+      const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
+      this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port: this.port });
+      await launchManagedAndWait(executable, [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${this.port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });
+      this.autoStartAttempted = false;
+    }
+  }
+
 }
 
 export default DshPlugin;

@@ -1,12 +1,31 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { join } from "node:path";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolveDshPaths } from "../src-ts/dsh-paths";
 import { DshAgent } from "../src-ts/dsh-agent";
 import { DshPlugin } from "../src-ts/plugins/dsh";
+import { DshChromePlugin } from "../src-ts/plugins/dsh-chrome";
+import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
+import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
+
+test("DSH Chrome 只暴露网页聊天，不注册 DSH 本地历史或模型 API", async () => {
+  const client = {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    activeSession: async () => "web-session", createSession: async () => "web-session",
+    activateSession: async () => undefined, complete: async () => ({ text: "网页回复" }),
+  };
+  const plugin = new DshChromePlugin({ client });
+  assert.equal(plugin.manifest.id, "dsh-chrome");
+  assert.equal(plugin.modelProvider, undefined);
+  assert.deepEqual(plugin.sessionOperations, ["new"]);
+  await plugin.activate({ config: {} });
+  assert.equal(plugin.sessionHistory, undefined);
+  assert.deepEqual(await plugin.handle({ task: "网页聊天" }), { text: "网页回复", sessionId: "web-session" });
+  await plugin.deactivate();
+});
 
 test("DSH 插件声明由通用层处理的新会话能力", () => {
   const plugin = new DshPlugin();
@@ -51,6 +70,38 @@ test("DSH CDP 不可用时保持降级并重试，不回退到后台 CLI", async
   assert.deepEqual((await plugin.health()).details, { transport: "cdp", port: 9226, connected: false });
   assert.deepEqual(calls, ["close"]);
   await plugin.deactivate();
+});
+
+test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-start-"));
+  const executable = join(directory, "DeepSeek Harness.exe");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  let connects = 0;
+  let started = false;
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    if (++connects === 1) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  const connected = mock.method(DshCdpClient.prototype, "connected", () => true);
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    assert.equal(args[0], executable);
+    assert.deepEqual(args[1], ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9226"]);
+    assert.equal(args[2], undefined);
+    started = true;
+    await args[3]();
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DshPlugin();
+  try {
+    await plugin.activate({ config: { executablePath: executable } });
+    assert.equal(started, true);
+    assert.equal((await plugin.health()).status, "ready");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); connected.mock.restore(); connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("DSH CDP 启动或运行中断开后自动恢复，任务只提交一次", async () => {
@@ -399,7 +450,7 @@ test("DSH 模型会话在重载后恢复，普通桌面任务不调用 CLI 或�
       await plugin.activate({ config: { executablePath }, dataDir: directory });
       await plugin.handle({ task: "普通用户任务", sessionId: "ordinary-session" });
       assert.equal((plugin as any).agent, undefined);
-      await plugin.modelProvider.complete({ prompt: "模型提示", sessionId: "pa-logical", timeoutMs: 1000, signal: new AbortController().signal });
+      await plugin.modelProvider!.complete({ prompt: "模型提示", sessionId: "pa-logical", timeoutMs: 1000, signal: new AbortController().signal });
       await plugin.deactivate();
     }
     assert.deepEqual(desktopRequests, ["普通用户任务", "普通用户任务"]);
