@@ -998,6 +998,15 @@ export class AunPlugin implements Plugin {
       const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
       const verified = Boolean(ownerCommand && (envelope?.from === undefined || envelope.from === sender) && this.ownerProof.accept(aid, sender, ownerCommand[1], raw?.encrypted === true));
       this.context?.logger.info("AUN 宿主委托的 Owner 控制权验证已处理", { aid, verified });
+      if (sender && raw?.encrypted === true && (envelope?.from === undefined || envelope.from === sender)) {
+        const text = verified
+          ? `Owner 控制权验证成功：${aid} 的当前管理会话已通过验证。此操作不会批准任何能力调用，请回到 ABWeb 继续操作。`
+          : !ownerCommand
+            ? "Owner 控制权验证失败：指令格式不正确，请复制最新验证消息中的完整 /ability-owner 指令。"
+            : "Owner 控制权验证失败：验证指令已过期、已使用，或与本次 Owner 身份不匹配。请在 ABWeb 重新发起验证，并使用指定 Owner AID 回复。";
+        try { await this.sendText(aid, sender, text, typeof body.thread_id === "string" ? body.thread_id : undefined, true); }
+        catch (error) { this.context?.logger.warn("AUN Owner 验证结果回复失败", { aid, peer: sender, verified, stage: "发送 Owner 验证回执", error: safeError(errorDetails(error)) }); }
+      }
       return;
     }
     if (isAbilityMessage(payload)) {
