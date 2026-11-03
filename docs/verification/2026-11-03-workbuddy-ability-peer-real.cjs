@@ -8,6 +8,7 @@ const { createServer } = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
 
 async function main() {
+  if (process.env.ABILITY_ISOLATED_TEST !== 'true') throw new Error('这是隔离 Provider 测试脚本；真机正式 AID 验收请运行 workbuddy-ability-formal-real.cjs，并明确设置 ABILITY_ISOLATED_TEST=true 才能执行本脚本');
   const peerPath = process.env.ABILITY_PEER_PATH;
   const peerSeed = process.env.ABILITY_PEER_SEED;
   const healthUrl = process.env.ABILITY_WORKBUDDY_HEALTH_URL;
