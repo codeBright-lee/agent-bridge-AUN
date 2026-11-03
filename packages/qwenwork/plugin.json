@@ -1,6 +1,6 @@
 {
   "id": "qwenwork",
-  "version": "1.0.28",
+  "version": "1.0.29",
   "type": "agent",
   "displayName": "千问办公",
   "entry": "dist/src-ts/plugins/qwenwork/index.js",

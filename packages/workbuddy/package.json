@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-workbuddy",
-  "version": "1.1.37",
+  "version": "1.1.39",
   "description": "mu-agent-bridge 的 WorkBuddy 桌面端插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
