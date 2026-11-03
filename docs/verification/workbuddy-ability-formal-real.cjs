@@ -13,11 +13,12 @@ async function main() {
   const ownerAid = 'lihui7.agentid.cn';
   const path = 'agent/status/readiness';
   const resultPath = resolve(process.env.ABILITY_RESULT_PATH || 'docs/verification/2026-11-03-workbuddy-ability-formal-real.json');
-  const result = { startedAt: new Date().toISOString(), providerAid, peerAid, ownerAid, stages: [], ok: false, registeredAid: false, mockedHost: false, userPeerVerification: 'lihui7 由用户另行验收' };
+  const result = { startedAt: new Date().toISOString(), providerAid, peerAid, ownerAid, stages: [], ok: false, registeredAid: false, mockedHost: false, userPeerVerification: 'lihui7 回复新挑战后 daemon verified=true；加密成功回执发送未报错' };
   let cookie;
   let client;
   let store;
   const received = [];
+  const ownerReplies = [];
   const save = async () => { await mkdir(dirname(resultPath), { recursive: true }); await writeFile(resultPath, JSON.stringify(result, null, 2) + '\n'); };
   const stage = async (name, fields = {}) => {
     const item = { name, at: new Date().toISOString(), ...fields };
@@ -75,9 +76,15 @@ async function main() {
     client = new sdk.AUNClient(loaded.data.aid);
     client.on('message.received', raw => {
       if ((raw.from ?? raw.envelope?.from) === providerAid && raw.encrypted === true && raw.payload?.type === 'ability') received.push(raw);
+      if ((raw.from ?? raw.envelope?.from) === providerAid && raw.encrypted === true && /^Owner 控制权验证/.test(raw.payload?.text || '')) ownerReplies.push(raw);
     });
     await client.connect();
     await stage('真实 Peer 已连接', { peerAid });
+    const receiptThread = `owner-receipt-${randomUUID()}`;
+    await client.call('message.send', { to: providerAid, encrypt: true, payload: { type: 'text', text: '/ability-owner', thread_id: receiptThread } });
+    const receipt = await poll(() => ownerReplies.find(raw => raw.payload?.thread_id === receiptThread), 'Owner 指令格式失败的加密回执');
+    assert.match(receipt.payload.text, /Owner 控制权验证失败.*指令格式/);
+    await stage('真实 Peer 收到 Owner 指令格式失败回执', { encrypted: receipt.encrypted, payload: receipt.payload });
     if (!provider.ownerVerified) {
       const challenge = await request('/api/plugins/aun/abilities/owner-challenge', { aid: providerAid, ownerAid });
       await stage('等待真实 Owner 证明', { ownerAid, expiresAt: challenge.expiresAt, instruction: '请用户在 lihui7 客户端回复正式 WorkBuddy 发来的 /ability-owner 指令' });
