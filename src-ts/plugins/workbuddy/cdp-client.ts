@@ -32,6 +32,7 @@ export interface WorkbuddyClient {
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
   activateConversation?(conversationId: string, preserveDraft?: boolean): Promise<void>;
+  listConversations?(): Promise<Array<{ id: string; title: string; updatedAt?: string }>>;
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
   historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
   connected(): boolean;
@@ -92,6 +93,22 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async conversationId(): Promise<string | undefined> {
     const value = await this.evaluate(`([...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_')))?.getAttribute('data-conversation-id')`);
     return typeof value === "string" && value.trim() ? value : undefined;
+  }
+  async listConversations(): Promise<Array<{ id: string; title: string; updatedAt?: string }>> {
+    return await this.evaluate(`(() => {
+      const seen = new Set();
+      return [...document.querySelectorAll('[data-conversation-id]')].flatMap(element => {
+        const id = element.getAttribute('data-conversation-id')?.trim();
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        if (!id || seen.has(id) || !rect.width || !rect.height || style.display === 'none' || style.visibility === 'hidden') return [];
+        seen.add(id);
+        const title = (element.getAttribute('data-title') || element.getAttribute('aria-label') || element.innerText || element.textContent || '').trim().replace(/\\s+/g, ' ');
+        const rawTime = element.getAttribute('data-updated-at') || element.querySelector('time')?.getAttribute('datetime');
+        const time = rawTime && Number.isFinite(Date.parse(rawTime)) ? new Date(rawTime).toISOString() : undefined;
+        return [{ id, title: title || id, ...(time ? { updatedAt: time } : {}) }];
+      });
+    })()` ) as Array<{ id: string; title: string; updatedAt?: string }>;
   }
   async activateConversation(conversationId: string, preserveDraft = false): Promise<void> {
     const id = conversationId.trim();

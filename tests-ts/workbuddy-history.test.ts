@@ -24,6 +24,8 @@ async function fixture(overrides: Partial<WorkbuddyClient & { readHistorySnapsho
   const client = {
     connect: async () => undefined, close() {}, connected: () => true,
     conversationId: async () => activeId,
+    listConversations: async () => activeId ? [{ id: activeId, title: "WorkBuddy 当前任务" }] : [],
+    activateConversation: async (id: string) => { activeId = id; },
     historyAvailability: async () => ({ conversationId: activeId, waiting: false }),
     readHistorySnapshot: async () => { calls.push("read"); return snapshot(); },
     direct: async () => { calls.push("direct"); return "普通回复"; },
@@ -40,7 +42,7 @@ async function fixture(overrides: Partial<WorkbuddyClient & { readHistorySnapsho
 
 test("WorkBuddy 原生历史只列出并读取当前任务，拒绝任意 ID 且不调用普通任务接口", async () => {
   const { history, calls } = await fixture();
-  assert.equal(history.mode, "current");
+  assert.equal(history.mode, "sidebar");
   const listed = await history.listSessions({ limit: 50 });
   assert.equal(listed.supported, true);
   if (!listed.supported) return;
@@ -54,6 +56,40 @@ test("WorkBuddy 原生历史只列出并读取当前任务，拒绝任意 ID 且
   assert.equal(read.complete, false);
   assert.ok(read.missingReasons.some(reason => /完整|已加载/.test(reason)));
   assert.deepEqual(calls, ["read"]);
+});
+
+test("WorkBuddy 原生目录按桌面可见任务列出并去除重复 ID", async () => {
+  const tasks = [
+    { id: "task-new", title: "新任务", updatedAt: "2026-11-02T10:00:00.000Z" },
+    { id: "task-old", title: "旧任务", updatedAt: "2026-11-01T10:00:00.000Z" },
+    { id: "task-new", title: "重复项", updatedAt: "2026-11-02T10:00:00.000Z" },
+  ];
+  const { history } = await fixture({ listConversations: async () => tasks } as unknown as Partial<WorkbuddyClient & { readHistorySnapshot(): Promise<Snapshot> }>);
+  const listed = await history.listSessions({ limit: 50 });
+  assert.equal(listed.supported, true);
+  if (!listed.supported) return;
+  assert.deepEqual(listed.sessions, tasks.slice(0, 2));
+  assert.equal(listed.complete, false);
+  assert.ok(listed.missingReasons.some(reason => /渲染|可见/.test(reason)));
+});
+
+test("WorkBuddy 只切换最近原生目录中的任务并回显最近五条已加载消息", async () => {
+  const turns = Array.from({ length: 7 }, (_, index) => ({ id: `m${index}`, role: index % 2 ? "assistant" : "user", text: `内容${index}`, complete: true }));
+  const active: { id: string } = { id: "task-a" };
+  const { history } = await fixture({
+    conversationId: async () => active.id,
+    activateConversation: async (id: string) => { active.id = id; },
+    listConversations: async () => [{ id: "task-a", title: "当前任务" }, { id: "task-old", title: "历史任务" }],
+    readHistorySnapshot: async () => ({ conversationId: active.id, messages: turns, missingReasons: [] }),
+  } as unknown as Partial<WorkbuddyClient & { readHistorySnapshot(): Promise<Snapshot> }>);
+  const listed = await history.listSessions({ limit: 50 });
+  assert.equal(listed.supported, true);
+  if (!listed.supported || !history.activateSession) return;
+  const result = await history.activateSession({ sessionId: "task-old", bindingId: "bridge-session" });
+  assert.equal(result.supported, true);
+  if (!result.supported) return;
+  assert.deepEqual(result.turns.map(turn => turn.text), ["内容2", "内容3", "内容4", "内容5", "内容6"]);
+  assert.equal(active.id, "task-old");
 });
 
 test("WorkBuddy CLI、旧客户端、断线、等待选择与未列出的任务明确不支持读取", async () => {
@@ -202,6 +238,35 @@ test("WorkBuddy CDP 历史 DOM 只读排除推理、工具、附件、草稿及�
   } });
   const waiting = await read!.call(client);
   assert.match(waiting.unavailableReason ?? "", /等待用户选择/);
+});
+
+test("WorkBuddy CDP 原生目录仅读取可见任务，读取 ID、标题和更新时间且不点击", async () => {
+  const client = new WorkbuddyCdpClient();
+  const rows = [
+    { id: "new", title: "新任务", time: "2026-11-02T10:00:00.000Z", visible: true },
+    { id: "old", title: "旧任务", time: "2026-11-01T10:00:00.000Z", visible: true },
+    { id: "old", title: "重复任务", time: "2026-11-01T09:00:00.000Z", visible: true },
+    { id: "hidden", title: "隐藏任务", time: "2026-10-01T00:00:00.000Z", visible: false },
+  ];
+  const clicked: string[] = [];
+  const internal = client as unknown as { evaluate(expression: string): Promise<unknown> };
+  internal.evaluate = async expression => runInNewContext(expression, {
+    document: { querySelectorAll: () => rows.map(row => ({
+      getAttribute: (name: string) => name === "data-conversation-id" ? row.id : name === "data-title" ? row.title : null,
+      getBoundingClientRect: () => ({ width: row.visible ? 100 : 0, height: row.visible ? 20 : 0 }),
+      getAttributeTime: () => row.time,
+      querySelector: (selector: string) => selector === "time" ? { getAttribute: () => row.time } : null,
+      innerText: row.title,
+      click: () => clicked.push(row.id),
+    })) },
+    getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+  });
+  const listed = await client.listConversations();
+  assert.deepEqual(JSON.parse(JSON.stringify(listed)), [
+    { id: "new", title: "新任务", updatedAt: rows[0].time },
+    { id: "old", title: "旧任务", updatedAt: rows[1].time },
+  ]);
+  assert.deepEqual(clicked, []);
 });
 
 test("WorkBuddy 当前页面存在未登记的等待选择时拒绝读取", async () => {

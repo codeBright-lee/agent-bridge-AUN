@@ -1136,7 +1136,7 @@ test("原生provider从已加载实例发现，失败命令不回退Agent且重�
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
       await writeFile(join(dir, "index.js"), id === "aun"
         ? "module.exports={activate:async(c)=>{globalThis.nativeIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
-        : `module.exports={sessionHistory:{scope:'native:local',mode:'current',limitation:'仅当前会话',listSessions:async()=>{if(globalThis.nativeFailure)throw new Error('secret');return {supported:true,sessions:[{id:'one',title:'原生标题'}],complete:false,missingReasons:['仅当前会话'],readAt:new Date().toISOString()}},readSession:async()=>({supported:true,session:{id:'one',title:'原生标题'},turns:[{role:'user',text:'原生正文'}],complete:false,missingReasons:['时间未知'],readAt:new Date().toISOString()})},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{globalThis.nativeHandleCalls=(globalThis.nativeHandleCalls||0)+1;return {text:'普通回复'}}};`);
+        : `module.exports={sessionHistory:{scope:'native:local',mode:'current',limitation:'仅当前会话',listSessions:async()=>{if(globalThis.nativeFailure)throw new Error('secret');return {supported:true,sessions:[{id:'one',title:'原生标题'}],complete:false,missingReasons:['仅当前会话'],readAt:new Date().toISOString()}},readSession:async()=>({supported:true,session:{id:'one',title:'原生标题'},turns:[{role:'user',text:'原生正文'}],complete:false,missingReasons:['时间未知'],readAt:new Date().toISOString()}),activateSession:async({sessionId,bindingId})=>({supported:true,session:{id:sessionId,title:'原生标题'},turns:[{role:'user',text:'切回历史问题'},{role:'assistant',text:'切回历史回答'}],complete:false,missingReasons:['仅显示可见内容'],readAt:new Date().toISOString()})},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(request)=>{globalThis.nativeHandleCalls=(globalThis.nativeHandleCalls||0)+1;globalThis.nativeLastSessionId=request.sessionId;return {text:'普通回复'}}};`);
     }
     await manager.discover(); for (const id of ids) await manager.start(id);
     assert.deepEqual(manager.sessionManagement.providers(), [{ pluginId: "native", scope: "native:local", mode: "current", limitation: "仅当前会话", status: "ready" }]);
@@ -1149,17 +1149,26 @@ test("原生provider从已加载实例发现，失败命令不回退Agent且重�
     const ref = replies.at(-1)!.match(/[a-f0-9]{12}\.1/)![0];
     await ingress.publish(message(`/sessions native-show ${ref}`));
     assert.match(replies.at(-1)!, /原生正文/);
+    await ingress.publish(message("/session switch 1"));
+    assert.match(replies.at(-1)!, /切换成功/);
+    assert.match(replies.at(-1)!, /切回历史问题/);
+    assert.match(replies.at(-1)!, /切回历史回答/);
+    const switched = await manager.sessions.current(message(""), "native");
+    assert.notEqual(switched.logicalSessionId, current.logicalSessionId);
+    assert.equal((await manager.sessions.list()).length, 2);
+    await ingress.publish(message("继续历史任务"));
+    assert.equal((globalThis as any).nativeLastSessionId, switched.sessionId);
     await manager.reload("native");
     await ingress.publish(message(`/sessions native-show ${ref}`));
     assert.match(replies.at(-1)!, /编号失效/);
     (globalThis as any).nativeFailure = true;
     await ingress.publish(message("/sessions native-list native"));
     assert.ok(!replies.at(-1)!.includes("secret"));
-    assert.equal((globalThis as any).nativeHandleCalls, undefined);
+    assert.equal((globalThis as any).nativeHandleCalls, 1);
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
   } finally {
     for (const id of ids) if (manager.get(id)?.instance) await manager.stop(id);
-    for (const key of ["nativeIngress", "nativeFailure", "nativeHandleCalls"]) delete (globalThis as any)[key];
+    for (const key of ["nativeIngress", "nativeFailure", "nativeHandleCalls", "nativeLastSessionId"]) delete (globalThis as any)[key];
     await rm(root, { recursive: true, force: true });
   }
 });

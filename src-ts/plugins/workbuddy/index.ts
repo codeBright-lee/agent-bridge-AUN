@@ -113,7 +113,9 @@ export class WorkbuddyPlugin {
     this.sessionHistory = new WorkbuddySessionHistoryProvider({
       scope: `workbuddy:cdp:${resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", this.options.cdpPort ?? 9229)}`,
       supported: () => this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && Boolean(this.client?.connected() && this.client.conversationId && this.client.readHistorySnapshot && this.client.historyAvailability),
+      canActivate: () => this.transport !== "cli" && !(this.transport !== "cdp" && this.cliPath) && Boolean(this.client?.connected() && this.client.listConversations && this.client.activateConversation && this.client.readHistorySnapshot && this.client.historyAvailability),
       client: () => this.client,
+      bind: (bindingId, conversationId) => this.bindHistorySession(bindingId, conversationId),
       run: async <T>(work: () => Promise<T>): Promise<T | SessionHistoryUnsupported> => {
         if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath)) return { supported: false, reason: "WorkBuddy CLI 模式不支持原生历史读取" };
         if (!this.client?.connected() || !this.client.conversationId || !this.client.readHistorySnapshot || !this.client.historyAvailability) return { supported: false, reason: "WorkBuddy 当前客户端未连接或不提供只读历史接口" };
@@ -249,6 +251,29 @@ export class WorkbuddyPlugin {
       } catch (error) {
         this.dailyPointsLogger?.warn("WorkBuddy 会话状态同步失败，已保留本轮回复", { stage: "完成后读取会话标识或保存映射", error: error instanceof Error ? error.message : String(error) });
       }
+    }
+  }
+
+  private async bindHistorySession(bindingId: string, conversationId: string): Promise<void> {
+    const previous = { activeSessionId: this.activeSessionId, activeDesktopConversationId: this.activeDesktopConversationId, activeExpert: this.activeExpert, expertSession: this.expertSession, valid: this.desktopSessionValid, known: this.knownSessions.has(bindingId), binding: this.sessionBindings.get(bindingId) };
+    this.knownSessions.add(bindingId);
+    this.sessionBindings.set(bindingId, { conversationId, expert: null });
+    this.activeSessionId = bindingId;
+    this.activeDesktopConversationId = conversationId;
+    this.activeExpert = null;
+    this.expertSession = false;
+    this.desktopSessionValid = true;
+    try { await this.persistKnownSessions(); }
+    catch (error) {
+      this.activeSessionId = previous.activeSessionId;
+      this.activeDesktopConversationId = previous.activeDesktopConversationId;
+      this.activeExpert = previous.activeExpert;
+      this.expertSession = previous.expertSession;
+      this.desktopSessionValid = previous.valid;
+      if (!previous.known) this.knownSessions.delete(bindingId);
+      if (previous.binding) this.sessionBindings.set(bindingId, previous.binding);
+      else this.sessionBindings.delete(bindingId);
+      throw error;
     }
   }
 

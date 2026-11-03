@@ -31,10 +31,20 @@ export interface SessionHistoryReadPage {
   missingReasons: string[];
   readAt: string;
 }
+export interface SessionHistoryActivationQuery { sessionId: string; bindingId: string; }
+export interface SessionHistoryActivationPage {
+  supported: true;
+  session: SessionHistorySession;
+  turns: SessionHistoryTurn[];
+  complete: boolean;
+  missingReasons: string[];
+  readAt: string;
+}
 export interface SessionHistoryProvider {
   readonly scope: string;
   readonly mode: "current" | "sidebar" | "all" | "unsupported";
   readonly limitation: string;
   listSessions(query: SessionHistoryQuery): Promise<SessionHistoryPage | SessionHistoryUnsupported>;
   readSession(query: SessionHistoryReadQuery): Promise<SessionHistoryReadPage | SessionHistoryUnsupported>;
+  activateSession?(query: SessionHistoryActivationQuery): Promise<SessionHistoryActivationPage | SessionHistoryUnsupported>;
 }

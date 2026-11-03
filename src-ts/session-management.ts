@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionArchive } from "./session-archive";
 import { MAX_SUMMARY_CHARACTERS, MAX_SUMMARY_SESSIONS, SessionSummarizer, SessionSummaryError, type SessionSummaryConfig, type SessionSummaryResult, type SessionSummarySource } from "./session-summary";
-import type { SessionHistoryProvider, SessionHistorySession, SessionHistoryTurn } from "./session-history";
+import type { SessionHistoryActivationPage, SessionHistoryProvider, SessionHistorySession, SessionHistoryTurn } from "./session-history";
 
 interface Grant { managerSource: string; managerSessionId: string; sources: string[]; }
 interface NativeGrant { managerSource: string; managerSessionId: string; providers: Array<{ pluginId: string; scope: string }>; }
@@ -29,6 +29,7 @@ export class SessionManagement {
   private writes: Promise<unknown> = Promise.resolve();
   private readonly snapshots = new Map<string, Snapshot>();
   private readonly nativeSnapshots = new Map<string, NativeSnapshot>();
+  private readonly latestNativeSnapshots = new Map<string, string>();
   private revision = 0;
   private archiveEpoch = 0;
   private readonly sourceEpochs = new Map<string, number>();
@@ -99,7 +100,7 @@ export class SessionManagement {
     await this.archive.clear();
     this.audit("归档清空", { actor, count: 0, status: "ok" });
   }
-  private invalidate(): void { this.revision++; this.snapshots.clear(); this.nativeSnapshots.clear(); }
+  private invalidate(): void { this.revision++; this.snapshots.clear(); this.nativeSnapshots.clear(); this.latestNativeSnapshots.clear(); }
   private checkRevision(revision: number): void {
     if (revision !== this.revision) throw new ManagementError("权限或归档设置已变更，请重新执行 /sessions list");
   }
@@ -283,6 +284,41 @@ export class SessionManagement {
       return error instanceof ManagementError ? error.message : "会话管理读取失败，请检查本机归档状态";
     }
   }
+  async switchNativeSession(number: string, context: Context, bindingId: string, expectedPluginId?: string): Promise<{ supported: true; sessionId: string; text: string } | { supported: false; reason: string }> {
+    await this.load();
+    try {
+      validateSource(context.source);
+      if (!context.sessionId || typeof bindingId !== "string" || !bindingId.trim() || bindingId.length > 512) throw new ManagementError("切换会话绑定无效");
+      if (!/^[1-9]\d*$/.test(number) || !Number.isSafeInteger(Number(number))) throw new ManagementError("编号无效，请使用 /sessions native-list <插件ID> 后输入正整数序号");
+      const snapshotKey = this.latestNativeSnapshots.get(JSON.stringify([context.source, context.sessionId]));
+      const snapshot = snapshotKey ? this.nativeSnapshots.get(snapshotKey) : undefined;
+      if (!snapshot || snapshot.revision !== this.revision || snapshot.expires < Date.now() || snapshot.context.source !== context.source || snapshot.context.sessionId !== context.sessionId) throw new ManagementError("原生编号失效或过期，请重新执行 /sessions native-list <插件ID>");
+      const selected = snapshot.sessions[Number(number) - 1];
+      if (!selected) throw new ManagementError("原生编号无效，请重新列举");
+      if (expectedPluginId && selected.pluginId !== expectedPluginId) throw new ManagementError("所选原生会话不属于当前 Agent 插件，活动会话未改变");
+      const current = this.currentNative(context, selected.pluginId, selected);
+      if (!current.provider.activateSession) throw new ManagementError("该原生插件不支持恢复历史会话，活动会话未改变");
+      const raw = await nativeTimeout(() => current.provider.activateSession!({ sessionId: selected.id, bindingId }));
+      this.checkRevision(snapshot.revision);
+      this.currentNative(context, selected.pluginId, selected);
+      if (this.latestNativeSnapshots.get(JSON.stringify([context.source, context.sessionId])) !== snapshotKey) throw new ManagementError("原生清单已更新，请重新列举后再切换");
+      if (raw.supported === false) throw new ManagementError(raw.reason);
+      const result = validateNativePage(raw as SessionHistoryActivationPage, true);
+      const session = result.session as SessionHistorySession;
+      if (session.id !== selected.id) throw new ManagementError("恢复后的会话身份不匹配，活动会话未更新");
+      const turns = result.turns as SessionHistoryTurn[];
+      if (result.nextCursor !== undefined) throw new ManagementError("恢复结果超过安全读取范围，活动会话未更新");
+      const recent = turns.slice(-5);
+      const content = recent.length ? recent.map(turn => `${turn.role === "user" ? "用户" : "助手"}：${turn.text}`).join("\n") : "当前没有已加载完成的可见消息。";
+      const note = result.complete === true ? "以下为最近5条已加载内容" : `以下为最近${recent.length}条已加载内容；${(result.missingReasons as string[]).map(displayMetadata).join("；") || "历史可能不完整"}`;
+      this.audit("原生会话切换", { actor: context.source, count: 1, status: "ok", refs: [selected.id] });
+      return { supported: true, sessionId: bindingId, text: `切换成功：${displayMetadata(session.title)}（${selected.pluginId}）\n${note}：\n${content}` };
+    } catch (error) {
+      const reason = error instanceof ManagementError ? error.message : "原生会话切换失败，请检查插件状态";
+      this.audit("原生会话切换", { actor: context.source, count: 0, status: "failed" });
+      return { supported: false, reason };
+    }
+  }
   providers() {
     return this.nativeProviders().map(({ pluginId, provider, status }) => ({ pluginId, scope: provider.scope, mode: provider.mode, limitation: provider.limitation, status }));
   }
@@ -408,7 +444,7 @@ export class SessionManagement {
   private resolveNative(ref: string, context: Context) {
     const match = ref.match(/^([a-f0-9]{12})\.([1-9]\d*)$/);
     const snapshot = match && this.nativeSnapshots.get(match[1]);
-    if (!snapshot || snapshot.revision !== this.revision || snapshot.expires < Date.now() || snapshot.context.source !== context.source || snapshot.context.sessionId !== context.sessionId) throw new ManagementError("原生编号无效或已过期，请重新执行 /sessions native-list <插件ID>");
+    if (!snapshot || snapshot.revision !== this.revision || snapshot.expires < Date.now() || snapshot.context.source !== context.source || snapshot.context.sessionId !== context.sessionId) throw new ManagementError("原生编号失效或过期，请重新执行 /sessions native-list <插件ID>");
     const selected = snapshot.sessions[Number(match![2]) - 1];
     if (!selected) throw new ManagementError("原生编号无效，请重新列举");
     this.currentNative(context, selected.pluginId, selected);
@@ -416,12 +452,18 @@ export class SessionManagement {
   }
   private async listNative(context: Context, pluginId: string, page?: number): Promise<string> {
     const revision = this.revision;
+    const contextKey = JSON.stringify([context.source, context.sessionId]);
+    if (page === undefined) this.latestNativeSnapshots.delete(contextKey);
     const current = this.currentNative(context, pluginId);
     const expected = { ...current, scope: current.provider.scope };
     const now = Date.now();
     for (const [key, snapshot] of this.nativeSnapshots) if (snapshot.expires < now) this.nativeSnapshots.delete(key);
     let entry: [string, NativeSnapshot] | undefined;
-    if (page !== undefined) entry = [...this.nativeSnapshots].find(([, item]) => item.context.source === context.source && item.context.sessionId === context.sessionId && item.pluginId === pluginId && item.revision === revision);
+    if (page !== undefined) {
+      const latestKey = this.latestNativeSnapshots.get(contextKey);
+      const latest = latestKey ? this.nativeSnapshots.get(latestKey) : undefined;
+      if (latest?.pluginId === pluginId && latest.revision === revision) entry = [latestKey!, latest];
+    }
     else {
       const sessions: NativeSnapshot["sessions"] = [];
       const ids = new Set<string>();
@@ -455,6 +497,7 @@ export class SessionManagement {
       entry = [key, { context: { ...context }, expires: Date.now() + 5 * 60_000, revision, pluginId, sessions }];
       if (this.nativeSnapshots.size >= 1000) this.nativeSnapshots.delete(this.nativeSnapshots.keys().next().value!);
       this.nativeSnapshots.set(...entry);
+      this.latestNativeSnapshots.set(contextKey, key);
     }
     if (!entry) throw new ManagementError("原生编号已过期，请重新列举");
     const [key, snapshot] = entry;
@@ -463,7 +506,7 @@ export class SessionManagement {
     for (const item of snapshot.sessions) this.currentNative(context, pluginId, item);
     this.checkRevision(revision);
     const lines = snapshot.sessions.slice((currentPage - 1) * 50, currentPage * 50).map((item, index) => `${key}.${(currentPage - 1) * 50 + index + 1} ${item.pluginId} ${displayMetadata(item.id)} ${displayMetadata(item.title)} ${item.updatedAt ?? "未知时间"}${item.complete ? "" : ` 不完整：${item.reasons.map(displayMetadata).join("、") || "目录未完整读取"}`}`);
-    const output = [...lines, `原生目录第${currentPage}页，共${snapshot.sessions.length}项；编号5分钟有效；${displayMetadata(current.provider.limitation)}${snapshot.sessions.length > currentPage * 50 ? `；下一页：/sessions native-list ${pluginId} --page ${currentPage + 1}` : ""}`].join("\n");
+    const output = [...lines, `原生目录第${currentPage}页，共${snapshot.sessions.length}项；编号5分钟有效，可用 /session switch <number> 切换；${displayMetadata(current.provider.limitation)}${snapshot.sessions.length > currentPage * 50 ? `；下一页：/sessions native-list ${pluginId} --page ${currentPage + 1}` : ""}`].join("\n");
     if (output.length > 60_000) throw new ManagementError("原生目录超过60000字符，请缩小来源范围");
     this.audit("原生会话列举", { actor: context.source, count: lines.length, status: "ok" });
     return output;

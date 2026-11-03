@@ -342,6 +342,29 @@ export class PluginManager {
             if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
             if (id === "aun" && !message.agentPlugin) throw new AgentError("AUN 消息必须明确关联 Agent");
             const target = message.agentPlugin || "qwenwork";
+            const sessionCommand = message.text.trim().match(/^\/session(?:[ \t]|$)/);
+            if (sessionCommand) {
+              if (!trustedChannel) { await abortable(message.reply("当前通道不支持历史会话切换", signal), signal); return; }
+              const switchCommand = !message.attachments?.length && message.text.trim().match(/^\/session switch ([1-9]\d*)$/);
+              if (!switchCommand) { await abortable(message.reply("用法：先运行 /sessions native-list <插件ID>，再运行 /session switch <number>", signal), signal); return; }
+              if (message.threadId) { await abortable(message.reply("话题中暂不支持历史会话切换", signal), signal); return; }
+              try {
+                const current = await this.sessions.current(message, target);
+                const result = await this.sessions.switchTo(message, target, async bindingId => {
+                  const activation = await this.sessionManagement.switchNativeSession(switchCommand[1], { source: current.source, sessionId: current.logicalSessionId }, bindingId, target);
+                  if (!activation.supported) throw new Error(`SESSION_SWITCH_REJECTED:${activation.reason}`);
+                  return { text: activation.text, sessionId: activation.sessionId };
+                });
+                signal.throwIfAborted();
+                await abortable(message.reply(result.text, signal), signal);
+              } catch (error) {
+                const reason = error instanceof Error && error.message.startsWith("SESSION_SWITCH_REJECTED:")
+                  ? error.message.slice("SESSION_SWITCH_REJECTED:".length)
+                  : error instanceof Error && /正在执行任务/.test(error.message) ? error.message : "历史会话切换失败，当前活动绑定未更新";
+                await abortable(message.reply(reason, signal), signal);
+              }
+              return;
+            }
             if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
               const current = await this.sessions.current(message, target);
