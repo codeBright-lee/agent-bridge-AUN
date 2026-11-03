@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { AgentOperationError, errorDetails } from "../../agent";
 import type { AgentAttachment, AgentImage, AgentResponse } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
@@ -99,18 +102,19 @@ export const responseImagesScript = `(value) => {
   visit(value); return [...urls];
 }`;
 
-export interface DoubaoArtifact { kind: "image" | "video" | "file"; url?: string; vid?: string; uri?: string; filename?: string; }
+export interface DoubaoArtifact { kind: "image" | "video" | "file"; url?: string; vid?: string; uri?: string; path?: string; workspace?: string; filename?: string; }
 
-// 只读取平台原生产物块，不将正文链接、封面或本地路径当作附件。
-export const responseArtifactsScript = `(value) => {
+// 只读取平台原生产物块；本地文件必须来自当前任务工作区。
+export const responseArtifactsScript = `(value, workspace) => {
   const artifacts = [], seen = new Set(); let pending = false, failed = false;
   const add = (item) => { const key = JSON.stringify(item); if (!seen.has(key)) { seen.add(key); artifacts.push(item); } };
   const visit = (item) => {
     if (Array.isArray(item)) { for (const child of item) visit(child); return; }
     if (!item || typeof item !== 'object') return;
     const type = Number(item.block_type), content = item.content || item.content_obj;
-    if (type === 2074) {
-      for (const creation of (content?.creation_block || content)?.creations || []) {
+    if (type === 2074 || type === 10084) {
+      const creations = type === 10084 ? (content?.rich_media_layout_block?.media || []).map(media => media?.creation).filter(Boolean) : (content?.creation_block || content)?.creations || [];
+      for (const creation of creations) {
         const image = creation.image, video = creation.video;
         if (image?.status === 2 && item.is_finish === true && image.image_ori?.url) add({ kind: 'image', url: image.image_ori.url });
         if (image && (image.status === 1 || item.is_finish === false)) pending = true;
@@ -124,6 +128,13 @@ export const responseArtifactsScript = `(value) => {
       const file = content?.file_block || content;
       if (file?.name && (file.uri || file.url)) {
         if (item.is_finish === true) add({ kind: 'file', filename: file.name, ...(file.uri ? { uri: file.uri } : {}), ...(file.url ? { url: file.url } : {}) });
+        else pending = true;
+      }
+    }
+    if (type === 10019) {
+      const file = content?.file_operation_block;
+      if ((file?.file_type === 'file' || file?.file_type === 'diff') && typeof file.path === 'string' && file.path && typeof workspace === 'string' && workspace) {
+        if (item.is_finish === true) add({ kind: 'file', filename: file.path.split(/[\\/]/).pop(), path: file.path, workspace });
         else pending = true;
       }
     }
@@ -159,6 +170,30 @@ export const currentResponseArtifactsScript = String.raw`(conversationId, questi
 
 export async function downloadDoubaoArtifact(item: DoubaoArtifact, fetchImpl: typeof fetch = fetch, signal?: AbortSignal, budget = MAX_ATTACHMENT_BYTES): Promise<AgentAttachment> {
   const label = item.kind === "image" ? "图片" : item.kind === "video" ? "视频" : "文件";
+  const limit = Math.min(MAX_ATTACHMENT_BYTES, budget);
+  if (limit <= 0) throw new Error("豆包附件总大小过大（上限 64 MiB）");
+  if (item.path) {
+    if (!item.workspace) throw new Error("豆包本地产物缺少任务工作区");
+    const workspace = await realpath(item.workspace);
+    const candidate = isAbsolute(item.path) ? item.path : resolve(workspace, item.path);
+    const filePath = await realpath(candidate);
+    const relativePath = relative(workspace, filePath);
+    if (!relativePath || relativePath === ".." || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) throw new Error("豆包文件不在任务工作区内");
+    const info = await stat(filePath);
+    if (!info.isFile()) throw new Error("豆包本地产物不是普通文件");
+    if (info.size > limit) throw new Error("豆包文件过大（单项上限 32 MiB，总计上限 64 MiB）");
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of createReadStream(filePath)) {
+      size += chunk.byteLength;
+      if (size > limit) throw new Error("豆包文件过大（单项上限 32 MiB，总计上限 64 MiB）");
+      chunks.push(chunk);
+    }
+    if (!size || size !== info.size) throw new Error("豆包本地产物读取不完整");
+    const attachment: AgentAttachment = { kind: "file", data: Buffer.concat(chunks), filename: attachmentFilename(item.filename ?? filePath.split(/[\\/]/).pop() ?? ""), contentType: "application/octet-stream" };
+    validateAttachments([attachment]);
+    return attachment;
+  }
   let url: URL;
   try { url = new URL(item.url ?? ""); } catch { throw new Error(`豆包${label}地址无效`); }
   const trusted = item.kind === "image" ? /^p\d+-flow-imagex-sign\.byteimg\.com$/.test(url.hostname)
@@ -166,8 +201,6 @@ export async function downloadDoubaoArtifact(item: DoubaoArtifact, fetchImpl: ty
     : /^p\d+-flow-sign\.byteimg\.com$/.test(url.hostname);
   if (url.protocol !== "https:" || !trusted || url.username || url.password || (url.port && url.port !== "443")) throw new Error(`豆包${label}地址无效`);
   const filename = item.kind === "file" ? attachmentFilename(item.filename ?? "") : "";
-  const limit = Math.min(MAX_ATTACHMENT_BYTES, budget);
-  if (limit <= 0) throw new Error("豆包附件总大小过大（上限 64 MiB）");
   const response = await fetchImpl(url.href, { redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`下载豆包${label} HTTP ${response.status}`);
   const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
@@ -326,7 +359,9 @@ export class DoubaoCdpClient implements DoubaoClient {
     const body = requestBody(text, target, this.options.botId, this.options.pluginList, uploaded, this.options.mode);
     let attempts = 1;
     const requestId = JSON.parse(body).option.unique_key as string;
-    const deadline = Date.now() + this.options.timeoutMs;
+    let deadline = Date.now() + this.options.timeoutMs;
+    let progressSequence = 0;
+    let recovered = false;
     const recover = async (error: unknown) => {
       this.options.logger?.warn(`豆包 CDP ${this.options.port} 任务连接断开，重连并读取原任务 ${requestId}，不会重复提交：${errorDetails(error)}`);
       // Runtime.evaluate 超时不一定触发 WebSocket close；先丢弃失效 socket，避免 connect() 误判为已连接。
@@ -354,20 +389,34 @@ export class DoubaoCdpClient implements DoubaoClient {
     const submit = async () => {
       try { await this.evaluate(this.options.mode === "chat" ? buildInjection(body) : buildLocalComputerInjection(body)); }
       catch (error) {
-        if (isRecoverableCdpError(error)) await recover(error);
+        if (isRecoverableCdpError(error)) { await recover(error); recovered = true; }
         else throw new AgentOperationError("DOUBAO_SUBMIT_UNKNOWN", "通过 CDP 提交豆包任务（接收状态未知，未重复提交）", error);
       }
     };
     await submit();
-    while (Date.now() < deadline || signal?.aborted) {
+    while (Date.now() < deadline || signal?.aborted || recovered) {
       // 上游取消只结束等待，页面请求结束前继续占用原队列。
-      await sleep(1000, this.closeController.signal);
+      // 重连耗时可能跨过期限，只额外读取一次，避免漏掉断线期间完成的原任务。
+      const finalRead = recovered && Date.now() >= deadline;
+      if (recovered) recovered = false;
+      else await sleep(1000, this.closeController.signal);
       let result: unknown;
-      try { result = await this.evaluate("window.__mab_doubao_result"); }
+      let progress: { requestId?: string; sequence?: number } | undefined;
+      try {
+        result = await this.evaluate("window.__mab_doubao_result");
+        if (typeof result !== "string" && this.options.mode === "local-computer") progress = await this.evaluate("window.__mab_doubao_progress") as typeof progress;
+      }
       catch (error) {
         if (!isRecoverableCdpError(error)) throw new AgentOperationError("DOUBAO_CDP_READ_FAILED", "通过 CDP 读取豆包任务结果", error);
+        if (finalRead && !signal?.aborted) break;
         await recover(error);
+        recovered = true;
         continue;
+      }
+      // 只按本轮新流事件续期，反复读取同一快照不能延长等待。
+      if (progress?.requestId === requestId && typeof progress.sequence === "number" && Number.isSafeInteger(progress.sequence) && progress.sequence > progressSequence) {
+        progressSequence = progress.sequence;
+        deadline = Date.now() + this.options.timeoutMs;
       }
       if (typeof result !== "string") continue;
       const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean };
@@ -394,9 +443,9 @@ export class DoubaoCdpClient implements DoubaoClient {
         if (current.pending || !current.artifacts.length || (parsed.expectVideo && !current.artifacts.some(item => item.kind === "video"))) continue;
         artifacts = [...artifacts, ...current.artifacts];
       }
-      const unique = [...new Map(artifacts.map(item => [`${item.kind}:${item.vid || item.uri || item.url}`, item])).values()];
+      const unique = [...new Map(artifacts.map(item => [`${item.kind}:${item.path || item.vid || item.uri || item.url}`, item])).values()];
       if (unique.length > MAX_ATTACHMENTS) throw new Error("豆包单条消息最多返回 8 个附件");
-      const resolved = unique.some(item => !item.url) ? await this.evaluate(buildResolveArtifactsInjection(unique), true) as DoubaoArtifact[] : unique;
+      const resolved = unique.some(item => !item.url && !item.path) ? await this.evaluate(buildResolveArtifactsInjection(unique), true) as DoubaoArtifact[] : unique;
       const output: AgentAttachment[] = []; let total = 0;
       for (const item of resolved) {
         const downloaded = await downloadDoubaoArtifact(item, this.options.fetchImpl, requestSignal, MAX_TOTAL_ATTACHMENT_BYTES - total);
@@ -459,7 +508,7 @@ function buildResolveArtifactsInjection(artifacts: DoubaoArtifact[]): string {
     const requestUrl = window.__mab_doubao_request_url;
     const result = [];
     for (const item of ${JSON.stringify(artifacts)}) {
-      if (item.url) { result.push(item); continue; }
+      if (item.url || item.path) { result.push(item); continue; }
       const path = item.kind === 'video' ? '/samantha/video/get_play_info' : '/alice/message/get_file_url';
       const url = new URL(requestUrl);
       if (url.origin !== 'https://www.doubao.com') throw new Error('豆包产物接口地址无效');

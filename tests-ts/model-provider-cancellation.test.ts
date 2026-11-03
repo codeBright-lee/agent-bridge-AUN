@@ -102,6 +102,7 @@ test("豆包取消后的空 SSE 终态释放队列，下一轮不会接到前轮
   client.connect = async () => undefined;
   client.close = () => assert.fail("取消不应关闭桌面连接");
   client.evaluate = async (expression: string) => {
+    if (expression === "window.__mab_doubao_progress") return undefined;
     if (expression !== "window.__mab_doubao_result") { requests++; return "started"; }
     if (requests === 1) return finished ? JSON.stringify({ ok: true, reply: "", pending: false, conversationId: "123" }) : null;
     return JSON.stringify({ ok: true, reply: "只属于下一轮的回复", conversationId: "456" });

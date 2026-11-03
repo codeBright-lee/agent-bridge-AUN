@@ -72,10 +72,10 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
   switch (name as ToolName) {
     case "agents_list": {
       const agents = await management.listAgents();
-      return allowedAgents && !allowedAgents.includes("*") ? agents.map((agent) => allowedAgents.includes(agent.id) ? agent : { ...agent, callable: false, reason: "未加入个人助理 Agent 白名单" }) : agents;
+      return allowedAgents?.length && !allowedAgents.includes("*") ? agents.map((agent) => allowedAgents.includes(agent.id) ? agent : { ...agent, callable: false, reason: "未加入个人助理 Agent 白名单" }) : agents;
     }
     case "agents_call": {
-      if (allowedAgents && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.id))) throw new Error("目标 Agent 未加入个人助理白名单");
+      if (allowedAgents?.length && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.id))) throw new Error("目标 Agent 未加入个人助理白名单");
       const result = await management.callAgent(String(args.id), String(args.task));
       if (runtime.executionVerified) runtime.executionVerified.value = true;
       return {
@@ -114,7 +114,7 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       return runtime.remoteAbility.getRequest(providerAid, String(args.requestId));
     }
     case "coordination_dispatch": {
-      if ((!allowedAgents?.includes("*") && !allowedAgents?.includes(String(args.agentId))) || !runtime.selfAid) throw new Error("目标 Agent 未加入个人助理白名单");
+      if (!allowedAgents || (allowedAgents.length > 0 && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.agentId))) || !runtime.selfAid) throw new Error("目标 Agent 未加入个人助理白名单");
       const abilities = await management.listAgents();
       const agent = abilities.find((item) => item.id === args.agentId && item.callable && item.aids.includes(String(args.aid)));
       if (!agent) throw new Error("目标 Agent/AID 当前不可派活");

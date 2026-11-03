@@ -6,6 +6,8 @@
     const logsNode = node("#logs");
     const logsEmpty = node("#logs-empty");
     const logsPageNode = node("#logs-page");
+    const logsLevelNode = node("#logs-level");
+    const logsQueryNode = node("#logs-query");
     const errorNode = node("#error");
     const pairCodeNode = node("#pair-code");
     const packageSearchNode = node("#package-search");
@@ -428,8 +430,8 @@
         node("#assistant-api-key").value = "";
         node("#assistant-api-key").placeholder = config.apiKey ? "已配置，留空保留" : "可选，本地免认证服务可留空";
         node("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
-        node("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
-        node("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+        node("#assistant-allowed-peers").value = config.allowedPeers?.includes("*") ? "" : (config.allowedPeers ?? []).join("\n");
+        node("#assistant-allowed-agents").value = config.allowedAgents?.includes("*") ? "" : (config.allowedAgents ?? []).join("\n");
         node("#assistant-skills-enabled").checked = config.skills?.enabled ?? true;
         node("#assistant-skills-learn-mode").value = config.skills?.learnMode ?? "draft";
         node("#assistant-skills-read-dirs").value = (config.skills?.readDirs ?? []).join("\n");
@@ -463,7 +465,8 @@
         if (timeoutMs !== Number(assistantOriginal.timeoutMs ?? 120000))
             body.timeoutMs = timeoutMs;
         for (const [field, selector] of [["allowedPeers", "#assistant-allowed-peers"], ["allowedAgents", "#assistant-allowed-agents"]]) {
-            const values = [...new Set(node(selector).value.split(/[\s,，]+/).filter(Boolean))];
+            const entries = [...new Set(node(selector).value.split(/[\s,，]+/).filter(Boolean))];
+            const values = entries.includes("*") ? [] : entries;
             if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field]))
                 body[field] = values;
         }
@@ -525,7 +528,12 @@
             logsNode.append(row);
         }
     }
-    async function loadLogs(page = logPage) { renderLogs(await request(`/api/logs?page=${page}&pageSize=100`)); }
+    async function loadLogs(page = logPage) {
+        const params = new URLSearchParams({ page: String(page), pageSize: "100", level: logsLevelNode.value });
+        if (logsQueryNode.value.trim())
+            params.set("q", logsQueryNode.value.trim());
+        renderLogs(await request(`/api/logs?${params}`));
+    }
     for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
         node(`#${tabId}`).onclick = () => {
             for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
@@ -538,6 +546,10 @@
         };
     }
     node("#logs-refresh").onclick = () => void loadLogs().catch((cause) => error(String(cause)));
+    node("#logs-search").onclick = () => void loadLogs(1).catch((cause) => error(String(cause)));
+    logsLevelNode.onchange = () => void loadLogs(1).catch((cause) => error(String(cause)));
+    logsQueryNode.onkeydown = event => { if (event.key === "Enter")
+        void loadLogs(1).catch((cause) => error(String(cause))); };
     node("#logs-prev").onclick = () => { if (logPage > 1)
         void loadLogs(logPage - 1).catch((cause) => error(String(cause))); };
     node("#logs-next").onclick = () => { if (logHasNext)

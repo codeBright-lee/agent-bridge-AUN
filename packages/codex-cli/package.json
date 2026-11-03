@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-codex-cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "mu-agent-bridge 的本地 Codex CLI 独立插件，沿用 CLI 默认模型与登录。",
   "keywords": [
     "mu-agent-bridge-plugin",

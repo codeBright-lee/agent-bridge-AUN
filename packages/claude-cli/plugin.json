@@ -1,6 +1,6 @@
 {
   "id": "claude-cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "agent",
   "executionMode": "cli",
   "displayName": "Claude Code CLI",

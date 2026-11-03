@@ -1,18 +1,27 @@
 import { execFile } from "node:child_process";
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
-import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
+import { abortable, AgentOperationError, errorDetails, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginDeactivateOptions } from "../../plugin";
-import { findWindowsExecutable, restartOwnedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
+import { createReadinessAbility } from "./ability";
+
+export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data")): Promise<string | undefined> {
+  const runtime = join(root, "sandbox_runtime");
+  try { await stat(runtime); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+  const target = `${runtime}.bad-${Date.now()}`;
+  await rename(runtime, target);
+  return target;
+}
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.32",
+  version: "1.0.36",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -37,6 +46,7 @@ const doubaoLoginEntries = [
   "Default/Remote_State",
   "Default/Remote_State_Aha_Chromium",
 ];
+
 
 function runRobocopy(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => execFile("robocopy.exe", args, { windowsHide: true }, error => {
@@ -103,6 +113,7 @@ async function copyDoubaoLoginState(target: string): Promise<void> {
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
+  readonly abilities = [createReadinessAbility(() => this.health())];
   get modelProvider() {
     if (!this.client?.complete || !this.client.createSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
@@ -123,7 +134,12 @@ export class DoubaoPlugin {
   private disposer?: () => void;
   private reconnect?: () => Promise<void>;
   private ownedProcess?: ManagedDesktopProcess;
+  private sandboxRecovery?: Promise<void>;
+  private sandboxRecoveryConfig?: Readonly<Record<string, unknown>>;
+  private sandboxRecoveryPorts?: Readonly<Record<string, number>>;
   async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+    this.sandboxRecoveryConfig = context.config;
+    this.sandboxRecoveryPorts = context.runtime?.ports;
     this.dataDir = context.dataDir;
     const skillDirs = context.config.skillDirs ?? [];
     if (!Array.isArray(skillDirs) || skillDirs.length > 8 || !skillDirs.every(dir => typeof dir === "string" && dir.trim() && !dir.includes("\0") && isAbsolute(dir) && normalize(dir) === dir)) throw new Error("豆包技能目录须为规范绝对路径且最多 8 个");
@@ -223,6 +239,32 @@ export class DoubaoPlugin {
     if (!this.client.connected()) await this.reconnect!();
   }
 
+  private async recoverSandboxRuntime(): Promise<void> {
+    if (this.sandboxRecovery) return this.sandboxRecovery;
+    this.sandboxRecovery = (async () => {
+      if (process.platform !== "win32" || !this.client || this.injectedClient) throw new Error("豆包沙盒恢复仅支持托管 Windows 客户端");
+      const executable = await findWindowsExecutable("Doubao.exe", typeof this.sandboxRecoveryConfig?.executablePath === "string" ? this.sandboxRecoveryConfig.executablePath : undefined);
+      if (!executable) throw new Error("未找到 Doubao.exe，无法恢复沙盒运行时");
+      const port = resolveRuntimePort(this.sandboxRecoveryConfig ?? {}, { ports: this.sandboxRecoveryPorts }, "doubao", "DOUBAO_CDP_PORT", 9227);
+      await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+      this.ownedProcess = undefined;
+      await terminateWindowsDesktop(executable);
+      const runtimeRoot = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data");
+      await quarantineDoubaoSandboxRuntime(runtimeRoot);
+      await restartOwnedAndWait(undefined, executable, [`--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), 30_000, child => { this.ownedProcess = child; });
+    })().finally(() => { this.sandboxRecovery = undefined; });
+    return this.sandboxRecovery;
+  }
+
+  private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string): Promise<AgentResponse> {
+    try { return await client.complete!(text, signal, attachments, conversationId); }
+    catch (error) {
+      if (this.injectedClient || this.sandboxRecoveryConfig?.mode === "chat" || !/450172|NativeSandboxError|sandbox is unavailable/i.test(errorDetails(error))) throw error;
+      await this.recoverSandboxRuntime();
+      return client.complete!(text, signal, attachments, conversationId);
+    }
+  }
+
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
       await this.ensureConnected();
@@ -231,7 +273,7 @@ export class DoubaoPlugin {
       const task = await this.skillTask(request.task);
       if (!client.complete) return { text: await client.direct(task, request.signal) };
       const conversationId = request.sessionId ? this.bindings.get(request.sessionId) ?? "" : undefined;
-      const response = await client.complete(task, request.signal, request.attachments, conversationId);
+      const response = await this.completeWithSandboxRecovery(client, task, request.signal, request.attachments, conversationId);
       if (!request.sessionId) return response;
       if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");
       await this.remember(request.sessionId, response.sessionId);
@@ -260,7 +302,7 @@ export class DoubaoPlugin {
         if (!client?.complete) throw new Error("豆包客户端不支持模型调用");
         stage = "等待豆包模型生成（generate）";
         // 空服务端标识会原子创建独立会话，无需切换用户桌面页面。
-        const response = await client.complete(request.prompt, request.signal, undefined, this.bindings.get(request.sessionId) ?? "");
+        const response = await this.completeWithSandboxRecovery(client, request.prompt, request.signal, undefined, this.bindings.get(request.sessionId) ?? "");
         if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");
         await this.remember(request.sessionId, response.sessionId);
         return { text: response.text };

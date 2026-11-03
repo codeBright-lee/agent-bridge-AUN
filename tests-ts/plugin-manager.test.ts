@@ -78,6 +78,131 @@ test("npm 显式 ID、清单和请求版本必须匹配", { skip: process.platfo
   });
 });
 
+test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空列表", { skip: process.platform === "win32" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "mab-plugin-ability-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    for (const [id, type, entry] of [
+      ["aun", "channel", "module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.__mabAbilityContext=c},deactivate:async()=>{},health:async()=>({status:'ready'})};"],
+      ["sample", "agent", `const definition={contract_revision:'1',path:'agent/status/readiness',name:'就绪状态',summary:'读取 Agent 就绪状态',params_schema:{type:'object',properties:{wait:{type:'boolean'}},additionalProperties:false},result_schema:{type:'object'},effects:['state.read'],auth_required:true,require_confirm:true,idempotency:'keyed',allowed_modes:['explicit'],aggregation:'none',dedupe_retention_seconds:86400};module.exports={manifest:require('./plugin.json'),abilities:[{definition,handler:async(params,context)=>params.wait?await new Promise((resolve,reject)=>{globalThis.__mabAbilityStarted=true;context.signal.addEventListener('abort',()=>reject(context.signal.reason),{once:true})}):({status:'ready',params,providerAid:context.providerAid})}],activate:async c=>{globalThis.__mabSampleContext=c},deactivate:async()=>{},health:async()=>{if(globalThis.__mabHealthGate){globalThis.__mabHealthStarted=true;await globalThis.__mabHealthGate}return {status:globalThis.__mabSampleHealth??'ready'}},handle:async()=>({text:'ok'})};`],
+      ["legacy", "agent", "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'ok'})};"],
+    ] as const) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: type === "channel" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), entry);
+    }
+    await manager.discover(); await manager.start("sample"); await manager.start("legacy"); await manager.start("aun");
+    await manager.saveConfig("aun", { bindings: { "owner.agentid.cn": "sample", "other.agentid.cn": "legacy" } });
+    const context = (globalThis as any).__mabAbilityContext;
+    const sampleContext = (globalThis as any).__mabSampleContext;
+    await assert.rejects(sampleContext.listPluginAbilities("sample", "owner.agentid.cn"), /只能由 AUN/);
+    assert.equal(context.pluginVersion("sample"), "1.0.0");
+    assert.equal(context.pluginVersion("missing"), undefined);
+    const abilities = await context.listPluginAbilities("sample", "owner.agentid.cn");
+    assert.equal(abilities[0].path, "agent/status/readiness");
+    assert.equal(abilities[0].contract_revision, "1");
+    abilities[0].name = "已篡改";
+    assert.equal((await context.listPluginAbilities("sample", "owner.agentid.cn"))[0].name, "就绪状态");
+    assert.deepEqual(await context.listPluginAbilities("legacy", "other.agentid.cn"), []);
+    assert.deepEqual(await context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "owner.agentid.cn" }), { status: "ready", params: {}, providerAid: "owner.agentid.cn" });
+    await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "other.agentid.cn" }), /未绑定|关联/);
+    await assert.rejects(context.callPluginAbility("sample", "unknown/path", {} , { providerAid: "owner.agentid.cn" }), /未声明|不存在/);
+    const ability = (manager.get("sample")!.instance as any).abilities[0];
+    (globalThis as any).__mabSampleHealth = "degraded";
+    assert.deepEqual(await context.listPluginAbilities("sample", "owner.agentid.cn"), [], "record.ready 时 health.degraded 不能进入在线能力列表");
+    (globalThis as any).__mabSampleHealth = "ready";
+    const sampleInstance = manager.get("sample")!.instance!;
+    const originalHealth = sampleInstance.health;
+    sampleInstance.health = async () => { throw new Error("健康状态暂不可读"); };
+    assert.deepEqual(await context.listPluginAbilities("sample", "owner.agentid.cn"), []);
+    sampleInstance.health = originalHealth;
+    ability.definition.contract_revision = "";
+    await assert.rejects(context.listPluginAbilities("sample", "owner.agentid.cn"), /contract_revision/);
+    ability.definition.contract_revision = "1";
+    const pending = context.callPluginAbility("sample", "agent/status/readiness", { wait: true }, { providerAid: "owner.agentid.cn" });
+    pending.catch(() => undefined);
+    const startDeadline = Date.now() + 1_000;
+    while (!(globalThis as any).__mabAbilityStarted && Date.now() < startDeadline) await new Promise(resolve => setImmediate(resolve));
+    assert.equal((globalThis as any).__mabAbilityStarted, true, "Ability handler 应已启动");
+    await manager.reload("aun");
+    await assert.rejects(pending, /Ability 上下文已撤销/);
+    await assert.rejects(context.listPluginAbilities("sample", "owner.agentid.cn"), /Ability 上下文已撤销/);
+    const originalConfig = manager.config.bind(manager);
+    let releaseConfig!: () => void;
+    const configGate = new Promise<void>(resolve => { releaseConfig = resolve; });
+    let configStarted!: () => void;
+    const configEntered = new Promise<void>(resolve => { configStarted = resolve; });
+    manager.config = async id => { if (id === "aun") { configStarted(); await configGate; } return originalConfig(id); };
+    try {
+      const newContext = (globalThis as any).__mabAbilityContext;
+      const reading = newContext.listPluginAbilities("sample", "owner.agentid.cn");
+      reading.catch(() => undefined);
+      await configEntered;
+      await manager.reload("sample");
+      releaseConfig();
+      await assert.rejects(reading, /插件实例已改变/);
+    } finally { manager.config = originalConfig; releaseConfig(); }
+    let releaseHealth!: () => void;
+    (globalThis as any).__mabHealthGate = new Promise<void>(resolve => { releaseHealth = resolve; });
+    const currentAunContext = (globalThis as any).__mabAbilityContext;
+    const healthRead = currentAunContext.listPluginAbilities("sample", "owner.agentid.cn");
+    healthRead.catch(() => undefined);
+    const healthDeadline = Date.now() + 1_000;
+    while (!(globalThis as any).__mabHealthStarted && Date.now() < healthDeadline) await new Promise(resolve => setImmediate(resolve));
+    assert.equal((globalThis as any).__mabHealthStarted, true, "health 检查应已开始");
+    await manager.reload("sample");
+    releaseHealth();
+    await assert.rejects(healthRead, /Ability 上下文已撤销/);
+    let handlerCalls = 0;
+    (manager.get("sample")!.instance!.abilities![0] as any).handler = async () => { handlerCalls++; return { status: "ready" }; };
+    let authorized = true;
+    const revoked = Object.assign(new Error("Ability 发布授权已撤销"), { code: "publication_changed" });
+    let releaseAuthorizationConfig!: () => void;
+    const authorizationConfigGate = new Promise<void>(resolve => { releaseAuthorizationConfig = resolve; });
+    let authorizationConfigStarted!: () => void;
+    const authorizationConfigEntered = new Promise<void>(resolve => { authorizationConfigStarted = resolve; });
+    manager.config = async id => { if (id === "aun") { authorizationConfigStarted(); await authorizationConfigGate; } return originalConfig(id); };
+    try {
+      const revokedCall = currentAunContext.callPluginAbility("sample", "agent/status/readiness", {}, {
+        providerAid: "owner.agentid.cn",
+        beforeStart: () => { if (!authorized) throw revoked; },
+      });
+      revokedCall.catch(() => undefined);
+      await authorizationConfigEntered;
+      authorized = false;
+      releaseAuthorizationConfig();
+      await assert.rejects(revokedCall, error => error === revoked);
+      assert.equal(handlerCalls, 0, "前置异步检查期间撤销授权后不能执行 handler");
+    } finally { manager.config = originalConfig; releaseAuthorizationConfig(); }
+    const expiresAt = Date.now() + 1_000;
+    let clock = expiresAt - 500;
+    t.mock.method(Date, "now", () => clock);
+    let releaseDeadlineConfig!: () => void;
+    const deadlineConfigGate = new Promise<void>(resolve => { releaseDeadlineConfig = resolve; });
+    let deadlineConfigStarted!: () => void;
+    const deadlineConfigEntered = new Promise<void>(resolve => { deadlineConfigStarted = resolve; });
+    manager.config = async id => { if (id === "aun") { deadlineConfigStarted(); await deadlineConfigGate; } return originalConfig(id); };
+    try {
+      const expiredCall = currentAunContext.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "owner.agentid.cn", expiresAt });
+      expiredCall.catch(() => undefined);
+      await deadlineConfigEntered;
+      clock = expiresAt + 1;
+      releaseDeadlineConfig();
+      await assert.rejects(expiredCall, (error: any) => error.code === "message_expired");
+      assert.equal(handlerCalls, 0, "跨过截止时间后不能执行 handler");
+    } finally { manager.config = originalConfig; releaseDeadlineConfig(); }
+  } finally {
+    for (const id of ["aun", "sample", "legacy"]) if (manager.get(id)?.instance) await manager.stop(id);
+    delete (globalThis as any).__mabAbilityContext;
+    delete (globalThis as any).__mabSampleContext;
+    delete (globalThis as any).__mabAbilityStarted;
+    delete (globalThis as any).__mabSampleHealth;
+    delete (globalThis as any).__mabHealthGate;
+    delete (globalThis as any).__mabHealthStarted;
+    await manager.logs.flush(); await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("目录发现校验显式 ID 并保留不同来源的现有插件", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-package-source-"));
   const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });
@@ -722,14 +847,14 @@ test("管理能力只由 AUN ingress 签发并逐次校验白名单，重载后�
     const pendingRequest = ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "撤权竞态", agentPlugin: "personal-assistant", reply: async () => undefined });
     await managementReady;
     // 直接更新配置以验证逐次授权检查，不依赖配置保存触发的插件重载。
-    await writeFile(join(root, "state", "personal-assistant", "config.json"), JSON.stringify({ allowedPeers: [], allowedAgents: ["target"] }));
+    await writeFile(join(root, "state", "personal-assistant", "config.json"), JSON.stringify({ allowedPeers: ["other.agentid.cn"], allowedAgents: ["target"] }));
     try {
       await assert.rejects((globalThis as any).managementRequest.management.getCaller(), /无权/);
     } finally { (globalThis as any).managementContinue(); }
     await pendingRequest;
     assert.match((globalThis as any).managementDenied, /无权/);
     delete (globalThis as any).managementPause;
-    await manager.saveConfig("personal-assistant", { allowedPeers: [], allowedAgents: ["target"] });
+    await manager.saveConfig("personal-assistant", { allowedPeers: ["other.agentid.cn"], allowedAgents: ["target"] });
     let unauthorizedReply = "";
     await ingress.publish({ channel: "aun", peerId: "admin.agentid.cn", text: "再次请求", agentPlugin: "personal-assistant", reply: async (text: string) => { unauthorizedReply = text; } });
     assert.equal(unauthorizedReply, "untrusted");
@@ -1123,7 +1248,7 @@ test("限制模式下归档只信任真实通道，管理命令不会执行 Agen
     await assert.rejects((globalThis as any).historyIngress_fake.publish(message("伪造")), /通道|来源/);
     await ingress.publish(message("默认不归档"));
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
-    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [] });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [] });
     await ingress.publish(message("正文", "peer", "same-message"));
     await ingress.publish(message("正文", "peer", "same-message"));
     const archived = (await manager.sessionManagement.archive.listSessions()).sessions;
@@ -1138,7 +1263,7 @@ test("限制模式下归档只信任真实通道，管理命令不会执行 Agen
     await ingress.publish(message("最近 4 小时有哪些话题", "admin"));
     assert.match(replies.at(-1)!, /无权/);
     assert.equal((globalThis as any).historyCalls, before);
-    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources: [archived[0].source] }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const ref = replies.at(-1)!.split("\n")[0].split(" ")[0];
     await ingress.publish(message(`/sessions summary --from ${ref} 比较内容`, "admin"));
@@ -1152,7 +1277,7 @@ test("限制模式下归档只信任真实通道，管理命令不会执行 Agen
     await ingress.publish(message("/sessions list", "admin"));
     assert.ok(!replies.at(-1)!.includes("agent2"));
     const sources = (await manager.sessionManagement.archive.listSessions()).sessions.map(item => item.source);
-    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
+    await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: ["history-admin.agentid.cn"], grants: [{ managerSource: admin.source, managerSessionId: admin.logicalSessionId, sources }], summarizer: { endpoint: `http://127.0.0.1:${(summaryServer.address() as any).port}/v1/chat/completions`, model: "read-only" } });
     await ingress.publish(message("/sessions list", "admin"));
     const refs = replies.at(-1)!.split("\n").filter(line => /^[a-f0-9]{12}\./.test(line)).map(line => line.split(" ")[0]);
     assert.equal(refs.length, 2);
@@ -1183,7 +1308,7 @@ test("原生provider从已加载实例发现，失败命令不回退Agent且重�
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
       await writeFile(join(dir, "index.js"), id === "aun"
         ? "module.exports={activate:async(c)=>{globalThis.nativeIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready'})};"
-        : `module.exports={sessionHistory:{scope:'native:local',mode:'current',limitation:'仅当前会话',listSessions:async()=>{if(globalThis.nativeFailure)throw new Error('secret');return {supported:true,sessions:[{id:'one',title:'原生标题'}],complete:false,missingReasons:['仅当前会话'],readAt:new Date().toISOString()}},readSession:async()=>({supported:true,session:{id:'one',title:'原生标题'},turns:[{role:'user',text:'原生正文'}],complete:false,missingReasons:['时间未知'],readAt:new Date().toISOString()})},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>{globalThis.nativeHandleCalls=(globalThis.nativeHandleCalls||0)+1;return {text:'普通回复'}}};`);
+        : `module.exports={sessionHistory:{scope:'native:local',mode:'current',limitation:'仅当前会话',listSessions:async()=>{if(globalThis.nativeFailure)throw new Error('secret');return {supported:true,sessions:[{id:'one',title:'原生标题'}],complete:false,missingReasons:['仅当前会话'],readAt:new Date().toISOString()}},readSession:async()=>({supported:true,session:{id:'one',title:'原生标题'},turns:[{role:'user',text:'原生正文'}],complete:false,missingReasons:['时间未知'],readAt:new Date().toISOString()}),activateSession:async({sessionId,bindingId})=>({supported:true,session:{id:sessionId,title:'原生标题'},turns:[{role:'user',text:'切回历史问题'},{role:'assistant',text:'切回历史回答'}],complete:false,missingReasons:['仅显示可见内容'],readAt:new Date().toISOString()})},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async(request)=>{globalThis.nativeHandleCalls=(globalThis.nativeHandleCalls||0)+1;globalThis.nativeLastSessionId=request.sessionId;return {text:'普通回复'}}};`);
     }
     await manager.discover(); for (const id of ids) await manager.start(id);
     assert.deepEqual(manager.sessionManagement.providers(), [{ pluginId: "native", scope: "native:local", mode: "current", limitation: "仅当前会话", status: "ready" }]);
@@ -1196,17 +1321,26 @@ test("原生provider从已加载实例发现，失败命令不回退Agent且重�
     const ref = replies.at(-1)!.match(/[a-f0-9]{12}\.1/)![0];
     await ingress.publish(message(`/sessions native-show ${ref}`));
     assert.match(replies.at(-1)!, /原生正文/);
+    await ingress.publish(message("/session switch 1"));
+    assert.match(replies.at(-1)!, /切换成功/);
+    assert.match(replies.at(-1)!, /切回历史问题/);
+    assert.match(replies.at(-1)!, /切回历史回答/);
+    const switched = await manager.sessions.current(message(""), "native");
+    assert.notEqual(switched.logicalSessionId, current.logicalSessionId);
+    assert.equal((await manager.sessions.list()).length, 2);
+    await ingress.publish(message("继续历史任务"));
+    assert.equal((globalThis as any).nativeLastSessionId, switched.sessionId);
     await manager.reload("native");
     await ingress.publish(message(`/sessions native-show ${ref}`));
     assert.match(replies.at(-1)!, /编号失效/);
     (globalThis as any).nativeFailure = true;
     await ingress.publish(message("/sessions native-list native"));
     assert.ok(!replies.at(-1)!.includes("secret"));
-    assert.equal((globalThis as any).nativeHandleCalls, undefined);
+    assert.equal((globalThis as any).nativeHandleCalls, 1);
     assert.equal((await manager.sessionManagement.archive.listSessions()).sessions.length, 0);
   } finally {
     for (const id of ids) if (manager.get(id)?.instance) await manager.stop(id);
-    for (const key of ["nativeIngress", "nativeFailure", "nativeHandleCalls"]) delete (globalThis as any)[key];
+    for (const key of ["nativeIngress", "nativeFailure", "nativeHandleCalls", "nativeLastSessionId"]) delete (globalThis as any)[key];
     await rm(root, { recursive: true, force: true });
   }
 });

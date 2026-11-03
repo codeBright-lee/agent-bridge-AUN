@@ -43,7 +43,7 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 `AGENT_BRIDGE_PLUGINS_DIR`、`AGENT_BRIDGE_STATE_DIR`。默认插件目录是仓库的 `plugins/`，状态目录
 是 Windows 的 `%APPDATA%\agent-bridge\state`。
 
-跨会话读取默认 `allowFrom: ["*"]`，允许所有 Peer 查询本机各来源的 AUN/飞书归档和插件已提供的原生历史，可通过独立无工具端点总结。归档采集默认关闭；读取范围仍受各插件历史能力限制。个人助理也默认接受所有 Peer、允许调用所有已就绪的普通 Agent；需要限制时可配置名单。配置与 `/sessions` 命令见[跨会话读取说明](docs/cross-session-reading.md)。
+跨会话读取默认 `allowFrom: []`（白名单留空），允许所有 Peer 查询本机各来源的 AUN/飞书归档和插件已提供的原生历史，可通过独立无工具端点总结。归档采集默认关闭；读取范围仍受各插件历史能力限制。个人助理也默认接受所有 Peer、允许调用所有已就绪的普通 Agent；需要限制时可配置名单。配置与 `/sessions` 命令见[跨会话读取说明](docs/cross-session-reading.md)。
 
 ## npm 插件
 
@@ -86,7 +86,7 @@ abweb 插件目录从 npm 搜索带 `mu-agent-bridge-plugin` 关键词的包，�
 
 `workbuddy` 插件包名为 `agent-bridge-workbuddy`，显式关联后按对端保持会话。默认问答使用独立的 `@tencent-ai/codebuddy-code` CLI，须单独登录；没有 CLI 时使用桌面端 CDP。CLI 未登录时不会自动切换到桌面账号。个人助理选择 WorkBuddy 桌面模型来源时请设置 `transport: "cdp"`。
 
-`zcode` 插件包名为 `agent-bridge-zcode`，通过 ZCode v4 桌面端 CDP 收发文本。请先从交互桌面以 `--remote-debugging-port=9231` 启动 ZCode；默认端口为 `9231`，可在插件配置设置 `cdpPort`，或使用 `ZCODE_CDP_PORT` 覆盖。插件保护未发送的草稿，不自动启动或重启桌面；启动和会话说明见 [插件文档](packages/zcode/README.md)。
+`zcode` 插件包名为 `agent-bridge-zcode`，通过 ZCode v4 桌面端 CDP 收发文本。Windows 后台启动或重载插件时，会自动从注册信息和开始菜单查找并带 CDP 参数启动 ZCode；默认端口为 `9231`，可在插件配置设置 `cdpPort`，或使用 `ZCODE_CDP_PORT` 覆盖。插件保护未发送的草稿；已人工启动但未开启 CDP 时，请先从托盘退出再重载。启动参数和会话说明见 [插件文档](packages/zcode/README.md)。
 
 插件仍在 daemon 的同一个 Node.js 进程内运行。修改插件入口依赖后应重启 daemon，避免模块缓存
 影响新代码。

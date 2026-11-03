@@ -9,6 +9,7 @@ import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, launchAndWait, terminateWindowsDesktop } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
+import { createReadinessAbility } from "./ability";
 
 
 export interface QwenworkManifest {
@@ -25,7 +26,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.27",
+  version: "1.0.28",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -79,6 +80,7 @@ function validModelSessionId(value: unknown): value is string {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
+  readonly abilities = [createReadinessAbility(() => this.health())];
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
@@ -218,7 +220,6 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
-    if (this.recovery) await this.recovery;
     if (this.state === "stopped" || (!this.relayTarget && !this.client)) throw new Error("qwenwork 插件未就绪");
     return this.enqueueTask(() => this.completeRequest(request));
   }
@@ -229,8 +230,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (!sessionId) throw new Error("千问办公新会话缺少 sessionId");
     if (this.busy || this.recovery) throw new Error("千问办公当前忙，无法创建新会话");
     if (!this.client?.createSession) throw new Error("千问办公当前传输不支持新建会话");
-    if (!this.client.connected()) throw new Error("千问办公 CDP 未连接");
     return this.enqueueTask(async () => {
+      await this.ensureConnected();
       await this.client!.createSession!(request.name);
       return { text: "千问办公已创建新会话", sessionId };
     });
@@ -243,7 +244,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
     if (!this.client) throw new Error("qwenwork 插件未就绪");
     try {
-      if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
+      await this.ensureConnected(signal);
       const reply = this.client.complete ? (await this.client.complete(prompt, timeoutMs, signal, undefined, undefined, onMessage)).text : await this.client.direct(prompt, timeoutMs, signal);
       if (isQwenApiUnavailableReply(reply)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
@@ -251,7 +252,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.message = "";
       return reply;
     } catch (error) {
-      if (!signal?.aborted) {
+      if (!this.stopped && !signal?.aborted) {
         this.message = error instanceof Error ? error.message : String(error);
         this.failures = this.client.connected() ? 0 : 2;
         this.state = "degraded";
@@ -266,7 +267,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
     if (!this.client) throw new Error("qwenwork 插件未就绪");
     try {
-      if (!this.client.connected()) throw new Error("千问 CDP 已断开，等待空闲后自动恢复");
+      if (modelRequest && !this.client.connected()) throw new Error("千问 CDP 已断开，模型请求不会启动或重启桌面");
+      if (!modelRequest) await this.ensureConnected(request.signal);
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete
@@ -278,7 +280,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.message = "";
       return response;
     } catch (error) {
-      if (!request.signal?.aborted && !modelRequest) {
+      if (!this.stopped && !request.signal?.aborted && !modelRequest) {
         this.message = error instanceof Error ? error.message : String(error);
         this.failures = this.client.connected() ? 0 : 2;
         this.state = "degraded";
@@ -383,8 +385,22 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   private async recover(): Promise<void> {
-    if (this.recovery) return this.recovery;
     if (this.stopped || this.busy) return;
+    try { await this.reconnect(); }
+    catch { /* 失败已记录，留待下次空闲检查。 */ }
+  }
+
+  private async ensureConnected(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.stopped || !this.client) throw new Error("qwenwork 插件未就绪");
+    await this.reconnect();
+    signal?.throwIfAborted();
+    if (this.stopped) throw new Error("qwenwork 插件未就绪");
+  }
+
+  private async reconnect(): Promise<void> {
+    if (this.recovery) return this.recovery;
+    if (this.stopped) return;
     const client = this.client;
     if (!client || client.connected()) return;
     this.recovery = (async () => {
@@ -400,10 +416,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.restarts += 1;
       this.context?.logger?.info("千问 CDP 自动重连成功", { restarts: this.restarts });
     })().catch((error) => {
-      if (this.stopped) return;
-      this.state = "failed";
-      this.message = error instanceof Error ? error.message : String(error);
-      this.context?.logger?.error(`千问 CDP 重连失败，桌面未重启，下次空闲检查重试：${this.message}`);
+      if (!this.stopped) {
+        this.state = "failed";
+        this.message = error instanceof Error ? error.message : String(error);
+        this.context?.logger?.error(`千问 CDP 重连失败，桌面未重启，下次空闲检查重试：${this.message}`);
+      }
+      throw error;
     }).finally(() => { this.recovery = undefined; });
     return this.recovery;
   }

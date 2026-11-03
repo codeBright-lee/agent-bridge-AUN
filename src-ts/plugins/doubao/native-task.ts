@@ -5,6 +5,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   window.__mab_doubao_controller = controller;
   window.__mab_doubao_read_artifacts = undefined;
   window.__mab_doubao_request_id = body.option.unique_key;
+  let progressSequence = 0;
+  window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: progressSequence };
   window.__mab_doubao_result = null;
   const finish = result => {
     if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify(result);
@@ -46,6 +48,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const taskApi = load('buildGeneralAgentCompletionTaskParam:()=>');
     const clientOption = await taskApi.buildGeneralAgentCompletionTaskParam(scope);
     if (!clientOption.sandbox_id || !clientOption.workspace) throw Error('豆包本地电脑工作区或运行环境不可用');
+    const workspace = clientOption.workspace;
     const runtimeType = taskApi.GeneralAgentRuntimeType.LocalPC;
     const modify = only(load('general_agent_conversation_modify_params'), value => value.constructor.name === 'AsyncFunction');
     const changes = await modify({ completionTaskParam: clientOption, messageConversationId: scope, primaryWorkspace: clientOption.workspace, runtimeType, sandboxAuthType: authorization.sandboxAuthType });
@@ -90,6 +93,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       }
     };
     for await (const message of handle.subscribe()) {
+      if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: ++progressSequence };
       if (message.conversation_id) conversationId = message.conversation_id;
       if (localIds.has(message.local_message_id) || localIds.has(message.unique_id)) {
         if (message.error_details?.has_error) throw Error('豆包本地电脑任务发送失败');
@@ -100,7 +104,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       collect(message);
     }
     const mediaSnapshot = () => {
-      const media = readArtifacts([...replies.values()]);
+      const media = readArtifacts([...replies.values()], workspace);
       return { ...media, pending: media.pending || (expectVideo && !media.artifacts.some(item => item.kind === 'video')) };
     };
     // 异步媒体按本轮引用读取原生消息列表，不依赖人工当前打开的会话。

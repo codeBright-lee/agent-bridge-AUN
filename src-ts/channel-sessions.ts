@@ -135,4 +135,20 @@ export class ChannelSessions {
     this.pending.set(source, turn);
     try { return await turn; } finally { if (this.pending.get(source) === turn) this.pending.delete(source); }
   }
+
+  async switchTo(message: ChannelMessage, agentPlugin: string, activate: (logicalSessionId: string) => Promise<AgentResponse>): Promise<ChannelRunResult> {
+    const source = channelSourceKey(message);
+    if (this.pending.has(source)) throw new Error("当前会话正在执行任务，请等待完成后再切换历史会话");
+    const turn = Promise.resolve().then(async () => {
+      await this.load();
+      const logicalSessionId = randomUUID();
+      const response = await activate(logicalSessionId);
+      if (typeof response.sessionId !== "string" || !response.sessionId.trim()) throw new Error("历史会话切换未返回有效的后端会话标识，原活动会话保持不变");
+      const next = { source, logicalSessionId, agentPlugin, sessionId: response.sessionId, updatedAt: new Date().toISOString() };
+      await this.save(next);
+      return { ...response, source, logicalSessionId, agentPlugin };
+    });
+    this.pending.set(source, turn);
+    try { return await turn; } finally { if (this.pending.get(source) === turn) this.pending.delete(source); }
+  }
 }

@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 import { PluginManager } from "./plugin-manager";
 import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
+import { setManagementActor } from "./plugin-http-auth";
 export { listExistingAids } from "./local-aids";
 
 const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
@@ -18,6 +19,7 @@ export class ControlServer {
   private pairingCode = String(randomInt(0, 1_000_000)).padStart(6, "0");
   private pairingExpiresAt = Date.now() + 10 * 60 * 1000;
   private readonly pairedTokens = new Map<string, number>();
+  private readonly localOwnerSessions = new Map<string, number>();
   private sessionWrite: Promise<void> = Promise.resolve();
   private pairingUsed = false;
   private pairingFailures = 0;
@@ -103,6 +105,22 @@ export class ControlServer {
       }
       const authorization = req.headers.authorization;
       const authorized = (Boolean(this.options.token) && authorization === `Bearer ${this.options.token}`) || (authorization?.startsWith("Bearer ") && (this.pairedTokens.get(createHash("sha256").update(authorization.slice(7)).digest("hex")) ?? 0) > Date.now());
+      let session: { id: string; expiresAt: number } | undefined;
+      if (authorized) {
+        const id = createHash("sha256").update(authorization!.slice(7)).digest("hex");
+        session = { id, expiresAt: this.pairedTokens.get(id) ?? Date.now() + 24 * 60 * 60_000 };
+      } else if (isLoopback(req.socket.remoteAddress) && url.pathname.startsWith("/api/plugins/aun/abilities")) {
+        for (const [id, expiry] of this.localOwnerSessions) if (expiry <= Date.now()) this.localOwnerSessions.delete(id);
+        let id = req.headers.cookie?.split(";").map(item => item.trim()).find(item => item.startsWith("mab-owner-session="))?.slice("mab-owner-session=".length);
+        if (!id || !this.localOwnerSessions.has(id)) {
+          id = randomBytes(32).toString("hex");
+          this.localOwnerSessions.set(id, Date.now() + 24 * 60 * 60_000);
+          if (this.localOwnerSessions.size > 1024) this.localOwnerSessions.delete(this.localOwnerSessions.keys().next().value!);
+          res.setHeader("set-cookie", `mab-owner-session=${id}; Path=/api/plugins/aun/abilities; HttpOnly; SameSite=Strict; Max-Age=86400`);
+        }
+        session = { id, expiresAt: this.localOwnerSessions.get(id)! };
+      }
+      setManagementActor(req, authorized ? "authenticated" : isLoopback(req.socket.remoteAddress) ? "local" : undefined, session);
       if (this.options.token && !isLoopback(req.socket.remoteAddress) && !authorized && !(method === "GET" && url.pathname.startsWith("/abweb"))) return this.json(res, 401, { error: "unauthorized" });
       if (parts[0] === "api" && parts[1] === "session-history") {
         if (!isLoopback(req.socket.remoteAddress) && !authorized) return this.json(res, 401, { error: "会话归档管理仅允许本机或已认证调用方" });
@@ -217,6 +235,7 @@ export class ControlServer {
       }
       return this.json(res, 404, { error: "not found" });
     } catch (error) { const status = (error as { statusCode?: number }).statusCode ?? 400; return this.json(res, status, { error: error instanceof Error ? error.message : String(error) }); }
+    finally { setManagementActor(req, undefined); }
   }
   private identity() {
     const loaded = this.options.manager.get("aun");

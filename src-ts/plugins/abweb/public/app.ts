@@ -7,6 +7,8 @@
   const logsNode = node<HTMLTableSectionElement>("#logs");
   const logsEmpty = node<HTMLParagraphElement>("#logs-empty");
   const logsPageNode = node<HTMLSpanElement>("#logs-page");
+  const logsLevelNode = node<HTMLSelectElement>("#logs-level");
+  const logsQueryNode = node<HTMLInputElement>("#logs-query");
   const errorNode = node<HTMLParagraphElement>("#error");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
   const packageSearchNode = node<HTMLInputElement>("#package-search");
@@ -269,8 +271,8 @@
     node<HTMLInputElement>("#assistant-api-key").value = "";
     node<HTMLInputElement>("#assistant-api-key").placeholder = config.apiKey ? "已配置，留空保留" : "可选，本地免认证服务可留空";
     node<HTMLInputElement>("#assistant-timeout").value = String(config.timeoutMs ?? 120000);
-    node<HTMLTextAreaElement>("#assistant-allowed-peers").value = (config.allowedPeers ?? []).join("\n");
-    node<HTMLTextAreaElement>("#assistant-allowed-agents").value = (config.allowedAgents ?? []).join("\n");
+    node<HTMLTextAreaElement>("#assistant-allowed-peers").value = config.allowedPeers?.includes("*") ? "" : (config.allowedPeers ?? []).join("\n");
+    node<HTMLTextAreaElement>("#assistant-allowed-agents").value = config.allowedAgents?.includes("*") ? "" : (config.allowedAgents ?? []).join("\n");
     node<HTMLInputElement>("#assistant-skills-enabled").checked = config.skills?.enabled ?? true;
     node<HTMLSelectElement>("#assistant-skills-learn-mode").value = config.skills?.learnMode ?? "draft";
     node<HTMLTextAreaElement>("#assistant-skills-read-dirs").value = (config.skills?.readDirs ?? []).join("\n");
@@ -295,7 +297,8 @@
     const timeoutMs = Number(node<HTMLInputElement>("#assistant-timeout").value);
     if (timeoutMs !== Number(assistantOriginal.timeoutMs ?? 120000)) body.timeoutMs = timeoutMs;
     for (const [field, selector] of [["allowedPeers", "#assistant-allowed-peers"], ["allowedAgents", "#assistant-allowed-agents"]]) {
-      const values = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
+      const entries = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
+      const values = entries.includes("*") ? [] : entries;
       if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field])) body[field] = values;
     }
     const previousSkills = assistantOriginal.skills as { enabled?: boolean; learnMode?: string; readDirs?: string[]; shareDir?: string } | undefined;
@@ -333,7 +336,11 @@
     logsNode.replaceChildren(); logsEmpty.hidden = data.logs.length > 0; logPage = data.page; logHasNext = data.hasNext; logsPageNode.textContent = `第 ${data.page} 页`;
     for (const log of data.logs) { const row = document.createElement("tr"); for (const value of [new Date(log.time).toLocaleString(), log.level, log.source, log.message, log.fields ? JSON.stringify(log.fields) : ""]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); } logsNode.append(row); }
   }
-  async function loadLogs(page = logPage): Promise<void> { renderLogs(await request(`/api/logs?page=${page}&pageSize=100`)); }
+  async function loadLogs(page = logPage): Promise<void> {
+    const params = new URLSearchParams({ page: String(page), pageSize: "100", level: logsLevelNode.value });
+    if (logsQueryNode.value.trim()) params.set("q", logsQueryNode.value.trim());
+    renderLogs(await request(`/api/logs?${params}`));
+  }
   for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
     node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
       for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
@@ -345,6 +352,9 @@
     };
   }
   node<HTMLButtonElement>("#logs-refresh").onclick = () => void loadLogs().catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#logs-search").onclick = () => void loadLogs(1).catch((cause) => error(String(cause)));
+  logsLevelNode.onchange = () => void loadLogs(1).catch((cause) => error(String(cause)));
+  logsQueryNode.onkeydown = event => { if (event.key === "Enter") void loadLogs(1).catch((cause) => error(String(cause))); };
   node<HTMLButtonElement>("#logs-prev").onclick = () => { if (logPage > 1) void loadLogs(logPage - 1).catch((cause) => error(String(cause))); };
   node<HTMLButtonElement>("#logs-next").onclick = () => { if (logHasNext) void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
   node<HTMLButtonElement>("#refresh").onclick = () => void load();

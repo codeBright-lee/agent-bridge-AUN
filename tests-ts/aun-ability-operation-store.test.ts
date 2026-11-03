@@ -1,0 +1,299 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { AbilityOperationStore } from "../src-ts/plugins/aun/ability-operation-store";
+
+const now = Date.parse("2026-11-02T12:00:00.000Z");
+
+function input(overrides: Record<string, unknown> = {}) {
+  return {
+    providerAid: "local.agentid.cn",
+    authenticatedCaller: "peer.agentid.cn",
+    operationId: "operation-1",
+    callId: "call-1",
+    path: "agent/status/readiness",
+    definitionId: "definition-1",
+    params: { nested: { b: 2, a: 1 } },
+    effects: ["state.read"],
+    executionTarget: { pluginId: "workbuddy", aid: "local.agentid.cn" },
+    dedupeRetentionSeconds: 3600,
+    expiresAt: now + 60_000,
+    ...overrides,
+  };
+}
+
+async function temporary(run: (file: string) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "mab-ability-operation-"));
+  try { await run(join(root, "operations.json")); }
+  finally { await rm(root, { recursive: true, force: true }); }
+}
+
+test("并发相同 operation 只创建一个待确认记录并只批准一次执行", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const drafts = await Promise.all([store.draft(input()), store.draft(input({ callId: "call-2" }))]);
+  assert.equal(drafts.filter(item => item.created).length, 1);
+  assert.deepEqual(drafts.map(item => item.entry.state), ["pending_confirmation", "pending_confirmation"]);
+  const approvals = await Promise.all(drafts.map(item => store.approve(item.entry.key, item.entry.confirmationFingerprint)));
+  assert.equal(approvals.filter(item => item.started).length, 1);
+  assert.deepEqual(approvals.map(item => item.entry.state), ["executing", "executing"]);
+}));
+
+test("同一幂等键的完整指纹变化时返回 idempotency_conflict", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  await store.draft(input());
+  await assert.rejects(store.draft(input({ path: "agent/other/readiness" })), /idempotency_conflict/);
+  await assert.rejects(store.draft(input({ executionTarget: { pluginId: "qwenwork", aid: "local.agentid.cn" } })), /idempotency_conflict/);
+}));
+
+test("重启把 executing 记为 unknown，成功结果可用新的 call_id 回显", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const { entry } = await store.draft(input());
+  await store.approve(entry.key, entry.confirmationFingerprint);
+  const restarted = await AbilityOperationStore.open(file, { now: () => now + 1 });
+  const unknown = await restarted.draft(input({ callId: "call-retry" }));
+  assert.equal(unknown.entry.state, "unknown");
+  const approval = await restarted.approve(unknown.entry.key, unknown.entry.confirmationFingerprint);
+  assert.equal(approval.started, false);
+
+  const completed = await AbilityOperationStore.open(join(file, "..", "results.json"), { now: () => now });
+  const resultDraft = await completed.draft(input({ operationId: "operation-2" }));
+  await completed.approve(resultDraft.entry.key, resultDraft.entry.confirmationFingerprint);
+  await completed.finish(resultDraft.entry.key, "succeeded", { type: "ability", role: "result", call_id: "call-1", ok: true, execution_state: "completed", result: { status: "ready" } });
+  const resultRestarted = await AbilityOperationStore.open(join(file, "..", "results.json"), { now: () => now + 1 });
+  const result = await resultRestarted.replay(resultDraft.entry.key, "call-new");
+  assert.equal(result?.callId, "call-new");
+  assert.equal((result?.result as Record<string, unknown>).call_id, "call-new");
+  assert.equal(result?.state, "succeeded");
+}));
+
+test("落盘失败时 draft 拒绝且调用方不能启动执行", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  await mkdir(file);
+  let executions = 0;
+  let created = false;
+  await assert.rejects(async () => {
+    const draft = await store.draft(input());
+    created = draft.created;
+    if (draft.created) executions++;
+  });
+  assert.equal(created, false);
+  assert.equal(executions, 0);
+}));
+
+test("canonical params 忽略对象键顺序，数组顺序仍参与指纹", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const first = await store.draft(input({ params: { a: 1, nested: { x: true, y: "v" } } }));
+  const same = await store.draft(input({ params: { nested: { y: "v", x: true }, a: 1 }, callId: "call-2" }));
+  assert.equal(first.created, true);
+  assert.equal(same.created, false);
+  assert.equal(same.entry.fingerprint, first.entry.fingerprint);
+  await assert.rejects(store.draft(input({ params: { list: [1, 2] } })), /idempotency_conflict/);
+}));
+
+test("批准前检查完整指纹与过期时间，终态结果在保留期内去重", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(input());
+  await assert.rejects(store.approve(entry.key, "wrong-fingerprint"), /confirmation_mismatch/);
+  clock = now + 60_001;
+  const expired = await store.approve(entry.key, entry.confirmationFingerprint);
+  assert.equal(expired.started, false);
+  assert.equal(expired.entry.state, "failed");
+  await assert.rejects(store.draft(input({ path: "agent/other/readiness" })), /idempotency_conflict/);
+  clock = now + 3661_000;
+  const afterRetention = await store.draft(input({ path: "agent/other/readiness" }));
+  assert.equal(afterRetention.created, true);
+}));
+
+test("批准记录落盘失败时不返回执行许可，修复后仍可批准一次", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const { entry } = await store.draft(input());
+  await rename(file, `${file}.backup`);
+  await mkdir(file);
+  let executions = 0;
+  await assert.rejects(async () => {
+    if ((await store.approve(entry.key, entry.confirmationFingerprint)).started) executions++;
+  });
+  assert.equal(executions, 0);
+  assert.equal((await store.replay(entry.key, "retry"))?.state, "pending_confirmation");
+  await rm(file, { recursive: true });
+  await rename(`${file}.backup`, file);
+  assert.equal((await store.approve(entry.key, entry.confirmationFingerprint)).started, true);
+}));
+
+test("拒绝结果重启后持久回显且重复确认不能启动执行", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const { entry } = await store.draft(input());
+  const rejected = await store.reject(entry.key, entry.confirmationFingerprint);
+  assert.equal(rejected.started, false);
+  assert.equal(rejected.entry.state, "failed");
+  const restarted = await AbilityOperationStore.open(file, { now: () => now + 1 });
+  const replayed = await restarted.replay(entry.key, "call-rejected-retry");
+  assert.equal(replayed?.result?.call_id, "call-rejected-retry");
+  assert.deepEqual(replayed?.result?.error, { code: "user_denied", message: "Owner 已拒绝本次调用" });
+  assert.equal((await restarted.approve(entry.key, entry.confirmationFingerprint)).started, false);
+}));
+
+test("失败执行结果重启后只回投，过期待确认项保存失败且 unknown 不重建", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const failed = await store.draft(input());
+  await store.approve(failed.entry.key, failed.entry.confirmationFingerprint);
+  await store.finish(failed.entry.key, "failed", { ok: false, execution_state: "failed", error: { code: "internal_error", message: "就绪检查失败" } });
+  const pending = await store.draft(input({ operationId: "pending" }));
+  const interrupted = await store.draft(input({ operationId: "interrupted" }));
+  await store.approve(interrupted.entry.key, interrupted.entry.confirmationFingerprint);
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal((await restarted.replay(failed.entry.key, "retry-failed"))?.result?.call_id, "retry-failed");
+  assert.equal((await restarted.draft(input())).created, false);
+  clock += 7200_000;
+  assert.equal((await restarted.draft(input({ operationId: "pending" }))).created, false);
+  assert.equal((await restarted.draft(input({ operationId: "interrupted" }))).created, false);
+  assert.deepEqual(await restarted.pending(), []);
+  assert.equal((await restarted.get(pending.entry.key))?.state, "failed");
+}));
+
+test("账本损坏时失败关闭并保留原文件", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  await store.draft(input());
+  const original = await readFile(file, "utf8");
+  await writeFile(file, `${original}无效内容`);
+  await assert.rejects(AbilityOperationStore.open(file), /operation_store_corrupt/);
+  assert.equal(await readFile(file, "utf8"), `${original}无效内容`);
+}));
+
+test("重传时间不改变幂等指纹，新草稿的旧确认不能批准", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const first = await store.draft(input());
+  const duplicate = await store.draft(input({ callId: "retry", expiresAt: now + 120_000 }));
+  assert.equal(duplicate.created, false);
+  assert.equal(duplicate.entry.expiresAt, first.entry.expiresAt);
+  await store.reject(first.entry.key, first.entry.confirmationFingerprint);
+  clock += 3601_000;
+  const recreated = await store.draft(input({ expiresAt: clock + 60_000 }));
+  assert.equal(recreated.created, true);
+  assert.equal(recreated.entry.fingerprint, first.entry.fingerprint);
+  assert.notEqual(recreated.entry.confirmationFingerprint, first.entry.confirmationFingerprint);
+  await assert.rejects(store.approve(recreated.entry.key, first.entry.confirmationFingerprint), /confirmation_mismatch/);
+}));
+
+test("get 返回记录深拷贝，调用方不能改写持久指纹或参数", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const { entry } = await store.draft(input());
+  const copy = await store.get(entry.key);
+  assert.ok(copy);
+  copy.fingerprint = "已被外部修改";
+  (copy.params.nested as Record<string, unknown>).a = "已被外部修改";
+  assert.deepEqual(await store.get(entry.key), entry);
+  assert.equal(await store.get("missing"), undefined);
+}));
+
+test("停用时只把执行中操作持久化为 unknown，保留待确认与终态", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const executing = await store.draft(input());
+  const pending = await store.draft(input({ operationId: "pending" }));
+  const completed = await store.draft(input({ operationId: "completed" }));
+  await store.approve(executing.entry.key, executing.entry.confirmationFingerprint);
+  await store.approve(completed.entry.key, completed.entry.confirmationFingerprint);
+  await store.finish(completed.entry.key, "succeeded", { ok: true, execution_state: "completed", result: { status: "ready" } });
+  await store.interruptExecuting();
+  assert.equal((await store.get(executing.entry.key))?.state, "unknown");
+  assert.equal((await store.get(pending.entry.key))?.state, "pending_confirmation");
+  assert.equal((await store.get(completed.entry.key))?.state, "succeeded");
+  const restarted = await AbilityOperationStore.open(file, { now: () => now + 1 });
+  assert.equal((await restarted.get(executing.entry.key))?.state, "unknown");
+  assert.equal((await restarted.approve(executing.entry.key, executing.entry.confirmationFingerprint)).started, false);
+}));
+
+test("get 读取过期待确认操作时原子保存 message_expired，重启后不再 pending", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(input());
+  clock = entry.expiresAt;
+  const expired = await store.get(entry.key);
+  assert.equal(expired?.state, "failed");
+  assert.equal((expired?.result?.error as Record<string, unknown>).code, "message_expired");
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal((await restarted.pending()).length, 0);
+  const replay = await restarted.replay(entry.key, "retry");
+  assert.equal((replay?.result?.error as Record<string, unknown>).code, "message_expired");
+}));
+
+test("replay、重复 draft 与 pending 访问均持久化过期结果", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const replayEntry = (await store.draft(input({ operationId: "replay" }))).entry;
+  const duplicateEntry = (await store.draft(input({ operationId: "duplicate" }))).entry;
+  const pendingEntry = (await store.draft(input({ operationId: "pending" }))).entry;
+  clock = now + 60_000;
+  assert.equal((await store.replay(replayEntry.key, "retry"))?.state, "failed");
+  assert.equal((await store.draft(input({ operationId: "duplicate", callId: "retry" }))).entry.state, "failed");
+  assert.deepEqual((await store.pending()).map(item => item.key), []);
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  for (const entry of [replayEntry, duplicateEntry, pendingEntry]) {
+    assert.equal((await restarted.get(entry.key))?.state, "failed");
+    assert.equal(((await restarted.get(entry.key))?.result?.error as Record<string, unknown>).code, "message_expired");
+  }
+}));
+
+test("Provider 失效持久拒绝其待确认项，执行中保持 executing", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const pending = await store.draft(input({ operationId: "pending" }));
+  const otherProvider = await store.draft(input({ providerAid: "other.agentid.cn", operationId: "other" }));
+  const executing = await store.draft(input({ operationId: "executing" }));
+  await store.approve(executing.entry.key, executing.entry.confirmationFingerprint);
+  const invalidated = await store.invalidateProvider("local.agentid.cn");
+  assert.equal(invalidated, 1);
+  assert.equal((await store.get(pending.entry.key))?.state, "failed");
+  assert.equal(((await store.get(pending.entry.key))?.result?.error as Record<string, unknown>).code, "provider_invalidated");
+  assert.equal((await store.get(otherProvider.entry.key))?.state, "pending_confirmation");
+  assert.equal((await store.get(executing.entry.key))?.state, "executing");
+  const restarted = await AbilityOperationStore.open(file, { now: () => now + 1 });
+  assert.equal((await restarted.draft(input({ operationId: "pending", callId: "resend" }))).entry.state, "failed");
+  assert.equal((await restarted.approve(pending.entry.key, pending.entry.confirmationFingerprint)).started, false);
+}));
+
+test("读取过期结果落盘失败时拒绝返回，修复后仍可持久化原终态", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(input());
+  await rename(file, `${file}.backup`);
+  await mkdir(file);
+  clock = entry.expiresAt;
+  await assert.rejects(store.get(entry.key));
+  await rm(file, { recursive: true });
+  await rename(`${file}.backup`, file);
+  assert.equal((await store.get(entry.key))?.state, "failed");
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal((await restarted.get(entry.key))?.state, "failed");
+}));
+
+test("Provider 失效写入失败不伪称成功且自定义拒绝码持久保存", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const { entry } = await store.draft(input());
+  await rename(file, `${file}.backup`);
+  await mkdir(file);
+  await assert.rejects(store.invalidateProvider("local.agentid.cn", "permission_denied", "Owner 已改变"));
+  assert.equal((await store.get(entry.key))?.state, "pending_confirmation");
+  await rm(file, { recursive: true });
+  await rename(`${file}.backup`, file);
+  assert.equal(await store.invalidateProvider("local.agentid.cn", "permission_denied", "Owner 已改变"), 1);
+  const restarted = await AbilityOperationStore.open(file, { now: () => now });
+  assert.deepEqual((await restarted.get(entry.key))?.result?.error, { code: "permission_denied", message: "Owner 已改变" });
+}));
+
+test("旧账本 expired 失败码在读取时兼容迁移为 message_expired", () => temporary(async (file) => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const { entry } = await store.draft(input());
+  await store.reject(entry.key, entry.confirmationFingerprint);
+  const snapshot = JSON.parse(await readFile(file, "utf8"));
+  snapshot.entries[0].result.error = { code: "expired", message: "调用确认已过期" };
+  await writeFile(file, JSON.stringify(snapshot));
+  const restarted = await AbilityOperationStore.open(file, { now: () => now });
+  assert.equal(((await restarted.get(entry.key))?.result?.error as Record<string, unknown>).code, "message_expired");
+  const persisted = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(persisted.entries[0].result.error.code, "message_expired");
+}));

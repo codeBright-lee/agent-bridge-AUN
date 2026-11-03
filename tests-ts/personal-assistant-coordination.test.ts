@@ -21,13 +21,13 @@ async function fixture(responses: (args: string[]) => unknown) {
   };
 }
 
-test("Agent 通配符可协调派活，但仍校验核心的可调用状态和真实 AID 绑定", async () => {
+test("Agent 名单留空可协调派活，但仍校验核心的可调用状态和真实 AID 绑定", async () => {
   const value = await fixture(args => args[0] === "thread" ? { thread_id: "thread-all" } : { ok: true });
   const management = { listAgents: async () => [{ id: "worker", aids: ["worker.agentid.cn"], callable: true }] } as never;
   try {
     const runtime = { selfAid: "self.agentid.cn", ecPath: value.ecPath };
-    await assert.rejects(executeTool("coordination_dispatch", { agentId: "worker", aid: "other.agentid.cn", task: "派活" }, management, ["*"], runtime), /不可派活/);
-    const result = await executeTool("coordination_dispatch", { agentId: "worker", aid: "worker.agentid.cn", task: "派活" }, management, ["*"], runtime);
+    await assert.rejects(executeTool("coordination_dispatch", { agentId: "worker", aid: "other.agentid.cn", task: "派活" }, management, [], runtime), /不可派活/);
+    const result = await executeTool("coordination_dispatch", { agentId: "worker", aid: "worker.agentid.cn", task: "派活" }, management, [], runtime);
     assert.deepEqual(result, { status: "pending", agentId: "worker", aid: "worker.agentid.cn", threadId: "thread-all" });
     assert.equal((await value.args()).length, 2);
   } finally { await value.cleanup(); }

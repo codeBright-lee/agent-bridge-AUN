@@ -9,10 +9,11 @@ import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
+import { createReadinessAbility } from "./ability";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.14",
+  version: "1.0.16",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -22,7 +23,7 @@ export const dshManifest = {
 };
 
 type Status = "failed" | "ready" | "degraded";
-export interface DshPluginOptions { client?: DshDesktopClient }
+export interface DshPluginOptions { client?: DshDesktopClient; recoveryIntervalMs?: number }
 type DshPluginContext = {
   config: Readonly<Record<string, unknown>>;
   dataDir?: string;
@@ -33,6 +34,7 @@ type DshPluginContext = {
 
 export class DshPlugin {
   readonly manifest = dshManifest;
+  readonly abilities = [createReadinessAbility(() => this.health())];
   readonly modelProvider = { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
@@ -48,12 +50,21 @@ export class DshPlugin {
   private activeRequests = 0;
   private port = 9226;
   private queue: Promise<unknown> = Promise.resolve();
+  private recovery?: Promise<void>;
+  private recoveryTimer?: NodeJS.Timeout;
+  private recoveryQueued = false;
+  private recoveryFailureLogged = false;
+  private context?: DshPluginContext;
+  private readonly recoveryIntervalMs: number;
   private readonly pendingSessions = new Set<string>();
   private unregister: Array<() => void> = [];
 
-  constructor(private readonly options: DshPluginOptions = {}) {}
+  constructor(private readonly options: DshPluginOptions = {}) {
+    this.recoveryIntervalMs = options.recoveryIntervalMs ?? 5_000;
+  }
 
   async activate(context: DshPluginContext): Promise<void> {
+    this.context = context;
     this.modelConfig = context.config;
     this.modelSessions.clear();
     this.modelSessionsPath = context.dataDir ? join(context.dataDir, "model-provider-sessions.json") : undefined;
@@ -86,11 +97,11 @@ export class DshPlugin {
       this.status = "ready";
       this.message = "";
     } catch (error) {
-      this.status = "failed";
+      this.status = "degraded";
       this.message = error instanceof Error ? error.message : String(error);
-      context.logger?.error?.(this.message);
+      context.logger?.error?.(`DSH CDP 初始连接失败，将自动重试：${this.message}`);
+      this.recoveryFailureLogged = true;
       this.client.close();
-      throw error;
     }
     if (context.http) {
       for (const [method, path] of [["GET", "/dsh/v1/models"], ["POST", "/dsh/v1/chat/completions"], ["OPTIONS", "/dsh/v1/chat/completions"]] as const) {
@@ -98,13 +109,17 @@ export class DshPlugin {
         if (typeof dispose === "function") this.unregister.push(dispose);
       }
     }
-    context.logger?.info?.("DSH 桌面 CDP 已连接", { port: this.port });
+    this.startRecoveryWatch();
+    if (this.status === "ready") context.logger?.info?.("DSH 桌面 CDP 已连接", { port: this.port });
   }
 
   async deactivate(): Promise<void> {
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+    this.recoveryTimer = undefined;
     this.status = "failed";
     this.message = "插件正在停止";
     await this.queue;
+    if (this.recovery) await this.recovery.catch(() => undefined);
     for (const dispose of this.unregister.splice(0)) dispose();
     await this.adapter?.close();
     this.adapter = undefined;
@@ -115,6 +130,7 @@ export class DshPlugin {
     this.pendingSessions.clear();
     this.status = "failed";
     this.message = "插件已停止";
+    this.context = undefined;
   }
 
   async health(): Promise<PluginHealth> {
@@ -130,7 +146,7 @@ export class DshPlugin {
     if (request.operation !== "new") throw new Error(`DSH 不支持会话操作：${String(request.operation)}`);
     if (!request.sessionId?.trim()) throw new Error("DSH 新会话缺少 sessionId");
     return this.enqueue(async () => {
-      this.assertConnected();
+      await this.ensureConnected();
       const sessionId = await this.client!.createSession();
       this.pendingSessions.add(sessionId);
       return { text: "DSH 已创建新会话", sessionId };
@@ -139,7 +155,7 @@ export class DshPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
-      this.assertConnected();
+      await this.ensureConnected();
       this.activeRequests++;
       try {
         const current = await this.client!.activeSession();
@@ -156,8 +172,17 @@ export class DshPlugin {
         } else {
           sessionId = await this.client!.createSession();
         }
-        const response = await this.client!.complete(request);
-        return { ...response, sessionId };
+        try {
+          const response = await this.client!.complete(request);
+          return { ...response, sessionId };
+        } catch (error) {
+          if (error instanceof Error && /DSH CDP/i.test(error.message)) {
+            this.client!.close();
+            this.status = "degraded";
+            this.message = error.message;
+          }
+          throw error;
+        }
       } finally { this.activeRequests--; }
     });
   }
@@ -213,8 +238,48 @@ export class DshPlugin {
     return run;
   }
 
-  private assertConnected(): void {
-    if (!this.client || this.status !== "ready" || !this.client.connected()) throw new Error(this.message || `DSH CDP ${this.port} 未连接`);
+  private startRecoveryWatch(): void {
+    if (this.recoveryTimer) return;
+    this.recoveryTimer = setInterval(() => {
+      if (this.status === "failed" || !this.client || this.client.connected() || this.recovery || this.recoveryQueued) return;
+      this.recoveryQueued = true;
+      void this.enqueue(() => this.ensureConnected()).catch(() => undefined).finally(() => { this.recoveryQueued = false; });
+    }, this.recoveryIntervalMs);
+    this.recoveryTimer.unref();
+  }
+
+  private async ensureConnected(): Promise<void> {
+    if (!this.client || this.status === "failed") throw new Error(this.message || "DSH 插件未就绪");
+    if (this.client.connected()) {
+      this.status = "ready";
+      this.message = "";
+      return;
+    }
+    if (!this.recovery) {
+      const client = this.client;
+      this.status = "degraded";
+      this.recovery = (async () => {
+        try {
+          client.close();
+          await client.connect();
+          if (this.status === "failed") { client.close(); return; }
+          this.status = "ready";
+          this.message = "";
+          this.recoveryFailureLogged = false;
+          this.context?.logger?.info?.("DSH 桌面 CDP 自动恢复成功", { port: this.port });
+        } catch (error) {
+          if (this.status !== "failed") {
+            this.status = "degraded";
+            this.message = error instanceof Error ? error.message : String(error);
+            if (!this.recoveryFailureLogged) this.context?.logger?.error?.(`DSH CDP 自动恢复失败，将继续重试：${this.message}`);
+            this.recoveryFailureLogged = true;
+          }
+          throw error;
+        }
+      })().finally(() => { this.recovery = undefined; });
+    }
+    await this.recovery;
+    if (this.status !== "ready" || !this.client.connected()) throw new Error(this.message || "DSH CDP 连接恢复失败");
   }
 }
 

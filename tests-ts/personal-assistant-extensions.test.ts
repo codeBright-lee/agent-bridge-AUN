@@ -21,7 +21,7 @@ test("扩展工具只向配置的 Provider 访问远程 Ability", async () => {
 
 test("协调派活要求核心可用状态、Agent 白名单和绑定 AID 同时匹配", async () => {
   const args = { agentId: "worker", aid: "worker.agentid.cn", task: "执行工作" };
-  await assert.rejects(executeTool("coordination_dispatch", args, management, [], { selfAid: "assistant.agentid.cn" }), /白名单/);
+  await assert.rejects(executeTool("coordination_dispatch", args, management, ["other"], { selfAid: "assistant.agentid.cn" }), /白名单/);
   await assert.rejects(executeTool("coordination_dispatch", { ...args, aid: "other.agentid.cn" }, management, ["worker"], { selfAid: "assistant.agentid.cn" }), /不可派活/);
   const names = toolDefinitions().map((tool) => tool.function.name);
   assert.deepEqual(names.slice(names.indexOf("ability_discover"), names.indexOf("owner_context_read") + 1), ["ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read"]);
@@ -43,4 +43,11 @@ test("派活和只读查询不计入技能执行验证", async () => {
   const source = await readFile("src-ts/plugins/personal-assistant/tools.ts", "utf8");
   const dispatchCase = source.slice(source.indexOf('case "coordination_dispatch"'), source.indexOf('case "coordination_status"'));
   assert.ok(!dispatchCase.includes("executionVerified.value = true"), "coordination_dispatch 不应设置执行验证标记");
+});
+
+test("Agent 名单留空允许列举和调用，填写名单后限制目标", async () => {
+  const agents = await executeTool("agents_list", {}, management, []) as Array<{ callable: boolean }>;
+  assert.equal(agents[0].callable, true);
+  assert.deepEqual(await executeTool("agents_call", { id: "worker", task: "测试" }, management, []), { text: "" });
+  await assert.rejects(executeTool("agents_call", { id: "worker", task: "测试" }, management, ["other"]), /白名单/);
 });

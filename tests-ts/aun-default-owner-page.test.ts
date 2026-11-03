@@ -48,7 +48,7 @@ test("AUN 创建表单显示默认 Owner，刷新后按当前输入提交且不�
         posts.push(JSON.parse(options.body!));
         return { ok: true, json: async () => ({ status: "已创建", connection: "ready" }) };
       }
-      const data = path === "/api/plugins/aun/config" ? { owner_aid: owner }
+      const data = path === "/api/plugins/aun/config" ? { owner_aid: owner, allow_from: "*" }
         : path === "/api/plugins/aun/identities" ? { groups: { muAgentBridge: [], evolcore: [] } }
         : { plugins: [] };
       return { ok: true, json: async () => data };
@@ -58,6 +58,7 @@ test("AUN 创建表单显示默认 Owner，刷新后按当前输入提交且不�
   const create = node("#create-form");
   await flush();
   assert.equal(create.elements.ownerAid.value, "first.agentid.cn");
+  assert.equal(node("#config-form").elements.allow_from.value, "", "旧通配名单显示为空白，沿用接受所有来源的语义");
   owner = "second.agentid.cn";
   node("#refresh").onclick!();
   await flush();

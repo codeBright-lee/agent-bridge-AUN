@@ -18,7 +18,7 @@
     <section><div class="section-heading"><h2>Channel 设置</h2></div><nav id="channel-tabs" class="tabs channel-tabs" role="tablist" aria-label="Channel 设置"></nav><div id="channel-panel" role="tabpanel" aria-live="polite"></div></section>
     </div>
     <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab" hidden><section><div class="section-heading"><h2>最近通信</h2></div><div class="table-scroll"><table><thead><tr><th scope="col">时间</th><th scope="col">插件</th><th scope="col">接收 AID</th><th scope="col">来源 Peer</th><th scope="col">方向</th><th scope="col">消息</th><th scope="col">错误</th></tr></thead><tbody id="messages"></tbody></table></div><p id="messages-empty" class="muted" hidden>暂无通信记录</p><h2>通道会话</h2><div class="table-scroll"><table><thead><tr><th>来源</th><th>Agent</th><th>会话 ID</th><th>最近活跃时间</th></tr></thead><tbody id="sessions"></tbody></table></div></section></div>
-    <div id="logs-panel" role="tabpanel" aria-labelledby="logs-tab" hidden><section><div class="section-heading"><h2>运行日志</h2><button id="logs-refresh" type="button">刷新日志</button></div><div class="table-scroll"><table><thead><tr><th>时间</th><th>级别</th><th>来源</th><th>消息</th><th>详细字段</th></tr></thead><tbody id="logs"></tbody></table></div><p id="logs-empty" class="muted" hidden>暂无运行日志</p><div class="section-heading"><button id="logs-prev" type="button">上一页</button><span id="logs-page" class="muted">第 1 页</span><button id="logs-next" type="button">下一页</button></div></section></div>
+    <div id="logs-panel" role="tabpanel" aria-labelledby="logs-tab" hidden><section><div class="section-heading"><h2>运行日志</h2><button id="logs-refresh" type="button">刷新日志</button></div><div class="log-filters"><label for="logs-level">最低级别</label><select id="logs-level"><option value="info">Info 及以上</option><option value="warn">Warn 及以上</option><option value="error">仅 Error</option></select><label for="logs-query">内容</label><input id="logs-query" type="search" placeholder="搜索来源、消息或详细字段"><button id="logs-search" type="button">筛选</button></div><div class="table-scroll"><table class="logs-table"><thead><tr><th>时间</th><th>级别</th><th>来源</th><th>消息</th><th>详细字段</th></tr></thead><tbody id="logs"></tbody></table></div><p id="logs-empty" class="muted" hidden>暂无运行日志</p><div class="section-heading"><button id="logs-prev" type="button">上一页</button><span id="logs-page" class="muted">第 1 页</span><button id="logs-next" type="button">下一页</button></div></section></div>
     <p id="error" class="error" role="alert" hidden></p>
   </main>
   <dialog id="cli-config-dialog" aria-labelledby="cli-config-title">
@@ -39,9 +39,9 @@
       <label for="assistant-endpoint">OpenAI 兼容地址</label><input id="assistant-endpoint" type="url" placeholder="http://127.0.0.1:11434/v1/chat/completions">
       <label for="assistant-api-key">API 密钥（留空保留已有密钥）</label><input id="assistant-api-key" type="password" autocomplete="new-password">
       <label for="assistant-timeout">模型超时（毫秒）</label><input id="assistant-timeout" type="number" min="1000" max="120000" required>
-      <label for="assistant-allowed-peers">允许使用助理的 Peer AID（每行一个，* 表示全部）</label><textarea id="assistant-allowed-peers" rows="3" placeholder="*"></textarea>
-      <label for="assistant-allowed-agents">允许调用的 Agent 插件 ID（每行一个，* 表示全部）</label><textarea id="assistant-allowed-agents" rows="3" placeholder="*"></textarea>
-      <p class="muted">默认两项均为 *，允许所有 Peer 和已就绪 Agent；留空表示不授权。插件来源沿用客户端登录及当前模型，AID 关联请在 Channel 设置中完成。</p>
+      <label for="assistant-allowed-peers">允许使用助理的 Peer AID（每行一个，留空接受所有）</label><textarea id="assistant-allowed-peers" rows="3" placeholder="留空接受所有 Peer"></textarea>
+      <label for="assistant-allowed-agents">允许调用的 Agent 插件 ID（每行一个，留空允许所有）</label><textarea id="assistant-allowed-agents" rows="3" placeholder="留空允许所有已就绪 Agent"></textarea>
+      <p class="muted">默认留空，接受所有 Peer 并允许调用所有已就绪的普通 Agent；填写具体名单后才限制。插件来源沿用客户端登录及当前模型，AID 关联请在 Channel 设置中完成。</p>
       <h3>技能与习惯</h3>
       <label for="assistant-skills-enabled"><input id="assistant-skills-enabled" type="checkbox" checked style="width: auto; min-height: auto"> 启用技能</label>
       <label for="assistant-skills-learn-mode">技能学习方式</label><select id="assistant-skills-learn-mode"><option value="draft">生成草稿，确认后采用</option><option value="auto">自动学习并采用</option><option value="off">关闭学习</option></select>

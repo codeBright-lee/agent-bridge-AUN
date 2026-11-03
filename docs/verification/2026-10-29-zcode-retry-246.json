@@ -1,0 +1,249 @@
+{
+  "date": "2026-10-29",
+  "branch": "feature/zcode-cdp",
+  "host": "192.168.31.246",
+  "version": "1.0.7",
+  "rootCause": {
+    "requestTime": "2026-10-29T12:12:14.216Z",
+    "requestPeer": "lihui7.agentid.cn",
+    "target": "zcode246.agentid.cn",
+    "blocker": "旧任务的 1313 错误横幅被误判成忙碌状态",
+    "probe": {
+      "editor": true,
+      "draftLength": 0,
+      "running": false,
+      "hasInteraction": false,
+      "errorCode": "1313"
+    },
+    "additionalIssue": "1.0.6 允许提交，但在旧错误横幅延迟消失前会误报上一轮错误；1.0.7 记录旧横幅身份并等待变化"
+  },
+  "tests": {
+    "regressionBeforeFix": {
+      "initialFailed": 2,
+      "staleErrorAfterSubmitFailed": 1
+    },
+    "specialized": {
+      "total": 194,
+      "passed": 193,
+      "failed": 0,
+      "skipped": 1
+    },
+    "full": {
+      "total": 839,
+      "passed": 835,
+      "failed": 0,
+      "skipped": 4
+    },
+    "windowsDesktop": {
+      "total": 16,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "candidate": {
+    "result": "ZCODE_OLD_ERROR_NEW_RETRY_RESTORE_AUN_OK",
+    "version": "1.0.7",
+    "target": "zcode246-start-test.agentid.cn",
+    "peerAid": "pa246-peer-1793243912248.agentid.cn",
+    "token": "ZCODE_RETRY_246_1793278258026",
+    "thread": "zcode-retry-1793277280620",
+    "newThread": "zcode-retry-107-1793278258026",
+    "originalSession": "session_0b7d9eccf3051965dfcd2a64df4d6faf",
+    "turns": [
+      {
+        "index": 1,
+        "submitted": true,
+        "native": "session_5c92a8b9a9f3d820601fca1b88639f33",
+        "previousErrorCode": "1313",
+        "result": "reply",
+        "returned": "ZCODE_RETRY_246_1793278258026"
+      },
+      {
+        "index": 2,
+        "submitted": true,
+        "native": "session_5314e0b5cdc10e1294170c7533c69972",
+        "result": "reply",
+        "returned": "ZCODE_RETRY_246_1793278258026"
+      }
+    ],
+    "restored": true,
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp"
+      }
+    },
+    "checkedAt": "2026-10-29T12:51:29.604Z"
+  },
+  "pack": {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.7",
+    "shasum": "dd632cda45f3369347833d1753bffa43865bb918",
+    "integrity": "sha512-4i+4hUAObNvuhYzguwcHAPXbDZ/70jThjAFW7Hc452zVP/3uSWnjV6OxGsgOnEqM/yAmsaWVNUsQsM4JOr7HuA==",
+    "entryCount": 15
+  },
+  "fileHashes": {
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+    "dist/src-ts/plugins/workbuddy/cdp-client.js": "ddd17e2440bff1ef0098158b3310a8898e3512fc8757c117c350b59d1d0c53c0",
+    "dist/src-ts/plugins/zcode/cdp-client.js": "f3eaf55d82babd5fc6fc1392b68ac57fa22eb8113190bcd7425083741daa76cb",
+    "dist/src-ts/plugins/workbuddy/cli-client.js": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b",
+    "dist/src-ts/plugins/desktop-launch.js": "e36139d2c1bc5f9b0d9e7b66966fcd83e3008780803d2b31c75dafeb9102f87b",
+    "dist/src-ts/plugins/workbuddy/desktop-launch.js": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22",
+    "dist/src-ts/plugins/workbuddy/index.js": "4292dd4ae64a2478aa98dcea8ad9d667256d1cbe3e1e97255a37e253ad621212",
+    "dist/src-ts/plugins/zcode/index.js": "55586b2d15022840b0cc7b5bd310eadf90bc29eb7e77b0ff6f11c47c1e4b3270",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/plugins/workbuddy/session-history.js": "f60216b973f6f8e11f46f2158124aee79a164e63b904c22e0e8cb40c35543fbd",
+    "config.schema.json": "1f60da5eab94610a20cd8a804b981973ad38e91683dc02f874061f9e67bd7219",
+    "package.json": "c1f9c364797485c4e72e93378d0576dc8e708999a6b4eca2cc17589777adf589",
+    "plugin.json": "0fcef37f0b073ca32407dabdaf0b167ac6ea9b20a78a1510cb76c84de2a05eb0",
+    "README.md": "4823d036ce0c1808e2d6a5f384310be3e8935853367d08f75e8647cf6c9d63ed"
+  },
+  "previousCandidate106": {
+    "result": "ZCODE_OLD_ERROR_NEW_RETRY_RESTORE_AUN_OK",
+    "version": "1.0.6",
+    "target": "zcode246-start-test.agentid.cn",
+    "peerAid": "pa246-peer-1793243912248.agentid.cn",
+    "token": "ZCODE_RETRY_246_1793277280620",
+    "thread": "zcode-retry-1793277280620",
+    "originalSession": "session_0b7d9eccf3051965dfcd2a64df4d6faf",
+    "originalErrorCode": "1313",
+    "turns": [
+      {
+        "index": 1,
+        "submitted": true,
+        "native": "session_5c92a8b9a9f3d820601fca1b88639f33",
+        "previousErrorCode": "1313",
+        "result": "reply",
+        "returned": "ZCODE_RETRY_246_1793277280620"
+      },
+      {
+        "index": 2,
+        "submitted": true,
+        "native": "session_5c92a8b9a9f3d820601fca1b88639f33",
+        "result": "desktop-error",
+        "returned": "消息处理失败：ZCODE_TASK_FAILED：等待 ZCode 回复（任务已提交，桌面未被停止，请勿重复提交）失败：[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。详情请参阅《订阅服务协议》，如有疑问请前往Coding Plan-个人套餐概览页顶部查看。][202610292034490a5a3ffefa10429f]\n展开详情\n复制\n反馈问题（ZCODE_TASK_FAILED）；原因：[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。详情请参阅《订阅服务协议》，如有疑问请前往Coding Plan-个人套餐概览页顶部查看。][202610292034490a5a3ffefa10429f]\n展开详情\n复制\n反馈问题"
+      }
+    ],
+    "restored": true,
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp"
+      }
+    },
+    "checkedAt": "2026-10-29T12:34:53.161Z"
+  },
+  "registry": {
+    "version": "1.0.7",
+    "dist": {
+      "shasum": "dd632cda45f3369347833d1753bffa43865bb918",
+      "tarball": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.7.tgz",
+      "fileCount": 15,
+      "integrity": "sha512-4i+4hUAObNvuhYzguwcHAPXbDZ/70jThjAFW7Hc452zVP/3uSWnjV6OxGsgOnEqM/yAmsaWVNUsQsM4JOr7HuA==",
+      "signatures": [
+        {
+          "sig": "MEQCIEUZxK4t3mRlAzVHMyihRPvEXA77cGaI2UlfkQQCw9yzAiAWhOlnq7oKDugsbwAFeqRIoX6+rh0/L4YDd8Mr8vyqQQ==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEUCIEVaZxQwqUNUBmEAiP+O53rF1wxcrCPbngqfO1QdEYVzAiEAr/00l4yhymZQ8CI07dzOSBuj1xmlB1zL9ydXxRnrhqQ="
+        }
+      ],
+      "unpackedSize": 143855
+    }
+  },
+  "isolatedInstall": {
+    "linux": {
+      "version": "1.0.7",
+      "verifiedFiles": 15
+    },
+    "windowsCandidate": {
+      "version": "1.0.7",
+      "verifiedFiles": 15
+    },
+    "windowsRegistry": {
+      "version": "1.0.7",
+      "verifiedFiles": 15
+    }
+  },
+  "formal": {
+    "result": "ZCODE_REGISTRY_DAEMON_OLD_ERROR_RETRY_NEW_AUN_OK",
+    "version": "1.0.7",
+    "target": "zcode246.agentid.cn",
+    "peerAid": "pa246-peer-1793243912248.agentid.cn",
+    "token": "ZCODE_RELEASE_246_1793278531324",
+    "turns": [
+      {
+        "name": "原会话旧错误后重试",
+        "thread": "zcode-formal-1793274550319",
+        "native": "session_0b7d9eccf3051965dfcd2a64df4d6faf",
+        "submitted": true,
+        "result": "reply",
+        "returned": "ZCODE_RELEASE_246_1793278531324"
+      },
+      {
+        "name": "新话题",
+        "thread": "zcode-release-retry-1793278531324",
+        "native": "session_6fd34705f24c6fa498e91dc8c0281fb2",
+        "submitted": true,
+        "result": "desktop-error",
+        "returned": "消息处理失败：ZCODE_TASK_FAILED：等待 ZCode 回复（任务已提交，桌面未被停止，请勿重复提交）失败：[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。详情请参阅《订阅服务协议》，如有疑问请前往Coding Plan-个人套餐概览页顶部查看。][202610292055403143f56c786244db]\n展开详情\n复制\n反馈问题（ZCODE_TASK_FAILED）；原因：[1313][您的账户当前使用模式不符合公平使用策略，请求频率已受到限制。详情请参阅《订阅服务协议》，如有疑问请前往Coding Plan-个人套餐概览页顶部查看。][202610292055403143f56c786244db]\n展开详情\n复制\n反馈问题"
+      }
+    ],
+    "checkedAt": "2026-10-29T12:55:43.475Z"
+  },
+  "finalState": {
+    "checkedAt": "2026-10-29T12:56:24.7872137Z",
+    "reloadOk": true,
+    "plugin": {
+      "id": "zcode",
+      "version": "1.0.7",
+      "type": "agent",
+      "displayName": "ZCode",
+      "status": "ready",
+      "capabilities": [
+        "chat",
+        "health"
+      ],
+      "manifest": {
+        "id": "zcode",
+        "version": "1.0.7",
+        "displayName": "ZCode",
+        "type": "agent",
+        "entry": "dist/src-ts/plugins/zcode/index.js",
+        "apiVersion": "1",
+        "process": "in-process",
+        "capabilities": [
+          "chat",
+          "health"
+        ],
+        "configSchema": "config.schema.json"
+      },
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode",
+      "packageName": "agent-bridge-zcode",
+      "trusted": true,
+      "autoUpdate": true,
+      "publisher": "m2lihui",
+      "compatibility": {
+        "ok": true
+      },
+      "dependencyStatus": []
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp"
+      }
+    },
+    "binding": "zcode",
+    "listener": {
+      "LocalAddress": "127.0.0.1",
+      "LocalPort": 9231,
+      "OwningProcess": 6732
+    }
+  },
+  "deployedFilesVerified": 15
+}

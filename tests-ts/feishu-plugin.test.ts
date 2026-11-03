@@ -194,7 +194,7 @@ test("飞书动态 CLI 只列出安全状态、发现 Agent 并复用机器人�
     const manifest = JSON.parse(response.body);
     assert.deepEqual(manifest.commands.map((command: any) => command.name), ["status", "list", "agents", "configure", "bind", "unbind"]);
     assert.equal(manifest.protocolVersion, 1);
-    assert.equal(manifest.version, "1.0.7");
+    assert.equal(manifest.version, plugin.manifest.version);
 
     const run = async (...argv: string[]) => {
       response.statusCode = 0;
