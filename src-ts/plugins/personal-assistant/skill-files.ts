@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { parseDocument } from "yaml";
 
 export const MAX_BODY = 16 * 1024;
@@ -86,4 +86,67 @@ export async function readSharedFile(root: string, path: string, maximum: number
     if (result.bytesRead > maximum) throw new Error("技能文件大小超过上限");
     return bytes.subarray(0, result.bytesRead).toString("utf8");
   } finally { await handle.close(); }
+}
+
+export async function readSharedSkill(roots: string[], name: string): Promise<{ name: string; content: string; references: Record<string, string> }> {
+  skillName(name);
+  const matches: Array<{ root: string; path: string; content: string }> = [];
+  const seenRoots = new Set<string>();
+  for (const configured of roots) {
+    let root: string;
+    try { root = await realpath(configured); } catch { continue; }
+    if (seenRoots.has(root)) continue;
+    seenRoots.add(root);
+    let scanned = 0;
+    const scan = async (path: string, classified: boolean): Promise<void> => {
+      if (++scanned > 4096) throw new Error("技能目录扫描超过上限");
+      let children: Awaited<ReturnType<typeof boundedEntries>>;
+      try { children = await boundedEntries(path); }
+      catch { throw new Error("共享技能目录不可读取或超过扫描上限"); }
+      const document = children.find(child => child.name === "SKILL.md");
+      if (document) {
+        try {
+          if (!document.file) throw new Error();
+          const content = await readSharedFile(root, join(path, "SKILL.md"), MAX_BODY);
+          const info = metadata(content);
+          if (info.name === name && basename(path) === name) matches.push({ root, path, content });
+          else if (basename(path) === name) throw new Error();
+        } catch { if (basename(path) === name) throw new Error("共享技能内容损坏或格式无效"); }
+      } else if (!classified) {
+        for (const child of children.filter(item => item.directory)) await scan(join(path, child.name), true);
+      }
+    };
+    let children: Awaited<ReturnType<typeof boundedEntries>>;
+    try { children = await boundedEntries(root); }
+    catch { throw new Error("共享技能目录不可读取或超过扫描上限"); }
+    for (const child of children.filter(item => item.directory)) await scan(join(root, child.name), false);
+  }
+  if (!matches.length) throw new Error("共享技能不存在或内容无效");
+  if (matches.length > 1) throw new Error("共享技能名称存在歧义，请管理员处理重名技能");
+  const skill = matches[0];
+  const references: Record<string, string> = {};
+  let total = Buffer.byteLength(skill.content);
+  let scanned = 0;
+  const scanReferences = async (relativePath: string): Promise<void> => {
+    let children: Awaited<ReturnType<typeof boundedEntries>>;
+    try { children = await boundedEntries(join(skill.path, relativePath), 64); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw new Error("技能引用目录不可读取或超过扫描上限");
+    }
+    for (const child of children) {
+      if (++scanned > 64) throw new Error("技能引用目录扫描超过上限");
+      const path = `${relativePath}/${child.name}`;
+      if (child.directory) { if (path.split("/").length < 8) await scanReferences(path); continue; }
+      try { referencePath(path); } catch { continue; }
+      if (!child.file) continue;
+      const size = await regularFile(skill.root, join(skill.path, path));
+      if (size > MAX_REFERENCE || Object.keys(references).length >= MAX_REFERENCES || total + size > MAX_SKILL) throw new Error("技能引用容量超过上限");
+      references[path] = await readSharedFile(skill.root, join(skill.path, path), MAX_REFERENCE);
+      total += size;
+    }
+  };
+  await scanReferences("references");
+  validateFiles(skill.content, references);
+  return { name, content: skill.content, references };
 }

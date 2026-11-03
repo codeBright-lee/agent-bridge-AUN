@@ -17,6 +17,9 @@ test("独立包和默认插件的运行时依赖可加载且代码版本一致",
       assert.equal(instance.manifest.version, manifest.version, `${root}/${id} 的运行时代码版本必须与包声明一致`);
     }
   }
+  const doubao = JSON.parse(await readFile(join(process.cwd(), "packages", "doubao", "package.json"), "utf8"));
+  assert.equal(doubao.dependencies?.yaml, "2.9.1", "豆包独立包需声明共享技能的 YAML 解析依赖");
+  await access(join(process.cwd(), "packages", "doubao", "dist/src-ts/plugins/personal-assistant/skill-files.js"));
 });
 
 test("核心插件目录包含全部默认插件及其可加载入口", async () => {
@@ -31,6 +34,7 @@ test("核心插件目录包含全部默认插件及其可加载入口", async ()
     const schema = JSON.parse(await readFile(join(directory, "config.schema.json"), "utf8"));
     const packageSchema = JSON.parse(await readFile(join(process.cwd(), "packages", id, "config.schema.json"), "utf8"));
     assert.deepEqual(packageSchema, schema, `${id} 独立包与内置插件的配置声明必须一致`);
+    if (id === "doubao") assert.equal(schema.properties.skillDirs.maxItems, 8);
     await access(join(directory, manifest.entry));
     const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
     assert.equal(meta.name, id === "personal-assistant" ? "agent-bridge-pa" : `agent-bridge-${id}`);

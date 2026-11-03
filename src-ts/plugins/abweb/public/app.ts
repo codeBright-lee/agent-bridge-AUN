@@ -274,6 +274,7 @@
     node<HTMLInputElement>("#assistant-skills-enabled").checked = config.skills?.enabled ?? true;
     node<HTMLSelectElement>("#assistant-skills-learn-mode").value = config.skills?.learnMode ?? "draft";
     node<HTMLTextAreaElement>("#assistant-skills-read-dirs").value = (config.skills?.readDirs ?? []).join("\n");
+    node<HTMLInputElement>("#assistant-skills-share-dir").value = config.skills?.shareDir ?? "";
     node<HTMLSelectElement>("#assistant-memory-mode").value = config.memory?.mode ?? "stated";
     node<HTMLElement>("#assistant-config-error").hidden = true;
     node<HTMLDialogElement>("#assistant-config-dialog").showModal();
@@ -297,14 +298,17 @@
       const values = [...new Set(node<HTMLTextAreaElement>(selector).value.split(/[\s,，]+/).filter(Boolean))];
       if (JSON.stringify(values) !== JSON.stringify(assistantOriginal[field])) body[field] = values;
     }
-    const previousSkills = assistantOriginal.skills as { enabled?: boolean; learnMode?: string; readDirs?: string[] } | undefined;
+    const previousSkills = assistantOriginal.skills as { enabled?: boolean; learnMode?: string; readDirs?: string[]; shareDir?: string } | undefined;
+    const shareDir = node<HTMLInputElement>("#assistant-skills-share-dir").value.trim();
+    const shareDirChanged = shareDir !== (previousSkills?.shareDir ?? "");
     const skills = {
       ...previousSkills,
       enabled: node<HTMLInputElement>("#assistant-skills-enabled").checked,
       learnMode: node<HTMLSelectElement>("#assistant-skills-learn-mode").value,
       readDirs: node<HTMLTextAreaElement>("#assistant-skills-read-dirs").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+      ...(shareDirChanged ? { shareDir } : {}),
     };
-    if (skills.enabled !== (previousSkills?.enabled ?? true) || skills.learnMode !== (previousSkills?.learnMode ?? "draft") || JSON.stringify(skills.readDirs) !== JSON.stringify(previousSkills?.readDirs ?? [])) body.skills = skills;
+    if (skills.enabled !== (previousSkills?.enabled ?? true) || skills.learnMode !== (previousSkills?.learnMode ?? "draft") || JSON.stringify(skills.readDirs) !== JSON.stringify(previousSkills?.readDirs ?? []) || shareDirChanged) body.skills = skills;
     const previousMemory = assistantOriginal.memory as { mode?: string } | undefined;
     const mode = node<HTMLSelectElement>("#assistant-memory-mode").value;
     if (mode !== (previousMemory?.mode ?? "stated")) body.memory = { ...previousMemory, mode };

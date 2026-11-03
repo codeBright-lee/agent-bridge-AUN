@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
-import { isAbsolute, join, normalize } from "node:path";
+import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 import type { PersonalStorage } from "./personal-storage";
 import { boundedEntries, MAX_BODY, MAX_REFERENCE, MAX_REFERENCES, MAX_SKILL, metadata, readSharedFile, referencePath, regularFile, skillName, validateFiles } from "./skill-files";
 
@@ -13,7 +13,7 @@ export interface SkillEvidence { sessionId: string; source: "user" | "agent"; ac
 export interface SkillDocument extends SkillSummary { content: string; references: string[] }
 interface SkillMeta { state: SkillSummary["state"]; revision: number; verified: boolean; source: SkillEvidence["source"]; sessionId: string; createdAt: string; updatedAt: string }
 interface IndexedSkill { summary: SkillSummary; path: string; root?: string }
-type Options = { readDirs: string[]; enabled: boolean; learnMode: "draft" | "auto" | "off" };
+type Options = { readDirs: string[]; shareDir?: string; enabled: boolean; learnMode: "draft" | "auto" | "off" };
 
 function parseMeta(text: string | undefined): SkillMeta {
   try {
@@ -44,6 +44,7 @@ export class SkillStore {
 
   constructor(private readonly storage: PersonalStorage, options: Options) {
     if (!Array.isArray(options.readDirs) || options.readDirs.length > 8 || options.readDirs.some(dir => typeof dir !== "string" || !dir.trim() || dir.includes("\0") || !isAbsolute(dir) || normalize(dir) !== dir)) throw new Error("技能共享目录须为规范绝对路径且最多 8 个");
+    if (options.shareDir !== undefined && (typeof options.shareDir !== "string" || !options.shareDir.trim() || options.shareDir.includes("\0") || !isAbsolute(options.shareDir) || normalize(options.shareDir) !== options.shareDir)) throw new Error("技能分享目录须为规范绝对路径");
     if (typeof options.enabled !== "boolean" || !["draft", "auto", "off"].includes(options.learnMode)) throw new Error("技能配置无效");
     this.options = { ...options, readDirs: [...options.readDirs] };
   }
@@ -90,6 +91,50 @@ export class SkillStore {
       const files = this.replaceSkill(current, input.name, { "SKILL.md": input.content, "meta.json": JSON.stringify(meta), ...references });
       return { files, result: summarize(input.name, input.content, meta) };
     });
+  }
+
+  async share(id: string, authorize: () => Promise<unknown> = async () => undefined): Promise<{ shared: string }> {
+    this.enabled();
+    await authorize();
+    if (!this.options.shareDir) throw new Error("尚未配置技能分享目录");
+    const entry = await this.resolve(id);
+    if (entry.summary.source !== "personal") throw new Error("只有个人技能可以分享");
+    const skill = await this.read(entry.summary.id);
+    const root = await realpath(this.options.shareDir).catch(() => { throw new Error("技能分享目录不可访问"); });
+    const target = join(root, skill.name);
+    let created = false;
+    try {
+      const references: Record<string, string> = {};
+      for (const path of skill.references) {
+        const content = await this.storage.read(`${entry.path}/${path}`, MAX_REFERENCE);
+        if (content === undefined) throw new Error("技能引用不存在");
+        references[path] = content;
+      }
+      const current = parseMeta(await this.storage.read(`${entry.path}/meta.json`, 4096));
+      if (current.revision !== skill.revision) throw new Error("技能已更新，请重新读取后分享");
+      validateFiles(skill.content, references);
+      await authorize();
+      await mkdir(target, { mode: 0o700 });
+      created = true;
+      for (const [path, content] of Object.entries(references)) {
+        await authorize();
+        const destination = join(target, path);
+        await mkdir(dirname(destination), { recursive: true });
+        await writeFile(destination, content, { flag: "wx", mode: 0o600 });
+      }
+      await authorize();
+      const temporary = join(target, ".SKILL.md.tmp");
+      await writeFile(temporary, skill.content, { flag: "wx", mode: 0o600 });
+      await authorize();
+      // 正文最后发布，让读取者只发现引用已经就绪的完整技能。
+      await rename(temporary, join(target, "SKILL.md"));
+      await authorize();
+      return { shared: skill.name };
+    } catch (error) {
+      if (created) await rm(target, { recursive: true, force: true }).catch(() => undefined);
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("技能分享目录中已存在同名技能，请管理员先处理后重试");
+      throw error;
+    }
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<SkillSummary> {

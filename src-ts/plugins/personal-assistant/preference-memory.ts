@@ -37,8 +37,11 @@ export class PreferenceMemory {
     if (input.action === "forget") {
       const text = input.evidence?.trim();
       if (!evidence.explicit && (!text || !evidence.task.includes(text) || !/(?:忘记|删除|移除|forget|delete|remove)/i.test(text) || !/(?:^|[，。！？;\n])\s*(?:(?:请|麻烦|帮我|请你|请帮我)\s*)?(?:忘记|删除|移除|forget|delete|remove)/i.test(evidence.task) || /(?:不|别|无需|do not|don't|never)[^，。！？;\n]{0,12}(?:忘记|删除|移除|forget|delete|remove)/i.test(evidence.task))) throw new Error("删除偏好需要当前用户明确删除要求");
-      // 模型删除路径携带读取时的修订号，防止并发更新后旧请求误删新版本；明确命令入口不带修订号，直接删除。
-      if (input.revision === undefined) return this.forget(input.id ?? "");
+      // 模型删除路径必须携带读取时的修订号，防止并发更新后旧请求误删新版本；明确命令入口可直接删除。
+      if (input.revision === undefined) {
+        if (!evidence.explicit) throw new Error("个人偏好删除必须携带修订号，请重新读取");
+        return this.forget(input.id ?? "");
+      }
       const id = input.id ?? "";
       return this.change(entries => {
         const index = entries.findIndex(entry => entry.id === id);
@@ -79,7 +82,6 @@ export class PreferenceMemory {
         }
         return duplicate;
       }
-      if (!previous && entries.length >= 32) throw new Error("个人偏好最多32条");
       // 新增或改写为生效偏好时，与既有生效偏好出现反义维度冲突：模型路径拒绝，要求更新原记录；
       // 明确命令路径代表用户当场修正，直接更新同维度原记录，不新增相反条目。
       let target = previous;
@@ -90,6 +92,7 @@ export class PreferenceMemory {
           target = entries[index2];
         }
       }
+      if (!target && entries.length >= 32) throw new Error("个人偏好最多32条");
       if (state === "active") {
         for (const entry of entries) {
           if (entry.id === target?.id || entry.state !== "active") continue;

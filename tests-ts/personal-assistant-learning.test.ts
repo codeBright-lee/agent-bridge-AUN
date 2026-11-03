@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toolDefinitions, parseToolArguments } from "../src-ts/plugins/personal-assistant/tools";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
-import { chmod, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,6 +95,24 @@ test("用户主动技能学习启用技能，无模型可启停恢复和读取�
     assert.match((await f.send("/assistant skill run workflow 运行")).text, /生效|启用/);
     assert.match((await f.send("/assistant skill reload")).text, /reloaded/);
   } finally { await f.close(); }
+});
+
+test("显式分享命令发布标准技能文件且不调用模型", async () => {
+  const shareDir = await mkdtemp(join(tmpdir(), "pa-share-command-"));
+  const f = await fixture({ skills: { shareDir } }, messages => {
+    const task = String(messages.filter(message => message.role === "user").at(-1)!.content);
+    if (task.includes("技能 shareable")) return reply([call("skill_save", { name: "shareable", content: content("shareable"), references: { "references/check.md": "已检查结果" } })]);
+    return reply();
+  });
+  try {
+    await f.send("/assistant skill learn shareable");
+    const promptCount = f.prompts.length;
+    const result = await f.send("/assistant skill share personal/shareable");
+    assert.deepEqual(JSON.parse(result.text), { shared: "shareable" });
+    assert.equal(f.prompts.length, promptCount);
+    assert.deepEqual((await readdir(join(shareDir, "shareable"))).sort(), ["SKILL.md", "references"]);
+    assert.match(await readFile(join(shareDir, "shareable", "references/check.md"), "utf8"), /已检查结果/);
+  } finally { await f.close(); await rm(shareDir, { recursive: true, force: true }); }
 });
 
 test("学习模式根据本轮真实执行决定自动技能状态，查询与下一请求不继承验证", async () => {
@@ -207,10 +225,12 @@ test("旧核心只关闭个人存储且聊天照常，新配置在运行时严�
     const legacy = { ...management() }; delete (legacy as any).getCaller;
     assert.match((await f.plugin.handle({ task: "/assistant memory list", management: legacy } as never)).text, /升级核心|不支持/);
     assert.equal((await f.plugin.handle({ task: "普通聊天", management: legacy } as never)).text, "已处理");
-    for (const extra of [{ skills: "invalid" }, { memory: { mode: "invalid" } }, { skills: { readDirs: ["relative"] } }, { skills: { enabled: "true" } }]) {
+    for (const extra of [{ skills: "invalid" }, { memory: { mode: "invalid" } }, { skills: { readDirs: ["relative"] } }, { skills: { shareDir: "relative" } }, { skills: { enabled: "true" } }]) {
       await f.plugin.activate({ ...f.context, config: { ...f.context.config, ...extra } } as never);
       assert.equal((await f.plugin.health()).status, "degraded");
     }
+    await f.plugin.activate({ ...f.context, config: { ...f.context.config, skills: { shareDir: "" } } } as never);
+    assert.equal((await f.plugin.health()).status, "ready", "空分享目录应表示未启用分享");
   } finally { await f.close(); }
 });
 

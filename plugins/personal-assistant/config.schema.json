@@ -23,7 +23,8 @@
       "properties": {
         "enabled": { "type": "boolean", "default": true, "description": "是否启用技能" },
         "learnMode": { "type": "string", "enum": ["draft", "auto", "off"], "default": "draft", "description": "技能学习方式" },
-        "readDirs": { "type": "array", "maxItems": 8, "default": [], "items": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "只读技能目录，由运行时校验规范绝对路径" }, "description": "只读技能目录，最多 8 个" }
+        "readDirs": { "type": "array", "maxItems": 8, "default": [], "items": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "只读技能目录，由运行时校验规范绝对路径" }, "description": "只读技能目录，最多 8 个" },
+        "shareDir": { "type": "string", "maxLength": 2048, "description": "技能分享目录；空字符串关闭分享，非空路径须为后台主机上已存在的规范绝对目录" }
       },
       "additionalProperties": false
     },

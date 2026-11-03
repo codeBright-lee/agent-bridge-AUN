@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +38,75 @@ test("技能保存标准 YAML、中文描述、引用与宿主来源，重建后
   assert.equal(meta.sessionId, user.sessionId);
   assert.ok(!Number.isNaN(Date.parse(meta.createdAt)));
   assert.ok(!Number.isNaN(Date.parse(meta.updatedAt)));
+}));
+
+test("显式分享只导出当前技能正文和引用，其他用户可读取", async () => fixture(async (dir, storage) => {
+  const root = join(dir, "shared");
+  await mkdir(root);
+  const store = new SkillStore(storage, { ...options, shareDir: root });
+  const first = await store.save({ name: "daily-summary", content: content(), references: { "references/old.md": "旧资料" } }, user);
+  await store.save({ name: first.name, content: content(first.name, "新版流程"), references: { "references/check.md": "核验新版" }, revision: first.revision }, user);
+  assert.deepEqual(await store.share("personal/daily-summary"), { shared: "daily-summary" });
+  assert.deepEqual((await readdir(join(root, first.name))).sort(), ["SKILL.md", "references"]);
+  assert.equal(await readFile(join(root, first.name, "SKILL.md"), "utf8"), content(first.name, "新版流程"));
+  assert.deepEqual(await readdir(join(root, first.name, "references")), ["check.md"]);
+  const other = new SkillStore(new PersonalStorage(dir, { channel: "aun", peerId: "two.agentid.cn" }, async () => undefined), { ...options, readDirs: [root] });
+  const sharedSkill = (await other.list())[0];
+  assert.equal(sharedSkill.source, "shared");
+  assert.equal((await other.read(sharedSkill.id, "references/check.md")).content, "核验新版");
+}));
+
+test("分享未配置或同名时拒绝且不覆盖已有内容", async () => fixture(async (dir, storage, store) => {
+  await store.save({ name: "daily-summary", content: content() }, user);
+  await assert.rejects(store.share("personal/daily-summary"), /分享目录|未配置/);
+  const root = join(dir, "shared");
+  await shared(root, "daily-summary", "daily-summary", content("daily-summary", "共享目录中的旧内容"));
+  const configured = new SkillStore(storage, { ...options, shareDir: root });
+  await assert.rejects(configured.share("personal/daily-summary"), /已存在|重名/);
+  assert.equal(await readFile(join(root, "daily-summary", "SKILL.md"), "utf8"), content("daily-summary", "共享目录中的旧内容"));
+}));
+
+test("分享期间技能修订发生变化时拒绝导出混合内容", async () => fixture(async (dir, storage) => {
+  const root = join(dir, "shared");
+  await mkdir(root);
+  const store = new SkillStore(storage, { ...options, shareDir: root });
+  const first = await store.save({ name: "daily-summary", content: content("daily-summary", "旧正文"), references: { "references/check.md": "旧引用" } }, user);
+  const read = storage.read.bind(storage);
+  let updated = false;
+  storage.read = async (path, maxBytes) => {
+    if (path === "skills/daily-summary/references/check.md" && !updated) {
+      updated = true;
+      await store.save({ name: first.name, content: content(first.name, "新正文"), references: { "references/check.md": "新引用" }, revision: first.revision }, user);
+    }
+    return read(path, maxBytes);
+  };
+  await assert.rejects(store.share(first.id), /技能已更新/);
+  assert.equal(updated, true);
+  assert.deepEqual(await readdir(root), []);
+}));
+
+test("分享期间授权失效会清理未完成目录，且共享技能不能再次发布", async () => fixture(async (dir, storage, store) => {
+  const root = join(dir, "shared");
+  await mkdir(root);
+  const configured = new SkillStore(storage, { ...options, shareDir: root });
+  const saved = await configured.save({ name: "daily-summary", content: content(), references: { "references/check.md": "检查结果" } }, user);
+  let checks = 0;
+  await assert.rejects(configured.share(saved.id, async () => {
+    if (++checks === 3) throw new Error("请求已取消");
+  }), /取消/);
+  assert.deepEqual(await readdir(root), []);
+  checks = 0;
+  await assert.rejects(configured.share(saved.id, async () => {
+    if (++checks === 6) throw new Error("请求已取消");
+  }), /取消/);
+  assert.deepEqual(await readdir(root), []);
+
+  const sharedRoot = join(dir, "incoming");
+  await shared(sharedRoot, "external");
+  const reader = new SkillStore(storage, { ...options, readDirs: [sharedRoot], shareDir: root });
+  const readOnlySkill = (await reader.list()).find(skill => skill.source === "shared")!;
+  await assert.rejects(reader.share(readOnlySkill.id), /只有个人技能/);
+  assert.deepEqual(await readdir(root), []);
 }));
 
 test("更新必须匹配修订号，整目录替换引用并恢复上一版", async () => fixture(async (_, storage, store) => {

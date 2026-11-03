@@ -2,7 +2,7 @@ import type { LearningRuntime } from "./learning-runtime";
 
 export type LearningCommand =
   | { kind: "list" } | { kind: "read"; id: string }
-  | { kind: "learn"; name: string } | { kind: "run"; id: string; task: string }
+  | { kind: "learn"; name: string } | { kind: "run"; id: string; task: string } | { kind: "share"; id: string }
   | { kind: "enable" | "disable" | "restore"; id: string } | { kind: "reload" }
   | { kind: "memory-list" } | { kind: "memory-set"; fact: string }
   | { kind: "confirm" | "forget"; id: string } | { kind: "invalid" };
@@ -17,6 +17,7 @@ export function parseLearningCommand(task: string): LearningCommand | undefined 
   const match = (prefix: string) => value.match(new RegExp(`^${prefix} ([a-z0-9][a-z0-9/-]{0,127})$`));
   const read = match("skill read"); if (read) return { kind: "read", id: read[1] };
   const learn = match("skill learn"); if (learn) return { kind: "learn", name: learn[1] };
+  const share = match("skill share"); if (share) return { kind: "share", id: share[1] };
   const run = value.match(/^skill run ([a-z0-9][a-z0-9/-]{0,127}) ([\s\S]{1,20000})$/); if (run) return { kind: "run", id: run[1], task: run[2] };
   const enable = value.match(/^skill (enable|disable|restore) ([a-z0-9][a-z0-9/-]{0,127})$/); if (enable) return { kind: enable[1] as "enable" | "disable" | "restore", id: enable[2] };
   const set = value.match(/^memory set ([\s\S]{1,2000})$/); if (set) return { kind: "memory-set", fact: set[1] };
@@ -28,6 +29,7 @@ export async function executeLearningCommand(command: LearningCommand, runtime: 
   switch (command.kind) {
     case "list": return { text: JSON.stringify(await runtime.skillsList()) };
     case "read": return { text: JSON.stringify(await runtime.skillRead(command.id)) };
+    case "share": return { text: JSON.stringify(await runtime.shareSkill(command.id)) };
     case "reload": return { text: await runtime.reloadSkills() };
     case "enable": return { text: JSON.stringify(await runtime.setSkill(command.id, true)) };
     case "disable": return { text: JSON.stringify(await runtime.setSkill(command.id, false)) };

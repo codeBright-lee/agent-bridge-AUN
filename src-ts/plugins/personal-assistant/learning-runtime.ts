@@ -5,7 +5,7 @@ import type { RequestManagement } from "../../plugin";
 import { isAbsolute, normalize } from "node:path";
 import { skillName } from "./skill-files";
 
-export interface LearningOptions { dataDir?: string; enabled: boolean; learnMode: "draft" | "auto" | "off"; readDirs: string[]; memoryMode: "stated" | "off" }
+export interface LearningOptions { dataDir?: string; enabled: boolean; learnMode: "draft" | "auto" | "off"; readDirs: string[]; shareDir?: string; memoryMode: "stated" | "off" }
 export const SHARED_LEARNING_ERROR = "本轮包含共享资料或全局会话资料，不能据此保存个人技能；请仅基于本人的已完成流程重新学习。";
 
 export class LearningRuntime {
@@ -32,7 +32,7 @@ export class LearningRuntime {
     if (this.available) {
       const storage = new PersonalStorage(options.dataDir!, caller!, () => this.authorize());
       this.memory = new PreferenceMemory(storage);
-      this.skills = new SkillStore(storage, { enabled: options.enabled, learnMode: options.learnMode, readDirs: options.readDirs });
+      this.skills = new SkillStore(storage, { enabled: options.enabled, learnMode: options.learnMode, readDirs: options.readDirs, shareDir: options.shareDir });
     }
   }
 
@@ -86,6 +86,7 @@ export class LearningRuntime {
   }
   async skillsList(query?: string) { await this.authorize(); return { skills: await this.skills!.list(query), warnings: this.skills!.diagnostics() }; }
   async skillRead(id: string, file?: string) { await this.authorize(); return this.skills!.read(id, file); }
+  async shareSkill(id: string) { await this.authorize(); return this.skills!.share(id, () => this.authorize()); }
   async skillSave(input: SkillSaveInput, verified: boolean) {
     await this.authorize();
     if (this.sharedSource) throw new Error(SHARED_LEARNING_ERROR);
@@ -112,12 +113,13 @@ export function learningOptions(config: Readonly<Record<string, unknown>>, dataD
     if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) throw new Error("个人助理技能或习惯配置无效");
     return value as Record<string, unknown>;
   };
-  const skills = object(config.skills, ["enabled", "learnMode", "readDirs"]);
+  const skills = object(config.skills, ["enabled", "learnMode", "readDirs", "shareDir"]);
   const memory = object(config.memory, ["mode"]);
   const enabled = skills.enabled === undefined ? true : skills.enabled;
   const learnMode = skills.learnMode === undefined ? "draft" : skills.learnMode;
   const memoryMode = memory.mode === undefined ? "stated" : memory.mode;
   const readDirs = skills.readDirs === undefined ? [] : skills.readDirs;
-  if (typeof enabled !== "boolean" || typeof learnMode !== "string" || !["draft", "auto", "off"].includes(learnMode) || typeof memoryMode !== "string" || !["stated", "off"].includes(memoryMode) || !Array.isArray(readDirs) || readDirs.length > 8 || !readDirs.every(dir => typeof dir === "string" && dir.trim() && !dir.includes("\0") && isAbsolute(dir) && normalize(dir) === dir)) throw new Error("个人助理技能或习惯配置无效");
-  return { dataDir: typeof dataDir === "string" && dataDir.trim() ? dataDir : undefined, enabled, learnMode: learnMode as LearningOptions["learnMode"], readDirs: readDirs as string[], memoryMode: memoryMode as LearningOptions["memoryMode"] };
+  const shareDir = skills.shareDir === "" || skills.shareDir === undefined ? undefined : skills.shareDir;
+  if (typeof enabled !== "boolean" || typeof learnMode !== "string" || !["draft", "auto", "off"].includes(learnMode) || typeof memoryMode !== "string" || !["stated", "off"].includes(memoryMode) || !Array.isArray(readDirs) || readDirs.length > 8 || !readDirs.every(dir => typeof dir === "string" && dir.trim() && !dir.includes("\0") && isAbsolute(dir) && normalize(dir) === dir) || (shareDir !== undefined && (typeof shareDir !== "string" || !shareDir.trim() || shareDir.includes("\0") || !isAbsolute(shareDir) || normalize(shareDir) !== shareDir))) throw new Error("个人助理技能或习惯配置无效");
+  return { dataDir: typeof dataDir === "string" && dataDir.trim() ? dataDir : undefined, enabled, learnMode: learnMode as LearningOptions["learnMode"], readDirs: readDirs as string[], shareDir: shareDir as string | undefined, memoryMode: memoryMode as LearningOptions["memoryMode"] };
 }

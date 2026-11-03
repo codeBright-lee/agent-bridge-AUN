@@ -74,7 +74,7 @@ test("ABWeb 个人助理动态列出模型来源，保留不可用选择及脱�
 test("ABWeb 技能与习惯在旧配置使用默认值，未修改时不提交配置", async () => {
   const html = await readFile("src-ts/plugins/abweb/public/index.html", "utf8");
   assert.ok(html.includes("<h3>技能与习惯</h3>"));
-  for (const id of ["assistant-skills-enabled", "assistant-skills-learn-mode", "assistant-skills-read-dirs", "assistant-memory-mode"]) {
+  for (const id of ["assistant-skills-enabled", "assistant-skills-learn-mode", "assistant-skills-read-dirs", "assistant-skills-share-dir", "assistant-memory-mode"]) {
     assert.ok(html.includes('id="' + id + '"'), id);
     assert.ok(html.includes('for="' + id + '"'), id);
   }
@@ -120,6 +120,15 @@ test("ABWeb 保存学习模式、逐行目录和习惯模式，保留路径中�
   assert.deepEqual(calls.find(call => call.method === "PATCH")?.body, { skills: { enabled: true, learnMode: "off", readDirs: dirs }, memory: { mode: "off" } });
 });
 
+test("ABWeb 回填并清空技能分享目录，同时保留其他技能设置", async () => {
+  const { node, calls } = await openAssistant({ allowedPeers: ["*"], allowedAgents: ["*"], skills: { enabled: false, learnMode: "auto", readDirs: ["/opt/read"], shareDir: "/opt/share skills" } });
+  assert.equal(node("#assistant-skills-share-dir").value, "/opt/share skills");
+  node("#assistant-skills-share-dir").value = "  ";
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.find(call => call.method === "PATCH")?.body, { skills: { enabled: false, learnMode: "auto", readDirs: ["/opt/read"], shareDir: "" } });
+});
+
 test("ABWeb 只修改习惯模式时不提交技能对象", async () => {
   const { node, calls } = await openAssistant({ allowedPeers: ["*"], allowedAgents: ["*"], skills: { learnMode: "auto" } });
   assert.equal(node("#assistant-skills-enabled").checked, true);
@@ -140,12 +149,13 @@ test("个人助理两份配置 Schema 声明技能与习惯默认值并拒绝无
     assert.deepEqual(schema.properties.memory.default, { mode: "stated" });
     assert.equal(validate(base), true);
     assert.equal(validate({ ...base, skills: {}, memory: {} }), true);
+    assert.equal(validate({ ...base, skills: { shareDir: "" } }), true);
     assert.equal(validate({ ...base, skills: { enabled: false, learnMode: "auto", readDirs: ["C:\\Users\\用户\\my skills", "/opt/my skills"] }, memory: { mode: "off" } }), true);
     for (const patch of [
       { skills: { enabled: "true" } }, { skills: { learnMode: "unknown" } },
       { skills: { readDirs: [""] } }, { skills: { readDirs: ["  "] } },
       { skills: { readDirs: Array.from({ length: 9 }, (_, i) => "/skills/" + i) } },
-      { skills: { readDirs: [3] } }, { skills: { readDirs: "目录" } }, { skills: { unknown: true } }, { skills: null },
+      { skills: { readDirs: [3] } }, { skills: { readDirs: "目录" } }, { skills: { shareDir: 4 } }, { skills: { shareDir: "x".repeat(2049) } }, { skills: { unknown: true } }, { skills: null },
       { memory: { mode: "auto" } }, { memory: { unknown: true } }, { memory: null },
     ]) assert.equal(validate({ ...base, ...patch }), false, JSON.stringify(patch));
   }

@@ -13,3 +13,17 @@
 支持原生文件、PNG/JPEG/WEBP 图片输入；文件类型遵循桌面端普通附件入口，视频输入会明确报错。回复可回传本轮原生图片、文件卡片和 MP4 视频，异步视频按原问题引用关联。正文里的下载链接和本地路径不会当作附件。每条最多 8 项，单项 32 MiB，总计 64 MiB。
 
 真实 TXT、图片输入及生成图片、视频下载已验证；原生文件卡片采集通过最小协议测试，文件 URI 的原生解析与下载已实测，但因平台限流尚未诱发模型生成的真实文件卡片。详细证据见仓库 `docs/verification/2026-10-20-doubao-media.md`。
+
+## 共享技能
+
+在豆包插件配置中设置 `skillDirs`，填写最多 8 个后台主机上的规范绝对目录。目录内容使用标准 Agent Skills 结构：每个技能一个目录，包含带 `name`、`description` YAML frontmatter 的 `SKILL.md`，可选 `references/` Markdown 文件。豆包只在普通任务显式输入 `/skill run <name> <任务>` 时读取该技能及引用，并把它们作为本轮参考传给桌面端；技能脚本不会执行，普通任务不会自动注入技能。目录重名、文件损坏或容量超限时命令失败，不发送任务。
+
+目前 ABWeb 没有豆包技能目录的专用表单。可通过现有管理接口 `PATCH /api/plugins/doubao/config` 提交以下 JSON，沿用管理接口的认证；保存后按插件配置的重载策略生效。
+
+```json
+{ "skillDirs": ["/opt/shared-skills"] }
+```
+
+然后向豆包发送 `/skill run daily-summary 整理今天的工作`。也可在 daemon 停止后修改其状态目录内的 `doubao/config.json`，保留已有其他配置，再启动 daemon。状态目录由 `AGENT_BRIDGE_STATE_DIR` 指定；未设置时为 `$APPDATA/agent-bridge/state`，`APPDATA` 未设置时为 `~/.agent-bridge/agent-bridge/state`。
+
+个人助理可用 `/assistant skill share <id>` 将技能导出到管理员配置的目录，再把 `skillDirs` 指向该目录。也可将 Claude Code、Codex、Hermes 等客户端的技能目录加入 `skillDirs`。豆包桥接不会替客户端安装技能或触发其自动发现；各客户端仍需按自己的规则管理技能搜索路径和重载。模型来源接口与豆包普通任务入口隔离，不会处理 `/skill run`。

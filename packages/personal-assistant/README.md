@@ -75,7 +75,7 @@ mab aun bind assistant.agentid.cn personal-assistant
 
 ```json
 {
-  "skills": { "enabled": true, "learnMode": "draft", "readDirs": [] },
+  "skills": { "enabled": true, "learnMode": "draft", "readDirs": [], "shareDir": "" },
   "memory": { "mode": "stated" }
 }
 ```
@@ -98,6 +98,7 @@ mab aun bind assistant.agentid.cn personal-assistant
 /assistant skill read <id>
 /assistant skill learn daily-summary
 /assistant skill run <id> 整理今天工作
+/assistant skill share <id>
 /assistant skill enable <id>
 /assistant skill disable <id>
 /assistant skill restore <id>
@@ -109,6 +110,12 @@ mab aun bind assistant.agentid.cn personal-assistant
 主动学习时不自动注入 Owner 资料；本轮读取全局会话或 Owner 资料后，不能再据此保存个人技能。普通聊天仍可使用这些资料，但该轮不自动提炼技能，避免把共享内容沉淀为个人记录。已有聊天中的转述无法自动识别来源，需要严格隔离时请先发送 `/new`，仅提供本人流程后再学习。
 
 管理员可在 `skills.readDirs` 配置最多 8 个本机规范绝对目录；这些共享资料对所有获准访问个人助理的 Peer 可见，请只放打算共享的内容。仅扫描根下技能目录及一层分类，源文件只读；不直接配置整个 Hermes home。个人标识为 `personal/<name>`，共享标识为 `shared/<目录哈希>/<name>`；重名时使用完整标识。同一共享目录内出现同名技能时，两条都会从列表隐藏并在诊断中提示，需管理员删除或重命名其中一个。停用共享技能仅影响本人，不修改共享文件。
+
+在 ABWeb 的个人助理配置中，填写“技能分享目录”，或设置 `skills.shareDir` 为后台主机上已存在的规范绝对目录；空字符串表示关闭分享。例如填写 `/opt/shared-skills`，然后发送 `/assistant skill share personal/daily-summary`。宿主再次核对调用授权，只将当前个人技能的 `SKILL.md` 和 `references/` 下 Markdown 文件导出；不导出元数据、旧版本、个人习惯或会话记录。同名目录已存在时拒绝覆盖，需管理员先处理目标目录；修改个人技能后已分享副本不会自动更新。分享前请检查技能内容是否包含个人信息。其他 Peer 的个人助理不会自动读取分享目录；管理员还需将其加入对应的 `skills.readDirs`。
+
+导出目录遵循 Agent Skills 的 `name/SKILL.md` 格式。Claude Code、Codex、Hermes 等支持该格式的客户端可由用户或管理员将单个技能目录复制到客户端自己的技能搜索目录，再按客户端规则重载。导出的目录和文件默认仅对 daemon 运行用户开放；其他系统用户需要由管理员按实际分享范围设置访问权限。个人助理配置的 `claude-cli` 模型来源仍由个人助理读取技能并传入本轮上下文；这不等于外部 Claude CLI 自动发现分享目录。
+
+分享期间进程被强制结束时，目标目录可能残留未完成的文件；没有 `SKILL.md` 的目录不会作为技能加载，但会阻止同名技能再次分享，需管理员检查后清理。
 
 个人技能每人最多 50 个，正文最多 16 KiB，最多 8 个引用、每个 32 KiB，总计 256 KiB；每个共享根最多扫描 512 个技能和 8 MiB 元数据，每轮目录摘要最多 8 KiB。全部个人资料最多 512 个用户、256 MiB（含上一版）。达到上限会拒绝新增，不自动清理旧数据。偏好和技能通常会发送给所选模型，请勿保存密码、令牌或私钥。
 

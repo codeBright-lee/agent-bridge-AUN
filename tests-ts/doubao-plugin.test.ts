@@ -117,6 +117,59 @@ test("豆包模型来源由服务端创建独立会话，不切换用户桌面",
   } finally { await plugin.deactivate(); }
 });
 
+test("豆包共享技能目录只接受有限数量的规范绝对路径", async () => {
+  const plugin = new DoubaoPlugin({ connect: async () => undefined, close: async () => undefined, connected: () => true, direct: async () => "回复" });
+  await assert.rejects(plugin.activate({ config: { skillDirs: ["relative"] } }), /规范绝对路径/);
+  await assert.rejects(plugin.activate({ config: { skillDirs: Array.from({ length: 9 }, (_, index) => `/skills/${index}`) } }), /最多 8 个/);
+});
+
+test("豆包普通任务显式加载共享技能与引用，普通消息和模型来源不注入技能", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "doubao-skills-"));
+  const skills = join(dir, "skills");
+  await mkdir(join(skills, "daily-summary", "references"), { recursive: true });
+  await writeFile(join(skills, "daily-summary", "SKILL.md"), "---\nname: daily-summary\ndescription: 整理日报\n---\n先收集真实结果。\n");
+  await writeFile(join(skills, "daily-summary", "references/check.md"), "验证退出码。\n");
+  const tasks: string[] = [];
+  const client = { async connect() {}, async close() {}, connected: () => true, direct: async (text: string) => (tasks.push(text), "直连回复"), complete: async (text: string) => (tasks.push(text), { text: "完成", sessionId: "123" }), createSession: async () => undefined };
+  const plugin = new DoubaoPlugin(client as any);
+  try {
+    await plugin.activate({ config: { skillDirs: [skills] } });
+    assert.match((await plugin.handle({ task: "/skill run daily-summary 整理今天的工作" })).text, /完成/);
+    assert.match(tasks[0], /先收集真实结果/);
+    assert.match(tasks[0], /验证退出码/);
+    assert.match(tasks[0], /整理今天的工作/);
+    await plugin.handle({ task: "普通任务" });
+    assert.equal(tasks[1], "普通任务");
+    await (plugin as any).modelProvider.complete({ prompt: "模型 JSON", sessionId: "pa", timeoutMs: 5000, signal: new AbortController().signal });
+    assert.equal(tasks[2], "模型 JSON");
+  } finally { await plugin.deactivate(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("豆包共享技能缺失或重名时不发送任务", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "doubao-skills-invalid-"));
+  const one = join(dir, "one"), two = join(dir, "two");
+  await mkdir(join(one, "daily-summary"), { recursive: true });
+  await mkdir(join(two, "daily-summary"), { recursive: true });
+  const skill = "---\nname: daily-summary\ndescription: 整理日报\n---\n流程。\n";
+  await writeFile(join(one, "daily-summary/SKILL.md"), skill);
+  await writeFile(join(two, "daily-summary/SKILL.md"), skill);
+  let calls = 0;
+  const client = { async connect() {}, async close() {}, connected: () => true, direct: async () => "不应发送", complete: async () => { calls++; return { text: "不应发送", sessionId: "123" }; } };
+  const plugin = new DoubaoPlugin(client as any);
+  try {
+    await plugin.activate({ config: { skillDirs: [one, two] } });
+    await assert.rejects(plugin.handle({ task: "/skill run daily-summary 整理今天的工作" }), /重名|歧义/);
+    await assert.rejects(plugin.handle({ task: "/skill run missing 整理今天的工作" }), /不存在|无效/);
+    await assert.rejects(plugin.handle({ task: "/skill run daily-summary" }), /命令格式|用法/);
+    await writeFile(join(two, "daily-summary/SKILL.md"), "未完成的技能文档");
+    await assert.rejects(plugin.handle({ task: "/skill run daily-summary 整理今天的工作" }), /无效|损坏/);
+    await rm(two, { recursive: true });
+    await writeFile(join(one, "daily-summary/references"), "这里不是目录");
+    await assert.rejects(plugin.handle({ task: "/skill run daily-summary 整理今天的工作" }), /引用目录/);
+    assert.equal(calls, 0);
+  } finally { await plugin.deactivate(); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("豆包在访问页面前明确拒绝视频与不支持的文件类型", async () => {
   const client = new DoubaoCdpClient({ mode: "chat" });
   for (const [filename, contentType, error] of [["clip.mp4", "video/mp4", /不支持视频/], ["archive.zip", "application/zip", /不支持.*文件类型/]] as const) {

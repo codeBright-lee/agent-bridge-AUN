@@ -433,6 +433,7 @@
         node("#assistant-skills-enabled").checked = config.skills?.enabled ?? true;
         node("#assistant-skills-learn-mode").value = config.skills?.learnMode ?? "draft";
         node("#assistant-skills-read-dirs").value = (config.skills?.readDirs ?? []).join("\n");
+        node("#assistant-skills-share-dir").value = config.skills?.shareDir ?? "";
         node("#assistant-memory-mode").value = config.memory?.mode ?? "stated";
         node("#assistant-config-error").hidden = true;
         node("#assistant-config-dialog").showModal();
@@ -467,13 +468,16 @@
                 body[field] = values;
         }
         const previousSkills = assistantOriginal.skills;
+        const shareDir = node("#assistant-skills-share-dir").value.trim();
+        const shareDirChanged = shareDir !== (previousSkills?.shareDir ?? "");
         const skills = {
             ...previousSkills,
             enabled: node("#assistant-skills-enabled").checked,
             learnMode: node("#assistant-skills-learn-mode").value,
             readDirs: node("#assistant-skills-read-dirs").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+            ...(shareDirChanged ? { shareDir } : {}),
         };
-        if (skills.enabled !== (previousSkills?.enabled ?? true) || skills.learnMode !== (previousSkills?.learnMode ?? "draft") || JSON.stringify(skills.readDirs) !== JSON.stringify(previousSkills?.readDirs ?? []))
+        if (skills.enabled !== (previousSkills?.enabled ?? true) || skills.learnMode !== (previousSkills?.learnMode ?? "draft") || JSON.stringify(skills.readDirs) !== JSON.stringify(previousSkills?.readDirs ?? []) || shareDirChanged)
             body.skills = skills;
         const previousMemory = assistantOriginal.memory;
         const mode = node("#assistant-memory-mode").value;
