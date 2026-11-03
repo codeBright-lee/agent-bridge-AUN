@@ -561,6 +561,28 @@ test("ZCode 等待新回复超时后不返回旧助手消息，也不重复提�
   assert.equal(page.sent, 1);
 });
 
+test("ZCode 生成中的回复文本持续变化时重置无进展超时", async () => {
+  const { page, client } = fixture(1200);
+  page.completed = false;
+  const originalReply = page.reply;
+  page.reply = "正在生成";
+  const internal = client as any;
+  const originalEvaluate = internal.evaluate.bind(client);
+  let sent = false;
+  internal.evaluate = async (expression: string) => {
+    const result = await originalEvaluate(expression);
+    if (!sent && page.sent === 1) {
+      sent = true;
+      page.running = true;
+      setTimeout(() => { page.rows.at(-1)!.text = "流式内容一"; }, 800);
+      setTimeout(() => { page.rows.at(-1)!.text = "流式内容二"; }, 1600);
+      setTimeout(() => { page.rows.at(-1)!.text = originalReply; page.completed = true; page.running = false; }, 2000);
+    }
+    return result;
+  };
+  assert.equal((await client.complete({ task: "读取流式回复", timeoutMs: 1200 })).text, originalReply);
+});
+
 test("ZCode 不在生成中的短暂停顿提前返回", async () => {
   const { page, client, internal } = fixture();
   const original = internal.evaluate;

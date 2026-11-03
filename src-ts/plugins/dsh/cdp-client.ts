@@ -20,6 +20,7 @@ export interface DshDesktopClient {
 }
 export interface DshCdpOptions {
   port?: number;
+  pageUrlPrefix?: string;
   timeoutMs?: number;
   connectionTimeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -27,11 +28,12 @@ export interface DshCdpOptions {
   readDeliveryState?(sessionId: string): Promise<DshDeliveryState>;
 }
 
-type PageState = { sessionId: string; editorText: string; conversationText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[] };
+type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[] };
 const stateExpression = `JSON.stringify((() => {
   const content = document.querySelector('[data-conversation-content][data-conversation-session]');
   const editor = document.querySelector('[data-composer-input][contenteditable="true"]');
   const transcript = [...(content?.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])') || [])].map(node => node.getAttribute('data-chat-flow-kind') === 'user' ? node.querySelector('[data-slot="conversation.user.text.node"]')?.innerText.trim() || '' : node.innerText.trim()).filter(Boolean).join('\\n\\n');
+  const progress = [...(content?.querySelectorAll('[data-chat-flow-kind="assistant-step"]') || [])].map(node => node.innerText.trim()).filter(Boolean).join('\\n\\n');
   const labels = button => [button.getAttribute('aria-label'), button.title, button.innerText].filter(Boolean).join(' ').trim();
   const busy = [...document.querySelectorAll('button,[role="button"]')].some(button => /停止|stop|interrupt/i.test(labels(button)) && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
   const pending = document.querySelector('[data-composer-seat] [role="group"][aria-label*="Pending attachments"], [data-composer-seat] [role="group"][aria-label*="待发送附件"]');
@@ -40,6 +42,7 @@ const stateExpression = `JSON.stringify((() => {
     sessionId: content?.getAttribute('data-conversation-session') || '',
     editorText: (editor?.innerText || '').replace(/[\\u200b\\ufeff]/g, '').trim(),
     conversationText: transcript,
+    progressText: progress,
     busy,
     turnCount: content?.querySelectorAll('[data-turn-tail]').length || 0,
     blank: content?.getAttribute('data-content-phase') === 'hero',
@@ -52,6 +55,7 @@ function normalize(value: string): string { return value.replace(/[\u200b\ufeff]
 
 export class DshCdpClient implements DshDesktopClient {
   private readonly port: number;
+  private readonly pageUrlPrefix: string;
   private readonly timeoutMs: number;
   private readonly connectionTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
@@ -62,6 +66,7 @@ export class DshCdpClient implements DshDesktopClient {
 
   constructor(private readonly options: DshCdpOptions = {}) {
     this.port = options.port ?? 9226;
+    this.pageUrlPrefix = options.pageUrlPrefix ?? "dsh-app://app/";
     this.timeoutMs = options.timeoutMs ?? 240_000;
     this.connectionTimeoutMs = options.connectionTimeoutMs ?? 10_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -76,7 +81,15 @@ export class DshCdpClient implements DshDesktopClient {
     const response = await this.fetchImpl(`http://127.0.0.1:${this.port}/json`, { signal: AbortSignal.timeout(this.connectionTimeoutMs) });
     if (!response.ok) throw new Error(`DSH CDP /json HTTP ${response.status}`);
     const targets = await response.json() as Target[];
-    const page = targets.find(item => item.type === "page" && item.url?.startsWith("dsh-app://app/") && item.webSocketDebuggerUrl);
+    let expected: URL | undefined;
+    try { expected = new URL(this.pageUrlPrefix); } catch { throw new Error("DSH Chrome 页面地址配置无效"); }
+    const pages = targets.filter(item => {
+      if (item.type !== "page" || !item.url || !item.webSocketDebuggerUrl) return false;
+      try { const actual = new URL(item.url); return actual.origin === expected!.origin && actual.pathname === expected!.pathname; }
+      catch { return false; }
+    });
+    if (pages.length > 1) throw new Error(`发现多个 DSH 页面标签（CDP ${this.port}），请只保留一个目标页面`);
+    const page = pages[0];
     if (!page?.webSocketDebuggerUrl) throw new Error(`未找到 DSH 桌面会话页（CDP ${this.port}）`);
     const socket = this.webSocketFactory(page.webSocketDebuggerUrl);
     this.socket = socket;
@@ -195,14 +208,19 @@ export class DshCdpClient implements DshDesktopClient {
       await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
 
-      const startedAt = Date.now();
+      let deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs);
       let stable = 0;
       let previous = "";
       let observed = "";
-      while (Date.now() - startedAt < (request.timeoutMs ?? this.timeoutMs)) {
+      let previousProgress = entered.progressText;
+      while (true) {
         await sleep(600);
         const state = await this.state();
         if (state.sessionId !== before.sessionId) throw new Error("DSH 发送后会话发生变化，结果未确认且未重发");
+        if (state.progressText !== previousProgress) {
+          previousProgress = state.progressText;
+          deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs);
+        }
         if (state.conversationText.includes(task)) observed = state.conversationText;
         const signature = `${state.turnCount}:${state.busy}:${state.conversationText}`;
         stable = !state.busy && state.turnCount > turnCount && signature === previous ? stable + 1 : 0;
@@ -220,6 +238,7 @@ export class DshCdpClient implements DshDesktopClient {
           failed = false;
           return { text: reply, ...(attachments.length ? { attachments } : {}) };
         }
+        if (Date.now() >= deadline) break;
       }
       throw new Error(`DSH 桌面回复超时；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）`);
     } finally {
@@ -254,7 +273,7 @@ export class DshCdpClient implements DshDesktopClient {
     const value = await this.evaluate(stateExpression);
     if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
     const state = JSON.parse(value) as PageState;
-    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments)) throw new Error("DSH 桌面页面结构不符合预期");
+    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments)) throw new Error("DSH 桌面页面结构不符合预期");
     return state;
   }
 
