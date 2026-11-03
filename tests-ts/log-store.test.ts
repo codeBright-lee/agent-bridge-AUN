@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,13 +8,64 @@ import { LogStore } from "../src-ts/log-store";
 test("日志保留重复事件并支持分页", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-"));
   try {
-    const store = new LogStore(root, 1024 * 1024);
-    store.append({ time: "2026-01-01T00:00:00.000Z", level: "info", source: "测试", message: "重复" });
-    store.append({ time: "2026-01-01T00:00:01.000Z", level: "info", source: "测试", message: "重复" });
+    const now = Date.now();
+    const store = new LogStore(root, 1024 * 1024, () => now);
+    store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "重复" });
+    store.append({ time: new Date(now + 1).toISOString(), level: "info", source: "测试", message: "重复" });
     await store.flush();
     const page = await store.page(1, 1);
     assert.equal(page.total, 2);
     assert.equal(page.logs.length, 1);
     assert.equal(page.hasNext, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("日志超过七天后读取会清理过期归档", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-logs-retention-"));
+  try {
+    let now = Date.now();
+    const store = new LogStore(root, 1024 * 1024, () => now);
+    store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "过期" });
+    await store.flush();
+    now += 8 * 24 * 60 * 60 * 1000;
+    assert.equal((await store.page()).total, 0);
+    assert.equal((await stat(join(root, "mab.log"))).size, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("日志字段隐藏正文与令牌，轮转后总量受限", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-logs-limit-"));
+  try {
+    const now = Date.now();
+    const store = new LogStore(root, 20_000, () => now);
+    store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "事件", fields: { task: "敏感正文", token: "secret-value", traceId: "trace-1" } });
+    await store.flush();
+    const page = await store.page();
+    assert.equal(page.total, 1);
+    assert.ok(!JSON.stringify(page.logs).includes("敏感正文"));
+    assert.ok(!JSON.stringify(page.logs).includes("secret-value"));
+    assert.ok(JSON.stringify(page.logs).includes("trace-1"));
+    const raw = await readFile(join(root, "mab.log"), "utf8");
+    assert.ok(!raw.includes("secret-value"));
+    const rotating = new LogStore(root, 1800, () => now);
+    for (let i = 0; i < 30; i++) rotating.append({ time: new Date(now + i).toISOString(), level: "info", source: "测试", message: "x".repeat(100) });
+    await rotating.flush();
+    const totalBytes = (await Promise.all(["mab.log", "mab.log.1"].map(async name => { try { return (await stat(join(root, name))).size; } catch { return 0; } }))).reduce((a, b) => a + b, 0);
+    assert.ok(totalBytes <= 1800);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("日志支持最低级别和内容关键词筛选后再分页", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-logs-filter-"));
+  try {
+    const now = Date.now();
+    const store = new LogStore(root, 1024 * 1024, () => now);
+    store.append({ time: new Date(now).toISOString(), level: "info", source: "aun", message: "普通" });
+    store.append({ time: new Date(now + 1).toISOString(), level: "warn", source: "aun", message: "绑定警告" });
+    store.append({ time: new Date(now + 2).toISOString(), level: "error", source: "workbuddy", message: "调用失败", fields: { traceId: "trace-filter" } });
+    await store.flush();
+    const result = await store.page(1, 10, "warn", "trace-filter");
+    assert.equal(result.total, 1);
+    assert.equal(result.logs[0].message, "调用失败");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -417,7 +417,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     if (expectedConversationId === null) throw conversationChangedError();
     timeoutMs = Math.min(timeoutMs, WORKBUDDY_MAX_WAIT_MS);
     const started = Date.now();
-    const deadline = started + timeoutMs;
+    let deadline = started + timeoutMs;
     let originalConversationId = expectedConversationId;
     let recoveryAttempts = 0;
     let firstCdpError: unknown;
@@ -468,6 +468,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const previousText = new Map<string, string>();
     const stablePolls = new Map<string, number>();
     const forwarded = new Set<string>();
+    let progressText = "";
     const progressTimer = onMessage ? setInterval(() => {
       if (signal?.aborted || progressTask || progressError || Date.now() >= deadline) return;
       progressTask = Promise.resolve().then(() => onMessage!(`WorkBuddy 已等待 ${Math.floor((Date.now() - started) / 1000)} 秒，${conversationStateUnknown ? "桌面会话状态未知，正在等待页面恢复并核验原任务" : "尚未读取到可确认完成的回复，继续等待原任务"}；本次上限 ${Math.round(timeoutMs / 1000)} 秒。`))
@@ -547,6 +548,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           const count = text && text === previousText.get(id) ? (stablePolls.get(id) ?? 0) + 1 : text ? 1 : 0;
           previousText.set(id, text);
           stablePolls.set(id, count);
+        }
+        const currentProgress = candidates.map(item => item.text?.trim() ?? "").filter(Boolean).join("\n\n");
+        if (currentProgress && currentProgress !== progressText) {
+          progressText = currentProgress;
+          deadline = Date.now() + timeoutMs;
         }
         if (interaction) {
           const body = candidates.map((item) => item.text?.trim()).filter((text): text is string => Boolean(text && !forwarded.has(text)));

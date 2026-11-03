@@ -1,4 +1,5 @@
 import type { PluginAbility, PluginAbilityDefinition } from "../../../plugin";
+import { createGeneratedAbilities } from "./generated";
 
 const definition: PluginAbilityDefinition = {
   path: "agent/status/readiness",
@@ -17,6 +18,10 @@ export function createReadinessAbility(health: () => Promise<{ status: string }>
     const status = (await health()).status;
     return { status: status === "ready" || status === "failed" ? status : "degraded" };
   } };
+}
+
+export function createWorkbuddyAbilities(health: () => Promise<{ status: string }>): PluginAbility[] {
+  return [createReadinessAbility(health), ...createGeneratedAbilities()];
 }
 
 export { definition as readinessDefinition };

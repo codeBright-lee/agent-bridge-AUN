@@ -12,7 +12,7 @@ import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
 import { launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
-import { createReadinessAbility } from "./ability";
+import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
   id: "workbuddy", version: "1.1.37", displayName: "WorkBuddy", type: "agent" as const,
@@ -44,7 +44,7 @@ export function findExecutable(configured?: string): string | undefined {
 
 export class WorkbuddyPlugin {
   readonly manifest = workbuddyManifest;
-  readonly abilities = [createReadinessAbility(() => this.health())];
+  readonly abilities = createWorkbuddyAbilities(() => this.health());
   get modelProvider() {
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask || !this.client.complete) return undefined;
     return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };

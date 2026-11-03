@@ -8,12 +8,31 @@ $tokens = $null
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-WizardNpmInstall', 'Update-MabScheduledTask', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
+foreach ($name in @('Read-SetupJsonFile', 'Stop-BridgeDaemons', 'Invoke-WizardNpmInstall', 'Get-NpmGlobalDirectory', 'Update-MabScheduledTask', 'Invoke-AunCommand', 'Show-AidChooser', 'Resolve-SetupAid', 'Find-AgentExecutable', 'Test-AgentInstalled', 'Get-AgentDownloadList')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $definition) { throw "缺少向导函数：$name" }
     Invoke-Expression $definition.Extent.Text
 }
 function Write-SetupLog { param($Message) $script:setupMessages += [string]$Message }
+
+# npm.cmd 可能被 CMD AutoRun 注入欢迎词；路径解析必须忽略这些非路径行。
+$npmPathFixture = Join-Path $env:TEMP ('npm-path-' + [guid]::NewGuid().ToString('N'))
+$npmRootFixture = Join-Path $npmPathFixture 'node_modules'
+New-Item -ItemType Directory -Force $npmRootFixture | Out-Null
+try {
+    $npmFixture = Join-Path $npmPathFixture 'npm.cmd'
+    $script:setupMessages = @()
+    [IO.File]::WriteAllText($npmFixture, "@echo off`r`necho ========================================`r`necho   CMD 终端已美化`r`necho $npmRootFixture`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    foreach ($operation in @('prefix', 'root')) {
+        if ((Get-NpmGlobalDirectory $npmFixture $operation) -ne [IO.Path]::GetFullPath($npmRootFixture)) { throw 'npm 路径解析没有过滤 CMD 欢迎词。' }
+    }
+    if (($script:setupMessages -join "`n") -notmatch '输出包含额外文本') { throw 'npm 过滤结果未记入日志。' }
+    [IO.File]::WriteAllText($npmFixture, "@echo off`r`necho no-directory`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    $failed = $false
+    try { Get-NpmGlobalDirectory $npmFixture 'root' } catch { $failed = $true }
+    if (-not $failed) { throw 'npm 没有返回目录时必须停止安装。' }
+    'npm 全局路径污染回归验证通过。'
+} finally { Remove-Item -LiteralPath $npmPathFixture -Recurse -Force }
 
 # 用真实 cmd 子进程验证 npm 标准错误流的警告不触发 PowerShell 提前中止。
 $installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'")
@@ -79,6 +98,10 @@ try {
     $env:LOCALAPPDATA = $fixtureRoot
     $env:ProgramFiles = Join-Path $fixtureRoot 'Program Files'
     ${env:ProgramFiles(x86)} = Join-Path $fixtureRoot 'Program Files (x86)'
+    # 只比较夹具版本，避免真机注册表和运行中的客户端参与候选排序。
+    function Get-CimInstance { @() }
+    function Get-ItemProperty { @() }
+    function Get-PSDrive { @() }
     $cases = @(
         @{ Id = 'qwenwork'; Directory = 'QwenWorkCN'; File = 'QwenWorkCN.exe' },
         @{ Id = 'doubao'; Directory = 'Doubao'; File = 'Doubao.exe' },
@@ -137,6 +160,7 @@ try {
     if (($downloadList | Where-Object Id -eq 'dsh').Url -ne 'https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe') { throw 'DSH 入口没有指向官方最新版 Windows 安装包。' }
 }
 finally {
+    Remove-Item Function:\Get-CimInstance, Function:\Get-ItemProperty, Function:\Get-PSDrive
     $env:LOCALAPPDATA = $previousLocalAppData
     $env:ProgramFiles = $previousProgramFiles
     ${env:ProgramFiles(x86)} = $previousProgramFilesX86

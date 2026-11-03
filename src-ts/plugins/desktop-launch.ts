@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdir, readdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -10,6 +10,32 @@ type WindowsDiscoveryRunner = (file: string, args: string[], options?: { timeout
 
 const versionDirectory = /^(?:app[-_ ]?)?v?\d+(?:[.-]\d+)+$/i;
 
+export function desktopLaunchEnvironment(env: NodeJS.ProcessEnv = process.env, readText: (path: string) => string = path => readFileSync(path, "utf8")): NodeJS.ProcessEnv {
+  if (process.platform !== "linux") return env;
+  const display = env.DISPLAY?.match(/:(\d+)(?:\.\d+)?$/)?.[1];
+  try {
+    const busDirectory = join(env.HOME ?? "", ".config", "ibus", "bus");
+    const files = readdirSync(busDirectory).filter(file => /-unix-\d+$/.test(file));
+    files.sort((a, b) => Number(b.endsWith(`-unix-${display}`)) - Number(a.endsWith(`-unix-${display}`)));
+    for (const file of files) {
+      try {
+        const bus = Object.fromEntries(readText(join(busDirectory, file)).split(/\r?\n/).filter(line => line.includes("=")).map(line => {
+          const separator = line.indexOf("=");
+          return [line.slice(0, separator), line.slice(separator + 1)];
+        }));
+        if (!/^\d+$/.test(bus.IBUS_DAEMON_PID ?? "") || !bus.IBUS_ADDRESS) continue;
+        const daemonEnv = Object.fromEntries(readText(`/proc/${bus.IBUS_DAEMON_PID}/environ`).split("\0").filter(line => line.includes("=")).map(line => {
+          const separator = line.indexOf("=");
+          return [line.slice(0, separator), line.slice(separator + 1)];
+        }));
+        if (!daemonEnv.DBUS_SESSION_BUS_ADDRESS || !daemonEnv.DISPLAY) continue;
+        return { ...env, DISPLAY: daemonEnv.DISPLAY, DBUS_SESSION_BUS_ADDRESS: daemonEnv.DBUS_SESSION_BUS_ADDRESS, IBUS_ADDRESS: bus.IBUS_ADDRESS, GTK_IM_MODULE: "ibus", QT_IM_MODULE: "ibus", XMODIFIERS: "@im=ibus" };
+      } catch { continue; }
+    }
+  } catch { return env; }
+  return env;
+}
+
 /** 先从 Windows 注册信息和开始菜单解析，失败时再查常见安装目录。 */
 export async function findWindowsExecutable(fileName: string, configured?: string, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<string | undefined> {
   if (configured?.trim()) {
@@ -18,6 +44,8 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
       let root = dirname(configuredPath);
       while (/^(?:app|launcher|doubao_update)$/i.test(basename(root)) || versionDirectory.test(basename(root))) root = dirname(root);
       const updated = join(root, "Doubao_update", fileName);
+      const installed = join(root, fileName);
+      if (existsSync(updated) && existsSync(installed)) return installed;
       if (existsSync(updated)) return updated;
       const latest = await findExecutableInTree(root, fileName, /^/, 3);
       if (latest) return latest;
@@ -82,6 +110,10 @@ export async function findExecutableInTree(directory: string, fileName: string, 
   return search(directory, fileName, pattern, depth, pattern.test(directory));
 }
 
+export function findChromeExecutable(): string | undefined {
+  return ["/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/opt/google/chrome/chrome"].find(existsSync);
+}
+
 async function search(directory: string, fileName: string, pattern: RegExp, depth: number, insideProduct: boolean): Promise<string | undefined> {
   try {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -109,13 +141,13 @@ async function search(directory: string, fileName: string, pattern: RegExp, dept
   return undefined;
 }
 
-export async function launchAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, launch: (file: string, args: string[]) => Pick<ChildProcess, "unref"> = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
+export async function launchAndWait<T>(executable: string, args: string[], connect: () => Promise<T>, timeoutMs: number, launch: (file: string, args: string[]) => Pick<ChildProcess, "unref"> = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
   const child = launch(executable, args);
   child.unref();
   return waitFor(connect, timeoutMs, 250);
 }
 
-export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
+export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
   if (profileDirectory) await mkdir(profileDirectory, { recursive: true });
   const child = launch(executable, profileDirectory ? [...args, `--user-data-dir=${profileDirectory}`] : args);
   // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。

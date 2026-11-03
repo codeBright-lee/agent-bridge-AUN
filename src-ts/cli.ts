@@ -16,6 +16,7 @@ import { isDaemonCommand } from "./daemon-process";
 import { controlUrl, CORE_HELP, resolveLocalControlHost, runCoreHelp, runPluginCommand } from "./cli-commands";
 import { updateCoreAtStartup } from "./core-updater";
 import { LogStore } from "./log-store";
+import { runAbilityCommand } from "./ability-command";
 const execFileAsync = promisify(execFile);
 
 let activeManager: PluginManager | undefined;
@@ -325,6 +326,12 @@ async function main(): Promise<number> {
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") return 0;
     await stopDaemon(false);
     return serve();
+  }
+  if (args[0] === "ability") {
+    const result = await runAbilityCommand(args.slice(1));
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    return result.exitCode;
   }
   if (!args[0]) { process.stderr.write(CORE_HELP); return 2; }
   const address = await daemonAddress();

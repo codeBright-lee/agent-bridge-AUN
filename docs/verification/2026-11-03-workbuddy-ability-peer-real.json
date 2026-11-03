@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-11-03T09:55:49.000Z",
+  "providerAid": "mabability-13a1b962.agentid.cn",
+  "ownerAid": "devproj.agentid.cn",
+  "peerAids": ["devproj.agentid.cn"],
+  "requiredPeerAids": ["lihui7.agentid.cn", "devproj.agentid.cn"],
+  "completedPeerAids": ["devproj.agentid.cn"],
+  "phaseAccepted": false,
+  "workbuddyHealth": { "status": "ready", "transport": "cdp" },
+  "ability": {
+    "path": "agent/status/readiness",
+    "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6"
+  },
+  "discover": {
+    "callId": "ba49a422-c391-400a-a7f4-fd8b340ae99b",
+    "operationId": "79f4f7e9-7fe7-49cc-b176-7de7b9abde15",
+    "fsL1L3Read": true
+  },
+  "invocation": {
+    "callId": "4908a5cd-24b7-40e6-b42c-8ec0c7ffa77b",
+    "operationId": "aa6975a6-e895-4f60-892d-3d8953514d91",
+    "ownerConfirmed": true,
+    "encryptedResult": true,
+    "result": { "status": "ready" }
+  },
+  "testAbilityRevoked": true,
+  "productionConfigTouched": false,
+  "desktopProcessTouched": false,
+  "cleanupErrors": []
+}

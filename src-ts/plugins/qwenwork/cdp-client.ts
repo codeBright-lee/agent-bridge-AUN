@@ -302,7 +302,7 @@ export class QwenCdpClient implements QwenClient {
       let seenGenerating = false;
       let stoppedPolls = 0;
       const forwarded = new Set<string>();
-      const deadline = Date.now() + timeoutMs;
+      let deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline || signal?.aborted) {
         // 上游取消不停止桌面生成；确认结束前保留插件队列。
         await wait(2_000);
@@ -311,6 +311,7 @@ export class QwenCdpClient implements QwenClient {
         const messages = JSON.parse(messagesJson || "[]") as AssistantMessage[];
         const fresh = freshAssistantMessages(beforeIds, messages);
         const reply = fresh.at(-1)?.text.trim() ?? "";
+        if (reply && reply !== previousReply) deadline = Date.now() + timeoutMs;
         stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
         previousReply = reply;
         if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("QWEN_REMOTE_ERROR：千问生成接口不可用；桌面仅返回通用错误，未提供服务端错误码；CDP 仍连接，未重启或重新提交任务");

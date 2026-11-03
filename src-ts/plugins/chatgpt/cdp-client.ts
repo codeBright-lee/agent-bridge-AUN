@@ -407,7 +407,7 @@ export class ChatgptCdpClient implements ChatgptClient {
     })()`);
     if (!sent) throw new Error("ChatGPT 桌面端发送按钮不可用，未确认消息已发送");
 
-    const deadline = Date.now() + timeoutMs;
+    let deadline = Date.now() + timeoutMs;
     let previous = "";
     let stable = 0;
     let seenActive = false;
@@ -464,6 +464,7 @@ export class ChatgptCdpClient implements ChatgptClient {
         throw new Error("ChatGPT 请求已取消，已确认本轮桌面生成结束，未返回正文或附件");
       }
       const signature = JSON.stringify([reply, state.artifacts, state.hasArtifacts]);
+      if (signature !== previous && (reply || state.hasArtifacts)) deadline = Date.now() + timeoutMs;
       stable = (reply || state.hasArtifacts) && signature === previous ? stable + 1 : 0;
       previous = signature;
       if ((reply || state.hasArtifacts) && stable >= 2 && !state.active) {

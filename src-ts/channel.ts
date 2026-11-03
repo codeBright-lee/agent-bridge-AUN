@@ -6,6 +6,7 @@ export interface ChannelMessage {
   recipientId?: string;
   chatId?: string;
   messageId?: string;
+  traceId?: string;
   text: string;
   threadId?: string;
   agentPlugin?: string;

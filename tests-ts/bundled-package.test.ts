@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 
-const ids = ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
+const ids = ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "dsh-chrome", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
 const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "chatgpt"];
 
 function assertPublicAbilityDefinition(value: unknown, label: string): void {
@@ -71,6 +71,7 @@ test("六个桌面插件的 npm 包和内置包都带有无本机敏感信息的
       const artifact = join(directory, "dist", "src-ts", "plugins", id, "ability", "index.js");
       await access(artifact);
       if (root === "packages") assert.ok(packageManifest.files?.includes("dist/"), `${id} npm 包必须发布编译产物`);
+      if (id === "workbuddy") await access(join(directory, "dist", "src-ts", "plugins", id, "ability", "generated", "index.js"));
       const module = load(artifact) as { readinessDefinition?: unknown };
       assertPublicAbilityDefinition(module.readinessDefinition, `${root}/${id}`);
     }

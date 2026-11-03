@@ -1,32 +1,107 @@
-import { appendFile, mkdir, readdir, readFile, stat, unlink, rename } from "node:fs/promises";
+import { appendFile, mkdir, rename, stat, unlink } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { join } from "node:path";
 
 export interface LogEntry { time: string; level: "info" | "warn" | "error"; source: string; message: string; fields?: Record<string, unknown>; }
-const MAX_BYTES = 500 * 1024 * 1024;
+const MAX_BYTES = 1024 * 1024 * 1024;
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_ENTRY_BYTES = 64 * 1024;
+const BODY_KEYS = /^(?:text|prompt|task|content|body|payload|params|response|data)$/i;
+const SECRET_KEYS = /(?:secret|password|private.?key|seed|token|api.?key|authorization|credential)/i;
+
+function safeValue(value: unknown, key = ""): unknown {
+  if (SECRET_KEYS.test(key)) return "[已隐藏]";
+  if (BODY_KEYS.test(key)) return "[正文已省略]";
+  if (typeof value === "string") return value.replace(/https?:\/\/[^\s"'<>]+/gi, url => url.includes("?") ? `${url.slice(0, url.indexOf("?"))}?[参数已隐藏]` : url).slice(0, 4096);
+  if (Array.isArray(value)) return value.slice(0, 100).map(item => safeValue(item));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 100).map(([name, item]) => [name, safeValue(item, name)]));
+  return value;
+}
+
+function parseLine(line: string, cutoff: number): LogEntry | undefined {
+  try {
+    const entry = JSON.parse(line) as LogEntry;
+    if (!Number.isFinite(Date.parse(entry.time)) || Date.parse(entry.time) < cutoff) return undefined;
+    return entry;
+  } catch { return undefined; }
+}
 
 export class LogStore {
   private queue: Promise<void> = Promise.resolve();
-  constructor(private readonly directory: string, private readonly maxBytes = MAX_BYTES) {}
+  private nextCleanupAt = 0;
+  constructor(private readonly directory: string, private readonly maxBytes = MAX_BYTES, private readonly now: () => number = Date.now) {}
   append(entry: LogEntry): void {
     this.queue = this.queue.catch(() => undefined).then(async () => {
       await mkdir(this.directory, { recursive: true });
       const file = join(this.directory, "mab.log");
-      const line = `${JSON.stringify(entry)}\n`;
+      const safe = safeValue(entry) as LogEntry;
+      let line = `${JSON.stringify(safe)}\n`;
+      if (Buffer.byteLength(line) > MAX_ENTRY_BYTES) line = `${JSON.stringify({ time: entry.time, level: entry.level, source: entry.source, message: entry.message.slice(0, 1000), fields: { omitted: "日志字段超过单条大小限制" } })}\n`;
       let size = 0; try { size = (await stat(file)).size; } catch { /* 首次写入 */ }
-      if (size + Buffer.byteLength(line) > this.maxBytes / 2) {
+      const activeLimit = Math.max(1, Math.floor(this.maxBytes / 2));
+      if (size + Buffer.byteLength(line) > activeLimit) {
         const archive = join(this.directory, "mab.log.1");
         try { await unlink(archive); } catch { /* 无归档 */ }
         try { await rename(file, archive); } catch { /* 并发首次写入 */ }
       }
       await appendFile(file, line, "utf8");
-    });
+    }).catch(() => undefined);
   }
   async flush(): Promise<void> { await this.queue; }
-  async page(page = 1, pageSize = 100): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number; hasNext: boolean }> {
+  async page(page = 1, pageSize = 100, minLevel?: string, query?: string): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number; hasNext: boolean }> {
+    await this.queue;
+    await mkdir(this.directory, { recursive: true });
+    await this.cleanup();
     const size = Math.min(100, Math.max(1, Math.floor(pageSize) || 100)); const current = Math.max(1, Math.floor(page) || 1);
-    const files = [join(this.directory, "mab.log.1"), join(this.directory, "mab.log")]; const entries: LogEntry[] = [];
-    for (const file of files) { try { const text = await readFile(file, "utf8"); for (const line of text.split("\n")) { if (!line.trim()) continue; try { entries.push(JSON.parse(line)); } catch { /* 忽略损坏行 */ } } } catch { /* 文件尚未创建 */ } }
-    entries.sort((a, b) => b.time.localeCompare(a.time)); const start = (current - 1) * size;
-    return { logs: entries.slice(start, start + size), page: current, pageSize: size, total: entries.length, hasNext: start + size < entries.length };
+    const start = (current - 1) * size; const limit = start + size;
+    const entries: LogEntry[] = []; let total = 0;
+    const levels = ["info", "warn", "error"];
+    const minimum = levels.includes(minLevel ?? "") ? levels.indexOf(minLevel!) : 0;
+    const keyword = query?.trim().toLocaleLowerCase();
+    for (const file of [join(this.directory, "mab.log.1"), join(this.directory, "mab.log")]) {
+      try {
+        const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
+        for await (const line of lines) {
+          const entry = parseLine(line, this.now() - RETENTION_MS);
+          if (!entry) continue;
+          if (levels.indexOf(entry.level) < minimum || keyword && !`${entry.source} ${entry.message} ${JSON.stringify(entry.fields ?? {})}`.toLocaleLowerCase().includes(keyword)) continue;
+          total++;
+          entries.push(entry);
+          if (entries.length > limit) { entries.sort((a, b) => b.time.localeCompare(a.time)); entries.length = limit; }
+        }
+      } catch { /* 文件尚未创建或不可读 */ }
+    }
+    entries.sort((a, b) => b.time.localeCompare(a.time));
+    return { logs: entries.slice(start, limit), page: current, pageSize: size, total, hasNext: limit < total };
+  }
+  private async cleanup(): Promise<void> {
+    const now = this.now();
+    if (now < this.nextCleanupAt) return;
+    const cutoff = now - RETENTION_MS;
+    for (const name of ["mab.log.1", "mab.log"]) {
+      const file = join(this.directory, name); const temp = `${file}.${process.pid}.tmp`;
+      let source;
+      let target;
+      try {
+        const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
+        target = createWriteStream(temp, { flags: "w" });
+        for await (const line of lines) {
+          if (!parseLine(line, cutoff)) continue;
+          if (!target.write(`${line}\n`)) await once(target, "drain");
+        }
+        target.end(); await once(target, "close");
+        await rename(temp, file);
+      } catch (error) {
+        target?.destroy();
+        await unlink(temp).catch(() => undefined);
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    let total = 0;
+    for (const name of ["mab.log.1", "mab.log"]) { try { total += (await stat(join(this.directory, name))).size; } catch { /* 尚未创建 */ } }
+    if (total > this.maxBytes) await unlink(join(this.directory, "mab.log.1")).catch(() => undefined);
+    this.nextCleanupAt = now + 60 * 60 * 1000;
   }
 }

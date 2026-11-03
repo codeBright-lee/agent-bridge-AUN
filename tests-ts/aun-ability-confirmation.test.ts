@@ -25,6 +25,7 @@ async function fixture(corruptStore = false) {
   if (corruptStore) await writeFile(join(root, "ability-operations.json"), "账本损坏", "utf8");
   const routes = new Map<string, any>();
   const sent: Array<Record<string, any>> = [];
+  const warnings: Array<{ message: string; details: Record<string, unknown> }> = [];
   const storage = new Map<string, Uint8Array>();
   const { contract_revision: _revision, ...publicDefinition } = definition;
   storage.set("/.well-known/ability/index.json", Buffer.from(JSON.stringify({
@@ -66,7 +67,7 @@ async function fixture(corruptStore = false) {
   } as unknown as AunSdk, ingress: { publish: async () => { chats++; } } });
   const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: { [providerAid]: ownerAid }, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
   const activate = async () => plugin.activate({
-    dataDir: root, config, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }),
+    dataDir: root, config, logger: { info() {}, warn(message: string, details: Record<string, unknown>) { warnings.push({ message, details }); }, error() {} }, callPlugin: async () => ({ text: "" }),
     pluginStatus: () => "ready", pluginVersion: () => "1.0.0", managementActor: () => actor ? "local" : undefined,
     managementSession: () => actor ? { id: sessionId, expiresAt: Date.now() + 60_000 } : undefined,
     listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return [definition]; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
@@ -86,16 +87,16 @@ async function fixture(corruptStore = false) {
     return response;
   };
   return {
-    root, sent, http, executions: () => executions, chats: () => chats,
+    root, sent, warnings, http, executions: () => executions, chats: () => chats,
     call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
     receive: (value: unknown) => receive(value),
-    async proveOwner() {
+    async proveOwner(threadId?: string) {
       const response = await http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
       assert.equal(response.statusCode, 200); assert.equal(response.body.nonce, undefined);
       const challenge = [...sent].reverse().find(item => item.to === ownerAid);
       const nonce = String(challenge?.payload.text).match(/\/ability-owner ([A-Za-z0-9_-]+)/)?.[1];
       assert.ok(nonce, "Owner 消息应包含一次性验证指令");
-      await receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}` } });
+      await receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}`, ...(threadId ? { thread_id: threadId } : {}) } });
       return http("GET", "");
     },
     async pending() { const response = await http("GET", "/pending"); assert.equal(response.statusCode, 200); return response.body.operations as Array<Record<string, any>>; },
@@ -113,6 +114,52 @@ async function fixture(corruptStore = false) {
     async close() { try { await plugin.deactivate("stop"); } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); } },
   };
 }
+
+test("Owner 验证成功后在原线程发送加密确认，不调用桌面 Agent", async () => {
+  const state = await fixture();
+  try {
+    assert.equal((await state.proveOwner("验证线程")).body.abilities[providerAid].ownerVerified, true);
+    const reply = state.sent.at(-1);
+    assert.equal(reply?.to, ownerAid);
+    assert.equal(reply?.encrypt, true);
+    assert.equal(reply?.payload.thread_id, "验证线程");
+    assert.match(reply?.payload.text, /Owner 控制权验证成功/);
+    assert.match(reply?.payload.text, /不会批准任何能力调用/);
+    assert.equal(state.chats(), 0);
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("Owner 验证指令缺少参数或没有有效挑战时给出失败说明", async () => {
+  const state = await fixture();
+  try {
+    await state.receive({ from: ownerAid, encrypted: true, payload: { text: "/ability-owner" } });
+    assert.match(state.sent.at(-1)?.payload.text, /Owner 控制权验证失败.*指令格式/);
+    await state.receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${"0".repeat(64)}` } });
+    assert.equal(state.sent.at(-1)?.encrypt, true);
+    assert.match(state.sent.at(-1)?.payload.text, /Owner 控制权验证失败.*已过期、已使用/);
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("Owner 确认回复发送失败时保留验证结果，并记录回执失败阶段", async () => {
+  const state = await fixture();
+  try {
+    await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
+    const nonce = String(state.sent.at(-1)?.payload.text).match(/\/ability-owner ([0-9a-f]{64})/)?.[1];
+    assert.ok(nonce);
+    state.setSendFailure(true);
+    await assert.doesNotReject(state.receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}` } }));
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, true);
+    const warning = state.warnings.find(item => item.message === "AUN Owner 验证结果回复失败");
+    assert.equal(warning?.details.stage, "发送 Owner 验证回执");
+    assert.equal(warning?.details.verified, true);
+    assert.match(String(warning?.details.error), /测试回投失败/);
+    assert.equal(JSON.stringify(state.warnings).includes(nonce), false);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
 
 test("待确认调用只有管理会话完成指定 Owner 证明后才能逐次批准，结果持久化且重复操作只回放", async () => {
   const state = await fixture();

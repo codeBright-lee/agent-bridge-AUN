@@ -265,8 +265,10 @@ export class ZcodeCdpClient implements WorkbuddyClient {
 
   private async waitForReply(request: AgentRequest, turn: Turn, confirmedId?: string): Promise<AgentResponse> {
     const beforeIds = new Set(turn.beforeIds);
-    const deadline = Date.now() + (request.timeoutMs ?? 3_600_000);
+    const timeoutMs = request.timeoutMs ?? 3_600_000;
+    let deadline = Date.now() + timeoutMs;
     let previous = "";
+    let progressText = "";
     let previousSince = 0;
     while (Date.now() < deadline) {
       request.signal?.throwIfAborted();
@@ -282,6 +284,10 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       const following = userIndex < 0 ? [] : current.rows.slice(userIndex + 1);
       if (following.some(row => row.role === "user")) throw new Error("ZCode 桌面追加了新的用户消息，未混入其他轮次回复");
       const reply = following.filter(row => row.role === "assistant" && !beforeIds.has(row.id)).at(-1);
+      if (reply?.text && reply.text !== progressText) {
+        progressText = reply.text;
+        deadline = Date.now() + timeoutMs;
+      }
       if (current.interaction) {
         if (current.interaction.id !== confirmedId && userIndex >= 0 && turn.conversationId) {
           this.pendingInteraction = { interaction: current.interaction, turn };
@@ -296,6 +302,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
         if (!artifacts) { previous = ""; previousSince = 0; continue; }
         if (reply.text || artifacts.images.length || artifacts.files.length) {
           const signature = JSON.stringify({ text: reply.text, artifacts });
+          if (signature !== previous) deadline = Date.now() + timeoutMs;
           if (signature === previous) {
             if (Date.now() - previousSince < 1_000) continue;
             const attachments = await this.replyFileAttachments(artifacts.files, this.replyAttachments(artifacts.images));

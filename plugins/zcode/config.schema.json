@@ -7,7 +7,7 @@
     "startupArgs": { "type": "array", "items": { "type": "string" }, "default": [], "description": "附加启动参数；CDP 地址和端口由插件自动传入" },
     "startupTimeoutMs": { "type": "integer", "minimum": 1, "default": 30000, "description": "启动后等待 CDP 就绪的时间（毫秒）" },
     "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9231, "description": "ZCode CDP 端口" },
-    "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "单次回复等待时间（毫秒）" }
+    "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "连续无新输出时等待回复的毫秒数；有流式输出会重新计时" }
   },
   "additionalProperties": false
 }

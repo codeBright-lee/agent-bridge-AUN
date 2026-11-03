@@ -372,6 +372,7 @@ export class PluginManager {
               }
               return;
             }
+            const traceId = message.traceId || message.messageId || randomUUID();
             if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
               const current = await this.sessions.current(message, target);
@@ -402,7 +403,11 @@ export class PluginManager {
                 sent.push({ text });
                 this.recordMessage(target, "reply", text, message.peerId);
               };
-              const response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
+              const startedAt = Date.now();
+              this.log("info", "Agent 调用开始", { traceId, messageId: message.messageId ?? "", channel: message.channel, agentPlugin: target, peer: message.peerId, stage: "调用 Agent" }, "消息链路");
+              let response: import("./channel-sessions").ChannelRunResult;
+              try {
+                response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
                 const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
@@ -413,7 +418,12 @@ export class PluginManager {
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
                 finally { if (issued) issued.active = false; }
-              }, control);
+                }, control);
+                this.log("info", "Agent 调用完成", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 返回", durationMs: Date.now() - startedAt, responseLength: response.text.length, attachmentCount: response.attachments?.length ?? response.images?.length ?? 0 }, "消息链路");
+              } catch (error) {
+                this.log("error", "Agent 调用失败", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 错误", durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }, "消息链路");
+                throw error;
+              }
               signal.throwIfAborted();
               const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
               validateAttachments(attachments);
@@ -712,7 +722,7 @@ export class PluginManager {
       if (!ability || typeof ability !== "object" || typeof ability.handler !== "function" || !ability.definition || typeof ability.definition !== "object") throw new AgentError(`插件 ${target.record.id} 的 Ability 声明无效`);
       const definition = structuredClone(ability.definition);
       if (definition.contract_revision !== undefined && (typeof definition.contract_revision !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(definition.contract_revision))) throw new AgentError(`插件 ${target.record.id} 的 Ability contract_revision 无效`);
-      if (!/^(?!protocol\/|definitions\/)[a-z0-9]+(?:[/-][a-z0-9]+)*$/.test(definition.path) || seen.has(definition.path)) throw new AgentError(`插件 ${target.record.id} 的 Ability path 无效或重复`);
+      if (!/^(?!protocol\/|definitions\/)[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?)+$/.test(definition.path) || seen.has(definition.path)) throw new AgentError(`插件 ${target.record.id} 的 Ability path 无效或重复`);
       if (typeof definition.name !== "string" || !definition.name.trim() || typeof definition.summary !== "string" || !definition.summary.trim()) throw new AgentError(`插件 ${target.record.id} 的 Ability 名称或说明无效`);
       if (definition.auth_required !== true || definition.require_confirm !== true || definition.idempotency !== "keyed" || definition.aggregation !== "none" || definition.allowed_modes?.length !== 1 || definition.allowed_modes[0] !== "explicit" || !Number.isInteger(definition.dedupe_retention_seconds) || definition.dedupe_retention_seconds < 1 || !Array.isArray(definition.effects) || !definition.effects.length) throw new AgentError(`插件 ${target.record.id} 的 Ability 契约不符合协议 v1`);
       if (!definition.params_schema || typeof definition.params_schema !== "object" || !definition.result_schema || typeof definition.result_schema !== "object") throw new AgentError(`插件 ${target.record.id} 的 Ability Schema 无效`);
