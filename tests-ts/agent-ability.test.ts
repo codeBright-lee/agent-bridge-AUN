@@ -21,6 +21,7 @@ test("六个桌面 Agent 以同一最小契约声明 readiness，且只公开健
     const plugin = create();
     const readiness = plugin.abilities?.find(ability => ability.definition.path === "agent/status/readiness");
     assert.ok(readiness, `${name} 缺少 readiness ability`);
+    if (name === "WorkBuddy") assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/status/readiness"], "禁用草稿不得进入 WorkBuddy 能力列表");
 
     const definition = readiness.definition;
     assert.equal(definition.name, "Agent 就绪状态");

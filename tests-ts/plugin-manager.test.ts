@@ -142,6 +142,9 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
     ability.definition.contract_revision = "";
     await assert.rejects(context.listPluginAbilities("sample", "owner.agentid.cn"), /contract_revision/);
     ability.definition.contract_revision = "1";
+    ability.definition.path = "agent/example_read";
+    assert.equal((await context.listPluginAbilities("sample", "owner.agentid.cn"))[0].path, "agent/example_read", "协议允许的下划线路径必须可加载");
+    ability.definition.path = "agent/status/readiness";
     const pending = context.callPluginAbility("sample", "agent/status/readiness", { wait: true }, { providerAid: "owner.agentid.cn" });
     pending.catch(() => undefined);
     const startDeadline = Date.now() + 1_000;
