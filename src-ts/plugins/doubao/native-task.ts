@@ -80,7 +80,28 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         conversation_init_ext: JSON.stringify({ mode_id: String(modeId), agent_task_param: JSON.stringify(changes.agent_task_param) }),
       } : {}),
     };
-    const create = named('createSendMessage');
+    let create;
+    try { create = named('createSendMessage'); }
+    catch (error) {
+      // 豆包生产构建会缩短导出名，按用户消息对象结构确认纯构造函数。
+      const context = { conversation_id: 'mab-probe', local_conversation_id: 'mab-probe-local', bot_id: 'mab-probe-bot', conversation_type: 0, last_section_id: '' };
+      const blocks = [];
+      const message = { unique_id: 'mab-probe', content_blocks_v2: blocks, ext: {} };
+      const matches = [];
+      for (const [id, factory] of factories()) {
+        const source = String(factory);
+        if (!source.includes('local_message_id') || !source.includes('content_blocks_v2') || !source.includes('user_type') || !source.includes('create_from')) continue;
+        for (const candidate of Object.values(requireNative(id) || {})) {
+          if (typeof candidate !== 'function') continue;
+          try {
+            const result = candidate({ conversationContext: context, message });
+            if (result?.local_message_id === message.unique_id && result?.unique_id === message.unique_id && result?.content_blocks_v2 === blocks && result?.conversation_id === context.conversation_id && result?.bot_id === context.bot_id && result?.user_type !== undefined) matches.push(candidate);
+          } catch { /* 其它导出不是消息构造函数 */ }
+        }
+      }
+      if (matches.length !== 1) throw error;
+      create = matches[0];
+    }
     if (typeof create !== 'function') throw Error('豆包本地电脑发送接口不兼容：createSendMessage');
     const messages = body.messages.map(item => create({ conversationContext: {
       conversation_id: body.client_meta.conversation_id || undefined,

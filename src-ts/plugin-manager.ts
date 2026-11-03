@@ -180,6 +180,8 @@ export class PluginManager {
       const manifest = validateManifest(JSON.parse(await readFile(resolve(candidate, meta.agentBridge.plugin), "utf8")), candidate);
       if (manifest.id !== id || resolvePluginId(packageName, meta.agentBridge.id) !== id || manifest.version !== meta.version) throw new AgentError("npm 包插件 ID 或版本不匹配");
       this.validateCandidate(manifest, meta.agentBridge);
+      const entry = resolve(candidate, manifest.entry);
+      createRequire(entry)(entry);
       const deadline = new AbortController();
       const cancellation = loaded.cancellation;
       const error = new AgentOperationError("PLUGIN_UPGRADE_WAIT_TIMEOUT", "等待旧插件任务结束", new Error("升级已等待两小时，强制结束桥接任务并继续升级"));

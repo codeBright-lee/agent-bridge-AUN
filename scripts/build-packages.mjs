@@ -31,6 +31,7 @@ for (const id of ids) {
     const sharedSkillModule = join(target, "plugins", "personal-assistant");
     await mkdir(sharedSkillModule, { recursive: true });
     await cp(join(compiled, "plugins", "personal-assistant", "skill-files.js"), join(sharedSkillModule, "skill-files.js"));
+    await cp(join(root, "node_modules", "yaml"), join(root, "packages", "doubao", "node_modules", "yaml"), { recursive: true });
   }
   if (["aun", "workbuddy", "zcode", "qwenwork", "dsh", "dsh-chrome", "doubao", "chatgpt", "personal-assistant"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
   if (["doubao", "qwenwork", "workbuddy", "zcode", "chatgpt", "dsh", "dsh-chrome"].includes(id)) await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));

@@ -119,6 +119,7 @@ test("今日小结跨插件读取全部会话，仅纳入上海时区今天的�
   const root = await mkdtemp(join(tmpdir(), "mab-today-summary-"));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const start = Date.parse(`${today}T00:00:00+08:00`);
+  const recent = new Date(Math.max(start, Date.now() - 1_000)).toISOString();
   const plugins = ["qwenwork", "doubao", "dsh", "workbuddy", "chatgpt"];
   const providers = plugins.map(pluginId => ({
     pluginId, status: "ready", identity: {},
@@ -126,8 +127,8 @@ test("今日小结跨插件读取全部会话，仅纳入上海时区今天的�
       scope: `${pluginId}:scope`, mode: pluginId === "workbuddy" || pluginId === "chatgpt" ? "current" : "all", limitation: pluginId === "workbuddy" ? "无法证明完整历史" : pluginId === "chatgpt" ? "页面虚拟化影响" : "全量只读",
       async listSessions() { return { supported: true, sessions: [{ id: `${pluginId}-session`, title: pluginId, updatedAt: new Date(start - 1).toISOString() }], complete: true, missingReasons: [], readAt: new Date().toISOString() }; },
       async readSession(query: { sessionId: string }) { return { supported: true, session: { id: query.sessionId, title: pluginId }, turns: [
-        { role: "user", text: `${pluginId} 今天用户问题`, time: new Date(start + 3_600_000).toISOString() },
-        { role: "assistant", text: `${pluginId} 今天已解决`, time: new Date(start + 3_700_000).toISOString() },
+        { role: "user", text: `${pluginId} 今天用户问题`, time: recent },
+        { role: "assistant", text: `${pluginId} 今天已解决`, time: recent },
         { role: "assistant", text: "昨天旧内容", time: new Date(start - 1).toISOString() },
       ], complete: true, missingReasons: [], readAt: new Date().toISOString() }; },
     },

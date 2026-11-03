@@ -445,6 +445,41 @@ test("随包插件检查独立 npm 更新，升级后重启仍选新副本，失
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("升级前预加载候选入口，缺少运行依赖时保留当前插件", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-upgrade-missing-dependency-"));
+  const stateDir = join(root, "state"); const pluginsDir = join(root, "plugins");
+  const packageName = "agent-bridge-demo";
+  const oldPlugin = join(pluginsDir, "demo");
+  const downloaded = join(root, "downloaded");
+  const candidate = join(downloaded, "node_modules", packageName);
+  let deactivated = 0;
+  try {
+    await mkdir(oldPlugin, { recursive: true });
+    await writeFile(join(oldPlugin, "package.json"), JSON.stringify({ name: packageName, version: "1.0.0", agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(oldPlugin, "plugin.json"), JSON.stringify({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(oldPlugin, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{globalThis.__mabUpgradePreflightDeactivated++},health:async()=>({status:'ready'})};");
+    (globalThis as any).__mabUpgradePreflightDeactivated = 0;
+
+    await mkdir(candidate, { recursive: true });
+    await writeFile(join(candidate, "package.json"), JSON.stringify({ name: packageName, version: "1.0.1", agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(candidate, "plugin.json"), JSON.stringify({ id: "demo", version: "1.0.1", entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(candidate, "index.js"), "require('missing-upgrade-runtime-dependency'); module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
+
+    const manager = new PluginManager({ pluginsDir, stateDir, publisherResolver: async () => undefined });
+    await manager.discover(); await manager.start("demo");
+    (manager as any).downloadPackage = async () => downloaded;
+    await assert.rejects(manager.upgradePackage("demo", packageName, "1.0.1"), /Cannot find module|MODULE_NOT_FOUND/);
+    assert.equal((globalThis as any).__mabUpgradePreflightDeactivated, deactivated);
+    assert.equal(manager.get("demo")?.record.version, "1.0.0");
+    assert.equal(manager.get("demo")?.record.status, "ready");
+    await manager.stop("demo");
+    await manager.logs.flush();
+  } finally {
+    delete (globalThis as any).__mabUpgradePreflightDeactivated;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("通道会话隔离、续接和重启恢复", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-sessions-"));
   try {

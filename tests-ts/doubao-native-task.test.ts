@@ -14,7 +14,7 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     modify: { build: async (value: any) => ({ agent_task_param: { runtime_type: value.runtimeType, workspace: value.completionTaskParam.workspace, sandbox_auth_type: value.sandboxAuthType }, need_modify_conversation: true }) },
     connector: { getFeishuConnectorEnabledForConversation: async () => ({ enabled: true, id: "native-lark" }) },
     connectorInfo: { build: function build(enabled: boolean, id: string) { return { connector_id: id, switch: enabled ? 2 : 1, connector_vendor: 2 }; } },
-    message: { createSendMessage: (value: any) => ({ ...value.message, ...value.conversationContext, local_message_id: value.message.unique_id }) },
+    message: { createSendMessage: (value: any) => ({ ...value.message, ...value.conversationContext, local_message_id: value.message.unique_id, user_type: 1, create_from: "sse-stream" }) },
     service: { get: async function get() {
       return { getMessageService: async () => ({ sendMessage(value: any) {
         sent.push(value);
@@ -117,6 +117,17 @@ test("豆包本地电脑请求使用原生模式、工作区、授权和伙伴�
   assert.equal(general.agent_task_param.workspace, "workspace:peer-conversation");
   assert.equal(JSON.parse(message.ext.connector_info_list)[0].connector_id, "native-lark");
   assert.deepEqual(JSON.parse(message.ext.mention_plugin_list), ["feishu"]);
+});
+
+test("豆包本地电脑支持混淆后的消息构造器导出", async () => {
+  const page = nativePage({ factoryMarkers: { message: "local_message_id unique_id user_type create_time content_blocks_v2 create_from sse-stream" } });
+  page.modules.message.cW = page.modules.message.createSendMessage;
+  delete page.modules.message.createSendMessage;
+
+  const result = await execute(page);
+  assert.equal(result.ok, true);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].messages[0].conversation_id, "peer-conversation");
 });
 
 test("豆包本地电脑按导出成员识别发送函数，不依赖打包器函数格式", async () => {

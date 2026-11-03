@@ -35,7 +35,7 @@ function checkPackage(root, env) {
       const manifest = JSON.parse(readFileSync(`${root}/plugins/${id}/plugin.json`, "utf8"));
       return [`plugins/${id}/plugin.json`, `plugins/${id}/config.schema.json`, `plugins/${id}/${manifest.entry}`];
     })]
-    : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : [])];
+    : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : []), ...(root === "packages/doubao" ? ["node_modules/yaml/package.json"] : [])];
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
   for (const directory of root === "." ? bundledPluginIds.map(id => join("plugins", id)) : [root]) {
     const metadata = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
