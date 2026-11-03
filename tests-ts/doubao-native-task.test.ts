@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { buildLocalComputerInjection, DoubaoCdpClient, requestBody } from "../src-ts/plugins/doubao/cdp-client";
 
-function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
+function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
   const modules: Record<string, any> = {
     enums: { AgentMode: { MOA: 17, Chat: 21 } },
-    environment: { sandboxEnvironmentController: { query: async () => ({ isReady: options.ready !== false, environmentId: "native-env" }) } },
+    environment: { sandboxEnvironmentController: { query: async () => { options.onEnvironmentQuery?.(); return { isReady: options.ready !== false, environmentId: "native-env" }; } } },
     task: { GeneralAgentRuntimeType: { LocalPC: 27 }, buildGeneralAgentCompletionTaskParam: async (chatId: string) => ({ sandbox_id: "native-env", workspace: `workspace:${chatId}`, client_env_id: "native-client" }) },
     store: { get: function get() { /* it is async store */ return { getState: () => ({ modeSelectConfigs: { menu_item_list: options.mode === false ? [] : [{ agent_mode: 17, menu_type: 9, model_item_key: "native-model", default_mode: "native-mode" }] } }) }; } },
     auth: { snapshot: () => options.authorization === false ? undefined : ({ mode: "ask-risky", sandboxAuthType: 41 }) },
@@ -30,17 +30,18 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     } },
   };
   const markers: Record<string, string> = {
-    enums: "AgentMode:()=>", environment: "sandboxEnvironmentController:()=>", task: "buildGeneralAgentCompletionTaskParam:()=>", store: "chat-ioc-manager: cannot bind empty store", auth: "new WeakMap sandboxAuthType:", modify: "general_agent_conversation_modify_params", connector: "getFeishuConnectorEnabledForConversation:()=>", connectorInfo: "connector_info_list connector_vendor wrapped:!0", message: "createSendMessage:()=>", service: "chat-ioc-manager: cannot bind empty service",
+    enums: "AgentMode:()=>", environment: "sandboxEnvironmentController:()=>", task: "buildGeneralAgentCompletionTaskParam:()=>", store: "chat-ioc-manager: cannot bind empty store", auth: "new WeakMap sandboxAuthType:", modify: "general_agent_conversation_modify_params", connector: "getFeishuConnectorEnabledForConversation:()=>", connectorInfo: "connector_info_list connector_vendor wrapped:!0", message: "createSendMessage:()=>", service: "chat-ioc-manager: cannot bind empty service", ...options.factoryMarkers,
   };
   const factories = Object.fromEntries(Object.keys(modules).map(id => {
     const factory = () => {};
     factory.toString = () => markers[id];
     return [id, factory];
   }));
+  const requireNative = Object.assign((id: string) => modules[id], { m: { ...factories } });
   const chunks: any = [[[], factories]];
-  chunks.push = (chunk: any) => { chunk[2]((id: string) => modules[id]); return 1; };
+  chunks.push = (chunk: any) => { chunk[2](requireNative); return 1; };
   const window: any = { "@flow-web/desktop:stable": chunks };
-  return { sent, window };
+  return { sent, window, modules, factories, requireNative };
 }
 
 test("豆包客户端默认使用本地电脑，纯聊天需要显式选择", () => {
@@ -116,6 +117,67 @@ test("豆包本地电脑请求使用原生模式、工作区、授权和伙伴�
   assert.equal(general.agent_task_param.workspace, "workspace:peer-conversation");
   assert.equal(JSON.parse(message.ext.connector_info_list)[0].connector_id, "native-lark");
   assert.deepEqual(JSON.parse(message.ext.mention_plugin_list), ["feishu"]);
+});
+
+test("豆包本地电脑按导出成员识别发送函数，不依赖打包器函数格式", async () => {
+  for (const messageFactoryMarker of [
+    '"createSendMessage":()=>',
+    "createSendMessage: () =>",
+    "createSendMessage:function(e){return e}",
+    "createSendMessage(e){return e}",
+    "exports.createSendMessage=function(e){return e}",
+  ]) {
+    const page = nativePage({ factoryMarkers: { message: messageFactoryMarker } });
+    const result = await execute(page);
+    assert.equal(result.ok, true, messageFactoryMarker);
+    assert.equal(page.sent.length, 1, messageFactoryMarker);
+  }
+});
+
+test("豆包具名原生接口兼容引号、空白和不同导出语法", async () => {
+  const page = nativePage({ factoryMarkers: {
+    environment: 'return { "sandboxEnvironmentController" : () => environment}',
+    enums: "'AgentMode': function(){return mode}",
+    task: "exports.buildGeneralAgentCompletionTaskParam = function(){}",
+    connector: "return { getFeishuConnectorEnabledForConversation(scope){return scope}}",
+  } });
+  const result = await execute(page);
+  assert.equal(result.ok, true);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].messages[0].ext.agent_mode, "17");
+});
+
+test("豆包初始化期间延迟注册的消息模块可以被发现", async () => {
+  let page: ReturnType<typeof nativePage>;
+  page = nativePage({ onEnvironmentQuery: () => {
+    const factory = () => {};
+    factory.toString = () => '"createSendMessage": (value) => value';
+    page.factories.message = factory;
+    page.requireNative.m.message = factory;
+  } });
+  delete page.factories.message;
+  delete page.requireNative.m.message;
+  assert.equal((await execute(page)).ok, true);
+  assert.equal(page.sent.length, 1);
+});
+
+test("豆包消息模块仅登记在运行时模块表中时仍可发送", async () => {
+  const page = nativePage();
+  delete page.factories.message;
+  assert.equal((await execute(page)).ok, true);
+  assert.equal(page.sent.length, 1);
+});
+
+test("豆包消息工厂缺失或导出不是函数时拒绝发送", async () => {
+  for (const missing of [true, false]) {
+    const page = nativePage();
+    if (missing) { delete page.factories.message; delete page.requireNative.m.message; }
+    else page.modules.message.createSendMessage = {};
+    const result = await execute(page);
+    assert.equal(result.failed, true);
+    assert.match(result.reason, /createSendMessage/);
+    assert.equal(page.sent.length, 0);
+  }
 });
 
 test("豆包未开通任务模式、环境未就绪或缺少授权时拒绝发送，不能降为纯聊天", async () => {
