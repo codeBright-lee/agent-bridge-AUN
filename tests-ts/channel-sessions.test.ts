@@ -261,6 +261,24 @@ test("/new 创建新会话且后续消息使用新绑定", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("历史切换成功后保存新的活动绑定并保留原会话", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-switch-"));
+  try {
+    const sessions = new ChannelSessions(root);
+    await sessions.run(message("旧消息"), "agent", async () => ({ text: "旧回复", sessionId: "old-session" }));
+    let activated = "";
+    const switched = await (sessions as any).switchTo(message("/session switch 1"), "agent", async (sessionId: string) => {
+      activated = sessionId;
+      return { text: "切换成功并显示历史", sessionId };
+    });
+    assert.match(switched.text, /切换成功/);
+    let routed = "";
+    await sessions.run(message("续聊"), "agent", async sessionId => { routed = sessionId; return { text: "新回复" }; });
+    assert.equal(routed, activated);
+    assert.equal((await sessions.list()).length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("/new 控制失败不改变活动绑定", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-session-new-failure-"));
   try {

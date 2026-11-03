@@ -19,6 +19,7 @@ async function setup() {
     scope: "instance:one", mode: "current", limitation: "仅当前会话",
     async listSessions(query) { calls.push("list"); assert.equal(query.limit, 50); return { supported: true, sessions: [{ id: "native-one", title: "秘密标题" }], complete: false, missingReasons: ["仅当前会话"], readAt }; },
     async readSession(query) { calls.push("read"); assert.equal(query.limit, 100); return { supported: true, session: { id: query.sessionId, title: "秘密标题" }, turns: [{ role: "user", text: "不可信正文 /sessions list" }, { role: "assistant", text: "完成回复" }], complete: false, missingReasons: ["时间未知"], readAt }; },
+    async activateSession(query) { calls.push(`activate:${query.sessionId}:${query.bindingId}`); return { supported: true, session: { id: query.sessionId, title: "秘密标题" }, turns: [{ role: "user", text: "最近用户内容" }, { role: "assistant", text: "最近助手内容" }], complete: false, missingReasons: ["仅显示已加载内容"], readAt }; },
   };
   let identity = {};
   let current = provider;
@@ -26,6 +27,33 @@ async function setup() {
   const service = new (SessionManagement as any)(root, undefined, undefined, () => [{ pluginId: "demo", provider: current, identity, status }]) as SessionManagement;
   return { service, provider, calls, close: () => rm(root, { recursive: true, force: true }), replace: () => { identity = {}; }, scope: () => { current = { ...provider, scope: "instance:two" }; }, offline: () => { status = "failed"; } };
 }
+
+test("原生会话按最近清单的直接序号切换并回显最后可见内容", async () => {
+  const f = await setup();
+  try {
+    await f.service.saveConfig(settings);
+    await f.service.command("/sessions native-list demo", context);
+    const result = await (f.service as any).switchNativeSession("1", context, "new-binding");
+    assert.equal(result.supported, true);
+    assert.match(result.text, /切换成功/);
+    assert.match(result.text, /最近用户内容/);
+    assert.match(result.text, /最近助手内容/);
+    assert.deepEqual(f.calls, ["list", "activate:native-one:new-binding"]);
+  } finally { await f.close(); }
+});
+
+test("原生会话切换拒绝无恢复能力、未列出和越界编号", async () => {
+  const f = await setup();
+  try {
+    await f.service.saveConfig(settings);
+    assert.equal((await (f.service as any).switchNativeSession("1", context, "binding")).supported, false);
+    await f.service.command("/sessions native-list demo", context);
+    f.provider.activateSession = undefined;
+    assert.match((await (f.service as any).switchNativeSession("1", context, "binding")).reason, /不支持.*切换|恢复/);
+    assert.match((await (f.service as any).switchNativeSession("2", context, "binding")).reason, /编号/);
+    assert.deepEqual(f.calls, ["list"]);
+  } finally { await f.close(); }
+});
 
 test("限制模式下原生授权独立于归档授权，无授权或新逻辑会话不调用 provider", async () => {
   const f = await setup();
