@@ -3,6 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import * as fs from "node:fs";
 import { RemoteAbilityClient } from "../src-ts/plugins/personal-assistant/remote-ability";
 import { publishAbilityCatalog } from "../src-ts/plugins/aun/ability-publication";
 import { readinessDefinition } from "../src-ts/plugins/qwenwork/ability";
@@ -13,11 +14,22 @@ async function fixture(responses: (args: string[]) => unknown, globals: Record<s
   const ecPath = join(dir, "ec");
   const defaultIndex = `const fs=require('node:fs');const logPath=${JSON.stringify(logPath)};const index=()=>({abilities:[{path:"status/read",definition_id:"status-v1",detail_ref:"ability/status.json",params_schema:{type:"object",additionalProperties:false,properties:{device:{type:"string"}},required:["device"]},result_schema:{type:"object"},effects:["read"],auth_required:false,require_confirm:false}]});const response=(overrides={})=>({type:"ability",role:"result",call_id:"call-fixed",operation_id:"op-fixed",ability_path:"status/read",definition_id:"status-v1",ok:true,execution_state:"completed",result:{online:true},...overrides});`;
   const declarations = `const protocolIndex=${protocolIndex.toString()};const cat=${cat.toString()};` + Object.entries(globals).map(([key, value]) => `const ${key}=${JSON.stringify(value)};`).join("");
-  const responder = `${defaultIndex}${declarations}globalThis.fs=fs;globalThis.logPath=logPath;const args=process.argv.slice(2);fs.appendFileSync(logPath,JSON.stringify(args)+'\\n');const value=(${responses.toString()})(args);process.stdout.write(JSON.stringify(value));`;
+  const responder = `${defaultIndex}${declarations}globalThis.fs=fs;globalThis.logPath=logPath;const args=process.argv.slice(2);if(args[0]==='fs')throw new Error('FS 不得启动 ec');fs.appendFileSync(logPath,JSON.stringify(args)+'\\n');const value=(${responses.toString()})(args);process.stdout.write(JSON.stringify(value));`;
   await writeFile(ecPath, `#!/usr/bin/env node\n${responder}\n`);
   await chmod(ecPath, 0o755);
+  const readAunFile = async (providerAid: string, path: string) => {
+    const args = ["fs", "cat", `${providerAid}:${path}`, "--format", "json"];
+    fs.appendFileSync(logPath, `${JSON.stringify(args)}\n`);
+    Object.assign(globalThis, { fs, logPath });
+    const value = responses(args) as { ok?: boolean; code?: unknown; status?: unknown; error?: unknown; command?: string; binary?: boolean; text?: string };
+    if (value?.ok === false) {
+      const error = value.error && typeof value.error === "object" ? value.error as Record<string, unknown> : {};
+      throw Object.assign(new Error(String(error.message ?? value.error ?? "读取失败")), { code: error.code ?? value.code, status: error.status ?? value.status });
+    }
+    return value?.command === "cat" ? value.text! : JSON.stringify(value);
+  };
   return {
-    client: new RemoteAbilityClient({ selfAid: "self.agentid.cn", ecPath }),
+    client: new RemoteAbilityClient({ selfAid: "self.agentid.cn", ecPath, ...{ readAunFile } }),
     args: async () => (await readFile(logPath, "utf8")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]),
     cleanup: () => rm(dir, { recursive: true, force: true }),
   };
@@ -46,6 +58,19 @@ function protocolIndex(overrides: Record<string, unknown> = {}) {
 }
 
 function cat(text: unknown) { return { command: "cat", binary: false, text: JSON.stringify(text) }; }
+
+test("能力索引和 detail_ref 共用注入 reader，ec 不存在时仍可读取", async () => {
+  const reads: unknown[] = [];
+  const readAunFile = async (aid: string, path: string, options?: unknown) => {
+    reads.push({ aid, path, options });
+    return JSON.stringify(path.endsWith("index.json") ? protocolIndex() : index().abilities[0]);
+  };
+  const client = new RemoteAbilityClient({ selfAid: "self.agentid.cn", ecPath: "/不存在/ec", ...{ readAunFile } });
+  assert.equal((await client.discover("provider.agentid.cn")).length, 1);
+  assert.deepEqual(reads, ["/.well-known/ability/index.json", "/ability/status.json"].map(path => ({
+    aid: "provider.agentid.cn", path, options: { maxBytes: 128 * 1024, timeoutMs: 30_000, sourceAid: "self.agentid.cn" },
+  })));
+});
 
 test("规范 Ability 索引优先读取 capabilities/detail_ref，并校验 publisher 与 L3 契约", async () => {
   const fixtureValue = await fixture((args) => {

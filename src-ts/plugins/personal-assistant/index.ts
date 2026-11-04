@@ -79,9 +79,11 @@ export class PersonalAssistantPlugin {
       if (!claudeMode && !pluginMode && modelConfigured && (!endpoint || !config.model?.trim())) throw new Error("请配置有效的模型 endpoint 和 model");
       const selfAid = isAid(config.selfAid) ? config.selfAid : undefined;
       const abilityProviders = Array.isArray(config.abilityProviders) && config.abilityProviders.every(isAid) ? config.abilityProviders : [];
-      const remoteAbility = selfAid && abilityProviders.length ? createRemoteAbilityClient({ selfAid, ecPath: validEcPath(config.ecPath) }) : undefined;
+      const readAunFile = context.readAunFile;
+      if (config.ecPath) context.logger?.warn("ecPath 仅保留给尚未迁移的消息与协调命令，AUN 文件读取不再使用 ec");
+      const remoteAbility = selfAid && abilityProviders.length ? createRemoteAbilityClient({ selfAid, ecPath: validEcPath(config.ecPath), readAunFile }) : undefined;
       this.ownerContext = isAid(config.ownerAid) && typeof config.ownerContextPath === "string"
-        ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), ecPath: validEcPath(config.ecPath) })
+        ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), readAunFile, sourceAid: selfAid })
         : undefined;
       this.threads.clear();
       const callModelProvider = context.callModelProvider;

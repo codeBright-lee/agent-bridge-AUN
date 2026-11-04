@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toolDefinitions, parseToolArguments } from "../src-ts/plugins/personal-assistant/tools";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ const management = (peerId = "one.agentid.cn") => ({
   runSessionCommand: async () => "全局会话资料", summarizeToday: async () => ({ supported: true, text: "今日小结", sources: [], complete: true }),
 });
 
-async function fixture(config: Record<string, unknown> = {}, decide: (messages: ModelMessage[], tools: any[]) => unknown = () => reply()) {
+async function fixture(config: Record<string, unknown> = {}, decide: (messages: ModelMessage[], tools: any[]) => unknown = () => reply(), readAunFile?: (aid: string, path: string, options?: unknown) => Promise<string>) {
   const dataDir = await mkdtemp(join(tmpdir(), "pa-learning-"));
   const prompts: ModelMessage[][] = [];
   const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
@@ -27,7 +27,7 @@ async function fixture(config: Record<string, unknown> = {}, decide: (messages: 
     prompts.push(structuredClone(body.messages));
     return new Response(JSON.stringify({ choices: [{ message: decide(body.messages, body.tools) }] }));
   } });
-  const context = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: ["workbuddy"], ...config } };
+  const context = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: ["workbuddy"], ...config }, readAunFile };
   await plugin.activate(context as never);
   const send = (task: string, peerId = "one.agentid.cn", sessionId = "session-one") => plugin.handle({ task, sessionId, management: management(peerId) } as never);
   return { dataDir, plugin, prompts, context, send, close: async () => { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); } };
@@ -157,11 +157,7 @@ test("全局会话命令的结果不进入自动技能草稿", async () => {
 });
 
 test("Owner 自动注入阻止本轮自动保存，主动学习跳过注入仍可启用技能", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pa-learning-owner-"));
-  const ecPath = join(dir, "ec");
-  await writeFile(ecPath, '#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify({content:"Owner 共享资料"}));\n');
-  await chmod(ecPath, 0o755);
-  const f = await fixture({ ownerAid: "owner.agentid.cn", ownerContextPath: "/profile/context.md", ecPath, skills: { learnMode: "auto" } }, messages => messages.at(-1)?.role === "tool" ? reply() : reply([call("skill_save", { name: "owner", content: content("owner") })]));
+  const f = await fixture({ ownerAid: "owner.agentid.cn", ownerContextPath: "/profile/context.md", selfAid: "self.agentid.cn", ecPath: "/不存在/ec", skills: { learnMode: "auto" } }, messages => messages.at(-1)?.role === "tool" ? reply() : reply([call("skill_save", { name: "owner", content: content("owner") })]), async () => "Owner 共享资料");
   try {
     assert.equal((await f.send("整理已完成流程")).text, "已处理");
     assert.match(String(f.prompts[0][0].content), /Owner 共享资料/);
@@ -170,25 +166,21 @@ test("Owner 自动注入阻止本轮自动保存，主动学习跳过注入仍�
     await f.send("/assistant skill learn owner");
     assert.doesNotMatch(String(f.prompts[2][0].content), /<owner-reference>/);
     assert.equal(JSON.parse((await f.send("/assistant skill list")).text).skills[0].state, "active");
-  } finally { await f.close(); await rm(dir, { recursive: true, force: true }); }
+  } finally { await f.close(); }
 });
 
 test("主动学习显式读取 Owner 后不保存该共享结果", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pa-learning-owner-read-"));
-  const ecPath = join(dir, "ec");
-  await writeFile(ecPath, '#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify({content:"Owner 共享资料"}));\n');
-  await chmod(ecPath, 0o755);
-  const f = await fixture({ ownerAid: "owner.agentid.cn", ownerContextPath: "/profile/context.md", ecPath }, messages => {
+  const f = await fixture({ ownerAid: "owner.agentid.cn", ownerContextPath: "/profile/context.md", selfAid: "self.agentid.cn", ecPath: "/不存在/ec" }, messages => {
     const tools = messages.filter(message => message.role === "tool");
     if (!tools.length) return reply([call("owner_context_read", {})]);
     return tools.some(message => message.name === "skill_save") ? reply() : reply([call("skill_save", { name: "owner-read", content: content("owner-read") })]);
-  });
+  }, async () => "Owner 共享资料");
   try {
     await f.send("/assistant skill learn owner-read");
     assert.doesNotMatch(String(f.prompts[0][0].content), /<owner-reference>/);
     assert.equal(JSON.parse((await f.send("/assistant skill list")).text).skills.length, 0);
     assert.match(String(f.prompts.at(-1)!.find(message => message.name === "skill_save")!.content), /共享资料或全局会话资料/);
-  } finally { await f.close(); await rm(dir, { recursive: true, force: true }); }
+  } finally { await f.close(); }
 });
 
 test("学习时历史全局工具正文使用占位并保留工具配对和本人流程", async () => {

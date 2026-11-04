@@ -31,6 +31,10 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;
 }
 
+export interface AunFsReadOptions { maxBytes?: number; timeoutMs?: number; sourceAid?: string; }
+/** 仅读取 AUN 文本文件，不暴露 SDK client 或任意 RPC。 */
+export type AunFsReader = (providerAid: string, path: string, options?: AunFsReadOptions) => Promise<string>;
+
 export type PluginStatus = "discovered" | "installed" | "starting" | "ready" | "degraded" | "stopping" | "failed" | "disabled";
 export interface PluginHealth { status: "ready" | "degraded" | "failed"; message?: string; details?: Record<string, unknown>; }
 export interface PluginAbilityDefinition {
@@ -75,6 +79,7 @@ export interface PluginContext {
   readonly http: PluginHttpRegistry;
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   readonly callModelProvider?: (id: string, request: ModelProviderRequest) => Promise<ModelProviderResponse>;
+  readonly readAunFile?: AunFsReader;
   /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
   readonly modelInputGuard?: boolean;
   readonly pluginStatus: (id: string) => PluginStatus | undefined;
@@ -112,6 +117,7 @@ export interface Plugin {
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
   readonly aunManagement?: AunManagement;
+  readonly readAunFile?: AunFsReader;
   readonly sessionOperations?: readonly string[];
   readonly attachmentInput?: boolean;
   /** 明确支持禁用原生工具的结构化模型推理，旧插件默认不支持。 */

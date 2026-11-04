@@ -229,6 +229,57 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
   }
 });
 
+test("个人助理通过核心只读转发读取 AUN 文件，其他插件不能调用该入口", { skip: process.platform === "win32" }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-aun-file-reader-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    for (const [id, type, entry] of [
+      ["aun", "channel", "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),readAunFile:async(aid,path,options)=>JSON.stringify({aid,path,options})};"],
+      ["personal-assistant", "agent", "module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.__mabPaFsContext=c},deactivate:async()=>{},health:async()=>({status:'ready'})};"],
+      ["other", "agent", "module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.__mabOtherFsContext=c},deactivate:async()=>{},health:async()=>({status:'ready'})};"],
+    ] as const) {
+      const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: type === "channel" ? ["channel"] : ["chat"] }));
+      await writeFile(join(dir, "index.js"), entry);
+    }
+    await manager.discover(); await manager.start("aun"); await manager.start("personal-assistant"); await manager.start("other");
+    let context = (globalThis as any).__mabPaFsContext;
+    assert.deepEqual(JSON.parse(await context.readAunFile("provider.agentid.cn", "/ability/index.json", { maxBytes: 128 * 1024, sourceAid: "self.agentid.cn" })), {
+      aid: "provider.agentid.cn", path: "/ability/index.json", options: { maxBytes: 128 * 1024, timeoutMs: 15_000, sourceAid: "self.agentid.cn" },
+    });
+    await assert.rejects((globalThis as any).__mabOtherFsContext.readAunFile("provider.agentid.cn", "/ability/index.json"), /仅个人助理/);
+    await assert.rejects(context.readAunFile("bad aid", "/ability/index.json"), /AID/);
+    await assert.rejects(context.readAunFile("provider.agentid.cn", "ability/index.json"), /路径/);
+    await assert.rejects(context.readAunFile("provider.agentid.cn", "/ability/index.json", { maxBytes: 0 }), /限制/);
+    const aun = manager.get("aun")!.instance!;
+    (aun as any).readAunFile = async () => 123;
+    await assert.rejects(context.readAunFile("provider.agentid.cn", "/ability/index.json"), /内容无效/);
+    for (const action of ["stop", "reload"] as const) {
+      let release!: (value: string) => void;
+      let reading!: () => void;
+      const started = new Promise<void>(resolve => { reading = resolve; });
+      (aun as any).readAunFile = () => { reading(); return new Promise<string>(resolve => { release = resolve; }); };
+      const pending = context.readAunFile("provider.agentid.cn", "/ability/index.json");
+      await started;
+      await manager[action]("personal-assistant");
+      const rejected = assert.rejects(pending, /旧调用已失效/);
+      release("旧实例的读取结果");
+      await rejected;
+      if (action === "stop") await manager.start("personal-assistant");
+      context = (globalThis as any).__mabPaFsContext;
+    }
+    await manager.stop("aun");
+    await assert.rejects(context.readAunFile("provider.agentid.cn", "/ability/index.json"), /未就绪/);
+    await manager.stop("personal-assistant");
+    await assert.rejects(context.readAunFile("provider.agentid.cn", "/ability/index.json"));
+  } finally {
+    for (const id of ["other", "personal-assistant", "aun"]) if (manager.get(id)?.instance) await manager.stop(id);
+    delete (globalThis as any).__mabPaFsContext;
+    delete (globalThis as any).__mabOtherFsContext;
+    await manager.logs.flush(); await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("目录发现校验显式 ID 并保留不同来源的现有插件", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-package-source-"));
   const manager = new PluginManager({ pluginsDir: root, stateDir: join(root, "state"), publisherResolver: async () => "m2lihui" });

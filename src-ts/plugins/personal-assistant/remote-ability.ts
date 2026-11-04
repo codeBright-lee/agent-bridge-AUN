@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import Ajv from "ajv";
 import { randomUUID } from "node:crypto";
+import type { AunFsReader } from "../../plugin";
 
 const execFileAsync = promisify(execFile);
 const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
@@ -25,6 +26,7 @@ export interface RemoteAbilityOptions {
   selfAid: string;
   ecPath?: string;
   timeoutMs?: number;
+  readAunFile?: AunFsReader;
 }
 
 export interface RemoteAbilityResult {
@@ -40,12 +42,14 @@ export class RemoteAbilityClient {
   private readonly selfAid: string;
   private readonly ecPath: string;
   private readonly timeoutMs: number;
+  private readonly readAunFile?: AunFsReader;
 
   constructor(options: RemoteAbilityOptions) {
     if (!validAid(options.selfAid)) throw new Error("selfAid AID 无效");
     this.selfAid = options.selfAid;
     this.ecPath = options.ecPath?.trim() || "ec";
     this.timeoutMs = options.timeoutMs && Number.isInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
+    this.readAunFile = options.readAunFile;
   }
 
   async discover(providerAid: string): Promise<AbilityEntry[]> {
@@ -60,7 +64,7 @@ export class RemoteAbilityClient {
       const item = validateIndexEntry(value, providerAid, index.protocol);
       if (!item) continue;
       const detailPath = detailPathFor(providerAid, String(item.detail_ref));
-      const detail = await this.readCat(["fs", "cat", `${providerAid}:${detailPath}`], "能力契约");
+      const detail = await this.readCat(providerAid, detailPath, "能力契约");
       const entry = index.protocol ? mergeProtocolEntry(item, detail) : validateEntry({ ...item, params_schema: item.params_schema, result_schema: item.result_schema });
       if (!entry || !sameContract(entry, detail)) continue;
       refreshed.set(cacheKey(providerAid, entry), { entry, detail: detail as unknown as AbilityEntry });
@@ -108,42 +112,31 @@ export class RemoteAbilityClient {
   }
 
   private async ec(args: string[]): Promise<unknown> {
-    const readingAbility = args[0] === "fs" && args[1] === "cat";
-    let stdout: string;
-    try {
-      ({ stdout } = await execFileAsync(this.ecPath, args, { timeout: this.timeoutMs, maxBuffer: readingAbility ? maxAbilityReadBytes : 1024 * 1024, encoding: "utf8", windowsHide: true }));
-    } catch (error) {
-      if (readingAbility && (error as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("能力资料单份读取超过 128 KiB");
-      throw error;
-    }
+    const { stdout } = await execFileAsync(this.ecPath, args, { timeout: this.timeoutMs, maxBuffer: 1024 * 1024, encoding: "utf8", windowsHide: true });
     try { return JSON.parse(stdout); } catch { throw new Error("ec 返回了无效 JSON"); }
   }
 
-  private async readCat(args: string[], label: string): Promise<JsonObject> {
-    const value = object(await this.ec([...args, "--format", "json"]), label);
-    if (value.ok === false) {
-      const detail = value.error && typeof value.error === "object" ? value.error as JsonObject : {};
-      const error = Object.assign(new Error(`${label}读取失败：${String(detail.message ?? value.error ?? "ec 返回失败")}`), {
-        code: detail.code ?? value.code,
-        status: detail.status ?? value.status,
-        error: detail,
-      });
-      throw error;
+  private async readCat(providerAid: string, path: string, label: string): Promise<JsonObject> {
+    if (!this.readAunFile) throw new Error("AUN 文件读取服务不可用，请升级核心和 AUN 插件");
+    let text: string;
+    try { text = await this.readAunFile(providerAid, path, { maxBytes: maxAbilityReadBytes, timeoutMs: this.timeoutMs, sourceAid: this.selfAid }); }
+    catch (cause) {
+      const detail = cause && typeof cause === "object" ? cause as { code?: unknown; status?: unknown; message?: unknown } : {};
+      throw Object.assign(new Error(`${label}读取失败：${String(detail.message ?? "AUN 读取失败")}`, { cause }), { code: detail.code, status: detail.status });
     }
-    if (value.command !== "cat") return value;
-    if (value.binary === true || typeof value.text !== "string") throw new Error(`${label}不是 UTF-8 文本`);
-    try { return object(JSON.parse(value.text), label); } catch { throw new Error(`${label}不是有效 JSON`); }
+    if (typeof text !== "string") throw new Error(`${label}不是 UTF-8 文本`);
+    if (Buffer.byteLength(text, "utf8") > maxAbilityReadBytes) throw new Error("能力资料单份读取超过 128 KiB");
+    try { return object(JSON.parse(text), label); } catch { throw new Error(`${label}不是有效 JSON`); }
   }
 
   private async readIndex(providerAid: string): Promise<{ value: JsonObject; protocol: boolean }> {
-    const path = `${providerAid}:/.well-known/ability/index.json`;
     let index: JsonObject;
     try {
-      index = await this.readCat(["fs", "cat", path], "规范能力索引");
+      index = await this.readCat(providerAid, "/.well-known/ability/index.json", "规范能力索引");
       if (isNotFound(index)) throw Object.assign(new Error("规范能力索引不存在"), { code: "FS_NOT_FOUND" });
     } catch (error) {
       if (!isNotFound(error)) throw error;
-      index = await this.readCat(["fs", "cat", `${providerAid}:/ability/index.json`], "旧能力索引");
+      index = await this.readCat(providerAid, "/ability/index.json", "旧能力索引");
       if (isNotFound(index)) throw new Error("规范和旧能力索引均不存在");
       return { value: index, protocol: false };
     }
