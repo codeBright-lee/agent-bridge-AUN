@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { addOwnerContact, OWNER_CONTACTS_PATH } from "../src-ts/plugins/aun/owner-directory";
 import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
 
@@ -560,9 +561,9 @@ test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显
     await assert.rejects(plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: false }), /其他 AID 绑定.*replace/);
     await assert.rejects(plugin.aunManagement.bind({ aid: "old.agentid.cn", agentId: "personal-assistant", replace: true }), /已绑定到其他 Agent/);
     const created = await plugin.aunManagement.create({ aid: "new.agentid.cn" });
-    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready" });
+    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "Owner AUN SDK 未提供 Storage，AID 已创建但无法同步名录" } });
     assert.deepEqual(registered, ["new.agentid.cn"]);
-    assert.doesNotMatch(JSON.stringify(created), /owner|private-seed|token|path/i);
+    assert.doesNotMatch(JSON.stringify(created), /owner\.agentid\.cn|private-seed|token|path/i);
     failBinding = true;
     await assert.rejects(plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: true }), /身份关联失败/);
     assert.equal(fetchCalls.length, 1);
@@ -1193,7 +1194,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     AIDStore: class {
       registered: string[] = [];
       async register(input: string) { registerInputs.push(input); calls.push(`register:${input}`); (this as any).registered.push(input); return registration; }
-      load(aid: string) { return !loadOk || aid === loadFailAid ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
+      load(aid: string) { return !loadOk || aid === loadFailAid || aid === "owner.agentid.pub" ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
       list() { return { ok: true, data: { identities: (this as any).registered.concat(loadOk ? ["offline-store.agentid.cn"] : []).map((aid: string) => ({ aid })) } }; }
       close() { calls.push("store.close"); }
     },
@@ -1263,12 +1264,12 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await routes.find((entry) => entry.path === "/api/plugins/aun/identities").handler({}, response);
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
     registration = { ok: true, data: {} };
-    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready" });
+    assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "Owner AID 不在本地密钥库，AID 已创建但无法同步 Owner 名录" } });
     assert.equal(registerInputs.at(-1), "pending.agentid.pub");
     assert.ok(calls.includes("register:pending.agentid.pub"));
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);
     connectError = "no trusted roots available for auth certificate verification";
-    assert.deepEqual(await plugin.identity.create("unconnected.agentid.pub", "owner.agentid.pub"), { aid: "unconnected.agentid.pub", status: "已创建", connection: "degraded", connectionError: connectError });
+    assert.deepEqual(await plugin.identity.create("unconnected.agentid.pub", "owner.agentid.pub"), { aid: "unconnected.agentid.pub", status: "已创建", connection: "degraded", connectionError: connectError, directorySync: { status: "not_synced", error: "Owner AID 不在本地密钥库，AID 已创建但无法同步 Owner 名录" } });
     connectError = "";
     registration = { ok: false, error: { message: "注册失败" } };
     await assert.rejects(plugin.identity.create("failed.agentid.pub", "owner.agentid.pub"), /注册失败/);
@@ -1281,6 +1282,207 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     await plugin.deactivate("stop");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("AUN 创建 AID 后将其加入 Owner 名录并保留已有联系人", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-owner-directory-"));
+  const ownerAid = "owner.agentid.cn";
+  const path = "/data/directories/v2/contacts.json";
+  const original: Record<string, any> = {
+    schema_version: 2, scope: "contacts", source_revision: "old", source_observed_at_ms: 1, updated_at_ms: 1,
+    owner: { aid: ownerAid, name: "Owner", agent_md_signed_at: null },
+    entries: [{ aid: "existing.agentid.cn", name: "已有联系人", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent" }],
+    total: 1, groups: [], group_total: 0, blocked_aids: [],
+  };
+  original.content_digest = directoryTestDigest(original);
+  let document = Buffer.from(JSON.stringify(original));
+  const writes: Array<{ path: string; text: string; options: Record<string, unknown> }> = [];
+  const storage = {
+    async stat(target: string, options: Record<string, unknown>) { assert.equal(target, path); assert.equal(options.owner, ownerAid); return { version: 7 }; },
+    async readBytes() { return new Uint8Array(document); },
+    async writeBytes(target: string, bytes: Uint8Array, options: Record<string, unknown>) {
+      writes.push({ path: target, text: Buffer.from(bytes).toString("utf8"), options });
+      document = Buffer.from(bytes);
+      return { version: 8 };
+    },
+    lowlevel: { async createShareLink() { return {}; } },
+  };
+  const registered: string[] = [];
+  const sdk = {
+    AIDStore: class {
+      async register(aid: string) { registered.push(aid); return { ok: true, data: {} }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      list() { return { ok: true, data: { identities: [ownerAid, ...registered].map(aid => ({ aid })) } }; }
+      close() {}
+    },
+    AUNClient: class {
+      storage = storage;
+      on() { return { unsubscribe() {} }; }
+      async connect() {}
+      async close() {}
+      async call() {}
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    const result = await plugin.identity.create("new-agent.agentid.cn", ownerAid);
+    assert.equal(result.directorySync?.status, "synced");
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].options, { owner: ownerAid, bucket: "default", contentType: "application/json", overwrite: true, expectedVersion: 7 });
+    const saved = JSON.parse(writes[0].text);
+    assert.deepEqual(saved.entries.map((entry: any) => entry.aid), ["existing.agentid.cn", "new-agent.agentid.cn"]);
+    assert.deepEqual(saved.entries[1], { aid: "new-agent.agentid.cn", name: "new-agent.agentid.cn", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true });
+    assert.equal(saved.total, 2);
+    assert.equal(saved.content_digest, directoryTestDigest(saved));
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Owner AID 不在本地密钥库时 AID 创建成功并报告名录未同步", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-owner-directory-missing-owner-"));
+  let registered = false;
+  const sdk = {
+    AIDStore: class {
+      async register() { registered = true; return { ok: true, data: {} }; }
+      load(aid: string) { return aid === "new-agent.agentid.cn" && registered ? { ok: true, data: { aid } } : { ok: false, error: { message: "本地身份不存在" } }; }
+      list() { return { ok: true, data: { identities: registered ? [{ aid: "new-agent.agentid.cn" }] : [] } }; }
+      close() {}
+    },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  try {
+    await plugin.activate({ dataDir: root, config: {}, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    const result = await plugin.identity.create("new-agent.agentid.cn", "owner.agentid.cn");
+    assert.equal(result.connection, "ready");
+    assert.equal(result.directorySync?.status, "not_synced");
+    assert.match(result.directorySync?.error ?? "", /Owner AID 不在本地密钥库/);
+    await plugin.deactivate("stop");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Owner 名录缺失时按 0 版本创建符合协议的 contacts.json", async () => {
+  const ownerAid = "owner.agentid.cn";
+  let saved: Record<string, any> | undefined;
+  const writes: Array<Record<string, unknown>> = [];
+  const storage = {
+    async stat() { throw Object.assign(new Error("not found"), { code: "ENOENT" }); },
+    async readBytes() { throw new Error("不应读取不存在的对象"); },
+    async mkdir(path: string, options: Record<string, unknown>) { assert.equal(path, "/data/directories/v2"); assert.equal(options.parents, true); },
+    async writeBytes(path: string, bytes: Uint8Array, options: Record<string, unknown>) {
+      writes.push({ path, ...options });
+      saved = JSON.parse(Buffer.from(bytes).toString("utf8"));
+      return { version: 1 };
+    },
+  };
+  assert.deepEqual(await addOwnerContact(storage as any, "new-agent.agentid.cn", ownerAid, 100), { status: "synced" });
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0], { path: OWNER_CONTACTS_PATH, owner: ownerAid, bucket: "default", contentType: "application/json", overwrite: false, expectedVersion: 0 });
+  assert.equal(saved?.schema_version, 2);
+  assert.equal(saved?.scope, "contacts");
+  assert.equal(saved?.owner.aid, ownerAid);
+  assert.deepEqual(saved?.entries[0], { aid: "new-agent.agentid.cn", name: "new-agent.agentid.cn", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true });
+  assert.equal(saved?.content_digest, directoryTestDigest(saved!));
+});
+
+test("重复加入 Owner 联系人时保留用户关闭的 PA 权限和备注", async () => {
+  const ownerAid = "owner.agentid.cn";
+  const directory: Record<string, any> = {
+    schema_version: 3, scope: "contacts", source_revision: "existing", source_observed_at_ms: 1, updated_at_ms: 1,
+    owner: { aid: ownerAid, name: "Owner" },
+    entries: [{ aid: "existing.agentid.cn", name: "已有联系人", remark: "用户备注", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: false }],
+    total: 1, groups: [], group_total: 0, blocked_aids: [],
+  };
+  directory.content_digest = directoryTestDigest(directory);
+  let writes = 0;
+  const storage = {
+    async stat() { return { version: 2 }; },
+    async readBytes() { return Buffer.from(JSON.stringify(directory)); },
+    async writeBytes() { writes++; return { version: 3 }; },
+  };
+  assert.deepEqual(await addOwnerContact(storage as any, "existing.agentid.cn", ownerAid), { status: "synced" });
+  assert.equal(writes, 0);
+  assert.equal(directory.entries[0].allow_pa_use, false);
+  assert.equal(directory.entries[0].remark, "用户备注");
+});
+
+test("Owner 名录读取失败时不降级为 0 版本覆盖", async () => {
+  let writes = 0;
+  const storage = {
+    async stat() { return { version: 5 }; },
+    async readBytes() { throw Object.assign(new Error("对象读取失败"), { code: "ENOENT" }); },
+    async mkdir() { throw new Error("不应创建目录"); },
+    async writeBytes() { writes++; return { version: 1 }; },
+  };
+  await assert.rejects(addOwnerContact(storage as any, "new-agent.agentid.cn", "owner.agentid.cn"), /对象读取失败/);
+  assert.equal(writes, 0);
+});
+
+test("Owner 名录写入超时但回读确认联系人已存在时视为成功", async () => {
+  const ownerAid = "owner.agentid.cn";
+  let current: Record<string, any> = {
+    schema_version: 2, scope: "contacts", source_revision: "old", source_observed_at_ms: 1, updated_at_ms: 1,
+    owner: { aid: ownerAid, name: "Owner" }, entries: [], total: 0, groups: [], group_total: 0, blocked_aids: [],
+  };
+  current.content_digest = directoryTestDigest(current);
+  const storage = {
+    async stat() { return { version: 3 }; },
+    async readBytes() { return Buffer.from(JSON.stringify(current)); },
+    async writeBytes(_path: string, bytes: Uint8Array) {
+      current = JSON.parse(Buffer.from(bytes).toString("utf8"));
+      throw new Error("连接超时，写入结果未知");
+    },
+  };
+  assert.deepEqual(await addOwnerContact(storage as any, "new-agent.agentid.cn", ownerAid), { status: "synced" });
+  assert.equal(current.entries[0].aid, "new-agent.agentid.cn");
+});
+
+test("Owner 名录版本冲突后重读并保留并发新增的联系人", async () => {
+  const ownerAid = "owner.agentid.cn";
+  let current: Record<string, any> = {
+    schema_version: 2, scope: "contacts", source_revision: "old", source_observed_at_ms: 1, updated_at_ms: 1,
+    owner: { aid: ownerAid, name: "Owner", agent_md_signed_at: null },
+    entries: [{ aid: "existing.agentid.cn", name: "已有联系人", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent" }],
+    total: 1, groups: [], group_total: 0, blocked_aids: [],
+  };
+  current.content_digest = directoryTestDigest(current);
+  let version = 4;
+  let writes = 0;
+  const storage = {
+    async stat() { return { version }; },
+    async readBytes() { return Buffer.from(JSON.stringify(current)); },
+    async writeBytes(_path: string, bytes: Uint8Array, options: Record<string, unknown>) {
+      writes++;
+      assert.equal(options.expectedVersion, version);
+      if (writes === 1) {
+        current.entries.push({ aid: "concurrent.agentid.cn", name: "并发联系人", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent" });
+        current.total = current.entries.length;
+        current.content_digest = directoryTestDigest(current);
+        version++;
+        throw Object.assign(new Error("version conflict"), { code: "ECONFLICT" });
+      }
+      current = JSON.parse(Buffer.from(bytes).toString("utf8"));
+      return { version: ++version };
+    },
+  };
+  assert.deepEqual(await addOwnerContact(storage as any, "new-agent.agentid.cn", ownerAid, 200), { status: "synced" });
+  assert.equal(writes, 2);
+  assert.deepEqual(current.entries.map((entry: Record<string, any>) => entry.aid), ["existing.agentid.cn", "concurrent.agentid.cn", "new-agent.agentid.cn"]);
+  assert.equal(current.content_digest, directoryTestDigest(current));
+});
+
+function directoryTestDigest(value: Record<string, any>): string {
+  const canonical = (input: unknown): string => {
+    if (input === null || typeof input !== "object") return JSON.stringify(input);
+    if (Array.isArray(input)) return `[${input.map(canonical).join(",")}]`;
+    const record = input as Record<string, unknown>;
+    return `{${Object.keys(record).filter(key => record[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${canonical(record[key])}`).join(",")}}`;
+  };
+  const payload: Record<string, unknown> = { entries: value.entries, groups: value.groups, blocked_aids: value.blocked_aids };
+  if (value.owner !== undefined) payload.owner = value.owner;
+  if (value.personal_assistant !== undefined) payload.personal_assistant = value.personal_assistant;
+  return createHash("sha256").update(canonical(payload)).digest("hex");
+}
 
 test("AUN 创建前使用固定信任根，不信任 Gateway 返回的 CA 链", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-root-ca-"));

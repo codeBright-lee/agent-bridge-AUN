@@ -1,0 +1,144 @@
+import { createHash } from "node:crypto";
+import type { AunStorage } from "./attachments";
+
+export const OWNER_CONTACTS_PATH = "/data/directories/v2/contacts.json";
+
+type Directory = Record<string, any>;
+type DirectoryStorage = Pick<AunStorage, "stat" | "readBytes" | "writeBytes"> & {
+  mkdir?: (path: string, options?: Record<string, unknown>) => Promise<unknown>;
+};
+
+export interface OwnerDirectorySyncResult {
+  status: "synced" | "not_synced";
+  error?: string;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("Owner 名录包含无效数字");
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (record(value)) return `{${Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  throw new Error("Owner 名录包含不支持的字段类型");
+}
+
+function digest(directory: Directory): string {
+  const payload: Record<string, unknown> = {
+    entries: directory.entries,
+    groups: directory.groups,
+    blocked_aids: directory.blocked_aids,
+  };
+  if (directory.owner !== undefined) payload.owner = directory.owner;
+  if (directory.personal_assistant !== undefined) payload.personal_assistant = directory.personal_assistant;
+  return createHash("sha256").update(canonical(payload)).digest("hex");
+}
+
+function validAid(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(value);
+}
+
+function validate(directory: unknown, ownerAid: string): asserts directory is Directory {
+  if (!record(directory) || (directory.schema_version !== 2 && directory.schema_version !== 3) || directory.scope !== "contacts") throw new Error("Owner 名录格式不受支持");
+  if (!record(directory.owner) || directory.owner.aid !== ownerAid) throw new Error("Owner 名录归属与指定 Owner AID 不一致");
+  if (!Array.isArray(directory.entries) || !Array.isArray(directory.groups) || !Array.isArray(directory.blocked_aids)) throw new Error("Owner 名录缺少联系人、群组或屏蔽列表");
+  if (directory.total !== directory.entries.length || directory.group_total !== directory.groups.length) throw new Error("Owner 名录数量与内容不一致");
+  if (typeof directory.content_digest !== "string" || digest(directory) !== directory.content_digest) throw new Error("Owner 名录摘要校验失败，未覆盖远端数据");
+
+  const ids = new Set<string>();
+  for (const entry of directory.entries) {
+    if (!record(entry) || !validAid(entry.aid) || ids.has(entry.aid)) throw new Error("Owner 名录中存在无效或重复联系人 AID");
+    ids.add(entry.aid);
+  }
+  for (const group of directory.groups) {
+    if (!record(group) || !validAid(group.group_aid) || ids.has(group.group_aid)) throw new Error("Owner 名录中存在无效或重复群组 AID");
+    ids.add(group.group_aid);
+  }
+  for (const blocked of directory.blocked_aids) {
+    if (!record(blocked) || typeof blocked.target_type !== "string" || !["aid", "group"].includes(blocked.target_type) || !validAid(blocked.target_id) || ids.has(blocked.target_id)) throw new Error("Owner 名录的屏蔽列表无效或与现有条目冲突");
+  }
+}
+
+function missing(error: unknown): boolean {
+  return record(error) && (error.code === "ENOENT" || error.code === 404 || error.code === 4040);
+}
+
+function conflict(error: unknown): boolean {
+  return record(error) && (error.code === "ECONFLICT" || error.code === -32009 || error.code === 409);
+}
+
+function newDirectory(ownerAid: string, now: number): Directory {
+  return {
+    schema_version: 2,
+    scope: "contacts",
+    source_revision: "0".repeat(64),
+    source_observed_at_ms: now,
+    updated_at_ms: now,
+    owner: { aid: ownerAid, name: ownerAid, agent_md_signed_at: null },
+    entries: [],
+    total: 0,
+    groups: [],
+    group_total: 0,
+    blocked_aids: [],
+  };
+}
+
+export async function addOwnerContact(storage: DirectoryStorage, aid: string, ownerAid: string, now = Date.now()): Promise<OwnerDirectorySyncResult> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let version = 0;
+    let directory: Directory = newDirectory(ownerAid, now);
+    let metadata: Record<string, unknown> | undefined;
+    try {
+      metadata = await storage.stat(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" });
+    } catch (error) {
+      if (!missing(error)) throw error;
+      if (!storage.mkdir) throw new Error("AUN SDK 不支持创建 Owner 名录目录");
+      await storage.mkdir("/data/directories/v2", { owner: ownerAid, bucket: "default", parents: true });
+    }
+    if (metadata) {
+      if (!Number.isSafeInteger(metadata.version) || Number(metadata.version) < 1) throw new Error("Owner 名录 Storage 未返回有效版本，未覆盖远端数据");
+      version = Number(metadata.version);
+      const bytes = await storage.readBytes(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" });
+      try { directory = JSON.parse(Buffer.from(bytes).toString("utf8")) as Directory; }
+      catch { throw new Error("Owner 名录不是有效 JSON，未覆盖远端数据"); }
+      validate(directory, ownerAid);
+    }
+
+    if (directory.entries.some((entry: Record<string, unknown>) => entry.aid === aid)) return { status: "synced" };
+    if (directory.groups.some((group: Record<string, unknown>) => group.group_aid === aid)
+      || directory.blocked_aids.some((item: Record<string, unknown>) => item.target_id === aid)) throw new Error("新 AID 已被 Owner 名录中的群组或屏蔽项占用");
+
+    directory.entries.push({ aid, name: aid, remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true });
+    directory.total = directory.entries.length;
+    directory.group_total = directory.groups.length;
+    directory.updated_at_ms = now;
+    directory.source_observed_at_ms = now;
+    directory.content_digest = digest(directory);
+    directory.source_revision = directory.content_digest;
+    try {
+      await storage.writeBytes(OWNER_CONTACTS_PATH, Buffer.from(`${JSON.stringify(directory, null, 2)}\n`), {
+        owner: ownerAid,
+        bucket: "default",
+        contentType: "application/json",
+        overwrite: version > 0,
+        expectedVersion: version,
+      });
+      return { status: "synced" };
+    } catch (error) {
+      if (conflict(error) && attempt < 2) continue;
+      try {
+        await storage.stat(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" });
+        const latest = JSON.parse(Buffer.from(await storage.readBytes(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" })).toString("utf8")) as Directory;
+        validate(latest, ownerAid);
+        if (latest.entries.some((entry: Record<string, unknown>) => entry.aid === aid)) return { status: "synced" };
+      } catch { /* 写入结果仍未知，向调用方报告原始错误。 */ }
+      throw new Error(`Owner 名录写入失败或结果未知：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  throw new Error("Owner 名录连续发生版本冲突，未能同步新 AID");
+}

@@ -198,9 +198,14 @@
     show("正在创建 AID 并连接，请稍候……");
     void request("/api/plugins/aun/aid", "POST", { aid, ownerAid: owner }).then((result) => {
       const failed = result.connection === "degraded";
-      const message = failed ? `${aid} 已创建，但连接失败：${result.connectionError || "未提供连接失败原因，请查看运行日志"}\n身份已经保存在本地，请勿重复注册。`
-        : result.status === "等待 Owner 确认" ? `${aid} 等待 Owner 确认` : `${aid} 已创建并连接`;
-      notify(failed ? "AID 创建完成，连接失败" : "AID 创建结果", message, failed);
+      const directoryFailed = result.directorySync?.status === "not_synced";
+      const message = [
+        failed ? `${aid} 已创建，但连接失败：${result.connectionError || "未提供连接失败原因，请查看运行日志"}\n身份已经保存在本地，请勿重复注册。`
+          : result.status === "等待 Owner 确认" ? `${aid} 等待 Owner 确认` : `${aid} 已创建并连接`,
+        directoryFailed ? `Owner 名录未同步：${result.directorySync.error || "原因未知"}`
+          : result.directorySync?.status === "synced" ? "已加入 Owner 名录，个人助理可按默认权限使用该联系人。" : "Owner 名录同步状态未知，请查看运行日志。",
+      ].join("\n");
+      notify(failed || directoryFailed ? "AID 创建完成，部分步骤失败" : "AID 创建结果", message, failed || directoryFailed);
       return load();
     }).catch((error) => notify("创建 AID 失败", errorMessage(error), true));
   };

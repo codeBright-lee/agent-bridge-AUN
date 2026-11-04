@@ -1,38 +1,37 @@
-# 个人助理合并与名录使用权限实施计划
+# AUN 新建 AID 后同步 Owner 名录
 
-**目标：** 合并 `feat/personal-assistant-extensions` 到 `main`，将联系人描述的 PA 使用权限与聊天准入分开。
+## 目标
 
-**依据：** 用户提供的《2026-11-04 10:51 名录治理与 owner 刷新策略》，重点落实第 4 节；联系人关闭时保留 AID、名字、类型和称呼，不提供描述或调用备注。开关不删除联系人、不阻止聊天。
+AUN 通道创建并连接新 AID 后，将该 AID 幂等加入指定 Owner 的 `/data/directories/v2/contacts.json`。条目标记为 Owner 名下的 `agent`，使其作为内部联系人被个人助理按现有默认权限使用。个人助理的 `allowedPeers`、`allowedAgents` 留空表示不限制；保持现有默认值，不增加第二套权限配置。
 
-## 实现范围
+## 边界与协议依据
 
-- `agent_bridge`：合并个人助理已有实现，保留原有独立 AUN 文件读取；不重新引入 `ec` 命令。保存本计划及验证结果。
-- `evolcore/src/directory/`：这里才是附件所述 `directory.md`、`find/show/list` 的实际消费端。复用现有名录快照、摘要校验、内外分类与原子写入。
-- Owner 发布的 `contacts.json` 条目新增可选布尔字段 `allow_pa_use`，本地归一化为 `allowPaUse`。缺省值固定为内部 `true`、外部 `false`，不从消息准入配置推导。只接收已通过现有 Owner 身份与摘要校验的快照；无效字段类型拒绝，不按字符串真值转换。
-- 渲染与查询统一执行逐条控制。关闭后仍可按名字/AID 查到身份，但不按描述或调用备注检索，也不返回这些内容。
-- 保留消息准入的 `allowInternalContacts`、`allowExternalContacts`、白名单等原有语义。名录使用开关不参与消息准入。
-- AUN App 的联系人开关、描述发布、批量删除与设置页不在这两个仓库；本次不虚构这些页面已完成。App 后续可在 Owner 名录发布链路写入 `allow_pa_use`，无需新增本地可绕过 Owner 的写权限入口。
+- 所有代码改动只在 `agent_bridge`。`evolcore` 只读，用于核对 `contacts.json` 的格式、摘要和联系人归属判据。
+- AUN Owner 名录仍由 Owner 的 AUN Storage 管理。只有本机密钥库中可加载、且能建立 AUN Storage 连接的 Owner AID 才能写入。新 AID 创建成功但 Owner 名录写入失败时，保留 AID，并在返回结果、ABWeb 和日志中说明名录未同步的具体原因。
+- 新名录遵循 `schema_version: 2`、`scope: "contacts"`、Owner 身份块、联系人／群组／屏蔽列表、数量和摘要字段；摘要覆盖 `owner`、`entries`、`groups`、`blocked_aids` 及可选的 `personal_assistant`。
+- 已存在的名录先校验 Owner、结构和摘要，再保留原数据并追加联系人。遇到版本冲突时重新读取、合并后重试；写入结果不明确时先回读确认，不盲目重放。
+- 新对象使用 `expectedVersion: 0`；已存在对象使用 Storage 读取到的版本和覆盖意图。仅 `stat` 明确报告对象不存在时才走新建路径，读文件或校验失败不得降级成版本 0。
+- 参考 SDK 为 `/home/lihui/dev-lih/kite` 的 `master_1.0.0`，提交 `2df732673b179abb433ffe62f5723b65308c4900`，包含 AUN SDK 0.5.31。Bridge 当前锁定的 SDK 0.5.18 已暴露 `expectedVersion` 和 `mkdir` 接口，本次只使用兼容的 Storage API，不升级 Bridge 依赖。
 
 ## 执行步骤
 
-- [x] 合并个人助理分支；构建并完成 bridge 全量测试。
-- [x] 增加名录回归测试：内部默认允许、外部默认关闭、单条覆盖、备注不绕过、聊天开关不干预、查询不泄露、旧缓存迁移与非法值拒绝。
-- [x] 修改共享判据、快照归一化、名录渲染和查询，保留现有联系人身份与聊天准入。
-- [x] 运行名录专项测试、构建、完整测试与 `git diff --check`；审查后只提交本次文件。
+- [x] 将 `kite` 的 `master_1.0.0` 快进到最新 0.5.31 提交，并核对两份 SDK 指南中的 Storage 版本写入规则。
+- [x] 在 AUN AID 创建流程加入 Owner 名录同步；同步失败不回滚已创建 AID，结果对 CLI、管理 API 和 ABWeb 可见。
+- [x] 增加联系人格式、原联系人保留、Owner 不可用、初次创建、并发版本冲突、读失败和写入结果不明回读的回归测试。
+- [x] 运行 AUN 专项测试、Bridge 全量测试、包构建和 `git diff --check`。
+- [x] 核对工作区差异，仅提交本计划涉及的 Bridge 文件；不修改或提交 `evolcore`、`kite`。
 
-## 完成记录
+## 当前实现说明
 
-- `agent_bridge` 已在 `main` 合并 `feat/personal-assistant-extensions`，合并提交 `6dc75fe`；`npm test` 构建通过，1302 项中 1297 通过、5 跳过、0 失败。
-- `evolcore` 权限专项 17/17、名录缓存 46/46、准入 28/28 通过；代码提交 `a454cd01`，协议与机制文档提交 `7c351dd9`。
-- `evolcore` 隔离构建通过。全量测试 261 项中 247 通过、13 失败、1 跳过；失败在 5 个既有测试文件。将本次名录代码替换回 `HEAD` 后，原 5 个失败文件仍复现完全相同的 13 项失败、36 项通过、1 项跳过，证明这些失败不由本次权限改动造成。
-- 工作区现有依赖未同步，直接运行 `npm run build` 会因缺少 `canonicalize`、AUN SDK 类型版本不匹配而失败；未改动或重装该工作区依赖。
-- 两仓库 `git diff --check` 通过。本次未发布 npm 包、未部署远程主机、未做真机验收。
-- AUN Owner 发布端尚未提供 `allow_pa_use` 写入控件；当前消费端支持该字段并按缺省值运行，前端编辑入口仍待单独实现。
+- 新联系人条目的 `owner_aid` 等于顶层 `owner.aid`，并显式写入 `allow_pa_use: true`。已有联系人和用户关闭的权限原样保留，不因重试创建而覆盖。
+- 个人助理配置 schema 已将 `allowedPeers`、`allowedAgents` 默认设为空数组；现有运行逻辑把空数组解释为不启用白名单。因此本次不新增或改写个人助理权限代码。
+- 本次不实现 Owner 名录编辑页面、外部联系人的逐条授权开关，也不改变消息准入配置。
+- 未在指定真实 AUN 主机验证前，不发布 npm 包、不宣称远端生效。
 
-## 验证命令
+## 验证记录
 
-在 `agent_bridge`：`npm run build`、`npm test`、`git diff --check`。
-
-在 `evolcore`：使用独立 `TMPDIR` 运行 `npx vitest run tests/owner-directory-pa-permissions.test.ts`、`npm run test:owner-directory-cache`、`npm run test:owner-directory-admission`、`npm test`、`git diff --check`。测试只能写入临时运行目录，不使用真实 daemon 资料。
-
-本次不包含 npm 发布或远程部署，未做真机验收的功能不得描述为已在测试主机生效。
+- `npm run build` 通过；混合工作区 AUN 与个人助理扩展专项测试 70/70 通过。
+- 混合工作区 `npm test` 通过：1322 项中 1317 通过、5 跳过、0 失败；随后新增的“重复联系人保留已关闭权限”用例通过专项及隔离快照全量验证。
+- 仅提取本次暂存内容，在独立临时目录执行 `npm test` 通过：1318 项中 1313 通过、5 跳过、0 失败；包含 AUN 62 项。用例数差异来自其他未提交功能未纳入提交快照。跳过项是 Windows 专属测试，本次运行环境为 Linux。
+- `npm run build:packages` 通过；`git diff --check` 通过。
+- 未在真实 AUN 主机验证、未发布 npm 包、未部署远程环境；Owner 名录写入的真机闭环仍待验收。
