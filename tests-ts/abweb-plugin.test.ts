@@ -77,6 +77,7 @@ test("abweb serves its own static management page", async () => {
   const styleHandler = routes.get("/abweb/style.css");
   assert.ok(styleHandler);
   const style = await styleHandler({ method: "GET", path: "/abweb/style.css" });
+  assert.match(String(style.body), /\.shell \{ padding: 24px; \}/);
   assert.match(String(style.body), /\.logs-table th:nth-child\(5\) \{ width: 34%; \}/);
 });
 

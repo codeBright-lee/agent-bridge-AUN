@@ -1,7 +1,7 @@
 :root { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; color: #182027; background: #f4f6f5; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.shell { max-width: 1100px; margin: 0 auto; padding: 24px; }
+.shell { padding: 24px; }
 header, .section-heading, .access { display: flex; align-items: center; gap: 12px; }
 header, .section-heading { justify-content: space-between; }
 .tabs { display: flex; gap: 20px; border-bottom: 1px solid #cbd5d0; margin-top: 22px; }
@@ -52,7 +52,6 @@ form { margin-top: 14px; flex-wrap: wrap; }
 .table-scroll { overflow-x: auto; margin-top: 13px; }
 .log-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .log-filters input { min-width: min(360px, 100%); flex: 1; }
-.shell:has(#logs-panel:not([hidden])) { max-width: none; }
 .logs-table { min-width: 900px; font-size: 12px; }
 .logs-table th, .logs-table td { padding: 5px 7px; }
 .logs-table th:nth-child(1) { width: 125px; }
