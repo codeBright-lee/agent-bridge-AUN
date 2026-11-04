@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, stat, unlink } from "node:fs/promises";
+import { appendFile, mkdir, open, rename, stat, unlink, type FileHandle } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
@@ -8,6 +8,8 @@ export interface LogEntry { time: string; level: "info" | "warn" | "error"; sour
 const MAX_BYTES = 1024 * 1024 * 1024;
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ENTRY_BYTES = 64 * 1024;
+const EXACT_TOTAL_MAX_BYTES = 1024 * 1024;
+const LOG_READ_CHUNK_BYTES = 64 * 1024;
 const BODY_KEYS = /^(?:text|prompt|task|content|body|payload|params|response|data)$/i;
 const SECRET_KEYS = /(?:secret|password|private.?key|seed|token|api.?key|authorization|credential)/i;
 
@@ -28,9 +30,37 @@ function parseLine(line: string, cutoff: number): LogEntry | undefined {
   } catch { return undefined; }
 }
 
+async function* readLinesReverse(file: string): AsyncGenerator<string> {
+  let handle: FileHandle;
+  try { handle = await open(file, "r"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+  let position = (await handle.stat()).size;
+  let remainder = Buffer.alloc(0);
+  let skippingOversizedLine = false;
+  try {
+    while (position > 0) {
+      const length = Math.min(LOG_READ_CHUNK_BYTES, position);
+      position -= length;
+      const chunk = Buffer.allocUnsafe(length);
+      const { bytesRead } = await handle.read(chunk, 0, length, position);
+      const data = Buffer.concat([chunk.subarray(0, bytesRead), remainder]);
+      let end = data.length;
+      for (let index = data.length - 1; index >= 0; index--) {
+        if (data[index] !== 10) continue;
+        if (!skippingOversizedLine && end - index - 1 <= MAX_ENTRY_BYTES) yield data.toString("utf8", index + 1, end);
+        skippingOversizedLine = false;
+        end = index;
+      }
+      remainder = data.subarray(0, end);
+      if (remainder.length > MAX_ENTRY_BYTES) { remainder = Buffer.alloc(0); skippingOversizedLine = true; }
+    }
+    if (remainder.length && !skippingOversizedLine && remainder.length <= MAX_ENTRY_BYTES) yield remainder.toString("utf8");
+  } finally { await handle.close(); }
+}
+
 export class LogStore {
   private queue: Promise<void> = Promise.resolve();
   private nextCleanupAt = 0;
+  private cleanupScheduled = false;
   constructor(private readonly directory: string, private readonly maxBytes = MAX_BYTES, private readonly now: () => number = Date.now) {}
   append(entry: LogEntry): void {
     this.queue = this.queue.catch(() => undefined).then(async () => {
@@ -50,35 +80,48 @@ export class LogStore {
     }).catch(() => undefined);
   }
   async flush(): Promise<void> { await this.queue; }
-  async page(page = 1, pageSize = 100, minLevel?: string, query?: string): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number; hasNext: boolean }> {
+  async page(page = 1, pageSize = 100, minLevel?: string, query?: string): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number | null; hasNext: boolean }> {
     await this.queue;
     await mkdir(this.directory, { recursive: true });
-    await this.cleanup();
     const size = Math.min(100, Math.max(1, Math.floor(pageSize) || 100)); const current = Math.max(1, Math.floor(page) || 1);
     const start = (current - 1) * size; const limit = start + size;
+    const files = [join(this.directory, "mab.log"), join(this.directory, "mab.log.1")];
+    let totalBytes = 0;
+    for (const file of files) { try { totalBytes += (await stat(file)).size; } catch { /* 文件尚未创建 */ } }
+    const exactTotal = totalBytes <= EXACT_TOTAL_MAX_BYTES;
     const entries: LogEntry[] = []; let total = 0;
     const levels = ["info", "warn", "error"];
     const minimum = levels.includes(minLevel ?? "") ? levels.indexOf(minLevel!) : 0;
     const keyword = query?.trim().toLocaleLowerCase();
-    for (const file of [join(this.directory, "mab.log.1"), join(this.directory, "mab.log")]) {
-      try {
-        const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
-        for await (const line of lines) {
-          const entry = parseLine(line, this.now() - RETENTION_MS);
-          if (!entry) continue;
-          if (levels.indexOf(entry.level) < minimum || keyword && !`${entry.source} ${entry.message} ${JSON.stringify(entry.fields ?? {})}`.toLocaleLowerCase().includes(keyword)) continue;
-          total++;
-          entries.push(entry);
-          if (entries.length > limit) { entries.sort((a, b) => b.time.localeCompare(a.time)); entries.length = limit; }
-        }
-      } catch { /* 文件尚未创建或不可读 */ }
+    for (const file of files) {
+      for await (const line of readLinesReverse(file)) {
+        const entry = parseLine(line, this.now() - RETENTION_MS);
+        if (!entry) continue;
+        const searchable = [entry.source, entry.message, JSON.stringify(entry.fields ?? {})].join(" ").toLocaleLowerCase();
+        if (levels.indexOf(entry.level) < minimum || keyword && !searchable.includes(keyword)) continue;
+        if (exactTotal) total++;
+        if (exactTotal || entries.length <= limit) entries.push(entry);
+        if (!exactTotal && entries.length > limit) break;
+      }
+      if (!exactTotal && entries.length > limit) break;
     }
     entries.sort((a, b) => b.time.localeCompare(a.time));
-    return { logs: entries.slice(start, limit), page: current, pageSize: size, total, hasNext: limit < total };
+    const result = { logs: entries.slice(start, limit), page: current, pageSize: size, total: exactTotal ? total : null, hasNext: exactTotal ? limit < total : entries.length > limit };
+    this.scheduleCleanup();
+    return result;
+  }
+  private scheduleCleanup(): void {
+    const now = this.now();
+    if (now < this.nextCleanupAt || this.cleanupScheduled) return;
+    this.cleanupScheduled = true;
+    const task = this.queue.catch(() => undefined).then(() => this.cleanup()).finally(() => {
+      this.cleanupScheduled = false;
+      this.nextCleanupAt = now + 60 * 60 * 1000;
+    });
+    this.queue = task.catch(() => undefined);
   }
   private async cleanup(): Promise<void> {
     const now = this.now();
-    if (now < this.nextCleanupAt) return;
     const cutoff = now - RETENTION_MS;
     for (const name of ["mab.log.1", "mab.log"]) {
       const file = join(this.directory, name); const temp = `${file}.${process.pid}.tmp`;
@@ -102,6 +145,5 @@ export class LogStore {
     let total = 0;
     for (const name of ["mab.log.1", "mab.log"]) { try { total += (await stat(join(this.directory, name))).size; } catch { /* 尚未创建 */ } }
     if (total > this.maxBytes) await unlink(join(this.directory, "mab.log.1")).catch(() => undefined);
-    this.nextCleanupAt = now + 60 * 60 * 1000;
   }
 }

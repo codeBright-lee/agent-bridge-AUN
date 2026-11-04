@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile, stat } from "node:fs/promises";
+import { mkdtemp, rm, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -29,6 +29,7 @@ test("日志超过七天后读取会清理过期归档", async () => {
     await store.flush();
     now += 8 * 24 * 60 * 60 * 1000;
     assert.equal((await store.page()).total, 0);
+    await store.flush();
     assert.equal((await stat(join(root, "mab.log"))).size, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -67,5 +68,26 @@ test("日志支持最低级别和内容关键词筛选后再分页", async () =>
     const result = await store.page(1, 10, "warn", "trace-filter");
     assert.equal(result.total, 1);
     assert.equal(result.logs[0].message, "调用失败");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("大日志集从文件尾部按页读取最新记录，不为首页计算全量总数", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-logs-tail-page-"));
+  try {
+    const now = Date.now();
+    const entries = Array.from({ length: 5000 }, (_, index) => JSON.stringify({ time: new Date(now + index).toISOString(), level: "info", source: "测试", message: `事件 ${index}`, fields: { detail: "x".repeat(220) } }));
+    await writeFile(join(root, "mab.log.1"), `${entries.slice(0, 2500).join("\n")}\n`);
+    await writeFile(join(root, "mab.log"), `${entries.slice(2500).join("\n")}\n`);
+    const store = new LogStore(root, 10 * 1024 * 1024, () => now + 5000);
+    const first = await store.page(1, 100);
+    assert.equal(first.logs.length, 100);
+    assert.equal(first.logs[0].message, "事件 4999");
+    assert.equal(first.logs[99].message, "事件 4900");
+    assert.equal(first.total, null);
+    assert.equal(first.hasNext, true);
+    const second = await store.page(2, 100);
+    assert.equal(second.logs[0].message, "事件 4899");
+    assert.equal(second.logs[99].message, "事件 4800");
+    assert.equal(second.total, null);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
