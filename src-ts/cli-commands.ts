@@ -1,5 +1,6 @@
 import { readSecret } from "./secret-input";
 import { request } from "node:http";
+import { runFsTransfer, needsFsTransfer } from "./fs-transfer";
 
 export interface CommandResult { ok: boolean; message: string; data?: unknown; }
 export interface CliOutput { exitCode: number; stdout: string; stderr: string; }
@@ -9,8 +10,8 @@ interface PluginEntry { id: string; version: string; displayName: string; status
 interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; readSecret?: (prompt: string) => Promise<string>; }
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
-const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "ability", "help"]);
-export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add workbuddy <path> --name <名称>\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
+const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "ability", "fs", "help"]);
+export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add workbuddy <path> --name <名称>\n      mab fs <命令> [参数...] [--as <aid>] [--json]\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
 
 class CliError extends Error {
   constructor(message: string, readonly exitCode = 1) { super(message); }
@@ -125,6 +126,9 @@ export async function runPluginCommand(id: string, args: string[], port: number,
       ])].join("\n");
       return output({ ok: true, message, data: { ...manifest, commands: selected } }, 0, json);
     }
+    if (id === "aun" && argv[0] === "fs" && needsFsTransfer(argv.slice(1))) {
+      return runFsTransfer(argv.slice(1), port, { host: options.host, token: options.token, json, timeoutMs: options.timeoutMs });
+    }
     const prompt = manifest.commands.find((command) => command.name === argv[0])?.secretPrompt;
     const secret = prompt ? await (options.readSecret ?? readSecret)(prompt) : undefined;
     const executed = await requestJson(port, path, options, { protocolVersion: 1, argv, ...(secret === undefined ? {} : { secret }) });
@@ -135,10 +139,23 @@ export async function runPluginCommand(id: string, args: string[], port: number,
       throw new CliError("插件命令响应协议无效");
     }
     const exitCode = executed.status >= 500 ? 1 : executed.status >= 400 ? 2 : 0;
+    if (id === "aun" && argv[0] === "fs" && exitCode === 0) {
+      const data = (result as Record<string, unknown>).data;
+      const message = typeof (result as Record<string, unknown>).message === "string" ? (result as Record<string, unknown>).message as string : "AUN FS 操作完成";
+      if (json) return { exitCode: 0, stdout: `${JSON.stringify({ ok: true, message, ...(data === undefined ? {} : { data }) })}\n`, stderr: "" };
+      const text = data && typeof data === "object" && !Array.isArray(data) && typeof (data as Record<string, unknown>).text === "string"
+        ? (data as Record<string, unknown>).text as string
+        : data === undefined ? message : JSON.stringify(data, null, 2);
+      return { exitCode: 0, stdout: `${text}\n`, stderr: "" };
+    }
     return output(result as unknown as CommandResult, exitCode, json);
   } catch (error) {
     return output({ ok: false, message: error instanceof Error ? error.message : String(error) }, error instanceof CliError ? error.exitCode : 1, json);
   }
+}
+
+export function runAunFsCommand(args: string[], port: number, options: ClientOptions = {}): Promise<CliOutput> {
+  return runPluginCommand("aun", ["fs", ...args], port, options);
 }
 
 export async function runCoreHelp(port: number, options: ClientOptions = {}): Promise<CliOutput> {

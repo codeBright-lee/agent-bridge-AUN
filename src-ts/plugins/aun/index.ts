@@ -6,10 +6,11 @@ import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
+import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
-import type { ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
+import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import { configureAidForPlugin, runEc } from "./evolcore";
 import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
@@ -18,12 +19,17 @@ import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedg
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
 import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry } from "./ability-operation-store";
 import { OwnerProof } from "./ability-owner";
+import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAccess, type AunFsBackend, type AunFsClient, type AunFsRequest, type AunFsResult } from "./fs";
+import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
+import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
+import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
     register(aid: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
+    resolve?(aid: string, options?: { timeout?: number }): Promise<{ ok: boolean; data?: { agent_md?: { aid?: string; content?: string; verification?: { status?: string } } }; error?: { code?: string; message?: string } }>;
     close(): void | Promise<void>;
   };
   AUNClient: new (aid: unknown) => {
@@ -31,7 +37,8 @@ export interface AunSdk {
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;
     call(method: string, params: Record<string, unknown>): Promise<unknown>;
-    storage?: AunStorage;
+    storage?: AunStorage & AunFsClient["storage"];
+    group?: AunFsClient["group"];
   };
   E2EEError?: new (...args: never[]) => Error;
   E2EEDecryptFailedError?: new (...args: never[]) => Error;
@@ -94,6 +101,7 @@ const cliCommands = [
   { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
   { name: "bind", summary: "将 AID 关联到 Agent", usage: "mab aun bind <aid> <plugin-id>", examples: ["mab aun bind new.agentid.cn qwenwork"] },
   { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "mab aun unbind <aid>", examples: ["mab aun unbind old.agentid.cn"] },
+  { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["mab fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "mab aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
 
 class AunCommandError extends Error {
@@ -115,6 +123,7 @@ export class AunPlugin implements Plugin {
   private abilityLedgers: Record<string, AbilityPublicationLedger> = {};
   private abilityOwners: Record<string, string> = {};
   private abilityOperations?: AbilityOperationStore;
+  private peerMessages?: AunPeerMessagingStore;
   private abilityAuditUnavailable = false;
   private readonly ownerProof = new OwnerProof();
   private readonly abilityPublications = new Map<string, Promise<unknown>>();
@@ -129,9 +138,100 @@ export class AunPlugin implements Plugin {
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
   private readonly pendingMessages = new Map<string, Promise<void>>();
+  private readonly inboundMessages = new Set<Promise<void>>();
   private acceptingMessages = false;
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
+
+  readonly readAunFile: AunFsReader = async (providerAid, path, options = {}) => {
+    const maxBytes = options.maxBytes ?? 256 * 1024;
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 256 * 1024 || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new AunFsError("INVALID_REQUEST", "AUN 文件读取大小或超时无效");
+    const connection = this.fsConnection(options.sourceAid);
+    const target = `${providerAid}:${path}`;
+    parseAunFsPath(target);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const result = await Promise.race([
+        this.executeFs({ command: "cat", path: target }, connection.aid, "authorized"),
+        new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new AunFsError("TIMEOUT", "AUN 文件读取超时")), timeoutMs); }),
+      ]);
+      if (typeof result.text !== "string") throw new AunFsError("INVALID_RESPONSE", "AUN 文件不是 UTF-8 文本");
+      if (Buffer.byteLength(result.text) > maxBytes) throw new AunFsError("OUTPUT_LIMIT", "AUN 文件超过读取大小上限");
+      return result.text;
+    } finally { if (timer) clearTimeout(timer); }
+  };
+
+  private fsConnection(asAid?: string): { aid: string; client: InstanceType<AunSdk["AUNClient"]> } {
+    if (asAid !== undefined && (!aidPattern.test(asAid) || !this.clients.has(asAid))) throw new AunFsError("INVALID_REQUEST", "--as 必须选择当前已连接的 AID");
+    if (asAid === undefined && this.clients.size !== 1) throw new AunFsError("INVALID_REQUEST", this.clients.size ? "存在多个 AUN 连接，请通过 --as 明确选择 AID" : "暂无可用的 AUN 连接");
+    const aid = asAid ?? this.clients.keys().next().value!;
+    return { aid, client: this.clients.get(aid)!.client };
+  }
+
+  private async fsBackend(aid: string): Promise<AunFsBackend | undefined> {
+    const result = await this.store?.resolve?.(aid, { timeout: 10_000 });
+    const card = result?.ok ? result.data?.agent_md : undefined;
+    if (card?.aid !== aid || card.verification?.status !== "verified" || typeof card.content !== "string" || Buffer.byteLength(card.content) > 8192) return undefined;
+    const front = card.content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    if (!front) return undefined;
+    const document = parseDocument(front[1], { uniqueKeys: true });
+    if (document.errors.length) return undefined;
+    const metadata = document.toJS({ maxAliasCount: 0 }) as { aid?: unknown; type?: unknown } | undefined;
+    if (metadata?.aid !== aid || typeof metadata.type !== "string") return undefined;
+    if (metadata.type === "group") return "group";
+    return ["human", "agent", "service", "device", "host", "org", "custom"].includes(metadata.type) ? "personal" : undefined;
+  }
+
+  private async executeFs(request: AunFsRequest, asAid?: string, access: AunFsAccess = "owner"): Promise<AunFsResult> {
+    const { aid, client } = this.fsConnection(asAid);
+    return executeAunFs(client, { aid, access, resolveBackend: target => this.fsBackend(target) }, request);
+  }
+
+  private readonly fsTransfer = createFsTransferHandler({
+    upload: async (target, bytes, asAid, options) => {
+      const { client } = this.fsConnection(asAid);
+      const parsed = parseAunFsPath(target);
+      if (await this.fsBackend(parsed.aid) !== "personal") throw new AunFsError("UNSUPPORTED", "当前文件传输仅支持已确认的个人 AUN 空间");
+      if (!client.storage) throw new AunFsError("UNSUPPORTED", "当前 AUN SDK 不支持文件上传");
+      return client.storage.writeBytes(parsed.path, bytes, { owner: parsed.aid, bucket: "default", overwrite: options?.overwrite === true });
+    },
+    download: async (target, asAid) => {
+      const { client } = this.fsConnection(asAid);
+      const parsed = parseAunFsPath(target);
+      if (await this.fsBackend(parsed.aid) !== "personal") throw new AunFsError("UNSUPPORTED", "当前文件传输仅支持已确认的个人 AUN 空间");
+      if (!client.storage) throw new AunFsError("UNSUPPORTED", "当前 AUN SDK 不支持文件下载");
+      const options = { owner: parsed.aid, bucket: "default" };
+      const node = await client.storage.stat(parsed.path, options);
+      const size = node.size ?? node.sizeBytes ?? node.size_bytes;
+      if (node.type !== "file" || typeof size !== "number" || !Number.isSafeInteger(size) || size < 0 || size > MAX_FS_TRANSFER_BYTES) throw new AunFsError("OUTPUT_LIMIT", "下载必须是 32 MiB 以内的普通文件");
+      return readAunFsBytes(client.storage, parsed.path, { ...options, maxBytes: MAX_FS_TRANSFER_BYTES, expectedSize: size });
+    },
+  }, request => this.context?.managementActor?.(request));
+
+  private peerConnection(selfAid: string): { client: InstanceType<AunSdk["AUNClient"]>; store: AunPeerMessagingStore } {
+    const { client } = this.fsConnection(selfAid);
+    if (this.bindings[selfAid] !== "personal-assistant") throw new Error("AUN 对端消息仅允许当前绑定个人助理的身份发送或查询");
+    if (!this.acceptingMessages || !this.peerMessages) throw new Error("AUN 对端消息账本未就绪，已停止发送或查询");
+    return { client, store: this.peerMessages };
+  }
+
+  readonly aunPeerMessaging: AunPeerMessagingPort = {
+    send: async input => {
+      const { client, store } = this.peerConnection(input.selfAid);
+      const result = await store.send(input, params => client.call("message.send", params));
+      const current = this.peerConnection(input.selfAid);
+      if (current.client !== client || current.store !== store) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
+      return result;
+    },
+    query: async input => {
+      const { client, store } = this.peerConnection(input.selfAid);
+      const result = await store.query(input);
+      const current = this.peerConnection(input.selfAid);
+      if (current.client !== client || current.store !== store) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
+      return result;
+    },
+  };
 
   readonly aunManagement: AunManagement = {
     list: async () => {
@@ -330,6 +430,11 @@ export class AunPlugin implements Plugin {
       this.abilityAuditUnavailable = true;
       context.logger.error("AUN Ability 操作账本不可读，已停用 Ability 发布与执行；普通聊天仍可用", { code: "operation_store_corrupt", error: safeError(error) });
     }
+    try { this.peerMessages = await AunPeerMessagingStore.open(join(context.dataDir, "peer-requests.json")); }
+    catch (error) {
+      this.peerMessages = undefined;
+      context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
+    }
     this.store = this.newStore();
     for (const [method, path, handler] of [
       ["POST", "/api/plugins/aun/aid", this.createAid],
@@ -344,6 +449,8 @@ export class AunPlugin implements Plugin {
       ["POST", "/api/plugins/aun/abilities/confirm", this.confirmAbilityOperation],
       ["GET", "/api/plugins/aun/commands", this.listCommands],
       ["POST", "/api/plugins/aun/commands", this.runCommand],
+      ["GET", FS_TRANSFER_PATH, this.fsTransfer],
+      ["PUT", FS_TRANSFER_PATH, this.fsTransfer],
       ...(["", "/app.js", "/style.css"].map((suffix) => ["GET", `/abweb/channels/aun${suffix}`, this.servePage] as const)),
     ] as const) { const dispose = context.http.register({ method, path, handler }); if (typeof dispose === "function") this.unregister.push(dispose); }
     this.aid = typeof this.config.aid === "string" ? this.config.aid.trim() : "";
@@ -408,12 +515,14 @@ export class AunPlugin implements Plugin {
     this.ownerProof.clear();
     for (const { subscription } of this.clients.values()) subscription?.unsubscribe();
     await this.abilityOperations?.interruptExecuting();
+    await Promise.allSettled(this.inboundMessages);
     await Promise.allSettled(this.pendingMessages.values());
     for (const { client } of this.clients.values()) await client.close();
     this.clients.clear();
     await this.store?.close();
     this.store = undefined;
     this.abilityOperations = undefined;
+    this.peerMessages = undefined;
     this.abilityAuditUnavailable = false;
     for (const dispose of this.unregister.splice(0)) dispose();
     this.context?.http.unregister("aun");
@@ -764,16 +873,23 @@ export class AunPlugin implements Plugin {
       if (!input || typeof input !== "object" || input.protocolVersion !== 1 || !Array.isArray(input.argv) || !input.argv.every((arg) => typeof arg === "string")) {
         throw new AunCommandError("命令请求格式无效");
       }
+      if (input.argv[0] === "fs" && !this.context?.managementActor?.(request)) throw new AunCommandError("AUN FS 命令需要本机或已认证的管理身份", 403);
       const result = await this.executeCommand(input.argv);
       this.commandResult(response, 200, true, result.message, result.data);
     } catch (error) {
-      const failure = error instanceof AunCommandError ? error : new AunCommandError(safeError(error), 502);
+      const failure = error instanceof AunCommandError ? error : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code }) : new AunCommandError(safeError(error), 502);
       this.commandResult(response, failure.statusCode, false, failure.message, failure.data);
     }
   };
 
   private async executeCommand(argv: string[]): Promise<{ message: string; data?: unknown }> {
     const [command, ...args] = argv;
+    if (command === "fs") {
+      if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_FS_USAGE };
+      const { request, asAid } = parseAunFsCommand(args);
+      const result = fsOutput(await this.executeFs(request, asAid), true);
+      return { message: "AUN FS 操作完成", data: result };
+    }
     if (command === "status" && !args.length) return { message: this.healthMessage, data: await this.health() };
     if (command === "list" && !args.length) {
       const groups = await this.identity.list();
@@ -984,12 +1100,19 @@ export class AunPlugin implements Plugin {
     } catch { this.json(response, 503, { error: "AUN 设置页面资源不可用" }); }
   };
 
-  private async onMessage(payload: unknown, aid: string): Promise<void> {
+  private onMessage(payload: unknown, aid: string): Promise<void> {
+    const pending = this.receiveMessage(payload, aid);
+    this.inboundMessages.add(pending);
+    return pending.finally(() => this.inboundMessages.delete(pending));
+  }
+
+  private async receiveMessage(payload: unknown, aid: string): Promise<void> {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
     const inboundId = typeof raw?.message_id === "string" ? raw.message_id : randomUUID();
     this.context?.logger.info("AUN 入站回调", { traceId: inboundId, aid, messageId: typeof raw?.message_id === "string" ? raw.message_id : "", stage: "SDK收到" });
     const agentPlugin = this.bindings[aid];
     if (!this.acceptingMessages) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
+    if (await this.peerMessages?.accept(aid, payload)) return;
     if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const ownerCommand = typeof body?.text === "string" && /^\/ability-owner(?:\s|$)/.test(body.text) ? body.text.match(/^\/ability-owner ([0-9a-f]{64})$/) : undefined;
@@ -1016,6 +1139,7 @@ export class AunPlugin implements Plugin {
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
     if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
+    if (await this.onFsMessage(raw!, message, aid)) return;
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
     const pending = this.pendingMessages.get(sourceKey);
     if (pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
@@ -1029,6 +1153,46 @@ export class AunPlugin implements Plugin {
     finally {
       if (this.pendingMessages.get(sourceKey) === current) this.pendingMessages.delete(sourceKey);
     }
+  }
+
+  private async onFsMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
+    if (!/^ec[ \t]+fs(?:\s|$)/.test(message.text.trim())) return false;
+    const body = raw.payload && typeof raw.payload === "object" ? raw.payload as Record<string, unknown> : {};
+    const envelope = raw.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : {};
+    const privateMessage = raw.encrypted === true && raw.to === aid && raw.from === message.peerId && aidPattern.test(message.peerId)
+      && [raw, body, envelope].every(value => value.group_id === undefined && value.group_aid === undefined && (value.chat_type === undefined || ["private", "direct", "p2p", "dm"].includes(String(value.chat_type))))
+      && (envelope.from === undefined || envelope.from === message.peerId) && (envelope.to === undefined || envelope.to === aid) && (raw.sender_aid === undefined || raw.sender_aid === message.peerId);
+    if (!privateMessage) {
+      this.context?.logger.warn("AUN FS 文本兼容已拒绝", { aid, peer: message.peerId, reason: "缺少一致的加密私聊信封" });
+      return true;
+    }
+    let text: string;
+    try {
+      if (message.attachments?.length || message.attachmentError || body.type !== undefined && body.type !== "text" || /[\r\n\u0000-\u0008\u000b-\u001f\u007f;&|<>`$\\]/.test(message.text)) throw new AunFsError("INVALID_REQUEST", "仅支持一条不含附件或 shell 语法的单行 ec fs 指令");
+      const command = message.text.trim().replace(/^ec[ \t]+fs(?:[ \t]+|$)/, "");
+      const token = /"([^\"]*)"|'([^']*)'|([^\s"']+)/g;
+      if (command.replace(token, "").trim()) throw new AunFsError("INVALID_REQUEST", "FS 指令引号未闭合");
+      const tokens = [...command.matchAll(token)].map(match => match[1] ?? match[2] ?? match[3]);
+      let formatJson = false;
+      const args: string[] = [];
+      for (let index = 0; index < tokens.length; index++) {
+        if (tokens[index] !== "--format") { args.push(tokens[index]); continue; }
+        if (formatJson || tokens[index + 1] !== "json") throw new AunFsError("INVALID_REQUEST", "ec fs 仅支持唯一的 --format json");
+        formatJson = true;
+        index++;
+      }
+      const { request, asAid } = parseAunFsCommand(args);
+      if (asAid) throw new AunFsError("ACCESS_DENIED", "远端 FS 消息不能通过 --as 选择宿主身份");
+      if (request.token) throw new AunFsError("ACCESS_DENIED", "远端 FS 消息仅读取匿名公开文件，不能携带令牌");
+      if (!AUN_FS_READ_COMMANDS.has(request.command)) text = "此 FS 操作需要 Owner 明确确认，请在本机管理入口执行；本次没有执行。";
+      else {
+        const result = fsOutput(await this.executeFs(request, aid, "public"));
+        text = formatJson || typeof result.text !== "string" ? JSON.stringify(result, null, 2) : result.text;
+      }
+    } catch (error) { text = `FS 指令执行失败：${safeError(error)}`; }
+    try { await this.sendText(aid, message.peerId, text, message.threadId, true); }
+    catch (error) { this.context?.logger.warn("AUN FS 结果回复失败", { aid, peer: message.peerId, error: safeError(error) }); }
+    return true;
   }
 
   private async onAbilityMessage(value: unknown, aid: string): Promise<void> {
@@ -1301,6 +1465,10 @@ export default AunPlugin;
 
 function safeError(error: unknown): string {
   return redact(error instanceof Error ? error.message : String(error));
+}
+
+function fsOutput(result: AunFsResult, management = false): AunFsResult {
+  return JSON.parse(JSON.stringify(result, (key, value: unknown) => /previewBase64|private[_-]?key/i.test(key) || !management && /token|share_id/i.test(key) ? "[已隐藏]" : !management && typeof value === "string" && key !== "text" ? redact(value) : value)) as AunFsResult;
 }
 
 function isAunWriteNotStarted(error: unknown): boolean {

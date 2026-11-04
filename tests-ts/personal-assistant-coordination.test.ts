@@ -1,73 +1,65 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createCoordinator } from "../src-ts/plugins/personal-assistant/coordination";
+import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
 import { executeTool } from "../src-ts/plugins/personal-assistant/tools";
 
-async function fixture(responses: (args: string[]) => unknown) {
+async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "pa-coordination-"));
-  const logPath = join(dir, "args.jsonl");
-  const ecPath = join(dir, "ec");
-  const responder = `const fs=require('node:fs');const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(logPath)},JSON.stringify(args)+'\\n');const value=(${responses.toString()})(args);process.stdout.write(JSON.stringify(value));`;
-  await writeFile(ecPath, `#!/usr/bin/env node\n${responder}\n`);
-  await chmod(ecPath, 0o755);
-  return {
-    ecPath,
-    coordinator: createCoordinator({ ecPath, selfAid: "self.agentid.cn", allowedAgents: [{ id: "worker", aids: ["worker.agentid.cn"] }] }),
-    args: async () => { try { return (await readFile(logPath, "utf8")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as string[]); } catch { return []; } },
-    cleanup: () => rm(dir, { recursive: true, force: true }),
-  };
+  const store = await AunPeerMessagingStore.open(join(dir, "requests.json"));
+  const sent: unknown[] = [];
+  const peerMessaging = { send: (input: Parameters<typeof store.send>[0]) => store.send(input, async params => { sent.push(params); return { status: "completed" }; }), query: store.query.bind(store) };
+  return { store, peerMessaging, sent, coordinator: createCoordinator({ selfAid: "self.agentid.cn", allowedAgents: [{ id: "worker", aids: ["worker.agentid.cn"] }], ...{ peerMessaging } }), cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
-test("Agent 名单留空可协调派活，但仍校验核心的可调用状态和真实 AID 绑定", async () => {
-  const value = await fixture(args => args[0] === "thread" ? { thread_id: "thread-all" } : { ok: true });
-  const management = { listAgents: async () => [{ id: "worker", aids: ["worker.agentid.cn"], callable: true }] } as never;
-  try {
-    const runtime = { selfAid: "self.agentid.cn", ecPath: value.ecPath };
-    await assert.rejects(executeTool("coordination_dispatch", { agentId: "worker", aid: "other.agentid.cn", task: "派活" }, management, [], runtime), /不可派活/);
-    const result = await executeTool("coordination_dispatch", { agentId: "worker", aid: "worker.agentid.cn", task: "派活" }, management, [], runtime);
-    assert.deepEqual(result, { status: "pending", agentId: "worker", aid: "worker.agentid.cn", threadId: "thread-all" });
-    assert.equal((await value.args()).length, 2);
-  } finally { await value.cleanup(); }
-});
-
 test("派活只允许白名单内匹配的 Agent 与 AID", async () => {
-  const value = await fixture(() => ({ thread_id: "thread-1" }));
+  const f = await fixture();
   try {
-    await assert.rejects(value.coordinator.dispatch({ agentId: "other", aid: "worker.agentid.cn", task: "工作" }), /白名单/);
-    await assert.rejects(value.coordinator.dispatch({ agentId: "worker", aid: "other.agentid.cn", task: "工作" }), /白名单/);
-    await assert.rejects(value.coordinator.dispatch({ agentId: "worker; touch /tmp/no", aid: "worker.agentid.cn", task: "工作" }), /白名单/);
-    assert.deepEqual(await value.args(), []);
-  } finally { await value.cleanup(); }
+    await assert.rejects(f.coordinator.dispatch({ agentId: "other", aid: "worker.agentid.cn", task: "工作" }), /白名单/);
+    await assert.rejects(f.coordinator.dispatch({ agentId: "worker", aid: "other.agentid.cn", task: "工作" }), /白名单/);
+    assert.equal(f.sent.length, 0);
+  } finally { await f.cleanup(); }
 });
 
-test("创建 thread 后用 argv 派活，特殊字符作为普通任务文本传入", async () => {
-  const value = await fixture((args) => args[0] === "thread" ? { ok: true, thread_id: "thread-1" } : { ok: true, status: "completed" });
+test("使用AUN端口直接派活，发送成功只表示pending且返回本地关联标识", async () => {
+  const f = await fixture();
   try {
-    const task = "检查 x; touch /tmp/no && $(whoami)";
-    const dispatched = await value.coordinator.dispatch({ agentId: "worker", aid: "worker.agentid.cn", task });
-    assert.deepEqual(dispatched, { status: "pending", agentId: "worker", aid: "worker.agentid.cn", threadId: "thread-1" });
-    assert.deepEqual(await value.args(), [
-      ["thread", "create", "worker.agentid.cn", "--name", "个人助理派活-worker", "--format", "json"],
-      ["msg", "send", "self.agentid.cn", "worker.agentid.cn", "--text", task, "--thread", "thread-1", "--return", "required", "--format", "json"],
-    ]);
-  } finally { await value.cleanup(); }
+    const result = await f.coordinator.dispatch({ agentId: "worker", aid: "worker.agentid.cn", task: "检查今日工作" });
+    assert.equal(result.status, "pending");
+    assert.match(result.threadId, /^task-/);
+    assert.deepEqual(f.sent, [{ to: "worker.agentid.cn", encrypt: true, payload: { type: "text", text: "检查今日工作", thread_id: result.threadId } }]);
+    const status = await f.coordinator.getStatus({ aid: "worker.agentid.cn", threadId: result.threadId });
+    assert.equal(status.status, "pending");
+    assert.equal(status.historyScope, "local");
+    await assert.rejects(f.coordinator.getStatus({ aid: "other.agentid.cn", threadId: result.threadId }), /不存在/);
+    assert.equal(f.sent.length, 1);
+  } finally { await f.cleanup(); }
 });
 
-test("thread history 未明确标记完成时保持 pending，且不重发任务", async () => {
-  const value = await fixture((args) => {
-    if (args[0] === "thread" && args[1] === "create") return { thread_id: "thread-1" };
-    if (args[0] === "msg") return { ok: true, status: "completed" };
-    return { messages: [{ from: "worker.agentid.cn", text: "仍在处理" }] };
-  });
+test("普通对端回复只记录本地历史，不解析文字为完成，不重发", async () => {
+  const f = await fixture();
   try {
-    await value.coordinator.dispatch({ agentId: "worker", aid: "worker.agentid.cn", task: "执行任务" });
-    const result = await value.coordinator.getStatus({ aid: "worker.agentid.cn", threadId: "thread-1" });
-    assert.deepEqual(result, { status: "pending", aid: "worker.agentid.cn", threadId: "thread-1", history: { messages: [{ from: "worker.agentid.cn", text: "仍在处理" }] } });
-    const calls = await value.args();
-    assert.equal(calls.filter((args) => args[0] === "msg" && args[1] === "send").length, 1);
-    assert.deepEqual(calls.at(-1), ["thread", "history", "thread-1", "--format", "json"]);
-  } finally { await value.cleanup(); }
+    const task = await f.coordinator.dispatch({ agentId: "worker", aid: "worker.agentid.cn", task: "检查状态" });
+    await f.store.accept("self.agentid.cn", { from: "worker.agentid.cn", to: "self.agentid.cn", encrypted: true, payload: { type: "text", text: "检查已经完成", thread_id: task.threadId } });
+    const status = await f.coordinator.getStatus({ aid: task.aid, threadId: task.threadId });
+    assert.equal(status.status, "pending");
+    assert.equal(status.historyScope, "local");
+    assert.equal(status.history.length, 1);
+    assert.equal(f.sent.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("工具继续核对当前可调用状态和真实 AID 绑定", async () => {
+  const f = await fixture();
+  try {
+    const management = { listAgents: async () => [{ id: "worker", aids: ["worker.agentid.cn"], callable: true }] } as never;
+    const runtime = { selfAid: "self.agentid.cn", peerMessaging: f.peerMessaging };
+    await assert.rejects(executeTool("coordination_dispatch", { agentId: "worker", aid: "other.agentid.cn", task: "派活" }, management, [], runtime), /不可派活/);
+    const dispatched = await executeTool("coordination_dispatch", { agentId: "worker", aid: "worker.agentid.cn", task: "派活" }, management, [], runtime) as { threadId: string };
+    const status = await executeTool("coordination_status", { aid: "worker.agentid.cn", threadId: dispatched.threadId }, management, [], { ...runtime }) as { historyScope: string };
+    assert.equal(status.historyScope, "local");
+  } finally { await f.cleanup(); }
 });
