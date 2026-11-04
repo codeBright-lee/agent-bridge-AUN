@@ -44,8 +44,6 @@ export async function findWindowsExecutable(fileName: string, configured?: strin
     if (fileName.toLowerCase() === "doubao.exe") {
       let root = dirname(configuredPath);
       while (/^(?:app|launcher|doubao_update)$/i.test(basename(root)) || versionDirectory.test(basename(root))) root = dirname(root);
-      const updated = join(root, "Doubao_update", fileName);
-      if (existsSync(updated)) return updated;
       const latest = await findExecutableInTree(root, fileName, /^/, 3);
       if (latest) return latest;
     }
@@ -116,11 +114,11 @@ export function findChromeExecutable(): string | undefined {
 async function search(directory: string, fileName: string, pattern: RegExp, depth: number, insideProduct: boolean): Promise<string | undefined> {
   try {
     const entries = await readdir(directory, { withFileTypes: true });
-    // 豆包上层文件是启动器，优先查找新版目录或 app 中的实际程序。
+    // 豆包更新临时目录可能尚未安装完整，优先使用版本目录或 app 中的客户端。
     if (insideProduct && depth > 0 && fileName.toLowerCase() === "doubao.exe") {
       const versions = entries.filter(entry => entry.isDirectory() && (versionDirectory.test(entry.name) || /^(?:app|doubao_update)$/i.test(entry.name)));
       versions.sort((left, right) => {
-        const rank = (name: string) => /^doubao_update$/i.test(name) ? 2 : /^app$/i.test(name) ? 0 : 1;
+        const rank = (name: string) => /^doubao_update$/i.test(name) ? 0 : /^app$/i.test(name) ? 1 : 2;
         return rank(right.name) - rank(left.name) || right.name.replace(/^\D+/, "").localeCompare(left.name.replace(/^\D+/, ""), "en", { numeric: true });
       });
       for (const entry of versions) {
@@ -210,8 +208,10 @@ $ids = @($processes.ProcessId)
 $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
 ${keepPort === undefined ? "" : `
 # 保留有效 CDP 所属进程树，只结束同安装路径的其它重复实例。
-$owners = @(Get-NetTCPConnection -State Listen -LocalPort ${keepPort} | Select-Object -ExpandProperty OwningProcess -Unique)
-if ($owners.Count -ne 1) { throw '无法确认有效 CDP 端口的唯一进程，未清理桌面实例' }
+try { $owners = @(Get-NetTCPConnection -State Listen -LocalPort ${keepPort} | Select-Object -ExpandProperty OwningProcess -Unique) }
+catch { Write-Output '[]'; return }
+# 端口查询可能被系统网络组件隐藏，不能因此中断有效连接或猜测要结束的进程。
+if ($owners.Count -ne 1 -or $owners[0] -eq 0) { Write-Output '[]'; return }
 $byId = @{}; foreach ($item in $all) { $byId[[int]$item.ProcessId] = $item }
 $current = $byId[[int]$owners[0]]
 $keepRoot = $null
@@ -223,7 +223,7 @@ while ($current -and -not $visited.ContainsKey([int]$current.ProcessId)) {
   if ($parent -and $parent.CreationDate -gt $current.CreationDate) { break }
   $current = $parent
 }
-if (-not $keepRoot) { throw '无法保留有效 CDP 对应的同用户桌面进程树，未清理桌面实例' }
+if (-not $keepRoot) { Write-Output '[]'; return }
 $roots = @($roots | Where-Object { $_.ProcessId -ne $keepRoot.ProcessId })
 `}
 $terminated = @()

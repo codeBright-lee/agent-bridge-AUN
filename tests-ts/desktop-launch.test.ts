@@ -249,7 +249,7 @@ test("Windows 清理重复桌面保留有效 CDP 整棵进程树，并拒绝无�
       }
     }
     assert.ok(active);
-    await assert.rejects(terminateWindowsDesktop(executable, otherPort), /无法保留有效 CDP/);
+    assert.deepEqual(await terminateWindowsDesktop(executable, otherPort), []);
     for (const child of children) process.kill(child.pid!, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable, active.port), [children[1].pid]);
     for (const pid of [children[0].pid!, active.pid, children[2].pid!, children[3].pid!]) process.kill(pid, 0);
@@ -364,5 +364,35 @@ test("ZCode 从安装注册信息或开始菜单发现自定义路径，失效�
     Object.defineProperty(process, "platform", platform);
     if (previous === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = previous;
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("豆包更新临时目录不覆盖已安装 app 客户端，旧配置可自动恢复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-installed-client-"));
+  try {
+    const installed = join(root, "app", "Doubao.exe");
+    const staged = join(root, "Doubao_update", "Doubao.exe");
+    await mkdir(join(root, "app"));
+    await mkdir(join(root, "Doubao_update"));
+    await writeFile(installed, "已安装客户端");
+    await writeFile(staged, "待应用的更新");
+    for (const configured of [join(root, "Doubao.exe"), installed, staged, join(root, "Doubao_update", "launcher", "Doubao.exe")]) {
+      assert.equal(await findWindowsExecutable("Doubao.exe", configured), installed);
+    }
+    assert.equal(await findExecutableInTree(root, "Doubao.exe", /^/, 3), installed);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Windows 端口归属查询不可用时保留所有桌面，不阻止已连接插件升级", { skip: process.platform !== "win32" }, async () => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const run = promisify(execFile);
+  for (const owners of ["throw '端口查询不可用'", "return @()", "[pscustomobject]@{OwningProcess=0}", "[pscustomobject]@{OwningProcess=987654}"]) {
+    const result = await terminateWindowsDesktop(process.execPath, 9229, "win32", async (_file, args) => {
+      const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+      const fixture = `function Get-CimInstance { @() }; function Get-NetTCPConnection { ${owners} }; function taskkill.exe { throw '不允许结束进程' };`;
+      return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(fixture + script, "utf16le").toString("base64")], { timeout: 10_000, windowsHide: true });
+    });
+    assert.deepEqual(result, []);
   }
 });
