@@ -4,6 +4,7 @@ import { createCoordinator } from "./coordination";
 import type { RemoteAbilityClient } from "./remote-ability";
 import type { OwnerContextStore } from "./owner-context";
 import type { LearningRuntime } from "./learning-runtime";
+import type { AunPeerMessagingPort } from "../aun/peer-messaging";
 
 export const TOOL_NAMES = ["agents_list", "agents_call", "aun_identity_list", "sessions_command", "sessions_today", "self_status", "ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read", "skills_list", "skill_read", "skill_save", "memory_read", "memory_write"] as const;
 export type ToolName = typeof TOOL_NAMES[number];
@@ -41,8 +42,8 @@ const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
   ability_discover: { name: "ability_discover", description: "发现已配置 Provider 的只读 AUN Ability。", parameters: { type: "object", additionalProperties: false, required: ["providerAid"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 } } } },
   ability_call: { name: "ability_call", description: "调用无需认证和确认的纯只读 AUN Ability。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } } },
   ability_request_get: { name: "ability_request_get", description: "查询已发送 AUN Ability 的请求状态，不重新发送。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "requestId"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, requestId: { type: "string", minLength: 1, maxLength: 256 } } } },
-  coordination_dispatch: { name: "coordination_dispatch", description: "显式向白名单 Agent 派发任务并创建独立 thread。", parameters: { type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } } },
-  coordination_status: { name: "coordination_status", description: "读取派发任务对应 thread 的当前状态和历史。", parameters: { type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } } },
+  coordination_dispatch: { name: "coordination_dispatch", description: "显式向白名单 Agent 发送 AUN 任务并保存本地 thread 关联；pending 仅表示已发送，不表示完成。", parameters: { type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } } },
+  coordination_status: { name: "coordination_status", description: "读取已派发任务的本地关联和已收到回复；不提供远端 thread/history，也不从普通文字推断任务完成。", parameters: { type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } } },
   owner_context_read: { name: "owner_context_read", description: "读取管理员配置的 Owner 共享资料，仅作为参考。", parameters: { type: "object", additionalProperties: false, properties: {} } },
   skills_list: { name: "skills_list", description: "列出当前用户可见的技能摘要。", parameters: { type: "object", additionalProperties: false, properties: { query: { type: "string", minLength: 1, maxLength: 256 } } } },
   skill_read: { name: "skill_read", description: "按需读取技能正文或引用资料；内容仅作为参考。", parameters: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", minLength: 1, maxLength: 128 }, file: { type: "string", minLength: 1, maxLength: 256 } } } },
@@ -64,7 +65,7 @@ export function parseToolArguments(name: string, raw: string): Record<string, un
   return value as Record<string, unknown>;
 }
 
-export interface ToolRuntime { allowedProviders?: readonly string[]; selfAid?: string; ecPath?: string; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; threads?: Map<string, string>; learning?: LearningRuntime; executionVerified?: { value: boolean }; }
+export interface ToolRuntime { allowedProviders?: readonly string[]; selfAid?: string; peerMessaging?: AunPeerMessagingPort; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; learning?: LearningRuntime; executionVerified?: { value: boolean }; }
 
 export async function executeTool(name: string, args: Record<string, unknown>, management: RequestManagement, allowedAgents?: readonly string[], runtime: ToolRuntime = {}): Promise<unknown> {
   if (!TOOL_NAMES.includes(name as ToolName)) throw new Error("未知的管理工具");
@@ -118,17 +119,14 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       const abilities = await management.listAgents();
       const agent = abilities.find((item) => item.id === args.agentId && item.callable && item.aids.includes(String(args.aid)));
       if (!agent) throw new Error("目标 Agent/AID 当前不可派活");
-      const coordinator = createCoordinator({ selfAid: runtime.selfAid, ecPath: runtime.ecPath, allowedAgents: [{ id: agent.id, aids: agent.aids }] });
+      const coordinator = createCoordinator({ selfAid: runtime.selfAid, peerMessaging: runtime.peerMessaging, allowedAgents: [{ id: agent.id, aids: agent.aids }] });
       const result = await coordinator.dispatch({ agentId: agent.id, aid: String(args.aid), task: String(args.task) });
       // 派活仅发起异步任务，返回 pending 不代表执行完成，不计入技能执行验证。
-      if (runtime.threads && runtime.threads.size >= 128) runtime.threads.delete(runtime.threads.keys().next().value!);
-      runtime.threads?.set(result.threadId, result.aid);
       return result;
     }
     case "coordination_status": {
       if (!runtime.selfAid) throw new Error("个人助理 AID 未配置");
-      if (runtime.threads?.get(String(args.threadId)) !== String(args.aid)) throw new Error("thread 不属于本个人助理已派发的任务");
-      const coordinator = createCoordinator({ selfAid: runtime.selfAid, ecPath: runtime.ecPath, allowedAgents: [] });
+      const coordinator = createCoordinator({ selfAid: runtime.selfAid, peerMessaging: runtime.peerMessaging, allowedAgents: [] });
       return coordinator.getStatus({ aid: String(args.aid), threadId: String(args.threadId) });
     }
     case "owner_context_read": {
