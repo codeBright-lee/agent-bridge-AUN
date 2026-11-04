@@ -220,7 +220,7 @@ export async function downloadDoubaoArtifact(item: DoubaoArtifact, fetchImpl: ty
   }
   let url: URL;
   try { url = new URL(item.url ?? ""); } catch { throw new Error(`豆包${label}地址无效`); }
-  const trusted = item.kind === "image" ? /^p\d+-flow-imagex-sign\.byteimg\.com$/.test(url.hostname)
+  const trusted = item.kind === "image" ? /(?:^|\.)byteimg\.com$/i.test(url.hostname)
     : item.kind === "video" ? /^v\d+-(?:vdl\.doubao\.com|show\.douyinvod\.com)$/.test(url.hostname)
     : /^p\d+-flow-sign\.byteimg\.com$/.test(url.hostname);
   if (url.protocol !== "https:" || !trusted || url.username || url.password || (url.port && url.port !== "443")) throw new Error(`豆包${label}地址无效`);

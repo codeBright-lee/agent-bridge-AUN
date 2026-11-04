@@ -924,10 +924,22 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
 
+test("豆包图片下载兼容 byteimg 主域和任意子域，不限定分片或业务前缀", async () => {
+  for (const url of ["https://p26-flow-sign.byteimg.com/image.png", "https://p3-flow-imagex-sign.byteimg.com/image.png", "https://p1-flow-image-cdn.byteimg.com/image.png", "https://imgx.cdn.byteimg.com/image.png", "https://byteimg.com/image.png"]) {
+    const image = await doubao.downloadDoubaoImage(url, async (input, init) => {
+      assert.equal(String(input), url);
+      assert.equal(init?.redirect, "error");
+      return new Response(png, { headers: { "content-type": "image/png" } });
+    });
+    assert.equal(image.contentType, "image/png");
+    assert.deepEqual(image.data, png);
+  }
+});
+
 test("豆包图片下载拒绝内部地址、伪图片和超大流", async () => {
   assert.equal(typeof (doubao as any).downloadDoubaoImage, "function");
   const download = (doubao as any).downloadDoubaoImage;
-  for (const url of ["http://127.0.0.1/private", "https://example.com/image.png", "https://user:pass@p3-flow-imagex-sign.byteimg.com/image.png"]) {
+  for (const url of ["http://127.0.0.1/private", "https://example.com/image.png", "https://p26-flow-sign.byteimg.com.evil.test/image.png", "https://user:pass@p3-flow-imagex-sign.byteimg.com/image.png"]) {
     await assert.rejects(download(url, async () => { assert.fail("非法地址不得发起请求"); }), /图片地址/);
   }
   await assert.rejects(download(imageUrl, async () => new Response("<html>", { headers: { "content-type": "image/png" } })), /图片内容/);
