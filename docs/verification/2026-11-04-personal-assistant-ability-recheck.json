@@ -1,0 +1,486 @@
+{
+  "checkedAt": "2026-11-04T02:32:42.415Z",
+  "source": {
+    "branch": "feat/personal-assistant-extensions",
+    "head": "8b68df82ef29064a2787012fb41d6e58db5e4e2e",
+    "mergedMain": "8b68df82ef29064a2787012fb41d6e58db5e4e2e",
+    "originMain": "c5047c272077d98ae33120d2ffe0020b2e4b307e",
+    "mergeMode": "fast-forward",
+    "conflicts": false
+  },
+  "host": {
+    "address": "192.168.31.246",
+    "name": "DESKTOP-HANKUMD",
+    "daemonCore": "1.0.80",
+    "globalCli": "1.0.79",
+    "controlPort": 26107,
+    "plugins": {
+      "personal-assistant": {
+        "version": "1.0.8",
+        "status": "ready",
+        "aid": "pa246.agentid.cn"
+      },
+      "aun": {
+        "version": "1.0.44",
+        "status": "ready"
+      },
+      "workbuddy": {
+        "version": "1.1.40",
+        "status": "ready",
+        "aid": "209530905.agentid.cn",
+        "transport": "cdp"
+      }
+    }
+  },
+  "peerAid": "devproj.agentid.cn",
+  "assistantConfiguration": {
+    "modelProvider": "claude-cli",
+    "allowedPeers": [],
+    "allowedAgents": [],
+    "selfAidConfigured": false,
+    "abilityProvidersConfigured": false
+  },
+  "ability": {
+    "path": "agent/status/readiness",
+    "name": "Agent 就绪状态",
+    "summary": "读取 Agent 当前是否就绪。",
+    "params_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "result_schema": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "degraded",
+            "failed"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "effects": [
+      "state.read"
+    ],
+    "auth_required": true,
+    "require_confirm": true,
+    "idempotency": "keyed",
+    "allowed_modes": [
+      "explicit"
+    ],
+    "aggregation": "none",
+    "dedupe_retention_seconds": 3600,
+    "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+    "release_id": "0b78ac1fa062935c018959340fb9384b479ceb77f58d6e44ec3856d844e6f83e",
+    "plugin_version": "1.1.38",
+    "detail_ref": "209530905.agentid.cn:/ability/definitions/1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6/agent/status/readiness.json"
+  },
+  "cases": [
+    {
+      "name": "正式 WorkBuddy 在线 Discover",
+      "startedAt": "2026-11-04T02:27:25.053Z",
+      "finishedAt": "2026-11-04T02:27:29.932Z",
+      "request": {
+        "type": "ability",
+        "role": "call",
+        "call_id": "c0c91381-7c88-432b-a760-4d1fc2d0ebee",
+        "operation_id": "b02ff6ca-765d-4f31-9090-990c81a1db7b",
+        "ability_path": "protocol/discover",
+        "params": {
+          "spec_version": "aid-ability/2",
+          "window_seconds": 5
+        },
+        "ttl": 5
+      },
+      "requestReplied": true,
+      "reply": {
+        "from": "209530905.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "ability_path": "protocol/discover",
+          "call_id": "c0c91381-7c88-432b-a760-4d1fc2d0ebee",
+          "execution_state": "completed",
+          "ok": true,
+          "operation_id": "b02ff6ca-765d-4f31-9090-990c81a1db7b",
+          "result": {
+            "capabilities": [
+              {
+                "aggregation": "none",
+                "allowed_modes": [
+                  "explicit"
+                ],
+                "auth_required": true,
+                "dedupe_retention_seconds": 3600,
+                "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+                "effects": [
+                  "state.read"
+                ],
+                "idempotency": "keyed",
+                "name": "Agent 就绪状态",
+                "params_schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                },
+                "path": "agent/status/readiness",
+                "require_confirm": true,
+                "result_schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "ready",
+                        "degraded",
+                        "failed"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "summary": "读取 Agent 当前是否就绪。"
+              }
+            ],
+            "spec_version": "aid-ability/2"
+          },
+          "role": "result",
+          "type": "ability"
+        },
+        "receivedAt": "2026-11-04T02:27:29.849Z"
+      },
+      "passed": true
+    },
+    {
+      "name": "个人助理转交 WorkBuddy 普通任务",
+      "startedAt": "2026-11-04T02:27:29.933Z",
+      "finishedAt": "2026-11-04T02:27:40.791Z",
+      "thread": "pa-wb-20261104-0b3cf5ec-4e42-4a90-8942-796c0505ed48",
+      "marker": "PA_WB_REAL_1793759249933",
+      "task": "/assistant agent call workbuddy 这是通信验收，不读写文件、不执行命令，只回复：PA_WB_REAL_1793759249933",
+      "requestReplied": true,
+      "reply": {
+        "from": "pa246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "PA_WB_REAL_1793759249933",
+          "thread_id": "pa-wb-20261104-0b3cf5ec-4e42-4a90-8942-796c0505ed48",
+          "type": "text"
+        },
+        "receivedAt": "2026-11-04T02:27:40.499Z"
+      },
+      "passed": true
+    },
+    {
+      "name": "个人助理远程 Ability 工具调用检查",
+      "startedAt": "2026-11-04T02:27:40.792Z",
+      "finishedAt": "2026-11-04T02:28:34.270Z",
+      "thread": "pa-ability-20261104-fe9f503a-c65d-43a4-9270-70e39dae3dff",
+      "task": "请实际使用 ability_discover 查看 209530905.agentid.cn 的能力，然后用 ability_call 调用 agent/status/readiness，params 为 {}。本次专门验证远程 Ability，禁止改用 agents_call 或普通聊天替代；不修改配置、不创建身份。成功时给出工具的真实结果，失败时如实说明具体错误和缺少的配置。",
+      "requestReplied": true,
+      "reply": {
+        "from": "pa246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "本次远程 Ability 验证未成功，两次调用都被宿主拒绝，未取到任何真实结果。\n\n**实际调用记录**\n\n1. `ability_discover`，`providerAid = 209530905.agentid.cn`\n   返回：`{\"error\":\"管理操作未能完成，请检查权限和目标状态\"}`\n\n2. `ability_call`，`providerAid = 209530905.agentid.cn`，`path = agent/status/readiness`，`params = {}`\n   返回：`{\"error\":\"管理操作未能完成，请检查权限和目标状态\"}`\n\n**结论与边界**\n\n- 两个工具都没有返回能力清单，也没有返回 readiness 的响应体，因此该 Provider 是否存在 `agent/status/readiness` 这个只读能力，目前无法确认。\n- 错误信息是统一的权限/状态类拒绝，未给出更细的原因码。就现有信息看，更可能是 `209530905.agentid.cn` 尚未作为 Ability Provider 被配置或授权给当前身份（Provider 白名单、委托授权或对端可达状态之一不满足），但这只是推断，工具结果本身不足以定位到具体某一项。\n- 按要求未改用 `agents_call` 或普通聊天替代，也未修改任何配置、未创建或绑定身份。\n\n如需继续，需要由管理员确认该 Provider 是否已登记并授权给当前 AUN 身份；配置补齐后我可以再次执行同样的两步验证。",
+          "thread_id": "pa-ability-20261104-fe9f503a-c65d-43a4-9270-70e39dae3dff",
+          "type": "text"
+        },
+        "receivedAt": "2026-11-04T02:28:34.022Z"
+      },
+      "executionCompleted": false
+    }
+  ],
+  "cli": {
+    "localCall": {
+      "args": [
+        "ability",
+        "call",
+        "devproj.agentid.cn",
+        "209530905.agentid.cn",
+        "agent/status/readiness",
+        "--params",
+        "{}"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "用法：mab ability add workbuddy <path> --name <名称>\n当前仅支持 add 命令\n用法：mab ability add workbuddy <path> --name <名称>\n"
+    },
+    "installedHelpError": "插件“ability”未安装；请先到 ABWeb 安装插件",
+    "supportedSubcommandsInSource": [
+      "add"
+    ]
+  },
+  "clientDiagnostics": {
+    "withoutActor": {
+      "startedAt": "2026-11-04T02:29:50.140Z",
+      "scope": "开发分支 RemoteAbilityClient 直连真实 FS；未更改 .246 配置",
+      "providerAid": "209530905.agentid.cn",
+      "peerAid": "devproj.agentid.cn",
+      "discoverError": "Command failed: /home/lihui/.local/bin/ec fs cat 209530905.agentid.cn:/.well-known/ability/index.json --format json\n",
+      "finishedAt": "2026-11-04T02:29:50.503Z"
+    },
+    "withActor": {
+      "startedAt": "2026-11-04T02:30:22.098Z",
+      "scope": "开发分支调用器直测真实 Provider，仅本进程注入 EVOLCORE_SELF_AID=devproj.agentid.cn",
+      "providerAid": "209530905.agentid.cn",
+      "peerAid": "devproj.agentid.cn",
+      "discovered": [
+        {
+          "path": "agent/status/readiness",
+          "name": "Agent 就绪状态",
+          "summary": "读取 Agent 当前是否就绪。",
+          "params_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "result_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "ready",
+                  "degraded",
+                  "failed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "effects": [
+            "state.read"
+          ],
+          "auth_required": true,
+          "require_confirm": true,
+          "idempotency": "keyed",
+          "allowed_modes": [
+            "explicit"
+          ],
+          "aggregation": "none",
+          "dedupe_retention_seconds": 3600,
+          "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "release_id": "0b78ac1fa062935c018959340fb9384b479ceb77f58d6e44ec3856d844e6f83e",
+          "plugin_version": "1.1.38",
+          "detail_ref": "209530905.agentid.cn:/ability/definitions/1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6/agent/status/readiness.json"
+        }
+      ],
+      "callError": "能力契约不是无需认证和确认的纯只读调用",
+      "finishedAt": "2026-11-04T02:30:27.392Z"
+    },
+    "ecErrorWithoutActor": {
+      "code": "MISSING_ACTOR",
+      "message": "缺少操作者身份",
+      "suggestion": "添加 --as <aid> 或注入 EVOLCORE_SELF_AID"
+    }
+  },
+  "ownerConfirmedExecution": {
+    "startedAt": "2026-11-04T02:28:39.596Z",
+    "providerAid": "209530905.agentid.cn",
+    "peerAid": "devproj.agentid.cn",
+    "ownerAid": "lihui7.agentid.cn",
+    "configChanged": false,
+    "completed": true,
+    "stages": [
+      {
+        "name": "等待真实 Owner 回复挑战",
+        "at": "2026-11-04T02:28:39.712Z",
+        "ownerAid": "lihui7.agentid.cn",
+        "expiresAt": 1793759919866
+      },
+      {
+        "name": "本次管理会话 Owner 证明已通过",
+        "at": "2026-11-04T02:31:22.514Z"
+      },
+      {
+        "name": "已核对本次 devproj 的 readiness 待确认操作",
+        "at": "2026-11-04T02:31:24.397Z",
+        "operationId": "b4d33725-9d8c-4ed7-85d4-bdda842565fa",
+        "path": "agent/status/readiness",
+        "pluginVersion": "1.1.40"
+      },
+      {
+        "name": "真实 WorkBuddy readiness 已执行并回包",
+        "at": "2026-11-04T02:31:28.685Z",
+        "result": {
+          "status": "ready"
+        }
+      }
+    ],
+    "request": {
+      "type": "ability",
+      "role": "call",
+      "call_id": "5a7c9d74-627a-450c-83bf-19766dc88695",
+      "operation_id": "b4d33725-9d8c-4ed7-85d4-bdda842565fa",
+      "ability_path": "agent/status/readiness",
+      "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "params": {},
+      "sent_at": 1793759483223,
+      "ttl": 60
+    },
+    "receipt": {
+      "delivered_count": 1,
+      "message_id": "m-96991e37db7f4d84a7ff48f2c934aba2",
+      "msg_type": "original",
+      "status": "delivered",
+      "t_server": 1793759483286,
+      "payload": {
+        "type": "ability",
+        "role": "call",
+        "call_id": "5a7c9d74-627a-450c-83bf-19766dc88695",
+        "operation_id": "b4d33725-9d8c-4ed7-85d4-bdda842565fa",
+        "ability_path": "agent/status/readiness",
+        "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+        "params": {},
+        "sent_at": 1793759483223,
+        "ttl": 60
+      },
+      "envelope": {
+        "from": "devproj.agentid.cn",
+        "to": "209530905.agentid.cn",
+        "type": "ability",
+        "timestamp": 1793759483286,
+        "encrypted": true,
+        "payload_type": "ability"
+      }
+    },
+    "reply": {
+      "from": "209530905.agentid.cn",
+      "encrypted": true,
+      "payload": {
+        "ability_path": "agent/status/readiness",
+        "call_id": "5a7c9d74-627a-450c-83bf-19766dc88695",
+        "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+        "execution_state": "completed",
+        "ok": true,
+        "operation_id": "b4d33725-9d8c-4ed7-85d4-bdda842565fa",
+        "result": {
+          "status": "ready"
+        },
+        "role": "result",
+        "type": "ability"
+      }
+    },
+    "finishedAt": "2026-11-04T02:31:28.712Z",
+    "cliUsed": false,
+    "transport": "真实 AUN SDK，非 mab ability call"
+  },
+  "verification": {
+    "npmTest": {
+      "total": 1227,
+      "passed": 1222,
+      "failed": 0,
+      "skipped": 5,
+      "skipReason": "Linux 环境跳过 5 项 Windows 专项",
+      "durationMs": 66369.97133
+    },
+    "buildPackages": "npm test 内 build:packages 已通过"
+  },
+  "boundaries": {
+    "mocked": false,
+    "remoteConfigChanged": false,
+    "ownerChanged": false,
+    "desktopProcessesRestarted": false,
+    "daemonRestarted": false,
+    "packagesDeployed": false,
+    "npmPublished": false,
+    "remotePushed": false
+  },
+  "overallAbilityChainPassed": false,
+  "fileComparisons": [
+    {
+      "name": "pa-index",
+      "localFile": "dist/src-ts/plugins/personal-assistant/index.js",
+      "localSha256": "8c4239ae5b604b21d26268eb1872c7cf4604b0aaa24808b13d1cd504dbdb74ae",
+      "remoteSha256": "8c4239ae5b604b21d26268eb1872c7cf4604b0aaa24808b13d1cd504dbdb74ae",
+      "equal": true
+    },
+    {
+      "name": "pa-remote-ability",
+      "localFile": "dist/src-ts/plugins/personal-assistant/remote-ability.js",
+      "localSha256": "e11e1b738c3302ced5c29f381311c477b06972c767e24717af5dcf2dd6b226b5",
+      "remoteSha256": "e11e1b738c3302ced5c29f381311c477b06972c767e24717af5dcf2dd6b226b5",
+      "equal": true
+    },
+    {
+      "name": "aun-index",
+      "localFile": "dist/src-ts/plugins/aun/index.js",
+      "localSha256": "f7f251bc4df493d2cf33fd98bfde4dbf798fb02f510e19eb6ccb779bb542e79c",
+      "remoteSha256": "f7f251bc4df493d2cf33fd98bfde4dbf798fb02f510e19eb6ccb779bb542e79c",
+      "equal": true
+    },
+    {
+      "name": "workbuddy-ability",
+      "localFile": "dist/src-ts/plugins/workbuddy/ability/index.js",
+      "localSha256": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192",
+      "remoteSha256": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192",
+      "equal": true
+    }
+  ],
+  "assistantToolTrace": {
+    "source": "只读查询 .246 个人助理本次独立测试会话的 model-sessions.json",
+    "session": "525397a54249b9cdf90ed24f0114be066f0dce95b5d56ffa3df19b14ba44c00c",
+    "calls": [
+      {
+        "name": "ability_discover",
+        "arguments": {
+          "providerAid": "209530905.agentid.cn"
+        },
+        "result": {
+          "error": "管理操作未能完成，请检查权限和目标状态"
+        }
+      },
+      {
+        "name": "ability_call",
+        "arguments": {
+          "providerAid": "209530905.agentid.cn",
+          "path": "agent/status/readiness",
+          "params": {}
+        },
+        "result": {
+          "error": "管理操作未能完成，请检查权限和目标状态"
+        }
+      }
+    ]
+  },
+  "finalState": {
+    "checkedAt": "2026-11-04T02:34:02.138Z",
+    "health": {
+      "status": "ok",
+      "plugins": 13
+    },
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.44",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.40",
+        "status": "ready"
+      }
+    ],
+    "assistantConfigurationMatchesPreflight": true
+  }
+}
