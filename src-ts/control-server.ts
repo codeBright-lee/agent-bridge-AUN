@@ -186,7 +186,7 @@ export class ControlServer {
       if (method === "GET" && url.pathname === "/api/logs") {
         const page = Number(url.searchParams.get("page") ?? "1");
         const pageSize = Number(url.searchParams.get("pageSize") ?? "100");
-        return this.json(res, 200, await this.options.manager.logs.page(page, pageSize, url.searchParams.get("level") ?? undefined, url.searchParams.get("q") ?? undefined));
+        return this.json(res, 200, await this.options.manager.logs.page(page, pageSize, url.searchParams.get("level") ?? undefined, url.searchParams.get("q") ?? undefined, url.searchParams.get("source") ?? undefined, url.searchParams.get("since") ?? undefined, url.searchParams.get("until") ?? undefined));
       }
       if (method === "GET" && url.pathname === "/api/aids") {
         const identity = this.identity();

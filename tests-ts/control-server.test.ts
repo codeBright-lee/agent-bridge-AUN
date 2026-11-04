@@ -13,6 +13,17 @@ import childProcess from "node:child_process";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { managementActor } from "../src-ts/plugin-http-auth";
 
+test("运行日志接口传递来源和时间范围筛选参数", async () => {
+  let received: unknown[] = [];
+  const manager = { logs: { page: async (...args: unknown[]) => { received = args; return { logs: [], hasNext: false, total: null }; } } } as any;
+  const server = new ControlServer({ manager });
+  const params = new URLSearchParams({ page: "2", pageSize: "100", level: "warn", q: "失败", source: "AUN", since: "2026-11-04T00:00:00.000Z", until: "2026-11-04T01:00:00.000Z" });
+  const response = { statusCode: 0, setHeader() {}, end() {} };
+  await (server as any).handle({ method: "GET", url: `/api/logs?${params}`, headers: {}, socket: { remoteAddress: "127.0.0.1" } }, response);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(received, [2, 100, "warn", "失败", "AUN", "2026-11-04T00:00:00.000Z", "2026-11-04T01:00:00.000Z"]);
+});
+
 test("插件管理身份只来自宿主认证，并随请求处理结束撤销", async () => {
   const seen: Array<string | undefined> = [];
   const manager = { dispatchHttp: async (request: any, response: any) => { seen.push(managementActor(request)); response.statusCode = 200; response.end(); return true; } } as any;

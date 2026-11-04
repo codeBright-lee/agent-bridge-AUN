@@ -8,7 +8,6 @@ export interface LogEntry { time: string; level: "info" | "warn" | "error"; sour
 const MAX_BYTES = 1024 * 1024 * 1024;
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ENTRY_BYTES = 64 * 1024;
-const EXACT_TOTAL_MAX_BYTES = 1024 * 1024;
 const LOG_READ_CHUNK_BYTES = 64 * 1024;
 const BODY_KEYS = /^(?:text|prompt|task|content|body|payload|params|response|data)$/i;
 const SECRET_KEYS = /(?:secret|password|private.?key|seed|token|api.?key|authorization|credential)/i;
@@ -80,34 +79,36 @@ export class LogStore {
     }).catch(() => undefined);
   }
   async flush(): Promise<void> { await this.queue; }
-  async page(page = 1, pageSize = 100, minLevel?: string, query?: string): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number | null; hasNext: boolean }> {
+  async page(page = 1, pageSize = 100, minLevel?: string, query?: string, source?: string, since?: string, until?: string): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number | null; hasNext: boolean }> {
     // 清理期间读取已落盘快照，避免翻页被全文件清理及其后的写入阻塞。
     if (!this.cleanupScheduled) await this.queue;
     await mkdir(this.directory, { recursive: true });
     const size = Math.min(100, Math.max(1, Math.floor(pageSize) || 100)); const current = Math.max(1, Math.floor(page) || 1);
     const start = (current - 1) * size; const limit = start + size;
     const files = [join(this.directory, "mab.log"), join(this.directory, "mab.log.1")];
-    let totalBytes = 0;
-    for (const file of files) { try { totalBytes += (await stat(file)).size; } catch { /* 文件尚未创建 */ } }
-    const exactTotal = totalBytes <= EXACT_TOTAL_MAX_BYTES;
-    const entries: LogEntry[] = []; let total = 0;
+    const entries: LogEntry[] = [];
     const levels = ["info", "warn", "error"];
     const minimum = levels.includes(minLevel ?? "") ? levels.indexOf(minLevel!) : 0;
     const keyword = query?.trim().toLocaleLowerCase();
+    const selectedSource = source?.trim().toLocaleLowerCase();
+    const startTime = since ? Date.parse(since) : Number.NEGATIVE_INFINITY;
+    const endTime = until ? Date.parse(until) : Number.POSITIVE_INFINITY;
+    if (!Number.isFinite(startTime) && since || !Number.isFinite(endTime) && until) throw new Error("日志时间格式无效");
+    if (startTime > endTime) throw new Error("开始时间不能晚于结束时间");
     for (const file of files) {
       for await (const line of readLinesReverse(file)) {
         const entry = parseLine(line, this.now() - RETENTION_MS);
         if (!entry) continue;
+        const timestamp = Date.parse(entry.time);
         const searchable = [entry.source, entry.message, JSON.stringify(entry.fields ?? {})].join(" ").toLocaleLowerCase();
-        if (levels.indexOf(entry.level) < minimum || keyword && !searchable.includes(keyword)) continue;
-        if (exactTotal) total++;
-        if (exactTotal || entries.length <= limit) entries.push(entry);
-        if (!exactTotal && entries.length > limit) break;
+        if (levels.indexOf(entry.level) < minimum || selectedSource && entry.source.toLocaleLowerCase() !== selectedSource || timestamp < startTime || timestamp > endTime || keyword && !searchable.includes(keyword)) continue;
+        entries.push(entry);
+        if (entries.length > limit) break;
       }
-      if (!exactTotal && entries.length > limit) break;
+      if (entries.length > limit) break;
     }
     entries.sort((a, b) => b.time.localeCompare(a.time));
-    const result = { logs: entries.slice(start, limit), page: current, pageSize: size, total: exactTotal ? total : null, hasNext: exactTotal ? limit < total : entries.length > limit };
+    const result = { logs: entries.slice(start, limit), page: current, pageSize: size, total: null, hasNext: entries.length > limit };
     this.scheduleCleanup();
     return result;
   }

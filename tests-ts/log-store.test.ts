@@ -15,7 +15,7 @@ test("日志保留重复事件并支持分页", async () => {
     store.append({ time: new Date(now + 1).toISOString(), level: "info", source: "测试", message: "重复" });
     await store.flush();
     const page = await store.page(1, 1);
-    assert.equal(page.total, 2);
+    assert.equal(page.total, null);
     assert.equal(page.logs.length, 1);
     assert.equal(page.hasNext, true);
   } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
@@ -30,7 +30,7 @@ test("日志超过七天后读取会清理过期归档", async () => {
     store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "过期" });
     await store.flush();
     now += 8 * 24 * 60 * 60 * 1000;
-    assert.equal((await store.page()).total, 0);
+    assert.equal((await store.page()).total, null);
     await store.flush();
     assert.equal((await stat(join(root, "mab.log"))).size, 0);
   } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
@@ -45,7 +45,7 @@ test("日志字段隐藏正文与令牌，轮转后总量受限", async () => {
     store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "事件", fields: { task: "敏感正文", token: "secret-value", traceId: "trace-1" } });
     await store.flush();
     const page = await store.page();
-    assert.equal(page.total, 1);
+    assert.equal(page.total, null);
     assert.ok(!JSON.stringify(page.logs).includes("敏感正文"));
     assert.ok(!JSON.stringify(page.logs).includes("secret-value"));
     assert.ok(JSON.stringify(page.logs).includes("trace-1"));
@@ -70,8 +70,32 @@ test("日志支持最低级别和内容关键词筛选后再分页", async () =>
     store.append({ time: new Date(now + 2).toISOString(), level: "error", source: "workbuddy", message: "调用失败", fields: { traceId: "trace-filter" } });
     await store.flush();
     const result = await store.page(1, 10, "warn", "trace-filter");
-    assert.equal(result.total, 1);
+    assert.equal(result.total, null);
     assert.equal(result.logs[0].message, "调用失败");
+  } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("运行日志按来源和起止时间过滤后分页", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-logs-source-time-"));
+  let store: LogStore | undefined;
+  try {
+    const now = Date.now();
+    store = new LogStore(root, 1024 * 1024, () => now);
+    for (const [offset, source] of [[0, "AUN"], [1, "CDP"], [2, "AUN"]] as const) {
+      store.append({ time: new Date(now + offset).toISOString(), level: "info", source, message: `事件 ${offset}` });
+    }
+    await store.flush();
+    const result = await store.page(1, 100, "all", undefined, "AUN", new Date(now + 1).toISOString(), new Date(now + 2).toISOString());
+    assert.deepEqual(result.logs.map(log => log.message), ["事件 2"]);
+    assert.equal(result.hasNext, false);
+    const first = await store.page(1, 1, "all", undefined, "aun");
+    assert.equal(first.logs[0].message, "事件 2");
+    assert.equal(first.hasNext, true);
+    const second = await store.page(2, 1, "all", undefined, "aun");
+    assert.equal(second.logs[0].message, "事件 0");
+    assert.equal(second.hasNext, false);
+    await assert.rejects(store.page(1, 100, "all", undefined, undefined, "无效时间"), /时间/);
+    await assert.rejects(store.page(1, 100, "all", undefined, undefined, new Date(now + 2).toISOString(), new Date(now).toISOString()), /开始时间不能晚于结束时间/);
   } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
 });
 

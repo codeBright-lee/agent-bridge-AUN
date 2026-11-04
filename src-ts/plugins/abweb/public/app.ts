@@ -7,7 +7,12 @@
   const logsNode = node<HTMLTableSectionElement>("#logs");
   const logsEmpty = node<HTMLParagraphElement>("#logs-empty");
   const logsPageNode = node<HTMLSpanElement>("#logs-page");
+  const logsMoreNode = node<HTMLButtonElement>("#logs-more");
+  const logsSourcesNode = node<HTMLDataListElement>("#logs-sources");
   const logsLevelNode = node<HTMLSelectElement>("#logs-level");
+  const logsSourceNode = node<HTMLInputElement>("#logs-source");
+  const logsSinceNode = node<HTMLInputElement>("#logs-since");
+  const logsUntilNode = node<HTMLInputElement>("#logs-until");
   const logsQueryNode = node<HTMLInputElement>("#logs-query");
   const errorNode = node<HTMLParagraphElement>("#error");
   const pairCodeNode = node<HTMLInputElement>("#pair-code");
@@ -32,6 +37,10 @@
   let pluginTrustDirty = false;
   let logPage = 1;
   let logHasNext = false;
+  let logLoaded = false;
+  let logLoading = false;
+  let logResetRequested = false;
+  let logFilters = { level: "all", source: "", since: "", until: "", query: "" };
   let loading = false;
   const installingPackages = new Set<string>();
   let assistantOriginal: Record<string, unknown> = {};
@@ -388,14 +397,34 @@
   }
   initializeLogColumns();
 
-  function renderLogs(data: { logs: Array<{ time: string; level: string; source: string; message: string; fields?: Record<string, unknown> }>; page: number; hasNext: boolean }): void {
-    logsNode.replaceChildren(); logsEmpty.hidden = data.logs.length > 0; logPage = data.page; logHasNext = data.hasNext; logsPageNode.textContent = `第 ${data.page} 页`;
-    for (const log of data.logs) { const row = document.createElement("tr"); for (const value of [new Date(log.time).toLocaleString(), log.level, log.source, log.message, log.fields ? JSON.stringify(log.fields) : ""]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); } logsNode.append(row); }
+  function renderLogs(data: { logs: Array<{ time: string; level: string; source: string; message: string; fields?: Record<string, unknown> }>; page: number; hasNext: boolean }, append: boolean): void {
+    if (!append) logsNode.replaceChildren();
+    logsEmpty.hidden = logsNode.children.length + data.logs.length > 0;
+    logPage = data.page; logHasNext = data.hasNext; logLoaded = true;
+    logsPageNode.textContent = `已加载 ${data.page} 页，共 ${logsNode.children.length + data.logs.length} 条`;
+    for (const log of data.logs) { if (!Array.from(logsSourcesNode.children).some(option => (option as HTMLOptionElement).value === log.source)) { const option = document.createElement("option"); option.value = log.source; logsSourcesNode.append(option); } const row = document.createElement("tr"); for (const value of [new Date(log.time).toLocaleString(), log.level, log.source, log.message, log.fields ? JSON.stringify(log.fields) : ""]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); } logsNode.append(row); }
+    logsMoreNode.disabled = !logHasNext; logsMoreNode.textContent = logHasNext ? "加载更多" : "没有更多日志";
   }
-  async function loadLogs(page = logPage): Promise<void> {
-    const params = new URLSearchParams({ page: String(page), pageSize: "100", level: logsLevelNode.value });
-    if (logsQueryNode.value.trim()) params.set("q", logsQueryNode.value.trim());
-    renderLogs(await request(`/api/logs?${params}`));
+  async function loadLogs(page = 1, append = false): Promise<void> {
+    if (logLoading) { if (!append) logResetRequested = true; return; }
+    if (append && !logHasNext) return;
+    if (!append) {
+      const sinceTime = logsSinceNode.value ? new Date(logsSinceNode.value).getTime() : undefined;
+      const untilTime = logsUntilNode.value ? new Date(logsUntilNode.value).getTime() : undefined;
+      if (sinceTime !== undefined && !Number.isFinite(sinceTime) || untilTime !== undefined && !Number.isFinite(untilTime)) return error("时间格式无效");
+      if (sinceTime !== undefined && untilTime !== undefined && sinceTime > untilTime) return error("开始时间不能晚于结束时间");
+      logFilters = { level: logsLevelNode.value || "all", source: logsSourceNode.value.trim(), since: sinceTime === undefined ? "" : new Date(sinceTime).toISOString(), until: untilTime === undefined ? "" : new Date(untilTime + 59_999).toISOString(), query: logsQueryNode.value.trim() };
+      error("");
+    }
+    logLoading = true; logsMoreNode.disabled = true; logsMoreNode.textContent = "正在加载…";
+    const params = new URLSearchParams({ page: String(page), pageSize: "100", level: logFilters.level });
+    if (logFilters.source) params.set("source", logFilters.source);
+    if (logFilters.since) params.set("since", logFilters.since);
+    if (logFilters.until) params.set("until", logFilters.until);
+    if (logFilters.query) params.set("q", logFilters.query);
+    try { renderLogs(await request(`/api/logs?${params}`), append); }
+    catch (cause) { logsMoreNode.disabled = !logHasNext; logsMoreNode.textContent = logHasNext ? "加载失败，点击重试" : "加载更多"; throw cause; }
+    finally { logLoading = false; if (logResetRequested) { logResetRequested = false; void loadLogs(1).catch(cause => error(String(cause))); } }
   }
   for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
     node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
@@ -404,15 +433,17 @@
         node<HTMLButtonElement>(`#${otherTab}`).setAttribute("aria-selected", String(selected));
         node<HTMLDivElement>(`#${otherPanel}`).hidden = !selected;
       }
-      if (tabId === "logs-tab") void loadLogs().catch((cause) => error(String(cause)));
+      if (tabId === "logs-tab" && !logLoaded) void loadLogs(1).catch((cause) => error(String(cause)));
     };
   }
-  node<HTMLButtonElement>("#logs-refresh").onclick = () => void loadLogs().catch((cause) => error(String(cause)));
+  node<HTMLButtonElement>("#logs-refresh").onclick = () => void loadLogs(1).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#logs-search").onclick = () => void loadLogs(1).catch((cause) => error(String(cause)));
-  logsLevelNode.onchange = () => void loadLogs(1).catch((cause) => error(String(cause)));
-  logsQueryNode.onkeydown = event => { if (event.key === "Enter") void loadLogs(1).catch((cause) => error(String(cause))); };
-  node<HTMLButtonElement>("#logs-prev").onclick = () => { if (logPage > 1) void loadLogs(logPage - 1).catch((cause) => error(String(cause))); };
-  node<HTMLButtonElement>("#logs-next").onclick = () => { if (logHasNext) void loadLogs(logPage + 1).catch((cause) => error(String(cause))); };
+  for (const filter of [logsLevelNode, logsSourceNode, logsSinceNode, logsUntilNode]) filter.onchange = () => void loadLogs(1).catch((cause) => error(String(cause)));
+  for (const filter of [logsSourceNode, logsQueryNode]) filter.onkeydown = event => { if (event.key === "Enter") void loadLogs(1).catch((cause) => error(String(cause))); };
+  logsMoreNode.onclick = () => void loadLogs(logPage + 1, true).catch((cause) => error(String(cause)));
+  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) void loadLogs(logPage + 1, true).catch((cause) => error(String(cause)));
+  }, { rootMargin: "200px" }).observe(logsMoreNode);
   node<HTMLButtonElement>("#refresh").onclick = () => void load();
   node<HTMLButtonElement>("#check-versions").onclick = () => void request("/api/versions/check", "POST", {}).then(() => load()).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#save-update-policy").onclick = () => void request("/api/update-policy", "PATCH", { mode: policyNode.value }).then(() => load()).catch((cause) => error(String(cause)));

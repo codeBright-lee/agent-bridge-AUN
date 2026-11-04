@@ -51,7 +51,8 @@ form { margin-top: 14px; flex-wrap: wrap; }
 .error, .error-text { color: #a83427; }
 .table-scroll { overflow-x: auto; margin-top: 13px; }
 .log-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-.log-filters input { min-width: min(360px, 100%); flex: 1; }
+.log-filters input { min-width: min(180px, 100%); }
+#logs-query { min-width: min(260px, 100%); flex: 1; }
 .logs-table { min-width: 900px; font-size: 12px; }
 .logs-table th, .logs-table td { padding: 5px 7px; }
 .logs-table th:nth-child(1) { width: 125px; }
