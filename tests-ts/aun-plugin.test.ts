@@ -49,6 +49,39 @@ test("AUN 图片与说明分开发送，避免网页因普通正文隐藏图片�
   }, async (message) => { await message.replyAttachments?.([image], "生成完成"); });
 });
 
+test("AUN 在桌面 Agent 执行期间通知运行状态并在完成后结束", async () => {
+  await withAunAttachmentPlugin(async (receive, _sent, _storage, _logs, _plugin, notified) => {
+    await receive({ from: "peer.agentid.cn", message_id: "task-status-1", payload: { text: "生成图片", thread_id: "topic-status" } });
+    assert.deepEqual(notified.map(item => item.params.status), ["started", "completed"]);
+    assert.deepEqual(notified[0], {
+      method: "event/app.task.status",
+      params: { type: "task.status", status: "started", task_id: "task-status-1", session_id: "task-status-1", severity: "info", thread_id: "topic-status", initiator: "peer.agentid.cn", ref_message_id: "task-status-1" },
+      options: { to: "peer.agentid.cn", ttlMs: 60_000 },
+    });
+  }, async message => { await message.reply("图片生成中"); });
+});
+
+test("AUN Agent 执行失败时发送 error 状态，状态通知失败不影响错误回传", async () => {
+  await withAunAttachmentPlugin(async (receive, sent, _storage, _logs, _plugin, notified) => {
+    await receive({ from: "peer.agentid.cn", message_id: "task-status-error", payload: { text: "生成图片" } });
+    assert.deepEqual(notified.map(item => item.params.status), ["started", "error"]);
+    assert.match(sent.at(-1).payload.text, /桌面任务失败/);
+  }, async () => { throw new Error("桌面任务失败"); }, { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "qwenwork" }, notifyFailure: true } as any);
+});
+
+test("AUN 思考和图片回传期间持续通知进度，结束后清理定时器", async t => {
+  await withAunAttachmentPlugin(async (receive, _sent, storage, _logs, _plugin, notified) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    await receive({ from: "peer.agentid.cn", message_id: "task-long", payload: { text: "思考后生成图片" } });
+    assert.deepEqual(notified.map(item => item.params.status), ["started", "progress", "progress", "completed"]);
+    t.mock.timers.tick(60_000);
+    assert.equal(notified.length, 4);
+  }, async _message => {
+    t.mock.timers.tick(15_000);
+    t.mock.timers.tick(15_000);
+  });
+});
+
 test("AUN 图片已送达但说明发送失败时明确阶段，不重发图片或降级明文", async () => {
   const image = { kind: "image" as const, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), filename: "图.png", contentType: "image/png" };
   await withAunAttachmentPlugin(async (receive, sent, storage, logs) => {
@@ -147,7 +180,7 @@ test("AUN 新建会话失败向原对端和话题回信", async () => {
   const sdk = {
     AIDStore: class {
       list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; }
-      load(aid: string) { return { ok: true, data: { aid } }; }
+      load(aid: string) { return aid === "owner.agentid.cn" ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
       close() {}
     },
     AUNClient: class {
@@ -256,10 +289,11 @@ test("AUN 绑定目标未就绪时不调用插件且不改动其它 AID", async 
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
-async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Promise<void>, sent: any[], storage: any, logs: string[], plugin: AunPlugin) => Promise<void>, publish: (message: ChannelMessage) => Promise<void>, config: Record<string, unknown> = { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "qwenwork" } }) {
+async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Promise<void>, sent: any[], storage: any, logs: string[], plugin: AunPlugin, notified: any[]) => Promise<void>, publish: (message: ChannelMessage) => Promise<void>, config: Record<string, unknown> = { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "qwenwork" } }) {
   const root = await mkdtemp(join(tmpdir(), "aun-attachments-plugin-"));
   let handler!: (payload: unknown) => void | Promise<void>;
   const sent: any[] = [];
+  const notified: any[] = [];
   const logs: string[] = [];
   const storage = {
     writes: [] as any[], shares: [] as any[], sendResult: { status: "delivered" },
@@ -277,6 +311,7 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
       storage = storage;
       on(_event: string, receive: typeof handler) { handler = receive; return { unsubscribe() {} }; }
       async connect() {} async close() {}
+      async notify(method: string, params: Record<string, unknown>, options: Record<string, unknown>) { notified.push({ method, params, options }); if ((config as any).notifyFailure) throw new Error("notify 失败"); }
       async call(_method: string, params: any) { sent.push(params); if ((storage as any).sendFailure?.(params)) { const error = new Error("不能发送 https://local.agentid.cn/a?t=private-token"); error.name = "E2EEError"; throw error; } return (storage as any).sendResult; }
     },
   } as unknown as AunSdk;
@@ -285,7 +320,7 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
   try {
     await plugin.activate({ dataDir: root, config, logger, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     if (!Object.keys(config.bindings ?? {}).length) assert.equal(handler, undefined);
-    await run(async (payload) => { if (handler) await handler(payload); }, sent, storage, logs, plugin);
+    await run(async (payload) => { if (handler) await handler(payload); }, sent, storage, logs, plugin, notified);
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 

@@ -38,6 +38,7 @@ export interface AunSdk {
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;
     call(method: string, params: Record<string, unknown>): Promise<unknown>;
+    notify?(method: string, params: Record<string, unknown>, options: Record<string, unknown>): Promise<void>;
     storage?: AunStorage & AunFsClient["storage"];
     group?: AunFsClient["group"];
   };
@@ -1446,18 +1447,43 @@ export class AunPlugin implements Plugin {
         }
       },
     };
+    const taskId = message.messageId || inboundId;
+    const notifyStatus = (status: "started" | "progress" | "completed" | "error") => {
+      if (!client?.notify) return;
+      const params = {
+        type: "task.status", status, task_id: taskId, session_id: taskId,
+        severity: status === "error" ? "error" : "info", initiator: message.peerId,
+        ...(message.threadId ? { thread_id: message.threadId } : {}),
+        ...(message.messageId ? { ref_message_id: message.messageId } : {}),
+      };
+      // 在线状态尽力发送；不等待通知完成，避免阻塞桌面任务与最终回传。
+      try {
+        void client.notify("event/app.task.status", params, { to: message.peerId, ttlMs: 60_000 })
+          .catch(error => this.context?.logger.warn("AUN 任务状态通知失败", { ...trace, status, error: safeError(error) }));
+      } catch (error) {
+        this.context?.logger.warn("AUN 任务状态通知失败", { ...trace, status, error: safeError(error) });
+      }
+    };
+    notifyStatus("started");
+    const progressTimer = setInterval(() => notifyStatus("progress"), 15_000);
+    progressTimer.unref();
+    let failed = false;
     try {
       this.context?.logger.info("AUN 开始调用 Agent", { ...trace, stage: "调用 Agent" });
       await this.ingress!.publish(channelMessage);
       this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
     }
     catch (error) {
+      failed = true;
       this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
       if (!deliveryFailed) {
         const action = attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
         try { await channelMessage.reply(`${action}：${safeError(errorDetails(error))}`); }
         catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { ...trace, stage: "发送最终错误消息", error: safeError(errorDetails(replyError)) }); }
       }
+    } finally {
+      clearInterval(progressTimer);
+      notifyStatus(failed || deliveryFailed ? "error" : "completed");
     }
   }
 

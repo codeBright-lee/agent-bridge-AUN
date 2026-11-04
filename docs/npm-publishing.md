@@ -11,7 +11,7 @@
 发布账号为 `brightlee7788`。本机当前没有 npm 登录状态。仓库根目录的 `.env` 已被 Git 忽略，
 只用于本机发布；不要把 `.env`、密码或令牌提交到 Git，也不要将令牌发送到聊天中。
 
-如 npm 账号暂时锁定，先使用核心包内置的十二个默认插件，或在 abweb 中通过 Windows
+如 npm 账号暂时锁定，先使用核心包内置的十三个默认插件，或在 abweb 中通过 Windows
 本地插件目录安装其他插件。`mab pair` 显示的是 abweb 浏览器配置码，不能用于 npm 发布。
 
 在 npm 网站进入 **Access Tokens** 创建可发布新包的令牌，并按 npm 当前要求完成双因素认证或使用支持发布的令牌。将令牌填入仓库根目录的 `.env`：
@@ -27,9 +27,10 @@ NPM_TOKEN=在这里填写令牌
 
 | 包 | 作用 |
 |---|---|
-| `mu-agent-bridge` | 核心 daemon，默认内置 abweb、AUN、千问办公、DSH、豆包、飞书、WorkBuddy、ChatGPT/Codex、两个 CLI 和个人助理 |
+| `mu-agent-bridge` | 核心 daemon，默认内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ChatGPT/Codex、两个 CLI 和个人助理 |
 | `agent-bridge-qwenwork` | 千问办公独立插件包 |
 | `agent-bridge-dsh` | DeepSeek Harness 独立插件包 |
+| `agent-bridge-dsh-chrome` | Linux Google Chrome 中 DSH 网页版的 CDP 插件 |
 | `agent-bridge-doubao` | 豆包独立插件包 |
 | `agent-bridge-abweb` | 管理页面独立插件包 |
 | `agent-bridge-aun` | AUN 通道独立插件包 |
@@ -41,7 +42,7 @@ NPM_TOKEN=在这里填写令牌
 | `agent-bridge-claude-cli` | Claude CLI 独立插件包 |
 | `agent-bridge-pa` | 个人助理，运行时 ID 为 `personal-assistant` |
 
-正式 npm 核心包包含十二个默认插件。独立插件包继续保留，适合单独发布、测试或替换核心包内对应版本。
+正式 npm 核心包包含十三个默认插件。独立插件包继续保留，适合单独发布、测试或替换核心包内对应版本。
 
 当前使用非 scope 包名，不要求先创建 npm 组织。若公司已有 npm scope，可将包名改成
 `@公司scope/agent-bridge` 和 `@公司scope/agent-bridge-qwenwork`，并把发布命令的权限改为
@@ -49,7 +50,7 @@ NPM_TOKEN=在这里填写令牌
 
 ## 用户安装
 
-默认安装已经包含全部十二个插件：
+默认安装已经包含全部十三个插件：
 
 ```powershell
 npm install -g mu-agent-bridge@latest
@@ -84,13 +85,13 @@ npm test
 npm run publish:packages
 ```
 
-确认核心包和十二个独立插件包的预检均通过、`.env` 已填写后执行：
+确认核心包和十三个独立插件包的预检均通过、`.env` 已填写后执行：
 
 ```powershell
 npm run publish:packages -- --publish
 ```
 
-脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包和十二个独立插件包。核心包预检会检查十二个插件的清单、配置 schema 和构建入口。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
+脚本先验证 token 对应的 npm 账号必须是 `brightlee7788`，再按顺序发布核心包和十三个独立插件包。核心包预检会检查十三个插件的清单、配置 schema 和构建入口。若 npm 要求一次性验证码，请按 npm 输出完成验证后重试未发布的包。
 
 也可以只发布单个独立插件：
 

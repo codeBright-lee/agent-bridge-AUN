@@ -16,6 +16,7 @@ import { isDaemonCommand } from "./daemon-process";
 import { controlUrl, CORE_HELP, resolveLocalControlHost, runAunFsCommand, runCoreHelp, runPluginCommand } from "./cli-commands";
 import { updateCoreAtStartup } from "./core-updater";
 import { LogStore } from "./log-store";
+import { acquireDaemonLock } from "./daemon-lock";
 import { runAbilityCommand } from "./ability-command";
 const execFileAsync = promisify(execFile);
 
@@ -243,7 +244,7 @@ async function status(): Promise<number> {
   } catch (error) { console.error(`后台未运行或无法访问：${error instanceof Error ? error.message : String(error)}`); return 1; }
 }
 
-async function serve(): Promise<number> {
+async function serve(daemonLock: () => Promise<void>): Promise<number> {
   const manager = new PluginManager({
     pluginsDir: resolve(process.env.AGENT_BRIDGE_PLUGINS_DIR ?? resolve(__dirname, "..", "..", "plugins")),
     stateDir: stateDirectory(),
@@ -297,6 +298,7 @@ async function serve(): Promise<number> {
     } catch { /* 地址文件可能已被清理 */ }
     clearInterval(updateTimer);
     clearInterval(coreUpdateTimer);
+    await daemonLock();
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
@@ -341,11 +343,22 @@ async function main(): Promise<number> {
   if (args[0] === "update") return update();
   if (args[0] === "--self-test") return selfTest(args[1] ?? "hi");
   if (args[0] === "--serve" || args[0] === "start") {
-    if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") { delete process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD; return serve(); }
+    if (process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD === "1") {
+      delete process.env.AGENT_BRIDGE_CORE_UPDATE_CHILD;
+      const daemonLock = await acquireDaemonLock(stateDirectory());
+      try { return await serve(daemonLock); }
+      catch (error) { await daemonLock(); throw error; }
+    }
     if (await checkCoreUpdate()) return 0;
     if (process.env.AGENT_BRIDGE_CORE_UPDATE_ONLY === "1") return 0;
-    await stopDaemon(false);
-    return serve();
+    const daemonLock = await acquireDaemonLock(stateDirectory());
+    try {
+      await stopDaemon(false);
+      return await serve(daemonLock);
+    } catch (error) {
+      await daemonLock();
+      throw error;
+    }
   }
   if (args[0] === "ability") {
     const result = await runAbilityCommand(args.slice(1));
