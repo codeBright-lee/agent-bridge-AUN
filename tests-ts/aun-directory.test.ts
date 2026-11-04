@@ -72,6 +72,15 @@ async function fixture(options: { localOwner?: boolean; multiple?: boolean; stat
   return {
     calls, plugin, storage,
     setBytes(value: Uint8Array) { bytes = value; version++; },
+    changeDirectory(change: (directory: any) => void) {
+      const directory = JSON.parse(Buffer.from(bytes!).toString("utf8"));
+      change(directory);
+      const canonical = (value: any): string => Array.isArray(value) ? `[${value.map(canonical).join(",")}]`
+        : value && typeof value === "object" ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}` : JSON.stringify(value);
+      const { owner, personal_assistant, entries, groups, blocked_aids } = directory;
+      directory.content_digest = createHash("sha256").update(canonical({ owner, ...(personal_assistant === undefined ? {} : { personal_assistant }), entries, groups, blocked_aids })).digest("hex");
+      bytes = Buffer.from(JSON.stringify(directory)); version++;
+    },
     async run(argv: string[]) {
       const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv })); })();
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
@@ -98,6 +107,36 @@ test("名录 show 使用指定身份与新鲜归属读取，查询不写入或�
     assert.ok(f.calls.every(item => !["write", "client", "register", "bind", "bindLocal"].includes(item.action)));
   } finally { await f.close(); }
 });
+
+test("根身份与联系人重复时保留联系人名称、备注及显式权限", async () => {
+  const f = await fixture();
+  try {
+    f.changeDirectory(directory => {
+      directory.personal_assistant = { aid: contact, name: "旧名称" };
+      Object.assign(directory.entries[0], { name: "自定义名称", remark: "保留备注", allow_pa_use: false });
+    });
+    const result = await f.run(["directory", "show", "自定义名称"]);
+    assert.equal(result.body.ok, true, result.body.message);
+    assert.equal(result.body.data.entry.remark, "保留备注");
+    assert.equal(result.body.data.entry.allow_pa_use, false);
+  } finally { await f.close(); }
+});
+
+for (const [field, change] of [
+  ["personal_assistant", (directory: any) => { directory.personal_assistant = "格式损坏"; }],
+  ["name", (directory: any) => { directory.entries[0].name = 123; }],
+  ["allow_pa_use", (directory: any) => { directory.entries[0].allow_pa_use = "false"; }],
+] as const) {
+  test(`摘要正确但 ${field} 格式损坏的名录被拒绝`, async () => {
+    const f = await fixture();
+    try {
+      f.changeDirectory(change);
+      const result = await f.run(["directory", "list"]);
+      assert.equal(result.body.data.code, "DIRECTORY_INVALID");
+      assert.ok(f.calls.every(item => item.action !== "write"));
+    } finally { await f.close(); }
+  });
+}
 
 test("名录 list 包含 Owner，分页，名称查询，并对未命中返回错误码", async () => {
   const f = await fixture();

@@ -1,0 +1,133 @@
+{
+  "pids": [
+    {
+      "id": 12440,
+      "name": "DeepSeek Harness"
+    },
+    {
+      "id": 5680,
+      "name": "node"
+    },
+    {
+      "id": 12856,
+      "name": "QwenWorkCN"
+    },
+    {
+      "id": 4336,
+      "name": "WorkBuddy"
+    }
+  ],
+  "files": [
+    {
+      "sha256": "226d04bdf3a8f76943720edbf23a4c57278e746a3deedd1066bf4958ddc8300f",
+      "path": "config.schema.json"
+    },
+    {
+      "sha256": "a09406a63ffc096d03cb15005dc2766c08b52640065c843107eb75fb1f004353",
+      "path": "package.json"
+    },
+    {
+      "sha256": "56e53858475c9c6023cd691c4dc91417b733b96f8df07598c81f8994570b37e2",
+      "path": "plugin.json"
+    },
+    {
+      "sha256": "3cdd80d7355dd8a6ed9f62fac6aa8e20fe7bbeb12d7abfa437149670f8c363e7",
+      "path": "README.md"
+    },
+    {
+      "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "path": "dist/src-ts/agent.js"
+    },
+    {
+      "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "path": "dist/src-ts/attachments.js"
+    },
+    {
+      "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "path": "dist/src-ts/plugin.js"
+    },
+    {
+      "sha256": "1d578d4e22ebcf24395e1c113b3758b64e672c85bfe4ff06c3f725457e097417",
+      "path": "dist/src-ts/plugins/aun/ability-operation-store.js"
+    },
+    {
+      "sha256": "e2308065ca0be4bf8646b48b84f39901db5caa816f840a1eb5a55a083a58f4ea",
+      "path": "dist/src-ts/plugins/aun/ability-operations.js"
+    },
+    {
+      "sha256": "fe8bfc2f2b247dd5126018633027abd88fb5a6e01013a20a3df58ca2bea219c7",
+      "path": "dist/src-ts/plugins/aun/ability-owner.js"
+    },
+    {
+      "sha256": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da",
+      "path": "dist/src-ts/plugins/aun/ability-publication.js"
+    },
+    {
+      "sha256": "1313d5ca0540df34fa862e00776bc3fd0ef8c583df1990f7c7bee34d5f793269",
+      "path": "dist/src-ts/plugins/aun/attachments.js"
+    },
+    {
+      "sha256": "3fd152cef5d3748cd43a3c5dd5a8092dafbec080d116a1a7b236b704f9381ebf",
+      "path": "dist/src-ts/plugins/aun/directory.js"
+    },
+    {
+      "sha256": "ec6a91daad5ab60a22900b283801faaa1ec0e6e7c505f382e70ce1591937e90d",
+      "path": "dist/src-ts/plugins/aun/evolcore.js"
+    },
+    {
+      "sha256": "3ccd9103379b492b3d6cd75245a52fd3f52c84ae2cffb680738602d0186cb96b",
+      "path": "dist/src-ts/plugins/aun/fs-commands.js"
+    },
+    {
+      "sha256": "c57559cd1834170baa69bf7b622953d902e6abc483a698e0ec3b021e5320e545",
+      "path": "dist/src-ts/plugins/aun/fs-transfer.js"
+    },
+    {
+      "sha256": "2603d5c927a5292b7328c32e35df103847ffbc10cd5d8ae8cc3d5dce1832b9ae",
+      "path": "dist/src-ts/plugins/aun/fs.js"
+    },
+    {
+      "sha256": "d62326f2bc050dae18a5384e91dd5d8aa883469b6c867b407a74671d730a0b44",
+      "path": "dist/src-ts/plugins/aun/index.js"
+    },
+    {
+      "sha256": "f34ef3b3d842ab0bc059bdabd37e3d8b20167dfa49c6ef1bd03700ce50d5888c",
+      "path": "dist/src-ts/plugins/aun/messages.js"
+    },
+    {
+      "sha256": "16a94abdb8e964a899003250dc9cead72d298c8c1b6b3d67f82b428bc017d796",
+      "path": "dist/src-ts/plugins/aun/owner-directory.js"
+    },
+    {
+      "sha256": "7884fe69497ff73af5bfcbce5273bf75551cfcab3573d35b6e4f1371b70ef760",
+      "path": "dist/src-ts/plugins/aun/ownership.js"
+    },
+    {
+      "sha256": "ffb369d4c2b8a298ecb1716b779fa963e3e6a3e472ffb3c046dcf78a4ae8a09d",
+      "path": "dist/src-ts/plugins/aun/peer-messaging.js"
+    },
+    {
+      "sha256": "8f88bf1ba368c5623b7b6f849d1744c226fe79f92b8eea497a8874df017781d3",
+      "path": "dist/src-ts/plugins/aun/sdk-loader.js"
+    },
+    {
+      "sha256": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910",
+      "path": "dist/src-ts/plugins/aun/certs/root.crt"
+    },
+    {
+      "sha256": "2c79310c5dddc9a9361f19033aed3cf8abf25b6da69b434f3648daa4cb76566d",
+      "path": "dist/src-ts/plugins/aun/public/app.js"
+    },
+    {
+      "sha256": "f57126b7a87fb5d8fc533a9f78ae2eea209e0fa6192787058ff1b52281a0270d",
+      "path": "dist/src-ts/plugins/aun/public/index.html"
+    },
+    {
+      "sha256": "e46999199a3e9754bb11bbe224dddddcf14088e363cedd347dc641c2d42fb196",
+      "path": "dist/src-ts/plugins/aun/public/style.css"
+    }
+  ],
+  "version": "1.0.45-sdk0531.4",
+  "sdkVersion": "0.5.31",
+  "at": "2026-11-04T11:30:54.6544287Z"
+}

@@ -26,6 +26,18 @@
 
 未安装、未启动或旧版本未提供身份管理接口时，创建按钮禁用，接口提示安装并启动 AUN 插件。本机 AID 来自插件密钥库（SDK `store.list()`），不再依赖 `ec` 命令查询 EvolCore；AUN 设置页的“本工程 · 已连接”是插件当前保持连接的身份，未连接身份由接口的 `localAids` 返回。未配置 `aun_path` 时，插件默认使用共享密钥库（`AUN_HOME`/`EVOLCORE_HOME` 或 `~/.evolcore`），沿用 EvolCore 的加密种子并使用插件校验的信任根证书，已注册的 AID 无需迁移。插件启动时自动连接密钥库中的全部 AID。只有已连接的身份才会出现在关联选择中。
 
+## 查询名录与修复原有关联身份
+
+```bash
+mab directory show test001.agentid.cn --self agentrouter.agentid.cn --format json
+mab directory list --self agentrouter.agentid.cn --page 1 --limit 20 --json
+mab aun repair-owner old.agentid.cn --owner owner.agentid.cn --json
+```
+
+名录查询复用 AUN 真实连接，不调用 ec；多连接时需要 `--self`。旧核心尚无快捷入口时可使用 `mab aun directory show ... --json`。只读查询与显式修复分开，插件启动不自动更换原有 AID 的 Owner。
+
+归属修复使用 SDK 0.5.31 正式流程，已有不同 Owner 时拒绝操作。本地有合法 Owner 私钥时尝试双边修复，否则返回等待确认的 `pending`。`repaired` 代表共识回读已确认，不保证名录写入成功；名录同步状态在 `directorySync` 中单独返回。网络错误后的未知结果会明确报告，避免重新注册或重复更换身份。
+
 ## 创建与成功标准
 
 填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。配置中的 `owner_aid` 是可选的默认 Owner，CLI 可通过 `mab aun default-owner` 查询，或通过 `mab aun default-owner set <owner-aid>` 校验并保存。创建时显式提供 `--owner` 优先；未提供时使用该配置值；两者都为空时拒绝创建并返回错误。ABWeb 创建表单读取同一个 `owner_aid` 配置并显示默认值，不维护独立副本。创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`，由 SDK 发起 Owner 声明；本地配置仍保存默认 Owner。

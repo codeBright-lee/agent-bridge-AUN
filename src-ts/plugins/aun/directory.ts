@@ -24,7 +24,11 @@ export function queryOwnerDirectory(directory: Record<string, any>, query: Retur
   const blocked = new Set(directory.blocked_aids.map((item: { target_id: string }) => item.target_id));
   const entries: Array<Record<string, any>> = [];
   for (const entry of [directory.owner, directory.personal_assistant, ...directory.entries]) {
-    if (entry && typeof entry.aid === "string" && !blocked.has(entry.aid) && !entries.some(item => item.aid === entry.aid)) entries.push(entry);
+    if (entry && !blocked.has(entry.aid)) {
+      const existing = entries.findIndex(item => item.aid === entry.aid);
+      if (existing < 0) entries.push(entry);
+      else entries[existing] = { ...entries[existing], ...entry };
+    }
   }
   const base = { selfAid, ownerAid, path: "/data/directories/v2/contacts.json" };
   if (query.action === "show") {

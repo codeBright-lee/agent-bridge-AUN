@@ -44,15 +44,28 @@ function validAid(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(value);
 }
 
+function validateContact(entry: unknown): void {
+  if (!record(entry) || !validAid(entry.aid)) throw new Error("Owner 名录中存在无效身份 AID");
+  for (const key of ["name", "remark"]) {
+    if (entry[key] !== undefined && typeof entry[key] !== "string") throw new Error(`Owner 名录的 ${key} 必须为文本`);
+  }
+  if (entry.allow_pa_use !== undefined && typeof entry.allow_pa_use !== "boolean") throw new Error("Owner 名录的 allow_pa_use 必须为布尔值");
+  if (entry.owner_aid !== undefined && entry.owner_aid !== null && entry.owner_aid !== "" && !validAid(entry.owner_aid)) throw new Error("Owner 名录的联系人 owner_aid 无效");
+  if (entry.agent_md_signed_at !== undefined && entry.agent_md_signed_at !== null && (!Number.isSafeInteger(entry.agent_md_signed_at) || Number(entry.agent_md_signed_at) < 0)) throw new Error("Owner 名录的签名时间无效");
+}
+
 function validate(directory: unknown, ownerAid: string): asserts directory is Directory {
   if (!record(directory) || (directory.schema_version !== 2 && directory.schema_version !== 3) || directory.scope !== "contacts") throw new Error("Owner 名录格式不受支持");
   if (!record(directory.owner) || directory.owner.aid !== ownerAid) throw new Error("Owner 名录归属与指定 Owner AID 不一致");
+  validateContact(directory.owner);
+  if (directory.personal_assistant !== undefined) validateContact(directory.personal_assistant);
   if (!Array.isArray(directory.entries) || !Array.isArray(directory.groups) || !Array.isArray(directory.blocked_aids)) throw new Error("Owner 名录缺少联系人、群组或屏蔽列表");
   if (directory.total !== directory.entries.length || directory.group_total !== directory.groups.length) throw new Error("Owner 名录数量与内容不一致");
   if (typeof directory.content_digest !== "string" || digest(directory) !== directory.content_digest) throw new Error("Owner 名录摘要校验失败，未覆盖远端数据");
 
   const ids = new Set<string>();
   for (const entry of directory.entries) {
+    validateContact(entry);
     if (!record(entry) || !validAid(entry.aid) || ids.has(entry.aid)) throw new Error("Owner 名录中存在无效或重复联系人 AID");
     ids.add(entry.aid);
   }

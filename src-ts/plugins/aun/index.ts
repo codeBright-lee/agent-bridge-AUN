@@ -4,7 +4,6 @@ import { X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { pathToFileURL } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse } from "../../agent";
@@ -26,6 +25,7 @@ import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messagi
 import { addOwnerContact, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, parseDirectoryCommand, queryOwnerDirectory } from "./directory";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
+import { loadAunSdkPackage } from "./sdk-loader";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -54,7 +54,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.45-sdk0531.3", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.45-sdk0531.4", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -81,17 +81,9 @@ function withFailureDownloadLinks(text: string | undefined, refs: readonly Recor
 }
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
-  const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<AunSdk>;
   for (const modules of resolver.resolve.paths("@agentunion/fastaun") ?? []) {
     const packageRoot = join(modules, "@agentunion", "fastaun");
-    try {
-      const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {
-        main?: string;
-        exports?: { "."?: { import?: string } | string };
-      };
-      const entry = typeof metadata.exports?.["."] === "object" ? metadata.exports["."]?.import : metadata.exports?.["."];
-      return await dynamicImport(pathToFileURL(join(packageRoot, entry ?? metadata.main ?? "index.js")).href);
-    } catch { /* 继续查找上一级 node_modules */ }
+    if (existsSync(join(packageRoot, "package.json"))) return loadAunSdkPackage(packageRoot);
   }
   throw new Error("未找到 @agentunion/fastaun，请确认 AUN 插件依赖已安装");
 }
