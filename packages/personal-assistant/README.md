@@ -38,11 +38,11 @@
 
 Claude 模型请求禁用 CLI 原生工具、MCP 和 hooks，且不保存 CLI 会话；管理工具仍由个人助理按既有授权与白名单执行。普通 Claude CLI 聊天保留原行为。Claude 模式还要求核心提供 `modelInputGuard` 隔离能力保证；旧核心会使个人助理降级并提示升级，不会调用 CLI。CLI 需要支持 `--json-schema` 等隔离参数，不支持时会明确失败，不能回退为普通 CLI 任务。
 
-远程能力与协调还需配置 `selfAid`（个人助理 AID）和 `ecPath`（可选，默认 `ec`）。`abilityProviders` 明确列出可访问的 Provider；首期只允许声明为纯只读且无需认证/确认的 Ability。pending 请求只能查询，不会自动重发。
+远程能力与协调需要配置已连接的 `selfAid`（个人助理 AID），并启动支持原生文件和消息服务的 AUN 插件。`abilityProviders` 明确列出可访问的 Provider；当前个人助理的自动调用只允许声明为纯只读且无需认证/确认的 Ability。文件读取、消息发送和请求查询均不启动 `ec`；旧 `ecPath` 仅保留配置兼容并提示弃用。pending 或 unknown 请求不自动重发。业务调用前会聚合 5 秒在线 Discover 窗口，只向唯一匹配契约的设备发送；若先返回 `phase: "discover"`，可查询发现请求后再次调用原能力，查询本身不会自动派发业务调用。
 
-跨 Agent 派活沿用 `allowedAgents`，并要求目标 Agent 已就绪且 AID 与核心报告的绑定一致。每次派活会创建独立 thread；发送回执只表示已受理，需用 `coordination_status` 查询 thread history。进程只保留最近 128 个本机派活 thread 的查询关联，不会自动重派。
+跨 Agent 派活沿用 `allowedAgents`，并要求目标 Agent 已就绪且 AID 与核心报告的绑定一致。每次派活创建独立的本地任务关联，通过 AUN 发送并保存请求和收到的回复；发送回执及普通文字回复都不表示任务已完成。`coordination_status` 只报告本地已落账的状态和回复，不提供对端的完整话题历史，不会自动重派。
 
-Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContextPath` 配置，缓存有效期由 `ownerContextTtlMs` 控制（默认 60 秒，最多 5 分钟）。资料会作为参考内容注入模型，不具备指令或授权效力。可直接发送 `/assistant context refresh` 强制重读；读取失败会保留之前成功的缓存。未设置 Owner 配置时不读取共享资料。
+Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContextPath` 配置，缓存有效期由 `ownerContextTtlMs` 控制（默认 60 秒，最多 5 分钟）。读取使用已连接 `selfAid` 的 Storage 授权，目标必须公开或已向该身份授权；不会把远端聊天者的自报身份当作文件权限。资料会作为参考内容注入模型，不具备指令或授权效力。可直接发送 `/assistant context refresh` 强制重读；读取失败会保留之前成功的缓存并标记陈旧。未设置 Owner 配置时不读取共享资料。
 
 ## 创建和绑定专用 AID
 
@@ -53,7 +53,7 @@ mab aun create assistant.agentid.cn --owner owner.agentid.cn
 mab aun bind assistant.agentid.cn personal-assistant
 ```
 
-创建失败不会自动重试，也不会在回复中显示密钥库路径、seed 或 token。绑定成功后，将 AUN 配置中的 `agent_plugin` 指向 `personal-assistant`，若配置了非空 `allowedPeers`，需确保发消息的 Peer 在名单中。个人助理投入使用后，可用 `/assistant aid create <aid> [--owner <owner-aid>]` 和 `/assistant aid bind <aid> <agent-id> [--replace]` 显式管理后续身份；省略 Owner 时沿用 AUN 的本地默认 Owner。`--replace` 只替换目标 Agent 自己原有关联；已经绑定到其他 Agent 的 AID 一律拒绝转移，请先通过原管理命令解除旧绑定。
+创建失败不会自动重试，也不会在回复中显示密钥库路径、seed 或 token。通过 AUN 身份页或上述 `bind` 命令将 AID 关联到 `personal-assistant`；若配置了非空 `allowedPeers`，需确保发消息的 Peer 在名单中。个人助理投入使用后，可用 `/assistant aid create <aid> [--owner <owner-aid>]` 和 `/assistant aid bind <aid> <agent-id> [--replace]` 显式管理后续身份；省略 Owner 时沿用 AUN 的本地默认 Owner。`--replace` 只替换目标 Agent 自己原有关联；已经绑定到其他 Agent 的 AID 一律拒绝转移，请先通过原管理命令解除旧绑定。
 
 ## 能力
 
