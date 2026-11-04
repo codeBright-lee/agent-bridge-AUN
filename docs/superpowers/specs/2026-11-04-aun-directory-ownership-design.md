@@ -39,7 +39,6 @@ mab aun repair-owner old.agentid.cn --owner owner.agentid.cn --json
 回归覆盖核心路由、JSON 输出、多连接选择、SDK ACL、损坏/超大名录、分页、不同 Owner 拒绝、单边 pending、本地双边修复及幂等同步。专项测试、完整 `npm test` 和 `git diff --check` 通过后提交 main。
 
 在 `.246` 使用真实已连接身份验证只读名录和原有桌面聊天。需要 Owner 确认时保留 pending 并记录证据，不冒充共识成功。本任务不发布 npm、不操作 `.225`，不为验收随意改动用户现有身份归属。
-
 ## SDK 热加载
 
 Node 的 ESM 缓存不会随插件的 CommonJS 缓存清理而失效。AUN 加载 SDK 时使用包路径及 SDK 版本作为命名空间，通过 Node 内置解析钩子将同包内 JS 依赖都带上该版本；不复制 SDK、不改 SDK 源码、不重启 daemon。相同路径相同版本复用同一依赖图，版本变化加载新图。只为 SDK 的内部依赖增加版本，外部依赖保持原有解析。

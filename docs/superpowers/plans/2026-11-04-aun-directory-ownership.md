@@ -47,7 +47,7 @@ return runPluginCommand("aun", ["directory", ...args], port, options);
 
 ## 真机发现的必要修正
 
-- [x] 使用 storage.get_object 的 authoritative 读取代替普通 FS stat，验证同 Owner 权限。
+- [x] 使用 `storage.get_object` 的 authoritative 读取代替普通 FS stat，验证同 Owner 权限。
 - [x] SDK 同路径从 0.5.25 升级至 0.5.31 的 ESM 依赖图回归测试先失败，再修复为版本命名空间加载。
 - [x] 根身份与联系人重复时保留联系人显式权限；摘要正确但字段损坏的名录拒绝返回。
 - [x] 真机验证实际默认 SDK 加载器热升级，不以注入正确 SDK 代替。
@@ -67,3 +67,14 @@ return runPluginCommand("aun", ["directory", ...args], port, options);
 - 完整测试：1341 通过、5 个 Windows 专属项因 Linux 跳过，0 失败。
 - `.246` 的 `.4` 候选热升级、名录查询、同 Owner 修复、拒绝不同 Owner，以及 devproj 对四个 AID 的八次真实加密往返均通过；daemon 和桌面主进程保留。
 - 证据见 `docs/verification/2026-11-04-aun-directory-ownership.md`。本轮不发布 npm，不升级全局核心，不操作其他主机。
+
+## 后续任务：旧核心 CLI 授权兼容与批量修复
+
+文件：`src-ts/plugins/aun/index.ts`、`tests-ts/aun-directory.test.ts`、`README.md`。
+
+- [ ] 先写失败测试：核心未提供 `managementActor` 时仅接受 socket 来源为 loopback 的 AUN 管理命令；远程来源拒绝；核心提供 actor 时严格服从 actor 结果。
+- [ ] 先写失败测试：`repair-old-aids` 只扫描当前已连接且明确绑定桌面 Agent 的 AID；每个 AID 使用新鲜签名快照中的 Owner 声明；不从 `config.owner_aid` 推测、不跨 Owner 转移。
+- [ ] 对可修复条目复用 `repairOwnerCommand`；同 Owner 共识只补名录，缺 Owner 私钥时逐项返回 pending 和 SDK operation ID；单项失败不阻断其他 AID。
+- [ ] 增加 `mab aun repair-old-aids --json` 命令，逐项返回 repaired、pending、skipped 或具体错误码；不重注册、不解除关联、不重启后台或桌面进程。
+- [ ] 更新命令帮助与中文文档，并运行 AUN 专项测试、完整测试、包构建及 `git diff --check`。
+- [ ] 通过 `.141` 的插件管理/CLI 流程部署已验证 AUN 插件，再执行批量 CLI；不直接编辑远端配置或状态文件。
