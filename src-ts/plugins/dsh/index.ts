@@ -306,7 +306,7 @@ export class DshPlugin {
     if (process.platform !== "win32") throw error;
     const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
     const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
-    if (!executable) throw new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面");
+    if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面"));
     const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
     this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port: this.port });
     await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${this.port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });

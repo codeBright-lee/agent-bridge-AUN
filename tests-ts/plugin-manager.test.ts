@@ -445,6 +445,62 @@ test("随包插件检查独立 npm 更新，升级后重启仍选新副本，失
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+for (const managed of [false, true]) test(`${managed ? "托管" : "内置"}插件缺少桌面程序时保留新版，补装程序后无需再次升级`, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-upgrade-without-desktop-"));
+  const stateDir = join(root, "state"); const pluginsDir = join(root, "plugins");
+  const packageName = "agent-bridge-demo";
+  const prefix = join(stateDir, "npm", packageName);
+  const downloaded = join(root, "downloaded");
+  const options = { pluginsDir, stateDir, publisherResolver: async () => "m2lihui", versions: new VersionManager({ stateDir, npm: async () => '"1.0.1"' }) };
+  const manager = new PluginManager(options);
+  const restarted = new PluginManager(options);
+  const message = "未找到测试桌面.exe，请安装桌面程序或配置 executablePath";
+  const writePlugin = async (directory: string, version: string) => {
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: packageName, version, agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(directory, "plugin.json"), JSON.stringify({ id: "demo", type: "agent", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(directory, "index.js"), `module.exports={activate:async c=>{if(!require('node:fs').existsSync(c.config.executablePath))throw Object.assign(new Error(${JSON.stringify(message)}),{code:'DESKTOP_EXECUTABLE_NOT_FOUND'})},deactivate:async()=>{},health:async()=>({status:'ready'})};`);
+  };
+  try {
+    await writePlugin(managed ? join(prefix, "node_modules", packageName) : join(pluginsDir, "demo"), "1.0.0");
+    await manager.discover();
+    const config = { executablePath: join(root, "desktop.exe"), aid: "existing.agentid.cn" };
+    await manager.saveConfig("demo", config);
+    const sessions = join(stateDir, "demo", "sessions.json");
+    await writeFile(sessions, '{"peer":"existing-session"}');
+    await assert.rejects(manager.start("demo"), { code: "DESKTOP_EXECUTABLE_NOT_FOUND" });
+    await writePlugin(join(downloaded, "node_modules", packageName), "1.0.1");
+    let downloads = 0;
+    (manager as any).downloadPackage = async () => { downloads++; return downloaded; };
+    const record = await manager.upgradePackage("demo", packageName, "1.0.1");
+    assert.equal(record.version, "1.0.1");
+    assert.equal(record.status, "failed");
+    assert.equal(record.error, message);
+    assert.equal(manager.packageInfo("demo").managed, true);
+    assert.equal((await manager.checkPackageUpdates()).find(item => item.packageName === packageName)?.state, "latest");
+    assert.deepEqual(await manager.config("demo"), config);
+    assert.equal(await readFile(sessions, "utf8"), '{"peer":"existing-session"}');
+    await manager.logs.flush();
+    const logs = (await manager.logs.page()).logs;
+    assert.ok(logs.some(entry => entry.message === "插件包已更新，桌面程序尚未安装：demo"));
+    assert.ok(!logs.some(entry => entry.message.includes("升级失败并已回滚")));
+    await restarted.discover();
+    assert.equal(restarted.get("demo")?.record.version, "1.0.1");
+    await assert.rejects(restarted.start("demo"), { code: "DESKTOP_EXECUTABLE_NOT_FOUND" });
+    await writeFile(config.executablePath, "模拟后续安装桌面程序");
+    await restarted.start("demo");
+    assert.equal(restarted.get("demo")?.record.status, "ready");
+    assert.equal(restarted.get("demo")?.record.version, "1.0.1");
+    assert.equal(downloads, 1);
+  } finally {
+    for (const current of [manager, restarted]) {
+      if (current.get("demo")?.instance) await current.stop("demo");
+      await current.logs.flush();
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("升级前预加载候选入口，缺少运行依赖时保留当前插件", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-upgrade-missing-dependency-"));
   const stateDir = join(root, "state"); const pluginsDir = join(root, "plugins");

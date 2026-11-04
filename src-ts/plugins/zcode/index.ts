@@ -41,7 +41,7 @@ export class ZcodePlugin {
           const occupied = /ZCode CDP \/json HTTP [45]\d{2}/.test(`${failure.message ?? ""} ${failure.cause instanceof Error ? failure.cause.message : ""}`);
           if (context.config.autoStart === false || process.platform !== "win32" || failure.code !== "ECONNREFUSED" && failure.cause?.code !== "ECONNREFUSED" && !occupied) throw error;
           executable = await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-          if (!executable) throw new Error("未找到 ZCode.exe，请检查开始菜单安装记录或配置 executablePath");
+          if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 ZCode.exe，请检查开始菜单安装记录或配置 executablePath"));
           context.logger.info("正在启动 ZCode 并等待 CDP", { executable, port: activePort });
           const env = { ...process.env };
           delete env.ELECTRON_RUN_AS_NODE;

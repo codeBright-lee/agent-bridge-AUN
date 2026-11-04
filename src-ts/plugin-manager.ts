@@ -196,7 +196,11 @@ export class PluginManager {
       if (hadPrefix) await rename(prefix, backup);
       await rename(staging, prefix);
       this.plugins.delete(id); await this.discoverManagedPackages();
-      await this.start(id);
+      try { await this.start(id); }
+      catch (error) {
+        if ((error as { code?: unknown } | null)?.code !== "DESKTOP_EXECUTABLE_NOT_FOUND") throw error;
+        this.log("warn", `插件包已更新，桌面程序尚未安装：${id}`, { packageName, version: this.plugins.get(id)!.record.version, error: this.plugins.get(id)!.record.error }, "插件升级");
+      }
       const record = this.plugins.get(id)!.record;
       await this.versions.checkPackage(packageName, record.version);
       await rm(backup, { recursive: true, force: true });

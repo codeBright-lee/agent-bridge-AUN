@@ -187,7 +187,7 @@ export class DoubaoPlugin {
         if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
           if (!errorDetails(first).includes("ECONNREFUSED") && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-          if (!executable) throw new Error("未找到 Doubao.exe，请配置 executablePath");
+          if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
           const port = await prepareDesktopPort(executable, this.activeCdpPort);
           this.activeCdpPort = port;
           (this.client as DoubaoCdpClient).setPort(port);
@@ -248,7 +248,7 @@ export class DoubaoPlugin {
     this.sandboxRecovery = (async () => {
       if (process.platform !== "win32" || !this.client || this.injectedClient) throw new Error("豆包沙盒恢复仅支持托管 Windows 客户端");
       const executable = await findWindowsExecutable("Doubao.exe", typeof this.sandboxRecoveryConfig?.executablePath === "string" ? this.sandboxRecoveryConfig.executablePath : undefined);
-      if (!executable) throw new Error("未找到 Doubao.exe，无法恢复沙盒运行时");
+      if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "恢复沙盒运行时", new Error("未找到 Doubao.exe，无法恢复沙盒运行时"));
       const port = resolveRuntimePort(this.sandboxRecoveryConfig ?? {}, { ports: this.sandboxRecoveryPorts }, "doubao", "DOUBAO_CDP_PORT", 9227);
       await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
       this.ownedProcess = undefined;

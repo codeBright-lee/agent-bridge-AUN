@@ -171,7 +171,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         catch (first) {
           if (config.autoStart === false || this.injectedClient || process.platform !== "win32") throw first;
           executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
-          if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
+          if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 QwenWorkCN.exe，请配置 executablePath"));
           context.logger?.info(`正在启动千问办公，等待 CDP ${this.activeCdpPort}`, { executablePath: executable });
           this.activeCdpPort = await prepareDesktopPort(executable, this.activeCdpPort);
           client.setPort?.(this.activeCdpPort);
@@ -368,7 +368,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private async restartDesktopProcess(configuredExecutable?: string): Promise<void> {
     const config = this.context?.config;
     const executable = configuredExecutable ?? await findWindowsExecutable("QwenWorkCN.exe", typeof config?.executablePath === "string" ? config.executablePath : undefined);
-    if (!executable) throw new Error("未找到 QwenWorkCN.exe，请配置 executablePath");
+    if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 QwenWorkCN.exe，请配置 executablePath"));
     const processIds = await terminateWindowsDesktop(executable);
     this.context?.logger?.info("千问办公重载前已清理旧进程，将以 CDP 模式启动", { processIds, executable });
   }

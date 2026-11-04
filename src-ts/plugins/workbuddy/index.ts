@@ -487,7 +487,7 @@ export class WorkbuddyPlugin {
       try { await this.client!.connect(); }
       catch (first) {
         if (config.autoStart === false || this.options.client) throw first;
-        if (!executable) throw new Error("未找到 WorkBuddy.exe，请配置 executablePath");
+        if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
         if (process.platform === "win32") {
           activePort = await prepareDesktopPort(executable, activePort);
           (this.client as WorkbuddyCdpClient).setPort(activePort);

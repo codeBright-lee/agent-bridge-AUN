@@ -108,7 +108,8 @@ export class ChatgptPlugin {
       connectionTimeoutMs: typeof config.startupTimeoutMs === "number" && config.startupTimeoutMs > 0 ? config.startupTimeoutMs : 30_000,
       ssh,
     });
-    const desktopExecutable = !ssh && config.autoStart !== false && !this.options.client && process.platform === "win32"
+    const autoStartDesktop = !ssh && config.autoStart !== false && !this.options.client && process.platform === "win32";
+    const desktopExecutable = autoStartDesktop
       ? await findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined)
       : undefined;
     const desktopProfile = join(context.dataDir ?? join(homedir(), ".agent-bridge", "chatgpt"), "desktop-profile");
@@ -131,7 +132,9 @@ export class ChatgptPlugin {
       await this.client.connect();
       connected = true;
     } catch (error) {
-      let connectionError = error;
+      let connectionError = autoStartDesktop && !desktopExecutable
+        ? new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath", { cause: error }))
+        : error;
       if (desktopExecutable) {
         try {
           activePort = await prepareDesktopPort(desktopExecutable, activePort);
