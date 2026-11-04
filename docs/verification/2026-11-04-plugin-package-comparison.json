@@ -1,0 +1,195 @@
+[
+  {
+    "package": "agent-bridge-abweb",
+    "main": "1.0.15",
+    "npm": "1.0.15",
+    "integrity": "sha512-Ad7M8a3+ukeeETdJ2PBaaSy/9fJZi6Pu9Jb3daFLitGMRlrmLMDKFgWxMxPLsZCSYAft9RKL9ci7P0+0PDi+wA==",
+    "changed": [
+      "dist/src-ts/plugins/abweb/public/app.js",
+      "dist/src-ts/plugins/abweb/public/app.ts",
+      "dist/src-ts/plugins/abweb/public/index.html",
+      "dist/src-ts/plugins/abweb/public/style.css"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-aun",
+    "main": "1.0.43",
+    "npm": "1.0.41",
+    "integrity": "sha512-hBd8ym8CD+rnzC/Qvr/2dhXe2Z5ECGUOUY/MZtXr8MLBp894VT37LykZlxVv7ouMenS1wYa1zWBp53isxKPBJA==",
+    "changed": [
+      "config.schema.json",
+      "dist/src-ts/plugins/aun/ability-operation-store.js",
+      "dist/src-ts/plugins/aun/ability-operations.js",
+      "dist/src-ts/plugins/aun/ability-owner.js",
+      "dist/src-ts/plugins/aun/ability-publication.js",
+      "dist/src-ts/plugins/aun/index.js",
+      "dist/src-ts/plugins/aun/public/app.js",
+      "dist/src-ts/plugins/aun/public/index.html",
+      "dist/src-ts/plugins/aun/public/style.css",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-chatgpt",
+    "main": "1.0.14",
+    "npm": "1.0.13",
+    "integrity": "sha512-jDw5vXHkZakpSq7W2oTJk4pr6X/9jQMTIOc99x3m7zwbZiIvwlMx0PjMu3s08JBVGV/KPZOslC1eb99cFyPCWg==",
+    "changed": [
+      "dist/src-ts/plugins/chatgpt/ability/index.js",
+      "dist/src-ts/plugins/chatgpt/cdp-client.js",
+      "dist/src-ts/plugins/chatgpt/index.js",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-claude-cli",
+    "main": "1.0.3",
+    "npm": "1.0.3",
+    "integrity": "sha512-obSgZQSeUoPeNC1F+LCydp4GnYUid4VMVuAVdS2VPMHYoJKseWRaGmdo+N56JuQdNQLIkkNLlYLy0C9NfX9XmA==",
+    "changed": [
+      "README.md"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-codex-cli",
+    "main": "1.0.3",
+    "npm": "1.0.3",
+    "integrity": "sha512-TyC0E/kAiZtdwRPmfWoy7LwTa2e2qY9xvPXnzKSkyt7ovwjyF0lAM0M18Vatn8pHmhmOcd+F6fXw9iHtqngxIQ==",
+    "changed": [],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-doubao",
+    "main": "1.0.38",
+    "npm": "1.0.38",
+    "integrity": "sha512-RgHBPWh+KZoF9ydamHpuHYTg9zKt8xtwl+sZLt6YW+CoRkROFE6b36M5u/WprIH5agzaExv5TGOM/65OXJop6Q==",
+    "changed": [
+      "dist/src-ts/plugins/desktop-launch.js"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-dsh",
+    "main": "1.0.16",
+    "npm": "1.0.15",
+    "integrity": "sha512-KBb85WgEAqvP8VON3cpwAV8s8FlyIu9IEZ4lRnnjPGtjxeovJE2xaR+2QAIZwpgxB3tKUVaqK+4X3Pu3HVYcxA==",
+    "changed": [
+      "config.schema.json",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/dsh/ability/index.js",
+      "dist/src-ts/plugins/dsh/cdp-client.js",
+      "dist/src-ts/plugins/dsh/index.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-dsh-chrome",
+    "main": "1.0.1",
+    "npm": "1.0.0",
+    "integrity": "sha512-q2siE7Hi5FX5dDj2gI+1niJx4T03HJK/YiduRP4TmYXy1JykqNIZHC1+nnJpUKEUH25xKuPnEFL4H90Vd5vD2w==",
+    "changed": [
+      "README.md",
+      "config.schema.json",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/dsh-chrome/index.js",
+      "dist/src-ts/plugins/dsh/cdp-client.js",
+      "dist/src-ts/plugins/dsh/index.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-feishu",
+    "main": "1.0.8",
+    "npm": "1.0.8",
+    "integrity": "sha512-hPu7Fe+I1Qi12aWPrk3pK85dJah6jb83OYwCMLR3J/xgS0+KDw4X0vtb9RxOKD9crpjCvGIvz3VHkXJX/lbOBQ==",
+    "changed": [],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-pa",
+    "main": "1.0.7",
+    "npm": "1.0.7",
+    "integrity": "sha512-Bp+m0oZ/xGoqLXm0YGbL5CS/JiVDh2kXlfHYyDTPIif4H2x+tDyW3kgvffKlD+vDtfDwl/ylmHNJzwcjh97tfw==",
+    "changed": [
+      "README.md",
+      "config.schema.json",
+      "dist/src-ts/plugins/personal-assistant/index.js",
+      "dist/src-ts/plugins/personal-assistant/learning-commands.js",
+      "dist/src-ts/plugins/personal-assistant/learning-runtime.js",
+      "dist/src-ts/plugins/personal-assistant/model-client.js",
+      "dist/src-ts/plugins/personal-assistant/personal-storage.js",
+      "dist/src-ts/plugins/personal-assistant/preference-memory.js",
+      "dist/src-ts/plugins/personal-assistant/remote-ability.js",
+      "dist/src-ts/plugins/personal-assistant/skill-files.js",
+      "dist/src-ts/plugins/personal-assistant/skill-store.js",
+      "dist/src-ts/plugins/personal-assistant/tools.js",
+      "package.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-qwenwork",
+    "main": "1.0.29",
+    "npm": "1.0.28",
+    "integrity": "sha512-D4kOeZSejuNQ7Wptkd/Z6jbU097p7b4IDiJ4tq41R0IDCAZQ6f24t0qe6U+e39xRqiH6gGBtKoR1hFX5OgunSA==",
+    "changed": [
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/qwenwork/ability/index.js",
+      "dist/src-ts/plugins/qwenwork/cdp-client.js",
+      "dist/src-ts/plugins/qwenwork/index.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-workbuddy",
+    "main": "1.1.39",
+    "npm": "1.1.36",
+    "integrity": "sha512-op9AuKEWqxapTAKANBwXJGHYFhpQDWSsKvmidXwppcFRDyXqMA7LODbr8+A0JQ1QsV8JEeIQTIuNd4beu6exRw==",
+    "changed": [
+      "config.schema.json",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/workbuddy/ability/generated/index.js",
+      "dist/src-ts/plugins/workbuddy/ability/index.js",
+      "dist/src-ts/plugins/workbuddy/cdp-client.js",
+      "dist/src-ts/plugins/workbuddy/index.js",
+      "dist/src-ts/plugins/workbuddy/session-history.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  },
+  {
+    "package": "agent-bridge-zcode",
+    "main": "1.0.9",
+    "npm": "1.0.8",
+    "integrity": "sha512-uF0nRVWQ+bUb8lLzbUJNqf58+q+ClZuHQhDKDIf8VQI8pxv0ca4qz+I4DM1idcLr9k2Vf/1my9ON6JeZNztbPw==",
+    "changed": [
+      "config.schema.json",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/workbuddy/ability/generated/index.js",
+      "dist/src-ts/plugins/workbuddy/ability/index.js",
+      "dist/src-ts/plugins/workbuddy/cdp-client.js",
+      "dist/src-ts/plugins/workbuddy/index.js",
+      "dist/src-ts/plugins/workbuddy/session-history.js",
+      "dist/src-ts/plugins/zcode/ability/index.js",
+      "dist/src-ts/plugins/zcode/cdp-client.js",
+      "dist/src-ts/plugins/zcode/index.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "removed": []
+  }
+]

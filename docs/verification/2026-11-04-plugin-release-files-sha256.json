@@ -1,0 +1,152 @@
+[
+  {
+    "name": "agent-bridge-abweb",
+    "version": "1.0.16",
+    "files": {
+      "README.md": "4d0435f72742ee7477c32d0eb2c9671fd4a534a525174dd16c7f6614039e8d8d",
+      "config.schema.json": "ac2979ceeabab63234c2bee58c45e24387b0059f80bc69beadad6afbcbf0bc6e",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/abweb/control-client.js": "d3fd042d9cddca6915bb3f5fb1170e51cdc9fc95f8bd1a166f2b02c439535cd2",
+      "dist/src-ts/plugins/abweb/index.js": "7a37d498fb0f77e2b39d51aee0df7646ef26e8c80309426f58882dd4958f1a51",
+      "dist/src-ts/plugins/abweb/public/app.js": "426f9882a26e604d5b214d16a6c8ec10fd91a94511f1c5ad10219e93c9b3aeb9",
+      "dist/src-ts/plugins/abweb/public/app.ts": "db938895dfb59ab50b26bad0c528a38e29e67f01e43d906544eefebd48f7b36a",
+      "dist/src-ts/plugins/abweb/public/index.html": "8a7e3fc48623ec311abba29063904e605fab7a7c3755e2adca2e1546e5451b07",
+      "dist/src-ts/plugins/abweb/public/style.css": "d53910bcd93ab31c6c9e11972c66cc3526ce0952de8e530f1c407574f48fc6d7",
+      "plugin.json": "ded201e267860580e909c106a6190d8d8ae655576a99abb014d109cc3be898b8"
+    }
+  },
+  {
+    "name": "agent-bridge-aun",
+    "version": "1.0.44",
+    "files": {
+      "README.md": "57f7423b217d417c9264b32a75a1d581b4378c6cf3e07e67d3846f8d043d4753",
+      "config.schema.json": "226d04bdf3a8f76943720edbf23a4c57278e746a3deedd1066bf4958ddc8300f",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/aun/ability-operation-store.js": "1d578d4e22ebcf24395e1c113b3758b64e672c85bfe4ff06c3f725457e097417",
+      "dist/src-ts/plugins/aun/ability-operations.js": "e2308065ca0be4bf8646b48b84f39901db5caa816f840a1eb5a55a083a58f4ea",
+      "dist/src-ts/plugins/aun/ability-owner.js": "fe8bfc2f2b247dd5126018633027abd88fb5a6e01013a20a3df58ca2bea219c7",
+      "dist/src-ts/plugins/aun/ability-publication.js": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da",
+      "dist/src-ts/plugins/aun/attachments.js": "1313d5ca0540df34fa862e00776bc3fd0ef8c583df1990f7c7bee34d5f793269",
+      "dist/src-ts/plugins/aun/certs/root.crt": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910",
+      "dist/src-ts/plugins/aun/evolcore.js": "ec6a91daad5ab60a22900b283801faaa1ec0e6e7c505f382e70ce1591937e90d",
+      "dist/src-ts/plugins/aun/index.js": "f7f251bc4df493d2cf33fd98bfde4dbf798fb02f510e19eb6ccb779bb542e79c",
+      "dist/src-ts/plugins/aun/messages.js": "f34ef3b3d842ab0bc059bdabd37e3d8b20167dfa49c6ef1bd03700ce50d5888c",
+      "dist/src-ts/plugins/aun/public/app.js": "579f678ca6fb6c9785264fb7cf5b64acffdd4cf23d2ff2baff585b63129814e4",
+      "dist/src-ts/plugins/aun/public/index.html": "f57126b7a87fb5d8fc533a9f78ae2eea209e0fa6192787058ff1b52281a0270d",
+      "dist/src-ts/plugins/aun/public/style.css": "e46999199a3e9754bb11bbe224dddddcf14088e363cedd347dc641c2d42fb196",
+      "plugin.json": "62382017fb1ef144e91f6308e828b975e89e269e83247151c54e4aab8b60b8b9"
+    }
+  },
+  {
+    "name": "agent-bridge-pa",
+    "version": "1.0.8",
+    "files": {
+      "README.md": "54bf03cd9fe47d7853a2bae18abab0545cc364b9bcf42fecac7e07f59cdea3a9",
+      "config.schema.json": "b711b7c73dfc93c63a05bb12ee8691fce633348f41dca4c70fed8c8e5d06d94c",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/personal-assistant/claude-cli-model.js": "f8dc8d2cea5f259725ee3f6aa97c3286008a37f281db71c45f08c0b10c35e040",
+      "dist/src-ts/plugins/personal-assistant/coordination.js": "b3b6257c9cfe5b5677e582233531f6f0ff6230294b1dd2682c9e8dfc96f6ab28",
+      "dist/src-ts/plugins/personal-assistant/index.js": "8c4239ae5b604b21d26268eb1872c7cf4604b0aaa24808b13d1cd504dbdb74ae",
+      "dist/src-ts/plugins/personal-assistant/learning-commands.js": "5f38e2e6d53819a3a992f002336911ac31a701cbd650ce0f4daf87ae92fef792",
+      "dist/src-ts/plugins/personal-assistant/learning-runtime.js": "3e16509935849db3cd68212be57c6e78658625f123517a0b6c7adb236a985968",
+      "dist/src-ts/plugins/personal-assistant/model-client.js": "44f2c0b876baab2979551471f8844224c4c37cc6641a2ff4a79e69c576c5c9d0",
+      "dist/src-ts/plugins/personal-assistant/owner-context.js": "4e794b1b9bd994f38a2791522530678963da9444f3a4dfca8ff724220d936f55",
+      "dist/src-ts/plugins/personal-assistant/personal-storage.js": "e3d286993873d9fdea6daf3ba26ca189fec2e8fda35fb55cd28fa91a8515986b",
+      "dist/src-ts/plugins/personal-assistant/preference-memory.js": "f0f2593a718ebf167574b3b47fc4611e1271d95fb7ffdb1b389492f5f58adac6",
+      "dist/src-ts/plugins/personal-assistant/remote-ability.js": "e11e1b738c3302ced5c29f381311c477b06972c767e24717af5dcf2dd6b226b5",
+      "dist/src-ts/plugins/personal-assistant/session-memory.js": "12ff675b6e0005320b7f45d09be2c9f804266e4a40d3f9c8b2969b1fd83a8d05",
+      "dist/src-ts/plugins/personal-assistant/skill-files.js": "a3e94c7adb3dea6cf9f564a2c0545f3de2bec1e8f83845d853988e14f5fde805",
+      "dist/src-ts/plugins/personal-assistant/skill-store.js": "51315ed8fdd890ff146803843879fdbe4c1f5e7ad4630bc2c24f3ceca2fa5f7f",
+      "dist/src-ts/plugins/personal-assistant/tools.js": "b762aa5214a80dce9cbc1c1102fb30549d5c84f8d1e14c601f9bad6d0f12e34c",
+      "plugin.json": "3151134e57094e67e4fbf79695d8edd81c9e9bc426e76412f0e984886498d73d"
+    }
+  },
+  {
+    "name": "agent-bridge-qwenwork",
+    "version": "1.0.30",
+    "files": {
+      "README.md": "24a9aec56fbd3574dd79d9fdbe8d1cf2010b12ba9b1dae2b71972300560e280d",
+      "config.schema.json": "7b083be4c3fb60fa7f951bd20d14281b228fe868bd8d638dea47c1a9d8e9d8a6",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/cdp-draft.js": "fd67f06ac1bcd9d5fb88040de2ec764fc366831b2247921ce9d77f6a7e848abe",
+      "dist/src-ts/plugins/desktop-launch.js": "29d52582d6726499415191e7d5466b594563f769fcf7dfdb495333c4a8aa8a0a",
+      "dist/src-ts/plugins/qwenwork/ability/index.js": "bb0e02f06df96819a5528775d08b35cd778087080afe2730c4a3064578d6fd7c",
+      "dist/src-ts/plugins/qwenwork/cdp-client.js": "bbba1f695ac12579290f95410db1aad2242650a28a0f9699e4ebc7edb2eacaf2",
+      "dist/src-ts/plugins/qwenwork/index.js": "0e8620a197cc2c91ed9048e974cceca9011ef462bd8fc455318d0c2ad3c847ad",
+      "dist/src-ts/plugins/qwenwork/openai-adapter.js": "1664f3ef621b305f8fc966ef5622f0a073682d561b2c177d59c20fda793fc2cb",
+      "dist/src-ts/plugins/qwenwork/session-history.js": "aff4e7307dce7a033c89c0b4571a8a87eb4dc07acbd1737f25db5270ae09ee27",
+      "plugin.json": "8fa1c9f1efa3f253691292f0042e65844b09fae717b874e49f870a39f17b34f8"
+    }
+  },
+  {
+    "name": "agent-bridge-workbuddy",
+    "version": "1.1.40",
+    "files": {
+      "README.md": "667b834f7da78552978e876bbb4bf59e6c84f57339b8e6c4c6086c49eabbf9ed",
+      "config.schema.json": "c62f76238c69e0991a3aa2fe6e85666b55f9b416efad319fcf14ab31cf0da89c",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/desktop-launch.js": "29d52582d6726499415191e7d5466b594563f769fcf7dfdb495333c4a8aa8a0a",
+      "dist/src-ts/plugins/workbuddy/ability/generated/index.js": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+      "dist/src-ts/plugins/workbuddy/ability/index.js": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192",
+      "dist/src-ts/plugins/workbuddy/cdp-client.js": "c3cc31bfe1483388cdc000572afebbf0ace381a5c201bfc057f6f174befe8389",
+      "dist/src-ts/plugins/workbuddy/cli-client.js": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b",
+      "dist/src-ts/plugins/workbuddy/desktop-launch.js": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22",
+      "dist/src-ts/plugins/workbuddy/index.js": "cc7b720daf0e3cc61f26aaab0059e8ac0dc85517ace4840cd3b72db336148d3a",
+      "dist/src-ts/plugins/workbuddy/session-history.js": "f4430dfbfe9ec8cee7582298e99e18a96529b00d00a94a4f6d1e8004ccb23649",
+      "plugin.json": "cd284aa0e114eb121383d444c3677896bbf3ccfc2196a4d1179f76c18d242003"
+    }
+  },
+  {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.12",
+    "files": {
+      "README.md": "0a0cb86ea045916200037704b18762a078b678e8b006a541dc48ac6efaf6ee0e",
+      "config.schema.json": "b26cb6a80ae605dcd45dfc32d8947cefc6a204f06198a5c435485519316fd027",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/desktop-launch.js": "29d52582d6726499415191e7d5466b594563f769fcf7dfdb495333c4a8aa8a0a",
+      "dist/src-ts/plugins/workbuddy/ability/generated/index.js": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+      "dist/src-ts/plugins/workbuddy/ability/index.js": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192",
+      "dist/src-ts/plugins/workbuddy/cdp-client.js": "c3cc31bfe1483388cdc000572afebbf0ace381a5c201bfc057f6f174befe8389",
+      "dist/src-ts/plugins/workbuddy/cli-client.js": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b",
+      "dist/src-ts/plugins/workbuddy/desktop-launch.js": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22",
+      "dist/src-ts/plugins/workbuddy/index.js": "cc7b720daf0e3cc61f26aaab0059e8ac0dc85517ace4840cd3b72db336148d3a",
+      "dist/src-ts/plugins/workbuddy/session-history.js": "f4430dfbfe9ec8cee7582298e99e18a96529b00d00a94a4f6d1e8004ccb23649",
+      "dist/src-ts/plugins/zcode/ability/index.js": "bb0e02f06df96819a5528775d08b35cd778087080afe2730c4a3064578d6fd7c",
+      "dist/src-ts/plugins/zcode/cdp-client.js": "838c62500c0425417fcf6657b06652381688ba628d54065e998882fd6cc0ec55",
+      "dist/src-ts/plugins/zcode/index.js": "fb71c4eba093432142a8c8401c767b85a134be4226ab284775ab7819e8a5bacb",
+      "plugin.json": "dcce5af657aa71585794f301052ce529b54b1e81d6902542a508fd05c0e645da"
+    }
+  },
+  {
+    "name": "agent-bridge-dsh",
+    "version": "1.0.19",
+    "files": {
+      "README.md": "0e44d9385f62d4cdc7d26835dcb42b6d63274353f4ff7d5b4aceb0843e0cd7e6",
+      "config.schema.json": "c78d61fbbc7f5c2b19d6de901b1fbd0379bd04c29a415428d4cc1cb8c360bfba",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/dsh-agent.js": "637d7978a67963e19cdacc3e308150dfd4837886ef53a34cd6bfa8873aacad45",
+      "dist/src-ts/dsh-paths.js": "617cc3d3a0a8dc2b40bbd59d32aae6084063e70a18aa31025685483e5650a4d3",
+      "dist/src-ts/headless-account.patch.yml": "4f29e118c7460b2afc9b2f8ed6677e64a3fe6dadb9bd9ac8a8197bb9e4c0e133",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/desktop-launch.js": "29d52582d6726499415191e7d5466b594563f769fcf7dfdb495333c4a8aa8a0a",
+      "dist/src-ts/plugins/dsh/ability/index.js": "bb0e02f06df96819a5528775d08b35cd778087080afe2730c4a3064578d6fd7c",
+      "dist/src-ts/plugins/dsh/cdp-client.js": "4bbf49b94fd338d43980a71dc71b95e9f2afbfb3951243fddc5e561848bba293",
+      "dist/src-ts/plugins/dsh/index.js": "5900b0a24aee1e94dcd65ddc6e069c9da218a1126725bc50e680e642da68ef4f",
+      "dist/src-ts/plugins/dsh/session-history.js": "c7919811116fd7e4570955408118aad18f82e46e4cc22702bb333715a0948bba",
+      "dist/src-ts/plugins/qwenwork/openai-adapter.js": "1664f3ef621b305f8fc966ef5622f0a073682d561b2c177d59c20fda793fc2cb",
+      "plugin.json": "256b5a293d1fd51ab89b88f34882db4a300855e49e0222c821807b5f5bf0aa33"
+    }
+  }
+]

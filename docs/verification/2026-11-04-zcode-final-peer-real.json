@@ -1,0 +1,32 @@
+{
+  "startedAt": "2026-11-04T01:07:46.924Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "zcode",
+      "aid": "zcode246.agentid.cn",
+      "startedAt": "2026-11-04T01:07:47.605Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T01:08:00.305Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_ZCODE_1793754467607",
+          "reply": "MAB_ZCODE_1793754467607",
+          "thread": "mab-release-20261104-zcode-69f520ad-64bb-4e8c-a394-839d0a23b77c",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T01:08:04.335Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_ZCODE_1793754467607",
+          "thread": "mab-release-20261104-zcode-69f520ad-64bb-4e8c-a394-839d0a23b77c",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T01:08:04.336Z"
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-04T01:08:04.354Z"
+}

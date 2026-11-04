@@ -1,0 +1,124 @@
+{
+  "startedAt": "2026-11-04T00:55:48.559Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "workbuddy",
+      "aid": "209530905.agentid.cn",
+      "startedAt": "2026-11-04T00:55:49.183Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T00:56:08.256Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_1793753749185",
+          "reply": "MAB_WORKBUDDY_1793753749185",
+          "thread": "mab-release-20261104-workbuddy-d9c04f1a-4e1a-48cf-ac2b-bdcc4469afd6",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T00:56:14.782Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_WORKBUDDY_1793753749185",
+          "thread": "mab-release-20261104-workbuddy-d9c04f1a-4e1a-48cf-ac2b-bdcc4469afd6",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T00:56:14.783Z"
+    },
+    {
+      "id": "qwenwork",
+      "aid": "qw246.agentid.cn",
+      "startedAt": "2026-11-04T00:56:14.783Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T00:56:46.345Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_1793753774783",
+          "reply": "MAB_QWENWORK_1793753774783",
+          "thread": "mab-release-20261104-qwenwork-03152141-93e1-436b-949b-7adbff2ddd21",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T00:57:00.369Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_QWENWORK_1793753774783",
+          "thread": "mab-release-20261104-qwenwork-03152141-93e1-436b-949b-7adbff2ddd21",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T00:57:00.370Z"
+    },
+    {
+      "id": "zcode",
+      "aid": "zcode246.agentid.cn",
+      "startedAt": "2026-11-04T00:57:00.371Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T00:57:21.053Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_ZCODE_1793753820371",
+          "reply": "MAB_ZCODE_1793753820371",
+          "thread": "mab-release-20261104-zcode-cf102048-3a1e-494a-ba6e-95c47187bd1d",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T00:57:25.082Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_ZCODE_1793753820371",
+          "thread": "mab-release-20261104-zcode-cf102048-3a1e-494a-ba6e-95c47187bd1d",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T00:57:25.083Z"
+    },
+    {
+      "id": "dsh",
+      "aid": "dshfor246.agentid.cn",
+      "startedAt": "2026-11-04T00:57:25.083Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T00:57:28.618Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DSH_1793753845084",
+          "reply": "MAB_DSH_1793753845084",
+          "thread": "mab-release-20261104-dsh-e5b06389-143f-41f5-95e9-65e77b24bb0f",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T00:57:31.139Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_DSH_1793753845084",
+          "thread": "mab-release-20261104-dsh-e5b06389-143f-41f5-95e9-65e77b24bb0f",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T00:57:31.140Z"
+    },
+    {
+      "id": "personal-assistant",
+      "aid": "pa246.agentid.cn",
+      "startedAt": "2026-11-04T00:57:31.141Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T00:57:46.212Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_PERSONAL_ASSISTANT_1793753851141",
+          "reply": "MAB_PERSONAL_ASSISTANT_1793753851141",
+          "thread": "mab-release-20261104-personal-assistant-9a7dd296-aaee-47ac-aac7-2adaadebce50",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T00:57:56.742Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_PERSONAL_ASSISTANT_1793753851141",
+          "thread": "mab-release-20261104-personal-assistant-9a7dd296-aaee-47ac-aac7-2adaadebce50",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T00:57:56.743Z"
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-04T00:57:56.757Z"
+}

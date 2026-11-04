@@ -1,0 +1,61 @@
+{
+  "checkedAt": "2026-11-04T01:19:51.868226+00:00",
+  "packages": [
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.16",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.44",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.8",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    },
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.30",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.40",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.19",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    },
+    {
+      "name": "agent-bridge-zcode",
+      "version": "1.0.12",
+      "latestVerified": true,
+      "npmViewVerified": true,
+      "tarballVerified": true,
+      "tagVerified": true
+    }
+  ]
+}

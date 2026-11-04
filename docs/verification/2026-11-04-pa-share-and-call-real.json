@@ -1,0 +1,44 @@
+{
+  "startedAt": "2026-11-04T00:59:51.558Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "pa-share",
+      "aid": "pa246.agentid.cn",
+      "command": "/assistant skill share personal/mab-release-20261104",
+      "expected": "\"shared\":\"mab-release-20261104\"",
+      "startedAt": "2026-11-04T00:59:52.222Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T00:59:57.363Z",
+          "task": "/assistant skill share personal/mab-release-20261104",
+          "reply": "{\"shared\":\"mab-release-20261104\"}",
+          "thread": "mab-release-20261104-pa-share-baf7a2d1-26f8-421c-8e21-e91f3c06050e",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T00:59:57.364Z"
+    },
+    {
+      "id": "pa-call-workbuddy",
+      "aid": "pa246.agentid.cn",
+      "command": "/assistant agent call workbuddy 只回复这个代码：$MARKER",
+      "startedAt": "2026-11-04T00:59:57.364Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T01:00:07.390Z",
+          "task": "/assistant agent call workbuddy 只回复这个代码：MAB_PA_CALL_WORKBUDDY_1793753997365",
+          "reply": "MAB_PA_CALL_WORKBUDDY_1793753997365",
+          "thread": "mab-release-20261104-pa-call-workbuddy-d2dfcc09-27a5-4799-8c96-a009f7ffcdd3",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T01:00:07.390Z"
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-04T01:00:07.410Z"
+}

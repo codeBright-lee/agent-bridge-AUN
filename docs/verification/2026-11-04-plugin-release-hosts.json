@@ -1,0 +1,494 @@
+[
+  {
+    "at": "2026-11-04T01:23:46.871Z",
+    "readOnly": true,
+    "core": {
+      "packageName": "mu-agent-bridge",
+      "currentVersion": "1.0.80",
+      "latestVersion": "1.0.79",
+      "state": "latest",
+      "checkedAt": "2026-11-04T01:20:28.154Z"
+    },
+    "plugins": [
+      {
+        "name": "agent-bridge-abweb",
+        "expectedVersion": "1.0.16",
+        "installed": true,
+        "id": "abweb",
+        "version": "1.0.16",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-abweb",
+          "currentVersion": "1.0.16",
+          "latestVersion": "1.0.16",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:28.369Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+        "verifiedFiles": 11,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-aun",
+        "expectedVersion": "1.0.44",
+        "installed": true,
+        "id": "aun",
+        "version": "1.0.44",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.44",
+          "latestVersion": "1.0.44",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:28.186Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+        "verifiedFiles": 18,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-pa",
+        "expectedVersion": "1.0.8",
+        "installed": true,
+        "id": "personal-assistant",
+        "version": "1.0.8",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-pa",
+          "currentVersion": "1.0.8",
+          "latestVersion": "1.0.8",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:27.600Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa",
+        "verifiedFiles": 20,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "expectedVersion": "1.0.30",
+        "installed": true,
+        "id": "qwenwork",
+        "version": "1.0.30",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-qwenwork",
+          "currentVersion": "1.0.30",
+          "latestVersion": "1.0.30",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:27.647Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+        "verifiedFiles": 13,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "expectedVersion": "1.1.40",
+        "installed": true,
+        "id": "workbuddy",
+        "version": "1.1.40",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-workbuddy",
+          "currentVersion": "1.1.40",
+          "latestVersion": "1.1.40",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:28.219Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+        "verifiedFiles": 14,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-zcode",
+        "expectedVersion": "1.0.12",
+        "installed": true,
+        "id": "zcode",
+        "version": "1.0.12",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-zcode",
+          "currentVersion": "1.0.12",
+          "latestVersion": "1.0.12",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:28.022Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode",
+        "verifiedFiles": 17,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "expectedVersion": "1.0.19",
+        "installed": true,
+        "id": "dsh",
+        "version": "1.0.19",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-dsh",
+          "currentVersion": "1.0.19",
+          "latestVersion": "1.0.19",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:20:28.477Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+        "verifiedFiles": 15,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      }
+    ],
+    "host": "246"
+  },
+  {
+    "at": "2026-11-04T01:23:47.031Z",
+    "readOnly": true,
+    "core": {
+      "packageName": "mu-agent-bridge",
+      "currentVersion": "1.0.79",
+      "latestVersion": "1.0.79",
+      "state": "latest",
+      "checkedAt": "2026-11-04T01:21:27.255Z"
+    },
+    "plugins": [
+      {
+        "name": "agent-bridge-abweb",
+        "expectedVersion": "1.0.16",
+        "installed": true,
+        "id": "abweb",
+        "version": "1.0.16",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-abweb",
+          "currentVersion": "1.0.16",
+          "latestVersion": "1.0.16",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:21:22.154Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+        "verifiedFiles": 11,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-aun",
+        "expectedVersion": "1.0.44",
+        "installed": true,
+        "id": "aun",
+        "version": "1.0.44",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.44",
+          "latestVersion": "1.0.44",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:21:37.236Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+        "verifiedFiles": 18,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-pa",
+        "expectedVersion": "1.0.8",
+        "installed": true,
+        "id": "personal-assistant",
+        "version": "1.0.8",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-pa",
+          "currentVersion": "1.0.8",
+          "latestVersion": "1.0.8",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:21:21.953Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa",
+        "verifiedFiles": 20,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "expectedVersion": "1.0.30",
+        "installed": true,
+        "id": "qwenwork",
+        "version": "1.0.30",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-qwenwork",
+          "currentVersion": "1.0.30",
+          "latestVersion": "1.0.30",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:21:21.929Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+        "verifiedFiles": 13,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "expectedVersion": "1.1.40",
+        "installed": true,
+        "id": "workbuddy",
+        "version": "1.1.40",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-workbuddy",
+          "currentVersion": "1.1.40",
+          "latestVersion": "1.1.40",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:21:22.120Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+        "verifiedFiles": 14,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-zcode",
+        "expectedVersion": "1.0.12",
+        "installed": true,
+        "id": "zcode",
+        "version": "1.0.8",
+        "status": "failed",
+        "error": "未找到 ZCode.exe，请检查开始菜单安装记录或配置 executablePath",
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-zcode",
+          "currentVersion": "1.0.8",
+          "latestVersion": "1.0.12",
+          "state": "update-available",
+          "checkedAt": "2026-11-04T01:21:36.938Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-bridge\\plugins\\zcode"
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "expectedVersion": "1.0.19",
+        "installed": true,
+        "id": "dsh",
+        "version": "1.0.19",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-dsh",
+          "currentVersion": "1.0.19",
+          "latestVersion": "1.0.19",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:22:27.899Z"
+        },
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+        "verifiedFiles": 15,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      }
+    ],
+    "host": "225"
+  },
+  {
+    "at": "2026-11-04T01:23:46.350Z",
+    "readOnly": true,
+    "core": {
+      "packageName": "mu-agent-bridge",
+      "currentVersion": "1.0.79",
+      "latestVersion": "1.0.79",
+      "state": "latest",
+      "checkedAt": "2026-11-04T01:22:31.148Z"
+    },
+    "plugins": [
+      {
+        "name": "agent-bridge-abweb",
+        "expectedVersion": "1.0.16",
+        "installed": true,
+        "id": "abweb",
+        "version": "1.0.16",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-abweb",
+          "currentVersion": "1.0.16",
+          "latestVersion": "1.0.16",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:22:31.199Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+        "verifiedFiles": 11,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-aun",
+        "expectedVersion": "1.0.44",
+        "installed": true,
+        "id": "aun",
+        "version": "1.0.44",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-aun",
+          "currentVersion": "1.0.44",
+          "latestVersion": "1.0.44",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:22:31.223Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+        "verifiedFiles": 18,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-pa",
+        "expectedVersion": "1.0.8",
+        "installed": true,
+        "id": "personal-assistant",
+        "version": "1.0.8",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-pa",
+          "currentVersion": "1.0.8",
+          "latestVersion": "1.0.8",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:22:31.274Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa",
+        "verifiedFiles": 20,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      },
+      {
+        "name": "agent-bridge-qwenwork",
+        "expectedVersion": "1.0.30",
+        "installed": true,
+        "id": "qwenwork",
+        "version": "1.0.28",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-qwenwork",
+          "currentVersion": "1.0.28",
+          "latestVersion": "1.0.30",
+          "state": "update-available",
+          "checkedAt": "2026-11-04T01:22:32.287Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+      },
+      {
+        "name": "agent-bridge-workbuddy",
+        "expectedVersion": "1.1.40",
+        "installed": true,
+        "id": "workbuddy",
+        "version": "1.1.36",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-workbuddy",
+          "currentVersion": "1.1.36",
+          "latestVersion": "1.1.40",
+          "state": "update-available",
+          "checkedAt": "2026-11-04T01:22:31.436Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+      },
+      {
+        "name": "agent-bridge-zcode",
+        "expectedVersion": "1.0.12",
+        "installed": true,
+        "id": "zcode",
+        "version": "1.0.8",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-zcode",
+          "currentVersion": "1.0.8",
+          "latestVersion": "1.0.12",
+          "state": "update-available",
+          "checkedAt": "2026-11-04T01:22:31.283Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+      },
+      {
+        "name": "agent-bridge-dsh",
+        "expectedVersion": "1.0.19",
+        "installed": true,
+        "id": "dsh",
+        "version": "1.0.19",
+        "status": "ready",
+        "error": null,
+        "trusted": true,
+        "autoUpdate": true,
+        "versionStatus": {
+          "packageName": "agent-bridge-dsh",
+          "currentVersion": "1.0.19",
+          "latestVersion": "1.0.19",
+          "state": "latest",
+          "checkedAt": "2026-11-04T01:22:31.464Z"
+        },
+        "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+        "verifiedFiles": 15,
+        "mismatches": [],
+        "releaseFilesVerified": true
+      }
+    ],
+    "host": "141"
+  }
+]

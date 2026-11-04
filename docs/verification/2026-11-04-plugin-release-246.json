@@ -1,0 +1,160 @@
+{
+  "at": "2026-11-04T01:08:38.468Z",
+  "host": "192.168.31.246",
+  "checked": [
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.16",
+      "status": "ready",
+      "verifiedFiles": 11,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.44",
+      "status": "ready",
+      "verifiedFiles": 18,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.8",
+      "status": "ready",
+      "verifiedFiles": 20,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa"
+    },
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.30",
+      "status": "ready",
+      "verifiedFiles": 13,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.40",
+      "status": "ready",
+      "verifiedFiles": 14,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+    },
+    {
+      "name": "agent-bridge-zcode",
+      "version": "1.0.12",
+      "status": "ready",
+      "verifiedFiles": 17,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.19",
+      "status": "ready",
+      "verifiedFiles": 15,
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh"
+    }
+  ],
+  "zcodeUpgrade": {
+    "at": "2026-11-04T01:06:27.004Z",
+    "version": "1.0.12",
+    "status": "ready",
+    "before": [
+      {
+        "ProcessId": 9504,
+        "ParentProcessId": 13852,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 2060,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 14384,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 6228,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 3288,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 7636,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      }
+    ],
+    "after": [
+      {
+        "ProcessId": 9504,
+        "ParentProcessId": 13852,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 2060,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 14384,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 6228,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 3288,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 7636,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 6356,
+        "ParentProcessId": 9504,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 7688,
+        "ParentProcessId": 7636,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 15596,
+        "ParentProcessId": 7688,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 3828,
+        "ParentProcessId": 7688,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 7572,
+        "ParentProcessId": 7688,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 8160,
+        "ParentProcessId": 7688,
+        "Name": "ZCode.exe"
+      },
+      {
+        "ProcessId": 16480,
+        "ParentProcessId": 7688,
+        "Name": "ZCode.exe"
+      }
+    ],
+    "allPreviousProcessesPreserved": true
+  }
+}

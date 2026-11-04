@@ -1,0 +1,79 @@
+[
+  {
+    "name": "agent-bridge-abweb",
+    "version": "1.0.16",
+    "integrity": "sha512-JBZpPGw84x67kjVLG4/roueb0kKABAoybX/dgjgGFhWf2pD0tkGPJUkOuWDdo1HLaT7wg/F/sU/nwWWLc5UAgA==",
+    "filename": "agent-bridge-abweb-1.0.16.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:04:31.500Z",
+    "sourceCommit": "1bd75b84a7443c469b66d344dacb174a4c35c234",
+    "tag": "agent-bridge-abweb@1.0.16"
+  },
+  {
+    "name": "agent-bridge-aun",
+    "version": "1.0.44",
+    "integrity": "sha512-NUp0V+1c7FvZYuw6MhZ1AVqNn+9V4kYRZZqX1462zKfQAqKJ/3I062sa3NmbfZ+eWM/fS1j4kpR11Z26XZ1XdA==",
+    "filename": "agent-bridge-aun-1.0.44.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:10:01.613Z",
+    "sourceCommit": "1bd75b84a7443c469b66d344dacb174a4c35c234",
+    "tag": "agent-bridge-aun@1.0.44"
+  },
+  {
+    "name": "agent-bridge-pa",
+    "version": "1.0.8",
+    "integrity": "sha512-gtNS/gfyrgNAj5XdoQIUrSTHG/+GlBEZgenhVux8K0EMMnP2KBZE0iggOWdG+BKO4LGKJrI/KCam41FnSvYG4g==",
+    "filename": "agent-bridge-pa-1.0.8.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:11:52.601Z",
+    "sourceCommit": "1bd75b84a7443c469b66d344dacb174a4c35c234",
+    "tag": "agent-bridge-pa@1.0.8"
+  },
+  {
+    "name": "agent-bridge-qwenwork",
+    "version": "1.0.30",
+    "integrity": "sha512-QbKFWbxMNY4ZE7ZYcur35L5Y6L3zg6hGGTf8nEmCHRKvZ4diEpQHh36j6GDXZEKv75AP4MfC2FRk0/U0J26cOQ==",
+    "filename": "agent-bridge-qwenwork-1.0.30.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:13:17.673Z",
+    "sourceCommit": "1bd75b84a7443c469b66d344dacb174a4c35c234",
+    "tag": "agent-bridge-qwenwork@1.0.30"
+  },
+  {
+    "name": "agent-bridge-workbuddy",
+    "version": "1.1.40",
+    "integrity": "sha512-pwNUP1zLxiBD8+7X9sCBLtFKuOuRf4xOOpxIB1ZNMnbmUKJ2oD5gQz9smFyTQkeOcw7Zj2Hc83ae/0RHYNK0rw==",
+    "filename": "agent-bridge-workbuddy-1.1.40.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:14:22.979Z",
+    "sourceCommit": "1bd75b84a7443c469b66d344dacb174a4c35c234",
+    "tag": "agent-bridge-workbuddy@1.1.40"
+  },
+  {
+    "name": "agent-bridge-dsh",
+    "version": "1.0.19",
+    "integrity": "sha512-LWQ0q7c28wtUlfNXi+9iv7f36sxJuxzBOPZ3qtKEr4ynQCATYnpLb+jvXO3VvP3lKjuDQRNcJQjJbAkKkI6uew==",
+    "filename": "agent-bridge-dsh-1.0.19.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:16:39.675Z",
+    "sourceCommit": "1bd75b84a7443c469b66d344dacb174a4c35c234",
+    "tag": "agent-bridge-dsh@1.0.19"
+  },
+  {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.12",
+    "integrity": "sha512-MACEMVbedQ4jBQu/F3xoCcEIyeGUgtC0vYCFxmFMrHFju+0EY4zL7cdvpJUd56V8zQ4LCKWf3hd6cMPvzQ4kNg==",
+    "filename": "agent-bridge-zcode-1.0.12.tgz",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "publishedAt": "2026-11-04T01:18:32.349Z",
+    "sourceCommit": "d2ad59ccae79c5686d56a099d5e979f42d5122dc",
+    "tag": "agent-bridge-zcode@1.0.12"
+  }
+]

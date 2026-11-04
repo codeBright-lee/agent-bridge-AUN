@@ -45,7 +45,7 @@ const { pathToFileURL } = require("node:url");
       try {
         const thread = "mab-release-20261104-" + item.id + "-" + randomUUID();
         const marker = "MAB_" + item.id.replace(/-/g, "_").toUpperCase() + "_" + Date.now();
-        const tasks = item.command ? [{ text: item.command.replaceAll("$MARKER", marker), check: text => text.includes(marker) }] : [
+        const tasks = item.command ? [{ text: item.command.replaceAll("$MARKER", marker), check: text => text.includes(item.expected ?? marker) }] : [
           { text: "这是通信验收，只回复以下代码，后续在本话题记住它：" + marker, check: text => text.includes(marker) },
           { text: "上一条要求你记住的验收代码是什么？只回复代码。", check: text => text.includes(marker) },
         ];
