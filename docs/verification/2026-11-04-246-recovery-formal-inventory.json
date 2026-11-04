@@ -1,0 +1,24 @@
+{
+  "checkedAt": "2026-11-04T02:46:20.639Z",
+  "host": "molian@192.168.31.246",
+  "plugins": [
+    {
+      "id": "zcode",
+      "version": "1.0.13",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode",
+      "officialSource": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.13.tgz",
+      "comparedFiles": 18,
+      "mismatches": []
+    },
+    {
+      "id": "doubao",
+      "version": "1.0.39",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+      "officialSource": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.39.tgz",
+      "comparedFiles": 248,
+      "mismatches": []
+    }
+  ]
+}

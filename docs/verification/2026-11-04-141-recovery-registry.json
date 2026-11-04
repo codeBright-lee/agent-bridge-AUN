@@ -1,0 +1,62 @@
+[
+  {
+    "name": "agent-bridge-qwenwork",
+    "version": "1.0.31",
+    "filename": "agent-bridge-qwenwork-1.0.31.tgz",
+    "integrity": "sha512-4kKk+C+WmjaPzAqR1U905pnCdElsUXcewFkiHO2BRwTOFW9JtMQcvaEd+a/aFIe7p8nXGNYSmnec9KWaIrq/Ng==",
+    "shasum": "3f8f63b15e493bd2ae39b9ae985f15ac9b624d6d",
+    "size": 32853,
+    "latest": "1.0.31",
+    "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.31.tgz",
+    "publishedAt": "2026-11-04T02:38:22.503Z",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "sourceCommit": "8b68df82ef29064a2787012fb41d6e58db5e4e2e",
+    "tag": "agent-bridge-qwenwork@1.0.31"
+  },
+  {
+    "name": "agent-bridge-workbuddy",
+    "version": "1.1.41",
+    "filename": "agent-bridge-workbuddy-1.1.41.tgz",
+    "integrity": "sha512-IrY96kJwuE9/C05SsC5HgoFEibERzn4LPpZTwTt1EeSUX16aYbz/km14zNh2g7bx/E5vOtr6xnAMOyaFsjGb2g==",
+    "shasum": "69fe462fb9903aaee24a72057b715a14e3442c39",
+    "size": 39237,
+    "latest": "1.1.41",
+    "tarball": "https://registry.npmjs.org/agent-bridge-workbuddy/-/agent-bridge-workbuddy-1.1.41.tgz",
+    "publishedAt": "2026-11-04T02:40:36.441Z",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "sourceCommit": "8b68df82ef29064a2787012fb41d6e58db5e4e2e",
+    "tag": "agent-bridge-workbuddy@1.1.41"
+  },
+  {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.13",
+    "filename": "agent-bridge-zcode-1.0.13.tgz",
+    "integrity": "sha512-yTU8H8ElaPREC/6uiIfKkdTyeDnNaTLKFjqZK68skmUbnk9+ZhTVHbrc9C2B6UOrVhv6q4JJTEpb3LoIeEh63A==",
+    "shasum": "7b3629dd96481e38054f6e5a554743227b9681c3",
+    "size": 48458,
+    "latest": "1.0.13",
+    "tarball": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.13.tgz",
+    "publishedAt": "2026-11-04T02:39:46.532Z",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "sourceCommit": "8b68df82ef29064a2787012fb41d6e58db5e4e2e",
+    "tag": "agent-bridge-zcode@1.0.13"
+  },
+  {
+    "name": "agent-bridge-doubao",
+    "version": "1.0.39",
+    "filename": "agent-bridge-doubao-1.0.39.tgz",
+    "integrity": "sha512-m7TrY18p0ShvQx+uuyABmCQ8hT2pr/fgfOTQ/kjj0M624a4HV6kPdgAVCXU02j6IHEZb27jTq8np4MOPgbjr6g==",
+    "shasum": "2a4884284eb4074d00290bc2945aca2a1f802ab9",
+    "size": 158738,
+    "latest": "1.0.39",
+    "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.39.tgz",
+    "publishedAt": "2026-11-04T02:41:10.104Z",
+    "registryVerified": true,
+    "installedFromRegistry": true,
+    "sourceCommit": "8b68df82ef29064a2787012fb41d6e58db5e4e2e",
+    "tag": "agent-bridge-doubao@1.0.39"
+  }
+]

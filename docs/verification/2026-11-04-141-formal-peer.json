@@ -1,0 +1,101 @@
+{
+  "startedAt": "2026-11-04T02:43:21.403Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "qwenwork",
+      "aid": "qwenbg.agentid.cn",
+      "startedAt": "2026-11-04T02:43:22.062Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:43:47.382Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_1793760202064",
+          "reply": "MAB_QWENWORK_1793760202064",
+          "thread": "mab-release-20261104-qwenwork-82225132-c59e-422a-8aaa-17717a2ed130",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:44:05.913Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_QWENWORK_1793760202064",
+          "thread": "mab-release-20261104-qwenwork-82225132-c59e-422a-8aaa-17717a2ed130",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:44:05.914Z"
+    },
+    {
+      "id": "workbuddy",
+      "aid": "workassists.agentid.cn",
+      "startedAt": "2026-11-04T02:44:05.915Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:44:20.953Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_1793760245915",
+          "reply": "MAB_WORKBUDDY_1793760245915",
+          "thread": "mab-release-20261104-workbuddy-1219cf63-fb8d-43cc-bd5c-72b5a3b2a7da",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:44:25.479Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_WORKBUDDY_1793760245915",
+          "thread": "mab-release-20261104-workbuddy-1219cf63-fb8d-43cc-bd5c-72b5a3b2a7da",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:44:25.480Z"
+    },
+    {
+      "id": "zcode",
+      "aid": "zcode-lih.agentid.cn",
+      "startedAt": "2026-11-04T02:44:25.480Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:44:47.033Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_ZCODE_1793760265481",
+          "reply": "MAB_ZCODE_1793760265481",
+          "thread": "mab-release-20261104-zcode-404c9167-a805-4307-874e-9fad1060d0d3",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:44:55.574Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_ZCODE_1793760265481",
+          "thread": "mab-release-20261104-zcode-404c9167-a805-4307-874e-9fad1060d0d3",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:44:55.576Z"
+    },
+    {
+      "id": "doubao",
+      "aid": "doubao-lih.agentid.cn",
+      "startedAt": "2026-11-04T02:44:55.578Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:45:04.127Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DOUBAO_1793760295578",
+          "reply": "MAB_DOUBAO_1793760295578",
+          "thread": "mab-release-20261104-doubao-14005c12-daef-4376-85e3-c049572f7782",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:45:09.652Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_DOUBAO_1793760295578",
+          "thread": "mab-release-20261104-doubao-14005c12-daef-4376-85e3-c049572f7782",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:45:09.653Z"
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-04T02:45:09.666Z"
+}

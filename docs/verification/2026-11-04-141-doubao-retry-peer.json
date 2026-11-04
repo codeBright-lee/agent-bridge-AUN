@@ -1,0 +1,32 @@
+{
+  "startedAt": "2026-11-04T02:38:19.800Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "doubao",
+      "aid": "doubao-lih.agentid.cn",
+      "startedAt": "2026-11-04T02:38:20.494Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:38:26.736Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DOUBAO_1793759900496",
+          "reply": "MAB_DOUBAO_1793759900496",
+          "thread": "mab-release-20261104-doubao-85b93549-2793-44e6-a88d-fcf98ba29a94",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:38:33.262Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_DOUBAO_1793759900496",
+          "thread": "mab-release-20261104-doubao-85b93549-2793-44e6-a88d-fcf98ba29a94",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:38:33.263Z"
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-04T02:38:33.280Z"
+}

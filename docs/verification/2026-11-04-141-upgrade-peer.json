@@ -1,0 +1,73 @@
+{
+  "startedAt": "2026-11-04T02:26:08.551Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "qwenwork",
+      "aid": "qwenbg.agentid.cn",
+      "startedAt": "2026-11-04T02:26:09.258Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:26:32.441Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_1793759169261",
+          "reply": "MAB_QWENWORK_1793759169261",
+          "thread": "mab-release-20261104-qwenwork-98f4d408-2ffe-47ad-a075-be9433a4538b",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:26:46.970Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_QWENWORK_1793759169261",
+          "thread": "mab-release-20261104-qwenwork-98f4d408-2ffe-47ad-a075-be9433a4538b",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:26:46.971Z"
+    },
+    {
+      "id": "workbuddy",
+      "aid": "workassists.agentid.cn",
+      "startedAt": "2026-11-04T02:26:46.972Z",
+      "steps": [
+        {
+          "sentAt": "2026-11-04T02:27:07.618Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_1793759206972",
+          "reply": "MAB_WORKBUDDY_1793759206972",
+          "thread": "mab-release-20261104-workbuddy-1fc1a7c2-4377-452f-9ac6-28b43ddbb4a8",
+          "encrypted": true
+        },
+        {
+          "sentAt": "2026-11-04T02:27:11.153Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_WORKBUDDY_1793759206972",
+          "thread": "mab-release-20261104-workbuddy-1fc1a7c2-4377-452f-9ac6-28b43ddbb4a8",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T02:27:11.154Z"
+    },
+    {
+      "id": "zcode",
+      "aid": "zcode-lih.agentid.cn",
+      "startedAt": "2026-11-04T02:27:11.154Z",
+      "steps": [],
+      "ok": false,
+      "error": "消息处理失败：ZCODE_TASK_FAILED：向 ZCode 提交任务（尚未确认发送，请勿重复提交）失败：ZCode 发送按钮未就绪（ZCODE_TASK_FAILED）；原因：ZCode 发送按钮未就绪",
+      "finishedAt": "2026-11-04T02:27:48.731Z"
+    },
+    {
+      "id": "doubao",
+      "aid": "doubao-lih.agentid.cn",
+      "startedAt": "2026-11-04T02:27:48.732Z",
+      "steps": [],
+      "ok": false,
+      "error": "消息处理失败：DOUBAO_STREAM_FAILED：等待豆包平台流式响应（CDP 提交已完成）失败：豆包本地电脑环境未就绪，请在当前桌面登录态中检查本地电脑功能（DOUBAO_STREAM_FAILED）；原因：豆包本地电脑环境未就绪，请在当前桌面登录态中检查本地电脑功能",
+      "finishedAt": "2026-11-04T02:27:50.277Z"
+    }
+  ],
+  "ok": false,
+  "finishedAt": "2026-11-04T02:27:50.297Z"
+}

@@ -1,0 +1,260 @@
+{
+  "checkedAt": "2026-11-04T02:43:29.295Z",
+  "host": "m2lih@100.98.44.120",
+  "core": {
+    "packageName": "mu-agent-bridge",
+    "currentVersion": "1.0.79",
+    "latestVersion": "1.0.79",
+    "state": "latest",
+    "checkedAt": "2026-11-04T02:43:26.408Z"
+  },
+  "updatePolicy": {
+    "mode": "auto-install"
+  },
+  "plugins": [
+    {
+      "id": "chatgpt",
+      "packageName": "agent-bridge-chatgpt",
+      "version": "1.0.13",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Local\\nvm\\v22.22.0\\node_modules\\mu-agent-bridge\\plugins\\chatgpt",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-chatgpt",
+        "currentVersion": "1.0.13",
+        "latestVersion": "1.0.13",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.735Z"
+      },
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "claude-cli",
+      "packageName": "agent-bridge-claude-cli",
+      "version": "1.0.3",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-claude-cli\\node_modules\\agent-bridge-claude-cli",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-claude-cli",
+        "currentVersion": "1.0.3",
+        "latestVersion": "1.0.3",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:26.666Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-claude-cli/-/agent-bridge-claude-cli-1.0.3.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "codex-cli",
+      "packageName": "agent-bridge-codex-cli",
+      "version": "1.0.3",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-codex-cli\\node_modules\\agent-bridge-codex-cli",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-codex-cli",
+        "currentVersion": "1.0.3",
+        "latestVersion": "1.0.3",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.546Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-codex-cli/-/agent-bridge-codex-cli-1.0.3.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "feishu",
+      "packageName": "agent-bridge-feishu",
+      "version": "1.0.8",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-feishu\\node_modules\\agent-bridge-feishu",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-feishu",
+        "currentVersion": "1.0.8",
+        "latestVersion": "1.0.8",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.009Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-feishu/-/agent-bridge-feishu-1.0.8.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "abweb",
+      "packageName": "agent-bridge-abweb",
+      "version": "1.0.16",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-abweb",
+        "currentVersion": "1.0.16",
+        "latestVersion": "1.0.16",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:26.762Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-abweb/-/agent-bridge-abweb-1.0.16.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "aun",
+      "packageName": "agent-bridge-aun",
+      "version": "1.0.44",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-aun",
+        "currentVersion": "1.0.44",
+        "latestVersion": "1.0.44",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.525Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.44.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "personal-assistant",
+      "packageName": "agent-bridge-pa",
+      "version": "1.0.8",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-pa",
+        "currentVersion": "1.0.8",
+        "latestVersion": "1.0.8",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.297Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-pa/-/agent-bridge-pa-1.0.8.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "dsh",
+      "packageName": "agent-bridge-dsh",
+      "version": "1.0.19",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-dsh",
+        "currentVersion": "1.0.19",
+        "latestVersion": "1.0.19",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:26.634Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-dsh/-/agent-bridge-dsh-1.0.19.tgz",
+      "comparedFiles": 0,
+      "fileMismatches": []
+    },
+    {
+      "id": "qwenwork",
+      "packageName": "agent-bridge-qwenwork",
+      "version": "1.0.31",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-qwenwork",
+        "currentVersion": "1.0.31",
+        "latestVersion": "1.0.31",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.431Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.31.tgz",
+      "comparedFiles": 14,
+      "fileMismatches": []
+    },
+    {
+      "id": "workbuddy",
+      "packageName": "agent-bridge-workbuddy",
+      "version": "1.1.41",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-workbuddy",
+        "currentVersion": "1.1.41",
+        "latestVersion": "1.1.41",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:28.588Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-workbuddy/-/agent-bridge-workbuddy-1.1.41.tgz",
+      "comparedFiles": 15,
+      "fileMismatches": []
+    },
+    {
+      "id": "zcode",
+      "packageName": "agent-bridge-zcode",
+      "version": "1.0.13",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-zcode",
+        "currentVersion": "1.0.13",
+        "latestVersion": "1.0.13",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:27.584Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.13.tgz",
+      "comparedFiles": 18,
+      "fileMismatches": []
+    },
+    {
+      "id": "doubao",
+      "packageName": "agent-bridge-doubao",
+      "version": "1.0.39",
+      "status": "ready",
+      "path": "C:\\Users\\M2LIH\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+      "trusted": true,
+      "autoUpdate": true,
+      "versionStatus": {
+        "packageName": "agent-bridge-doubao",
+        "currentVersion": "1.0.39",
+        "latestVersion": "1.0.39",
+        "state": "latest",
+        "checkedAt": "2026-11-04T02:43:26.722Z"
+      },
+      "officialSource": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.39.tgz",
+      "comparedFiles": 248,
+      "fileMismatches": []
+    }
+  ],
+  "processes": [
+    {
+      "Id": 36888,
+      "ProcessName": "QwenWorkCN",
+      "StartTime": "/Date(1793755088847)/"
+    },
+    {
+      "Id": 29444,
+      "ProcessName": "WorkBuddy",
+      "StartTime": "/Date(1793670703094)/"
+    },
+    {
+      "Id": 24912,
+      "ProcessName": "ZCode",
+      "StartTime": "/Date(1793755357934)/"
+    }
+  ]
+}
