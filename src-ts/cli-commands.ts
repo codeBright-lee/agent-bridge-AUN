@@ -10,8 +10,8 @@ interface PluginEntry { id: string; version: string; displayName: string; status
 interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; host?: string; readSecret?: (prompt: string) => Promise<string>; }
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
-const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "ability", "fs", "help"]);
-export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add workbuddy <path> --name <名称>\n      mab fs <命令> [参数...] [--as <aid>] [--json]\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
+const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "ability", "fs", "directory", "help"]);
+export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add workbuddy <path> --name <名称>\n      mab fs <命令> [参数...] [--as <aid>] [--json]\n      mab directory list|show [参数...] [--self <aid>] [--format json]\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
 
 class CliError extends Error {
   constructor(message: string, readonly exitCode = 1) { super(message); }
@@ -103,6 +103,11 @@ function commandManifest(value: unknown, plugin: string): CommandManifest {
 }
 
 export async function runPluginCommand(id: string, args: string[], port: number, options: ClientOptions = {}): Promise<CliOutput> {
+  if (id === "aun" && ["directory", "repair-owner"].includes(args[0])) {
+    const format = args.indexOf("--format");
+    if (format >= 0 && args[format + 1] === "json") args = [...args.slice(0, format), "--json", ...args.slice(format + 2)];
+    options = { ...options, timeoutMs: options.timeoutMs ?? 60_000 };
+  }
   const extracted = extractOptions(args);
   const json = options.json ?? extracted.json;
   try {
@@ -156,6 +161,10 @@ export async function runPluginCommand(id: string, args: string[], port: number,
 
 export function runAunFsCommand(args: string[], port: number, options: ClientOptions = {}): Promise<CliOutput> {
   return runPluginCommand("aun", ["fs", ...args], port, options);
+}
+
+export function runAunDirectoryCommand(args: string[], port: number, options: ClientOptions = {}): Promise<CliOutput> {
+  return runPluginCommand("aun", ["directory", ...args], port, options);
 }
 
 export async function runCoreHelp(port: number, options: ClientOptions = {}): Promise<CliOutput> {

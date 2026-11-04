@@ -7,12 +7,27 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { controlUrl, resolveLocalControlHost, runAunFsCommand, runCoreHelp, runPluginCommand } from "../src-ts/cli-commands";
+import { controlUrl, resolveLocalControlHost, runAunDirectoryCommand, runAunFsCommand, runCoreHelp, runPluginCommand } from "../src-ts/cli-commands";
 import { ControlServer } from "../src-ts/control-server";
 
 const plugin = { id: "demo", version: "1.2.3", displayName: "示例插件", status: "ready", capabilities: ["cli"] };
 const commands = { protocolVersion: 1, plugin: "demo", version: "1.2.3", commands: [{ name: "list", summary: "列出项目", usage: "mab demo list", examples: ["mab demo list"] }] };
 const commandResponse = { ok: true, message: "已列出", data: ["one"] };
+
+test("directory 快捷入口及 --format json 透传 AUN 插件", async () => {
+  let received: unknown;
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins") return json(response, { plugins: [{ ...plugin, id: "aun" }] });
+    if (request.method === "GET") return json(response, { ...commands, plugin: "aun" });
+    return readBody(request).then(body => { received = JSON.parse(body); json(response, commandResponse); });
+  });
+  try {
+    const result = await runAunDirectoryCommand(["show", "test001.agentid.cn", "--self", "agentrouter.agentid.cn", "--format", "json"], server.port);
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual(JSON.parse(result.stdout), commandResponse);
+    assert.deepEqual(received, { protocolVersion: 1, argv: ["directory", "show", "test001.agentid.cn", "--self", "agentrouter.agentid.cn"] });
+  } finally { await server.close(); }
+});
 
 test("AUN FS CLI 将结构化参数透传给 AUN 插件", async () => {
   let received: unknown;

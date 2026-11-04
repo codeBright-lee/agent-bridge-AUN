@@ -13,7 +13,7 @@ import { BridgeRouter } from "./bridge";
 import { PluginManager } from "./plugin-manager";
 import type { PluginLogger } from "./plugin";
 import { isDaemonCommand } from "./daemon-process";
-import { controlUrl, CORE_HELP, resolveLocalControlHost, runAunFsCommand, runCoreHelp, runPluginCommand } from "./cli-commands";
+import { controlUrl, CORE_HELP, resolveLocalControlHost, runAunDirectoryCommand, runAunFsCommand, runCoreHelp, runPluginCommand } from "./cli-commands";
 import { updateCoreAtStartup } from "./core-updater";
 import { LogStore } from "./log-store";
 import { acquireDaemonLock } from "./daemon-lock";
@@ -371,6 +371,7 @@ async function main(): Promise<number> {
   const result = args[0] === "--help" || args[0] === "help"
     ? await runCoreHelp(address.port, { host: address.host, timeoutMs: 1000 })
     : args[0] === "fs" ? await runAunFsCommand(args.slice(1), address.port, { host: address.host })
+    : args[0] === "directory" ? await runAunDirectoryCommand(args.slice(1), address.port, { host: address.host })
     : await runPluginCommand(args[0], args.slice(1), address.port, { host: address.host });
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);

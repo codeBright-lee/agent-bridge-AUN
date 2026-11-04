@@ -114,7 +114,7 @@ export interface AunFsResult {
 }
 
 export class AunFsError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(readonly code: string, message: string, readonly sdkCode?: string | number) {
     super(message);
     this.name = "AunFsError";
   }
@@ -232,6 +232,22 @@ export async function readAunFsBytes(storage: AunFsStorage, path: string, option
   return data;
 }
 
+export async function readAuthoritativeAunFsBytes(storage: AunFsStorage, path: string, options: { owner: string; maxBytes: number; token?: string }): Promise<Uint8Array> {
+  if (!storage.lowlevel?.call) unsupported("当前 AUN SDK 不支持 authoritative 读取");
+  const raw = record(await storage.lowlevel.call("storage.get_object", compact({ owner_aid: options.owner, bucket: DEFAULT_BUCKET, object_key: path.slice(1), consistency: "authoritative", token: options.token })));
+  if (raw.exists === false || raw.found === false) throw new AunFsError("NOT_FOUND", "AUN FS 对象不存在");
+  if (raw.owner_aid !== options.owner || raw.bucket !== DEFAULT_BUCKET || (raw.object_key ?? (typeof raw.path === "string" ? raw.path.replace(/^\//, "") : undefined)) !== path.slice(1)) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取对象引用不一致");
+  if (!Number.isSafeInteger(raw.version) || Number(raw.version) < 1) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取版本无效");
+  const content = raw.content;
+  if (typeof content !== "string") throw new AunFsError("INVALID_RESPONSE", "authoritative 读取缺少对象内容");
+  if (content.length > Math.ceil(options.maxBytes / 3) * 4 || typeof raw.size_bytes === "number" && raw.size_bytes > options.maxBytes) throw new AunFsError("OUTPUT_LIMIT", "authoritative 读取超过输出预算");
+  const data = new Uint8Array(Buffer.from(content, "base64"));
+  if (Buffer.from(data).toString("base64") !== content) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取内容编码无效");
+  if (!Number.isSafeInteger(raw.size_bytes) || raw.size_bytes !== data.byteLength) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取大小不一致");
+  if (typeof raw.sha256 !== "string" || raw.sha256 !== digest(data)) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取哈希不一致");
+  return data;
+}
+
 async function callPersonal(client: AunFsClient, method: keyof AunFsStorage, parsed: ParsedPath, args: unknown[], extra: Record<string, unknown> = {}): Promise<unknown> {
   const storage = client.storage;
   const fn = requireMethod(storage, method) as (...args: unknown[]) => Promise<unknown>;
@@ -297,19 +313,8 @@ async function executeAunFsRequest(client: AunFsClient, context: AunFsContext, r
       return bytesResult(command, parsed.backend, target, await readAnonymous(parsed.aid, parsed.path));
     }
     if (request.authoritative) {
-      if (!storage?.lowlevel?.call) unsupported("当前 AUN SDK 不支持 authoritative 读取");
-      const raw = record(await storage.lowlevel.call("storage.get_object", compact({ owner_aid: parsed.aid, bucket: DEFAULT_BUCKET, object_key: parsed.path.slice(1), consistency: "authoritative", token: request.token })));
-      if (raw.exists === false || raw.found === false) throw new AunFsError("NOT_FOUND", "AUN FS 对象不存在");
-      if (raw.owner_aid !== parsed.aid || raw.bucket !== DEFAULT_BUCKET || raw.object_key !== parsed.path.slice(1)) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取对象引用不一致");
-      if (!Number.isSafeInteger(raw.version) || Number(raw.version) < 1) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取版本无效");
-      const content = raw.content;
-      if (typeof content !== "string") throw new AunFsError("INVALID_RESPONSE", "authoritative 读取缺少对象内容");
-      if (content.length > Math.ceil((MAX_TEXT_BYTES + 1) / 3) * 4) throw new AunFsError("OUTPUT_LIMIT", "authoritative 读取超过输出预算");
-      const data = new Uint8Array(Buffer.from(content, "base64"));
-      if (Buffer.from(data).toString("base64") !== content) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取内容编码无效");
-      if (!Number.isSafeInteger(raw.size_bytes) || raw.size_bytes !== data.byteLength) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取大小不一致");
-      if (typeof raw.sha256 !== "string" || raw.sha256 !== digest(data)) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取哈希不一致");
-      return bytesResult(command, parsed.backend, target, data);
+      if (!storage) unsupported("当前 AUN SDK 不支持 Storage 读取");
+      return bytesResult(command, parsed.backend, target, await readAuthoritativeAunFsBytes(storage, parsed.path, { owner: parsed.aid, token: request.token, maxBytes: MAX_TEXT_BYTES }));
     }
     if (!storage) unsupported("当前 AUN SDK 不支持 Storage 读取");
     const data = await readAunFsBytes(storage, parsed.path, { owner: parsed.aid, bucket: DEFAULT_BUCKET, token: request.token, maxBytes: MAX_TEXT_BYTES });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AunStorage } from "./attachments";
+import { AunFsError, readAuthoritativeAunFsBytes, type AunFsStorage } from "./fs";
 
 export const OWNER_CONTACTS_PATH = "/data/directories/v2/contacts.json";
 
@@ -86,6 +87,21 @@ function newDirectory(ownerAid: string, now: number): Directory {
     group_total: 0,
     blocked_aids: [],
   };
+}
+
+export async function readOwnerDirectory(storage: AunFsStorage, ownerAid: string): Promise<Directory> {
+  let bytes: Uint8Array;
+  try { bytes = await readAuthoritativeAunFsBytes(storage, OWNER_CONTACTS_PATH, { owner: ownerAid, maxBytes: 128 * 1024 }); }
+  catch (error) {
+    if (error instanceof AunFsError) throw error;
+    const sdkCode = record(error) ? error.stringCode || error.code : undefined;
+    throw new AunFsError(missing(error) ? "DIRECTORY_MISSING" : "DIRECTORY_READ_FAILED", `读取 Owner 名录失败：${error instanceof Error ? error.message : String(error)}`, typeof sdkCode === "string" || typeof sdkCode === "number" ? sdkCode : undefined);
+  }
+  try {
+    const directory: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    validate(directory, ownerAid);
+    return directory;
+  } catch (error) { throw new AunFsError("DIRECTORY_INVALID", `Owner 名录校验失败：${error instanceof Error ? error.message : String(error)}`); }
 }
 
 export async function addOwnerContact(storage: DirectoryStorage, aid: string, ownerAid: string, now = Date.now()): Promise<OwnerDirectorySyncResult> {
