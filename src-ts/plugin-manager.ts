@@ -11,6 +11,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { abortable, AgentError, AgentOperationError } from "./agent";
 import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
+import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
@@ -317,6 +318,21 @@ export class PluginManager {
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
         error: (message, fields) => { this.log("error", message, fields, id); (this.options.logger ?? logger).error(message, fields); },
       };
+      const withAunPeer = async <T>(selfAid: string, work: (port: AunPeerMessagingPort) => Promise<T>): Promise<T> => {
+        if (id !== "personal-assistant") throw new AgentError("仅个人助理可使用 AUN 消息端口");
+        cancellation.signal.throwIfAborted();
+        if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
+        if (typeof config.selfAid !== "string" || config.selfAid !== selfAid) throw new AgentError("AUN 发件身份必须为当前个人助理配置的 selfAid");
+        const aun = this.plugins.get("aun");
+        const aunInstance = aun?.instance;
+        const port = aunInstance?.aunPeerMessaging;
+        if (!port || aun?.record.status !== "ready") throw new AgentError("AUN 消息服务未就绪，请升级并启动 AUN 插件");
+        const result = await this.runPluginTask(aun, cancellation.signal, () => work(port));
+        cancellation.signal.throwIfAborted();
+        if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
+        if (aun.instance !== aunInstance || aun.record.status !== "ready" || aunInstance.aunPeerMessaging !== port) throw new AgentError("AUN 插件实例已改变，旧消息调用已失效");
+        return result;
+      };
       await instance.activate({
         dataDir,
         config,
@@ -344,6 +360,10 @@ export class PluginManager {
           cancellation.signal.throwIfAborted();
           if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
           return text;
+        },
+        aunPeerMessaging: {
+          send: request => withAunPeer(request.selfAid, port => port.send(request)),
+          query: request => withAunPeer(request.selfAid, port => port.query(request)),
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
         pluginVersion: (targetId) => this.plugins.get(targetId)?.record.version,

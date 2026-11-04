@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -6,12 +7,84 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { controlUrl, resolveLocalControlHost, runCoreHelp, runPluginCommand } from "../src-ts/cli-commands";
+import { controlUrl, resolveLocalControlHost, runAunFsCommand, runCoreHelp, runPluginCommand } from "../src-ts/cli-commands";
 import { ControlServer } from "../src-ts/control-server";
 
 const plugin = { id: "demo", version: "1.2.3", displayName: "示例插件", status: "ready", capabilities: ["cli"] };
 const commands = { protocolVersion: 1, plugin: "demo", version: "1.2.3", commands: [{ name: "list", summary: "列出项目", usage: "mab demo list", examples: ["mab demo list"] }] };
 const commandResponse = { ok: true, message: "已列出", data: ["one"] };
+
+test("AUN FS CLI 将结构化参数透传给 AUN 插件", async () => {
+  let received: unknown;
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "POST") return readBody(request).then(body => { received = JSON.parse(body); json(response, commandResponse); });
+    response.statusCode = 404;
+    response.end();
+  });
+  try {
+    const result = await runAunFsCommand(["stat", "local.agentid.cn:/public/readme.txt", "--as", "local.agentid.cn"], server.port, { json: true });
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual(received, { protocolVersion: 1, argv: ["fs", "stat", "local.agentid.cn:/public/readme.txt", "--as", "local.agentid.cn"] });
+  } finally { await server.close(); }
+});
+
+test("AUN FS CLI 展示正文一次并保留 JSON 结构结果", async () => {
+  const data = { command: "cat", backend: "personal", path: "remote.agentid.cn:/readme.txt", text: "文件正文" };
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "POST") return json(response, { ok: true, message: "AUN FS 操作完成", data });
+    response.statusCode = 404;
+    response.end();
+  });
+  try {
+    const plain = await runPluginCommand("aun", ["fs", "cat", "remote.agentid.cn:/readme.txt"], server.port);
+    assert.equal(plain.stdout, "文件正文\n");
+    const structured = await runPluginCommand("aun", ["fs", "cat", "remote.agentid.cn:/readme.txt", "--json"], server.port);
+    assert.deepEqual(JSON.parse(structured.stdout), { ok: true, message: "AUN FS 操作完成", data });
+    assert.equal((structured.stdout.match(/文件正文/g) ?? []).length, 1);
+  } finally { await server.close(); }
+});
+
+test("mab aun fs cp 在本机与远端之间使用二进制传输路由", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-cli-fs-transfer-"));
+  const payload = Buffer.from("本机二进制内容");
+  let postedCommand = false;
+  let uploaded = false;
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "POST") { postedCommand = true; return json(response, commandResponse); }
+    if (request.url?.startsWith("/api/plugins/aun/fs-transfer?") && request.method === "PUT") {
+      const url = new URL(request.url, "http://localhost");
+      assert.equal(url.searchParams.get("path"), "remote.agentid.cn:/files/data.bin");
+      assert.equal(url.searchParams.get("as"), "local.agentid.cn");
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const bytes = Buffer.concat(chunks);
+        assert.deepEqual(bytes, payload);
+        assert.equal(request.headers["x-content-sha256"], createHash("sha256").update(payload).digest("hex"));
+        uploaded = true;
+        json(response, { ok: true, message: `文件已上传（${bytes.length} 字节）`, data: { size: bytes.length, sha256: request.headers["x-content-sha256"] } });
+      });
+      return;
+    }
+    response.statusCode = 404;
+    response.end();
+  });
+  try {
+    const source = join(root, "data.bin");
+    await writeFile(source, payload);
+    const result = await runPluginCommand("aun", ["fs", "cp", source, "remote.agentid.cn:/files/data.bin", "--as", "local.agentid.cn"], server.port);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.match(result.stdout, /文件已上传/);
+    assert.equal(uploaded, true);
+    assert.equal(postedCommand, false);
+  } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
+});
 
 async function listen(handler: (request: IncomingMessage, response: ServerResponse) => void, host = "127.0.0.1"): Promise<{ host: string; port: number; close: () => Promise<void> }> {
   const server = createServer(handler);
@@ -161,6 +234,32 @@ test("CLI 只按首个参数分派内置命令", async () => {
     assert.equal(result.code, 0);
     assert.deepEqual(received, { protocolVersion: 1, argv: ["pair", "status", "start"] });
     assert.equal(stdout, `${JSON.stringify(commandResponse)}\n`);
+  } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("mab fs 与 mab aun fs 通过同一控制 API 转发", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-cli-fs-"));
+  const received: unknown[] = [];
+  const server = await listen((request, response) => {
+    if (request.url === "/api/plugins" && request.method === "GET") return json(response, { plugins: [{ id: "aun", version: "1.0.0", displayName: "AUN 通道", status: "ready", capabilities: ["cli"] }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "GET") return json(response, { protocolVersion: 1, plugin: "aun", version: "1.0.0", commands: [{ name: "fs", summary: "访问原生文件系统", usage: "mab fs <命令> [参数...]" }] });
+    if (request.url === "/api/plugins/aun/commands" && request.method === "POST") return readBody(request).then(body => { received.push(JSON.parse(body)); json(response, commandResponse); });
+    response.statusCode = 404;
+    response.end();
+  });
+  try {
+    const stateDir = join(root, "state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "daemon-address.json"), JSON.stringify({ host: "127.0.0.1", port: server.port }));
+    for (const prefix of [["fs"], ["aun", "fs"]]) {
+      const child = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), ...prefix, "stat", "local.agentid.cn:/public/readme.txt", "--as", "local.agentid.cn", "--json"], { env: { ...process.env, AGENT_BRIDGE_STATE_DIR: stateDir } });
+      let stdout = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => stdout += chunk);
+      const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
+      assert.equal(code, 0);
+      assert.equal(stdout, `${JSON.stringify(commandResponse)}\n`);
+    }
+    assert.deepEqual(received, [1, 2].map(() => ({ protocolVersion: 1, argv: ["fs", "stat", "local.agentid.cn:/public/readme.txt", "--as", "local.agentid.cn"] })));
   } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
 });
 
