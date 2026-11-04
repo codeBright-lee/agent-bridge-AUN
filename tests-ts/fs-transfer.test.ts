@@ -12,8 +12,21 @@ const { createFsTransferHandler, MAX_FS_TRANSFER_BYTES } = require("../src-ts/pl
   MAX_FS_TRANSFER_BYTES: number;
   createFsTransferHandler: (backend: { upload(target: string, bytes: Uint8Array, asAid?: string, options?: { overwrite?: boolean }): Promise<unknown>; download(target: string, asAid?: string): Promise<Uint8Array> }, actor: typeof managementActor) => PluginHttpHandler;
 };
-const { runFsTransfer } = require("../src-ts/fs-transfer") as { runFsTransfer(args: string[], port: number, options: { json?: boolean; timeoutMs?: number }): Promise<{ exitCode: number; stdout: string; stderr: string }> };
+const { runFsTransfer, needsFsTransfer } = require("../src-ts/fs-transfer") as { needsFsTransfer(args: string[]): boolean; runFsTransfer(args: string[], port: number, options: { json?: boolean; timeoutMs?: number }): Promise<{ exitCode: number; stdout: string; stderr: string }> };
 const remote = "target.agentid.cn:/docs/file.bin";
+
+test("只将有效的本地与远端 cp 分派到二进制传输", () => {
+  for (const args of [
+    ["cp", "/tmp/source.bin", remote],
+    ["cp", remote, "C:/downloads/file.bin", "--as", "local.agentid.cn", "--overwrite", "--json"],
+    ["cp", "./带 空格.bin", remote, "--json"],
+  ]) assert.equal(needsFsTransfer(args), true);
+  for (const args of [
+    ["cat", remote], ["cp", remote, "other.agentid.cn:/file.bin"], ["cp", "./source", "./destination"],
+    ["cp", remote], ["cp", remote, "./local", "--unknown"], ["cp", remote, "./local", "--as"],
+    ["cp", "invalid:/file", "./local"], ["cp", remote, "./local", "--as", "bad aid"],
+  ]) assert.equal(needsFsTransfer(args), false);
+});
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

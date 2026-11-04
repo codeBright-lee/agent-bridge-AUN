@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { request, type IncomingMessage } from "node:http";
 import type { CliOutput } from "./cli-commands";
 import { FS_TRANSFER_PATH, FS_TRANSFER_TIMEOUT_MS, MAX_FS_TRANSFER_BYTES } from "./plugins/aun/fs-transfer";
+import { parseAunFsPath } from "./plugins/aun/fs";
 
 interface TransferOptions { host?: string; token?: string; json?: boolean; timeoutMs?: number; }
 
@@ -12,6 +13,33 @@ class TransferError extends Error {
 }
 
 function remotePath(value: string): boolean { return /^[a-zA-Z0-9][a-zA-Z0-9_.-]*:\//.test(value) && !/^[a-zA-Z]:\//.test(value); }
+
+function parseTransfer(args: string[]): { source: string; destination: string; asAid?: string; overwrite: boolean } {
+  const argv: string[] = [];
+  let asAid: string | undefined;
+  let overwrite = false;
+  for (let index = 0; index < args.length; index++) {
+    const argument = args[index];
+    if (argument === "--json") continue;
+    if (argument === "--overwrite") { overwrite = true; continue; }
+    if (argument === "--as") {
+      if (asAid !== undefined || !args[index + 1] || args[index + 1].startsWith("--")) throw new TransferError("--as 参数需要唯一的 AID", 2);
+      asAid = args[++index];
+    } else if (argument.startsWith("-")) throw new TransferError(`文件传输不支持参数：${argument}`, 2);
+    else argv.push(argument);
+  }
+  if (argv[0] !== "cp" || argv.length !== 3 || remotePath(argv[1]) === remotePath(argv[2])) throw new TransferError("文件传输用法：mab fs cp <本地文件> <AID:/路径> 或 mab fs cp <AID:/路径> <本地文件> [--as AID]", 2);
+  try {
+    parseAunFsPath(remotePath(argv[1]) ? argv[1] : argv[2]);
+    if (asAid !== undefined) parseAunFsPath(`${asAid}:/identity`);
+  } catch (error) { throw new TransferError(error instanceof Error ? error.message : "文件传输路径或身份无效", 2); }
+  return { source: argv[1], destination: argv[2], asAid, overwrite };
+}
+
+export function needsFsTransfer(args: string[]): boolean {
+  try { parseTransfer(args); return true; }
+  catch { return false; }
+}
 
 function transferRequest(port: number, path: string, options: TransferOptions, bytes?: Buffer): Promise<IncomingMessage> {
   let host = options.host ?? "127.0.0.1";
@@ -114,25 +142,12 @@ async function download(destination: string, remote: string, path: string, port:
 export async function runFsTransfer(args: string[], port: number, options: TransferOptions = {}): Promise<CliOutput> {
   const json = options.json ?? args.includes("--json");
   try {
-    const argv: string[] = [];
-    let asAid: string | undefined;
-    let overwrite = false;
-    for (let index = 0; index < args.length; index++) {
-      const argument = args[index];
-      if (argument === "--json") continue;
-      if (argument === "--overwrite") { overwrite = true; continue; }
-      if (argument === "--as") {
-        if (asAid !== undefined || !args[index + 1] || args[index + 1].startsWith("--")) throw new TransferError("--as 参数需要唯一的 AID", 2);
-        asAid = args[++index];
-      } else if (argument.startsWith("-")) throw new TransferError(`文件传输不支持参数：${argument}`, 2);
-      else argv.push(argument);
-    }
-    if (argv[0] !== "cp" || argv.length !== 3 || remotePath(argv[1]) === remotePath(argv[2])) throw new TransferError("文件传输用法：mab fs cp <本地文件> <AID:/路径> 或 mab fs cp <AID:/路径> <本地文件> [--as AID]", 2);
-    const uploading = remotePath(argv[2]);
-    const remote = uploading ? argv[2] : argv[1];
+    const { source, destination, asAid, overwrite } = parseTransfer(args);
+    const uploading = remotePath(destination);
+    const remote = uploading ? destination : source;
     const query = new URLSearchParams({ path: remote, ...(asAid ? { as: asAid } : {}), ...(overwrite ? { overwrite: "true" } : {}) });
     const path = `${FS_TRANSFER_PATH}?${query}`;
-    const result = uploading ? await upload(argv[1], path, port, options) : await download(argv[2], remote, path, port, options, overwrite);
+    const result = uploading ? await upload(source, path, port, options) : await download(destination, remote, path, port, options, overwrite);
     return { exitCode: 0, stdout: `${json ? JSON.stringify(result) : result.message}\n`, stderr: "" };
   } catch (error) {
     const message = error instanceof Error ? error.message : "文件传输失败";
