@@ -14,7 +14,7 @@ import { createReadinessAbility } from "./ability";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.16",
+  version: "1.0.19",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -181,7 +181,9 @@ export class DshPlugin {
           sessionId = await this.client!.createSession();
         }
         try {
-          const response = await this.client!.complete(request);
+          // 网页插件没有持久化会话日志，不能探测本地附件交付状态。
+          const clientRequest = this.options.sessionHistory === false ? { ...request, attachmentOutput: false } : request;
+          const response = await this.client!.complete(clientRequest);
           return { ...response, sessionId };
         } catch (error) {
           if (error instanceof Error && /DSH CDP/i.test(error.message)) {

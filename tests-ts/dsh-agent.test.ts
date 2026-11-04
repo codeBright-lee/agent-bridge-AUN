@@ -12,18 +12,23 @@ import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
 
 test("DSH Chrome 只暴露网页聊天，不注册 DSH 本地历史或模型 API", async () => {
+  let receivedRequest: any;
   const client = {
     connect: async () => undefined, close: () => undefined, connected: () => true,
     activeSession: async () => "web-session", createSession: async () => "web-session",
-    activateSession: async () => undefined, complete: async () => ({ text: "网页回复" }),
+    activateSession: async () => undefined, complete: async (request: any) => { receivedRequest = request; return { text: "网页回复" }; },
   };
   const plugin = new DshChromePlugin({ client });
   assert.equal(plugin.manifest.id, "dsh-chrome");
   assert.equal(plugin.modelProvider, undefined);
   assert.deepEqual(plugin.sessionOperations, ["new"]);
-  await plugin.activate({ config: {} });
+  const routes: unknown[] = [];
+  await plugin.activate({ config: {}, http: { register: route => { routes.push(route); }, unregister: () => undefined } });
   assert.equal(plugin.sessionHistory, undefined);
-  assert.deepEqual(await plugin.handle({ task: "网页聊天" }), { text: "网页回复", sessionId: "web-session" });
+  assert.deepEqual(routes, []);
+  assert.deepEqual((await plugin.health()).details, { transport: "cdp", port: 9232, connected: true });
+  assert.deepEqual(await plugin.handle({ task: "网页聊天", attachmentOutput: true }), { text: "网页回复", sessionId: "web-session" });
+  assert.equal(receivedRequest.attachmentOutput, false);
   await plugin.deactivate();
 });
 

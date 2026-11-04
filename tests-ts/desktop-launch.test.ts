@@ -318,15 +318,14 @@ test("豆包配置指向 launcher 时改用同级实际客户端", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("豆包旧安装根目录的客户端优先于更新器目录中的启动失败副本", async () => {
-  const root = await mkdtemp(join(tmpdir(), "doubao-update-side-by-side-"));
+test("豆包更新目录与旧固定入口同时存在时使用更新后的客户端", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doubao-updated-client-"));
   try {
-    const installed = join(root, "Doubao.exe");
-    const launcher = join(root, "Doubao_update", "launcher", "Doubao.exe");
-    const brokenUpdate = join(root, "Doubao_update", "Doubao.exe");
-    await mkdir(join(root, "Doubao_update", "launcher"), { recursive: true });
-    await writeFile(installed, ""); await writeFile(launcher, ""); await writeFile(brokenUpdate, "");
-    assert.equal(await findWindowsExecutable("Doubao.exe", launcher), installed);
+    const previous = join(root, "Doubao.exe");
+    const updated = join(root, "Doubao_update", "Doubao.exe");
+    await mkdir(join(root, "Doubao_update"));
+    await writeFile(previous, ""); await writeFile(updated, "");
+    assert.equal(await findWindowsExecutable("Doubao.exe", previous), updated);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
