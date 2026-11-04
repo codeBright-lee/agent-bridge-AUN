@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ const self = "agentrouter.agentid.cn";
 const owner = "owner.agentid.cn";
 const contact = "test001.agentid.cn";
 
-async function fixture(options: { localOwner?: boolean; multiple?: boolean; status?: string; declaredOwner?: string; verified?: boolean; bindStatus?: string; authenticated?: boolean; bindError?: boolean } = {}) {
+async function fixture(options: { localOwner?: boolean; multiple?: boolean; status?: string; declaredOwner?: string; verified?: boolean; bindStatus?: string; authenticated?: boolean; bindError?: boolean; legacyCore?: boolean; noDeclaredOwner?: boolean; unverifiedAids?: string[]; unboundStoreAid?: string; ownershipReadError?: boolean; disconnectDuringResolve?: boolean; disconnectDuringBind?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-directory-cli-"));
   let bytes: Uint8Array | undefined;
   let version = 0;
@@ -35,17 +36,20 @@ async function fixture(options: { localOwner?: boolean; multiple?: boolean; stat
   await addOwnerContact(storage, contact, owner);
   calls.length = 0;
   let status = options.status ?? "consensus";
+  let activeResponse: EventEmitter | undefined;
   const routes = new Map<string, any>();
   const sdk = {
     AIDStore: class {
-      list() { return { ok: true, data: { identities: [self, ...(options.localOwner ? [owner] : [])].map(aid => ({ aid })) } }; }
+      list() { return { ok: true, data: { identities: [self, ...(options.localOwner ? [owner] : []), ...(options.multiple ? ["second.agentid.cn"] : []), ...(options.unboundStoreAid ? [options.unboundStoreAid] : [])].map(aid => ({ aid })) } }; }
       load(aid: string) { return { ok: aid !== owner || options.localOwner === true, data: { aid } }; }
       async register() { calls.push({ action: "register" }); throw new Error("不应重新注册"); }
       async resolve(aid: string, opts: any) {
         calls.push({ action: "resolve", aid, options: opts });
-        const declared = options.declaredOwner ?? owner;
+        if (options.disconnectDuringResolve) activeResponse?.emit("close");
+        if (options.ownershipReadError) return { ok: false, error: { code: "forbidden", message: "读取归属被拒绝" } };
+        const declared = options.noDeclaredOwner ? undefined : options.declaredOwner ?? owner;
         return { ok: true, data: {
-          agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\n${status === "unbound" ? "" : `owner: ${declared}\nownership:\n  statement:\n    owner_aid: ${declared}\n    sub_aid: ${aid}\n`}---\n`, verification: { status: options.verified === false ? "invalid" : "verified" } },
+          agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\n${status === "unbound" || !declared ? "" : `owner: ${declared}\nownership:\n  statement:\n    owner_aid: ${declared}\n    sub_aid: ${aid}\n`}---\n`, verification: { status: options.verified === false || options.unverifiedAids?.includes(aid) ? "invalid" : "verified" } },
           ownership: { status, sub_aid: aid, owner_aid: status === "consensus" ? declared : null, checked_at: Date.now(), cached: false },
         } };
       }
@@ -59,14 +63,14 @@ async function fixture(options: { localOwner?: boolean; multiple?: boolean; stat
       async close() { calls.push({ action: "close", aid: this.aid }); }
       async call() {}
       async checkOwnershipConsensus() { return { status }; }
-      async bindOwneraid(aid: string) { calls.push({ action: "bind", aid }); if (options.bindError) throw Object.assign(new Error("Owner 请求被远端拒绝"), { stringCode: "forbidden", code: 403 }); status = options.bindStatus ?? "single_sided"; return { status: "completed", operation_id: "request-1" }; }
+      async bindOwneraid(aid: string) { calls.push({ action: "bind", aid }); if (options.disconnectDuringBind) activeResponse?.emit("close"); if (options.bindError) throw Object.assign(new Error("Owner 请求被远端拒绝"), { stringCode: "forbidden", code: 403 }); status = options.bindStatus ?? "single_sided"; return { status: "completed", operation_id: "request-1" }; }
       async bindLocalSubaid(sub: { aid: string }) { calls.push({ action: "bindLocal", aid: sub.aid }); status = options.bindStatus ?? "consensus"; return { status: "completed", operation_id: "local-1" }; }
     },
   } as unknown as AunSdk;
   const bindings = { [self]: "workbuddy", ...(options.multiple ? { "second.agentid.cn": "dsh" } : {}) };
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   await plugin.activate({ dataDir: root, config: { bindings, owner_aid: "untrusted-config.agentid.cn" },
-    logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), managementActor: () => options.authenticated === false ? undefined : ({ id: "local" }) as any,
+    logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), ...(options.legacyCore ? {} : { managementActor: () => options.authenticated === false ? undefined : ("local" as const) }),
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} } });
   calls.length = 0;
   return {
@@ -81,9 +85,11 @@ async function fixture(options: { localOwner?: boolean; multiple?: boolean; stat
       directory.content_digest = createHash("sha256").update(canonical({ owner, ...(personal_assistant === undefined ? {} : { personal_assistant }), entries, groups, blocked_aids })).digest("hex");
       bytes = Buffer.from(JSON.stringify(directory)); version++;
     },
-    async run(argv: string[]) {
+    async run(argv: string[], remoteAddress = "127.0.0.1") {
       const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv })); })();
-      const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
+      Object.assign(request, { socket: { remoteAddress } });
+      const response = Object.assign(new EventEmitter(), { statusCode: 0, writableEnded: false, body: undefined as any, setHeader() {}, end(body: string) { this.writableEnded = true; this.body = JSON.parse(body); } });
+      activeResponse = response;
       await routes.get("POST /api/plugins/aun/commands")(request, response);
       return response;
     },
@@ -254,6 +260,117 @@ test("目录与修复命令需要管理身份", async () => {
       assert.equal(result.body.data.code, "MANAGEMENT_AUTH_REQUIRED");
     }
     assert.equal(f.calls.length, 0);
+  } finally { await f.close(); }
+});
+
+test("旧核心未提供管理身份时仅允许 loopback 本机 CLI 管理命令", async () => {
+  const f = await fixture({ legacyCore: true });
+  try {
+    const local = await f.run(["directory", "list"], "::ffff:127.0.0.1");
+    assert.equal(local.statusCode, 200, local.body.message);
+    const remote = await f.run(["directory", "list"], "192.168.31.141");
+    assert.equal(remote.statusCode, 403);
+    assert.equal(remote.body.data.code, "MANAGEMENT_AUTH_REQUIRED");
+  } finally { await f.close(); }
+});
+
+test("新版核心提供的拒绝结果优先于 loopback fallback", async () => {
+  const f = await fixture({ authenticated: false });
+  try {
+    const result = await f.run(["directory", "list"], "127.0.0.1");
+    assert.equal(result.statusCode, 403);
+    assert.equal(result.body.data.code, "MANAGEMENT_AUTH_REQUIRED");
+  } finally { await f.close(); }
+});
+
+test("批量修复只处理已连接且已绑定的 AID，并按验签 Owner 同步名录", async () => {
+  const f = await fixture({ localOwner: true, multiple: true, status: "single_sided", unboundStoreAid: "notbound.agentid.cn" });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.statusCode, 200, result.body.message);
+    assert.deepEqual(result.body.data.results.map((item: any) => item.aid), [self, "second.agentid.cn"]);
+    assert.ok(result.body.data.results.every((item: any) => item.status === "repaired" && item.ownerAid === owner && item.directorySync.status === "synced"));
+    assert.equal(result.body.data.repaired, 2);
+    assert.equal(f.calls.filter(item => item.action === "bindLocal").length, 1);
+    assert.ok(!f.calls.some(item => item.aid === "notbound.agentid.cn"));
+  } finally { await f.close(); }
+});
+
+test("批量修复缺少验签 Owner 时跳过且不使用配置中的默认 Owner", async () => {
+  const f = await fixture({ status: "unbound", noDeclaredOwner: true });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.body.data.skipped, 1);
+    assert.equal(result.body.data.results[0].status, "skipped");
+    assert.ok(f.calls.every(item => !["bind", "bindLocal", "write"].includes(item.action)));
+  } finally { await f.close(); }
+});
+
+test("批量修复将待 Owner 确认操作号返回给调用方", async () => {
+  const f = await fixture({ status: "single_sided" });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.body.data.pending, 1);
+    assert.equal(result.body.data.results[0].status, "pending");
+    assert.equal(result.body.data.results[0].operationId, "request-1");
+    assert.match(result.body.data.results[0].message, /Owner/);
+  } finally { await f.close(); }
+});
+
+test("批量修复单项签名错误时仍继续处理其他 AID", async () => {
+  const f = await fixture({ localOwner: true, multiple: true, status: "single_sided", unverifiedAids: [self] });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.statusCode, 502);
+    assert.equal(result.body.ok, false);
+    assert.equal(result.body.data.failed, 1);
+    assert.equal(result.body.data.repaired, 1);
+    assert.equal(result.body.data.results.find((item: any) => item.aid === self).status, "failed");
+    assert.equal(result.body.data.results.find((item: any) => item.aid === "second.agentid.cn").status, "repaired");
+  } finally { await f.close(); }
+});
+
+test("批量修复的 Owner 权限错误包含管理员处理线索和 SDK 错误码", async () => {
+  const f = await fixture({ status: "single_sided", bindError: true });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.statusCode, 502);
+    assert.equal(result.body.data.results[0].ownerAid, owner);
+    assert.equal(result.body.data.results[0].code, "forbidden");
+    assert.match(result.body.data.results[0].nextAction, /Owner 或主机管理员/);
+  } finally { await f.close(); }
+});
+
+test("批量修复读取签名归属失败时提示管理员核查且不猜测 Owner", async () => {
+  const f = await fixture({ ownershipReadError: true });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.body.data.failed, 1);
+    assert.equal(result.body.data.results[0].code, "OWNERSHIP_UNVERIFIED");
+    assert.equal(result.body.data.results[0].ownerAid, undefined);
+    assert.match(result.body.data.results[0].nextAction, /本机 AUN 或主机管理员/);
+    assert.match(result.body.data.results[0].nextAction, /不要猜测 Owner/);
+  } finally { await f.close(); }
+});
+
+test("CLI 连接在归属读取期间关闭后不启动该 AID 的修复", async () => {
+  const f = await fixture({ disconnectDuringResolve: true, status: "single_sided" });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.body.data.cancelled, true);
+    assert.equal(result.body.data.results[0].status, "cancelled");
+    assert.ok(f.calls.every(item => !["bind", "bindLocal", "write"].includes(item.action)));
+  } finally { await f.close(); }
+});
+
+test("CLI 连接在首个 AID 的 Owner 请求开始后关闭时允许当前项结束但不启动下一个", async () => {
+  const f = await fixture({ multiple: true, status: "single_sided", disconnectDuringBind: true });
+  try {
+    const result = await f.run(["repair-old-aids"]);
+    assert.equal(result.body.data.cancelled, true);
+    assert.equal(result.body.data.pending, 1);
+    assert.deepEqual(f.calls.filter(item => item.action === "bind").map(item => item.aid), [owner]);
+    assert.ok(!f.calls.some(item => item.action === "resolve" && item.aid === "second.agentid.cn"));
   } finally { await f.close(); }
 });
 

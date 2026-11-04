@@ -54,7 +54,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.45-sdk0531.4", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.45-sdk0531.5", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -99,6 +99,7 @@ const cliCommands = [
   { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "mab aun unbind <aid>", examples: ["mab aun unbind old.agentid.cn"] },
   { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "mab aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
+  { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "mab aun repair-old-aids [--json]" },
   { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["mab fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "mab aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
 
@@ -896,6 +897,9 @@ export class AunPlugin implements Plugin {
   };
 
   private runCommand: PluginHttpHandler = async (request, response) => {
+    const controller = new AbortController();
+    const onClose = () => { if (!response.writableEnded) controller.abort(); };
+    if (typeof response.on === "function") response.on("close", onClose);
     try {
       const chunks: Buffer[] = [];
       let size = 0;
@@ -911,19 +915,23 @@ export class AunPlugin implements Plugin {
       if (!input || typeof input !== "object" || input.protocolVersion !== 1 || !Array.isArray(input.argv) || !input.argv.every((arg) => typeof arg === "string")) {
         throw new AunCommandError("命令请求格式无效");
       }
-      if (["fs", "directory", "repair-owner"].includes(input.argv[0]) && !this.context?.managementActor?.(request)) throw new AunCommandError("AUN 文件、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
-      const result = await this.executeCommand(input.argv);
-      this.commandResult(response, 200, true, result.message, result.data);
+      const command = input.argv[0];
+      const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
+      if (["fs", "directory", "repair-owner", "repair-old-aids"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 文件、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      const result = await this.executeCommand(input.argv, controller.signal);
+      const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
+      this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
     } catch (error) {
       const failure = error instanceof AunCommandError ? error : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code, ...(error.sdkCode === undefined ? {} : { sdkCode: error.sdkCode }) }) : new AunCommandError(safeError(error), 502);
       this.commandResult(response, failure.statusCode, false, failure.message, failure.data);
-    }
+    } finally { if (typeof response.off === "function") response.off("close", onClose); }
   };
 
-  private async executeCommand(argv: string[]): Promise<{ message: string; data?: unknown }> {
+  private async executeCommand(argv: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
     const [command, ...args] = argv;
     if (command === "directory") return this.directoryCommand(args);
     if (command === "repair-owner") return this.repairOwnerCommand(args);
+    if (command === "repair-old-aids") return this.repairOldAidsCommand(args, signal);
     if (command === "fs") {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_FS_USAGE };
       const { request, asAid } = parseAunFsCommand(args);
@@ -1041,6 +1049,49 @@ export class AunPlugin implements Plugin {
       this.context?.logger.info("AUN 旧身份 Owner 修复完成", { aid, ownerAid, directorySync });
       return { message: directorySync.status === "synced" ? "Owner 归属已核验，名录已同步" : `Owner 归属已核验，但名录未同步：${directorySync.error}`, data: { aid, ownerAid, status: "repaired", operationId: task?.operation_id, ownership: verified.ownership, directorySync } };
     } finally { this.repairingOwners.delete(aid); }
+  }
+
+  private async repairOldAidsCommand(args: string[], signal?: AbortSignal): Promise<{ message: string; data: unknown }> {
+    if (args.length) throw new AunCommandError("用法：mab aun repair-old-aids [--json]");
+    const aids = Object.keys(this.bindings).filter(aid => this.clients.has(aid)).sort();
+    const results: Array<Record<string, unknown>> = [];
+    let scanned = 0;
+    for (const aid of aids) {
+      if (signal?.aborted) break;
+      scanned++;
+      try {
+        const client = this.clients.get(aid)!.client;
+        const verified = await readAunOwnership(this.store!, client, aid);
+        if (signal?.aborted) {
+          results.push({ aid, status: "cancelled", reason: "CLI 连接已关闭，未开始归属修复" });
+          break;
+        }
+        if (verified.type !== "agent" || !verified.declaredOwner || !["consensus", "single_sided", "unbound"].includes(verified.ownership.status)) {
+          results.push({ aid, status: "skipped", reason: "没有可验证的同 Owner 旧关系，未执行修复" });
+          continue;
+        }
+        const repaired = await this.repairOwnerCommand([aid, "--owner", verified.declaredOwner]);
+        results.push({ aid, ...(repaired.data as Record<string, unknown>), message: repaired.message });
+      } catch (error) {
+        const details = error instanceof AunCommandError && error.data && typeof error.data === "object" ? error.data as Record<string, unknown> : undefined;
+        const ownerAid = typeof details?.ownerAid === "string" ? details.ownerAid : undefined;
+        results.push({
+          aid,
+          ...(ownerAid ? { ownerAid } : {}),
+          nextAction: ownerAid ? "请将 AID、Owner AID 和错误码交给对应 Owner 或主机管理员" : "请将 AID 和错误码交给本机 AUN 或主机管理员核查签名归属；不要猜测 Owner",
+          status: "failed",
+          code: details?.code ?? (error instanceof AunFsError ? error.code : "OWNERSHIP_REPAIR_FAILED"),
+          ...(details?.stage ? { stage: details.stage } : {}),
+          ...(details?.operationId ? { operationId: details.operationId } : {}),
+          ...(error instanceof AunFsError && error.sdkCode !== undefined ? { sdkCode: error.sdkCode } : {}),
+          message: safeError(error),
+        });
+      }
+    }
+    const count = (status: string) => results.filter(result => result.status === status).length;
+    const summary = { scanned, repaired: count("repaired"), pending: count("pending"), skipped: count("skipped"), failed: count("failed"), cancelled: signal?.aborted ?? false, results };
+    this.context?.logger.info(signal?.aborted ? "AUN 批量旧身份修复因 CLI 连接关闭而停止" : "AUN 批量旧身份修复完成", { scanned: summary.scanned, repaired: summary.repaired, pending: summary.pending, skipped: summary.skipped, failed: summary.failed, cancelled: summary.cancelled });
+    return { message: `已检查 ${summary.scanned} 个已连接并关联桌面 Agent 的 AID：修复 ${summary.repaired}，等待 Owner ${summary.pending}，跳过 ${summary.skipped}，失败 ${summary.failed}`, data: summary };
   }
 
   private async defaultOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
@@ -1598,6 +1649,10 @@ export default AunPlugin;
 
 function safeError(error: unknown): string {
   return redact(error instanceof Error ? error.message : String(error));
+}
+
+function isLoopback(address: string | undefined): boolean {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
 }
 
 function fsOutput(result: AunFsResult, management = false): AunFsResult {

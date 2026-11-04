@@ -103,10 +103,10 @@ function commandManifest(value: unknown, plugin: string): CommandManifest {
 }
 
 export async function runPluginCommand(id: string, args: string[], port: number, options: ClientOptions = {}): Promise<CliOutput> {
-  if (id === "aun" && ["directory", "repair-owner"].includes(args[0])) {
+  if (id === "aun" && ["directory", "repair-owner", "repair-old-aids"].includes(args[0])) {
     const format = args.indexOf("--format");
     if (format >= 0 && args[format + 1] === "json") args = [...args.slice(0, format), "--json", ...args.slice(format + 2)];
-    options = { ...options, timeoutMs: options.timeoutMs ?? 60_000 };
+    options = { ...options, timeoutMs: options.timeoutMs ?? (args[0] === "repair-old-aids" ? 300_000 : 60_000) };
   }
   const extracted = extractOptions(args);
   const json = options.json ?? extracted.json;

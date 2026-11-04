@@ -72,9 +72,9 @@ return runPluginCommand("aun", ["directory", ...args], port, options);
 
 文件：`src-ts/plugins/aun/index.ts`、`tests-ts/aun-directory.test.ts`、`README.md`。
 
-- [ ] 先写失败测试：核心未提供 `managementActor` 时仅接受 socket 来源为 loopback 的 AUN 管理命令；远程来源拒绝；核心提供 actor 时严格服从 actor 结果。
-- [ ] 先写失败测试：`repair-old-aids` 只扫描当前已连接且明确绑定桌面 Agent 的 AID；每个 AID 使用新鲜签名快照中的 Owner 声明；不从 `config.owner_aid` 推测、不跨 Owner 转移。
-- [ ] 对可修复条目复用 `repairOwnerCommand`；同 Owner 共识只补名录，缺 Owner 私钥时逐项返回 pending 和 SDK operation ID；单项失败不阻断其他 AID。
-- [ ] 增加 `mab aun repair-old-aids --json` 命令，逐项返回 repaired、pending、skipped 或具体错误码；不重注册、不解除关联、不重启后台或桌面进程。
-- [ ] 更新命令帮助与中文文档，并运行 AUN 专项测试、完整测试、包构建及 `git diff --check`。
-- [ ] 通过 `.141` 的插件管理/CLI 流程部署已验证 AUN 插件，再执行批量 CLI；不直接编辑远端配置或状态文件。
+- [x] 先写失败测试：核心未提供 `managementActor` 时仅接受 socket 来源为 loopback 的 AUN 管理命令；远程来源拒绝；核心提供 actor 时严格服从 actor 结果。
+- [x] 先写失败测试：`repair-old-aids` 只扫描当前已连接且明确绑定桌面 Agent 的 AID；每个 AID 使用新鲜签名快照中的 Owner 声明；不从 `config.owner_aid` 推测、不跨 Owner 转移。
+- [x] 对可修复条目复用 `repairOwnerCommand`；同 Owner 共识只补名录，缺 Owner 私钥时逐项返回 pending 和 SDK operation ID；单项失败不阻断其他 AID。
+- [x] 增加 `mab aun repair-old-aids --json` 命令，逐项返回 repaired、pending、skipped 或具体错误码；签名读取失败时提示管理员且不猜 Owner；CLI 断开后不再启动后续 AID 的修复；不重注册、不解除关联、不重启后台或桌面进程。
+- [x] 更新命令帮助与中文文档，AUN 名录专项 31 项通过；完整测试、包构建、隔离安装及 `git diff --check` 已验证。
+- [ ] 通过 `.141` 的插件管理/CLI 流程部署已验证 AUN 插件，再执行批量 CLI；不直接编辑远端配置或状态文件。当前 npm registry 仍为 `.4`，本机候选 `.5` 尚未发布；`.141` 只读复现及阻塞证据见 `docs/verification/2026-11-05-AUN旧AID批量修复候选验证.md`。

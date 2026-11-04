@@ -32,11 +32,14 @@
 mab directory show test001.agentid.cn --self agentrouter.agentid.cn --format json
 mab directory list --self agentrouter.agentid.cn --page 1 --limit 20 --json
 mab aun repair-owner old.agentid.cn --owner owner.agentid.cn --json
+mab aun repair-old-aids --json
 ```
 
 名录查询复用 AUN 真实连接，不调用 ec；多连接时需要 `--self`。旧核心尚无快捷入口时可使用 `mab aun directory show ... --json`。只读查询与显式修复分开，插件启动不自动更换原有 AID 的 Owner。
 
 归属修复使用 SDK 0.5.31 正式流程，已有不同 Owner 时拒绝操作。本地有合法 Owner 私钥时尝试双边修复，否则返回等待确认的 `pending`。`repaired` 代表共识回读已确认，不保证名录写入成功；名录同步状态在 `directorySync` 中单独返回。网络错误后的未知结果会明确报告，避免重新注册或重复更换身份。
+
+`repair-old-aids` 只检查当前已连接且明确关联桌面 Agent 的 AID，逐个执行新鲜签名归属核验。单项失败不会阻断其他 AID；JSON 结果分别统计 `repaired`、`pending`、`skipped`、`failed`，等待 Owner 时保留 SDK 操作号。签名读取失败时不猜 Owner，并提示把 AID 和错误码交给本机 AUN 或主机管理员核查。CLI 连接关闭后不会再启动后续 AID 的修复；已经进入的 SDK 操作不支持取消，仍可能完成当前 AID。旧核心若未提供管理身份接口，只允许此类 AUN 管理 CLI 从 loopback 本机发起；有管理身份接口的新核心仍严格服从其授权结果。
 
 ## 创建与成功标准
 

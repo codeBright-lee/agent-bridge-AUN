@@ -156,7 +156,7 @@ Windows 路径时，可设置 `DSH_INSTALL_DIR`。
 
 创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-aun` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `mab status` 查看状态。创建 AID 时将 Owner 传给 SDK 的注册流程并尝试同步 Owner 名录；注册、连接及名录成功不代表 Owner 双边共识已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
 
-名录查询由 AUN 插件直接访问 SDK，支持 `mab directory list --self <已连接AID> --format json` 和 `mab directory show <联系人AID或名称> --self <已连接AID> --format json`。旧身份可显式运行 `mab aun repair-owner <已连接AID> --owner <原OwnerAID> --json` 补齐同 Owner 归属与名录；不同 Owner 不会被转移，等待合法 Owner 确认时显示 `pending`。详见[名录与旧身份修复设计](docs/superpowers/specs/2026-11-04-aun-directory-ownership-design.md)。
+名录查询由 AUN 插件直接访问 SDK，支持 `mab directory list --self <已连接AID> --format json` 和 `mab directory show <联系人AID或名称> --self <已连接AID> --format json`。旧身份可运行 `mab aun repair-owner <已连接AID> --owner <原OwnerAID> --json` 修复单个 AID，或运行 `mab aun repair-old-aids --json` 检查并修复当前已连接且关联桌面 Agent 的旧 AID。命令只使用新鲜签名核验出的 Owner，不从默认配置猜测或转移到其他 Owner；需 Owner 确认时返回待办状态和操作号。详见[名录与旧身份修复设计](docs/superpowers/specs/2026-11-04-aun-directory-ownership-design.md)。
 
 ### 飞书凭据与办公 Agent 关联
 
