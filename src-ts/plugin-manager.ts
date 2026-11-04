@@ -9,8 +9,9 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { abortable, AgentError, AgentOperationError } from "./agent";
-import { AgentAbility, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
+import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResponse, Plugin, PluginAbilityDefinition, PluginConfigReload, PluginContext, PluginHttpHandler, PluginLegacyHttpHandler, PluginLogger, PluginStatus, PluginHttpRoute, PluginHttpRegistry, RequestManagement } from "./plugin";
 import { PluginManifest, validateManifest } from "./plugin-manifest";
+import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
 import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
@@ -321,6 +322,21 @@ export class PluginManager {
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
         error: (message, fields) => { this.log("error", message, fields, id); (this.options.logger ?? logger).error(message, fields); },
       };
+      const withAunPeer = async <T>(selfAid: string, work: (port: AunPeerMessagingPort) => Promise<T>): Promise<T> => {
+        if (id !== "personal-assistant") throw new AgentError("仅个人助理可使用 AUN 消息端口");
+        cancellation.signal.throwIfAborted();
+        if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
+        if (typeof config.selfAid !== "string" || config.selfAid !== selfAid) throw new AgentError("AUN 发件身份必须为当前个人助理配置的 selfAid");
+        const aun = this.plugins.get("aun");
+        const aunInstance = aun?.instance;
+        const port = aunInstance?.aunPeerMessaging;
+        if (!port || aun?.record.status !== "ready") throw new AgentError("AUN 消息服务未就绪，请升级并启动 AUN 插件");
+        const result = await this.runPluginTask(aun, cancellation.signal, () => work(port));
+        cancellation.signal.throwIfAborted();
+        if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
+        if (aun.instance !== aunInstance || aun.record.status !== "ready" || aunInstance.aunPeerMessaging !== port) throw new AgentError("AUN 插件实例已改变，旧消息调用已失效");
+        return result;
+      };
       await instance.activate({
         dataDir,
         config,
@@ -339,6 +355,19 @@ export class PluginManager {
           cancellation.signal.throwIfAborted();
           if (loaded.cancellation !== cancellation || !loaded.instance) throw new AgentError("插件实例已停止，旧调用已失效");
           return this.completeModelProvider(targetId, { ...request, signal: AbortSignal.any([request.signal, cancellation.signal]) });
+        },
+        readAunFile: async (providerAid, filePath, options) => {
+          if (id !== "personal-assistant") throw new AgentError("仅个人助理可使用 AUN 文件读取入口");
+          cancellation.signal.throwIfAborted();
+          if (loaded.cancellation !== cancellation || !loaded.instance) throw new AgentError("插件实例已停止，旧调用已失效");
+          const text = await this.readAunFile(providerAid, filePath, options, cancellation.signal);
+          cancellation.signal.throwIfAborted();
+          if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
+          return text;
+        },
+        aunPeerMessaging: {
+          send: request => withAunPeer(request.selfAid, port => port.send(request)),
+          query: request => withAunPeer(request.selfAid, port => port.query(request)),
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
         pluginVersion: (targetId) => this.plugins.get(targetId)?.record.version,
@@ -701,6 +730,22 @@ export class PluginManager {
     tasks.add(task);
     try { return await task; }
     finally { tasks.delete(task); }
+  }
+  private async readAunFile(providerAid: string, filePath: string, options: AunFsReadOptions = {}, signal: AbortSignal): Promise<string> {
+    const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+    if (typeof providerAid !== "string" || !aidPattern.test(providerAid) || options.sourceAid !== undefined && (typeof options.sourceAid !== "string" || !aidPattern.test(options.sourceAid))) throw new AgentError("AUN 文件读取 AID 无效");
+    if (typeof filePath !== "string" || !filePath.startsWith("/") || filePath === "/" || /[\\\x00-\x1f\x7f]/.test(filePath) || filePath.includes("//") || filePath.split("/").some(part => part === "." || part === "..")) throw new AgentError("AUN 文件读取路径必须是规范绝对路径");
+    const maxBytes = options.maxBytes ?? 256 * 1024;
+    const timeoutMs = options.timeoutMs ?? 15_000;
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new AgentError("AUN 文件读取大小或超时限制无效");
+    const aun = this.plugins.get("aun");
+    const instance = aun?.instance;
+    if (!instance?.readAunFile || aun?.record.status !== "ready") throw new AgentError("AUN 文件读取服务未就绪，请升级并启动 AUN 插件");
+    const text = await this.runPluginTask(aun, signal, () => instance.readAunFile!(providerAid, filePath, { maxBytes, timeoutMs, ...(options.sourceAid ? { sourceAid: options.sourceAid } : {}) }));
+    signal.throwIfAborted();
+    if (aun.instance !== instance || aun.record.status !== "ready") throw new AgentError("AUN 插件实例已改变，旧读取已失效");
+    if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > maxBytes) throw new AgentError("AUN 文件内容无效或超限");
+    return text;
   }
   private async abilityTarget(callerId: string, targetId: string, providerAid: string | undefined, signal: AbortSignal): Promise<{ target: Loaded; signal: AbortSignal }> {
     signal.throwIfAborted();

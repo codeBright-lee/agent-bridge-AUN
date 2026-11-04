@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { AunPeerMessagingStore } from "../src-ts/plugins/aun/peer-messaging";
+
+const call = { type: "ability", role: "call", call_id: "c-one", operation_id: "op-one", ability_path: "status/read", definition_id: "status-v1", params: {}, sent_at: 1000, ttl: 30, async: false };
+const input = { selfAid: "self.agentid.cn", peerAid: "worker.agentid.cn", payload: call, targetDeviceId: "device-one" };
+const result = { ...call, role: "result", ok: true, execution_state: "completed", result: { online: true } };
+const event = (payload: Record<string, unknown> = result, extra = {}) => ({ from: input.peerAid, to: input.selfAid, sender_device_id: "device-one", encrypted: true, payload, ...extra });
+
+async function fixture() {
+  const dir = await mkdtemp(join(tmpdir(), "aun-peer-"));
+  let now = 1000;
+  const file = join(dir, "requests.json");
+  const store = await AunPeerMessagingStore.open(file, { now: () => now });
+  return { store, file, now: (value: number) => { now = value; }, cleanup: () => rm(dir, { recursive: true, force: true }) };
+}
+
+test("发送落账后才发加密SDK消息，传输成功仅pending，重复operation不重发", async () => {
+  const f = await fixture();
+  try {
+    const sent: unknown[] = [];
+    const send = async (params: unknown) => { sent.push(params); assert.equal((await f.store.query({ ...input, requestId: "c-one" })).status, "pending"); return { status: "completed" }; };
+    const first = await f.store.send(input, send);
+    assert.equal(first.status, "pending");
+    await f.store.send(input, send);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0], { to: input.peerAid, payload: call, encrypt: true, device_id: "device-one" });
+    await assert.rejects(f.store.send({ ...input, payload: { ...call, params: { changed: true } } }, send), /幂等/);
+  } finally { await f.cleanup(); }
+});
+
+test("结果必须关联加密来源、device与全部契约字段，重启仍可查", async () => {
+  const f = await fixture();
+  try {
+    await f.store.send(input, async () => ({}));
+    for (const value of [event(result, { encrypted: false }), event(result, { from: "other.agentid.cn" }), event(result, { sender_device_id: "device-other" }), event({ ...result, operation_id: "op-other" }), event({ ...result, definition_id: "other" }), event({ ...result, ability_path: "status/other" })]) {
+      assert.equal(await f.store.accept(input.selfAid, value), false);
+      assert.equal((await f.store.query({ ...input, requestId: "c-one" })).status, "pending");
+    }
+    assert.equal(await f.store.accept(input.selfAid, event(result, { to: "other.agentid.cn" })), false);
+    assert.equal(await f.store.accept(input.selfAid, event(result, { group_id: "group-one" })), false);
+    assert.equal(await f.store.accept(input.selfAid, event(result, { envelope: { from: input.peerAid, to: "other.agentid.cn" } })), false);
+    assert.equal(await f.store.accept(input.selfAid, event()), true);
+    const restored = await AunPeerMessagingStore.open(f.file, { now: () => 1001 });
+    assert.equal((await restored.query({ ...input, requestId: "c-one" })).status, "completed");
+    await assert.rejects(restored.query({ ...input, peerAid: "other.agentid.cn", requestId: "c-one" }), /不存在/);
+  } finally { await f.cleanup(); }
+});
+
+test("TTL超时与发送不确定不重试，最晚启动时间之后仍接收精确关联的执行结果", async () => {
+  const f = await fixture();
+  try {
+    let sends = 0;
+    await f.store.send(input, async () => { sends++; throw new Error("连接中断"); });
+    assert.equal((await f.store.query({ ...input, requestId: "c-one" })).status, "unknown");
+    await f.store.send(input, async () => { sends++; });
+    assert.equal(sends, 1);
+    f.now(31_001);
+    assert.equal(await f.store.accept(input.selfAid, event()), true);
+    assert.equal((await f.store.query({ ...input, requestId: "c-one" })).status, "completed");
+  } finally { await f.cleanup(); }
+});
+
+test("Discover广播聚合整个窗口，派活回复仅记本地历史不冒充完成", async () => {
+  const f = await fixture();
+  try {
+    const discover = { ...call, call_id: "discover-one", operation_id: "discover-op", ability_path: "protocol/discover", definition_id: undefined, ttl: 5, params: { spec_version: "aid-ability/2", window_seconds: 5 } };
+    await f.store.send({ ...input, targetDeviceId: undefined, payload: discover }, async () => ({}));
+    const discoveryResult = { ...discover, role: "result", ok: true, execution_state: "succeeded", result: { protocol: { spec_version: "aid-ability/2" }, capabilities: [] } };
+    assert.equal(await f.store.accept(input.selfAid, event(discoveryResult)), true);
+    assert.equal((await f.store.query({ ...input, requestId: "discover-one" })).status, "pending");
+    f.now(6000);
+    assert.equal((await f.store.query({ ...input, requestId: "discover-one" })).status, "completed");
+    const task = await f.store.send({ ...input, targetDeviceId: undefined, payload: { type: "text", text: "检查工作状态", thread_id: "task-one" }, requestId: "task-one", ttlSeconds: 60 }, async () => ({}));
+    assert.equal(await f.store.accept(input.selfAid, event({ type: "text", text: "正在检查", thread_id: "task-one" } as never)), true);
+    const status = await f.store.query({ ...input, requestId: task.requestId });
+    assert.equal(status.status, "pending");
+    assert.equal(status.replies?.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("短等待返回真实业务回包，SDK同步回执的completed不能冒充执行结果", async () => {
+  const f = await fixture();
+  try {
+    const value = await f.store.send({ ...input, waitMs: 50 }, async () => {
+      await f.store.accept(input.selfAid, event());
+      return { status: "completed" };
+    });
+    assert.equal(value.status, "completed");
+    assert.deepEqual(value.response?.result, { online: true });
+  } finally { await f.cleanup(); }
+});
+
+test("账本总字节预算超限时拒绝新发送并保留已有记录", async () => {
+  const f = await fixture();
+  try {
+    const store = await AunPeerMessagingStore.open(f.file, { now: () => 1000, ...{ maxBytes: 2048 } });
+    let sends = 0;
+    const send = async () => { sends++; };
+    const first = { ...input, payload: { type: "text", text: "工".repeat(300), thread_id: "task-one" }, requestId: "task-one" };
+    await store.send(first, send);
+    await assert.rejects(store.send({ ...first, requestId: "task-two", payload: { ...first.payload, thread_id: "task-two" } }, send), /账本.*超过/);
+    assert.equal(sends, 1);
+    assert.equal((await store.query({ ...input, requestId: "task-one" })).status, "pending");
+  } finally { await f.cleanup(); }
+});

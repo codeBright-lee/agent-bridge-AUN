@@ -27,8 +27,8 @@ test("协调派活要求核心可用状态、Agent 白名单和绑定 AID 同时
   assert.deepEqual(names.slice(names.indexOf("ability_discover"), names.indexOf("owner_context_read") + 1), ["ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read"]);
 });
 
-test("thread 状态查询只允许当前插件进程已派发的 thread", async () => {
-  await assert.rejects(executeTool("coordination_status", { aid: "worker.agentid.cn", threadId: "thread-1" }, management, [], { selfAid: "assistant.agentid.cn", threads: new Map() }), /不属于/);
+test("thread 状态查询缺少宿主消息端口时拒绝，不回退 ec", async () => {
+  await assert.rejects(executeTool("coordination_status", { aid: "worker.agentid.cn", threadId: "thread-1" }, management, [], { selfAid: "assistant.agentid.cn" }), /AUN 消息端口未配置/);
 });
 
 test("派活和只读查询不计入技能执行验证", async () => {

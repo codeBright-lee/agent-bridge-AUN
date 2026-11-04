@@ -57,7 +57,6 @@ export class PersonalAssistantPlugin {
   private stateMessage = "插件尚未启动";
   private readonly fetcher?: typeof fetch;
   private ownerContext?: OwnerContextStore;
-  private readonly threads = new Map<string, string>();
 
   constructor(options: { fetch?: typeof fetch } = {}) { this.fetcher = options.fetch; }
 
@@ -79,11 +78,13 @@ export class PersonalAssistantPlugin {
       if (!claudeMode && !pluginMode && modelConfigured && (!endpoint || !config.model?.trim())) throw new Error("请配置有效的模型 endpoint 和 model");
       const selfAid = isAid(config.selfAid) ? config.selfAid : undefined;
       const abilityProviders = Array.isArray(config.abilityProviders) && config.abilityProviders.every(isAid) ? config.abilityProviders : [];
-      const remoteAbility = selfAid && abilityProviders.length ? createRemoteAbilityClient({ selfAid, ecPath: validEcPath(config.ecPath) }) : undefined;
+      const readAunFile = context.readAunFile;
+      if (config.ecPath) context.logger?.warn("ecPath 已弃用，个人助理的文件、Ability 与派活均使用原生 AUN 端口");
+      const peerMessaging = context.aunPeerMessaging;
+      const remoteAbility = selfAid && abilityProviders.length ? createRemoteAbilityClient({ selfAid, readAunFile, peerMessaging }) : undefined;
       this.ownerContext = isAid(config.ownerAid) && typeof config.ownerContextPath === "string"
-        ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), ecPath: validEcPath(config.ecPath) })
+        ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), readAunFile, sourceAid: selfAid })
         : undefined;
-      this.threads.clear();
       const callModelProvider = context.callModelProvider;
       const pluginCompletion = pluginMode && modelPlugin && callModelProvider ? async (messages: import("./model-client").ModelMessage[], signal: AbortSignal, sessionId: string) => (await callModelProvider(modelPlugin, {
         prompt: JSON.stringify({ instructions: "你是个人助理的模型推理器。依据 messages 处理本轮请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。", messages, tools: toolDefinitions(), responseSchema }),
@@ -94,7 +95,7 @@ export class PersonalAssistantPlugin {
       const sessionMemory = modelConfigured && typeof context.dataDir === "string" && context.dataDir
         ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
         : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, ecPath: validEcPath(config.ecPath), allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext, threads: this.threads } }) : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext } }) : undefined;
       this.context = { config: context.config, dataDir: context.dataDir, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
@@ -109,7 +110,6 @@ export class PersonalAssistantPlugin {
     this.client?.close();
     this.client = undefined;
     this.ownerContext = undefined;
-    this.threads.clear();
     this.context = undefined;
     this.state = "failed";
     this.stateMessage = "插件已停止";
@@ -215,7 +215,6 @@ function isAid(value: unknown): value is string { return typeof value === "strin
 function isPluginId(value: unknown): value is string { return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value); }
 function validTimeout(value: unknown): number { return typeof value === "number" && Number.isInteger(value) && value >= 1000 && value <= 120_000 ? value : 120_000; }
 function requestTimeout(value: unknown): number { return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 120_000; }
-function validEcPath(value: unknown): string | undefined { return typeof value === "string" && value.trim() ? value.trim() : undefined; }
 function validContextTtl(value: unknown): number { return typeof value === "number" && Number.isSafeInteger(value) && value >= 1_000 && value <= 300_000 ? value : 60_000; }
 function safeJson(value: unknown): string { try { return JSON.stringify(value); } catch { return "操作完成。"; } }
 
