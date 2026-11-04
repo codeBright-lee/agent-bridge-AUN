@@ -11,7 +11,7 @@
     "allowedPeers": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^(?:\\*|[A-Za-z0-9][A-Za-z0-9._-]{2,255})$" }, "default": [], "description": "留空接受所有 AUN Peer；填写具体 AID 后限制来源" },
     "allowedAgents": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^(?:\\*|[a-z0-9][a-z0-9-]{0,63})$" }, "default": [], "description": "留空允许调用所有已安装且就绪的普通 Agent；填写具体插件 ID 后限制目标" },
     "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 120000, "default": 120000, "description": "单次模型请求最长时间（毫秒）" },
-    "ecPath": { "type": "string", "minLength": 1, "maxLength": 2048, "description": "EvolCore ec 命令路径，默认使用 PATH 中的 ec" },
+    "ecPath": { "type": "string", "minLength": 1, "maxLength": 2048, "deprecated": true, "description": "已弃用，仅兼容读取旧配置；原生 AUN 文件和消息服务不使用此路径" },
     "selfAid": { "type": "string", "maxLength": 256, "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]+)?$", "description": "个人助理自身的 AUN AID；未配置时关闭 Ability 和协调能力" },
     "abilityProviders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$" }, "default": [], "description": "允许读取与调用只读 Ability 的 Provider AID 白名单" },
     "ownerAid": { "type": "string", "maxLength": 256, "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]+)?$", "description": "Owner 共享上下文的固定来源 AID" },
