@@ -1,0 +1,75 @@
+{
+  "sdkVersion": "0.5.31",
+  "startedAt": "2026-11-04T10:10:16.074Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "created-aid",
+      "aid": "sdk31-246-100932.agentid.cn",
+      "startedAt": "2026-11-04T10:10:17.246Z",
+      "steps": [
+        {
+          "sendResult": {
+            "delivered_count": 1,
+            "message_id": "m-654d7cd82845465c8a07aac7cd889a05",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793787017557,
+            "payload": {
+              "type": "text",
+              "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_CREATED_AID_1793787017362",
+              "thread_id": "mab-release-20261104-created-aid-3587bfc1-637e-46d9-8aeb-8b69d0e79f13"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "sdk31-246-100932.agentid.cn",
+              "type": "text",
+              "timestamp": 1793787017557,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-04T10:10:26.302Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_CREATED_AID_1793787017362",
+          "reply": "MAB_CREATED_AID_1793787017362",
+          "thread": "mab-release-20261104-created-aid-3587bfc1-637e-46d9-8aeb-8b69d0e79f13",
+          "encrypted": true
+        },
+        {
+          "sendResult": {
+            "delivered_count": 1,
+            "message_id": "m-d75e2eb1b1094065ac11ff91348aa572",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793787026332,
+            "payload": {
+              "type": "text",
+              "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "thread_id": "mab-release-20261104-created-aid-3587bfc1-637e-46d9-8aeb-8b69d0e79f13"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "sdk31-246-100932.agentid.cn",
+              "type": "text",
+              "timestamp": 1793787026332,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-04T10:10:29.839Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_CREATED_AID_1793787017362",
+          "thread": "mab-release-20261104-created-aid-3587bfc1-637e-46d9-8aeb-8b69d0e79f13",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-04T10:10:29.844Z"
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-04T10:10:29.880Z"
+}

@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-aun",
-  "version": "1.0.44",
+  "version": "1.0.45-sdk0531.1",
   "description": "mu-agent-bridge 的 AUN 通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
@@ -30,7 +30,7 @@
     "node": ">=22.16.0"
   },
   "dependencies": {
-    "@agentunion/fastaun": "0.5.18",
+    "@agentunion/fastaun": "0.5.31",
     "ajv": "^8.20.0",
     "yaml": "2.9.1"
   }

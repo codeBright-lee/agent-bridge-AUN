@@ -1,0 +1,26 @@
+{
+  "input": {
+    "aid": "sdk31-246-100932.agentid.cn",
+    "ownerAid": "209530905.agentid.cn"
+  },
+  "httpStatus": 201,
+  "response": {
+    "aid": "sdk31-246-100932.agentid.cn",
+    "status": "已创建",
+    "connection": "ready",
+    "directorySync": {
+      "status": "synced"
+    }
+  },
+  "binding": {
+    "input": {
+      "aid": "sdk31-246-100932.agentid.cn",
+      "pluginId": "workbuddy",
+      "port": 26107
+    },
+    "httpStatus": 200,
+    "response": {
+      "ok": true
+    }
+  }
+}

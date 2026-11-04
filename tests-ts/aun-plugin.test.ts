@@ -1193,7 +1193,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
   const sdk = {
     AIDStore: class {
       registered: string[] = [];
-      async register(input: string) { registerInputs.push(input); calls.push(`register:${input}`); (this as any).registered.push(input); return registration; }
+      async register(input: string, options: unknown) { registerInputs.push({ aid: input, options }); calls.push(`register:${input}`); (this as any).registered.push(input); return registration; }
       load(aid: string) { return !loadOk || aid === loadFailAid || aid === "owner.agentid.pub" ? { ok: false, error: { message: "本地身份不存在" } } : { ok: true, data: { aid } }; }
       list() { return { ok: true, data: { identities: (this as any).registered.concat(loadOk ? ["offline-store.agentid.cn"] : []).map((aid: string) => ({ aid })) } }; }
       close() { calls.push("store.close"); }
@@ -1220,7 +1220,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     const request = (async function* () { yield Buffer.from('{"aid":"bridge.agentid.pub","owner_aid":"owner.agentid.pub"}'); })();
     await route.handler(request, response);
     assert.equal(response.statusCode, 201);
-    assert.equal(registerInputs[0], "bridge.agentid.pub");
+    assert.deepEqual(registerInputs[0], { aid: "bridge.agentid.pub", options: { type: "agent", owner: "owner.agentid.pub" } });
     const savedConfig = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
     assert.equal(savedConfig.aid, "bridge.agentid.pub");
     assert.equal(savedConfig.owner_aid, "owner.agentid.pub");
@@ -1265,7 +1265,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
     assert.equal(response.body.bindingTimes["bridge.agentid.pub"], boundAt);
     registration = { ok: true, data: {} };
     assert.deepEqual(await plugin.identity.create("pending.agentid.pub", "owner.agentid.pub"), { aid: "pending.agentid.pub", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "Owner AID 不在本地密钥库，AID 已创建但无法同步 Owner 名录" } });
-    assert.equal(registerInputs.at(-1), "pending.agentid.pub");
+    assert.deepEqual(registerInputs.at(-1), { aid: "pending.agentid.pub", options: { type: "agent", owner: "owner.agentid.pub" } });
     assert.ok(calls.includes("register:pending.agentid.pub"));
     assert.equal((await plugin.health()).details?.aids instanceof Array, true);
     connectError = "no trusted roots available for auth certificate verification";

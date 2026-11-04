@@ -18,7 +18,7 @@
 
 要同时启用 WorkBuddy 和千问办公，请分别给两个 Agent 关联不同的 AID，例如先创建并关联 WorkBuddy AID，再创建并关联千问办公 AID。单个 AID 一次只路由给一个 Agent；Peer 知道对应 AID 后即可通过 AUN 与该 Agent 通信。已有多个 AID 时，助手应先列出并让用户选择，不要擅自覆盖现有关联。
 
-配置与密钥保存在 AUN 插件数据目录及共享 keystore 中。备份或迁移时要一并保留 keystore；不要删除已有 AID 的私钥材料。创建表单里的 Owner AID 仅是本地归属配置，不会建立已激活的 AUN Owner 关系。
+配置与密钥保存在 AUN 插件数据目录及共享 keystore 中。备份或迁移时要一并保留 keystore；不要删除已有 AID 的私钥材料。创建表单里的 Owner AID 传给 SDK 注册流程；Owner 双边共识仍可能待确认，不能仅凭创建成功判断已激活。
 
 ## 安装与调用边界
 
@@ -28,9 +28,9 @@
 
 ## 创建与成功标准
 
-填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。配置中的 `owner_aid` 是可选的默认 Owner，CLI 可通过 `mab aun default-owner` 查询，或通过 `mab aun default-owner set <owner-aid>` 校验并保存。创建时显式提供 `--owner` 优先；未提供时使用该配置值；两者都为空时拒绝创建并返回错误。ABWeb 创建表单读取同一个 `owner_aid` 配置并显示默认值，不维护独立副本。Owner AID 保存为本地归属配置；SDK 的兼容注册流程不创建 AUN 协议 Owner 关系，也不代表该关系已激活。
+填写新 AID 和 Owner AID。`POST /api/aids` 调用 AUN 插件的身份创建接口；插件原有 `POST /api/plugins/aun/aid` 共用同一实现，可接收 `ownerAid` 或 `owner_aid`。配置中的 `owner_aid` 是可选的默认 Owner，CLI 可通过 `mab aun default-owner` 查询，或通过 `mab aun default-owner set <owner-aid>` 校验并保存。创建时显式提供 `--owner` 优先；未提供时使用该配置值；两者都为空时拒绝创建并返回错误。ABWeb 创建表单读取同一个 `owner_aid` 配置并显示默认值，不维护独立副本。创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`，由 SDK 发起 Owner 声明；本地配置仍保存默认 Owner。
 
-SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。创建流程沿用 EvolCore 的 `register(aid)` 普通注册语义，表单中的 Owner AID 只保存为本地归属配置；远端 Owner 关系创建需要 SDK 的 `aid_register_*` 或 `bindAid` 流程，并按协议提供 Owner 签名。
+SDK 返回注册成功且本地身份可加载后，才返回“已创建”；AUN 客户端连接成功后，返回 `connection: ready` 并列入已连接分组。注册成功但连接失败时显示“已创建，但尚未连接”，插件日志保留错误。Owner 双边共识是独立状态，SDK 可能仍返回 `single_sided/pending`，不得将注册成功或名录同步解释为归属已激活。创建后会尝试将新 AID 加入 Owner 的 `/data/directories/v2/contacts.json`，默认 `allow_pa_use: true`；本地没有 Owner 私钥或 Storage 不可用时保留已创建身份，并通过 `directorySync.status: not_synced` 及具体原因提示。
 
 ## 关联与重启
 

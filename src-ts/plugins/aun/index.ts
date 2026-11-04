@@ -27,7 +27,7 @@ import { addOwnerContact, type OwnerDirectorySyncResult } from "./owner-director
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
-    register(aid: string): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
+    register(aid: string, options: { type: "agent"; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
     resolve?(aid: string, options?: { timeout?: number }): Promise<{ ok: boolean; data?: { agent_md?: { aid?: string; content?: string; verification?: { status?: string } } }; error?: { code?: string; message?: string } }>;
@@ -51,7 +51,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.44", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.45-sdk0531.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -292,10 +292,9 @@ export class AunPlugin implements Plugin {
       this.creating = true;
       try {
         if (!this.identities.has(aid)) {
-          // Owner AID 是本地归属配置；身份签发沿用 EvolCore 的兼容注册流程。
           if (!this.listStoreAids().includes(aid)) {
             await this.prepareTrustRoots(aid);
-            const result = await this.store!.register(aid);
+            const result = await this.store!.register(aid, { type: "agent", owner });
             if (!result.ok) throw new Error(redact(result.error?.message ?? result.error?.code ?? "AID 注册失败"));
             this.createdAids.add(aid);
             await this.persist();

@@ -1,0 +1,92 @@
+{
+  "host": "molian@192.168.31.246",
+  "sdkVersion": "0.5.31",
+  "candidateVersion": "1.0.45-sdk0531.1",
+  "tarballIntegrity": "sha512-1Jgvb8lJfQNaCFlABfgLXRVmJrZP7HbIdM4CFeX1yubnfe9N1Ed0QUea+t4gpLg3MoBOx4DLyGXuBTwHOUX/dA==",
+  "shasum": "5b44b7471f0e26ec5e1eae056dc67f8be2933f4d",
+  "isolatedPackageLoaded": true,
+  "upgrade": {
+    "ok": true,
+    "plugin": {
+      "id": "aun",
+      "version": "1.0.45-sdk0531.1",
+      "type": "channel",
+      "displayName": "AUN 通道",
+      "status": "ready",
+      "capabilities": [
+        "channel",
+        "channel.identity.create",
+        "channel.receive",
+        "channel.send",
+        "health",
+        "cli"
+      ],
+      "manifest": {
+        "id": "aun",
+        "version": "1.0.45-sdk0531.1",
+        "displayName": "AUN 通道",
+        "type": "channel",
+        "entry": "dist/src-ts/plugins/aun/index.js",
+        "apiVersion": "1",
+        "process": "in-process",
+        "capabilities": [
+          "channel",
+          "channel.identity.create",
+          "channel.receive",
+          "channel.send",
+          "health",
+          "cli"
+        ],
+        "configSchema": "config.schema.json",
+        "managementPage": "/abweb/channels/aun"
+      },
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+      "packageName": "agent-bridge-aun",
+      "trusted": true,
+      "autoUpdate": true,
+      "publisher": "m2lihui",
+      "compatibility": {
+        "ok": true
+      }
+    }
+  },
+  "health": {
+    "status": "ready",
+    "message": "已连接",
+    "details": {
+      "aid": "sdk31-246-100932.agentid.cn",
+      "connected": true,
+      "aids": [
+        "dshfor246.agentid.cn",
+        "209530905.agentid.cn",
+        "pa246.agentid.cn",
+        "qw246.agentid.cn",
+        "doubao246.agentid.cn",
+        "zcode246.agentid.cn",
+        "sdk31-246-100932.agentid.cn"
+      ],
+      "identities": [
+        "209530905.agentid.cn",
+        "doubao246.agentid.cn",
+        "dshfor246.agentid.cn",
+        "ec84036.agentid.cn",
+        "pa246.agentid.cn",
+        "qw246.agentid.cn",
+        "sdk31-246-100932.agentid.cn",
+        "wkbdy246fst.agentid.cn",
+        "zcode246.agentid.cn"
+      ],
+      "bindings": {
+        "dshfor246.agentid.cn": "dsh",
+        "209530905.agentid.cn": "workbuddy",
+        "pa246.agentid.cn": "personal-assistant",
+        "qw246.agentid.cn": "qwenwork",
+        "doubao246.agentid.cn": "doubao",
+        "zcode246.agentid.cn": "zcode",
+        "sdk31-246-100932.agentid.cn": "workbuddy"
+      }
+    }
+  },
+  "defaultOwner": "lihui7.agentid.cn",
+  "npmPublished": false
+}

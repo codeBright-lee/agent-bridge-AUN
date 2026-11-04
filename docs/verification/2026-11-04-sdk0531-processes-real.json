@@ -1,0 +1,132 @@
+{
+  "at": "2026-11-04T10:30:10.1072821Z",
+  "before": [
+    {
+      "pid": 12440,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 12856,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 12476,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 11336,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 15024,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 4336,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 9324,
+      "name": "WorkBuddy.exe"
+    }
+  ],
+  "after": [
+    {
+      "pid": 12440,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 12856,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 13416,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 5684,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 12316,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 12476,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 11336,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 12580,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 11052,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 14608,
+      "name": "QwenWorkCN.exe"
+    },
+    {
+      "pid": 15284,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 11624,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 15024,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 2632,
+      "name": "DeepSeek Harness.exe"
+    },
+    {
+      "pid": 4336,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 10640,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 9456,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 9324,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 7316,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 9684,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 14564,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 17256,
+      "name": "WorkBuddy.exe"
+    },
+    {
+      "pid": 6268,
+      "name": "WorkBuddy.exe"
+    }
+  ],
+  "allPreserved": true,
+  "daemonProcess": {
+    "ProcessId": 5680,
+    "CommandLine": "\"C:\\Progra~1\\nodejs\\node.exe\" C:\\Users\\molian\\agent-bridge-main-09367a7-20261029\\runtime-076-final\\node_modules\\mu-agent-bridge\\dist\\src-ts\\cli.js start"
+  }
+}

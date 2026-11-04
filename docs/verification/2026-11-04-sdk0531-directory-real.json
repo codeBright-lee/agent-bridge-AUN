@@ -1,0 +1,28 @@
+{
+  "at": "2026-11-04T10:10:48.505Z",
+  "sdk": "0.5.31",
+  "package": "1.0.45-sdk0531.0",
+  "owner": "209530905.agentid.cn",
+  "contacts": [
+    {
+      "aid": "sdk31-246-100932.agentid.cn",
+      "name": "sdk31-246-100932.agentid.cn",
+      "remark": "",
+      "agent_md_signed_at": null,
+      "owner_aid": "209530905.agentid.cn",
+      "type": "agent",
+      "allow_pa_use": true
+    }
+  ],
+  "total": 1,
+  "ownership": {
+    "status": "single_sided",
+    "sub_aid": "sdk31-246-100932.agentid.cn",
+    "owner_aid": null,
+    "relation_version": 1,
+    "lock": "unlocked",
+    "agent_md_etag": "\"cb38d6818046aeaab8b4e263a46b3b2d1b531749f9d050ea97071568a7fe89bf\"",
+    "agent_md_sha256": "cb38d6818046aeaab8b4e263a46b3b2d1b531749f9d050ea97071568a7fe89bf",
+    "ownership_status": "pending"
+  }
+}
