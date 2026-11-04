@@ -81,7 +81,8 @@ export class LogStore {
   }
   async flush(): Promise<void> { await this.queue; }
   async page(page = 1, pageSize = 100, minLevel?: string, query?: string): Promise<{ logs: LogEntry[]; page: number; pageSize: number; total: number | null; hasNext: boolean }> {
-    await this.queue;
+    // 清理期间读取已落盘快照，避免翻页被全文件清理及其后的写入阻塞。
+    if (!this.cleanupScheduled) await this.queue;
     await mkdir(this.directory, { recursive: true });
     const size = Math.min(100, Math.max(1, Math.floor(pageSize) || 100)); const current = Math.max(1, Math.floor(page) || 1);
     const start = (current - 1) * size; const limit = start + size;

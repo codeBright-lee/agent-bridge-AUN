@@ -7,9 +7,10 @@ import { LogStore } from "../src-ts/log-store";
 
 test("日志保留重复事件并支持分页", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-"));
+  let store: LogStore | undefined;
   try {
     const now = Date.now();
-    const store = new LogStore(root, 1024 * 1024, () => now);
+    store = new LogStore(root, 1024 * 1024, () => now);
     store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "重复" });
     store.append({ time: new Date(now + 1).toISOString(), level: "info", source: "测试", message: "重复" });
     await store.flush();
@@ -17,28 +18,30 @@ test("日志保留重复事件并支持分页", async () => {
     assert.equal(page.total, 2);
     assert.equal(page.logs.length, 1);
     assert.equal(page.hasNext, true);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("日志超过七天后读取会清理过期归档", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-retention-"));
+  let store: LogStore | undefined;
   try {
     let now = Date.now();
-    const store = new LogStore(root, 1024 * 1024, () => now);
+    store = new LogStore(root, 1024 * 1024, () => now);
     store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "过期" });
     await store.flush();
     now += 8 * 24 * 60 * 60 * 1000;
     assert.equal((await store.page()).total, 0);
     await store.flush();
     assert.equal((await stat(join(root, "mab.log"))).size, 0);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("日志字段隐藏正文与令牌，轮转后总量受限", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-limit-"));
+  let store: LogStore | undefined;
   try {
     const now = Date.now();
-    const store = new LogStore(root, 20_000, () => now);
+    store = new LogStore(root, 20_000, () => now);
     store.append({ time: new Date(now).toISOString(), level: "info", source: "测试", message: "事件", fields: { task: "敏感正文", token: "secret-value", traceId: "trace-1" } });
     await store.flush();
     const page = await store.page();
@@ -53,14 +56,15 @@ test("日志字段隐藏正文与令牌，轮转后总量受限", async () => {
     await rotating.flush();
     const totalBytes = (await Promise.all(["mab.log", "mab.log.1"].map(async name => { try { return (await stat(join(root, name))).size; } catch { return 0; } }))).reduce((a, b) => a + b, 0);
     assert.ok(totalBytes <= 1800);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("日志支持最低级别和内容关键词筛选后再分页", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-filter-"));
+  let store: LogStore | undefined;
   try {
     const now = Date.now();
-    const store = new LogStore(root, 1024 * 1024, () => now);
+    store = new LogStore(root, 1024 * 1024, () => now);
     store.append({ time: new Date(now).toISOString(), level: "info", source: "aun", message: "普通" });
     store.append({ time: new Date(now + 1).toISOString(), level: "warn", source: "aun", message: "绑定警告" });
     store.append({ time: new Date(now + 2).toISOString(), level: "error", source: "workbuddy", message: "调用失败", fields: { traceId: "trace-filter" } });
@@ -68,17 +72,18 @@ test("日志支持最低级别和内容关键词筛选后再分页", async () =>
     const result = await store.page(1, 10, "warn", "trace-filter");
     assert.equal(result.total, 1);
     assert.equal(result.logs[0].message, "调用失败");
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("大日志集从文件尾部按页读取最新记录，不为首页计算全量总数", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-logs-tail-page-"));
+  let store: LogStore | undefined;
   try {
     const now = Date.now();
     const entries = Array.from({ length: 5000 }, (_, index) => JSON.stringify({ time: new Date(now + index).toISOString(), level: "info", source: "测试", message: `事件 ${index}`, fields: { detail: "x".repeat(220) } }));
     await writeFile(join(root, "mab.log.1"), `${entries.slice(0, 2500).join("\n")}\n`);
     await writeFile(join(root, "mab.log"), `${entries.slice(2500).join("\n")}\n`);
-    const store = new LogStore(root, 10 * 1024 * 1024, () => now + 5000);
+    store = new LogStore(root, 10 * 1024 * 1024, () => now + 5000);
     const first = await store.page(1, 100);
     assert.equal(first.logs.length, 100);
     assert.equal(first.logs[0].message, "事件 4999");
@@ -89,5 +94,41 @@ test("大日志集从文件尾部按页读取最新记录，不为首页计算�
     assert.equal(second.logs[0].message, "事件 4899");
     assert.equal(second.logs[99].message, "事件 4800");
     assert.equal(second.total, null);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await store?.flush(); await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("后台清理未完成时仍能读取下一页，排队写入在清理后保留", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "mab-logs-cleanup-page-"));
+  const now = Date.now();
+  const store = new LogStore(root, 10 * 1024 * 1024, () => now);
+  let release!: () => void;
+  let started!: () => void;
+  const cleaning = new Promise<void>(resolve => { started = resolve; });
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for (let index = 0; index < 3; index++) store.append({ time: new Date(now + index).toISOString(), level: "info", source: "测试", message: `事件 ${index}` });
+    await store.flush();
+    const target = store as unknown as { cleanup(): Promise<void> };
+    const cleanup = target.cleanup.bind(store);
+    t.mock.method(target, "cleanup", async () => { started(); await blocked; await cleanup(); });
+    await store.page(1, 1);
+    await cleaning;
+    store.append({ time: new Date(now + 3).toISOString(), level: "info", source: "测试", message: "清理期间写入" });
+    const result = await Promise.race([
+      store.page(2, 1),
+      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("翻页等待了后台清理")), 1000); }),
+    ]);
+    assert.equal(result.logs[0].message, "事件 1");
+    release();
+    await store.flush();
+    assert.equal((await store.page(1, 1)).logs[0].message, "清理期间写入");
+    assert.match(await readFile(join(root, "mab.log"), "utf8"), /清理期间写入/);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+    release();
+    await store.flush();
+    await rm(root, { recursive: true, force: true });
+  }
 });
