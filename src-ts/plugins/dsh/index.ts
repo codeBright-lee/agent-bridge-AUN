@@ -5,7 +5,7 @@ import { DshAgent } from "../../dsh-agent";
 import { resolveDshPaths } from "../../dsh-paths";
 import type { ModelProviderRequest, PluginContext, PluginHealth, PluginDeactivateOptions } from "../../plugin";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, isWindowsExecutableRunning, launchManagedAndWait, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -307,6 +307,7 @@ export class DshPlugin {
     const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
     const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
     if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面"));
+    if (await isWindowsExecutableRunning(executable)) throw new Error("DeepSeek Harness 已运行但未开放 CDP 端口；为避免重复唤起窗口，请关闭该桌面后由桥接重新启动");
     const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
     this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port: this.port });
     await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${this.port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });

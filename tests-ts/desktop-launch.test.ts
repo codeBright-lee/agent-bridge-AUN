@@ -5,7 +5,20 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+
+test("按可执行文件完整路径检查 Windows 桌面进程", async () => {
+  let command = "";
+  const run = async (_file: string, args: string[]) => {
+    command = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+    return { stdout: "true\n" };
+  };
+  assert.equal(await isWindowsExecutableRunning("C:\\Programs\\DeepSeek Harness.exe", "win32", run), true);
+  assert.match(command, /\$_.ExecutablePath -ieq \$target/);
+  assert.equal(await isWindowsExecutableRunning("DeepSeek Harness.exe", "win32", async () => ({ stdout: "false\r\n" })), false);
+  await assert.rejects(isWindowsExecutableRunning("DeepSeek Harness.exe", "win32", async () => ({ stdout: "" })), /无法确认桌面进程状态/);
+  assert.equal(await isWindowsExecutableRunning("DeepSeek Harness.exe", "linux", run), false);
+});
 
 test("桌面程序发现支持版本子目录和安装器子目录", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-launch-"));

@@ -87,6 +87,7 @@ test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", a
   const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
     if (++connects === 1) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   });
+  const running = mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false);
   const connected = mock.method(DshCdpClient.prototype, "connected", () => true);
   const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
     assert.equal(args[0], executable);
@@ -103,7 +104,7 @@ test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", a
     assert.equal((await plugin.health()).status, "ready");
   } finally {
     await plugin.deactivate();
-    launch.mock.restore(); connected.mock.restore(); connect.mock.restore();
+    launch.mock.restore(); running.mock.restore(); connected.mock.restore(); connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
     await rm(directory, { recursive: true, force: true });
   }
@@ -128,6 +129,45 @@ test("DSH autoStart=false 时 CDP 端口拒绝后不启动桌面", async () => {
   } finally {
     await plugin.deactivate();
     launch.mock.restore(); connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("DSH 桌面已运行但 CDP 未开放时恢复不会再次唤起窗口", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-existing-desktop-"));
+  const executable = join(directory, "DeepSeek Harness.exe");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  await writeFile(executable, "");
+  let cdpReady = false;
+  let desktopRunning = true;
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    if (cdpReady) return;
+    throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  });
+  const connected = mock.method(DshCdpClient.prototype, "connected", () => cdpReady);
+  const running = mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => desktopRunning);
+  let launches = 0;
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    launches++;
+    cdpReady = true;
+    await args[3]();
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DshPlugin({ recoveryIntervalMs: 5 });
+  try {
+    await plugin.activate({ config: { executablePath: executable } });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(launches, 0);
+    assert.equal((await plugin.health()).status, "degraded");
+    desktopRunning = false;
+    const deadline = Date.now() + 1_000;
+    while (launches === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(launches, 1);
+    assert.equal((await plugin.health()).status, "ready");
+  } finally {
+    await plugin.deactivate();
+    launch.mock.restore(); running.mock.restore(); connected.mock.restore(); connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
     await rm(directory, { recursive: true, force: true });
   }

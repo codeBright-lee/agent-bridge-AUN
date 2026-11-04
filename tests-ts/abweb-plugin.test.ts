@@ -57,6 +57,7 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(response.body), /id="channel-panel"/);
   assert.match(String(response.body), /id="plugin-trust"/);
   assert.match(String(response.body), /自动升级信任/);
+  assert.match(String(response.body), /class="logs-table"/);
   assert.match(String(response.body), /id="pair-code"/);
   assert.doesNotMatch(String(response.body), /id="access-token"|访问令牌/);
   assert.doesNotMatch(String(response.body), /id="create-aid-form"/);
@@ -73,6 +74,10 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(script.body), /setInterval/);
   assert.match(String(script.body), /300000/);
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
+  const styleHandler = routes.get("/abweb/style.css");
+  assert.ok(styleHandler);
+  const style = await styleHandler({ method: "GET", path: "/abweb/style.css" });
+  assert.match(String(style.body), /\.logs-table th:nth-child\(5\) \{ width: 34%; \}/);
 });
 
 test("abweb returns 404 for unknown static assets", async () => {
