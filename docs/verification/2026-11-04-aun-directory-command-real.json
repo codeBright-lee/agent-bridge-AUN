@@ -1,0 +1,131 @@
+[
+  {
+    "result": {
+      "ok": true,
+      "message": "Owner 名录（第 1 页，共 23 项）：\nlihui7.agentid.cn lihui7\n915539436.agentid.cn palihui",
+      "data": {
+        "selfAid": "209530905.agentid.cn",
+        "ownerAid": "lihui7.agentid.cn",
+        "path": "/data/directories/v2/contacts.json",
+        "entries": [
+          {
+            "agent_md_signed_at": 1793547096,
+            "aid": "lihui7.agentid.cn",
+            "name": "lihui7"
+          },
+          {
+            "agent_md_signed_at": 1793088088,
+            "aid": "915539436.agentid.cn",
+            "name": "palihui",
+            "description": "EvolCore AI agent.",
+            "exttype": "",
+            "owner_aid": "lihui7.agentid.cn",
+            "ownership_status": "owned",
+            "remark": "",
+            "type": "agent"
+          }
+        ],
+        "total": 23,
+        "page": 1,
+        "limit": 2,
+        "hasMore": true
+      }
+    },
+    "argv": [
+      "directory",
+      "list",
+      "--self",
+      "209530905.agentid.cn",
+      "--limit",
+      "2"
+    ]
+  },
+  {
+    "result": {
+      "ok": true,
+      "message": "名录详情：\n[\n  {\n    \"agent_md_signed_at\": 1793088088,\n    \"aid\": \"915539436.agentid.cn\",\n    \"name\": \"palihui\",\n    \"description\": \"EvolCore AI agent.\",\n    \"exttype\": \"\",\n    \"owner_aid\": \"lihui7.agentid.cn\",\n    \"ownership_status\": \"owned\",\n    \"remark\": \"\",\n    \"type\": \"agent\"\n  }\n]",
+      "data": {
+        "selfAid": "209530905.agentid.cn",
+        "ownerAid": "lihui7.agentid.cn",
+        "path": "/data/directories/v2/contacts.json",
+        "entries": [
+          {
+            "agent_md_signed_at": 1793088088,
+            "aid": "915539436.agentid.cn",
+            "name": "palihui",
+            "description": "EvolCore AI agent.",
+            "exttype": "",
+            "owner_aid": "lihui7.agentid.cn",
+            "ownership_status": "owned",
+            "remark": "",
+            "type": "agent"
+          }
+        ],
+        "entry": {
+          "agent_md_signed_at": 1793088088,
+          "aid": "915539436.agentid.cn",
+          "name": "palihui",
+          "description": "EvolCore AI agent.",
+          "exttype": "",
+          "owner_aid": "lihui7.agentid.cn",
+          "ownership_status": "owned",
+          "remark": "",
+          "type": "agent"
+        }
+      }
+    },
+    "argv": [
+      "directory",
+      "show",
+      "915539436.agentid.cn",
+      "--self",
+      "209530905.agentid.cn"
+    ]
+  },
+  {
+    "result": {
+      "ok": true,
+      "message": "Owner 归属已核验，名录已同步",
+      "data": {
+        "aid": "sdk31-246-100932.agentid.cn",
+        "ownerAid": "209530905.agentid.cn",
+        "status": "repaired",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "sdk31-246-100932.agentid.cn",
+          "owner_aid": "209530905.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"cb38d6818046aeaab8b4e263a46b3b2d1b531749f9d050ea97071568a7fe89bf\"",
+          "agent_md_sha256": "cb38d6818046aeaab8b4e263a46b3b2d1b531749f9d050ea97071568a7fe89bf",
+          "checked_at": 1793791777274,
+          "cached": false
+        },
+        "directorySync": {
+          "status": "synced"
+        }
+      }
+    },
+    "argv": [
+      "repair-owner",
+      "sdk31-246-100932.agentid.cn",
+      "--owner",
+      "209530905.agentid.cn"
+    ]
+  },
+  {
+    "result": {
+      "ok": false,
+      "message": "指定 Owner 与已验签的现有 Owner 不同，修复命令不执行归属转移",
+      "data": {
+        "code": "OWNERSHIP_CONFLICT"
+      }
+    },
+    "argv": [
+      "repair-owner",
+      "209530905.agentid.cn",
+      "--owner",
+      "sdk31-246-100932.agentid.cn"
+    ]
+  }
+]

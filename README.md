@@ -156,6 +156,8 @@ Windows 路径时，可设置 `DSH_INSTALL_DIR`。
 
 创建、连接、关联和 AUN 通信统一由独立 `agent-bridge-aun` 插件完成。安装并启动 AUN 后，在 ABWeb 的“通道 → AUN”创建或选择身份，再将已连接 AID 关联到已启动的 Agent；用 `mab status` 查看状态。创建 AID 时将 Owner 传给 SDK 的注册流程并尝试同步 Owner 名录；注册、连接及名录成功不代表 Owner 双边共识已激活。完整步骤见 [AUN 插件与 AID 身份管理](docs/aun-plugin-identities.md)；给 Codex、Claude Code 直接执行的 CLI 说明见 [使用说明](使用说明.md)。
 
+名录查询由 AUN 插件直接访问 SDK，支持 `mab directory list --self <已连接AID> --format json` 和 `mab directory show <联系人AID或名称> --self <已连接AID> --format json`。旧身份可显式运行 `mab aun repair-owner <已连接AID> --owner <原OwnerAID> --json` 补齐同 Owner 归属与名录；不同 Owner 不会被转移，等待合法 Owner 确认时显示 `pending`。详见[名录与旧身份修复设计](docs/superpowers/specs/2026-11-04-aun-directory-ownership-design.md)。
+
 ### 飞书凭据与办公 Agent 关联
 
 在 ABWeb 的“飞书通道 → 手动配置凭据”中填写 App ID、App Secret，并选择“关联办公 Agent”。Secret 使用密码框显示；已保存的密钥保持掩码，不通过状态接口返回。WorkBuddy、千问办公、豆包根据运行后台的机器上是否存在可执行文件检测，文件缺失或插件未就绪的选项置灰。自定义安装位置请在对应插件配置中填写 `executablePath`。

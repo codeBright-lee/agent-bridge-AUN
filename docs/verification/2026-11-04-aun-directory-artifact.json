@@ -1,0 +1,13 @@
+{
+  "name": "agent-bridge-aun",
+  "version": "1.0.45-sdk0531.4",
+  "size": 73168,
+  "unpackedSize": 290471,
+  "shasum": "302d95491531da867f47c61756bfe8a98624c1ac",
+  "integrity": "sha512-/bf3FjYlsrDJlsxUVsnKfqKq2N1Bp8kCt0JDIvLCjQP2vleoh3TUwDGjgeNEZ/WvKJ5pIpxxQd1bfHG75biGgQ==",
+  "filename": "agent-bridge-aun-1.0.45-sdk0531.4.tgz",
+  "npmPublished": false,
+  "sdkVersion": "0.5.31",
+  "host": "molian@192.168.31.246",
+  "matchedInstalledFiles": 27
+}

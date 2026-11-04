@@ -4,7 +4,6 @@ import { X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { pathToFileURL } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse } from "../../agent";
@@ -23,17 +22,20 @@ import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAcc
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
-import { addOwnerContact, type OwnerDirectorySyncResult } from "./owner-directory";
+import { addOwnerContact, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
+import { AUN_DIRECTORY_USAGE, parseDirectoryCommand, queryOwnerDirectory } from "./directory";
+import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
+import { loadAunSdkPackage } from "./sdk-loader";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
     register(aid: string, options: { type: "agent"; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
-    resolve?(aid: string, options?: { timeout?: number }): Promise<{ ok: boolean; data?: { agent_md?: { aid?: string; content?: string; verification?: { status?: string } } }; error?: { code?: string; message?: string } }>;
+    resolve?: AunOwnershipStore["resolve"];
     close(): void | Promise<void>;
   };
-  AUNClient: new (aid: unknown) => {
+  AUNClient: new (aid: unknown) => AunOwnershipClient & {
     on(event: string, handler: (payload: unknown) => void | Promise<void>): { unsubscribe(): void };
     connect(options?: Record<string, unknown>): Promise<void>;
     close(): void | Promise<void>;
@@ -52,7 +54,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.45-sdk0531.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.45-sdk0531.4", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -79,17 +81,9 @@ function withFailureDownloadLinks(text: string | undefined, refs: readonly Recor
 }
 async function loadSdk(): Promise<AunSdk> {
   const resolver = createRequire(__filename);
-  const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<AunSdk>;
   for (const modules of resolver.resolve.paths("@agentunion/fastaun") ?? []) {
     const packageRoot = join(modules, "@agentunion", "fastaun");
-    try {
-      const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {
-        main?: string;
-        exports?: { "."?: { import?: string } | string };
-      };
-      const entry = typeof metadata.exports?.["."] === "object" ? metadata.exports["."]?.import : metadata.exports?.["."];
-      return await dynamicImport(pathToFileURL(join(packageRoot, entry ?? metadata.main ?? "index.js")).href);
-    } catch { /* 继续查找上一级 node_modules */ }
+    if (existsSync(join(packageRoot, "package.json"))) return loadAunSdkPackage(packageRoot);
   }
   throw new Error("未找到 @agentunion/fastaun，请确认 AUN 插件依赖已安装");
 }
@@ -103,6 +97,8 @@ const cliCommands = [
   { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
   { name: "bind", summary: "将 AID 关联到 Agent", usage: "mab aun bind <aid> <plugin-id>", examples: ["mab aun bind new.agentid.cn qwenwork"] },
   { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "mab aun unbind <aid>", examples: ["mab aun unbind old.agentid.cn"] },
+  { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
+  { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "mab aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
   { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["mab fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "mab aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
 ];
 
@@ -132,6 +128,7 @@ export class AunPlugin implements Plugin {
   private readonly revokingAbilityAids = new Set<string>();
   private readonly abilityRevisions = new Map<string, number>();
   private creating = false;
+  private readonly repairingOwners = new Set<string>();
   private unregister: Array<() => void> = [];
   private ingress?: ChannelIngress;
   private aid = "";
@@ -408,7 +405,7 @@ export class AunPlugin implements Plugin {
       client = new this.sdk!.AUNClient(trusted.data.aid);
       if (!client.storage) throw new Error("Owner AUN SDK 未提供 Storage，AID 已创建但无法同步名录");
       temporary = true;
-      try { await client.connect(); }
+      try { await client.connect({ connection_kind: "short", background_sync: false, auto_reconnect: false }); }
       catch (error) {
         try { await client.close(); }
         catch (closeError) { this.context?.logger.warn("关闭临时 Owner AUN 连接失败", { ownerAid, error: safeError(closeError) }); }
@@ -914,17 +911,19 @@ export class AunPlugin implements Plugin {
       if (!input || typeof input !== "object" || input.protocolVersion !== 1 || !Array.isArray(input.argv) || !input.argv.every((arg) => typeof arg === "string")) {
         throw new AunCommandError("命令请求格式无效");
       }
-      if (input.argv[0] === "fs" && !this.context?.managementActor?.(request)) throw new AunCommandError("AUN FS 命令需要本机或已认证的管理身份", 403);
+      if (["fs", "directory", "repair-owner"].includes(input.argv[0]) && !this.context?.managementActor?.(request)) throw new AunCommandError("AUN 文件、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = await this.executeCommand(input.argv);
       this.commandResult(response, 200, true, result.message, result.data);
     } catch (error) {
-      const failure = error instanceof AunCommandError ? error : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code }) : new AunCommandError(safeError(error), 502);
+      const failure = error instanceof AunCommandError ? error : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code, ...(error.sdkCode === undefined ? {} : { sdkCode: error.sdkCode }) }) : new AunCommandError(safeError(error), 502);
       this.commandResult(response, failure.statusCode, false, failure.message, failure.data);
     }
   };
 
   private async executeCommand(argv: string[]): Promise<{ message: string; data?: unknown }> {
     const [command, ...args] = argv;
+    if (command === "directory") return this.directoryCommand(args);
+    if (command === "repair-owner") return this.repairOwnerCommand(args);
     if (command === "fs") {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_FS_USAGE };
       const { request, asAid } = parseAunFsCommand(args);
@@ -976,6 +975,72 @@ export class AunPlugin implements Plugin {
     }
     if (!["status", "list", "agents", "default-owner", "create", "bind", "unbind"].includes(command ?? "")) throw new AunCommandError(`未知 AUN 命令：${command ?? ""}`);
     throw new AunCommandError(`AUN 命令参数无效：${command}`);
+  }
+
+  private async directoryCommand(args: string[]): Promise<{ message: string; data?: unknown }> {
+    if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_DIRECTORY_USAGE };
+    const query = parseDirectoryCommand(args);
+    let connection: ReturnType<AunPlugin["fsConnection"]>;
+    try { connection = this.fsConnection(query.selfAid); }
+    catch (error) { throw new AunFsError("INVALID_REQUEST", safeError(error).replace(/--as/g, "--self")); }
+    const { aid, client } = connection;
+    const verified = await readAunOwnership(this.store!, client, aid);
+    const ownerAid = verified.ownership.status === "consensus" ? verified.ownership.owner_aid!
+      : ["human", "agent"].includes(verified.type) && ["unbound", "not_applicable"].includes(verified.ownership.status) && !verified.declaredOwner ? aid : undefined;
+    if (!ownerAid) throw new AunFsError("OWNERSHIP_PENDING", `Owner 归属尚未确认（${verified.ownership.status}），请由合法 Owner 确认或显式执行 mab aun repair-owner`);
+    if (!client.storage) throw new AunFsError("UNSUPPORTED", "AUN SDK 未提供名录读取所需的 Storage");
+    return queryOwnerDirectory(await readOwnerDirectory(client.storage, ownerAid), query, aid, ownerAid);
+  }
+
+  private async repairOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
+    const [aid, flag, ownerAid] = args;
+    if (args.length !== 3 || flag !== "--owner" || !aidPattern.test(aid) || !aidPattern.test(ownerAid) || aid === ownerAid) throw new AunFsError("INVALID_REQUEST", "用法：mab aun repair-owner <已连接 AID> --owner <不同的 Owner AID>");
+    const client = this.clients.get(aid)?.client;
+    if (!client) throw new AunFsError("INVALID_REQUEST", "修复对象必须是当前已连接的 AID");
+    if (this.repairingOwners.has(aid)) throw new AunFsError("OWNERSHIP_BUSY", "此 AID 正在修复归属，请先查询结果，不要重复提交");
+    this.repairingOwners.add(aid);
+    try {
+      let verified = await readAunOwnership(this.store!, client, aid);
+      if (verified.type !== "agent" || !["consensus", "single_sided", "unbound"].includes(verified.ownership.status)) throw new AunFsError("OWNERSHIP_CONFLICT", "仅支持 agent 旧身份的同 Owner 修复，当前类型或归属状态不允许此操作");
+      if (verified.declaredOwner && verified.declaredOwner !== ownerAid) throw new AunFsError("OWNERSHIP_CONFLICT", "指定 Owner 与已验签的现有 Owner 不同，修复命令不执行归属转移");
+      let task: AunOwnershipTask | undefined;
+      let operationError: unknown;
+      if (verified.ownership.status !== "consensus") {
+        const local = this.store?.load(ownerAid);
+        const connectedOwner = this.clients.get(ownerAid)?.client;
+        let temporary: InstanceType<AunSdk["AUNClient"]> | undefined;
+        try {
+          if (connectedOwner || local?.ok && local.data) {
+            const ownerClient = connectedOwner ?? (temporary = new this.sdk!.AUNClient(local!.data!.aid));
+            if (!ownerClient.bindLocalSubaid) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 SDK 不支持本地 Owner 双边修复");
+            task = await ownerClient.bindLocalSubaid(client);
+          } else {
+            if (!client.bindOwneraid) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 SDK 不支持向 Owner 提交归属请求");
+            task = await client.bindOwneraid(ownerAid);
+          }
+        } catch (error) { operationError = error; }
+        finally {
+          if (temporary) try { await temporary.close(); }
+          catch (error) { this.context?.logger.warn("关闭临时归属客户端失败", { error: safeError(error) }); }
+        }
+        try { verified = await readAunOwnership(this.store!, client, aid); }
+        catch (error) {
+          throw new AunCommandError(`归属请求后核验失败，结果未知，请先核验后再决定是否重试：${safeError(error)}`, 502, { code: "OWNERSHIP_RESULT_UNKNOWN", stage: "verify", aid, ownerAid, operationId: task?.operation_id });
+        }
+      }
+      if (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== ownerAid) {
+        if (operationError || task && !["pending", "completed"].includes(task.status) || verified.declaredOwner !== ownerAid) {
+          const sdkError = operationError as { stringCode?: string; code?: string | number } | undefined;
+          throw new AunCommandError(`Owner 归属修复未完成：${operationError ? safeError(operationError) : `${task?.code ?? verified.ownership.status}：${task?.reason ?? "当前材料未形成目标 Owner 共识"}`}`, 502, { code: sdkError?.stringCode || sdkError?.code || task?.code || "OWNERSHIP_REPAIR_FAILED", stage: "bind", aid, ownerAid, operationId: task?.operation_id, ownership: verified.ownership });
+        }
+        return { message: "归属请求已提交，等待合法 Owner 确认；尚未达成双边共识", data: { aid, ownerAid, status: "pending", operationId: task?.operation_id, ownership: verified.ownership } };
+      }
+      let directorySync: OwnerDirectorySyncResult;
+      try { await this.syncOwnerDirectory(aid, ownerAid); directorySync = { status: "synced" }; }
+      catch (error) { directorySync = { status: "not_synced", error: safeError(error) }; }
+      this.context?.logger.info("AUN 旧身份 Owner 修复完成", { aid, ownerAid, directorySync });
+      return { message: directorySync.status === "synced" ? "Owner 归属已核验，名录已同步" : `Owner 归属已核验，但名录未同步：${directorySync.error}`, data: { aid, ownerAid, status: "repaired", operationId: task?.operation_id, ownership: verified.ownership, directorySync } };
+    } finally { this.repairingOwners.delete(aid); }
   }
 
   private async defaultOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
