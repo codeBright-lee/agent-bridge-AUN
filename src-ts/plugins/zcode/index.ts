@@ -1,7 +1,7 @@
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { spawn } from "node:child_process";
 import { AgentOperationError } from "../../agent";
-import { resolveRuntimePort, type PluginContext, type PluginHealth } from "../../plugin";
+import { resolveRuntimePort, type PluginContext, type PluginDeactivateOptions, type PluginHealth } from "../../plugin";
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
@@ -9,7 +9,7 @@ import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, termin
 import { createReadinessAbility } from "./ability";
 
 export const zcodeManifest = {
-  id: "zcode", version: "1.0.10", displayName: "ZCode", type: "agent" as const,
+  id: "zcode", version: "1.0.12", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -66,13 +66,13 @@ export class ZcodePlugin {
     await this.delegate.activate({ ...context, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
   }
 
-  async deactivate(reason: "stop" | "reload" | "uninstall"): Promise<void> {
+  async deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void> {
     try { await this.delegate?.deactivate(reason); }
     finally {
       const child = this.process;
       this.process = undefined;
       this.delegate = undefined;
-      await terminateOwnedProcess(child);
+      if (!options?.preserveDesktop) await terminateOwnedProcess(child);
     }
   }
 

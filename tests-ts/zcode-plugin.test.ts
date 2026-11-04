@@ -47,6 +47,20 @@ test("ZCode 后台激活自动发现程序并带 CDP 和附加参数启动，重
   } finally { await plugin.deactivate("stop"); fixture.restore(); if (previous === undefined) delete process.env.ELECTRON_RUN_AS_NODE; else process.env.ELECTRON_RUN_AS_NODE = previous; }
 });
 
+test("ZCode 自动升级保留自有桌面进程并复用原 CDP", async () => {
+  const fixture = startupFixture();
+  const terminate = mock.method(desktop, "terminateOwnedProcess", async () => { fixture.online(false); });
+  const plugin = new ZcodePlugin();
+  try {
+    await plugin.activate(startupContext());
+    await plugin.deactivate("reload", { preserveDesktop: true });
+    assert.equal(terminate.mock.callCount(), 0);
+    await plugin.activate(startupContext());
+    assert.equal(fixture.launches.length, 1);
+    await plugin.deactivate("stop");
+  } finally { fixture.restore(); }
+});
+
 test("ZCode 已有 CDP、禁用自动启动和页面错误均不拉起桌面", async () => {
   for (const mode of ["connected", "disabled", "page"] as const) {
     const fixture = startupFixture(mode === "page" ? new Error("未找到 ZCode 页面 target") : undefined);
