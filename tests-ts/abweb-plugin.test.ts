@@ -78,7 +78,8 @@ test("abweb serves its own static management page", async () => {
   assert.ok(styleHandler);
   const style = await styleHandler({ method: "GET", path: "/abweb/style.css" });
   assert.match(String(style.body), /\.shell \{ padding: 24px; \}/);
-  assert.match(String(style.body), /\.logs-table th:nth-child\(5\) \{ width: 34%; \}/);
+  assert.match(String(style.body), /\.logs-table th:nth-child\(4\) \{ width: 320px; \}/);
+  assert.match(String(style.body), /\.logs-table th:nth-child\(5\) \{ width: auto; \}/);
 });
 
 test("abweb returns 404 for unknown static assets", async () => {

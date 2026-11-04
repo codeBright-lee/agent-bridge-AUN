@@ -512,6 +512,85 @@
             messagesNode.append(row);
         }
     }
+    function initializeLogColumns() {
+        const table = node(".logs-table");
+        const headers = Array.from(table.tHead?.rows[0].cells ?? []);
+        if (headers.length !== 5)
+            return;
+        const storageKey = "mab-log-columns";
+        const minimums = [100, 50, 90, 160, 240];
+        const handles = [];
+        const widths = () => headers.slice(0, 4).map(header => header.getBoundingClientRect().width);
+        const apply = (values) => {
+            values.forEach((width, index) => { headers[index].style.width = `${width}px`; handles[index]?.setAttribute("aria-valuenow", String(Math.round(width))); });
+            table.style.minWidth = `${Math.max(900, values.reduce((sum, width) => sum + width, minimums[4]))}px`;
+        };
+        const save = () => { try {
+            localStorage.setItem(storageKey, JSON.stringify(widths()));
+        }
+        catch { /* 浏览器禁用存储时仍允许调整列宽。 */ } };
+        const resize = (initial, index, delta, total) => {
+            const nextWidth = initial[index + 1] ?? total - initial.reduce((sum, width) => sum + width, 0);
+            const change = Math.max(minimums[index] - initial[index], Math.min(delta, nextWidth - minimums[index + 1]));
+            const values = [...initial];
+            values[index] += change;
+            if (index < 3)
+                values[index + 1] -= change;
+            apply(values);
+        };
+        headers.slice(0, 4).forEach((header, index) => {
+            const handle = document.createElement("span");
+            handle.className = "log-column-resize";
+            handle.tabIndex = 0;
+            handle.title = "拖动调整列宽，自动保存；也可使用左右方向键";
+            handle.setAttribute("role", "separator");
+            handle.setAttribute("aria-orientation", "vertical");
+            handle.setAttribute("aria-label", `调整${header.textContent}列宽`);
+            handle.setAttribute("aria-valuemin", String(minimums[index]));
+            handle.setAttribute("aria-valuemax", "10000");
+            handle.setAttribute("aria-valuenow", String([125, 60, 130, 320][index]));
+            let drag;
+            handle.onpointerdown = event => {
+                if (event.button !== 0)
+                    return;
+                event.preventDefault();
+                handle.focus();
+                drag = { pointerId: event.pointerId, x: event.clientX, widths: widths(), total: table.getBoundingClientRect().width };
+                handle.setPointerCapture(event.pointerId);
+            };
+            handle.onpointermove = event => { if (drag?.pointerId === event.pointerId)
+                resize(drag.widths, index, event.clientX - drag.x, drag.total); };
+            handle.onpointerup = event => {
+                if (drag?.pointerId !== event.pointerId)
+                    return;
+                resize(drag.widths, index, event.clientX - drag.x, drag.total);
+                drag = undefined;
+                save();
+            };
+            const cancel = () => { if (drag) {
+                apply(drag.widths);
+                drag = undefined;
+            } };
+            handle.onpointercancel = cancel;
+            handle.onlostpointercapture = cancel;
+            handle.onkeydown = event => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+                    return;
+                event.preventDefault();
+                resize(widths(), index, event.key === "ArrowLeft" ? -10 : 10, table.getBoundingClientRect().width);
+                save();
+            };
+            handles.push(handle);
+            header.append(handle);
+        });
+        try {
+            const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+            if (Array.isArray(saved) && saved.length === 4 && saved.every((width, index) => typeof width === "number" && Number.isFinite(width) && width >= minimums[index] && width <= 10000))
+                apply(saved);
+        }
+        catch { /* 无效或不可读取的设置使用默认列宽。 */ }
+    }
+    initializeLogColumns();
     function renderLogs(data) {
         logsNode.replaceChildren();
         logsEmpty.hidden = data.logs.length > 0;

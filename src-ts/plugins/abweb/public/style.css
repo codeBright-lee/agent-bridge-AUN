@@ -57,8 +57,13 @@ form { margin-top: 14px; flex-wrap: wrap; }
 .logs-table th:nth-child(1) { width: 125px; }
 .logs-table th:nth-child(2) { width: 60px; }
 .logs-table th:nth-child(3) { width: 130px; }
-.logs-table th:nth-child(4) { width: auto; }
-.logs-table th:nth-child(5) { width: 34%; }
+.logs-table th:nth-child(4) { width: 320px; }
+.logs-table th:nth-child(5) { width: auto; }
+.logs-table th { position: relative; }
+.log-column-resize { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; user-select: none; z-index: 1; }
+.log-column-resize::after { content: ""; position: absolute; top: 4px; bottom: 4px; left: 3px; width: 2px; background: #bfc9c5; }
+.log-column-resize:hover::after, .log-column-resize:focus-visible::after { background: #136a44; }
+.log-column-resize:focus-visible { outline: 2px solid #136a44; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 900px; font-size: 13px; }
 th, td { padding: 10px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid #dce3df; overflow-wrap: anywhere; white-space: pre-wrap; }
 th { color: #566761; font-weight: 600; background: #edf1ef; }
