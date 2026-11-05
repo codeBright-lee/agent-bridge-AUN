@@ -1,0 +1,855 @@
+{
+  "date": "2026-11-05",
+  "branch": "feat/personal-assistant-extensions",
+  "sourceCommit": "6bd8082667a0d33feca05184de773aa3cef61e10",
+  "scope": "真实 AUN 文本通信；不代替 Ability 执行验收",
+  "mocked": false,
+  "success": true,
+  "before": {
+    "paCommunicationSucceeded": false,
+    "directPeerCommunicationSucceeded": true,
+    "note": "下面旧脚本的 ok 仅表示命中了预期的失败提示，不能据此宣称旧 PA 派活成功。",
+    "runner": {
+      "startedAt": "2026-11-05T03:04:01.770Z",
+      "peerAid": "devproj.agentid.cn",
+      "mocked": false,
+      "cases": [
+        {
+          "id": "pa-before",
+          "aid": "pa246.agentid.cn",
+          "command": "本轮仅做通信验收。请调用 coordination_dispatch，agentId 为 workbuddy，aid 为 209530905.agentid.cn，task 为 请只回复 $MARKER。必须使用 coordination_dispatch 通过 AUN 发消息，成功请报告 threadId，失败请如实说明错误。",
+          "expected": "管理操作",
+          "startedAt": "2026-11-05T03:04:02.687Z",
+          "steps": [
+            {
+              "sendResult": {
+                "delivered_count": 2,
+                "message_id": "m-c3df8967c64c4ad286b2bb27e3f42972",
+                "msg_type": "original",
+                "status": "delivered",
+                "t_server": 1793847842823,
+                "payload": {
+                  "type": "text",
+                  "text": "本轮仅做通信验收。请调用 coordination_dispatch，agentId 为 workbuddy，aid 为 209530905.agentid.cn，task 为 请只回复 MAB_PA_BEFORE_1793847842767。必须使用 coordination_dispatch 通过 AUN 发消息，成功请报告 threadId，失败请如实说明错误。",
+                  "thread_id": "mab-release-20261104-pa-before-0fa21fd5-5967-4707-9c03-7fc682bcde86"
+                },
+                "envelope": {
+                  "from": "devproj.agentid.cn",
+                  "to": "pa246.agentid.cn",
+                  "type": "text",
+                  "timestamp": 1793847842823,
+                  "encrypted": true,
+                  "need_render": true,
+                  "payload_type": "text"
+                }
+              },
+              "sentAt": "2026-11-05T03:04:30.372Z",
+              "task": "本轮仅做通信验收。请调用 coordination_dispatch，agentId 为 workbuddy，aid 为 209530905.agentid.cn，task 为 请只回复 MAB_PA_BEFORE_1793847842767。必须使用 coordination_dispatch 通过 AUN 发消息，成功请报告 threadId，失败请如实说明错误。",
+              "reply": "本轮通信验收未通过：`coordination_dispatch` 返回错误 `{\"error\":\"管理操作未能完成，请检查权限和目标状态\"}`，未获得 threadId，因此消息没有发出，也没有送达确认。\n\n调用参数为 agentId=`workbuddy`、aid=`209530905.agentid.cn`、task=`请只回复 MAB_PA_BEFORE_1793847842767`。按错误提示，可能的原因是该 Agent 未在白名单/未授权，或目标 AID 状态不可用，但仅凭这条返回无法确定具体是哪一项，我不做推测。\n\n需要我进一步查 `agents_list` 和 `aun_identity_list` 来定位是白名单还是身份绑定问题吗？",
+              "thread": "mab-release-20261104-pa-before-0fa21fd5-5967-4707-9c03-7fc682bcde86",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "finishedAt": "2026-11-05T03:04:30.373Z"
+        },
+        {
+          "id": "workbuddy-direct-before",
+          "aid": "209530905.agentid.cn",
+          "startedAt": "2026-11-05T03:04:30.374Z",
+          "steps": [
+            {
+              "sendResult": {
+                "delivered_count": 2,
+                "message_id": "m-2c4a1f2513d64ce9b9f08ae78c5a222a",
+                "msg_type": "original",
+                "status": "delivered",
+                "t_server": 1793847870397,
+                "payload": {
+                  "type": "text",
+                  "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_DIRECT_BEFORE_1793847870374",
+                  "thread_id": "mab-release-20261104-workbuddy-direct-before-ab808016-a8f4-4da2-9087-e7c8d379e6bd"
+                },
+                "envelope": {
+                  "from": "devproj.agentid.cn",
+                  "to": "209530905.agentid.cn",
+                  "type": "text",
+                  "timestamp": 1793847870397,
+                  "encrypted": true,
+                  "need_render": true,
+                  "payload_type": "text"
+                }
+              },
+              "sentAt": "2026-11-05T03:04:43.418Z",
+              "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_DIRECT_BEFORE_1793847870374",
+              "reply": "MAB_WORKBUDDY_DIRECT_BEFORE_1793847870374",
+              "thread": "mab-release-20261104-workbuddy-direct-before-ab808016-a8f4-4da2-9087-e7c8d379e6bd",
+              "encrypted": true
+            },
+            {
+              "sendResult": {
+                "delivered_count": 2,
+                "message_id": "m-de9f414ca3c14eda9981d6dcf9ad0075",
+                "msg_type": "original",
+                "status": "delivered",
+                "t_server": 1793847883423,
+                "payload": {
+                  "type": "text",
+                  "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+                  "thread_id": "mab-release-20261104-workbuddy-direct-before-ab808016-a8f4-4da2-9087-e7c8d379e6bd"
+                },
+                "envelope": {
+                  "from": "devproj.agentid.cn",
+                  "to": "209530905.agentid.cn",
+                  "type": "text",
+                  "timestamp": 1793847883423,
+                  "encrypted": true,
+                  "need_render": true,
+                  "payload_type": "text"
+                }
+              },
+              "sentAt": "2026-11-05T03:04:46.942Z",
+              "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "reply": "MAB_WORKBUDDY_DIRECT_BEFORE_1793847870374",
+              "thread": "mab-release-20261104-workbuddy-direct-before-ab808016-a8f4-4da2-9087-e7c8d379e6bd",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "finishedAt": "2026-11-05T03:04:46.943Z"
+        }
+      ],
+      "ok": true,
+      "sdkVersion": "0.5.31",
+      "finishedAt": "2026-11-05T03:04:46.966Z"
+    }
+  },
+  "dispatch": {
+    "startedAt": "2026-11-05T03:16:55.421Z",
+    "sourceAid": "devproj.agentid.cn",
+    "targetAid": "pa246.agentid.cn",
+    "workbuddyAid": "209530905.agentid.cn",
+    "sdkVersion": "0.5.31",
+    "mocked": false,
+    "steps": [
+      {
+        "kind": "dispatch",
+        "thread": "mab-pa-peer-8486fa54-8023-4b17-9313-41f025a37a14",
+        "sentAt": "2026-11-05T03:16:56.309Z",
+        "send": {
+          "delivered_count": 2,
+          "message_id": "m-d3e998d4ebe7467280273d94cfc4d005",
+          "msg_type": "original",
+          "status": "delivered",
+          "t_server": 1793848616292,
+          "payload": {
+            "type": "text",
+            "text": "这是个人助理 AUN 通信验收。请你实际调用 coordination_dispatch 工具一次，参数为 agentId=\"workbuddy\"、aid=\"209530905.agentid.cn\"、task=\"请只回复 MAB_PA_COORDINATION_1793848616166\"。不要使用 agents_call、不要自行直接回复标记、不要声称已经发送。收到工具结果后，只报告它返回的 status、threadId 和 aid。",
+            "thread_id": "mab-pa-peer-8486fa54-8023-4b17-9313-41f025a37a14"
+          },
+          "envelope": {
+            "from": "devproj.agentid.cn",
+            "to": "pa246.agentid.cn",
+            "type": "text",
+            "timestamp": 1793848616292,
+            "encrypted": true,
+            "need_render": true,
+            "payload_type": "text"
+          }
+        },
+        "request": "这是个人助理 AUN 通信验收。请你实际调用 coordination_dispatch 工具一次，参数为 agentId=\"workbuddy\"、aid=\"209530905.agentid.cn\"、task=\"请只回复 MAB_PA_COORDINATION_1793848616166\"。不要使用 agents_call、不要自行直接回复标记、不要声称已经发送。收到工具结果后，只报告它返回的 status、threadId 和 aid。",
+        "reply": "coordination_dispatch 返回结果：\n\n- status：pending（仅表示已发送，不代表任务完成）\n- threadId：task-4bf871ec-e389-4e47-91d6-a2d1770af477\n- aid：209530905.agentid.cn",
+        "receivedAt": "2026-11-05T03:17:12.515Z",
+        "replyHasThread": true
+      }
+    ],
+    "success": true,
+    "finishedAt": "2026-11-05T03:17:12.541Z"
+  },
+  "after": {
+    "startedAt": "2026-11-05T03:17:28.223Z",
+    "peerAid": "devproj.agentid.cn",
+    "mocked": false,
+    "cases": [
+      {
+        "id": "pa-status",
+        "aid": "pa246.agentid.cn",
+        "command": "请实际调用 coordination_status 工具，aid 为 209530905.agentid.cn，threadId 为 task-4bf871ec-e389-4e47-91d6-a2d1770af477。只根据工具返回的本地 history 报告最近一条回复的 text；没有回复就明确说尚未收到。禁止再次派活，禁止 agents_call，禁止编造回复内容。",
+        "expected": "MAB_PA_COORDINATION_1793848616166",
+        "startedAt": "2026-11-05T03:17:29.094Z",
+        "steps": [
+          {
+            "sendResult": {
+              "delivered_count": 2,
+              "message_id": "m-1c31b09b60f14800ba5548be0e07f341",
+              "msg_type": "original",
+              "status": "delivered",
+              "t_server": 1793848649234,
+              "payload": {
+                "type": "text",
+                "text": "请实际调用 coordination_status 工具，aid 为 209530905.agentid.cn，threadId 为 task-4bf871ec-e389-4e47-91d6-a2d1770af477。只根据工具返回的本地 history 报告最近一条回复的 text；没有回复就明确说尚未收到。禁止再次派活，禁止 agents_call，禁止编造回复内容。",
+                "thread_id": "mab-release-20261104-pa-status-d1072487-38a1-46c2-b023-b362300e2258"
+              },
+              "envelope": {
+                "from": "devproj.agentid.cn",
+                "to": "pa246.agentid.cn",
+                "type": "text",
+                "timestamp": 1793848649234,
+                "encrypted": true,
+                "need_render": true,
+                "payload_type": "text"
+              }
+            },
+            "sentAt": "2026-11-05T03:18:25.235Z",
+            "task": "请实际调用 coordination_status 工具，aid 为 209530905.agentid.cn，threadId 为 task-4bf871ec-e389-4e47-91d6-a2d1770af477。只根据工具返回的本地 history 报告最近一条回复的 text；没有回复就明确说尚未收到。禁止再次派活，禁止 agents_call，禁止编造回复内容。",
+            "reply": "已调用 coordination_status（aid 209530905.agentid.cn，threadId task-4bf871ec-e389-4e47-91d6-a2d1770af477），工具返回 status 为 pending，本地 history 中共 1 条记录，其 payload.text 为：\n\n`MAB_PA_COORDINATION_1793848616166`\n\n这就是本地 history 里最近的一条回复文本，原样报告。需要注意状态字段仍为 pending，仅表示本地记录如此，不代表任务已完成。本次未再次派活，未调用 agents_call。",
+            "thread": "mab-release-20261104-pa-status-d1072487-38a1-46c2-b023-b362300e2258",
+            "encrypted": true
+          }
+        ],
+        "ok": true,
+        "finishedAt": "2026-11-05T03:18:25.236Z"
+      },
+      {
+        "id": "workbuddy-direct-after",
+        "aid": "209530905.agentid.cn",
+        "startedAt": "2026-11-05T03:18:25.237Z",
+        "steps": [
+          {
+            "sendResult": {
+              "delivered_count": 2,
+              "message_id": "m-8a51aa00b4154f6c86e6538e9badddec",
+              "msg_type": "original",
+              "status": "delivered",
+              "t_server": 1793848705267,
+              "payload": {
+                "type": "text",
+                "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_DIRECT_AFTER_1793848705237",
+                "thread_id": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6"
+              },
+              "envelope": {
+                "from": "devproj.agentid.cn",
+                "to": "209530905.agentid.cn",
+                "type": "text",
+                "timestamp": 1793848705267,
+                "encrypted": true,
+                "need_render": true,
+                "payload_type": "text"
+              }
+            },
+            "sentAt": "2026-11-05T03:18:37.282Z",
+            "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_WORKBUDDY_DIRECT_AFTER_1793848705237",
+            "reply": "MAB_WORKBUDDY_DIRECT_AFTER_1793848705237",
+            "thread": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+            "encrypted": true
+          },
+          {
+            "sendResult": {
+              "delivered_count": 2,
+              "message_id": "m-9fd785abe13f47ea9d840a7ab2620084",
+              "msg_type": "original",
+              "status": "delivered",
+              "t_server": 1793848717295,
+              "payload": {
+                "type": "text",
+                "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+                "thread_id": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6"
+              },
+              "envelope": {
+                "from": "devproj.agentid.cn",
+                "to": "209530905.agentid.cn",
+                "type": "text",
+                "timestamp": 1793848717295,
+                "encrypted": true,
+                "need_render": true,
+                "payload_type": "text"
+              }
+            },
+            "sentAt": "2026-11-05T03:18:42.809Z",
+            "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+            "reply": "MAB_WORKBUDDY_DIRECT_AFTER_1793848705237",
+            "thread": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+            "encrypted": true
+          }
+        ],
+        "ok": true,
+        "finishedAt": "2026-11-05T03:18:42.810Z"
+      }
+    ],
+    "ok": true,
+    "sdkVersion": "0.5.31",
+    "finishedAt": "2026-11-05T03:18:42.839Z"
+  },
+  "afterRestart": {
+    "startedAt": "2026-11-05T03:19:36.107Z",
+    "peerAid": "devproj.agentid.cn",
+    "mocked": false,
+    "cases": [
+      {
+        "id": "pa-status-after-restart",
+        "aid": "pa246.agentid.cn",
+        "command": "刚才服务已重启。请实际调用 coordination_status，aid 为 209530905.agentid.cn，threadId 为 task-4bf871ec-e389-4e47-91d6-a2d1770af477，报告本地 history 里最近回复的原文。禁止重新派活或 agents_call，没有回复就如实说明。",
+        "expected": "MAB_PA_COORDINATION_1793848616166",
+        "startedAt": "2026-11-05T03:19:37.010Z",
+        "steps": [
+          {
+            "sendResult": {
+              "delivered_count": 2,
+              "message_id": "m-a57c2608702b4a428271e96b4a3ccb56",
+              "msg_type": "original",
+              "status": "delivered",
+              "t_server": 1793848777177,
+              "payload": {
+                "type": "text",
+                "text": "刚才服务已重启。请实际调用 coordination_status，aid 为 209530905.agentid.cn，threadId 为 task-4bf871ec-e389-4e47-91d6-a2d1770af477，报告本地 history 里最近回复的原文。禁止重新派活或 agents_call，没有回复就如实说明。",
+                "thread_id": "mab-release-20261104-pa-status-after-restart-1e848ed6-078c-40da-9ac8-51f67c385a80"
+              },
+              "envelope": {
+                "from": "devproj.agentid.cn",
+                "to": "pa246.agentid.cn",
+                "type": "text",
+                "timestamp": 1793848777177,
+                "encrypted": true,
+                "need_render": true,
+                "payload_type": "text"
+              }
+            },
+            "sentAt": "2026-11-05T03:20:11.700Z",
+            "task": "刚才服务已重启。请实际调用 coordination_status，aid 为 209530905.agentid.cn，threadId 为 task-4bf871ec-e389-4e47-91d6-a2d1770af477，报告本地 history 里最近回复的原文。禁止重新派活或 agents_call，没有回复就如实说明。",
+            "reply": "已实际调用 `coordination_status`（aid `209530905.agentid.cn`，threadId `task-4bf871ec-e389-4e47-91d6-a2d1770af477`），本次没有重新派发任务，也没有调用任何 Agent。\n\n本地 history 查询结果：`status` 为 `pending`，`historyScope` 为 `local`，history 中共 **1 条**记录，也就是最近一条回复。\n\n该条记录原文（markdown 文本，原样照录）：\n\n```\nMAB_PA_COORDINATION_1793848616166\n```\n\n这条记录的其余字段：type 为 `text`，thread_id 为 `task-4bf871ec-e389-4e47-91d6-a2d1770af477`，senderDeviceId 为 `6db109a8-ddf5-4e3a-a7a4-843d42414647`，receivedAt 为 `1793848637815`。\n\n两点说明：`pending` 只表示任务已发出，本地尚无已完成确认；另外 history 仅覆盖本地保存的记录，不包含远端 thread/history，若对方在远端另有回复，这里看不到。",
+            "thread": "mab-release-20261104-pa-status-after-restart-1e848ed6-078c-40da-9ac8-51f67c385a80",
+            "encrypted": true
+          }
+        ],
+        "ok": true,
+        "finishedAt": "2026-11-05T03:20:11.702Z"
+      }
+    ],
+    "ok": true,
+    "sdkVersion": "0.5.31",
+    "finishedAt": "2026-11-05T03:20:11.731Z"
+  },
+  "remoteEvidence": {
+    "time": "2026-11-05T03:20:42.891Z",
+    "host": "DESKTOP-HANKUMD",
+    "success": true,
+    "mocked": false,
+    "ledger": {
+      "requestId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+      "selfAid": "pa246.agentid.cn",
+      "peerAid": "209530905.agentid.cn",
+      "payload": {
+        "type": "text",
+        "text": "请只回复 MAB_PA_COORDINATION_1793848616166",
+        "thread_id": "task-4bf871ec-e389-4e47-91d6-a2d1770af477"
+      },
+      "status": "pending",
+      "createdAt": 1793848627543,
+      "expiresAt": 1793935027543,
+      "response": {
+        "format": "markdown",
+        "text": "MAB_PA_COORDINATION_1793848616166",
+        "thread_id": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+        "type": "text"
+      },
+      "replies": [
+        {
+          "payload": {
+            "format": "markdown",
+            "text": "MAB_PA_COORDINATION_1793848616166",
+            "thread_id": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+            "type": "text"
+          },
+          "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+          "receivedAt": 1793848637815
+        }
+      ]
+    },
+    "toolEvidence": [
+      {
+        "sessionId": "8e747556e9551c79bdca9a9f2def7bf78877228a7611aff3c56dc73c23d36810",
+        "tool": "coordination_dispatch",
+        "args": {
+          "agentId": "workbuddy",
+          "aid": "209530905.agentid.cn",
+          "task": "请只回复 MAB_PA_COORDINATION_1793848616166"
+        },
+        "result": {
+          "status": "pending",
+          "agentId": "workbuddy",
+          "aid": "209530905.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477"
+        }
+      },
+      {
+        "sessionId": "30dd5ae1c70b64231cd30be74bc62bf7f26b1ec65551774b8c4b20a819d81006",
+        "tool": "coordination_status",
+        "args": {
+          "aid": "209530905.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477"
+        },
+        "result": {
+          "status": "pending",
+          "aid": "209530905.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+          "historyScope": "local",
+          "history": [
+            {
+              "payload": {
+                "format": "markdown",
+                "text": "MAB_PA_COORDINATION_1793848616166",
+                "thread_id": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+                "type": "text"
+              },
+              "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+              "receivedAt": 1793848637815
+            }
+          ]
+        }
+      },
+      {
+        "sessionId": "5f1fc11f3c7277bc67e992e1af31b0df80ffc5f1fbc21118f316de596085e9da",
+        "tool": "coordination_status",
+        "args": {
+          "aid": "209530905.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477"
+        },
+        "result": {
+          "status": "pending",
+          "aid": "209530905.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+          "historyScope": "local",
+          "history": [
+            {
+              "payload": {
+                "format": "markdown",
+                "text": "MAB_PA_COORDINATION_1793848616166",
+                "thread_id": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+                "type": "text"
+              },
+              "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+              "receivedAt": 1793848637815
+            }
+          ]
+        }
+      }
+    ],
+    "paLogs": [
+      {
+        "time": "2026-11-05T03:17:17.799Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "traceId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "aid": "209530905.agentid.cn",
+          "peer": "pa246.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+          "messageId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "agentPlugin": "workbuddy",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-11-05T03:17:17.799Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "traceId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "aid": "209530905.agentid.cn",
+          "peer": "pa246.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+          "messageId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "agentPlugin": "workbuddy",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-11-05T03:17:07.598Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "traceId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "aid": "209530905.agentid.cn",
+          "peer": "pa246.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+          "messageId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "agentPlugin": "workbuddy",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-11-05T03:17:07.597Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 收到任务",
+        "fields": {
+          "traceId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "aid": "209530905.agentid.cn",
+          "peer": "pa246.agentid.cn",
+          "threadId": "task-4bf871ec-e389-4e47-91d6-a2d1770af477",
+          "messageId": "m-a7a192d58a3d435a8fc6f18bce19d5e9",
+          "agentPlugin": "workbuddy",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      }
+    ],
+    "directLogs": [
+      {
+        "time": "2026-11-05T03:18:43.964Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "traceId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "agentPlugin": "workbuddy",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:43.964Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "traceId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "agentPlugin": "workbuddy",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:38.783Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "traceId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "agentPlugin": "workbuddy",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:38.783Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 收到任务",
+        "fields": {
+          "traceId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-9fd785abe13f47ea9d840a7ab2620084",
+          "agentPlugin": "workbuddy",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:38.736Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 任务处理完成",
+        "fields": {
+          "traceId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "agentPlugin": "workbuddy",
+          "stage": "回复已发送"
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:38.736Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "traceId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "agentPlugin": "workbuddy",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:26.855Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "traceId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "agentPlugin": "workbuddy",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-11-05T03:18:26.855Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 收到任务",
+        "fields": {
+          "traceId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "aid": "209530905.agentid.cn",
+          "peer": "devproj.agentid.cn",
+          "threadId": "mab-release-20261104-workbuddy-direct-after-657513d9-a8b1-421a-87f3-dd30b5a2e9d6",
+          "messageId": "m-8a51aa00b4154f6c86e6538e9badddec",
+          "agentPlugin": "workbuddy",
+          "stage": "接收消息",
+          "attachments": 0
+        }
+      }
+    ],
+    "config": {
+      "aid": "pa246.agentid.cn",
+      "selfAid": "pa246.agentid.cn",
+      "modelProvider": "claude-cli",
+      "allowedPeers": [],
+      "allowedAgents": []
+    },
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.17",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.45-sdk0531.4",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.3",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-claude-cli\\node_modules\\agent-bridge-claude-cli"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.42",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.19",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-feishu\\node_modules\\agent-bridge-feishu"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.9",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\mab-pa-peer-20261105\\runtime\\node_modules\\mu-agent-bridge\\plugins-selected\\personal-assistant"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.31",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.41",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.13",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.13",
+        "status": "failed",
+        "path": "C:\\Users\\molian\\mab-pa-peer-20261105\\runtime\\node_modules\\mu-agent-bridge\\plugins-selected\\chatgpt"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.3",
+        "status": "failed",
+        "path": "C:\\Users\\molian\\mab-pa-peer-20261105\\runtime\\node_modules\\mu-agent-bridge\\plugins-selected\\codex-cli"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.1",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\mab-pa-peer-20261105\\runtime\\node_modules\\mu-agent-bridge\\plugins-selected\\dsh-chrome"
+      }
+    ],
+    "daemon": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 12060
+    },
+    "package": {
+      "version": "1.0.81",
+      "agentBridgeBuild": {
+        "kind": "verification-candidate",
+        "sourceCommit": "6bd8082667a0d33feca05184de773aa3cef61e10",
+        "purpose": "个人助理原生 AUN 通信验收"
+      }
+    },
+    "checkedArtifactFiles": 392,
+    "selectedPaMatches": true,
+    "updatePolicy": {
+      "mode": "auto-install"
+    },
+    "restart": {
+      "restarted": true,
+      "oldPid": 11544,
+      "newPid": 12060,
+      "ledgerUnchanged": true,
+      "paVersion": "1.0.9",
+      "pluginCount": 13,
+      "updatePolicy": {
+        "mode": "auto-install"
+      }
+    }
+  },
+  "initialIntegrityAndProcesses": {
+    "checkedAt": "2026-11-05T03:16:18.7550152Z",
+    "artifactFilesMatched": 392,
+    "selectedPaMatches": true,
+    "desktopRoots": [
+      {
+        "name": "DeepSeek Harness.exe",
+        "pid": 12440,
+        "unchanged": true
+      },
+      {
+        "name": "QwenWorkCN.exe",
+        "pid": 12856,
+        "unchanged": true
+      },
+      {
+        "name": "WorkBuddy.exe",
+        "pid": 4336,
+        "unchanged": true
+      },
+      {
+        "name": "Doubao.exe",
+        "pid": 15388,
+        "unchanged": true
+      },
+      {
+        "name": "ZCode.exe",
+        "pid": 9504,
+        "unchanged": true
+      }
+    ],
+    "daemon": {
+      "host": "127.0.0.1",
+      "port": 26107,
+      "pid": 11544
+    }
+  },
+  "finalEnvironment": {
+    "checkedAt": "2026-11-05T03:21:07.3512224Z",
+    "uniqueDaemon": true,
+    "pid": 12060,
+    "command": "\"C:\\Progra~1\\nodejs\\node.exe\" C:\\Users\\molian\\mab-pa-peer-20261105\\runtime\\node_modules\\mu-agent-bridge\\dist\\src-ts\\cli.js start",
+    "desktopRoots": [
+      {
+        "name": "DeepSeek Harness.exe",
+        "pid": 12440,
+        "unchanged": true
+      },
+      {
+        "name": "QwenWorkCN.exe",
+        "pid": 12856,
+        "unchanged": true
+      },
+      {
+        "name": "WorkBuddy.exe",
+        "pid": 4336,
+        "unchanged": true
+      },
+      {
+        "name": "Doubao.exe",
+        "pid": 15388,
+        "unchanged": true
+      },
+      {
+        "name": "ZCode.exe",
+        "pid": 9504,
+        "unchanged": true
+      }
+    ],
+    "task": {
+      "state": "Running",
+      "execute": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "arguments": "-NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\molian\\mab-pa-peer-20261105\\start-candidate.ps1\"",
+      "workingDirectory": "C:\\Users\\molian\\mab-pa-peer-20261105\\runtime"
+    }
+  },
+  "artifact": {
+    "version": "1.0.81",
+    "integrity": "sha512-6qaG1o0IXkYLM5bntdEjfRhOzlNygmsJcU8uyWu0UV6xAY+vBoM4yhEeoBuIhthbsQq7RetKcskCPHCYFtoF+A==",
+    "sha256": "2021c8376c173b4708835c77250d1bf2b850fa3e8195174c9440acead389c320",
+    "fileCount": 392,
+    "sourceCommit": "6bd8082667a0d33feca05184de773aa3cef61e10",
+    "paVersion": "1.0.9"
+  },
+  "rollback": {
+    "tested": true,
+    "oldDaemonPid": 11612,
+    "oldCoreVersion": "1.0.80",
+    "originalTaskRestored": true,
+    "paConfigHashMatchedBackup": true,
+    "updatePolicyHashMatchedBackup": true,
+    "health": "ok",
+    "pluginCount": 13
+  },
+  "verification": {
+    "fullTests": {
+      "total": 1367,
+      "pass": 1362,
+      "fail": 0,
+      "skip": 5
+    },
+    "nativeMessagingTests": {
+      "total": 17,
+      "pass": 17,
+      "fail": 0
+    },
+    "packagePreflight": [
+      "mu-agent-bridge",
+      "agent-bridge-pa"
+    ],
+    "packageInstalledLocallyAndOn246": true,
+    "npmPublished": false,
+    "sourceBehaviorChanged": false
+  }
+}
