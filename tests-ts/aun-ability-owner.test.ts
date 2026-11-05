@@ -74,6 +74,35 @@ test("Owner 证明从成功回投起十分钟有效且不会被查询续期", ()
   assert.equal(proofs.accept(provider, owner, challenge.nonce, true), false);
 });
 
+test("待确认 Owner 通知只接受加密的严格确认回复并且只能消费一次", () => {
+  const proofs = new OwnerProof({ now: () => now });
+  proofs.start(session, provider, owner);
+  proofs.start({ ...session, id: "management-session-2" }, provider, owner);
+  assert.equal(proofs.acceptConfirmation(provider, owner, "确认", true), true);
+  assert.equal(proofs.acceptConfirmation(provider, owner, "确认", true), false);
+  assert.equal(proofs.acceptConfirmation(provider, owner, "确认 ", true), false);
+});
+
+test("Owner 通知确认拒绝未加密消息、错误 Owner 和没有待确认的消息", () => {
+  const proofs = new OwnerProof({ now: () => now });
+  proofs.start(session, provider, owner);
+  assert.equal(proofs.acceptConfirmation(provider, owner, "确认", false), false);
+  assert.equal(proofs.acceptConfirmation(provider, "other.agentid.cn", "确认", true), false);
+  assert.equal(proofs.acceptConfirmation(provider, owner, "好的", true), false);
+  assert.equal(proofs.acceptConfirmation("other.agentid.cn", owner, "确认", true), false);
+});
+
+test("可判断 Provider 是否存在待确认的 Owner 通知", () => {
+  const proofs = new OwnerProof({ now: () => now });
+  const hasPending = (proofs as any).hasPendingConfirmation.bind(proofs);
+  assert.equal(hasPending(provider), false);
+  proofs.start(session, provider, owner);
+  assert.equal(hasPending(provider), true);
+  assert.equal(hasPending("other.agentid.cn"), false);
+  assert.equal(proofs.acceptConfirmation(provider, owner, "确认", true), true);
+  assert.equal(hasPending(provider), false);
+});
+
 test("挑战与证明都不超过原管理会话的过期时间", () => {
   let clock = now;
   const proofs = new OwnerProof({ now: () => clock });

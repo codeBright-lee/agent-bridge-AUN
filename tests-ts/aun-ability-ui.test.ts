@@ -75,10 +75,12 @@ test("能力界面通过现有配对会话发起 Owner 验证，轮询保留编�
   assert.equal(owner.value, ownerAid);
   const save = button(app.abilities, "保存发布");
   assert.equal(save.disabled, true);
-  button(app.abilities, "发送 Owner 验证").click();
+  button(app.abilities, "发送 Owner 确认通知").click();
   await tick();
   assert.deepEqual(app.requests.find(item => item.path.endsWith("/owner-challenge"))?.body, { aid: providerAid, ownerAid });
-  assert.match(app.abilities.textContent, /等待.*Owner/);
+  assert.match(app.abilities.textContent, /Owner.*确认/);
+  assert.match(app.notices.at(-1).message, /直接回复“确认”/);
+  assert.doesNotMatch(app.notices.at(-1).message, /\/ability-owner|令牌/);
   assert.equal(app.requests.every(item => item.headers.authorization === "Bearer paired-token"), true);
   const choice = app.abilities.querySelectorAll("input").find(node => node.type === "checkbox")!;
   const replacements = app.abilities.replacements;
@@ -105,7 +107,7 @@ test("能力界面通过现有配对会话发起 Owner 验证，轮询保留编�
 test("重新发送 Owner 验证立即暂停旧证明，发送失败后允许重试", async () => {
   let fail!: (error: Error) => void;
   const app = await ui({ verified: true, operations: [operation()], handler: async path => path.endsWith("/owner-challenge") ? new Promise((_resolve, reject) => { fail = reject; }) : undefined });
-  const challenge = button(app.abilities, "发送 Owner 验证");
+  const challenge = button(app.abilities, "发送 Owner 确认通知");
   challenge.click();
   assert.equal(button(app.abilities, "保存发布").disabled, true);
   assert.equal(button(app.pending, "批准一次").disabled, true);
@@ -115,6 +117,14 @@ test("重新发送 Owner 验证立即暂停旧证明，发送失败后允许重�
   assert.equal(challenge.disabled, false);
   assert.equal(button(app.abilities, "保存发布").disabled, true);
   assert.match(app.notices.at(-1).message, /验证发送失败/);
+});
+
+test("重新发起时服务端发现 Owner 已验证，界面恢复发布状态且不要求重复回复", async () => {
+  const app = await ui({ handler: async path => path.endsWith("/owner-challenge") ? { ok: true, alreadyVerified: true } : undefined });
+  button(app.abilities, "发送 Owner 确认通知").click();
+  await tick();
+  assert.equal(button(app.abilities, "保存发布").disabled, false);
+  assert.match(app.notices.at(-1).message, /已完成验证，无需重复确认/);
 });
 
 test("待确认界面展示完整请求，只提交原始指纹和逐项批准决定", async () => {

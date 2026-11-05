@@ -127,6 +127,7 @@ export class AunPlugin implements Plugin {
   private abilitySelections: Record<string, string[]> = {};
   private abilityLedgers: Record<string, AbilityPublicationLedger> = {};
   private abilityOwners: Record<string, string> = {};
+  private abilityOwnerVerifications: Record<string, string> = {};
   private abilityOperations?: AbilityOperationStore;
   private peerMessages?: AunPeerMessagingStore;
   private abilityAuditUnavailable = false;
@@ -440,7 +441,19 @@ export class AunPlugin implements Plugin {
     this.config.ability_selections = this.abilitySelections;
     this.config.ability_ledgers = this.abilityLedgers;
     this.config.ability_owners = this.abilityOwners;
+    this.config.ability_owner_verifications = this.abilityOwnerVerifications;
     await writeFile(join(this.context!.dataDir, "config.json"), `${JSON.stringify(this.config, null, 2)}\n`, { mode: 0o600 });
+  }
+
+  private async saveAbilityOwnerVerification(aid: string, ownerAid: string): Promise<void> {
+    const previous = this.abilityOwnerVerifications;
+    this.abilityOwnerVerifications = { ...previous, [aid]: ownerAid };
+    try { await this.persist(); }
+    catch (error) { this.abilityOwnerVerifications = previous; throw error; }
+  }
+
+  private isAbilityOwnerVerified(aid: string, ownerAid: string): boolean {
+    return this.abilityOwners[aid] === ownerAid && this.abilityOwnerVerifications[aid] === ownerAid;
   }
 
   async activate(context: PluginContext): Promise<void> {
@@ -514,10 +527,17 @@ export class AunPlugin implements Plugin {
     if (owners !== undefined && (!owners || typeof owners !== "object" || Array.isArray(owners)
       || Object.entries(owners).some(([provider, owner]) => !aidPattern.test(provider) || typeof owner !== "string" || !aidPattern.test(owner)))) throw new Error("ability_owners 必须按 Provider AID 配置有效的 Owner AID");
     this.abilityOwners = { ...owners as Record<string, string> | undefined };
+    const verifications = this.config.ability_owner_verifications;
+    if (verifications !== undefined && (!verifications || typeof verifications !== "object" || Array.isArray(verifications)
+      || Object.entries(verifications).some(([provider, owner]) => !aidPattern.test(provider) || typeof owner !== "string" || !aidPattern.test(owner)))) throw new Error("ability_owner_verifications 必须按 Provider AID 配置有效的 Owner AID");
+    const persistedVerifications = { ...verifications as Record<string, string> | undefined };
+    this.abilityOwnerVerifications = Object.fromEntries(Object.entries(persistedVerifications).filter(([provider, owner]) => this.abilityOwners[provider] === owner));
+    const staleOwnerVerification = Object.keys(this.abilityOwnerVerifications).length !== Object.keys(persistedVerifications).length;
     for (const aid of Array.isArray(this.config.identities) ? this.config.identities : []) {
       if (typeof aid === "string" && aidPattern.test(aid)) this.identities.add(aid);
     }
     if (this.aid) this.identities.add(this.aid);
+    if (staleOwnerVerification) await this.persist();
     this.acceptingMessages = true;
     // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
     for (const aid of Object.keys(this.bindings)) {
@@ -776,7 +796,7 @@ export class AunPlugin implements Plugin {
       for (const aid of Object.keys(this.bindings)) {
         const definitions = await this.abilityDefinitions(aid);
         const ownerAid = this.abilityOwners[aid];
-        const ownerVerified = Boolean(session && ownerAid && this.ownerProof.verified(session, aid, ownerAid));
+        const ownerVerified = Boolean(session && ownerAid && this.isAbilityOwnerVerified(aid, ownerAid));
         const publishAvailable = Boolean(this.context?.managementActor?.(request) && ownerVerified && this.context?.callPluginAbility && this.abilityOperations && !this.abilityAuditUnavailable);
         result[aid] = { agent: this.bindings[aid], selected: this.abilitySelections[aid] ?? [], definitions, published: Object.keys(this.abilityLedgers[aid] ?? {}).length > 0, pluginVersion: this.context?.pluginVersion?.(this.bindings[aid]), ownerAid, ownerVerified, publishAvailable, reason: publishAvailable ? "需本机已认证管理会话，每次执行仍须明确批准。" : "逐次 Owner 确认需本机已认证管理会话，并验证明确配置的 Owner AID；已有索引仍可撤销。" };
       }
@@ -796,9 +816,9 @@ export class AunPlugin implements Plugin {
       if (paths.length) {
         const session = this.context?.managementSession?.(request);
         const owner = this.abilityOwners[aid];
-        if (!session || !owner || !this.ownerProof.verified(session, aid, owner) || !this.context?.callPluginAbility || !this.abilityOperations || this.abilityAuditUnavailable) return this.json(response, 409, { error: "逐次 Owner 确认需可用操作账本、本机已认证管理会话，并先验证该 Provider 的 Owner AID" });
+        if (!session || !owner || !this.isAbilityOwnerVerified(aid, owner) || !this.context?.callPluginAbility || !this.abilityOperations || this.abilityAuditUnavailable) return this.json(response, 409, { error: "逐次 Owner 确认需可用操作账本、本机已认证管理会话，并先验证该 Provider 的 Owner AID" });
         const operation = (this.abilityPublications.get(aid) ?? Promise.resolve()).catch(() => undefined).then(async () => {
-          if (!this.ownerProof.verified(session, aid, owner) || this.abilityOwners[aid] !== owner || this.revokingAbilityAids.has(aid)) throw new Error("Owner 验证已失效或身份正在撤销，请重新确认");
+          if (!this.isAbilityOwnerVerified(aid, owner) || this.abilityOwners[aid] !== owner || this.revokingAbilityAids.has(aid)) throw new Error("Owner 验证已失效或身份正在撤销，请重新确认");
           const storage = this.clients.get(aid)?.client.storage;
           if (!storage) throw new Error("AUN 身份存储不可用");
           const pluginId = this.bindings[aid];
@@ -829,6 +849,7 @@ export class AunPlugin implements Plugin {
       const aid = typeof body.aid === "string" ? body.aid.trim() : "";
       const ownerAid = typeof body.ownerAid === "string" ? body.ownerAid.trim() : "";
       if (!aidPattern.test(aid) || !this.bindings[aid] || !aidPattern.test(ownerAid)) return this.json(response, 400, { error: "需要已关联的 Provider AID 和明确指定的 Owner AID" });
+      if (this.isAbilityOwnerVerified(aid, ownerAid)) return this.json(response, 200, { ok: true, aid, ownerAid, alreadyVerified: true });
       if (this.abilityOwners[aid] !== ownerAid) {
         this.revokingAbilityAids.add(aid);
         this.abilityRevisions.set(aid, (this.abilityRevisions.get(aid) ?? 0) + 1);
@@ -836,12 +857,15 @@ export class AunPlugin implements Plugin {
         try {
           await this.invalidateAbilityOperations(aid);
           const previous = this.abilityOwners;
+          const previousVerifications = this.abilityOwnerVerifications;
           this.abilityOwners = { ...previous, [aid]: ownerAid };
-          try { await this.persist(); } catch (error) { this.abilityOwners = previous; throw error; }
+          this.abilityOwnerVerifications = { ...previousVerifications };
+          delete this.abilityOwnerVerifications[aid];
+          try { await this.persist(); } catch (error) { this.abilityOwners = previous; this.abilityOwnerVerifications = previousVerifications; throw error; }
         } finally { this.revokingAbilityAids.delete(aid); }
       }
       const challenge = this.ownerProof.start(session, aid, ownerAid);
-      await this.callAunWithRecovery(aid, { to: ownerAid, encrypt: true, payload: { type: "text", text: `请在本次管理会话发起后回复以下指令，证明你控制 Owner AID。此操作只验证身份，不批准任何能力调用：\n/ability-owner ${challenge.nonce}` } });
+      await this.callAunWithRecovery(aid, { to: ownerAid, encrypt: true, payload: { type: "text", text: `AUN Ability 管理授权确认\nProvider AID：${aid}\nOwner AID：${ownerAid}\n用途：管理本 Provider 已公开的 Ability，并逐项确认能力调用。\n请直接回复：确认\n此操作只验证 Owner 身份，不批准任何能力调用。` } });
       this.context?.logger.info("AUN Owner 会话验证已发起，需本机已认证管理会话", { aid, ownerAid });
       this.json(response, 200, { ok: true, aid, ownerAid, expiresAt: challenge.expiresAt });
     } catch (error) { this.json(response, 409, { error: safeError(error) }); }
@@ -864,7 +888,7 @@ export class AunPlugin implements Plugin {
       const original = await store.get(body.key);
       if (!original) return this.json(response, 404, { error: "能力操作不存在" });
       const ownerAid = this.abilityOwners[original.providerAid];
-      if (!ownerAid || !this.ownerProof.verified(session, original.providerAid, ownerAid)) return this.json(response, 403, { error: "需本机已认证管理会话，并完成该 Provider 的 Owner AID 验证" });
+      if (!ownerAid || !this.isAbilityOwnerVerified(original.providerAid, ownerAid)) return this.json(response, 403, { error: "需本机已认证管理会话，并完成该 Provider 的 Owner AID 验证" });
       if (original.confirmationFingerprint !== body.confirmationFingerprint) return this.json(response, 409, { error: "确认指纹与待确认请求不一致" });
       const revision = this.abilityRevisions.get(original.providerAid) ?? 0;
       if (body.approved && original.state === "pending_confirmation") {
@@ -872,7 +896,7 @@ export class AunPlugin implements Plugin {
         const pluginId = this.bindings[original.providerAid];
         if (failure || (this.abilityRevisions.get(original.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(original.providerAid) || original.executionTarget.pluginId !== pluginId || original.executionTarget.ownerAid !== ownerAid || original.executionTarget.pluginVersion !== (this.context?.pluginVersion?.(pluginId) ?? "")) return this.json(response, 409, { error: failure?.message ?? "能力执行目标或 Owner 配置已改变，请重新发起调用" });
       }
-      if (!this.acceptingMessages || !this.ownerProof.verified(session, original.providerAid, ownerAid)) return this.json(response, 403, { error: "通道或 Owner 管理会话已失效" });
+      if (!this.acceptingMessages || !this.isAbilityOwnerVerified(original.providerAid, ownerAid)) return this.json(response, 403, { error: "通道或 Owner 管理会话已失效" });
       const confirmation = body.approved ? await store.approve(original.key, body.confirmationFingerprint) : await store.reject(original.key, body.confirmationFingerprint);
       let entry = confirmation.entry;
       if (confirmation.started) {
@@ -883,14 +907,14 @@ export class AunPlugin implements Plugin {
           const failure = await this.abilityInvocationFailure(entry.providerAid, entry.authenticatedCaller, entry.path, entry.definitionId, entry.params);
           const expired = Date.now() >= entry.expiresAt;
           const invalidated = (this.abilityRevisions.get(entry.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(entry.providerAid);
-          if (failure || expired || invalidated || !this.ownerProof.verified(session, entry.providerAid, ownerAid) || this.abilityOwners[entry.providerAid] !== entry.executionTarget.ownerAid || this.bindings[entry.providerAid] !== entry.executionTarget.pluginId || (this.context?.pluginVersion?.(String(entry.executionTarget.pluginId)) ?? "") !== entry.executionTarget.pluginVersion) {
+          if (failure || expired || invalidated || !this.isAbilityOwnerVerified(entry.providerAid, ownerAid) || this.abilityOwners[entry.providerAid] !== entry.executionTarget.ownerAid || this.bindings[entry.providerAid] !== entry.executionTarget.pluginId || (this.context?.pluginVersion?.(String(entry.executionTarget.pluginId)) ?? "") !== entry.executionTarget.pluginVersion) {
             result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, expired ? "message_expired" : failure?.code ?? (invalidated ? "provider_invalidated" : "permission_denied"), expired ? "调用已超过最晚启动时间" : failure?.message ?? "Owner 管理会话或执行目标已改变，本次能力没有执行"), execution_state: "not_executed" }; state = "failed";
           } else {
             const context = this.context!;
             const confirmed = entry;
             const beforeStart = () => {
               const currentSession = context.managementSession?.(request);
-              if (this.context !== context || this.abilityOperations !== store || this.abilityAuditUnavailable || !this.acceptingMessages || !context.managementActor?.(request) || !currentSession || currentSession.id !== session.id || !this.ownerProof.verified(session, confirmed.providerAid, ownerAid) || !this.ownerProof.verified(currentSession, confirmed.providerAid, ownerAid)) throw Object.assign(new Error("管理会话、Owner 证明或操作账本已失效，本次能力没有执行"), { code: "confirmation_unavailable" });
+              if (this.context !== context || this.abilityOperations !== store || this.abilityAuditUnavailable || !this.acceptingMessages || !context.managementActor?.(request) || !currentSession || currentSession.id !== session.id || !this.isAbilityOwnerVerified(confirmed.providerAid, ownerAid) || this.abilityOwners[confirmed.providerAid] !== ownerAid) throw Object.assign(new Error("管理会话、Owner 证明或操作账本已失效，本次能力没有执行"), { code: "confirmation_unavailable" });
               const pluginId = String(confirmed.executionTarget.pluginId);
               const rules = String(this.config.allow_from ?? "").split(",").map(value => value.trim()).filter(Boolean);
               if ((this.abilityRevisions.get(confirmed.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(confirmed.providerAid) || !this.clients.has(confirmed.providerAid) || this.bindings[confirmed.providerAid] !== pluginId || this.abilityOwners[confirmed.providerAid] !== confirmed.executionTarget.ownerAid || (context.pluginVersion?.(pluginId) ?? "") !== confirmed.executionTarget.pluginVersion || context.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[confirmed.providerAid]?.includes(confirmed.path) || this.abilityLedgers[confirmed.providerAid]?.[confirmed.path]?.definition_id !== confirmed.definitionId || (rules.length && !rules.includes("*") && !rules.includes(confirmed.authenticatedCaller))) throw Object.assign(new Error("Provider 发布、Owner policy 或执行目标已改变，本次能力没有执行"), { code: "provider_invalidated" });
@@ -1376,17 +1400,44 @@ export class AunPlugin implements Plugin {
     if (await this.peerMessages?.accept(aid, payload)) return;
     if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
+    const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
+    const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
+    if (body?.text === "确认" && this.ownerProof.hasPendingConfirmation(aid)) {
+      const ownerAid = this.abilityOwners[aid];
+      const authenticated = Boolean(ownerAid && sender === ownerAid && raw?.encrypted === true
+        && (raw.to === undefined || raw.to === aid) && (raw.sender_aid === undefined || raw.sender_aid === sender)
+        && (envelope?.from === undefined || envelope.from === sender) && (envelope?.to === undefined || envelope.to === aid));
+      if (!authenticated || !this.ownerProof.acceptConfirmation(aid, sender, body.text, true)) {
+        this.context?.logger.warn("AUN Owner 确认未通过验证", { traceId: inboundId, aid, sender: sender ?? "", stage: "Owner 确认校验", reason: authenticated ? "没有有效的待确认通知" : "需要配置 Owner AID 通过加密消息直接回复确认" });
+        return;
+      }
+      try {
+        await this.saveAbilityOwnerVerification(aid, ownerAid!);
+      } catch (error) {
+        this.context?.logger.error("AUN Owner 验证状态保存失败", { traceId: inboundId, aid, ownerAid, stage: "保存 Owner 验证", error: safeError(errorDetails(error)) });
+        try { await this.sendText(aid, sender!, "Owner 控制权确认失败：验证结果无法持久保存，请检查 AUN 插件配置写入权限。", typeof body.thread_id === "string" ? body.thread_id : undefined, true); }
+        catch (replyError) { this.context?.logger.warn("AUN Owner 验证结果回复失败", { aid, peer: sender, verified: false, stage: "发送 Owner 验证回执", error: safeError(errorDetails(replyError)) }); }
+        return;
+      }
+      try { await this.sendText(aid, sender!, `Owner 控制权验证成功：${aid} 的 Owner 已保存。此操作不会批准任何能力调用，请回到 ABWeb 继续操作。`, typeof body.thread_id === "string" ? body.thread_id : undefined, true); }
+      catch (error) { this.context?.logger.warn("AUN Owner 验证结果回复失败", { aid, peer: sender, verified: true, stage: "发送 Owner 验证回执", error: safeError(errorDetails(error)) }); }
+      this.context?.logger.info("AUN Owner 确认验证成功并已持久保存", { traceId: inboundId, aid, ownerAid });
+      return;
+    }
     const ownerCommand = typeof body?.text === "string" && /^\/ability-owner(?:\s|$)/.test(body.text) ? body.text.match(/^\/ability-owner ([0-9a-f]{64})$/) : undefined;
     if (typeof body?.text === "string" && /^\/ability-owner(?:\s|$)/.test(body.text)) {
-      const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
-      const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
-      const verified = Boolean(ownerCommand && (envelope?.from === undefined || envelope.from === sender) && this.ownerProof.accept(aid, sender, ownerCommand[1], raw?.encrypted === true));
+      let verified = Boolean(ownerCommand && (envelope?.from === undefined || envelope.from === sender) && this.ownerProof.accept(aid, sender, ownerCommand[1], raw?.encrypted === true));
+      if (verified) {
+        const ownerAid = this.abilityOwners[aid];
+        try { if (ownerAid === sender) await this.saveAbilityOwnerVerification(aid, ownerAid); else verified = false; }
+        catch (error) { verified = false; this.context?.logger.error("AUN Owner 验证状态保存失败", { traceId: inboundId, aid, stage: "保存 Owner 验证", error: safeError(errorDetails(error)) }); }
+      }
       this.context?.logger.info("AUN 宿主委托的 Owner 控制权验证已处理", { aid, verified });
       if (sender && raw?.encrypted === true && (envelope?.from === undefined || envelope.from === sender)) {
         const text = verified
-          ? `Owner 控制权验证成功：${aid} 的当前管理会话已通过验证。此操作不会批准任何能力调用，请回到 ABWeb 继续操作。`
+          ? `Owner 控制权验证成功：${aid} 的 Owner 已保存。此操作不会批准任何能力调用，请回到 ABWeb 继续操作。`
           : !ownerCommand
-            ? "Owner 控制权验证失败：指令格式不正确，请复制最新验证消息中的完整 /ability-owner 指令。"
+            ? "Owner 控制权验证失败：指令格式不正确。请在 ABWeb 重新发送确认通知，并直接回复“确认”。"
             : "Owner 控制权验证失败：验证指令已过期、已使用，或与本次 Owner 身份不匹配。请在 ABWeb 重新发起验证，并使用指定 Owner AID 回复。";
         try { await this.sendText(aid, sender, text, typeof body.thread_id === "string" ? body.thread_id : undefined, true); }
         catch (error) { this.context?.logger.warn("AUN Owner 验证结果回复失败", { aid, peer: sender, verified, stage: "发送 Owner 验证回执", error: safeError(errorDetails(error)) }); }

@@ -127,6 +127,18 @@
         "type": "string",
         "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
       }
+    },
+    "ability_owner_verifications": {
+      "type": "object",
+      "default": {},
+      "description": "由 AUN 插件维护的 Owner 确认结果；仅当值与当前 ability_owners 相同时有效。",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
+      }
     }
   },
   "additionalProperties": false

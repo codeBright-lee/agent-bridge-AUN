@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import Ajv2020 from "ajv/dist/2020";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { abilityDefinitionId } from "../src-ts/plugins/aun/ability-publication";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
@@ -19,6 +20,14 @@ const definition: PluginAbilityDefinition = {
   allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600,
 };
 const definitionId = abilityDefinitionId({ ...definition });
+
+test("AUN 配置 Schema 接受有效 Owner 验证映射并拒绝无效 AID", async () => {
+  const schema = JSON.parse(await readFile(join(process.cwd(), "plugins/aun/config.schema.json"), "utf8"));
+  const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
+  assert.equal(validate({ ability_owners: { [providerAid]: ownerAid }, ability_owner_verifications: { [providerAid]: ownerAid } }), true);
+  assert.equal(validate({ ability_owner_verifications: { invalid: ownerAid } }), false);
+  assert.equal(validate({ ability_owner_verifications: { [providerAid]: "invalid" } }), false);
+});
 
 async function fixture(corruptStore = false) {
   const root = await mkdtemp(join(tmpdir(), "aun-confirmation-"));
@@ -66,17 +75,21 @@ async function fixture(corruptStore = false) {
     },
   } as unknown as AunSdk, ingress: { publish: async () => { chats++; } } });
   const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: { [providerAid]: ownerAid }, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
-  const activate = async () => plugin.activate({
-    dataDir: root, config, logger: { info() {}, warn(message: string, details: Record<string, unknown>) { warnings.push({ message, details }); }, error() {} }, callPlugin: async () => ({ text: "" }),
-    pluginStatus: () => "ready", pluginVersion: () => "1.0.0", managementActor: () => actor ? "local" : undefined,
-    managementSession: () => actor ? { id: sessionId, expiresAt: Date.now() + 60_000 } : undefined,
-    listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return [definition]; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
-      assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
-      if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
-      invocation.beforeStart?.();
-      executions++; return handler();
-    }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} },
-  } as any);
+  const activate = async () => {
+    let activeConfig = config;
+    try { activeConfig = JSON.parse(await readFile(join(root, "config.json"), "utf8")); } catch { /* 首次启动使用测试配置 */ }
+    await plugin.activate({
+      dataDir: root, config: activeConfig, logger: { info() {}, warn(message: string, details: Record<string, unknown>) { warnings.push({ message, details }); }, error() {} }, callPlugin: async () => ({ text: "" }),
+      pluginStatus: () => "ready", pluginVersion: () => "1.0.0", managementActor: () => actor ? "local" : undefined,
+      managementSession: () => actor ? { id: sessionId, expiresAt: Date.now() + 60_000 } : undefined,
+      listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return [definition]; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
+        assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
+        if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
+        invocation.beforeStart?.();
+        executions++; return handler();
+      }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} },
+    } as any);
+  };
   await activate();
   const http = async (method: string, path: string, body?: unknown) => {
     const route = routes.get(`${method} /api/plugins/aun/abilities${path}`);
@@ -87,16 +100,21 @@ async function fixture(corruptStore = false) {
     return response;
   };
   return {
-    root, sent, warnings, http, executions: () => executions, chats: () => chats,
+    root, plugin, sent, warnings, http, executions: () => executions, chats: () => chats,
     call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
     receive: (value: unknown) => receive(value),
     async proveOwner(threadId?: string) {
       const response = await http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
       assert.equal(response.statusCode, 200); assert.equal(response.body.nonce, undefined);
+      if (response.body.alreadyVerified) return http("GET", "");
       const challenge = [...sent].reverse().find(item => item.to === ownerAid);
-      const nonce = String(challenge?.payload.text).match(/\/ability-owner ([A-Za-z0-9_-]+)/)?.[1];
-      assert.ok(nonce, "Owner 消息应包含一次性验证指令");
-      await receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}`, ...(threadId ? { thread_id: threadId } : {}) } });
+      assert.match(String(challenge?.payload.text), /直接回复：确认/);
+      assert.match(String(challenge?.payload.text), new RegExp(providerAid));
+      assert.match(String(challenge?.payload.text), new RegExp(ownerAid));
+      assert.match(String(challenge?.payload.text), /用途/);
+      assert.doesNotMatch(String(challenge?.payload.text), /\/ability-owner|nonce|token/i);
+      assert.equal(challenge?.encrypt, true);
+      await receive({ from: ownerAid, encrypted: true, payload: { text: "确认", ...(threadId ? { thread_id: threadId } : {}) } });
       return http("GET", "");
     },
     async pending() { const response = await http("GET", "/pending"); assert.equal(response.statusCode, 200); return response.body.operations as Array<Record<string, any>>; },
@@ -119,6 +137,8 @@ test("Owner 验证成功后在原线程发送加密确认，不调用桌面 Agen
   const state = await fixture();
   try {
     assert.equal((await state.proveOwner("验证线程")).body.abilities[providerAid].ownerVerified, true);
+    const persisted = JSON.parse(await readFile(join(state.root, "config.json"), "utf8"));
+    assert.deepEqual(persisted.ability_owner_verifications, { [providerAid]: ownerAid });
     const reply = state.sent.at(-1);
     assert.equal(reply?.to, ownerAid);
     assert.equal(reply?.encrypt, true);
@@ -147,21 +167,37 @@ test("Owner 确认回复发送失败时保留验证结果，并记录回执失�
   const state = await fixture();
   try {
     await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
-    const nonce = String(state.sent.at(-1)?.payload.text).match(/\/ability-owner ([0-9a-f]{64})/)?.[1];
-    assert.ok(nonce);
+    assert.match(String(state.sent.at(-1)?.payload.text), /直接回复：确认/);
     state.setSendFailure(true);
-    await assert.doesNotReject(state.receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}` } }));
+    await assert.doesNotReject(state.receive({ from: ownerAid, encrypted: true, payload: { text: "确认" } }));
     assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, true);
     const warning = state.warnings.find(item => item.message === "AUN Owner 验证结果回复失败");
     assert.equal(warning?.details.stage, "发送 Owner 验证回执");
     assert.equal(warning?.details.verified, true);
     assert.match(String(warning?.details.error), /测试回投失败/);
-    assert.equal(JSON.stringify(state.warnings).includes(nonce), false);
     assert.equal(state.chats(), 0);
   } finally { await state.close(); }
 });
 
-test("待确认调用只有管理会话完成指定 Owner 证明后才能逐次批准，结果持久化且重复操作只回放", async () => {
+test("Owner 确认仅接受配置 Owner 的加密严格回复", async () => {
+  const state = await fixture();
+  try {
+    await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
+    await state.receive({ from: ownerAid, encrypted: false, payload: { text: "确认" } });
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    await state.receive({ from: callerAid, encrypted: true, payload: { text: "确认" } });
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    await state.receive({ from: ownerAid, encrypted: true, envelope: { from: callerAid }, payload: { text: "确认" } });
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    await state.receive({ from: ownerAid, to: "other.agentid.cn", encrypted: true, payload: { text: "确认" } });
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    await state.receive({ from: ownerAid, encrypted: true, payload: { text: "确认" } });
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, true);
+    assert.equal(state.chats(), 0, "待确认通知中的无效确认不应误投给桌面 Agent");
+  } finally { await state.close(); }
+});
+
+test("持久 Owner 验证仍要求有效管理会话逐次批准，结果持久化且重复操作只回放", async () => {
   const state = await fixture();
   try {
     await state.call();
@@ -175,8 +211,6 @@ test("待确认调用只有管理会话完成指定 Owner 证明后才能逐次�
     assert.equal(verified.body.abilities[providerAid].ownerVerified, true);
     assert.equal(state.executions(), 0);
     state.setSession("管理会话乙");
-    assert.equal((await state.confirm(entry)).statusCode, 403);
-    state.setSession("管理会话甲");
     assert.equal((await state.confirm(entry)).statusCode, 200);
     assert.equal(state.executions(), 1);
     assert.equal(state.sent.at(-1)?.to, callerAid);
@@ -294,17 +328,89 @@ test("Owner 证明后才能发布，撤销后待确认调用无法执行", async
   } finally { await state.close(); }
 });
 
-test("pending 重载后保留，Owner 证明重新建立后才能执行", async () => {
+test("pending 与 Owner 验证在重载后保留，仍可按原请求执行", async () => {
   const state = await fixture();
   try {
     await state.proveOwner(); await state.call();
     const [entry] = await state.pending();
     await state.restart();
-    assert.equal((await state.confirm(entry)).statusCode, 403);
-    assert.equal((await state.pending())[0].confirmationFingerprint, entry.confirmationFingerprint);
-    await state.proveOwner();
     assert.equal((await state.confirm(entry)).statusCode, 200);
+    assert.equal((await state.pending()).length, 0);
     assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("Owner 验证在 AUN 插件重载和管理会话变化后仍有效", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.restart();
+    state.setSession("管理会话重载后");
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, true);
+    assert.equal((await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid })).body.alreadyVerified, true);
+    const ownerMessages = state.sent.filter(item => item.to === ownerAid);
+    assert.equal(ownerMessages.length, 2, "重载后显式发起验证只返回已验证，不应重发挑战通知");
+    assert.match(String(ownerMessages.at(-1)?.payload.text), /Owner 控制权验证成功/);
+  } finally { await state.close(); }
+});
+
+test("未认证的管理请求看不到 Owner 验证状态", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    state.setActor(false);
+    const abilities = await state.http("GET", "");
+    assert.equal(abilities.body.abilities[providerAid].ownerVerified, false);
+    assert.equal(abilities.body.abilities[providerAid].publishAvailable, false);
+  } finally { await state.close(); }
+});
+
+test("Owner 配置改变会清除持久验证，不能通过切回旧 Owner 恢复", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    assert.equal((await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid: "other.agentid.cn" })).statusCode, 200);
+    let persisted = JSON.parse(await readFile(join(state.root, "config.json"), "utf8"));
+    assert.deepEqual(persisted.ability_owner_verifications, {});
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    assert.equal((await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid })).statusCode, 200);
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    persisted = JSON.parse(await readFile(join(state.root, "config.json"), "utf8"));
+    assert.deepEqual(persisted.ability_owner_verifications, {});
+  } finally { await state.close(); }
+});
+
+test("从插件配置文件更换 Owner 后，重载会持久清除旧验证", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    const configPath = join(state.root, "config.json");
+    const changed = JSON.parse(await readFile(configPath, "utf8"));
+    changed.ability_owners[providerAid] = "other.agentid.cn";
+    await writeFile(configPath, JSON.stringify(changed), "utf8");
+    await state.restart();
+    let persisted = JSON.parse(await readFile(configPath, "utf8"));
+    assert.deepEqual(persisted.ability_owner_verifications, {});
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    persisted.ability_owners[providerAid] = ownerAid;
+    await writeFile(configPath, JSON.stringify(persisted), "utf8");
+    await state.restart();
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+  } finally { await state.close(); }
+});
+
+test("旧 nonce 指令仍可完成 Owner 验证并转为持久状态", async () => {
+  const state = await fixture();
+  try {
+    const proof = Reflect.get(state.plugin, "ownerProof") as { start: (...args: any[]) => { nonce: string; expiresAt: number } };
+    const start = proof.start.bind(proof);
+    let nonce = "";
+    proof.start = (...args: any[]) => { const challenge = start(...args); nonce = challenge.nonce; return challenge; };
+    await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
+    assert.ok(nonce, "旧 nonce 接收兼容路径仍由内部一次性挑战保护");
+    await state.receive({ from: ownerAid, encrypted: true, payload: { text: `/ability-owner ${nonce}` } });
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, true);
+    assert.deepEqual(JSON.parse(await readFile(join(state.root, "config.json"), "utf8")).ability_owner_verifications, { [providerAid]: ownerAid });
   } finally { await state.close(); }
 });
 

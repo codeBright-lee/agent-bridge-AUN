@@ -82,7 +82,7 @@
       for (const value of [aid, `${item.agent} / ${item.pluginVersion || "版本未知"}`]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
       const ownerCell = document.createElement("td"); ownerCell.className = "ability-owner";
       const owner = document.createElement("input"); owner.type = "text"; owner.value = item.ownerAid || ""; owner.placeholder = "明确指定 Owner AID"; owner.setAttribute("aria-label", `${aid} 宿主委托 Owner AID`);
-      const challenge = document.createElement("button"); challenge.type = "button"; challenge.textContent = "发送 Owner 验证";
+      const challenge = document.createElement("button"); challenge.type = "button"; challenge.textContent = "发送 Owner 确认通知";
       const proof = document.createElement("p"); proof.setAttribute("role", "status");
       ownerCell.append(owner, challenge, proof); row.append(ownerCell);
       const choices = document.createElement("td");
@@ -102,7 +102,7 @@
         save.title = verified ? state.item.reason || "保存当前选择的能力" : "请先验证当前管理会话的宿主委托 Owner";
         revoke.disabled = state.busy || !state.item.published;
         challenge.disabled = state.challengeBusy || !owner.value.trim();
-        proof.textContent = verified ? "当前管理会话的 Owner 已验证；每次调用仍须单独批准。" : state.challengeExpiresAt > Date.now() && owner.value.trim() === state.item.ownerAid ? `等待指定 Owner 通过 AUN 回复验证指令；验证截止：${new Date(state.challengeExpiresAt).toLocaleString()}` : "当前 Owner 未验证，请发送验证。";
+        proof.textContent = verified ? "当前 Owner 已验证；每次调用仍须单独批准。" : state.challengeExpiresAt > Date.now() && owner.value.trim() === state.item.ownerAid ? `验证通知已通过 AUN 发送给指定 Owner，请直接回复“确认”；截止：${new Date(state.challengeExpiresAt).toLocaleString()}` : "当前 Owner 未验证，请发送确认通知。";
       } };
       abilityRows.set(aid, state);
       owner.oninput = () => { state.sync(); for (const pending of pendingRows) pending.sync(); };
@@ -114,9 +114,9 @@
         state.sync(); for (const pending of pendingRows) pending.sync();
         try {
           const result = await request("/api/plugins/aun/abilities/owner-challenge", "POST", { aid, ownerAid });
-          state.item = { ...state.item, ownerAid, ownerVerified: false, publishAvailable: false };
-          state.challengeExpiresAt = result.expiresAt;
-          notify("Owner 验证已发送", `验证指令已通过 AUN 发送给 ${ownerAid}。请该 Owner 在 AUN 中回复收到的 /ability-owner 指令；仅验证当前管理会话，不会执行能力。`);
+          state.item = { ...state.item, ownerAid, ownerVerified: Boolean(result.alreadyVerified), publishAvailable: Boolean(result.alreadyVerified) };
+          state.challengeExpiresAt = result.alreadyVerified ? 0 : result.expiresAt;
+          notify("Owner 确认通知结果", result.alreadyVerified ? `${ownerAid} 已完成验证，无需重复确认。` : `加密确认通知已通过 AUN 发送给 ${ownerAid}。请直接回复“确认”；仅验证 Owner 身份，不会执行能力。`);
         } catch (error) { notify("Owner 验证发送失败", errorMessage(error), true); }
         finally { state.challengeBusy = false; state.sync(); for (const pending of pendingRows) pending.sync(); }
       };

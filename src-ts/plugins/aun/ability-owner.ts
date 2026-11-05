@@ -60,6 +60,25 @@ export class OwnerProof {
     return false;
   }
 
+  acceptConfirmation(providerAid: string, authenticatedSenderAid: string | undefined, text: string, encrypted: boolean): boolean {
+    const now = this.now();
+    this.prune(now);
+    if (encrypted !== true || !authenticatedSenderAid || text !== "确认") return false;
+    for (const entry of this.entries.values()) {
+      if (entry.providerAid !== providerAid || entry.ownerAid !== authenticatedSenderAid || entry.nonceHash === undefined) continue;
+      this.clear(providerAid);
+      return true;
+    }
+    return false;
+  }
+
+  hasPendingConfirmation(providerAid: string): boolean {
+    const now = this.now();
+    this.prune(now);
+    for (const entry of this.entries.values()) if (entry.providerAid === providerAid && entry.nonceHash !== undefined) return true;
+    return false;
+  }
+
   verified(session: OwnerSession, providerAid: string, ownerAid: string): boolean {
     const now = this.now();
     this.prune(now);
