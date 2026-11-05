@@ -102,6 +102,8 @@ npm 尚未发布时，核心包内置的十三个默认插件仍会出现在插�
 开发 checkout 仍支持 `plugins/<id>/plugin.json` 平铺目录。设置 `AGENT_BRIDGE_PLUGINS_DIR`
 可以使用其他插件目录；这条路径用于本地开发，不是公开 npm 包的安装方式。
 
+WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode 和 ChatGPT 均支持独立的 Ability 注册目录。源码开发可用 `mab ability add <plugin> <path> --name <名称>` 生成默认禁用的扩展模板，完成 handler 后编译进对应插件；AUN 复用统一的能力发布、发现和逐次确认流程。当前内置机器能力为 `agent/status/readiness`，具体步骤见[桌面 Agent Ability 使用说明](docs/desktop-agent-ability.md)。
+
 ## 旧桥入口
 
 仓库仍保留 Python bridge 作为兼容入口：

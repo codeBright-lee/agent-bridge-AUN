@@ -3,6 +3,8 @@
 > 状态：设计已确认，第一阶段实现与真机验收中
 > 日期：2026-11-03
 
+后续扩展：2026-11-05 将同一套源码模板和注册机制覆盖到其余桌面插件，见[使用说明](../../desktop-agent-ability.md)和[实施计划](../plans/2026-11-05-desktop-agent-ability.md)。本文保留第一阶段 WorkBuddy 试点的范围与验收记录。
+
 ## 1. 目的
 
 第一阶段完成 `mab ability` 本地生成命令，并用 WorkBuddy 已有的 `agent/status/readiness` 能力，验证 Peer `lihui7`、`devproj` 能通过 AUN 查询并调用。个人助理消费能力、增加桌面任务类能力及其它桌面 Agent 的能力目录属于后续阶段。

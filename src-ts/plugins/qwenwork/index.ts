@@ -9,7 +9,7 @@ import { resolveRuntimePort } from "../../plugin";
 import { findWindowsExecutable, launchAndWait, prepareDesktopPort, terminateWindowsDesktop } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
-import { createReadinessAbility } from "./ability";
+import { createQwenworkAbilities } from "./ability";
 
 
 export interface QwenworkManifest {
@@ -80,7 +80,7 @@ function validModelSessionId(value: unknown): value is string {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
-  readonly abilities = [createReadinessAbility(() => this.health())];
+  readonly abilities = createQwenworkAbilities(() => this.health());
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };

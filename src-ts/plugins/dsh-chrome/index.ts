@@ -2,6 +2,7 @@ import { DshPlugin, dshManifest, type DshPluginOptions } from "../dsh";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { findChromeExecutable, launchManagedAndWait } from "../desktop-launch";
+import { createDshChromeAbilities } from "./ability";
 
 const dshUrl = "http://100.103.16.41:64220/";
 
@@ -15,6 +16,8 @@ export const dshChromeManifest = {
 };
 
 export class DshChromePlugin extends DshPlugin {
+  override readonly abilities = createDshChromeAbilities(() => this.health());
+
   constructor(options: DshPluginOptions = {}) {
     super({ ...options, pluginId: "dsh-chrome", defaultPort: 9232, pageUrlPrefix: dshUrl, manifest: dshChromeManifest, modelProvider: false, sessionHistory: false, autoStart: options.autoStart ?? true });
   }

@@ -5,9 +5,9 @@ import type { CliOutput } from "./cli-commands";
 import type { PluginAbilityDefinition } from "./plugin";
 
 interface RegistryEntry { path: string; slug: string; }
-interface RegistryManifest { schema: "mab.workbuddy-abilities.v1"; entries: RegistryEntry[]; }
+interface RegistryManifest { schema: string; entries: RegistryEntry[]; }
 
-const usage = "用法：mab ability add workbuddy <path> --name <名称>";
+const usage = "用法：mab ability add <plugin> <path> --name <名称>";
 const pathPattern = /^[a-z][a-z0-9_-]*(\/[a-z][a-z0-9_-]*)+$/;
 const reservedNamespaces = new Set(["protocol", "definitions", "releases"]);
 
@@ -27,7 +27,7 @@ function parseAdd(args: string[]): { plugin: string; path: string; name: string 
   }
   if (positional.length !== 2 || !name?.trim()) return failure(usage);
   const [plugin, path] = positional;
-  if (plugin !== "workbuddy") return failure("第一阶段只支持 WorkBuddy 插件");
+  if (!/^[a-z][a-z0-9-]*$/.test(plugin)) return failure("插件 ID 必须是小写字母、数字和连字符，且以字母开头");
   if (!pathPattern.test(path)) return failure("能力 path 不符合协议格式：必须是至少两段的小写 ASCII 路径");
   if (reservedNamespaces.has(path.split("/")[0])) return failure("能力 path 使用了协议保留命名空间");
   if (/[\r\n\0]/.test(name)) return failure("能力名称不能包含换行或空字符");
@@ -39,17 +39,17 @@ function isCliOutput(value: unknown): value is CliOutput {
 }
 
 async function requireFile(path: string): Promise<void> {
-  if (!(await stat(path).catch(() => undefined))?.isFile()) throw new Error("当前目录不是 mu-agent-bridge 源码仓库；请在包含 WorkBuddy ability 源码的仓库根目录运行");
+  if (!(await stat(path).catch(() => undefined))?.isFile()) throw new Error("当前目录不是 mu-agent-bridge 源码仓库，或所选插件缺少 ability 源码注册目录；请在源码仓库根目录运行");
 }
 
-async function assertSourceRoot(root: string): Promise<void> {
+async function assertSourceRoot(root: string, plugin: string): Promise<void> {
   const packagePath = join(root, "package.json");
   await requireFile(packagePath);
   const packageJson = JSON.parse(await readFile(packagePath, "utf8")) as { name?: string };
   if (packageJson.name !== "mu-agent-bridge") throw new Error("当前目录不是 mu-agent-bridge 源码仓库");
-  await requireFile(join(root, "src-ts", "plugins", "workbuddy", "ability", "index.ts"));
-  await requireFile(join(root, "src-ts", "plugins", "workbuddy", "ability", "generated", "manifest.json"));
-  await requireFile(join(root, "src-ts", "plugins", "workbuddy", "ability", "generated", "index.ts"));
+  await requireFile(join(root, "src-ts", "plugins", plugin, "ability", "index.ts"));
+  await requireFile(join(root, "src-ts", "plugins", plugin, "ability", "generated", "manifest.json"));
+  await requireFile(join(root, "src-ts", "plugins", plugin, "ability", "generated", "index.ts"));
 }
 
 function renderRegistry(entries: RegistryEntry[]): string {
@@ -96,21 +96,21 @@ function renderModule(path: string, name: string): string {
   ].join("\n");
 }
 
-async function addWorkbuddyAbilityUnlocked(root: string, path: string, name: string): Promise<string> {
-  await assertSourceRoot(root);
-  const abilityRoot = join(root, "src-ts", "plugins", "workbuddy", "ability");
+async function addAbilityUnlocked(root: string, plugin: string, path: string, name: string): Promise<string> {
+  await assertSourceRoot(root, plugin);
+  const abilityRoot = join(root, "src-ts", "plugins", plugin, "ability");
   const manifestPath = join(abilityRoot, "generated", "manifest.json");
   const registryPath = join(abilityRoot, "generated", "index.ts");
   const manifestText = await readFile(manifestPath, "utf8");
   const registryText = await readFile(registryPath, "utf8");
   const manifest = JSON.parse(manifestText) as RegistryManifest;
-  if (manifest.schema !== "mab.workbuddy-abilities.v1" || !Array.isArray(manifest.entries)) throw new Error("WorkBuddy 本地能力注册清单格式无效");
+  if (manifest.schema !== `mab.${plugin}-abilities.v1` || !Array.isArray(manifest.entries)) throw new Error(`${plugin} 本地能力注册清单格式无效`);
   if (manifest.entries.some(entry => !entry || typeof entry.path !== "string" || !pathPattern.test(entry.path)
     || reservedNamespaces.has(entry.path.split("/")[0]) || entry.path === "agent/status/readiness"
     || typeof entry.slug !== "string" || !/^ability-[a-f0-9]{16}$/.test(entry.slug))
     || new Set(manifest.entries.map(entry => entry.path)).size !== manifest.entries.length
-    || new Set(manifest.entries.map(entry => entry.slug)).size !== manifest.entries.length) throw new Error("WorkBuddy 本地能力注册清单包含无效或重复条目");
-  if (registryText !== renderRegistry(manifest.entries)) throw new Error("WorkBuddy 能力注册表与本地清单不一致；拒绝覆盖手动修改");
+    || new Set(manifest.entries.map(entry => entry.slug)).size !== manifest.entries.length) throw new Error(`${plugin} 本地能力注册清单包含无效或重复条目`);
+  if (registryText !== renderRegistry(manifest.entries)) throw new Error(`${plugin} 能力注册表与本地清单不一致；拒绝覆盖手动修改`);
   if (path === "agent/status/readiness" || manifest.entries.some((entry) => entry.path === path)) throw new Error(`能力 path 已存在：${path}`);
 
   const slug = `ability-${createHash("sha256").update(path).digest("hex").slice(0, 16)}`;
@@ -140,16 +140,16 @@ async function addWorkbuddyAbilityUnlocked(root: string, path: string, name: str
     await rm(target, { recursive: true, force: true });
     throw error;
   }
-  return `已生成本地草稿：src-ts/plugins/workbuddy/ability/generated/${slug}\n尚未启用或发布；实现并验证 handler 后再启用，之后由 AUN Owner 选择发布到 FS。`;
+  return `已生成本地草稿：src-ts/plugins/${plugin}/ability/generated/${slug}\n尚未启用或发布；实现并验证 handler 后再启用，之后由 AUN Owner 选择发布到 FS。`;
 }
 
-async function addWorkbuddyAbility(root: string, path: string, name: string): Promise<string> {
-  await assertSourceRoot(root);
-  const lockPath = join(root, "src-ts", "plugins", "workbuddy", "ability", "generated", ".mab-ability.lock");
+async function addAbility(root: string, plugin: string, path: string, name: string): Promise<string> {
+  await assertSourceRoot(root, plugin);
+  const lockPath = join(root, "src-ts", "plugins", plugin, "ability", "generated", ".mab-ability.lock");
   for (let attempt = 0; attempt < 500; attempt++) {
     try {
       await mkdir(lockPath);
-      try { return await addWorkbuddyAbilityUnlocked(root, path, name); }
+      try { return await addAbilityUnlocked(root, plugin, path, name); }
       finally { await rm(lockPath, { recursive: true, force: true }); }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -167,7 +167,7 @@ export async function runAbilityCommand(args: string[], cwd = process.cwd()): Pr
   if (isCliOutput(parsed)) return parsed;
   try {
     const root = resolve(cwd);
-    const message = await addWorkbuddyAbility(root, parsed.path, parsed.name);
+    const message = await addAbility(root, parsed.plugin, parsed.path, parsed.name);
     return { exitCode: 0, stdout: `${message}\n`, stderr: "" };
   } catch (error) {
     return failure(error instanceof Error ? error.message : String(error));

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 
 const ids = ["abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "dsh-chrome", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
-const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "chatgpt"];
+const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "dsh-chrome", "chatgpt"];
 
 function assertPublicAbilityDefinition(value: unknown, label: string): void {
   assert.ok(value && typeof value === "object" && !Array.isArray(value), `${label} 必须导出能力定义`);
@@ -62,7 +62,7 @@ test("五个桌面插件的安装清单声明模型来源能力", async () => {
   }
 });
 
-test("六个桌面插件的 npm 包和内置包都带有无本机敏感信息的 Ability 定义", async () => {
+test("桌面插件的 npm 包和内置包都带有无本机敏感信息的 Ability 定义和扩展注册入口", async () => {
   const load = createRequire(__filename);
   for (const id of abilityIds) {
     for (const root of ["packages", "plugins"]) {
@@ -71,7 +71,7 @@ test("六个桌面插件的 npm 包和内置包都带有无本机敏感信息的
       const artifact = join(directory, "dist", "src-ts", "plugins", id, "ability", "index.js");
       await access(artifact);
       if (root === "packages") assert.ok(packageManifest.files?.includes("dist/"), `${id} npm 包必须发布编译产物`);
-      if (id === "workbuddy") await access(join(directory, "dist", "src-ts", "plugins", id, "ability", "generated", "index.js"));
+      await access(join(directory, "dist", "src-ts", "plugins", id, "ability", "generated", "index.js"));
       const module = load(artifact) as { readinessDefinition?: unknown };
       assertPublicAbilityDefinition(module.readinessDefinition, `${root}/${id}`);
     }

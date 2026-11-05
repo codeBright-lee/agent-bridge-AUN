@@ -10,7 +10,7 @@ import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
-import { createReadinessAbility } from "./ability";
+import { createDshAbilities } from "./ability";
 
 export const dshManifest = {
   id: "dsh",
@@ -35,7 +35,7 @@ type DshPluginContext = {
 
 export class DshPlugin {
   readonly manifest: typeof dshManifest;
-  readonly abilities = [createReadinessAbility(() => this.health())];
+  readonly abilities = createDshAbilities(() => this.health());
   get modelProvider() { return this.options.modelProvider === false ? undefined : { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) }; }
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;

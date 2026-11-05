@@ -11,7 +11,7 @@ interface ClientOptions { json?: boolean; timeoutMs?: number; token?: string; ho
 const MAX_BODY_BYTES = 1024 * 1024;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{1,63}$/;
 const RESERVED_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "update", "ability", "fs", "directory", "help"]);
-export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add workbuddy <path> --name <名称>\n      mab fs <命令> [参数...] [--as <aid>] [--json]\n      mab directory list|show [参数...] [--self <aid>] [--format json]\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
+export const CORE_HELP = "用法：mab --help\n      mab start | stop | restart | update | status | pair\n      mab ability add <plugin> <path> --name <名称>\n      mab fs <命令> [参数...] [--as <aid>] [--json]\n      mab directory list|show [参数...] [--self <aid>] [--format json]\n      mab --self-test <任务> | --serve\n      mab <插件 ID> help [命令]\n      mab <插件 ID> <命令> [参数...] [--json]\n";
 
 class CliError extends Error {
   constructor(message: string, readonly exitCode = 1) { super(message); }

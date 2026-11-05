@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -11,18 +11,17 @@ import { runAbilityCommand } from "../src-ts/ability-command";
 
 const execFileAsync = promisify(execFile);
 
-async function createSourceFixture(): Promise<string> {
+async function createSourceFixture(plugin = "workbuddy"): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "mab-ability-"));
-  const abilityDir = join(root, "src-ts", "plugins", "workbuddy", "ability");
-  await mkdir(join(abilityDir, "generated"), { recursive: true });
+  const abilityDir = join(root, "src-ts", "plugins", plugin, "ability");
+  await mkdir(abilityDir, { recursive: true });
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "mu-agent-bridge" }));
-  await writeFile(join(abilityDir, "index.ts"), await readFile(join(process.cwd(), "src-ts/plugins/workbuddy/ability/index.ts"), "utf8"));
-  await writeFile(join(abilityDir, "generated", "manifest.json"), JSON.stringify({ schema: "mab.workbuddy-abilities.v1", entries: [] }));
-  await writeFile(join(abilityDir, "generated", "index.ts"), await readFile(join(process.cwd(), "src-ts/plugins/workbuddy/ability/generated/index.ts"), "utf8"));
+  await cp(join(process.cwd(), "src-ts/plugins", plugin, "ability"), abilityDir, { recursive: true });
+  if (plugin === "dsh-chrome") await cp(join(process.cwd(), "src-ts/plugins/dsh/ability"), join(root, "src-ts/plugins/dsh/ability"), { recursive: true });
   return root;
 }
 
-async function assertGeneratedTypechecks(root: string, slug: string, outDir?: string): Promise<void> {
+async function assertGeneratedTypechecks(root: string, slug: string, outDir?: string, plugin = "workbuddy"): Promise<void> {
   const pluginPath = join(root, "src-ts", "plugin.ts");
   await writeFile(pluginPath, [
     'export interface PluginAbilityDefinition { contract_revision?: string; path: string; name: string; summary: string; params_schema: Record<string, unknown>; result_schema: Record<string, unknown>; effects: string[]; auth_required: true; require_confirm: true; idempotency: "keyed"; allowed_modes: ["explicit"]; aggregation: "none"; dedupe_retention_seconds: number; }',
@@ -30,9 +29,9 @@ async function assertGeneratedTypechecks(root: string, slug: string, outDir?: st
   ].join("\n"));
   const files = [
     pluginPath,
-    join(root, "src-ts/plugins/workbuddy/ability/index.ts"),
-    join(root, "src-ts/plugins/workbuddy/ability/generated/index.ts"),
-    join(root, "src-ts/plugins/workbuddy/ability/generated", slug, "index.ts"),
+    join(root, "src-ts/plugins", plugin, "ability/index.ts"),
+    join(root, "src-ts/plugins", plugin, "ability/generated/index.ts"),
+    join(root, "src-ts/plugins", plugin, "ability/generated", slug, "index.ts"),
   ];
   const program = ts.createProgram(files, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, strict: true, noEmit: !outDir, rootDir: join(root, "src-ts"), outDir, skipLibCheck: true });
   const errors = ts.getPreEmitDiagnostics(program).map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
@@ -63,11 +62,74 @@ test("mab ability add 在 WorkBuddy 源码中生成未启用模板并注册模�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+for (const [plugin, factory] of [
+  ["doubao", "createDoubaoAbilities"],
+  ["qwenwork", "createQwenworkAbilities"],
+  ["dsh", "createDshAbilities"],
+  ["dsh-chrome", "createDshChromeAbilities"],
+  ["zcode", "createZcodeAbilities"],
+  ["chatgpt", "createChatgptAbilities"],
+]) {
+  test(`${plugin} 能力草稿默认禁用，实现并启用后可编译加载和执行`, async () => {
+    const root = await createSourceFixture(plugin);
+    try {
+      const generated = await runAbilityCommand(["add", plugin, "agent/example/read", "--name", "示例读取"], root);
+      assert.equal(generated.exitCode, 0, generated.stderr);
+      assert.ok(generated.stdout.includes(`src-ts/plugins/${plugin}/ability/generated/`));
+      const slug = generated.stdout.match(/generated\/([a-z0-9-]+)/)?.[1];
+      assert.ok(slug);
+      const load = createRequire(__filename);
+      const disabledDir = join(root, "disabled");
+      await assertGeneratedTypechecks(root, slug, disabledDir, plugin);
+      const disabled = load(join(disabledDir, "plugins", plugin, "ability/index.js"));
+      assert.deepEqual(disabled[factory](async () => ({ status: "ready" })).map((ability: { definition: { path: string } }) => ability.definition.path), ["agent/status/readiness"]);
+
+      const draftPath = join(root, "src-ts/plugins", plugin, "ability/generated", slug, "index.ts");
+      const draft = await readFile(draftPath, "utf8");
+      await writeFile(draftPath, draft.replace("export const enabled = false;", "export const enabled = true;")
+        .replace('throw new Error("能力 agent/example/read 尚未实现");', "return {};"));
+      const enabledDir = join(root, "enabled");
+      await assertGeneratedTypechecks(root, slug, enabledDir, plugin);
+      const enabled = load(join(enabledDir, "plugins", plugin, "ability/index.js"));
+      const abilities = enabled[factory](async () => ({ status: "ready" }));
+      assert.deepEqual(abilities.map((ability: { definition: { path: string } }) => ability.definition.path), ["agent/status/readiness", "agent/example/read"]);
+      assert.deepEqual(await abilities[1].handler({}, { providerAid: "test.agentid.cn", path: "agent/example/read", signal: new AbortController().signal }), {});
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+}
+
+test("不同插件可生成相同能力 path，且拒绝混用其他插件清单", async () => {
+  const root = await createSourceFixture();
+  const secondRoot = await createSourceFixture("doubao");
+  try {
+    const doubaoDir = join(root, "src-ts/plugins/doubao/ability");
+    await cp(join(secondRoot, "src-ts/plugins/doubao/ability"), doubaoDir, { recursive: true });
+    const results = await Promise.all(["workbuddy", "doubao"].map(plugin => runAbilityCommand(["add", plugin, "agent/example/read", "--name", "示例读取"], root)));
+    assert.deepEqual(results.map(result => result.exitCode), [0, 0]);
+    const manifestPath = join(doubaoDir, "generated/manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    assert.equal(manifest.schema, "mab.doubao-abilities.v1");
+    assert.equal(manifest.entries.length, 1);
+    const registry = await readFile(join(doubaoDir, "generated/index.ts"), "utf8");
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, schema: "mab.workbuddy-abilities.v1" }));
+    const mismatch = await runAbilityCommand(["add", "doubao", "agent/example/next", "--name", "另一个读取"], root);
+    assert.equal(mismatch.exitCode, 2);
+    assert.match(mismatch.stderr, /清单格式无效/);
+    assert.equal(await readFile(join(doubaoDir, "generated/index.ts"), "utf8"), registry);
+    assert.deepEqual((await readdir(join(doubaoDir, "generated"))).filter(name => name.includes("lock")), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(secondRoot, { recursive: true, force: true });
+  }
+});
+
 test("mab ability 帮助不需要 daemon 在线", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "mab-ability-help-"));
   try {
     const { stdout } = await execFileAsync(process.execPath, [join(process.cwd(), "dist/src-ts/cli.js"), "ability", "--help"], { cwd });
-    assert.match(stdout, /mab ability add workbuddy/);
+    assert.match(stdout, /mab ability add <plugin>/);
+    const { stdout: coreHelp } = await execFileAsync(process.execPath, [join(process.cwd(), "dist/src-ts/cli.js"), "--help"], { cwd });
+    assert.match(coreHelp, /mab ability add <plugin>/);
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 

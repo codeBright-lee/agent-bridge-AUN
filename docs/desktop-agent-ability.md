@@ -1,0 +1,71 @@
+# 桌面 Agent 的 Ability 使用与扩展
+
+本工程的 WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode、ChatGPT 已采用相同的能力注册方式。协议以 [AUN 能力开放协议 v1](ability-open-protocol-v1.md) 为准，实施范围见[计划](superpowers/plans/2026-11-05-desktop-agent-ability.md)。
+
+## 当前可调用能力
+
+各插件均有真实 handler 的 `agent/status/readiness`，参数为 `{}`，结果例如 `{"status":"ready"}`。状态可为 `ready`、`degraded` 或 `failed`，不会输出 CDP 端口、程序位置、凭据等本机信息。
+
+该 handler 读取插件健康状态，不发送聊天消息，不启动或重启桌面程序。AUN 只从当前绑定且已就绪的插件取得可发布定义；离线状态不能据此推断为可远程调用。
+
+普通聊天、生成图片、视频或文档继续走插件已有的自然语言任务入口，个人助理使用现有 `agents_call`。它们不会因注册了 readiness 就自动成为独立的机器 Ability；新增机器接口须提供真实 handler、准确的参数/结果与副作用声明，再分别验证桌面执行和附件交付。
+
+## 为各插件增加能力
+
+在本工程**源码根目录**执行下列命令，按需选择其中一个插件；这些命令用于开发源码，不能在普通目录或全局 npm 安装目录直接增加业务功能：
+
+```bash
+# 使用当前源码构建的 CLI，避免误用尚未包含此功能的全局版本。
+npm run build
+node dist/src-ts/cli.js ability add doubao agent/example/read --name 示例读取
+node dist/src-ts/cli.js ability add qwenwork agent/example/read --name 示例读取
+node dist/src-ts/cli.js ability add dsh agent/example/read --name 示例读取
+node dist/src-ts/cli.js ability add dsh-chrome agent/example/read --name 示例读取
+node dist/src-ts/cli.js ability add zcode agent/example/read --name 示例读取
+node dist/src-ts/cli.js ability add chatgpt agent/example/read --name 示例读取
+```
+
+全局 CLI 更新到包含本次改动的版本后，也可在源码根目录使用 `mab ability add <plugin> <path> --name <名称>`。WorkBuddy 原命令继续有效。
+
+命令读取所选插件的 `ability/generated` 清单，不在 CLI 中固定插件名单。新增插件采用同样目录和清单约定，并在插件实例中装配能力工厂后，即可复用此命令。
+
+每个插件的结构如下：
+
+```text
+src-ts/plugins/<plugin>/ability/
+├── index.ts                       # readiness 与已启用的扩展能力
+└── generated/
+    ├── manifest.json              # mab.<plugin>-abilities.v1，本地生成记录
+    ├── index.ts                   # 由命令维护的静态注册表
+    └── ability-<16位哈希>/index.ts # 能力契约、enabled 和 handler
+```
+
+其中 `agent/example/read` 是逻辑能力路径；哈希目录只用于本地源码存放。不同插件可使用相同 path，单个插件内不允许重复。清单和写锁按插件隔离；注册表与清单不一致时拒绝覆盖，写入失败继续使用已有回滚处理。
+
+生成模板初始为 `enabled = false`，不会进入插件能力列表或 AUN 的可发布列表。开发者应依次完成：
+
+1. 在生成模块中实现 handler，校正参数、结果 schema 和 `effects`；需要中断时使用调用上下文的 `signal`。
+2. 为实际执行、失败和输入边界增加测试，验证后再将 `enabled` 设为 `true`。只改变开关仍会得到“尚未实现”的明确错误。
+3. 执行 `npm test`、`npm run build:packages`，按工程发布门槛验证并更新对应插件包。
+4. 插件升级或安全重载后，由 AUN Owner 明确选择并发布。源码生成和启用都不会自动公开能力。
+
+DSH Chrome 只复用 DSH 的 readiness 实现，维护自己的生成清单，不暴露 DSH 桌面版新增的扩展项。WorkBuddy 的清单 schema 和原有注册行为保持兼容。
+
+## 通过 AUN 发布并让 Peer 发现
+
+1. 在 ABWeb → Channel 设置 → AUN 中，将 Provider AID 关联到目标桌面插件，确认插件与 AID 就绪。
+2. 在“Agent 能力发布”中为该 Provider 填写宿主委托 Owner，点击“发送 Owner 验证”。Owner 在自己的 AUN 会话回复收到的完整 `/ability-owner` 指令；不要自行构造挑战值。
+3. Owner 验证完成后，选择要公开的能力并“保存发布”。AUN 使用自身 SDK 上传不可变 L3，再更新规范 L1；无需 `ec` 命令，也不上传 handler 源码。
+4. 独立 Peer 从 `<provider-aid>:/.well-known/ability/index.json` 发现能力，按 `detail_ref` 读取 L3 并校验契约，再进行在线发现和加密 Ability 调用。
+5. 在“待确认能力调用”中逐项核对并批准；Peer 收到关联 ID、契约和结果一致的成功回包后，才算真实调用成功。
+
+FS 路径由既有 AUN 发布端生成：
+
+```text
+<provider-aid>:/.well-known/ability/index.json
+<provider-aid>:/ability/definitions/<definition_id>/<ability_path>.json
+```
+
+`/.well-known` 提供发现入口，`definition_id` 标识精确契约，本地 `generated` 目录不参与远端寻址。模板生成不等于 FS 已发布，公开索引可读也不等于调用已获授权。普通聊天白名单留空接受全部，不会替代能力发布授权和逐次确认。
+
+本次沿用 WorkBuddy 已有的机器能力入口；公开 `skill.md`、个人助理直接执行需确认的远端 Ability，仍按既有设计单独推进。不能把本机注册或构建测试当作 Peer 已收到结果。

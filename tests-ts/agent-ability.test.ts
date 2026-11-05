@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
+import type { PluginAbility } from "../src-ts/plugin";
 import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import { DshPlugin } from "../src-ts/plugins/dsh";
+import { DshChromePlugin } from "../src-ts/plugins/dsh-chrome";
 import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
 
 const agents = [
@@ -13,15 +16,16 @@ const agents = [
   ["豆包", () => new DoubaoPlugin()],
   ["ZCode", () => new ZcodePlugin()],
   ["DSH", () => new DshPlugin()],
+  ["DSH Chrome", () => new DshChromePlugin()],
   ["ChatGPT", () => new ChatgptPlugin()],
 ] as const;
 
-test("六个桌面 Agent 以同一最小契约声明 readiness，且只公开健康状态", async () => {
+test("桌面 Agent 以同一最小契约声明 readiness，且只公开健康状态", async () => {
   for (const [name, create] of agents) {
     const plugin = create();
     const readiness = plugin.abilities?.find(ability => ability.definition.path === "agent/status/readiness");
     assert.ok(readiness, `${name} 缺少 readiness ability`);
-    if (name === "WorkBuddy") assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/status/readiness"], "禁用草稿不得进入 WorkBuddy 能力列表");
+    assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/status/readiness"], `${name} 禁用草稿不得进入能力列表`);
 
     const definition = readiness.definition;
     assert.equal(definition.name, "Agent 就绪状态");
@@ -57,3 +61,30 @@ test("六个桌面 Agent 以同一最小契约声明 readiness，且只公开健
     await assert.rejects(readiness.handler({ unexpected: true }, context), /参数必须为空对象/);
   }
 });
+
+for (const [id, create] of [
+  ["doubao", () => new DoubaoPlugin()],
+  ["qwenwork", () => new QwenworkPlugin()],
+  ["dsh", () => new DshPlugin()],
+  ["dsh-chrome", () => new DshChromePlugin()],
+  ["zcode", () => new ZcodePlugin()],
+  ["chatgpt", () => new ChatgptPlugin()],
+] as const) {
+  test(`${id} 的实际插件实例装配自身已启用的扩展能力`, async t => {
+    const load = createRequire(__filename);
+    const registry = load(`../src-ts/plugins/${id}/ability/generated/index.js`);
+    const extension: PluginAbility = {
+      definition: { ...create().abilities[0].definition, path: "agent/example/read" },
+      handler: async () => ({}),
+    };
+    t.mock.method(registry, "createGeneratedAbilities", () => [extension]);
+    if (id === "dsh-chrome") {
+      const parentRegistry = load("../src-ts/plugins/dsh/ability/generated/index.js");
+      t.mock.method(parentRegistry, "createGeneratedAbilities", () => [{ ...extension, definition: { ...extension.definition, path: "dsh/only/read" } }]);
+    }
+    const plugin = create();
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read"]);
+    assert.equal(plugin.abilities[1], extension);
+    assert.deepEqual(await plugin.abilities[1].handler({}, { providerAid: "test.agentid.cn", path: extension.definition.path, signal: new AbortController().signal }), {});
+  });
+}

@@ -1,0 +1,61 @@
+{
+  "ok": true,
+  "packages": [
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.42",
+      "integrity": "sha512-CePnyM54JB8SbNetkM0/HI3KZu6JJOv25+em+OJOwY1kUq5AXmosm2AL5BZJhFQ6twAah0PnRGkHYNgIlzSDwg==",
+      "fileCount": 249,
+      "loaded": true,
+      "extensionExecuted": true
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.31",
+      "integrity": "sha512-8VJuW4+ha62EqIe2JHkMRqYMSE6dyNsXjUMMHaDH437kIDC5zZ5PqJH81/opl9FtG6JfXYVOAKf1in+9q7y65g==",
+      "fileCount": 15,
+      "loaded": true,
+      "extensionExecuted": true
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.19",
+      "integrity": "sha512-kLI9e575i+3tZxUJgyZqRipj6eOwP2ChNskXr8EWJ7kExSoNFKVlS56hXFw/7I/mL6PnEbGM438Sw00br0JHIg==",
+      "fileCount": 17,
+      "loaded": true,
+      "extensionExecuted": true
+    },
+    {
+      "id": "dsh-chrome",
+      "name": "agent-bridge-dsh-chrome",
+      "version": "1.0.2",
+      "integrity": "sha512-5IzyramGx3DJYw+lyuAH5OTgnAruDllUbVct0QdQc+TfBZQm77pyCuiJJgata4SWzP3IcTHpLOuisdW4r/AT2A==",
+      "fileCount": 19,
+      "loaded": true,
+      "extensionExecuted": true
+    },
+    {
+      "id": "zcode",
+      "name": "agent-bridge-zcode",
+      "version": "1.0.13",
+      "integrity": "sha512-zkbPVwP1+MFKF6yMS/C5vFNgLINXsX1+21rVg3KPUe0pdnjqoyj1IaNOwA+RB0cwZ2e4/GAx4ks0pWZhLndOFg==",
+      "fileCount": 19,
+      "loaded": true,
+      "extensionExecuted": true
+    },
+    {
+      "id": "chatgpt",
+      "name": "agent-bridge-chatgpt",
+      "version": "1.0.14",
+      "integrity": "sha512-6RB49iZhWCRAeYYMhK3sm6NF5WhV84vA1R3o99djqzyhSXu20h3uCEEZnvzqtmlUtLIvYHou5jAyji6bpl3K9A==",
+      "fileCount": 14,
+      "loaded": true,
+      "extensionExecuted": true
+    }
+  ],
+  "scratch": "/tmp/mab-desktop-ability-pack-XCH8GI",
+  "verifiedAt": "2026-11-05T06:44:11.764Z"
+}
