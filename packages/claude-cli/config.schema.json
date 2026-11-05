@@ -21,7 +21,7 @@
       "type": "string",
       "maxLength": 256,
       "title": "模型",
-      "description": "可选；传给 Claude CLI 的模型标识，例如 deepseek-flash 4.1；留空使用 CLI 默认模型。"
+      "description": "可选；传给 Claude CLI 的模型标识，例如 deepseek-v4.1-flash；留空使用 CLI 默认模型。"
     },
     "timeoutMs": {
       "type": "integer",

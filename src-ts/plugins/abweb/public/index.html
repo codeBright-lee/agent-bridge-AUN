@@ -26,7 +26,7 @@
     <form id="cli-config-form">
       <label for="cli-config-cwd">工作目录（必填，绝对路径）</label><input id="cli-config-cwd" required placeholder="C:\Users\用户名\projects\demo">
       <label for="cli-config-executable">CLI 程序路径（可选，留空使用 PATH）</label><input id="cli-config-executable" placeholder="例如 C:\Users\用户名\AppData\Roaming\npm\codex.cmd">
-      <label for="cli-config-model">模型（可选，留空使用 CLI 默认模型）</label><input id="cli-config-model" placeholder="例如 deepseek-flash 4.1">
+      <label for="cli-config-model">模型（可选，留空使用 CLI 默认模型）</label><input id="cli-config-model" placeholder="例如 deepseek-v4.1-flash">
       <label for="cli-config-timeout">任务超时（毫秒）</label><input id="cli-config-timeout" type="number" min="1" max="2147483647" required value="240000">
       <p id="cli-config-error" class="error" role="alert" hidden></p>
       <div><button id="cli-config-save" type="submit">保存配置</button><button id="cli-config-cancel" type="button">取消</button></div>

@@ -115,7 +115,7 @@ export class LocalCliAgent implements Plugin {
     } catch (error) { this.message = diagnostic(String(error)); throw new Error(this.message); }
   }
 
-  private run(args: string[], input: string, timeout: number, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
+  private run(args: string[], input: string, timeout: number, signal?: AbortSignal, resetTimeoutOnOutput = false): Promise<{ stdout: string; stderr: string }> {
     if (signal?.aborted) return Promise.reject(new Error("CLI 请求已取消"));
     const command = this.command!;
     let child: ChildProcess;
@@ -132,7 +132,12 @@ export class LocalCliAgent implements Plugin {
       stop = () => terminate("插件已停止，当前 CLI 任务已终止");
       const abort = () => terminate("CLI 请求已取消");
       signal?.addEventListener("abort", abort, { once: true });
-      const timer = setTimeout(() => terminate(`CLI 调用超时（${timeout}ms），请检查登录、网络或权限审批`), timeout);
+      let timer = setTimeout(() => terminate(`CLI 调用超时（${timeout}ms），请检查登录、网络或权限审批`), timeout);
+      const refreshTimer = () => {
+        if (!resetTimeoutOnOutput || failure) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => terminate(`CLI 调用超时（${timeout}ms），请检查登录、网络或权限审批`), timeout);
+      };
       const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); this.children.delete(child); };
       child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");
       const collect = (value: string, error: boolean) => {
@@ -140,7 +145,7 @@ export class LocalCliAgent implements Plugin {
         if (size > maximumOutput) { terminate("CLI 输出超过 4MB 限制"); return; }
         if (error) stderr += value; else stdout += value;
       };
-      child.stdout!.on("data", value => collect(value, false)); child.stderr!.on("data", value => collect(value, true));
+      child.stdout!.on("data", value => { refreshTimer(); collect(value, false); }); child.stderr!.on("data", value => { refreshTimer(); collect(value, true); });
       child.on("error", error => { cleanup(); reject(new Error(`无法启动 ${this.provider} CLI：${diagnostic(String(error))}`)); });
       child.on("close", (code, signal) => {
         cleanup();
@@ -209,7 +214,7 @@ export class LocalCliAgent implements Plugin {
       let schemaDirectory: string | undefined;
       const args = this.provider === "codex"
         ? ["exec", ...(id ? ["resume", id] : []), "--json", "-"]
-        : ["--print", "--output-format", "json", ...(id ? ["--resume", id] : [])];
+        : ["--print", "--output-format", modelMode ? "stream-json" : "json", ...(modelMode ? ["--verbose", "--include-partial-messages"] : []), ...(id ? ["--resume", id] : [])];
       if (this.model) args.splice(this.provider === "codex" ? 1 : 0, 0, "--model", this.model);
       if (modelMode && this.provider === "claude") args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence");
       const timeout = request.timeoutMs ?? this.timeoutMs;
@@ -223,7 +228,7 @@ export class LocalCliAgent implements Plugin {
           await writeFile(schemaFile, schema!, { flag: "wx", mode: 0o600 });
           args.splice(-1, 0, "--ephemeral", "--sandbox", "read-only", "--output-schema", schemaFile, "--disable", "shell_tool", "--disable", "apps", "--disable", "plugins", "--disable", "hooks", "--ignore-rules", "--config", "mcp_servers={}");
         }
-        const output = await this.run(args, request.task, timeout, request.signal);
+        const output = await this.run(args, request.task, timeout, request.signal, modelMode);
         const response = this.parse(output.stdout, modelMode);
         if (id && response.id !== id) throw new Error("CLI 恢复返回的会话 ID 与指定会话不一致，保留原会话绑定");
         if (!modelMode) await this.save(logical, response.id);
@@ -257,8 +262,9 @@ export class LocalCliAgent implements Plugin {
         if (!completed) throw new Error(lastError || "缺少完成事件");
         text = messages.join("\n\n");
       } else {
-        const event = JSON.parse(stdout);
-        if (event.is_error || event.type !== "result") throw new Error(JSON.stringify(event.errors ?? event));
+        const events = stdout.split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
+        const event = events.at(-1);
+        if (!event || event.is_error || event.type !== "result") throw new Error(JSON.stringify(event?.errors ?? event));
         id = event.session_id; text = event.result;
         if (modelMode) {
           if (!event.structured_output || typeof event.structured_output !== "object" || Array.isArray(event.structured_output)) throw new Error("缺少有效结构化模型输出");

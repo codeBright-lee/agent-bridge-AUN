@@ -25,6 +25,13 @@ process.stdin.on('end',()=>{
  if(input==='malformed') {console.log('{}'); return;}
  let decision={text:'模型回复'};
  try { const prompt=JSON.parse(input); if(prompt.messages) decision=prompt.messages.at(-1).role==='tool' ? {role:'assistant',content:'已查询千问办公',tool_calls:[]} : {role:'assistant',content:null,tool_calls:[{id:'list-1',type:'function',function:{name:'agents_list',arguments:'{}'}}]}; } catch {}
+ let streamTest=false; try { streamTest=JSON.parse(input).test==='slow-structured'; } catch {}
+ if(streamTest && args.includes('--output-format') && args.includes('stream-json')) {
+  const id=randomUUID(); let count=0;
+  console.log(JSON.stringify({type:'stream_event',event:{type:'message_start',message:{id}}}));
+  const timer=setInterval(()=> { count++; console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'进度'}}})); if(count===3) { clearInterval(timer); console.log(JSON.stringify({type:'result',session_id:id,is_error:false,result:'',structured_output:{text:'流式模型回复'}})); } }, 50);
+  return;
+ }
  if(args.includes('--json-schema')) {console.log(JSON.stringify({type:'result',session_id:randomUUID(),is_error:false,result:'',...(input==='missing-structured'?{}:{structured_output:decision})}));return;}
  if(args.includes('--output-schema')) { const id=randomUUID(); console.log(JSON.stringify({type:'thread.started',thread_id:id})); console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(decision)}})); console.log(JSON.stringify({type:'turn.completed'})); return; }
  const codex=args[0]==='exec'; const resume=codex?args.indexOf('resume'):args.indexOf('--resume');
@@ -174,6 +181,23 @@ test("Claude 独立模型来源解析 prompt Schema，不保存管理会话", as
   assert.equal(plugin.modelProvider, undefined);
 });
 
+test("Claude 结构化模型请求按流式进度刷新空闲超时并只取最终结果", async t => {
+  const { context } = await setup(t);
+  const plugin = new ClaudeCliPlugin();
+  await plugin.activate(context);
+  try {
+    const provider = plugin.modelProvider;
+    assert.ok(provider);
+    const response = await provider.complete({
+      prompt: JSON.stringify({ test: "slow-structured", responseSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }),
+      sessionId: "pa-stream-model",
+      timeoutMs: 100,
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(JSON.parse(response.text), { text: "流式模型回复" });
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("Codex CLI 提供隔离模型来源，且普通对话仍可用", async t => {
   const { root, context } = await setup(t);
   const plugin = new CodexCliPlugin();
@@ -217,7 +241,7 @@ test("Claude 与 Codex CLI 将已配置模型传给普通及个人助理模型�
   for (const [Constructor, cliModel] of [[ClaudeCliPlugin, "claude"], [CodexCliPlugin, "codex"]] as const) {
     const { root, context } = await setup(t);
     const plugin = new Constructor();
-    await plugin.activate({ ...context, config: { ...context.config, model: "deepseek-flash 4.1" } });
+    await plugin.activate({ ...context, config: { ...context.config, model: "deepseek-v4.1-flash" } });
     try {
       await plugin.handle({ task: "普通任务", sessionId: "normal" });
       await plugin.modelProvider!.complete({ prompt: JSON.stringify({ responseSchema: { type: "object" } }), sessionId: "model", timeoutMs: 2_000, signal: new AbortController().signal });
@@ -225,7 +249,7 @@ test("Claude 与 Codex CLI 将已配置模型传给普通及个人助理模型�
       for (const call of calls) {
         const modelIndex = call.args.indexOf("--model");
         assert.ok(modelIndex >= 0, `${cliModel} 应传递 --model`);
-        assert.equal(call.args[modelIndex + 1], "deepseek-flash 4.1");
+        assert.equal(call.args[modelIndex + 1], "deepseek-v4.1-flash");
       }
     } finally { await plugin.deactivate("stop"); }
   }

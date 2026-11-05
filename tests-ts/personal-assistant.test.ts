@@ -549,6 +549,17 @@ test("上游小于一秒的超时仍会中止请求", async () => {
   }
 });
 
+test("CLI 流式模型不受个人助理请求总时限提前中止", async () => {
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", timeoutMs: 120_000, allowedPeers: [], allowedAgents: [] }, callPlugin: async () => new Promise(resolve => {
+    setTimeout(() => resolve({ text: JSON.stringify({ role: "assistant", content: "延迟完成", tool_calls: [] }) }), 1_100);
+  }) } as never);
+  try {
+    const result = await plugin.handle({ task: "等待流式模型", timeoutMs: 1_000, management } as never);
+    assert.equal(result.text, "延迟完成");
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("模型异常日志不回显密钥或任意错误文字", async () => {
   const logs: unknown[] = [];
   const plugin = new PersonalAssistantPlugin({ fetch: async () => { throw new Error("request failed apiKey=secret-value arbitrary-provider-error"); } });
