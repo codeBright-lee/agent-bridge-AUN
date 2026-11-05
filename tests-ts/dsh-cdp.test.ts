@@ -20,6 +20,9 @@ class FakeWebSocket {
   pendingAttachmentLabel = "待发送附件";
   inserted = "";
   readonly sessionRows = ["dsh-session-1", "dsh-session-2"];
+  hiddenSession = false;
+  workspaceExpanded = true;
+  overflowExpanded = true;
 
   constructor() { queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
   send(raw: string): void {
@@ -52,12 +55,19 @@ class FakeWebSocket {
           ? this.flowNodes.filter(node => (node.kind === "user" || node.kind === "assistant-step") && node.part !== "reasoning").map(node => node.kind === "user" && expression.includes("conversation.user.text.node") ? node.userText : node.text).join("\n\n")
           : this.flowNodes.map(node => node.text).join("\n\n"), progressText: this.flowNodes.filter(node => node.kind === "assistant-step").map(node => node.text).join("\n\n"), pendingAttachments: expression.includes(`aria-label*=\"${this.pendingAttachmentLabel}\"`) ? this.state.pendingAttachments : [] })
         : expression.includes("const id =")
-          ? Function("document", `return ${expression}`)({ querySelectorAll: () => this.sessionRows.map(id => ({
-            getAttribute: (key: string) => key === "data-row-key" ? `session:${id}` : null,
-            matches: (selector: string) => selector.includes('[role="treeitem"]'),
-            closest: () => null,
-            click: () => { this.state.sessionId = id; },
-          })) })
+          ? Function("document", `return ${expression}`)({
+            querySelectorAll: (selector: string) => {
+              const node = (key: string, click: () => void) => ({
+                getAttribute: (attribute: string) => attribute === "data-row-key" ? key : null,
+                matches: (value: string) => value.includes('[role="treeitem"]'),
+                closest: () => null,
+                click,
+              });
+              if (selector.includes('[data-row-key^="workspace:"]')) return this.workspaceExpanded ? [] : [node("workspace:test", () => { this.workspaceExpanded = true; })];
+              if (selector.includes('[data-row-key^="overflow:"]')) return this.overflowExpanded ? [] : [node("overflow:test", () => { this.overflowExpanded = true; })];
+              return (this.hiddenSession && (!this.workspaceExpanded || !this.overflowExpanded) ? ["dsh-session-1"] : this.sessionRows).map(id => node(`session:${id}`, () => { this.state.sessionId = id; }));
+            },
+          })
           : true
       : undefined;
     const result = request.method === "Runtime.evaluate" ? { result: { value } }
@@ -235,6 +245,71 @@ test("DSH CDP 点击侧栏 treeitem 恢复已有会话，并保护当前草稿�
     assert.equal(await client.activeSession(), "dsh-session-2");
     await assert.rejects(client.activateSession("不存在的会话"), /未找到可切换的会话/);
   } finally { client.close(); }
+});
+
+test("DSH CDP 会展开收起的工作区和历史会话列表后再切换", async () => {
+  let socket: FakeWebSocket | undefined;
+  const client = new DshCdpClient({
+    timeoutMs: 500,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => {
+      socket = new FakeWebSocket();
+      socket.hiddenSession = true;
+      socket.workspaceExpanded = false;
+      socket.overflowExpanded = false;
+      return socket as unknown as WebSocket;
+    },
+  });
+  try {
+    await client.connect();
+    await client.activateSession("dsh-session-2");
+    assert.equal(socket!.workspaceExpanded, true);
+    assert.equal(socket!.overflowExpanded, true);
+    assert.equal(await client.activeSession(), "dsh-session-2");
+  } finally { client.close(); }
+});
+
+test("DSH CDP 等待展开后的会话条目异步渲染", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    connectionTimeoutMs: 2_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => {
+      socket = new FakeWebSocket();
+      socket.sessionRows.splice(1);
+      socket.workspaceExpanded = false;
+      return socket as unknown as WebSocket;
+    },
+  });
+  await client.connect();
+  const timer = setTimeout(() => socket.sessionRows.push("dsh-session-2"), 350);
+  try {
+    await client.activateSession("dsh-session-2");
+    assert.equal(await client.activeSession(), "dsh-session-2");
+  } finally { clearTimeout(timer); client.close(); }
+});
+
+test("DSH CDP 展开历史期间出现用户草稿时停止切换", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://127.0.0.1:9226/devtools/page/dsh" }])),
+    webSocketFactory: () => {
+      socket = new FakeWebSocket();
+      socket.hiddenSession = true;
+      socket.workspaceExpanded = false;
+      socket.overflowExpanded = false;
+      return socket as unknown as WebSocket;
+    },
+  });
+  await client.connect();
+  const timer = setTimeout(() => { socket.state.editorText = "用户正在编辑"; }, 50);
+  try {
+    await assert.rejects(client.activateSession("dsh-session-2"), /未发送内容或附件/);
+    assert.equal(await client.activeSession(), "dsh-session-1");
+    assert.equal(socket.state.editorText, "用户正在编辑");
+    assert.equal(socket.overflowExpanded, false);
+    assert.equal(socket.sent.some(item => item.method === "Input.insertText"), false);
+  } finally { clearTimeout(timer); client.close(); }
 });
 
 test("DSH 新建允许桌面复用已确认的空白会话，拒绝复用历史会话", async () => {

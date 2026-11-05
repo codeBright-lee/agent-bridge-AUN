@@ -144,17 +144,37 @@ export class DshCdpClient implements DshDesktopClient {
     const before = await this.state();
     if (before.sessionId === sessionId) return;
     this.assertIdle(before, "切换会话");
-    const clicked = await this.evaluate(`(() => {
-      const id = ${JSON.stringify(sessionId)};
-      const item = [...document.querySelectorAll('[data-row-key],[data-session-id],[data-session],[data-conversation-session]')]
-        .find(node => node.getAttribute('data-row-key') === 'session:' + id
-          || ['data-session-id', 'data-session', 'data-conversation-session'].some(key => node.getAttribute(key) === id));
-      const button = item?.matches('button,[role="button"],[role="treeitem"],a') ? item : item?.closest('button,[role="button"],[role="treeitem"],a');
-      if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
-      button.click(); return true;
-    })()`);
-    if (clicked !== true) throw new Error(`DSH 桌面未找到可切换的会话 ${sessionId}，未发送消息`);
-    await this.waitForState(state => state.sessionId === sessionId, "DSH 会话切换未确认，未发送消息");
+    const deadline = Date.now() + this.connectionTimeoutMs;
+    let expanded = false;
+    while (Date.now() < deadline) {
+      const state = await this.state();
+      if (state.sessionId === sessionId) return;
+      this.assertIdle(state, "切换会话");
+      const clicked = await this.evaluate(`(() => {
+        const id = ${JSON.stringify(sessionId)};
+        const item = [...document.querySelectorAll('[data-row-key],[data-session-id],[data-session],[data-conversation-session]')]
+          .find(node => node.getAttribute('data-row-key') === 'session:' + id
+            || ['data-session-id', 'data-session', 'data-conversation-session'].some(key => node.getAttribute(key) === id));
+        const button = item?.matches('button,[role="button"],[role="treeitem"],a') ? item : item?.closest('button,[role="button"],[role="treeitem"],a');
+        if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') {
+          button.click(); return true;
+        }
+        // 旧会话可能尚未渲染，先展开工作区和分批显示的历史列表。
+        const expand = [...document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]'),
+          ...document.querySelectorAll('[data-row-key^="overflow:"][aria-expanded="false"]')]
+          .find(node => !node.disabled && node.getAttribute('aria-disabled') !== 'true');
+        if (!expand) return false;
+        expand.click(); return "expanded";
+      })()`);
+      if (clicked === true) {
+        await this.waitForState(state => state.sessionId === sessionId, "DSH 会话切换未确认，未发送消息", this.connectionTimeoutMs);
+        return;
+      }
+      if (clicked === "expanded") expanded = true;
+      else if (!expanded) break;
+      await sleep(250);
+    }
+    throw new Error(`DSH 桌面未找到可切换的会话 ${sessionId}，请确认会话未被删除、归档或筛选隐藏，未发送消息`);
   }
 
   async complete(request: AgentRequest): Promise<AgentResponse> {

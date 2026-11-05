@@ -1,0 +1,89 @@
+{
+  "time": "2026-11-05T07:11:39.960Z",
+  "host": "molian@192.168.31.246",
+  "transport": "cdp",
+  "steps": [
+    {
+      "name": "旧实现复现历史列表折叠错误",
+      "sessionId": "session-73d8f167-cfb6-49ff-aba6-1f77900c8f6f",
+      "passed": true
+    },
+    {
+      "name": "候选展开历史列表并恢复同一会话",
+      "sessionId": "session-73d8f167-cfb6-49ff-aba6-1f77900c8f6f",
+      "passed": true
+    },
+    {
+      "name": "真实插件第一轮模型回复",
+      "sessionId": "session-6806f430-c987-4532-b0ca-6293b1dd2197",
+      "marker": "DSH恢复验收c3ac3c04",
+      "firstReply": "DSH恢复验收c3ac3c04第一轮",
+      "passed": true
+    },
+    {
+      "name": "真实插件新建并续聊折叠工作区中的会话",
+      "sessionId": "session-6806f430-c987-4532-b0ca-6293b1dd2197",
+      "marker": "DSH恢复验收c3ac3c04",
+      "firstReply": "DSH恢复验收c3ac3c04第一轮",
+      "secondReply": "DSH恢复验收c3ac3c04第二轮",
+      "userMessages": 2,
+      "duplicateSubmissions": 0,
+      "screenshot": "/tmp/dsh-session-recovery-246-20261105.png",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "restoredOriginal": true,
+  "branch": "feature/dsh-ts-bridge",
+  "baseCommit": "e2fecd03ddedd740ecb66bded2318a8587865a32",
+  "installedPluginVersion": "1.0.19",
+  "daemonBefore": {
+    "status": "ok",
+    "plugins": 13
+  },
+  "daemonAfter": {
+    "status": "ok",
+    "plugins": 13
+  },
+  "installedPluginHealthAfter": {
+    "status": "ready",
+    "details": {
+      "transport": "cdp",
+      "port": 9226,
+      "connected": true
+    }
+  },
+  "desktopProcessIdsBefore": [
+    12440,
+    15284,
+    11624,
+    15024,
+    2632
+  ],
+  "desktopProcessIdsAfter": [
+    12440,
+    15284,
+    11624,
+    15024,
+    2632
+  ],
+  "hashes": {
+    "src-ts/plugins/dsh/cdp-client.ts": "876c5ab343403def59be48bec4b4fb2baf80aab1d615f398ef9aa2cfe6b61bb5",
+    "dist/src-ts/plugins/dsh/cdp-client.js": "77d98cd2a154a3b0afefbc4eba5b191036aabc37caeac495f375bbbc7af0654c",
+    "/tmp/dsh-session-recovery-real-20261105.cjs": "27f5b240898dac160115f49de95d02594820811e34323c31c31fc099f980684b"
+  },
+  "localChecks": {
+    "command": "npm test",
+    "tests": 1383,
+    "passed": 1378,
+    "skipped": 5,
+    "failed": 0,
+    "includesBuildPackages": true
+  },
+  "limitations": [
+    "故障用户电脑 IP 未知，未在原电脑验证该会话是否存在",
+    "本次通过真实 DshPlugin 和 CDP 验收，没有发送 AUN 消息",
+    "没有发布 npm 或替换测试机上的正式插件",
+    "附件和 DSH Chrome 真机不在本次验收范围"
+  ]
+}
