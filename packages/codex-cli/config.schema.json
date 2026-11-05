@@ -17,6 +17,12 @@
       "title": "工作目录",
       "description": "必须填写已存在的绝对目录，例如 C:\\Users\\用户名\\projects\\demo；沿用该工程的 CLI 配置与权限。"
     },
+    "model": {
+      "type": "string",
+      "maxLength": 256,
+      "title": "模型",
+      "description": "可选；传给 Codex CLI 的模型标识；留空使用 CLI 默认模型。"
+    },
     "timeoutMs": {
       "type": "integer",
       "minimum": 1,
