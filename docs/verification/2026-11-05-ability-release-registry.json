@@ -1,0 +1,16 @@
+[
+  {
+    "name": "agent-bridge-abweb",
+    "version": "1.0.20",
+    "integrity": "sha512-IXSSylkOMkkxC4MUoL44FQvcZyBFlQlIceoJZ/MWZsepimUF8mTw5CiuYzl2pnzJSCS/qMg8rDPUNqOJOPOQvA==",
+    "registryInstallAndLoad": true,
+    "tarballMatches": true
+  },
+  {
+    "name": "agent-bridge-pa",
+    "version": "1.0.11",
+    "integrity": "sha512-4Ou4uOGQ2ZQX5/SNDx/oXMPTYvle1bxu5R3mWBqiXrJpzumq7Ep9earPit605fmFVDvOgKAPo0Tq3PsXheqWYA==",
+    "registryInstallAndLoad": true,
+    "tarballMatches": true
+  }
+]

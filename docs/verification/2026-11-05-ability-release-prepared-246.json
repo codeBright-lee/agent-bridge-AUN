@@ -1,0 +1,42 @@
+{
+  "sourceCommit": "0b421141752dbc24d32d31826fae772a9b04cc4c",
+  "checks": [
+    {
+      "id": "abweb",
+      "version": "1.0.20",
+      "files": 12,
+      "sha256": "7ed54d9ff76777be29783f6d8db4f9366bf4fd36305fea3bdd9ea143c93e395d"
+    },
+    {
+      "id": "personal-assistant",
+      "version": "1.0.11",
+      "files": 21,
+      "sha256": "0c42ff75827902844619ebd2cc1955278984f86482bb985811299d4cd32515ca"
+    },
+    {
+      "id": "doubao",
+      "version": "1.0.44",
+      "files": 249,
+      "sha256": "77aaa9f7b90af6f13823ccfab152745738a37015d32ac6015662e6ec0969ad6f"
+    },
+    {
+      "id": "qwenwork",
+      "version": "1.0.33",
+      "files": 15,
+      "sha256": "360240f566e1141c0e3a7a2db2b44c6d13f759fe4cc5f4b7024b193aac4e607e"
+    },
+    {
+      "id": "dsh",
+      "version": "1.0.21",
+      "files": 17,
+      "sha256": "baa896612ab9aeb83bb96a6c9817673ffb4fecfefce4264e0140f4f64eac65ff"
+    },
+    {
+      "id": "zcode",
+      "version": "1.0.15",
+      "files": 19,
+      "sha256": "4a353a6e1bda5cf3daefb7730c049c33161a1d1fc5f15151e781c1553ef83525"
+    }
+  ],
+  "at": "2026-11-05T09:54:17.393Z"
+}

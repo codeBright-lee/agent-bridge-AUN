@@ -1,0 +1,274 @@
+{
+  "startedAt": "2026-11-05T08:20:35.128Z",
+  "peerAid": "devproj.agentid.cn",
+  "mocked": false,
+  "cases": [
+    {
+      "id": "doubao-after-aun-1046",
+      "aid": "doubao246.agentid.cn",
+      "expected": "MAB_",
+      "startedAt": "2026-11-05T08:20:36.021Z",
+      "steps": [
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-dd0746210d994d74a23fed4e879b13f9",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866836198,
+            "payload": {
+              "type": "text",
+              "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DOUBAO_AFTER_AUN_1046_1793866836130",
+              "thread_id": "mab-release-20261104-doubao-after-aun-1046-34b2a23b-4940-4a69-8da1-0f7e4451a371"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "doubao246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866836198,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:20:43.723Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DOUBAO_AFTER_AUN_1046_1793866836130",
+          "reply": "MAB_DOUBAO_AFTER_AUN_1046_1793866836130",
+          "thread": "mab-release-20261104-doubao-after-aun-1046-34b2a23b-4940-4a69-8da1-0f7e4451a371",
+          "encrypted": true
+        },
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-379a4d5fbbe04522b4d539a09add9557",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866843740,
+            "payload": {
+              "type": "text",
+              "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "thread_id": "mab-release-20261104-doubao-after-aun-1046-34b2a23b-4940-4a69-8da1-0f7e4451a371"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "doubao246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866843740,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:20:51.746Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_DOUBAO_AFTER_AUN_1046_1793866836130",
+          "thread": "mab-release-20261104-doubao-after-aun-1046-34b2a23b-4940-4a69-8da1-0f7e4451a371",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-05T08:20:51.747Z"
+    },
+    {
+      "id": "qwenwork-after-aun-1046",
+      "aid": "qw246.agentid.cn",
+      "expected": "MAB_",
+      "startedAt": "2026-11-05T08:20:51.747Z",
+      "steps": [
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-c19282af005a4f6e8bcf1d6544616a79",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866851779,
+            "payload": {
+              "type": "text",
+              "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_AFTER_AUN_1046_1793866851748",
+              "thread_id": "mab-release-20261104-qwenwork-after-aun-1046-f73526a2-6809-4c34-a51a-e728d67dcf04"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "qw246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866851779,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:21:16.290Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_AFTER_AUN_1046_1793866851748",
+          "reply": "MAB_QWENWORK_AFTER_AUN_1046_1793866851748",
+          "thread": "mab-release-20261104-qwenwork-after-aun-1046-f73526a2-6809-4c34-a51a-e728d67dcf04",
+          "encrypted": true
+        },
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-69a134efbb3e4fee907dfdb0c0730186",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866876307,
+            "payload": {
+              "type": "text",
+              "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "thread_id": "mab-release-20261104-qwenwork-after-aun-1046-f73526a2-6809-4c34-a51a-e728d67dcf04"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "qw246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866876307,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:21:30.315Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_QWENWORK_AFTER_AUN_1046_1793866851748",
+          "thread": "mab-release-20261104-qwenwork-after-aun-1046-f73526a2-6809-4c34-a51a-e728d67dcf04",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-05T08:21:30.316Z"
+    },
+    {
+      "id": "dsh-after-aun-1046",
+      "aid": "dshfor246.agentid.cn",
+      "expected": "MAB_",
+      "startedAt": "2026-11-05T08:21:30.317Z",
+      "steps": [
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-3b45c4f48f07447ba319e36c9cc468b8",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866890352,
+            "payload": {
+              "type": "text",
+              "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DSH_AFTER_AUN_1046_1793866890317",
+              "thread_id": "mab-release-20261104-dsh-after-aun-1046-a4c3664d-7967-4732-9a36-1551ab532396"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "dshfor246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866890352,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:21:33.359Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_DSH_AFTER_AUN_1046_1793866890317",
+          "reply": "MAB_DSH_AFTER_AUN_1046_1793866890317",
+          "thread": "mab-release-20261104-dsh-after-aun-1046-a4c3664d-7967-4732-9a36-1551ab532396",
+          "encrypted": true
+        },
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-3f54e11575b9408d8011f1e3faa445cf",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866893375,
+            "payload": {
+              "type": "text",
+              "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "thread_id": "mab-release-20261104-dsh-after-aun-1046-a4c3664d-7967-4732-9a36-1551ab532396"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "dshfor246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866893375,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:21:36.377Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_DSH_AFTER_AUN_1046_1793866890317",
+          "thread": "mab-release-20261104-dsh-after-aun-1046-a4c3664d-7967-4732-9a36-1551ab532396",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-05T08:21:36.379Z"
+    },
+    {
+      "id": "zcode-after-aun-1046",
+      "aid": "zcode246.agentid.cn",
+      "expected": "MAB_",
+      "startedAt": "2026-11-05T08:21:36.379Z",
+      "steps": [
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-0f8c7e0967cc4446a6620287fda3522e",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866896413,
+            "payload": {
+              "type": "text",
+              "text": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_ZCODE_AFTER_AUN_1046_1793866896380",
+              "thread_id": "mab-release-20261104-zcode-after-aun-1046-f0f51b2a-9d8d-428e-9254-40b044b53da5"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "zcode246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866896413,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:21:49.921Z",
+          "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_ZCODE_AFTER_AUN_1046_1793866896380",
+          "reply": "MAB_ZCODE_AFTER_AUN_1046_1793866896380",
+          "thread": "mab-release-20261104-zcode-after-aun-1046-f0f51b2a-9d8d-428e-9254-40b044b53da5",
+          "encrypted": true
+        },
+        {
+          "sendResult": {
+            "delivered_count": 2,
+            "message_id": "m-13d38f19c00b4816b043fc76549621a4",
+            "msg_type": "original",
+            "status": "delivered",
+            "t_server": 1793866909938,
+            "payload": {
+              "type": "text",
+              "text": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "thread_id": "mab-release-20261104-zcode-after-aun-1046-f0f51b2a-9d8d-428e-9254-40b044b53da5"
+            },
+            "envelope": {
+              "from": "devproj.agentid.cn",
+              "to": "zcode246.agentid.cn",
+              "type": "text",
+              "timestamp": 1793866909938,
+              "encrypted": true,
+              "need_render": true,
+              "payload_type": "text"
+            }
+          },
+          "sentAt": "2026-11-05T08:21:57.945Z",
+          "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+          "reply": "MAB_ZCODE_AFTER_AUN_1046_1793866896380",
+          "thread": "mab-release-20261104-zcode-after-aun-1046-f0f51b2a-9d8d-428e-9254-40b044b53da5",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-05T08:21:57.947Z"
+    }
+  ],
+  "ok": true,
+  "sdkVersion": "0.5.31",
+  "finishedAt": "2026-11-05T08:21:57.969Z"
+}

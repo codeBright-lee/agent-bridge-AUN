@@ -1,0 +1,106 @@
+{
+  "startedAt": "2026-11-05T08:34:47.878Z",
+  "peerAid": "devproj.agentid.cn",
+  "ownerAid": "lihui7.agentid.cn",
+  "mocked": false,
+  "providers": [
+    {
+      "aid": "doubao246.agentid.cn",
+      "plugin": "doubao",
+      "pluginVersion": "1.0.43-verify.20261105.1793863800325",
+      "stages": [
+        "Owner 验证、FS L1/L3 发布通过",
+        "真实 Peer Discover 成功",
+        "Owner 逐次确认后真实调用成功"
+      ],
+      "ok": true,
+      "ownerChallengeExpiresAt": 1793868289679,
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "catalogRevision": 1,
+      "call": {
+        "callId": "5e738415-c63f-4487-bc6c-52e8e2439cc4",
+        "operationId": "009276b9-2d13-4a18-9f19-7da2deefaf27",
+        "pendingState": "pending_confirmation",
+        "result": {
+          "status": "ready"
+        },
+        "executionState": "completed",
+        "encrypted": true
+      }
+    },
+    {
+      "aid": "qw246.agentid.cn",
+      "plugin": "qwenwork",
+      "pluginVersion": "1.0.32-verify.20261105.1793863800325",
+      "stages": [
+        "Owner 验证、FS L1/L3 发布通过",
+        "真实 Peer Discover 成功",
+        "Owner 逐次确认后真实调用成功"
+      ],
+      "ok": true,
+      "ownerChallengeExpiresAt": 1793868289708,
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "catalogRevision": 1,
+      "call": {
+        "callId": "c72f0286-1643-48c5-85a1-e1a506cfbe51",
+        "operationId": "41a5784b-bb55-48f8-bff9-48837956e053",
+        "pendingState": "pending_confirmation",
+        "result": {
+          "status": "ready"
+        },
+        "executionState": "completed",
+        "encrypted": true
+      }
+    },
+    {
+      "aid": "dshfor246.agentid.cn",
+      "plugin": "dsh",
+      "pluginVersion": "1.0.20-verify.20261105.1793863800325",
+      "stages": [
+        "Owner 验证、FS L1/L3 发布通过",
+        "真实 Peer Discover 成功",
+        "Owner 逐次确认后真实调用成功"
+      ],
+      "ok": true,
+      "ownerChallengeExpiresAt": 1793868289745,
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "catalogRevision": 1,
+      "call": {
+        "callId": "3fc432f2-c290-474b-b654-d2289c8e393e",
+        "operationId": "3e71f37d-acc9-4004-80cc-f7cee090ff40",
+        "pendingState": "pending_confirmation",
+        "result": {
+          "status": "ready"
+        },
+        "executionState": "completed",
+        "encrypted": true
+      }
+    },
+    {
+      "aid": "zcode246.agentid.cn",
+      "plugin": "zcode",
+      "pluginVersion": "1.0.14-verify.20261105.1793863800325",
+      "stages": [
+        "Owner 验证、FS L1/L3 发布通过",
+        "真实 Peer Discover 成功",
+        "Owner 逐次确认后真实调用成功"
+      ],
+      "ok": true,
+      "ownerChallengeExpiresAt": 1793868289777,
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "catalogRevision": 1,
+      "call": {
+        "callId": "3d0a5680-0a7b-4be2-967e-f42516dd8ca1",
+        "operationId": "ab75cce3-f86e-4f66-a9e4-7080bbf12b63",
+        "pendingState": "pending_confirmation",
+        "result": {
+          "status": "ready"
+        },
+        "executionState": "completed",
+        "encrypted": true
+      }
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-05T08:38:42.593Z"
+}

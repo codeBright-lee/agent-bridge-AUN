@@ -1,0 +1,415 @@
+{
+  "sourceCommit": "a3bd32fb6571d123a9306781808219753ce0d3dc",
+  "startedAt": "2026-11-05T08:59:15.943Z",
+  "plugins": [
+    {
+      "id": "abweb",
+      "version": "1.0.20-verify.20261105.1793868921135",
+      "status": "ready",
+      "integrityMatched": true
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.4-verify.20261105.1793868921135",
+      "status": "ready",
+      "integrityMatched": true
+    }
+  ],
+  "desktopsAfter": [
+    {
+      "ProcessId": 12440,
+      "ParentProcessId": 7632,
+      "Name": "DeepSeek Harness.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+    },
+    {
+      "ProcessId": 12856,
+      "ParentProcessId": 7632,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 12744,
+      "ParentProcessId": 12856,
+      "Name": "qwenworkhelper.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\qwenworkhelper.exe"
+    },
+    {
+      "ProcessId": 13416,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 5684,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 12316,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 12476,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 11336,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 12580,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 11052,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 14608,
+      "ParentProcessId": 12856,
+      "Name": "QwenWorkCN.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe"
+    },
+    {
+      "ProcessId": 15284,
+      "ParentProcessId": 12440,
+      "Name": "DeepSeek Harness.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+    },
+    {
+      "ProcessId": 11624,
+      "ParentProcessId": 12440,
+      "Name": "DeepSeek Harness.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+    },
+    {
+      "ProcessId": 15024,
+      "ParentProcessId": 12440,
+      "Name": "DeepSeek Harness.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+    },
+    {
+      "ProcessId": 2632,
+      "ParentProcessId": 12440,
+      "Name": "DeepSeek Harness.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe"
+    },
+    {
+      "ProcessId": 4336,
+      "ParentProcessId": 7632,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 10640,
+      "ParentProcessId": 4336,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 9456,
+      "ParentProcessId": 4336,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 9324,
+      "ParentProcessId": 4336,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 7316,
+      "ParentProcessId": 4336,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 6544,
+      "ParentProcessId": 7316,
+      "Name": "node.exe",
+      "ExecutablePath": "C:\\Users\\molian\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe"
+    },
+    {
+      "ProcessId": 16512,
+      "ParentProcessId": 4336,
+      "Name": "sandbox-center.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\cli\\vendor\\sandbox\\5.9.5\\sandbox-center.exe"
+    },
+    {
+      "ProcessId": 11836,
+      "ParentProcessId": 16512,
+      "Name": "betterleaks.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\cli\\vendor\\sandbox\\5.9.5\\betterleaks.exe"
+    },
+    {
+      "ProcessId": 9684,
+      "ParentProcessId": 4336,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 14660,
+      "ParentProcessId": 7316,
+      "Name": "sandbox-cli.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\cli\\vendor\\sandbox\\5.9.5\\sandbox-cli.exe"
+    },
+    {
+      "ProcessId": 16020,
+      "ParentProcessId": 14660,
+      "Name": "editor_sdk.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\node_modules\\@tencent\\tencent-docs-ai-engine\\bin\\win32-x64\\editor_sdk.exe"
+    },
+    {
+      "ProcessId": 14564,
+      "ParentProcessId": 7316,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 15388,
+      "ParentProcessId": 7632,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 12084,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 16452,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 12616,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 7988,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 10396,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 2512,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 15372,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 5216,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 15552,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 12548,
+      "ParentProcessId": 15388,
+      "Name": "aha_doctor.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\aha_doctor\\aha_doctor.exe"
+    },
+    {
+      "ProcessId": 11808,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 11748,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 16796,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 10176,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 16704,
+      "ParentProcessId": 15388,
+      "Name": "Doubao.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe"
+    },
+    {
+      "ProcessId": 9504,
+      "ParentProcessId": 13852,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 2060,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 14384,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 6228,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 3288,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 7636,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 6356,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 7688,
+      "ParentProcessId": 7636,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 16896,
+      "ParentProcessId": 7636,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 2604,
+      "ParentProcessId": 9504,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 16196,
+      "ParentProcessId": 7636,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 13684,
+      "ParentProcessId": 14564,
+      "Name": "WorkBuddy.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "ProcessId": 10988,
+      "ParentProcessId": 13684,
+      "Name": "node.exe",
+      "ExecutablePath": "C:\\Users\\molian\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe"
+    },
+    {
+      "ProcessId": 5624,
+      "ParentProcessId": 4988,
+      "Name": "node.exe",
+      "ExecutablePath": "C:\\Users\\molian\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe"
+    },
+    {
+      "ProcessId": 17004,
+      "ParentProcessId": 13684,
+      "Name": "sandbox-cli.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\WorkBuddy\\resources\\app.asar.unpacked\\cli\\vendor\\sandbox\\5.9.5\\sandbox-cli.exe"
+    },
+    {
+      "ProcessId": 13696,
+      "ParentProcessId": 7636,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 1172,
+      "ParentProcessId": 7636,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 15896,
+      "ParentProcessId": 1172,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 4252,
+      "ParentProcessId": 1172,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 6692,
+      "ParentProcessId": 1172,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 6684,
+      "ParentProcessId": 1172,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    },
+    {
+      "ProcessId": 7072,
+      "ParentProcessId": 1172,
+      "Name": "ZCode.exe",
+      "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe"
+    }
+  ],
+  "health": {
+    "status": "ok",
+    "plugins": 13
+  },
+  "finishedAt": "2026-11-05T08:59:24.407Z"
+}

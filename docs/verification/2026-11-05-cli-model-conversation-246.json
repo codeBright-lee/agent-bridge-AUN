@@ -1,0 +1,12 @@
+{
+  "host": "molian@192.168.31.246",
+  "startedAt": "2026-11-05T09:00:06Z",
+  "marker": "CLI_MODEL_246_1793869206539",
+  "steps": [],
+  "ok": false,
+  "configuredModel": "deepseek-flash 4.1",
+  "modelSource": "插件已配置模型",
+  "error": "HTTP Error 500: Internal Server Error",
+  "responseBody": "{\"error\":{\"message\":\"Claude Code CLI：Error: claude CLI 退出码 1：请检查 CLI 配置及网络；[claude-code:unrecognized_model] {\\\"model\\\":\\\"deepseek-flash 4.1\\\",\\\"query_source\\\":\\\"sdk\\\"}\\n\",\"type\":\"server_error\"}}",
+  "finishedAt": "2026-11-05T09:00:09Z"
+}
