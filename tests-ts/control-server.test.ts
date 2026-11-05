@@ -98,16 +98,15 @@ test("关联 EvolCore AID 时配置相应的 Agent 路由", async () => {
   await configureAidForPlugin("dsh", "test.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
   assert.deepEqual(calls.map((args) => args.slice(0, 4)), [
     ["agent", "disable", "test.agentid.cn", "--format"],
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.baseUrl"],
-    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.apiKey"],
+    ["agent", "set", "test.agentid.cn", "baseagents.ecagent.provider"],
     ["agent", "set", "test.agentid.cn", "baseagents.ecagent.model"],
     ["agent", "set", "test.agentid.cn", "active_baseagent"],
     ["agent", "reload", "test.agentid.cn", "--format"],
   ]);
-  assert.equal(calls[1][4], "http://127.0.0.1:26107/dsh/v1");
+  assert.equal(calls[1][4], "provider-1");
   calls.length = 0;
   await configureAidForPlugin("qwenwork", "qwen.agentid.cn", 26107, async (args) => { calls.push(args); return { ok: true }; });
-  assert.equal(calls[1][4], "http://127.0.0.1:26107/api/agents/qwenwork/v1");
+  assert.equal(calls[1][4], "provider-1");
 });
 
 test("通用 Agent 路由调用插件且关联失败进入日志", async () => {
@@ -557,7 +556,7 @@ test("ec 命令缺失或失败且 EvolCore 未运行时，仅以 JSON 接管指�
       };
       const result = await configureAidForPlugin("workbuddy", aid, 26107, run, root);
       assert.equal(result, "json");
-      assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { ...original, enabled: false, active_baseagent: "ecagent", baseagents: { ...original.baseagents, ecagent: { effort: "high", baseUrl: "http://127.0.0.1:26107/api/agents/workbuddy/v1", apiKey: "mab-local", model: "workbuddy" } } });
+      assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { ...original, enabled: false, active_baseagent: "ecagent", baseagents: { ...original.baseagents, ecagent: { effort: "high", provider: "provider-1", model: "workbuddy" } } });
       assert.equal(await readFile(other, "utf8"), JSON.stringify(original));
     }
     await writeFile(configPath, "无效 JSON");

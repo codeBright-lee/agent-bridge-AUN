@@ -1808,13 +1808,13 @@ test("AUN 显式关联先停用所选 EvolCore Agent 并切换 ecagent，不改�
     assert.equal(events.some(value => value.startsWith("connect:")), false);
     calls.length = 0; events.length = 0; fail = false;
     await plugin.identity.bind("workbuddy", selected, 26107);
-    assert.deepEqual(events, ["disable", "set", "set", "set", "set", "reload", `connect:${selected}`]);
+    assert.deepEqual(events, ["disable", "set", "set", "set", "reload", `connect:${selected}`]);
     assert.ok(calls.every(args => args[2] === selected));
-    assert.equal(calls[1][4], "http://127.0.0.1:26107/api/agents/workbuddy/v1");
-    assert.equal(calls[4][4], "ecagent");
+    assert.equal(calls[1][4], "provider-1");
+    assert.equal(calls[3][4], "ecagent");
     assert.equal(await readFile(join(root, "agents", other, "config.json"), "utf8"), original);
     await plugin.identity.bind("dsh", local, 26107);
-    assert.equal(calls.length, 6);
+    assert.equal(calls.length, 5);
     assert.deepEqual((await plugin.health()).details?.bindings, { [selected]: "workbuddy", [local]: "dsh" });
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });

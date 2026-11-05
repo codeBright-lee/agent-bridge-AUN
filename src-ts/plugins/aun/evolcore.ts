@@ -40,14 +40,13 @@ export async function configureAidForPlugin(pluginId: string, aid: string, port:
   if (!/^[a-z0-9][a-z0-9_.-]+$/i.test(aid) || !aid.includes(".")) throw new Error("AID 格式无效");
   if (!/^[a-z0-9_-]+$/.test(pluginId)) throw new Error("插件 ID 格式无效");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("后台端口无效");
-  const path = pluginId === "dsh" ? "/dsh/v1" : `/api/agents/${pluginId}/v1`;
-  const ecagent = { baseUrl: `http://127.0.0.1:${port}${path}`, apiKey: "mab-local", model: pluginId };
+  const baseagent = { provider: "provider-1", model: pluginId };
   try {
     // MAB 直接接收 AUN 消息，先停用该 AID 的 EvolCore Agent，避免双重回复。
     const disabled = await run(["agent", "disable", aid, "--format", "json"], home);
     if (!disabled?.ok) throw new Error(`停用原 Agent 失败：${disabled?.code ?? ""} ${disabled?.error ?? "未知错误"}`);
     for (const [key, value] of [
-      ...Object.entries(ecagent).map(([key, value]) => [`baseagents.ecagent.${key}`, value]),
+      ...Object.entries(baseagent).map(([key, value]) => [`baseagents.ecagent.${key}`, value]),
       ["active_baseagent", "ecagent"],
     ]) {
       const result = await run(["agent", "set", aid, key, value, "--format", "json"], home);
@@ -62,7 +61,10 @@ export async function configureAidForPlugin(pluginId: string, aid: string, port:
     if (!config || typeof config !== "object" || Array.isArray(config) || config.baseagents && (typeof config.baseagents !== "object" || Array.isArray(config.baseagents))) throw new Error(`AID ${aid} 原配置格式无效，未覆盖文件`);
     config.enabled = false;
     config.active_baseagent = "ecagent";
-    config.baseagents = { ...config.baseagents, ecagent: { ...config.baseagents?.ecagent, ...ecagent } };
+    const ecagent = config.baseagents?.ecagent ?? {};
+    delete ecagent.baseUrl;
+    delete ecagent.apiKey;
+    config.baseagents = { ...config.baseagents, ecagent: { ...ecagent, ...baseagent } };
     const temporary = `${file}.mab-${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
