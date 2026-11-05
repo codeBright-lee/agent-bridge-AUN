@@ -393,6 +393,7 @@
         node("#cli-config-title").textContent = `${plugin.displayName} 配置`;
         node("#cli-config-cwd").value = config.cwd ?? "";
         node("#cli-config-executable").value = config.executablePath ?? "";
+        node("#cli-config-model").value = config.model ?? "";
         node("#cli-config-timeout").value = String(config.timeoutMs ?? 240000);
         node("#cli-config-error").hidden = true;
         node("#cli-config-dialog").showModal();
@@ -405,6 +406,7 @@
         void request(`/api/plugins/${encodeURIComponent(configuringCli)}/config`, "PATCH", {
             cwd: node("#cli-config-cwd").value.trim(),
             executablePath: node("#cli-config-executable").value.trim(),
+            model: node("#cli-config-model").value.trim(),
             timeoutMs: Number(node("#cli-config-timeout").value),
         }).then(() => {
             node("#cli-config-dialog").close();

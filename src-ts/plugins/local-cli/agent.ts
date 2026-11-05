@@ -68,6 +68,7 @@ export class LocalCliAgent implements Plugin {
   private context?: PluginContext;
   private command?: Command;
   private cwd = "";
+  private model = "";
   private timeoutMs = 240000;
   private ready = false;
   private message = "插件尚未启动";
@@ -88,6 +89,8 @@ export class LocalCliAgent implements Plugin {
       if (typeof cwd !== "string" || !cwd.trim() || !isAbsolute(cwd)) throw new Error("请配置已存在的绝对工作目录 cwd");
       if (!(await stat(cwd)).isDirectory()) throw new Error("工作目录 cwd 不是目录");
       this.cwd = cwd;
+      if (context.config.model !== undefined && (typeof context.config.model !== "string" || context.config.model.length > 256)) throw new Error("model 必须是长度不超过 256 的字符串");
+      this.model = typeof context.config.model === "string" ? context.config.model.trim() : "";
       const timeout = context.config.timeoutMs ?? 240000;
       if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("timeoutMs 必须是有效的正整数毫秒数");
       this.timeoutMs = timeout;
@@ -207,6 +210,7 @@ export class LocalCliAgent implements Plugin {
       const args = this.provider === "codex"
         ? ["exec", ...(id ? ["resume", id] : []), "--json", "-"]
         : ["--print", "--output-format", "json", ...(id ? ["--resume", id] : [])];
+      if (this.model) args.splice(this.provider === "codex" ? 1 : 0, 0, "--model", this.model);
       if (modelMode && this.provider === "claude") args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence");
       const timeout = request.timeoutMs ?? this.timeoutMs;
       if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("任务超时必须是有效的正整数毫秒数");
