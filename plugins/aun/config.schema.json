@@ -33,6 +33,13 @@
       "type": "string",
       "minLength": 1
     },
+    "owner_watch_aids": {
+      "type": "array",
+      "default": [],
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$" },
+      "description": "显式监听名片变更的本地 Owner AID。独立连接不转发聊天；修改后重载 AUN 插件生效。"
+    },
     "agent_plugin": {
       "type": "string",
       "description": "兼容旧配置；消息只按 AID 的显式关联路由。"

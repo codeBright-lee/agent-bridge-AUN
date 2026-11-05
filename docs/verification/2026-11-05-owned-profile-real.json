@@ -1,0 +1,178 @@
+{
+  "time": "2026-11-05T02:10:15.754Z",
+  "host": "DESKTOP-HANKUMD",
+  "owner": "209530905.agentid.cn",
+  "subAid": "sdk31-246-100932.agentid.cn",
+  "packageVersion": "1.0.45-sdk0531.5",
+  "steps": [
+    {
+      "label": "在线上传后 Owner 名录自动同步",
+      "elapsedMs": 1035,
+      "eventId": "a7cc654e-f312-4e75-abc3-17c6bd5a82a6",
+      "etag": "\"213d30112981d9ccb1b9becb8a939774f9b8810326b877a4ea15d52df2c6973c\"",
+      "contact": {
+        "aid": "sdk31-246-100932.agentid.cn",
+        "name": "sdk31-246-100932",
+        "remark": "",
+        "agent_md_signed_at": 1793844617,
+        "owner_aid": "209530905.agentid.cn",
+        "type": "agent",
+        "allow_pa_use": true,
+        "agent_md_etag": "\"213d30112981d9ccb1b9becb8a939774f9b8810326b877a4ea15d52df2c6973c\"",
+        "agent_md_name": "sdk31-246-100932"
+      }
+    },
+    {
+      "label": "Owner 重新上线后接收持久消息",
+      "elapsedMs": 1060,
+      "eventId": "97207291-12da-42c1-91ce-bd39aeb6098d",
+      "etag": "\"eb6bbc83ea0a5ffe99a867d443b72715ab219fd482701ba29256c6834d6cfbbc\"",
+      "contact": {
+        "aid": "sdk31-246-100932.agentid.cn",
+        "name": "sdk31-246-100932",
+        "remark": "",
+        "agent_md_signed_at": 1793844619,
+        "owner_aid": "209530905.agentid.cn",
+        "type": "agent",
+        "allow_pa_use": true,
+        "agent_md_etag": "\"eb6bbc83ea0a5ffe99a867d443b72715ab219fd482701ba29256c6834d6cfbbc\"",
+        "agent_md_name": "sdk31-246-100932"
+      }
+    },
+    {
+      "label": "恢复原名片正文后再次同步",
+      "elapsedMs": 582,
+      "eventId": "ab42f84c-2888-432f-88bc-11183708a2a7",
+      "etag": "\"96c1649de9037d81ee39b86b27665429aaa5974302c557e78da1dc484b223859\"",
+      "contact": {
+        "aid": "sdk31-246-100932.agentid.cn",
+        "name": "sdk31-246-100932",
+        "remark": "",
+        "agent_md_signed_at": 1793844622,
+        "owner_aid": "209530905.agentid.cn",
+        "type": "agent",
+        "allow_pa_use": true,
+        "agent_md_etag": "\"96c1649de9037d81ee39b86b27665429aaa5974302c557e78da1dc484b223859\"",
+        "agent_md_name": "sdk31-246-100932"
+      }
+    }
+  ],
+  "logs": [
+    {
+      "time": "2026-11-05T02:10:16.089Z",
+      "level": "info",
+      "message": "AUN 固定信任根证书已安装",
+      "fields": {
+        "aid": "209530905.agentid.cn"
+      }
+    },
+    {
+      "time": "2026-11-05T02:10:16.527Z",
+      "level": "info",
+      "message": "Owner 资料监听已连接",
+      "fields": {
+        "ownerAid": "209530905.agentid.cn"
+      }
+    },
+    {
+      "time": "2026-11-05T02:10:19.035Z",
+      "level": "info",
+      "message": "Owner 名片资料已同步",
+      "fields": {
+        "ownerAid": "209530905.agentid.cn",
+        "aid": "sdk31-246-100932.agentid.cn",
+        "eventId": "a7cc654e-f312-4e75-abc3-17c6bd5a82a6",
+        "etag": "\"213d30112981d9ccb1b9becb8a939774f9b8810326b877a4ea15d52df2c6973c\""
+      }
+    },
+    {
+      "time": "2026-11-05T02:10:21.154Z",
+      "level": "info",
+      "message": "Owner 资料监听已连接",
+      "fields": {
+        "ownerAid": "209530905.agentid.cn"
+      }
+    },
+    {
+      "time": "2026-11-05T02:10:21.888Z",
+      "level": "info",
+      "message": "Owner 名片资料已同步",
+      "fields": {
+        "ownerAid": "209530905.agentid.cn",
+        "aid": "sdk31-246-100932.agentid.cn",
+        "eventId": "97207291-12da-42c1-91ce-bd39aeb6098d",
+        "etag": "\"eb6bbc83ea0a5ffe99a867d443b72715ab219fd482701ba29256c6834d6cfbbc\""
+      }
+    },
+    {
+      "time": "2026-11-05T02:10:24.009Z",
+      "level": "info",
+      "message": "Owner 名片资料已同步",
+      "fields": {
+        "ownerAid": "209530905.agentid.cn",
+        "aid": "sdk31-246-100932.agentid.cn",
+        "eventId": "ab42f84c-2888-432f-88bc-11183708a2a7",
+        "etag": "\"96c1649de9037d81ee39b86b27665429aaa5974302c557e78da1dc484b223859\""
+      }
+    },
+    {
+      "time": "2026-11-05T02:10:24.675Z",
+      "level": "info",
+      "message": "Owner 资料监听已连接",
+      "fields": {
+        "ownerAid": "209530905.agentid.cn"
+      }
+    }
+  ],
+  "health": {
+    "status": "ready",
+    "message": "尚未配置 AID",
+    "details": {
+      "connected": false,
+      "aids": [],
+      "identities": [],
+      "bindings": {},
+      "ownerWatchAids": [
+        "209530905.agentid.cn"
+      ],
+      "ownedProfileSync": "ready",
+      "ownedProfilePending": 0
+    }
+  },
+  "restoredBodySha256": "2533828293ddb05c4a230c4ee64f03202b5a381626e39f8c3b05a0c1b360db03",
+  "success": true,
+  "packageSha256": "ab1bb56996d02bdbca388914932ad4b0c93c2380e6a1be2e3e03bceb102b56af",
+  "serviceIsolation": {
+    "daemonPid": 5680,
+    "daemonPidUnchanged": true,
+    "pluginStatesUnchanged": true,
+    "originalDesktopPidsStillRunning": false,
+    "activeAunVersion": "1.0.45-sdk0531.4",
+    "desktopMainProcesses": [
+      {
+        "name": "DeepSeek Harness.exe",
+        "pid": 12440
+      },
+      {
+        "name": "QwenWorkCN.exe",
+        "pid": 12856
+      },
+      {
+        "name": "WorkBuddy.exe",
+        "pid": 4336
+      },
+      {
+        "name": "Doubao.exe",
+        "pid": 15388
+      }
+    ],
+    "desktopMainPidsUnchanged": true,
+    "exitedHelpers": [
+      {
+        "name": "WorkBuddy.exe",
+        "pid": 17396,
+        "kind": "CLI 预热子进程"
+      }
+    ]
+  }
+}

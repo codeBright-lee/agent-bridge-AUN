@@ -27,12 +27,12 @@ export interface AunOwnershipClient {
 export interface AunOwnershipStore {
   resolve?(aid: string, options?: { timeout?: number; forceRefresh?: boolean; ownershipTtlMs?: number; ownership?: { checkOwnershipConsensus(aid?: string, force?: boolean): Promise<AunOwnershipSnapshot> } }): Promise<{
     ok: boolean;
-    data?: { agent_md?: { aid?: string; content?: string; verification?: { status?: string } }; ownership?: AunOwnershipSnapshot };
+    data?: { agent_md?: { aid?: string; content?: string; etag?: string; signature?: Record<string, unknown>; verification?: { status?: string } }; ownership?: AunOwnershipSnapshot };
     error?: { code?: string; message?: string };
   }>;
 }
 
-export async function readAunOwnership(store: AunOwnershipStore, client: AunOwnershipClient, aid: string): Promise<{ type: string; declaredOwner?: string; ownership: AunOwnershipSnapshot }> {
+export async function readAunOwnership(store: AunOwnershipStore, client: AunOwnershipClient, aid: string) {
   if (!store.resolve || !client.checkOwnershipConsensus) throw new AunFsError("OWNERSHIP_UNSUPPORTED", "当前 AUN SDK 不支持新协议归属核验，请升级 AUN 插件");
   const result = await store.resolve(aid, {
     timeout: 10_000, forceRefresh: true, ownershipTtlMs: 0,
@@ -58,5 +58,5 @@ export async function readAunOwnership(store: AunOwnershipStore, client: AunOwne
     throw new AunFsError("OWNERSHIP_UNAVAILABLE", `归属核验未完成：${ownership?.code ?? ownership?.status ?? "未返回新鲜快照"}${ownership?.reason ? `：${ownership.reason}` : ""}`);
   }
   if (ownership.status === "consensus" && (!declared || ownership.owner_aid !== declared)) throw new AunFsError("OWNERSHIP_UNVERIFIED", "归属核验失败：Owner 共识与签名声明不一致");
-  return { type: meta.type, declaredOwner: typeof declared === "string" ? declared : undefined, ownership };
+  return { type: meta.type, declaredOwner: typeof declared === "string" ? declared : undefined, ownership, agentMd: card };
 }

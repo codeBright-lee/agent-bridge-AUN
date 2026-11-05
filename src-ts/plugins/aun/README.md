@@ -10,6 +10,16 @@
 
 该插件依赖 `@agentunion/fastaun`，要求 Node.js 22.16 或更高版本。
 
+## Owner 名片资料同步
+
+已连接的 Agent 身份在连接前订阅 SDK 的 `owned_agentmd.changed`。子 AID 使用 SDK `AIDStore.uploadAgentMd()` 更新名片后，SDK 自动通知其当前 Owner；插件以 Owner 身份刷新 `/data/directories/v2/contacts.json` 中的资料，保留用户自定义名称、备注、屏蔽项、PA 权限和未知字段。签名时间及 `agent_md_etag` 表示已同步版本；更新后的能力说明仍由对应 AID 的 `agent.md` 提供，不把名片正文混入联系人权限。
+
+Owner 没有关联 Agent 时，可在 AUN 插件配置增加 `"owner_watch_aids": ["owner.agentid.cn"]`，重载 AUN 插件生效。默认空列表；仅能加载本地已有身份，不下载私钥。专用监听使用独立稳定 slot，不注册普通聊天处理器，不出现在 Agent 的已连接 AID 列表。健康详情的 `ownerWatchAids` 显示已连接的监听身份，初次连接失败每 30 秒重试。
+
+变更事件先原子写入插件数据目录的 `owned-profiles.json`，完成名录更新后标记处理成功；重复事件不重复执行。失败每 30 秒重试，重载后恢复未完成项；每次处理读取最新验签名片和归属，归属转移后不再写入旧 Owner 名录。账本损坏时停止资料同步并保留原文件，普通聊天继续运行。日志包含 Owner、子 AID、事件编号、阶段和具体错误；健康详情提供 `ownedProfileSync` 与 `ownedProfilePending`。
+
+名片上传成功仅表示提交成功，不能据此声称 Owner 已收到或名录已刷新。SDK 当前没有公开的未发送通知 flush 接口；插件只能重试已经收到的应用事件，不能保证补发未进入服务端持久消息链路的通知。本轮没有增加名片编辑器。
+
 ## 原生文件命令
 
 `mab fs` 与 `mab aun fs` 共用 AUN 插件当前连接，不要求安装或运行 EvolCore。`--as` 只能选择后台已连接的身份；只有一个连接时可省略，多连接时必须指定。远端后端根据经过验证的名片类型选择，不依赖 Owner 名录同步。

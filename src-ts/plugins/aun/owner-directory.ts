@@ -14,6 +14,13 @@ export interface OwnerDirectorySyncResult {
   error?: string;
 }
 
+export interface OwnerContactProfile {
+  name?: string;
+  type: string;
+  signedAt: number;
+  etag: string;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
@@ -117,7 +124,8 @@ export async function readOwnerDirectory(storage: AunFsStorage, ownerAid: string
   } catch (error) { throw new AunFsError("DIRECTORY_INVALID", `Owner 名录校验失败：${error instanceof Error ? error.message : String(error)}`); }
 }
 
-export async function addOwnerContact(storage: DirectoryStorage, aid: string, ownerAid: string, now = Date.now()): Promise<OwnerDirectorySyncResult> {
+export async function addOwnerContact(storage: DirectoryStorage, aid: string, ownerAid: string, now = Date.now(), profile?: OwnerContactProfile): Promise<OwnerDirectorySyncResult> {
+  if (profile && (!Number.isSafeInteger(profile.signedAt) || profile.signedAt < 0 || !profile.etag || typeof profile.etag !== "string" || !profile.type || typeof profile.type !== "string" || profile.name !== undefined && typeof profile.name !== "string")) throw new Error("名片资料格式无效，未更新 Owner 名录");
   for (let attempt = 0; attempt < 3; attempt++) {
     let version = 0;
     let directory: Directory = newDirectory(ownerAid, now);
@@ -138,11 +146,23 @@ export async function addOwnerContact(storage: DirectoryStorage, aid: string, ow
       validate(directory, ownerAid);
     }
 
-    if (directory.entries.some((entry: Record<string, unknown>) => entry.aid === aid)) return { status: "synced" };
+    const existing = directory.entries.find((entry: Record<string, unknown>) => entry.aid === aid);
+    if (existing && !profile) return { status: "synced" };
     if (directory.groups.some((group: Record<string, unknown>) => group.group_aid === aid)
-      || directory.blocked_aids.some((item: Record<string, unknown>) => item.target_id === aid)) throw new Error("新 AID 已被 Owner 名录中的群组或屏蔽项占用");
+      || directory.blocked_aids.some((item: Record<string, unknown>) => item.target_id === aid)) {
+      if (profile) return { status: "synced" };
+      throw new Error("新 AID 已被 Owner 名录中的群组或屏蔽项占用");
+    }
 
-    directory.entries.push({ aid, name: aid, remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true });
+    const entry = existing ?? { aid, name: aid, remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true };
+    if (profile) {
+      const updated = { ...entry, owner_aid: ownerAid, type: profile.type, agent_md_signed_at: profile.signedAt, agent_md_etag: profile.etag };
+      if ((!entry.name || entry.name === aid || entry.name === entry.agent_md_name) && profile.name) updated.name = profile.name;
+      if (profile.name) updated.agent_md_name = profile.name;
+      if (existing && canonical(updated) === canonical(existing)) return { status: "synced" };
+      if (existing) Object.assign(existing, updated);
+      else directory.entries.push(updated);
+    } else directory.entries.push(entry);
     directory.total = directory.entries.length;
     directory.group_total = directory.groups.length;
     directory.updated_at_ms = now;
@@ -164,7 +184,7 @@ export async function addOwnerContact(storage: DirectoryStorage, aid: string, ow
         await storage.stat(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" });
         const latest = JSON.parse(Buffer.from(await storage.readBytes(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" })).toString("utf8")) as Directory;
         validate(latest, ownerAid);
-        if (latest.entries.some((entry: Record<string, unknown>) => entry.aid === aid)) return { status: "synced" };
+        if (latest.entries.some((entry: Record<string, unknown>) => entry.aid === aid && (!profile || entry.agent_md_etag === profile.etag && entry.agent_md_signed_at === profile.signedAt))) return { status: "synced" };
       } catch { /* 写入结果仍未知，向调用方报告原始错误。 */ }
       throw new Error(`Owner 名录写入失败或结果未知：${error instanceof Error ? error.message : String(error)}`);
     }

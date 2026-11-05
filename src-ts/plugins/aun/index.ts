@@ -26,6 +26,7 @@ import { addOwnerContact, readOwnerDirectory, type OwnerDirectorySyncResult } fr
 import { AUN_DIRECTORY_USAGE, parseDirectoryCommand, queryOwnerDirectory } from "./directory";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
+import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -112,7 +113,12 @@ export class AunPlugin implements Plugin {
   private context?: PluginContext;
   private sdk?: AunSdk;
   private store?: InstanceType<AunSdk["AIDStore"]>;
-  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void }; reconnecting?: Promise<void> }>();
+  private readonly clients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription?: { unsubscribe(): void }; ownedSubscription?: { unsubscribe(): void }; reconnecting?: Promise<void> }>();
+  private readonly ownerClients = new Map<string, { client: InstanceType<AunSdk["AUNClient"]>; subscription: { unsubscribe(): void } }>();
+  private ownerStore?: InstanceType<AunSdk["AIDStore"]>;
+  private ownedProfiles?: OwnedProfileSync;
+  private ownedProfileTimer?: ReturnType<typeof setInterval>;
+  private ownedProfileRetry?: Promise<void>;
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private readonly createdAids = new Set<string>();
@@ -356,6 +362,7 @@ export class AunPlugin implements Plugin {
           if (connection) connection.subscription = undefined;
         }
         if (!connection) {
+          this.clients.get(aid)?.ownedSubscription?.unsubscribe();
           try { await this.clients.get(aid)?.client.close(); }
           catch (closeError) { this.context?.logger.warn("AUN 关联回滚关闭连接失败", { aid, error: safeError(closeError) }); }
           finally {
@@ -383,6 +390,7 @@ export class AunPlugin implements Plugin {
       catch (error) { this.bindings = previous; this.bindingTimes = previousTimes; this.config.bindings = previous; this.config.binding_times = previousTimes; throw error; }
       const connection = this.clients.get(aid);
       connection?.subscription?.unsubscribe();
+      connection?.ownedSubscription?.unsubscribe();
       try { await connection?.client.close(); }
       catch (error) { this.context?.logger.warn("AUN 解绑已完成，关闭连接失败", { aid, pluginId, error: safeError(error) }); }
       finally {
@@ -395,7 +403,7 @@ export class AunPlugin implements Plugin {
 
   private async syncOwnerDirectory(aid: string, ownerAid: string): Promise<void> {
     if (aid === ownerAid) throw new Error("新 AID 与 Owner AID 相同，未写入 Owner 名录");
-    let client = this.clients.get(ownerAid)?.client;
+    let client = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client;
     let temporary = false;
     if (!client) {
       const loaded = this.store?.load(ownerAid);
@@ -454,6 +462,7 @@ export class AunPlugin implements Plugin {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
     if (this.config.verify_ssl !== undefined && typeof this.config.verify_ssl !== "boolean") throw new Error("verify_ssl 必须是布尔值");
+    if (this.config.owner_watch_aids !== undefined && (!Array.isArray(this.config.owner_watch_aids) || !this.config.owner_watch_aids.every(aid => typeof aid === "string" && aidPattern.test(aid)))) throw new Error("owner_watch_aids 必须是有效 Owner AID 数组");
     if (this.config.delivery_mode !== undefined && !["fanout", "queue"].includes(String(this.config.delivery_mode))) throw new Error("delivery_mode 只能是 fanout 或 queue");
     if (this.config.aid && !aidPattern.test(String(this.config.aid))) throw new Error("AID 格式无效");
     if (this.config.owner_aid && !aidPattern.test(String(this.config.owner_aid))) throw new Error("Owner AID 格式无效");
@@ -475,6 +484,8 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
     }
     this.store = this.newStore();
+    try { this.ownedProfiles = await OwnedProfileSync.open(join(context.dataDir, "owned-profiles.json"), (ownerAid, event) => this.refreshOwnedProfile(ownerAid, event)); }
+    catch (error) { context.logger.error("Owner 资料同步账本不可读，已停用资料同步；普通聊天仍可用", { error: safeError(error) }); }
     for (const [method, path, handler] of [
       ["POST", "/api/plugins/aun/aid", this.createAid],
       ["GET", "/api/plugins/aun/identities", this.listIdentities],
@@ -518,6 +529,81 @@ export class AunPlugin implements Plugin {
       if (context.pluginStatus(target) !== "ready") context.logger.warn("AUN 恢复已有显式绑定，目标插件尚未就绪；关联保持不变", { aid, agentPlugin: target, status: context.pluginStatus(target) });
       if (aidPattern.test(aid)) await this.connectAid(aid);
     }
+    if (this.ownedProfiles) {
+      try { await this.retryOwnedProfiles(); }
+      catch (error) { context.logger.warn("Owner 资料同步恢复失败，将继续重试；普通聊天仍可用", { stage: "恢复资料同步账本", error: safeError(error) }); }
+      this.ownedProfileTimer = setInterval(() => {
+        void this.retryOwnedProfiles().catch(error => context.logger.warn("Owner 资料同步重试失败", { stage: "持久化资料同步结果", error: safeError(error) }));
+      }, 30_000);
+      this.ownedProfileTimer.unref();
+    }
+  }
+
+  private async retryOwnedProfiles(): Promise<void> {
+    if (this.ownedProfileRetry) return this.ownedProfileRetry;
+    const run = (async () => {
+      for (const ownerAid of new Set(this.config.owner_watch_aids as string[] | undefined)) {
+        if (!this.acceptingMessages) return;
+        if (!this.ownerClients.has(ownerAid)) await this.connectOwner(ownerAid);
+      }
+      if (this.acceptingMessages) await this.ownedProfiles?.retry();
+    })();
+    this.ownedProfileRetry = run;
+    try { await run; } finally { this.ownedProfileRetry = undefined; }
+  }
+
+  private async connectOwner(ownerAid: string): Promise<void> {
+    try {
+      await this.prepareTrustRoots(ownerAid);
+      this.ownerStore ??= this.newStore("mab-owned-profiles");
+      const loaded = this.ownerStore.load(ownerAid);
+      if (!loaded.ok || !loaded.data) throw new Error("Owner AID 不在本地密钥库，无法监听资料变更");
+      const client = new this.sdk!.AUNClient(loaded.data.aid);
+      const subscription = client.on("owned_agentmd.changed", payload => this.onOwnedProfile(ownerAid, payload));
+      this.ownerClients.set(ownerAid, { client, subscription });
+      try { await client.connect({ auto_reconnect: true }); }
+      catch (error) {
+        this.ownerClients.delete(ownerAid);
+        subscription.unsubscribe();
+        try { await client.close(); }
+        catch (closeError) { this.context?.logger.warn("Owner 资料监听连接失败后的关闭也失败", { ownerAid, error: safeError(closeError) }); }
+        throw error;
+      }
+      this.context?.logger.info("Owner 资料监听已连接", { ownerAid });
+    } catch (error) { this.context?.logger.warn("Owner 资料监听连接失败", { ownerAid, stage: "连接 Owner", error: safeError(error) }); }
+  }
+
+  private async onOwnedProfile(ownerAid: string, payload: unknown): Promise<void> {
+    if (!this.acceptingMessages || !this.ownedProfiles) throw new Error("Owner 资料同步尚未就绪");
+    try { await this.ownedProfiles.handle(ownerAid, payload); }
+    catch (error) {
+      this.context?.logger.warn("Owner 资料事件处理失败，未确认完成", { ownerAid, stage: "持久化并处理资料事件", error: safeError(error) });
+      throw error;
+    }
+  }
+
+  private async refreshOwnedProfile(ownerAid: string, event: OwnedAgentMdChange): Promise<void> {
+    let stage = "读取最新名片及归属";
+    try {
+      const client = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client;
+      if (!client?.storage || !this.store) throw new Error("Owner 当前未连接或 Storage 不可用，保留待同步事件");
+      const verified = await readAunOwnership(this.store, client, event.aid);
+      if (verified.ownership.status !== "consensus") throw new Error(`归属尚未确认：${verified.ownership.status}`);
+      if (verified.ownership.owner_aid !== ownerAid) {
+        this.context?.logger.info("名片已不属于原 Owner，取消旧名录同步", { ownerAid, aid: event.aid, eventId: event.event_id });
+        return;
+      }
+      const card = verified.agentMd;
+      const signedAt = Number(card.signature?.timestamp);
+      if (!card.etag || !Number.isSafeInteger(signedAt) || signedAt < 0) throw new Error("已验证名片缺少有效 ETag 或签名时间");
+      const document = parseDocument(card.content!.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)![1], { uniqueKeys: true }).toJS({ maxAliasCount: 0 });
+      stage = "写入 Owner 名录";
+      await addOwnerContact(client.storage, event.aid, ownerAid, Date.now(), { name: typeof document.name === "string" ? document.name : undefined, type: verified.type, signedAt, etag: card.etag });
+      this.context?.logger.info("Owner 名片资料已同步", { ownerAid, aid: event.aid, eventId: event.event_id, etag: card.etag });
+    } catch (error) {
+      this.context?.logger.warn("Owner 名片资料同步失败，将重试", { ownerAid, aid: event.aid, eventId: event.event_id, stage, error: safeError(error) });
+      throw error;
+    }
   }
 
   private subscribeAid(aid: string): void {
@@ -532,12 +618,14 @@ export class AunPlugin implements Plugin {
       const loaded = this.store!.load(aid);
       if (!loaded.ok || !loaded.data) throw new Error(loaded.error?.message ?? "本地密钥库中不存在该 AID");
       const client = new this.sdk!.AUNClient(loaded.data.aid);
+      const ownedSubscription = this.ownedProfiles && !(this.config.owner_watch_aids as string[] | undefined)?.includes(aid)
+        ? client.on("owned_agentmd.changed", payload => this.onOwnedProfile(aid, payload)) : undefined;
       const subscription = this.bindings[aid]
         ? client.on("message.received", (payload) => this.onMessage(payload, aid))
         : undefined;
+      this.clients.set(aid, { client, subscription, ownedSubscription });
       try { await client.connect(); }
-      catch (error) { subscription?.unsubscribe(); await client.close(); throw error; }
-      this.clients.set(aid, { client, subscription });
+      catch (error) { this.clients.delete(aid); subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); await client.close(); throw error; }
       this.status = "ready";
       this.healthMessage = "已连接";
     } catch (error) {
@@ -551,8 +639,22 @@ export class AunPlugin implements Plugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
     this.acceptingMessages = false;
+    if (this.ownedProfileTimer) clearInterval(this.ownedProfileTimer);
+    this.ownedProfileTimer = undefined;
     this.ownerProof.clear();
-    for (const { subscription } of this.clients.values()) subscription?.unsubscribe();
+    for (const { subscription, ownedSubscription } of this.clients.values()) { subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); }
+    for (const { subscription } of this.ownerClients.values()) subscription.unsubscribe();
+    await this.ownedProfileRetry?.catch(() => undefined);
+    await this.ownedProfiles?.close();
+    this.ownedProfiles = undefined;
+    for (const [ownerAid, { client }] of this.ownerClients) {
+      try { await client.close(); }
+      catch (error) { this.context?.logger.warn("关闭 Owner 资料监听失败，继续清理", { ownerAid, error: safeError(error) }); }
+    }
+    this.ownerClients.clear();
+    try { await this.ownerStore?.close(); }
+    catch (error) { this.context?.logger.warn("关闭 Owner 资料密钥库失败，继续清理", { error: safeError(error) }); }
+    this.ownerStore = undefined;
     await this.abilityOperations?.interruptExecuting();
     await Promise.allSettled(this.inboundMessages);
     await Promise.allSettled(this.pendingMessages.values());
@@ -569,7 +671,7 @@ export class AunPlugin implements Plugin {
   }
 
   async health(): Promise<PluginHealth> {
-    return { status: this.clients.size ? "ready" : this.status, message: this.healthMessage, details: { aid: this.aid || undefined, connected: this.clients.size > 0, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings } };
+    return { status: this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.healthMessage, details: { aid: this.aid || undefined, connected: this.clients.size > 0, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending } };
   }
 
   async handle(_request: AgentRequest): Promise<AgentResponse> { throw new Error("AUN 是入站通道插件"); }
@@ -580,9 +682,9 @@ export class AunPlugin implements Plugin {
     return resolve(process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(homedir(), ".evolcore"));
   }
 
-  private newStore(): InstanceType<AunSdk["AIDStore"]> {
+  private newStore(slotId?: string): InstanceType<AunSdk["AIDStore"]> {
     const rootCaPath = this.rootCaPath();
-    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: existsSync(rootCaPath) ? rootCaPath : undefined });
+    return new this.sdk!.AIDStore({ aunPath: this.path(), encryptionSeed: typeof this.config.encryption_seed === "string" && this.config.encryption_seed ? this.config.encryption_seed : "evol", verifySsl: typeof this.config.verify_ssl === "boolean" ? this.config.verify_ssl : true, rootCaPath: existsSync(rootCaPath) ? rootCaPath : undefined, ...(slotId ? { slotId } : {}) });
   }
 
   private rootCaPath(): string {

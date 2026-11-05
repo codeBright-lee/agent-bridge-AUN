@@ -473,7 +473,7 @@ test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", a
       close() { events.push("关闭密钥库"); }
     },
     AUNClient: class {
-      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() { events.push("取消订阅"); } }; }
+      on(event: string, handler: typeof receive) { if (event === "message.received") receive = handler; return { unsubscribe() { if (event === "message.received") events.push("取消订阅"); } }; }
       async connect() {}
       async close() { events.push("关闭客户端"); }
       async call(_method: string, params: any) { events.push(`回复${params.payload.text}`); }
@@ -1080,7 +1080,7 @@ test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", a
     AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "existing.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
     AUNClient: class {
       constructor(private aid: string) {}
-      on() { subscriptions.push(this.aid); return { unsubscribe() {} }; }
+      on(event: string) { subscriptions.push(`${this.aid}:${event}`); return { unsubscribe() {} }; }
       async connect() { connects.push(this.aid); }
       async close() {}
     },
@@ -1090,7 +1090,7 @@ test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", a
     process.env.EVOLCORE_HOME = aunPath;
     await plugin.activate({ dataDir, config: { bindings: { "existing.agentid.cn": "workbuddy" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     assert.deepEqual(connects, ["existing.agentid.cn"]);
-    assert.deepEqual(subscriptions, ["existing.agentid.cn"]);
+    assert.deepEqual(subscriptions, ["existing.agentid.cn:owned_agentmd.changed", "existing.agentid.cn:message.received"]);
     assert.deepEqual(await plugin.identity.list(), { evolcore: ["existing.agentid.cn"], muAgentBridge: [], localMuAgentBridge: [] });
     await plugin.deactivate("stop");
   } finally {
@@ -1687,7 +1687,7 @@ test("AUN 绑定写盘失败清理新连接，解绑关闭失败仍删除连接�
         close() {}
       },
       AUNClient: class {
-        on() { subscriptions++; return { unsubscribe() { subscriptions--; } }; }
+        on(event: string) { if (event === "message.received") subscriptions++; return { unsubscribe() { if (event === "message.received") subscriptions--; } }; }
         async connect() {}
         async close() { closed++; if (closeFails) throw new Error("关闭失败"); }
       },
