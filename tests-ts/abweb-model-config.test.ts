@@ -25,7 +25,10 @@ class Element {
   close() { this.open = false; }
 }
 
-async function openAssistant(config: Record<string, unknown>) {
+async function openAssistant(config: Record<string, unknown>, providers = [
+  { id: "workbuddy", displayName: "WorkBuddy", status: "failed", available: false, reason: "桌面未连接" },
+  { id: "qwenwork", displayName: "千问办公", status: "ready", available: true, reason: "" },
+]) {
   const script = await readFile("src-ts/plugins/abweb/public/app.js", "utf8");
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
@@ -37,10 +40,7 @@ async function openAssistant(config: Record<string, unknown>) {
     window: { addEventListener() {} }, setInterval() {}, confirm: () => false, structuredClone,
     fetch: async (path: string, init: any) => {
       calls.push({ path, method: init.method, body: init.body ? JSON.parse(init.body) : undefined });
-      const data = path.endsWith("/config") ? config : path === "/api/model-providers" ? { providers: [
-        { id: "workbuddy", displayName: "WorkBuddy", status: "failed", available: false, reason: "桌面未连接" },
-        { id: "qwenwork", displayName: "千问办公", status: "ready", available: true, reason: "" },
-      ] } : { plugins: [plugin], messages: [], sessions: [], mode: "auto-install", config: { providers: {}, plugins: {} } };
+      const data = path.endsWith("/config") ? config : path === "/api/model-providers" ? { providers } : { plugins: [plugin], messages: [], sessions: [], mode: "auto-install", config: { providers: {}, plugins: {} } };
       return { ok: true, status: 200, json: async () => data };
     },
   });
@@ -71,6 +71,31 @@ for (const legacyWildcard of [false, true]) test(`ABWeb 个人助理动态列出
   assert.ok(saved);
   assert.deepEqual(saved.body, { modelPlugin: "qwenwork", ...(legacyWildcard ? { allowedPeers: [], allowedAgents: [] } : {}) });
   assert.ok(calls.some(call => call.path === "/api/model-providers"));
+});
+
+test("ABWeb 个人助理将 Claude CLI 和 Codex CLI 作为默认模型来源且不重复显示插件来源", async () => {
+  const { node } = await openAssistant({ modelProvider: "codex-cli", allowedPeers: [], allowedAgents: [] }, [
+    { id: "claude-cli", displayName: "Claude Code CLI", status: "ready", available: true, reason: "" },
+    { id: "codex-cli", displayName: "Codex CLI", status: "failed", available: false, reason: "CLI 未配置" },
+  ]);
+  const values = node("#assistant-model-provider").children.map(option => option.value);
+  assert.ok(values.includes("claude-cli"));
+  assert.ok(values.includes("codex-cli"));
+  assert.equal(values.includes("plugin:claude-cli"), false);
+  assert.equal(values.includes("plugin:codex-cli"), false);
+  assert.equal(node("#assistant-model-provider").value, "codex-cli");
+  assert.equal(node("#assistant-model-provider").children.find(option => option.value === "codex-cli")?.disabled, true);
+});
+
+test("ABWeb 保留未就绪的 CLI 当前来源，修改其他设置时不误改默认模型", async () => {
+  const { node, calls } = await openAssistant({ modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] });
+  assert.equal(node("#assistant-model-provider").value, "claude-cli");
+  assert.equal(node("#assistant-model-provider").children.find(option => option.value === "claude-cli")?.disabled, true);
+  node("#assistant-memory-mode").value = "off";
+  node("#assistant-config-form").onsubmit!({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const saved = calls.find(call => call.method === "PATCH" && call.path.endsWith("personal-assistant/config"));
+  assert.deepEqual(saved?.body, { memory: { mode: "off" } });
 });
 
 test("ABWeb 技能与习惯在旧配置使用默认值，未修改时不提交配置", async () => {
@@ -150,6 +175,8 @@ test("个人助理两份配置 Schema 声明技能与习惯默认值并拒绝无
     assert.deepEqual(schema.properties.skills.default, { enabled: true, learnMode: "draft", readDirs: [] });
     assert.deepEqual(schema.properties.memory.default, { mode: "stated" });
     assert.equal(validate(base), true);
+    assert.equal(validate({ ...base, modelProvider: "codex-cli" }), true);
+    assert.equal(validate({ ...base, modelProvider: "unknown-cli" }), false);
     assert.equal(validate({ ...base, skills: {}, memory: {} }), true);
     assert.equal(validate({ ...base, skills: { shareDir: "" } }), true);
     assert.equal(validate({ ...base, skills: { enabled: false, learnMode: "auto", readDirs: ["C:\\Users\\用户\\my skills", "/opt/my skills"] }, memory: { mode: "off" } }), true);

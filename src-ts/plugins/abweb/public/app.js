@@ -427,10 +427,18 @@
         select.replaceChildren();
         const add = (value, label, disabled = false) => { const option = document.createElement("option"); option.value = value; option.textContent = label; option.disabled = disabled; select.append(option); };
         add("openai", "OpenAI 兼容接口");
-        if (config.modelProvider === "claude-cli")
-            add("claude-cli", "Claude CLI（原有配置，用户默认模型）");
-        for (const provider of sourceResult.providers ?? [])
+        for (const provider of sourceResult.providers ?? []) {
+            if (provider.id === "claude-cli" || provider.id === "codex-cli")
+                continue;
             add(`plugin:${provider.id}`, `${provider.displayName || provider.id}${provider.available ? "" : `（不可用：${provider.reason || provider.status}）`}`, !provider.available);
+        }
+        for (const providerId of ["claude-cli", "codex-cli"]) {
+            const provider = (sourceResult.providers ?? []).find((item) => item.id === providerId);
+            if (provider)
+                add(providerId, `${provider.displayName || providerId}${provider.available ? "" : `（不可用：${provider.reason || provider.status}）`}`, !provider.available);
+            else if (config.modelProvider === providerId)
+                add(providerId, `${providerId === "claude-cli" ? "Claude CLI" : "Codex CLI"}（当前配置，插件不可用）`, true);
+        }
         if (config.modelProvider === "plugin" && config.modelPlugin && !(sourceResult.providers ?? []).some((item) => item.id === config.modelPlugin))
             add(`plugin:${config.modelPlugin}`, `${config.modelPlugin}（未安装或未声明模型来源）`, true);
         select.value = config.modelProvider === "plugin" && config.modelPlugin ? `plugin:${config.modelPlugin}` : config.modelProvider ?? "openai";

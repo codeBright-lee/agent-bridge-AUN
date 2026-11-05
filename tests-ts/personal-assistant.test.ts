@@ -202,6 +202,19 @@ test("个人助理通过显式桌面模型来源生成并校验管理决策", as
   assert.equal("onMessage" in calls[0].request, false);
 });
 
+test("个人助理可使用 Codex CLI 作为默认模型来源", async () => {
+  let providerId = "";
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "codex-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async (id: string, request: any) => {
+    providerId = id;
+    assert.ok(request.modelResponseSchema);
+    return { text: JSON.stringify({ role: "assistant", content: "来自 Codex 的模型回复", tool_calls: [] }) };
+  } } as never);
+  assert.equal((await plugin.handle({ task: "只回答测试", management } as never)).text, "来自 Codex 的模型回复");
+  assert.equal(providerId, "codex-cli");
+  await plugin.deactivate("stop");
+});
+
 test("通用模型来源返回纯文本时作为最终回复，不执行管理工具", async () => {
   const plugin = new PersonalAssistantPlugin();
   let executed = 0;

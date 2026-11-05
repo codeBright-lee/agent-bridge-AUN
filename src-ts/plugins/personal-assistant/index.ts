@@ -6,7 +6,7 @@ import { PersonalAssistantModelClient } from "./model-client";
 import { parseExplicitCommand, toolDefinitions } from "./tools";
 import { createRemoteAbilityClient } from "./remote-ability";
 import { createOwnerContextStore, type OwnerContextStore } from "./owner-context";
-import { claudeCliCompletion, responseSchema } from "./claude-cli-model";
+import { cliModelCompletion, responseSchema } from "./claude-cli-model";
 import { PersonalAssistantSessionMemory } from "./session-memory";
 import { LearningRuntime, learningOptions } from "./learning-runtime";
 import { executeLearningCommand, parseLearningCommand } from "./learning-commands";
@@ -24,7 +24,7 @@ export const personalAssistantManifest = {
 };
 
 interface Config {
-  modelProvider?: "openai" | "claude-cli" | "plugin";
+  modelProvider?: "openai" | "claude-cli" | "codex-cli" | "plugin";
   modelPlugin?: string;
   endpoint?: string;
   model?: string;
@@ -67,15 +67,15 @@ export class PersonalAssistantPlugin {
       learningOptions(context.config, context.dataDir);
       const endpoint = validEndpoint(config.endpoint);
       if (!Array.isArray(config.allowedPeers) || !Array.isArray(config.allowedAgents) || !config.allowedPeers.every(value => value === "*" || isAid(value)) || !config.allowedAgents.every(value => value === "*" || isPluginId(value))) throw new Error("allowedPeers 或 allowedAgents 配置无效");
-      if (config.modelProvider !== undefined && !["openai", "claude-cli", "plugin"].includes(config.modelProvider)) throw new Error("不支持该模型来源");
-      const claudeMode = config.modelProvider === "claude-cli";
+      if (config.modelProvider !== undefined && !["openai", "claude-cli", "codex-cli", "plugin"].includes(config.modelProvider)) throw new Error("不支持该模型来源");
+      const cliMode = config.modelProvider === "claude-cli" || config.modelProvider === "codex-cli";
       const pluginMode = config.modelProvider === "plugin";
       const modelPlugin = pluginMode && isPluginId(config.modelPlugin) ? config.modelPlugin : undefined;
-      if (claudeMode && context.modelInputGuard !== true) throw new Error("当前核心不支持安全的 Claude 模型调用，请升级核心");
+      if (cliMode && context.modelInputGuard !== true) throw new Error("当前核心不支持安全的 CLI 模型调用，请升级核心");
       if (pluginMode && !modelPlugin) throw new Error("请选择有效的模型来源插件");
       if (pluginMode && typeof context.callModelProvider !== "function") throw new Error("当前核心不支持通用模型来源，请升级核心");
-      const modelConfigured = claudeMode || pluginMode || Boolean(config.endpoint || config.model || config.apiKey);
-      if (!claudeMode && !pluginMode && modelConfigured && (!endpoint || !config.model?.trim())) throw new Error("请配置有效的模型 endpoint 和 model");
+      const modelConfigured = cliMode || pluginMode || Boolean(config.endpoint || config.model || config.apiKey);
+      if (!cliMode && !pluginMode && modelConfigured && (!endpoint || !config.model?.trim())) throw new Error("请配置有效的模型 endpoint 和 model");
       const selfAid = isAid(config.selfAid) ? config.selfAid : undefined;
       const abilityProviders = Array.isArray(config.abilityProviders) && config.abilityProviders.every(isAid) ? config.abilityProviders : [];
       const readAunFile = context.readAunFile;
@@ -95,7 +95,7 @@ export class PersonalAssistantPlugin {
       const sessionMemory = modelConfigured && typeof context.dataDir === "string" && context.dataDir
         ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
         : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: claudeMode ? claudeCliCompletion(context.callPlugin, validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext } }) : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext } }) : undefined;
       this.context = { config: context.config, dataDir: context.dataDir, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
