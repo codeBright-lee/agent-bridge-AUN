@@ -58,6 +58,8 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(response.body), /id="plugin-trust"/);
   assert.match(String(response.body), /自动升级信任/);
   assert.match(String(response.body), /class="logs-table"/);
+  assert.match(String(response.body), /class="version-toolbar"><div class="version-actions"><button id="check-versions"[\s\S]*?<button id="update-core"[\s\S]*?<label for="update-policy">插件更新策略<\/label>[\s\S]*?<select id="update-policy"[\s\S]*?<button id="save-update-policy"[\s\S]*?<span id="update-policy-status"/);
+  assert.match(String(response.body), /class="trust-toolbar"><button id="save-plugin-trust"[\s\S]*?<p class="muted">默认信任 m2lihui；未知提供者默认禁止自动升级。插件设置优先于提供者设置。<\/p><\/div>/);
   assert.match(String(response.body), /id="pair-code"/);
   assert.doesNotMatch(String(response.body), /id="access-token"|访问令牌/);
   assert.doesNotMatch(String(response.body), /id="create-aid-form"/);
@@ -80,6 +82,8 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(style.body), /\.shell \{ padding: 24px; \}/);
   assert.match(String(style.body), /\.logs-table th:nth-child\(4\) \{ width: 320px; \}/);
   assert.match(String(style.body), /\.logs-table th:nth-child\(5\) \{ width: auto; \}/);
+  assert.match(String(style.body), /\.version-toolbar, \.version-actions, \.trust-toolbar \{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; \}/);
+  assert.match(String(style.body), /\.trust-toolbar p \{ margin: 0; \}/);
 });
 
 test("插件设置的所有一级区块可独立折叠且默认展开，操作保留在各自区块内", async () => {

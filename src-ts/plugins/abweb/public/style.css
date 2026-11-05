@@ -4,6 +4,9 @@ body { margin: 0; }
 .shell { padding: 24px; }
 header, .section-heading, .access { display: flex; align-items: center; gap: 12px; }
 header, .section-heading { justify-content: space-between; }
+.version-toolbar, .version-actions, .trust-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.version-toolbar { margin: 8px 0; }
+.trust-toolbar p { margin: 0; }
 .tabs { display: flex; gap: 20px; border-bottom: 1px solid #cbd5d0; margin-top: 22px; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 8px 2px; }
 .tabs button[aria-selected="true"] { color: #136a44; border-bottom-color: #136a44; font-weight: 600; }
