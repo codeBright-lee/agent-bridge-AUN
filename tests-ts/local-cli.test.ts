@@ -213,6 +213,24 @@ test("Codex CLI 提供隔离模型来源，且普通对话仍可用", async t =>
   } finally { await plugin.deactivate("stop"); }
 });
 
+test("Claude 与 Codex CLI 将已配置模型传给普通及个人助理模型调用", async t => {
+  for (const [Constructor, cliModel] of [[ClaudeCliPlugin, "claude"], [CodexCliPlugin, "codex"]] as const) {
+    const { root, context } = await setup(t);
+    const plugin = new Constructor();
+    await plugin.activate({ ...context, config: { ...context.config, model: "deepseek-flash 4.1" } });
+    try {
+      await plugin.handle({ task: "普通任务", sessionId: "normal" });
+      await plugin.modelProvider!.complete({ prompt: JSON.stringify({ responseSchema: { type: "object" } }), sessionId: "model", timeoutMs: 2_000, signal: new AbortController().signal });
+      const calls = (await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+      for (const call of calls) {
+        const modelIndex = call.args.indexOf("--model");
+        assert.ok(modelIndex >= 0, `${cliModel} 应传递 --model`);
+        assert.equal(call.args[modelIndex + 1], "deepseek-flash 4.1");
+      }
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
 test("CLI 模型失败保留退出码但不记录外部错误夹带的提示正文", async t => {
   const { context } = await setup(t);
   const records: unknown[] = [];

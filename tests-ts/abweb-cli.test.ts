@@ -29,7 +29,7 @@ test("abweb CLI 配置入口读取、保存配置且保留通道关联", async (
         { id: "doubao", displayName: "豆包", type: "agent", version: "1.0.0", status: "ready", path: "plugins/doubao", manifest: { executionMode: "cdp" } },
         { id: "aun", displayName: "AUN", type: "channel", version: "1.0.0", status: "ready", path: "plugins/aun" },
       ] };
-      if (path.endsWith("/config")) { if (options.method === "PATCH") saved = JSON.parse(options.body); data = { cwd: "/原目录", aid: "existing.agentid.cn" }; }
+      if (path.endsWith("/config")) { if (options.method === "PATCH") saved = JSON.parse(options.body); data = { cwd: "/原目录", model: "deepseek-flash 4.1", aid: "existing.agentid.cn" }; }
       return { ok: true, status: 200, json: async () => data };
     },
   });
@@ -44,13 +44,16 @@ test("abweb CLI 配置入口读取、保存配置且保留通道关联", async (
   await configure.onclick!();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(node("#cli-config-cwd").value, "/原目录");
+  assert.equal(node("#cli-config-model").value, "deepseek-flash 4.1");
   node("#cli-config-cwd").value = "/新目录";
   node("#cli-config-executable").value = "/路径 空格/codex";
+  node("#cli-config-model").value = "deepseek-flash 4.1";
   node("#cli-config-timeout").value = "240000";
   node("#cli-config-form").onsubmit!({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(saved.cwd, "/新目录");
   assert.equal(saved.executablePath, "/路径 空格/codex");
+  assert.equal(saved.model, "deepseek-flash 4.1");
   assert.equal(saved.timeoutMs, 240000);
   assert.equal(saved.aid, undefined, "通过 PATCH 合并配置，不能改写通道关联 AID");
   assert.equal(node("#cli-config-dialog").open, false);
