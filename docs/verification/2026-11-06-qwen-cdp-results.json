@@ -1,0 +1,443 @@
+{
+  "candidate": "agent-bridge-qwenwork@1.0.35",
+  "published": false,
+  "communicationVerified": false,
+  "host225Upgraded": false,
+  "blocker": "测试机 .246 千问桌面显示登录/注册，缺少消息输入框",
+  "checks": [
+    {
+      "action": "install",
+      "ok": true,
+      "startedAt": "2026-11-06T04:46:47.047Z",
+      "finishedAt": "2026-11-06T04:46:55.545Z",
+      "steps": [
+        {
+          "step": "before",
+          "value": {
+            "at": "2026-11-06T04:46:47.048Z",
+            "version": "1.0.34",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 12856,
+                "ParentProcessId": 7632,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793687265839)/"
+              }
+            ]
+          }
+        },
+        {
+          "step": "idle",
+          "value": {
+            "input": "",
+            "generating": false
+          }
+        },
+        {
+          "step": "update",
+          "value": {
+            "ok": true,
+            "plugin": {
+              "id": "qwenwork",
+              "version": "1.0.35",
+              "type": "agent",
+              "displayName": "千问办公",
+              "status": "ready",
+              "capabilities": [
+                "chat",
+                "openai-compatible",
+                "health",
+                "model-provider"
+              ],
+              "manifest": {
+                "id": "qwenwork",
+                "version": "1.0.35",
+                "displayName": "千问办公",
+                "type": "agent",
+                "entry": "dist/src-ts/plugins/qwenwork/index.js",
+                "apiVersion": "1",
+                "process": "in-process",
+                "capabilities": [
+                  "chat",
+                  "openai-compatible",
+                  "health",
+                  "model-provider"
+                ],
+                "configSchema": "config.schema.json",
+                "clientDownloadUrl": "https://qwenwork.cn/download"
+              },
+              "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+              "packageName": "agent-bridge-qwenwork",
+              "trusted": true,
+              "autoUpdate": true,
+              "publisher": "m2lihui",
+              "compatibility": {
+                "ok": true
+              }
+            }
+          }
+        },
+        {
+          "step": "package",
+          "value": {
+            "integrity": "sha512-KAk38zA5HA1DvjaSI4+Z3pV/+gCWGuHfll4VbftPipByF/W+XWfa2H+s8/xT78MkWeITgUcW1FbX4jVdhiuOzg==",
+            "installedDigest": {
+              "files": 15,
+              "sha256": "d3aaabfcbb5bf579ffad4dba2530b51666ac377af8b69b1e75f2daf392d3d9d0"
+            }
+          }
+        },
+        {
+          "step": "after",
+          "value": {
+            "at": "2026-11-06T04:46:55.003Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 12856,
+                "ParentProcessId": 7632,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793687265839)/"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "action": "reload",
+      "ok": true,
+      "startedAt": "2026-11-06T04:47:21.446Z",
+      "finishedAt": "2026-11-06T04:47:41.788Z",
+      "steps": [
+        {
+          "step": "before",
+          "value": {
+            "at": "2026-11-06T04:47:21.447Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 12856,
+                "ParentProcessId": 7632,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793687265839)/"
+              }
+            ]
+          }
+        },
+        {
+          "step": "idle",
+          "value": {
+            "input": "",
+            "generating": false
+          }
+        },
+        {
+          "step": "after",
+          "value": {
+            "at": "2026-11-06T04:47:41.290Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 2248,
+                "ParentProcessId": 12060,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793940445960)/"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "action": "crash",
+      "ok": true,
+      "startedAt": "2026-11-06T04:48:31.785Z",
+      "finishedAt": "2026-11-06T04:48:50.457Z",
+      "steps": [
+        {
+          "step": "before",
+          "value": {
+            "at": "2026-11-06T04:48:31.786Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 2248,
+                "ParentProcessId": 12060,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793940445960)/"
+              }
+            ]
+          }
+        },
+        {
+          "step": "idle",
+          "value": {
+            "input": "",
+            "generating": false
+          }
+        },
+        {
+          "step": "terminated",
+          "value": [
+            2248
+          ]
+        },
+        {
+          "step": "after",
+          "value": {
+            "at": "2026-11-06T04:48:49.949Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 1,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 15556,
+                "ParentProcessId": 12060,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793940522970)/"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "action": "ordinary",
+      "ok": true,
+      "startedAt": "2026-11-06T05:02:39.651Z",
+      "finishedAt": "2026-11-06T05:03:07.099Z",
+      "steps": [
+        {
+          "step": "before",
+          "value": {
+            "at": "2026-11-06T05:02:39.652Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 7336,
+                "ParentProcessId": 12060,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793941323515)/"
+              }
+            ]
+          }
+        },
+        {
+          "step": "idle",
+          "value": {
+            "generating": false,
+            "login": true
+          }
+        },
+        {
+          "step": "terminated",
+          "value": [
+            7336
+          ]
+        },
+        {
+          "step": "ordinary",
+          "value": [
+            {
+              "ProcessId": 12220,
+              "ParentProcessId": 1060,
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+              "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe\"",
+              "CreationDate": "/Date(1793941362360)/"
+            }
+          ]
+        },
+        {
+          "step": "after",
+          "value": {
+            "at": "2026-11-06T05:03:06.586Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 11544,
+                "ParentProcessId": 12060,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793941378250)/"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "action": "startup",
+      "ok": true,
+      "startedAt": "2026-11-06T05:09:43.945Z",
+      "finishedAt": "2026-11-06T05:09:56.032Z",
+      "steps": [
+        {
+          "step": "before",
+          "value": {
+            "at": "2026-11-06T05:09:43.946Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 16960,
+                "ParentProcessId": 12060,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793941704966)/"
+              }
+            ]
+          }
+        },
+        {
+          "step": "idle",
+          "value": {
+            "generating": false,
+            "login": true
+          }
+        },
+        {
+          "step": "terminated",
+          "value": [
+            16960
+          ]
+        },
+        {
+          "step": "initial-timeout",
+          "value": {
+            "status": "starting",
+            "message": "千问办公启动未就绪，等待空闲后自动恢复：QWEN_CDP_START_FAILED：启动千问办公 CDP失败：无法连接千问办公 CDP 端口 9228（请先以 --remote-debugging-port=9228 启动千问办公客户端）: ECONNREFUSED",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 0,
+              "restarts": 0,
+              "recovering": true
+            }
+          }
+        },
+        {
+          "step": "timer-recovered",
+          "value": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 0,
+              "restarts": 1,
+              "recovering": false
+            }
+          }
+        },
+        {
+          "step": "after",
+          "value": {
+            "at": "2026-11-06T05:09:55.543Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 13248,
+                "ParentProcessId": 6424,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793941786775)/"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
