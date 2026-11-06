@@ -47,7 +47,7 @@ test("原生 Ability 先聚合 Discover 再定向唯一 device，兼容 succeede
 test("多设备同契约不广播业务调用，无设备同样拒绝", async () => {
   for (const devices of [[], ["device-one", "device-two"]]) {
     const f = fixture({ devices });
-    await assert.rejects(f.client.call("provider.agentid.cn", entry.path, {}), /设备/);
+    await assert.rejects(f.client.call("provider.agentid.cn", entry.path, {}), /设备|有效回复/);
     assert.equal(f.sends.length, 1);
   }
 });

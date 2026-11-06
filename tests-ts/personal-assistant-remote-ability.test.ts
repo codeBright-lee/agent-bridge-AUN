@@ -119,7 +119,7 @@ test("规范 Ability 索引优先读取 capabilities/detail_ref，并校验 publ
   } finally { await fixtureValue.cleanup(); }
 });
 
-test("读取 AUN 发布器生成的 readiness L1/L3，并继续拒绝需认证确认的调用", async (t) => {
+test("读取 AUN 发布器生成的 readiness L1/L3，提交真实确认申请", async (t) => {
   const stored = new Map<string, Uint8Array>();
   const aid = "provider.agentid.cn";
   const originalFetch = globalThis.fetch;
@@ -139,6 +139,10 @@ test("读取 AUN 发布器生成的 readiness L1/L3，并继续拒绝需认证�
   globalThis.fetch = originalFetch;
   const publishedFiles = Object.fromEntries([...stored].map(([path, bytes]) => [path, Buffer.from(bytes).toString("utf8")]));
   const fixtureValue = await fixture((args) => {
+    if (args[0] === "msg") {
+      const payload = JSON.parse(args[args.indexOf("--payload") + 1]);
+      return { request_state: "pending", response: { ...payload, role: "result", ok: true, execution_state: "pending_confirmation" } };
+    }
     const prefix = `${aid}:`;
     if (args[0] === "fs" && args[1] === "cat" && args[2].startsWith(prefix)) {
       const text = publishedFiles[args[2].slice(prefix.length)];
@@ -155,8 +159,11 @@ test("读取 AUN 发布器生成的 readiness L1/L3，并继续拒绝需认证�
     assert.deepEqual(found[0].params_schema, readinessDefinition.params_schema);
     assert.deepEqual(found[0].result_schema, readinessDefinition.result_schema);
     assert.deepEqual(found[0].effects, readinessDefinition.effects);
-    await assert.rejects(fixtureValue.client.call(aid, found[0].path, {}), /无需认证和确认/);
-    assert.equal((await fixtureValue.args()).filter((args) => args[0] === "msg").length, 0);
+    const pending = await fixtureValue.client.call(aid, found[0].path, {});
+    assert.equal(pending.status, "pending");
+    assert.equal(pending.response?.execution_state, "pending_confirmation");
+    assert.equal(pending.result, undefined);
+    assert.equal((await fixtureValue.args()).filter((args) => args[0] === "msg").length, 1);
   } finally { await fixtureValue.cleanup(); }
 });
 
@@ -194,12 +201,15 @@ test("规范索引拒绝错误 publisher 和跨 Provider 的 detail_ref", async 
   }
 });
 
-test("规范 L3 中要求认证或确认的能力仍不能绕过现有调用限制", async () => {
+test("规范 L3 中要求认证或确认的能力交由 Provider 判断", async () => {
   for (const override of [{ auth_required: true }, { require_confirm: true }]) {
     const remoteAuth = override.auth_required === true;
     const remoteConfirm = override.require_confirm === true;
     const fixtureValue = await fixture((args) => {
-      if (args[0] !== "fs") throw new Error("unexpected command");
+      if (args[0] === "msg") {
+        const payload = JSON.parse(args[args.indexOf("--payload") + 1]);
+        return { request_state: "pending", response: response({ call_id: payload.call_id, operation_id: payload.operation_id, execution_state: "pending_confirmation" }) };
+      }
       if (args[2].endsWith("/.well-known/ability/index.json")) return {
         schema: "aun.ability.index.v1", publisher: "provider.agentid.cn",
         capabilities: [{ path: "status/read", definition_id: "status-v1", detail_ref: "provider.agentid.cn:/ability/status.json", effects: ["read"], auth_required: remoteAuth, require_confirm: remoteConfirm }],
@@ -207,8 +217,10 @@ test("规范 L3 中要求认证或确认的能力仍不能绕过现有调用限�
       return { path: "status/read", definition_id: "status-v1", effects: ["read"], auth_required: remoteAuth, require_confirm: remoteConfirm, params_schema: { type: "object", properties: { device: { type: "string" } }, required: ["device"] }, result_schema: { type: "object" } };
     }, { remoteAuth, remoteConfirm });
     try {
-      await assert.rejects(fixtureValue.client.call("provider.agentid.cn", "status/read", { device: "phone" }), /无需认证和确认/);
-      assert.equal((await fixtureValue.args()).filter((args) => args[0] === "msg").length, 0);
+      const pending = await fixtureValue.client.call("provider.agentid.cn", "status/read", { device: "phone" });
+      assert.equal(pending.status, "pending");
+      assert.equal(pending.result, undefined);
+      assert.equal((await fixtureValue.args()).filter((args) => args[0] === "msg").length, 1);
     } finally { await fixtureValue.cleanup(); }
   }
 });
@@ -314,7 +326,7 @@ test("参数通过原生 AUN 消息端口传递，远端 schema 和只读契约�
   } finally { await fixtureValue.cleanup(); }
 });
 
-test("拒绝无效 AID、参数 schema 和非只读或需授权契约", async () => {
+test("拒绝无效 AID、参数 schema、非法引用和不允许显式调用的契约", async () => {
   const fixtureValue = await fixture((args) => args[2].includes("/.well-known/") ? { ok: false, error: { code: "FS_NOT_FOUND" } } : { command: "cat", binary: false, text: JSON.stringify(args[2].endsWith("index.json") ? index() : index().abilities[0]) });
   try {
     await assert.rejects(fixtureValue.client.discover("bad aid"), /AID/);
@@ -323,7 +335,7 @@ test("拒绝无效 AID、参数 schema 和非只读或需授权契约", async ()
     await assert.rejects(fixtureValue.client.call("provider.agentid.cn", "other", { device: "x" }), /能力/);
   } finally { await fixtureValue.cleanup(); }
 
-  for (const denied of [{ effects: ["read", "write"] }, { auth_required: true }, { require_confirm: true }, { detail_ref: "../secret.json" }]) {
+  for (const denied of [{ allowed_modes: ["auto"] }, { detail_ref: "../secret.json" }]) {
     const entry = index(denied).abilities[0];
     const fake = await fixture((args) => args[2].includes("/.well-known/") ? { ok: false, error: { code: "FS_NOT_FOUND" } } : args[2].endsWith("index.json") ? { abilities: [entry] } : entry, { entry });
     try {

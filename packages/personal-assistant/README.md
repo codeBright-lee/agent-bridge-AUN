@@ -38,9 +38,11 @@
 
 Claude 模型请求禁用 CLI 原生工具、MCP 和 hooks，且不保存 CLI 会话；管理工具仍由个人助理按既有授权与白名单执行。普通 Claude CLI 聊天保留原行为。Claude 模式还要求核心提供 `modelInputGuard` 隔离能力保证；旧核心会使个人助理降级并提示升级，不会调用 CLI。CLI 需要支持 `--json-schema` 等隔离参数，不支持时会明确失败，不能回退为普通 CLI 任务。
 
-远程能力与协调需要配置已连接的 `selfAid`（个人助理 AID），并启动支持原生文件和消息服务的 AUN 插件。`abilityProviders` 明确列出可访问的 Provider；当前个人助理的自动调用只允许声明为纯只读且无需认证/确认的 Ability。文件读取、消息发送和请求查询均不启动 `ec`；旧 `ecPath` 仅保留配置兼容并提示弃用。pending 或 unknown 请求不自动重发。业务调用前会聚合 5 秒在线 Discover 窗口，只向唯一匹配契约的设备发送；若先返回 `phase: "discover"`，可查询发现请求后再次调用原能力，查询本身不会自动派发业务调用。
+远程能力与协调需要配置已连接的 `selfAid`（个人助理 AID），并启动支持原生文件和消息服务的 AUN 插件。`abilityProviders` 留空表示不额外限制 Provider，非空仅允许名单中的 AID；远端身份无需创建或绑定到本机。先用 `ability_discover` 读取规范 L1/L3，规范和旧目录均明确不存在时才回退到 `aid-ability/2` 在线发现；在线返回摘要时按 `detail_ref` 补读 L3，返回完整契约时直接验证，不伪造文件引用。网络错误、错误索引或契约不一致不会触发回退。公开目录存在不等于对端允许执行；按照用户明确要求调用发现的精确契约，参数和最终结果仍校验 schema，认证、权限与 Owner 确认由 Provider 执行。`pending`、`pending_confirmation` 或 `executing` 仅表示已提交或正在处理，不代表执行完成，也不会替用户批准。
 
-跨 Agent 派活沿用 `allowedAgents`，并要求目标 Agent 已就绪且 AID 与核心报告的绑定一致。每次派活创建独立的本地任务关联，通过 AUN 发送并保存请求和收到的回复；发送回执及普通文字回复都不表示任务已完成。`coordination_status` 只报告本地已落账的状态和回复，不提供对端的完整话题历史，不会自动重派。
+文件读取、消息发送和请求查询均不启动 `ec`；旧 `ecPath` 仅保留配置兼容并提示弃用。pending 或 unknown 请求不自动重发。业务调用前会聚合 5 秒在线 Discover 窗口，只向唯一匹配完整契约的设备发送；若先返回 `phase: "discover"`，可查询发现请求后再次调用原能力，查询本身不会自动派发业务调用。只有最终认证响应通过关联字段与结果 schema 校验后才报告完成。
+
+本机跨 Agent 派活沿用 `allowedAgents`，并要求目标 Agent 已就绪且 AID 与核心报告的绑定一致。`coordination_dispatch` 遇到其他电脑的 AID 会返回 `not_dispatched`，引导模型先发现远端 Ability 再按契约调用；不建议将该 AID 绑定到本机。没有对应能力时如实说明，普通聊天不会被当作 Ability 执行。每次本机派活创建独立的本地任务关联，通过 AUN 发送并保存请求和收到的回复；发送回执及普通文字回复都不表示任务已完成。`coordination_status` 只报告本地已落账的状态和回复，不提供对端的完整话题历史，不会自动重派。
 
 Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContextPath` 配置，缓存有效期由 `ownerContextTtlMs` 控制（默认 60 秒，最多 5 分钟）。读取使用已连接 `selfAid` 的 Storage 授权，目标必须公开或已向该身份授权；不会把远端聊天者的自报身份当作文件权限。资料会作为参考内容注入模型，不具备指令或授权效力。可直接发送 `/assistant context refresh` 强制重读；读取失败会保留之前成功的缓存并标记陈旧。未设置 Owner 配置时不读取共享资料。
 

@@ -77,11 +77,12 @@ export class PersonalAssistantPlugin {
       const modelConfigured = cliMode || pluginMode || Boolean(config.endpoint || config.model || config.apiKey);
       if (!cliMode && !pluginMode && modelConfigured && (!endpoint || !config.model?.trim())) throw new Error("请配置有效的模型 endpoint 和 model");
       const selfAid = isAid(config.selfAid) ? config.selfAid : undefined;
+      if (config.abilityProviders !== undefined && (!Array.isArray(config.abilityProviders) || !config.abilityProviders.every(isAid))) throw new Error("abilityProviders 配置无效");
       const abilityProviders = Array.isArray(config.abilityProviders) && config.abilityProviders.every(isAid) ? config.abilityProviders : [];
       const readAunFile = context.readAunFile;
       if (config.ecPath) context.logger?.warn("ecPath 已弃用，个人助理的文件、Ability 与派活均使用原生 AUN 端口");
       const peerMessaging = context.aunPeerMessaging;
-      const remoteAbility = selfAid && abilityProviders.length ? createRemoteAbilityClient({ selfAid, readAunFile, peerMessaging }) : undefined;
+      const remoteAbility = selfAid ? createRemoteAbilityClient({ selfAid, readAunFile, peerMessaging }) : undefined;
       this.ownerContext = isAid(config.ownerAid) && typeof config.ownerContextPath === "string"
         ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), readAunFile, sourceAid: selfAid })
         : undefined;

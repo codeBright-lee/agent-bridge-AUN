@@ -49,7 +49,7 @@ export class PersonalAssistantModelClient {
         const sharedCalls = new Set(history.flatMap(message => (message.tool_calls ?? []).filter(call => sharedTools.includes(call.function.name)).map(call => call.id)));
         history = history.map(message => message.role === "tool" && (sharedTools.includes(message.name ?? "") || sharedCalls.has(message.tool_call_id ?? "")) ? { ...message, content: "共享或全局资料已省略，不用于个人技能学习。" } : message);
       }
-      const messages: ModelMessage[] = [{ role: "system", content: SYSTEM_PROMPT + contextNote + learningNote }, ...history, { role: "user", content: task }];
+      const messages: ModelMessage[] = [{ role: "system", content: SYSTEM_PROMPT + "远端 AID 不要求绑定到本机。访问其他电脑的 Agent 时先用 ability_discover 查真实能力与权限，再按精确契约调用；本机身份列表不是远端能力目录。没有对应能力时明确说明，不把普通聊天或派活当作 Ability 执行。对端要求确认时报告真实申请状态，不能代替 Owner 批准。" + contextNote + learningNote }, ...history, { role: "user", content: task }];
       for (let round = 0; round < MAX_ROUNDS; round++) {
         controller.signal.throwIfAborted();
         stage = "模型调用";
@@ -157,6 +157,6 @@ async function readLimited(response: Response, maxBytes: number): Promise<string
 }
 
 function safeToolError(error: unknown): string {
-  if (error instanceof Error && ["未知的管理工具", "管理工具参数不是有效 JSON", "管理工具参数不符合要求", "只支持单行 /sessions 只读命令", SHARED_LEARNING_ERROR].includes(error.message)) return error.message;
+  if (error instanceof Error && ["未知的管理工具", "管理工具参数不是有效 JSON", "管理工具参数不符合要求", "只支持单行 /sessions 只读命令", "Provider 未加入远程 Ability 白名单", "远程 Ability 服务未启用，请配置个人助理 selfAid 并启动 AUN", "在线能力发现未获对端许可，请向目标 Owner 申请权限", "在线能力发现尚未完成，请稍后重试", "在线能力发现没有收到有效回复，请确认目标在线后重试", "能力索引或 L3 契约中不存在该精确路径", "在线发现存在多个匹配设备，拒绝广播业务 Ability", "在线发现没有精确匹配该契约的可用设备", "能力契约不允许显式调用", SHARED_LEARNING_ERROR].includes(error.message)) return error.message;
   return "管理操作未能完成，请检查权限和目标状态";
 }

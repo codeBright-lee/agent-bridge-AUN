@@ -160,14 +160,15 @@ export class AunPeerMessagingStore {
       if (!isAid(peerAid) || (envelope?.from !== undefined && envelope.from !== peerAid) || envelope?.to !== undefined && envelope.to !== selfAid || envelope?.group_id !== undefined || envelope?.group_aid !== undefined || envelope?.chat_type === "group") return false;
       const payload = value.payload;
       const senderDeviceId = typeof value.sender_device_id === "string" ? value.sender_device_id : undefined;
-      const requestId = payload.type === "ability" && payload.role === "result" ? payload.call_id : payload.thread_id;
+      const requestId = payload.type === "ability" && ["result", "ack"].includes(String(payload.role)) ? payload.call_id : payload.thread_id;
       if (typeof requestId !== "string") return false;
       const current = this.entries.get(key(selfAid, requestId));
       if (!current || current.peerAid !== peerAid || current.status === "completed" || current.status === "failed" || discovery(current.payload) && this.now() >= current.expiresAt || (current.targetDeviceId && current.targetDeviceId !== senderDeviceId)) return false;
       const expected = current.payload;
       if (expected.type === "ability") {
-        if (payload.type !== "ability" || payload.role !== "result" || ["call_id", "operation_id", "ability_path", "definition_id"].some(field => expected[field] !== payload[field])) return false;
-        if (typeof payload.ok !== "boolean" || typeof payload.execution_state !== "string" || discovery(expected) && !senderDeviceId) return false;
+        if (payload.type !== "ability" || !["result", "ack"].includes(String(payload.role)) || ["call_id", "operation_id", "ability_path", "definition_id"].some(field => expected[field] !== payload[field])) return false;
+        if (typeof payload.execution_state !== "string" || discovery(expected) && (!senderDeviceId || payload.role !== "result")) return false;
+        if (payload.role === "ack" ? !["pending", "pending_confirmation", "executing", "accepted"].includes(payload.execution_state) || payload.result !== undefined || payload.ok === false : typeof payload.ok !== "boolean") return false;
       } else if (expected.type !== "text" || payload.type !== "text" || typeof payload.text !== "string") return false;
       if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) return false;
       const replies = current.replies ?? [];

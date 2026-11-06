@@ -39,8 +39,8 @@ const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
   sessions_command: { name: "sessions_command", description: "执行只读的 /sessions 管理命令。", parameters: { type: "object", additionalProperties: false, required: ["command"], properties: { command: { type: "string", minLength: 1, maxLength: 512 } } } },
   sessions_today: { name: "sessions_today", description: "生成今天工作的小结。", parameters: { type: "object", additionalProperties: false, properties: {} } },
   self_status: { name: "self_status", description: "报告个人助理自身状态。", parameters: { type: "object", additionalProperties: false, properties: {} } },
-  ability_discover: { name: "ability_discover", description: "发现已配置 Provider 的只读 AUN Ability。", parameters: { type: "object", additionalProperties: false, required: ["providerAid"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 } } } },
-  ability_call: { name: "ability_call", description: "调用无需认证和确认的纯只读 AUN Ability。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } } },
+  ability_discover: { name: "ability_discover", description: "按 Provider AID 发现远端公开或在线声明的 Ability、参数和权限；无需在本机创建或绑定该身份。", parameters: { type: "object", additionalProperties: false, required: ["providerAid"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 } } } },
+  ability_call: { name: "ability_call", description: "按发现的精确契约执行用户明确要求的远端能力。认证和确认由 Provider 执行；pending_confirmation 表示已提交申请，不能声称完成或代替 Owner 批准。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } } },
   ability_request_get: { name: "ability_request_get", description: "查询已发送 AUN Ability 的请求状态，不重新发送。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "requestId"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, requestId: { type: "string", minLength: 1, maxLength: 256 } } } },
   coordination_dispatch: { name: "coordination_dispatch", description: "显式向白名单 Agent 发送 AUN 任务并保存本地 thread 关联；pending 仅表示已发送，不表示完成。", parameters: { type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } } },
   coordination_status: { name: "coordination_status", description: "读取已派发任务的本地关联和已收到回复；不提供远端 thread/history，也不从普通文字推断任务完成。", parameters: { type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } } },
@@ -99,25 +99,24 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       return result;
     }
     case "self_status": return { status: "ready", capabilities: TOOL_NAMES };
-    case "ability_discover": {
-      const providerAid = String(args.providerAid);
-      if (!runtime.allowedProviders?.includes(providerAid) || !runtime.remoteAbility) throw new Error("Provider 未加入远程 Ability 白名单");
-      return runtime.remoteAbility.discover(providerAid);
-    }
-    case "ability_call": {
-      const providerAid = String(args.providerAid);
-      if (!runtime.allowedProviders?.includes(providerAid) || !runtime.remoteAbility) throw new Error("Provider 未加入远程 Ability 白名单");
-      return runtime.remoteAbility.call(providerAid, String(args.path), args.params);
-    }
+    case "ability_discover":
+    case "ability_call":
     case "ability_request_get": {
       const providerAid = String(args.providerAid);
-      if (!runtime.allowedProviders?.includes(providerAid) || !runtime.remoteAbility) throw new Error("Provider 未加入远程 Ability 白名单");
+      if (runtime.allowedProviders?.length && !runtime.allowedProviders.includes(providerAid)) throw new Error("Provider 未加入远程 Ability 白名单");
+      if (!runtime.remoteAbility) throw new Error("远程 Ability 服务未启用，请配置个人助理 selfAid 并启动 AUN");
+      if (name === "ability_discover") return runtime.remoteAbility.discover(providerAid);
+      if (name === "ability_call") return runtime.remoteAbility.call(providerAid, String(args.path), args.params);
       return runtime.remoteAbility.getRequest(providerAid, String(args.requestId));
     }
     case "coordination_dispatch": {
       if (!allowedAgents || (allowedAgents.length > 0 && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.agentId))) || !runtime.selfAid) throw new Error("目标 Agent 未加入个人助理白名单");
       const abilities = await management.listAgents();
       const agent = abilities.find((item) => item.id === args.agentId && item.callable && item.aids.includes(String(args.aid)));
+      if (!agent && !abilities.some(item => item.aids.includes(String(args.aid)))) return {
+        status: "not_dispatched", providerAid: String(args.aid),
+        next: "请先调用 ability_discover 查询该远端 AID 的真实能力，再按契约使用 ability_call；权限由 Provider 判断，需要时等待 Owner 确认。不要在本机创建或绑定远端身份。",
+      };
       if (!agent) throw new Error("目标 Agent/AID 当前不可派活");
       const coordinator = createCoordinator({ selfAid: runtime.selfAid, peerMessaging: runtime.peerMessaging, allowedAgents: [{ id: agent.id, aids: agent.aids }] });
       const result = await coordinator.dispatch({ agentId: agent.id, aid: String(args.aid), task: String(args.task) });

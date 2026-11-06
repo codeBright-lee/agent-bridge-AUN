@@ -57,7 +57,10 @@ test("工具继续核对当前可调用状态和真实 AID 绑定", async () => 
   try {
     const management = { listAgents: async () => [{ id: "worker", aids: ["worker.agentid.cn"], callable: true }] } as never;
     const runtime = { selfAid: "self.agentid.cn", peerMessaging: f.peerMessaging };
-    await assert.rejects(executeTool("coordination_dispatch", { agentId: "worker", aid: "other.agentid.cn", task: "派活" }, management, [], runtime), /不可派活/);
+    const remote = await executeTool("coordination_dispatch", { agentId: "worker", aid: "other.agentid.cn", task: "派活" }, management, [], runtime) as { status: string; next: string };
+    assert.equal(remote.status, "not_dispatched");
+    assert.match(remote.next, /ability_discover/);
+    await assert.rejects(executeTool("coordination_dispatch", { agentId: "other", aid: "worker.agentid.cn", task: "派活" }, management, [], runtime), /不可派活/);
     const dispatched = await executeTool("coordination_dispatch", { agentId: "worker", aid: "worker.agentid.cn", task: "派活" }, management, [], runtime) as { threadId: string };
     const status = await executeTool("coordination_status", { aid: "worker.agentid.cn", threadId: dispatched.threadId }, management, [], { ...runtime }) as { historyScope: string };
     assert.equal(status.historyScope, "local");

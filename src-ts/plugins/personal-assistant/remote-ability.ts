@@ -1,5 +1,6 @@
 import Ajv from "ajv";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { AunFsReader } from "../../plugin";
 import type { AunPeerMessagingPort, AunPeerMessageRecord } from "../aun/peer-messaging";
 
@@ -12,12 +13,13 @@ type JsonObject = Record<string, unknown>;
 export type AbilityEntry = {
   path: string;
   definition_id: string;
-  detail_ref: string;
+  detail_ref?: string;
   params_schema: JsonObject;
   result_schema: JsonObject;
   effects: unknown;
   auth_required: unknown;
   require_confirm: unknown;
+  allowed_modes?: string[];
 };
 
 export interface RemoteAbilityOptions {
@@ -44,6 +46,7 @@ export class RemoteAbilityClient {
   private readonly readAunFile?: AunFsReader;
   private readonly peerMessaging?: AunPeerMessagingPort;
   private readonly deviceDiscoveries = new Map<string, string>();
+  private readonly onlineDiscoveries = new Map<string, AunPeerMessageRecord>();
 
   constructor(options: RemoteAbilityOptions) {
     if (!validAid(options.selfAid)) throw new Error("selfAid AID 无效");
@@ -56,8 +59,32 @@ export class RemoteAbilityClient {
   async discover(providerAid: string): Promise<AbilityEntry[]> {
     validProvider(providerAid);
     this.cache.delete(providerAid);
+    this.onlineDiscoveries.delete(providerAid);
     const refreshed = new Map<string, { entry: AbilityEntry; detail: AbilityEntry }>();
-    const index = await this.readIndex(providerAid);
+    let index: Awaited<ReturnType<RemoteAbilityClient["readIndex"]>>;
+    try { index = await this.readIndex(providerAid); }
+    catch (error) {
+      if (!isNotFound(error)) throw error;
+      const record = await this.discoverDevices(providerAid);
+      if (record.status === "pending") throw new Error("在线能力发现尚未完成，请稍后重试");
+      const entries: AbilityEntry[] = [];
+      for (const value of this.discoveryReplies(record).flatMap(reply => reply.capabilities)) {
+        const item = object(value, "在线能力条目");
+        if (typeof item.detail_ref === "string") detailPathFor(providerAid, item.detail_ref);
+        let entry = validateEntry(item, false);
+        if (!entry) {
+          if (!validateIndexEntry(item, providerAid, true)) throw new Error("在线发现的能力缺少有效契约");
+          const detail = await this.readCat(providerAid, detailPathFor(providerAid, String(item.detail_ref)), "在线能力契约");
+          entry = mergeProtocolEntry(item, detail);
+          if (!entry || !sameContract(entry, detail)) throw new Error("在线摘要与 L3 能力契约不一致");
+        }
+        refreshed.set(cacheKey(providerAid, entry), { entry, detail: entry });
+        entries.push(entry);
+      }
+      this.onlineDiscoveries.set(providerAid, record);
+      this.cache.set(providerAid, refreshed);
+      return entries;
+    }
     const entries: unknown[] | undefined = index.protocol ? (Array.isArray(index.value.capabilities) ? index.value.capabilities : undefined) : Array.isArray(index.value.abilities) ? index.value.abilities : Array.isArray(index.value) ? index.value : undefined;
     if (!entries) throw new Error(`能力索引缺少 ${index.protocol ? "capabilities" : "abilities"} 列表`);
     const valid: AbilityEntry[] = [];
@@ -85,7 +112,7 @@ export class RemoteAbilityClient {
     if (!contract) throw new Error("能力索引或 L3 契约中不存在该精确路径");
     const { entry, detail } = contract;
     if (!sameContract(entry, detail)) throw new Error("L1 与 L3 能力契约不一致");
-    ensureReadOnly(entry);
+    if (entry.allowed_modes && !entry.allowed_modes.includes("explicit")) throw new Error("能力契约不允许显式调用");
     const validateParams = ajv.compile(entry.params_schema);
     if (!validateParams(params)) throw new Error(`参数不符合 schema：${ajv.errorsText(validateParams.errors)}`);
 
@@ -109,7 +136,7 @@ export class RemoteAbilityClient {
     this.assertRecord(record, providerAid, requestId);
     if (record.payload.type !== "ability" || record.payload.role !== "call") throw new Error("该请求不是本地 Ability 调用");
     if (record.payload.ability_path === "protocol/discover") return { status: record.status, requestId, phase: "discover", ...(record.status === "completed" ? { result: { devices: record.replies?.map(reply => reply.senderDeviceId) ?? [], next: "发现窗口已结束，请再次调用原能力；不会自动派发业务调用" } } : {}) };
-    if (record.status !== "completed" && record.status !== "failed") return { status: record.status, requestId, phase: "call" };
+    if (record.status !== "completed" && record.status !== "failed" && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(record.response?.execution_state))) return { status: record.status, requestId, phase: "call" };
     await this.discover(providerAid);
     const entry = this.findContracts(providerAid, String(record.payload.ability_path)).find(item => item.entry.definition_id === record.payload.definition_id)?.entry;
     if (!entry) throw new Error("本地请求的 Ability 契约已撤销或变更；拒绝解释响应");
@@ -126,7 +153,7 @@ export class RemoteAbilityClient {
     if (record.selfAid !== this.selfAid || record.peerAid !== providerAid || record.requestId !== requestId) throw new Error("AUN 请求身份或关联字段不匹配");
   }
 
-  private async providerDevice(providerAid: string, entry: AbilityEntry): Promise<string | RemoteAbilityResult> {
+  private async discoverDevices(providerAid: string): Promise<AunPeerMessageRecord> {
     const messaging = this.messaging();
     const existingId = this.deviceDiscoveries.get(providerAid);
     let requestId = existingId;
@@ -141,15 +168,37 @@ export class RemoteAbilityClient {
     }
     this.assertRecord(record, providerAid, requestId!);
     if (record.status !== "pending" && this.deviceDiscoveries.get(providerAid) === requestId) this.deviceDiscoveries.delete(providerAid);
-    if (record.status !== "completed") return { status: record.status, requestId: record.requestId, phase: "discover" };
-    const devices = new Set<string>();
+    return record;
+  }
+
+  private discoveryReplies(record: AunPeerMessageRecord): Array<{ deviceId: string; capabilities: unknown[] }> {
+    const valid: Array<{ deviceId: string; capabilities: unknown[] }> = [];
+    let denied = false;
     for (const reply of record.replies ?? []) {
       const response = reply.payload;
-      if (!reply.senderDeviceId || response.type !== "ability" || response.role !== "result" || response.call_id !== record.payload.call_id || response.operation_id !== record.payload.operation_id || response.ability_path !== "protocol/discover" || response.definition_id !== undefined || response.ok !== true || !["completed", "succeeded"].includes(String(response.execution_state))) continue;
+      if (!reply.senderDeviceId || response.type !== "ability" || response.role !== "result" || response.call_id !== record.payload.call_id || response.operation_id !== record.payload.operation_id || response.ability_path !== "protocol/discover" || response.definition_id !== undefined) continue;
+      if (response.ok === false) {
+        const error = response.error as JsonObject | undefined;
+        denied ||= ["permission_denied", "unauthorized", "forbidden", "auth_required"].includes(String(error?.code));
+        continue;
+      }
+      if (response.ok !== true || !["completed", "succeeded"].includes(String(response.execution_state))) continue;
       const result = object(response.result, "Discover 结果");
       const protocol = result.protocol && typeof result.protocol === "object" ? result.protocol as JsonObject : result;
       if (protocol.spec_version !== "aid-ability/2" || !Array.isArray(result.capabilities)) continue;
-      if (result.capabilities.some(value => value && typeof value === "object" && (value as JsonObject).path === entry.path && (value as JsonObject).definition_id === entry.definition_id)) devices.add(reply.senderDeviceId);
+      valid.push({ deviceId: reply.senderDeviceId, capabilities: result.capabilities });
+    }
+    if (!valid.length) throw new Error(denied ? "在线能力发现未获对端许可，请向目标 Owner 申请权限" : "在线能力发现没有收到有效回复，请确认目标在线后重试");
+    return valid;
+  }
+
+  private async providerDevice(providerAid: string, entry: AbilityEntry): Promise<string | RemoteAbilityResult> {
+    const record = this.onlineDiscoveries.get(providerAid) ?? await this.discoverDevices(providerAid);
+    this.onlineDiscoveries.delete(providerAid);
+    if (record.status !== "completed") return { status: record.status, requestId: record.requestId, phase: "discover" };
+    const devices = new Set<string>();
+    for (const reply of this.discoveryReplies(record)) {
+      if (reply.capabilities.some(value => value && typeof value === "object" && sameOnlineContract(entry, value as JsonObject))) devices.add(reply.deviceId);
     }
     if (devices.size !== 1) throw new Error(devices.size ? "在线发现存在多个匹配设备，拒绝广播业务 Ability" : "在线发现没有精确匹配该契约的可用设备");
     return [...devices][0];
@@ -176,7 +225,7 @@ export class RemoteAbilityClient {
     } catch (error) {
       if (!isNotFound(error)) throw error;
       index = await this.readCat(providerAid, "/ability/index.json", "旧能力索引");
-      if (isNotFound(index)) throw new Error("规范和旧能力索引均不存在");
+      if (isNotFound(index)) throw Object.assign(new Error("规范和旧能力索引均不存在"), { code: "FS_NOT_FOUND" });
       return { value: index, protocol: false };
     }
     if (index.schema !== "aun.ability.index.v1") throw new Error("规范能力索引 schema 无效");
@@ -189,13 +238,17 @@ export class RemoteAbilityClient {
   }
 
   private readReceipt(receipt: AunPeerMessageRecord, entry: AbilityEntry, callId: string, operationId: string): RemoteAbilityResult {
-    if ((receipt.status === "completed" || receipt.status === "failed") && receipt.response) return this.validateResponse(receipt.response, entry, receipt.requestId, callId, operationId);
+    if (receipt.response && (receipt.status === "completed" || receipt.status === "failed" || ["pending", "pending_confirmation", "executing", "accepted"].includes(String(receipt.response.execution_state)))) return this.validateResponse(receipt.response, entry, receipt.requestId, callId, operationId);
     if (receipt.status === "completed") throw new Error("请求没有可验证的 Ability 响应");
     return { status: receipt.status, requestId: receipt.requestId, phase: "call" };
   }
 
   private validateResponse(response: JsonObject, entry: AbilityEntry, requestId: string, callId: string, operationId: string): RemoteAbilityResult {
-    if (response.type !== "ability" || response.role !== "result" || response.call_id !== callId || response.operation_id !== operationId || response.ability_path !== entry.path || response.definition_id !== entry.definition_id) throw new Error("Ability 响应关联字段不匹配");
+    if (response.type !== "ability" || !["result", "ack"].includes(String(response.role)) || response.call_id !== callId || response.operation_id !== operationId || response.ability_path !== entry.path || response.definition_id !== entry.definition_id) throw new Error("Ability 响应关联字段不匹配");
+    if (response.role === "ack") {
+      if (!["pending", "pending_confirmation", "executing", "accepted"].includes(String(response.execution_state)) || response.result !== undefined || response.ok === false) throw new Error("Ability 确认回执不能作为完成结果");
+      return { status: "pending", requestId, response };
+    }
     if (response.ok !== true) return { status: "failed", requestId, response, error: response.error };
     if (!["completed", "succeeded"].includes(String(response.execution_state))) return { status: normalizeState(response.execution_state), requestId, response };
     const validateResult = ajv.compile(entry.result_schema);
@@ -220,10 +273,12 @@ function detailPathFor(providerAid: string, ref: string): string {
   return `/${path}`;
 }
 function object(value: unknown, label: string): JsonObject { if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label}必须是 JSON 对象`); return value as JsonObject; }
-function validateEntry(value: unknown): AbilityEntry | undefined {
+function validateEntry(value: unknown, requireReference = true): AbilityEntry | undefined {
   try {
     const entry = object(value, "能力条目");
-    if (!validPath(entry.path) || !validId(String(entry.definition_id ?? "")) || typeof entry.detail_ref !== "string" || !entry.params_schema || typeof entry.params_schema !== "object" || !entry.result_schema || typeof entry.result_schema !== "object") return undefined;
+    if (!validPath(entry.path) || !validId(String(entry.definition_id ?? "")) || requireReference && typeof entry.detail_ref !== "string" || !entry.params_schema || typeof entry.params_schema !== "object" || !entry.result_schema || typeof entry.result_schema !== "object") return undefined;
+    if (typeof entry.auth_required !== "boolean" || typeof entry.require_confirm !== "boolean" || !(entry.effects === "read" || Array.isArray(entry.effects) && entry.effects.length > 0 && entry.effects.every(effect => typeof effect === "string" && effect.length))) return undefined;
+    if (entry.allowed_modes !== undefined && (!Array.isArray(entry.allowed_modes) || !entry.allowed_modes.length || !entry.allowed_modes.every(mode => typeof mode === "string"))) return undefined;
     ajv.compile(entry.params_schema as JsonObject);
     ajv.compile(entry.result_schema as JsonObject);
     return entry as unknown as AbilityEntry;
@@ -253,10 +308,11 @@ function isNotFound(value: unknown): boolean {
   return error.code === "FS_NOT_FOUND" || error.code === "NOT_FOUND" || error.code === "ENOENT" || error.status === 404 || nested?.code === "FS_NOT_FOUND" || nested?.code === "NOT_FOUND" || nested?.code === "ENOENT" || nested?.status === 404 || /\b(?:FS_)?NOT_FOUND\b|\bENOENT\b|\b404\b/.test(text);
 }
 function sameContract(entry: AbilityEntry, detail: JsonObject): boolean {
-  return detail.path === entry.path && detail.definition_id === entry.definition_id && JSON.stringify(detail.params_schema) === JSON.stringify(entry.params_schema) && JSON.stringify(detail.result_schema) === JSON.stringify(entry.result_schema) && JSON.stringify(detail.effects) === JSON.stringify(entry.effects) && detail.auth_required === entry.auth_required && detail.require_confirm === entry.require_confirm;
+  return sameOnlineContract(entry, detail) && isDeepStrictEqual(detail.params_schema, entry.params_schema) && isDeepStrictEqual(detail.result_schema, entry.result_schema);
 }
-function ensureReadOnly(entry: AbilityEntry): void {
-  const effects = entry.effects;
-  if (!(effects === "read" || Array.isArray(effects) && effects.length > 0 && effects.every((effect) => effect === "read")) || entry.auth_required !== false || entry.require_confirm !== false) throw new Error("能力契约不是无需认证和确认的纯只读调用");
+function sameOnlineContract(entry: AbilityEntry, summary: JsonObject): boolean {
+  return summary.path === entry.path && summary.definition_id === entry.definition_id && isDeepStrictEqual(summary.effects, entry.effects) && summary.auth_required === entry.auth_required && summary.require_confirm === entry.require_confirm && isDeepStrictEqual(summary.allowed_modes, entry.allowed_modes)
+    && (summary.params_schema === undefined || isDeepStrictEqual(summary.params_schema, entry.params_schema))
+    && (summary.result_schema === undefined || isDeepStrictEqual(summary.result_schema, entry.result_schema));
 }
 function normalizeState(value: unknown): RemoteAbilityResult["status"] { return value === "completed" || value === "succeeded" ? "completed" : ["pending", "pending_confirmation", "executing", "accepted"].includes(String(value)) ? "pending" : value === "sent" ? "sent" : value === "failed" ? "failed" : "unknown"; }
