@@ -35,12 +35,12 @@
 
 测试脚本：[2026-11-06-qwen-cdp-windows.cjs](2026-11-06-qwen-cdp-windows.cjs)。结果摘要：[2026-11-06-qwen-cdp-results.json](2026-11-06-qwen-cdp-results.json)。临时计划任务均已删除。
 
-## 包完整性与待完成事项
+## 包完整性与发布进度
 
 - npm registry 上一正式版本 `1.0.31`，主线原版本 `1.0.33`，`.246` 测试过 `1.0.34`，`.225` 安装 `1.0.31`；候选 `1.0.35` 高于这些版本。
 - 候选完整性：`sha512-KAk38zA5HA1DvjaSI4+Z3pV/+gCWGuHfll4VbftPipByF/W+XWfa2H+s8/xT78MkWeITgUcW1FbX4jVdhiuOzg==`。
 - 安装目录 15 文件摘要：`d3aaabfcbb5bf579ffad4dba2530b51666ac377af8b69b1e75f2daf392d3d9d0`（逐文件 SHA256 清单再次 SHA256）。合并最新 main 后重新打包完整性不变。
 - 已对比 `1.0.31` npm 实际 tarball；除 CDP、清单外，仅已有空的 Ability 生成入口接线变化，readiness 定义和处理器行为相同，没有新增启用的 Ability。
-- `.246` 测试后当前为“欢迎使用千问办公／登录/注册”，消息输入框数为 0。CDP ready 仅证明连接恢复；无法据此宣称真实通信通过。已请用户完成登录。
-- 待登录后完成 `devproj.agentid.cn → qw246.agentid.cn` 两轮加密 AUN 通信和真实新会话验收。通过后才发布、复核 registry、隔离安装正式包，并在 `.225` 标准升级与验收 `qwenworkcn.agentid.cn` 通信。
+- 用户完成登录后，新任务验收通过：URL 未改变，空白页标志成立、消息数为 0，重复新建也通过。
+- `devproj.agentid.cn → qw246.agentid.cn` 两轮真实加密 AUN 通信通过：第一轮原样回复随机代码，第二轮在同话题正确回忆代码。下一步发布、复核 registry、隔离安装正式包，并在 `.225` 标准升级与验收 `qwenworkcn.agentid.cn` 通信。
 - `.225` 当前 `1.0.31`，旧错误为 CDP 9228 拒绝连接，尚未部署候选。未创建正式发布标签，也未记录为正式发布成功。

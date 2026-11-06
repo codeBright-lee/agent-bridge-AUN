@@ -1,9 +1,9 @@
 {
   "candidate": "agent-bridge-qwenwork@1.0.35",
   "published": false,
-  "communicationVerified": false,
+  "communicationVerified": true,
   "host225Upgraded": false,
-  "blocker": "测试机 .246 千问桌面显示登录/注册，缺少消息输入框",
+  "blocker": null,
   "checks": [
     {
       "action": "install",
@@ -438,6 +438,90 @@
           }
         }
       ]
+    },
+    {
+      "action": "new",
+      "version": "1.0.35",
+      "startedAt": "2026-11-06T05:16:38.273Z",
+      "steps": [
+        {
+          "step": "before",
+          "value": {
+            "at": "2026-11-06T05:16:38.274Z",
+            "version": "1.0.35",
+            "health": {
+              "status": "ready",
+              "details": {
+                "cdpPort": 9228,
+                "httpPort": 17893,
+                "restarts": 0,
+                "recovering": false
+              }
+            },
+            "mainProcesses": [
+              {
+                "ProcessId": 13248,
+                "ParentProcessId": 6424,
+                "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+                "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+                "CreationDate": "/Date(1793941786775)/"
+              }
+            ]
+          }
+        },
+        {
+          "step": "idle",
+          "value": {
+            "input": "",
+            "generating": false,
+            "login": false
+          }
+        },
+        {
+          "step": "new",
+          "value": {
+            "urlBefore": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/1.4.0-26102705/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+            "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/1.4.0-26102705/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+            "blank": true,
+            "messages": 0,
+            "repeated": true
+          }
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-06T05:16:39.033Z"
     }
-  ]
+  ],
+  "peer246": {
+    "startedAt": "2026-11-06T05:17:09.655Z",
+    "peerAid": "devproj.agentid.cn",
+    "mocked": false,
+    "cases": [
+      {
+        "id": "qwenwork",
+        "aid": "qw246.agentid.cn",
+        "startedAt": "2026-11-06T05:17:10.678Z",
+        "steps": [
+          {
+            "sentAt": "2026-11-06T05:17:47.145Z",
+            "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_1793942230816",
+            "reply": "MAB_QWENWORK_1793942230816",
+            "thread": "mab-release-20261104-qwenwork-3a33b8b5-00c2-430f-8d7b-e8aa81e6ddfe",
+            "encrypted": true
+          },
+          {
+            "sentAt": "2026-11-06T05:18:01.181Z",
+            "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+            "reply": "MAB_QWENWORK_1793942230816",
+            "thread": "mab-release-20261104-qwenwork-3a33b8b5-00c2-430f-8d7b-e8aa81e6ddfe",
+            "encrypted": true
+          }
+        ],
+        "ok": true,
+        "finishedAt": "2026-11-06T05:18:01.182Z"
+      }
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-06T05:18:01.203Z"
+  }
 }
