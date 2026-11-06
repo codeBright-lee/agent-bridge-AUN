@@ -3,6 +3,7 @@ import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 
 export type AbilityOperationState = "pending_confirmation" | "executing" | "succeeded" | "failed" | "unknown";
+const confirmationLifetimeMs = 12 * 60 * 60 * 1000;
 
 export interface AbilityOperationInput {
   providerAid: string;
@@ -23,6 +24,7 @@ export interface AbilityOperationEntry extends AbilityOperationInput {
   key: string;
   fingerprint: string;
   confirmationFingerprint: string;
+  confirmationExpiresAt: number;
   state: AbilityOperationState;
   createdAt: number;
   updatedAt: number;
@@ -58,7 +60,11 @@ function operationFingerprint(input: AbilityOperationInput): string {
     path: input.path, definitionId: input.definitionId, params: input.params, effects: input.effects, executionTarget: input.executionTarget, async: input.async ?? false });
 }
 
-function confirmationFingerprint(input: AbilityOperationInput, fingerprint: string): string {
+function confirmationFingerprint(input: AbilityOperationInput, fingerprint: string, confirmationExpiresAt: number): string {
+  return digest({ key: abilityOperationKey(input), fingerprint, expiresAt: input.expiresAt, confirmationExpiresAt });
+}
+
+function legacyConfirmationFingerprint(input: AbilityOperationInput, fingerprint: string): string {
   return digest({ key: abilityOperationKey(input), fingerprint, expiresAt: input.expiresAt });
 }
 
@@ -84,11 +90,14 @@ function response(entry: AbilityOperationEntry, code: string, message: string, e
 
 function validEntry(value: unknown): value is AbilityOperationEntry {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const entry = value as AbilityOperationEntry;
+  const raw = value as AbilityOperationEntry;
+  const legacy = raw.confirmationExpiresAt === undefined;
+  const entry = legacy ? { ...raw, confirmationExpiresAt: raw.expiresAt } : raw;
   try {
     validateInput(entry);
     if (entry.key !== abilityOperationKey(entry) || entry.fingerprint !== operationFingerprint(entry)
-      || entry.confirmationFingerprint !== confirmationFingerprint(entry, entry.fingerprint)
+      || !Number.isSafeInteger(entry.confirmationExpiresAt) || entry.confirmationExpiresAt <= 0
+      || entry.confirmationFingerprint !== (legacy ? legacyConfirmationFingerprint(entry, entry.fingerprint) : confirmationFingerprint(entry, entry.fingerprint, entry.confirmationExpiresAt))
       || !["pending_confirmation", "executing", "succeeded", "failed", "unknown"].includes(entry.state)
       || ![entry.createdAt, entry.updatedAt, entry.retainUntil].every(Number.isSafeInteger)
       || entry.createdAt < 0 || entry.updatedAt < entry.createdAt || entry.retainUntil < entry.createdAt + entry.dedupeRetentionSeconds * 1000) return false;
@@ -114,7 +123,10 @@ export class AbilityOperationStore {
     catch { throw failure("operation_store_corrupt", "操作账本损坏，已停止新的执行"); }
     if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.entries) || !snapshot.entries.every(validEntry)) throw failure("operation_store_corrupt", "操作账本格式无效，已停止新的执行");
     let migrated = false;
-    for (const entry of snapshot.entries) {
+    for (const saved of snapshot.entries) {
+      const legacy = saved.confirmationExpiresAt === undefined;
+      const entry: AbilityOperationEntry = legacy ? { ...saved, confirmationExpiresAt: saved.expiresAt,
+        confirmationFingerprint: confirmationFingerprint(saved, saved.fingerprint, saved.expiresAt) } : saved;
       if (store.entries.has(entry.key)) throw failure("operation_store_corrupt", "操作账本含重复幂等键");
       const legacyExpired = (entry.result?.error as Record<string, unknown> | undefined)?.code === "expired";
       if (legacyExpired) {
@@ -123,6 +135,7 @@ export class AbilityOperationStore {
         store.entries.set(entry.key, { ...entry, result });
         migrated = true;
       } else store.entries.set(entry.key, entry);
+      migrated ||= legacy;
     }
     if (migrated) await store.persist(new Map(store.entries));
     await store.interruptExecuting();
@@ -153,10 +166,10 @@ export class AbilityOperationStore {
     const next = new Map(entries);
     let changed = false;
     for (const entry of entries.values()) {
-      if (entry.state !== "pending_confirmation" || now < entry.expiresAt) continue;
+      if (entry.state !== "pending_confirmation" || now < entry.confirmationExpiresAt) continue;
       next.set(entry.key, { ...entry, state: "failed", updatedAt: Math.max(entry.updatedAt, now),
         retainUntil: Math.max(entry.retainUntil, now + entry.dedupeRetentionSeconds * 1000),
-        result: response(entry, "message_expired", "调用消息已过期，不会执行") });
+        result: response(entry, "confirmation_expired", "Owner 确认申请已过期，不会执行") });
       changed = true;
     }
     return { entries: next, changed };
@@ -178,8 +191,9 @@ export class AbilityOperationStore {
         return { created: false, entry: structuredClone(existing) };
       }
       const retainUntil = now + copied.dedupeRetentionSeconds * 1000;
-      if (!Number.isSafeInteger(retainUntil)) throw failure("params_invalid", "操作保留期无效");
-      const entry: AbilityOperationEntry = { ...copied, key, fingerprint, confirmationFingerprint: confirmationFingerprint(copied, fingerprint),
+      const confirmationExpiresAt = now + confirmationLifetimeMs;
+      if (!Number.isSafeInteger(retainUntil) || !Number.isSafeInteger(confirmationExpiresAt)) throw failure("params_invalid", "操作保留期无效");
+      const entry: AbilityOperationEntry = { ...copied, key, fingerprint, confirmationExpiresAt, confirmationFingerprint: confirmationFingerprint(copied, fingerprint, confirmationExpiresAt),
         state: "pending_confirmation", createdAt: now, updatedAt: now, retainUntil };
       next.set(key, entry);
       await this.persist(next);
@@ -204,11 +218,12 @@ export class AbilityOperationStore {
       if (existing.confirmationFingerprint !== fingerprint) throw failure("confirmation_mismatch", "确认内容与原请求不一致");
       if (existing.state !== "pending_confirmation") return { started: false, entry: structuredClone(existing) };
       const now = this.now();
+      const confirmationExpired = now >= existing.confirmationExpiresAt;
       const messageExpired = now >= existing.expiresAt;
-      const started = approve && !messageExpired;
+      const started = approve && !confirmationExpired && !messageExpired;
       const entry: AbilityOperationEntry = { ...existing, state: started ? "executing" : "failed", updatedAt: Math.max(existing.updatedAt, now),
         retainUntil: Math.max(existing.retainUntil, now + existing.dedupeRetentionSeconds * 1000),
-        ...(!started ? { result: messageExpired ? response(existing, "message_expired", "调用消息已过期，不会执行") : response(existing, "user_denied", "Owner 已拒绝本次调用") } : {}) };
+        ...(!started ? { result: confirmationExpired ? response(existing, "confirmation_expired", "Owner 确认申请已过期，不会执行") : approve && messageExpired ? response(existing, "message_expired", "调用已超过最晚启动时间") : response(existing, "user_denied", "Owner 已拒绝本次调用") } : {}) };
       const next = new Map(this.entries); next.set(key, entry);
       await this.persist(next);
       return { started, entry: structuredClone(entry) };
