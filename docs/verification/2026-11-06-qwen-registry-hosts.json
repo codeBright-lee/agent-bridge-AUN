@@ -1,0 +1,265 @@
+{
+  "225": {
+    "registryInstallAndUpgrade": true,
+    "steps": [
+      {
+        "step": "before",
+        "value": {
+          "at": "2026-11-06T05:26:49.878Z",
+          "version": "1.0.31",
+          "health": {
+            "status": "failed"
+          },
+          "mainProcesses": [
+            {
+              "ProcessId": 17888,
+              "ParentProcessId": 17932,
+              "ExecutablePath": "C:\\Program Files\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+              "CommandLine": "\"C:\\Program Files\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe\"",
+              "CreationDate": "/Date(1793841973876)/"
+            }
+          ]
+        }
+      },
+      {
+        "step": "update",
+        "value": {
+          "ok": true,
+          "version": "1.0.35",
+          "status": "ready"
+        }
+      },
+      {
+        "step": "package",
+        "value": {
+          "integrity": "sha512-KAk38zA5HA1DvjaSI4+Z3pV/+gCWGuHfll4VbftPipByF/W+XWfa2H+s8/xT78MkWeITgUcW1FbX4jVdhiuOzg==",
+          "installedDigest": {
+            "files": 15,
+            "sha256": "d3aaabfcbb5bf579ffad4dba2530b51666ac377af8b69b1e75f2daf392d3d9d0"
+          }
+        }
+      },
+      {
+        "step": "after",
+        "value": {
+          "at": "2026-11-06T05:27:45.832Z",
+          "version": "1.0.35",
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 17893,
+              "restarts": 0,
+              "recovering": false
+            }
+          },
+          "mainProcesses": [
+            {
+              "ProcessId": 9100,
+              "ParentProcessId": 1756,
+              "ExecutablePath": "C:\\Program Files\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+              "CommandLine": "\"C:\\Program Files\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe\" --remote-debugging-port=9228",
+              "CreationDate": "/Date(1793942831172)/"
+            }
+          ]
+        }
+      }
+    ],
+    "finalHealth": {
+      "at": "2026-11-06T05:32:04.783Z",
+      "version": "1.0.35",
+      "status": "ready",
+      "publisher": "m2lihui",
+      "trusted": true,
+      "autoUpdate": true,
+      "health": {
+        "status": "ready",
+        "details": {
+          "cdpPort": 9228,
+          "httpPort": 17893,
+          "restarts": 0,
+          "recovering": false
+        }
+      },
+      "page": {
+        "editable": 1,
+        "inputEmpty": true,
+        "generating": false
+      }
+    },
+    "peer": {
+      "startedAt": "2026-11-06T05:28:51.633Z",
+      "peerAid": "devproj.agentid.cn",
+      "mocked": false,
+      "cases": [
+        {
+          "id": "qwenwork",
+          "aid": "qwenworkcn.agentid.cn",
+          "startedAt": "2026-11-06T05:28:52.541Z",
+          "steps": [
+            {
+              "sentAt": "2026-11-06T05:29:23.515Z",
+              "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_1793942932642",
+              "reply": "MAB_QWENWORK_1793942932642",
+              "thread": "mab-release-20261104-qwenwork-12ff5b5e-766e-487c-8dc0-33cfb107025e",
+              "encrypted": true
+            },
+            {
+              "sentAt": "2026-11-06T05:29:40.087Z",
+              "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "reply": "MAB_QWENWORK_1793942932642",
+              "thread": "mab-release-20261104-qwenwork-12ff5b5e-766e-487c-8dc0-33cfb107025e",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "finishedAt": "2026-11-06T05:29:40.088Z"
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-06T05:29:40.114Z"
+    },
+    "newSession": {
+      "urlBefore": "file:///C:/Program%20Files/QwenWorkCN/1.4.0-26102705/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+      "url": "file:///C:/Program%20Files/QwenWorkCN/1.4.0-26102705/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+      "blank": true,
+      "messages": 0,
+      "repeated": true
+    }
+  },
+  "246": {
+    "registryInstallAndUpgrade": true,
+    "steps": [
+      {
+        "step": "before",
+        "value": {
+          "at": "2026-11-06T05:30:12.831Z",
+          "version": "1.0.35",
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 17893,
+              "restarts": 0,
+              "recovering": false
+            }
+          },
+          "mainProcesses": [
+            {
+              "ProcessId": 13248,
+              "ParentProcessId": 6424,
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+              "CreationDate": "/Date(1793941786775)/"
+            }
+          ]
+        }
+      },
+      {
+        "step": "idle",
+        "value": {
+          "input": "",
+          "generating": false,
+          "login": false
+        }
+      },
+      {
+        "step": "update",
+        "value": {
+          "ok": true,
+          "version": "1.0.35",
+          "status": "ready"
+        }
+      },
+      {
+        "step": "package",
+        "value": {
+          "integrity": "sha512-KAk38zA5HA1DvjaSI4+Z3pV/+gCWGuHfll4VbftPipByF/W+XWfa2H+s8/xT78MkWeITgUcW1FbX4jVdhiuOzg==",
+          "installedDigest": {
+            "files": 15,
+            "sha256": "d3aaabfcbb5bf579ffad4dba2530b51666ac377af8b69b1e75f2daf392d3d9d0"
+          }
+        }
+      },
+      {
+        "step": "after",
+        "value": {
+          "at": "2026-11-06T05:30:22.071Z",
+          "version": "1.0.35",
+          "health": {
+            "status": "ready",
+            "details": {
+              "cdpPort": 9228,
+              "httpPort": 17893,
+              "restarts": 0,
+              "recovering": false
+            }
+          },
+          "mainProcesses": [
+            {
+              "ProcessId": 13248,
+              "ParentProcessId": 6424,
+              "ExecutablePath": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe",
+              "CommandLine": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\1.4.0-26102705\\QwenWorkCN.exe --remote-debugging-port=9228",
+              "CreationDate": "/Date(1793941786775)/"
+            }
+          ]
+        }
+      }
+    ],
+    "finalHealth": {
+      "at": "2026-11-06T05:32:27.118Z",
+      "version": "1.0.35",
+      "status": "ready",
+      "publisher": "m2lihui",
+      "trusted": true,
+      "autoUpdate": true,
+      "health": {
+        "status": "ready",
+        "details": {
+          "cdpPort": 9228,
+          "httpPort": 17893,
+          "restarts": 0,
+          "recovering": false
+        }
+      },
+      "page": {
+        "editable": 1,
+        "inputEmpty": true,
+        "generating": false
+      }
+    },
+    "peer": {
+      "startedAt": "2026-11-06T05:30:56.993Z",
+      "peerAid": "devproj.agentid.cn",
+      "mocked": false,
+      "cases": [
+        {
+          "id": "qwenwork",
+          "aid": "qw246.agentid.cn",
+          "startedAt": "2026-11-06T05:30:57.978Z",
+          "steps": [
+            {
+              "sentAt": "2026-11-06T05:31:30.920Z",
+              "task": "这是通信验收，只回复以下代码，后续在本话题记住它：MAB_QWENWORK_1793943058074",
+              "reply": "MAB_QWENWORK_1793943058074",
+              "thread": "mab-release-20261104-qwenwork-3660c1b3-6d78-4737-a3da-5e6da04af0c4",
+              "encrypted": true
+            },
+            {
+              "sentAt": "2026-11-06T05:31:44.953Z",
+              "task": "上一条要求你记住的验收代码是什么？只回复代码。",
+              "reply": "MAB_QWENWORK_1793943058074",
+              "thread": "mab-release-20261104-qwenwork-3660c1b3-6d78-4737-a3da-5e6da04af0c4",
+              "encrypted": true
+            }
+          ],
+          "ok": true,
+          "finishedAt": "2026-11-06T05:31:44.954Z"
+        }
+      ],
+      "ok": true,
+      "finishedAt": "2026-11-06T05:31:44.979Z"
+    }
+  }
+}
