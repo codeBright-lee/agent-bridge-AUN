@@ -82,7 +82,7 @@
       for (const value of [aid, `${item.agent} / ${item.pluginVersion || "版本未知"}`]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
       const ownerCell = document.createElement("td"); ownerCell.className = "ability-owner";
       const owner = document.createElement("input"); owner.type = "text"; owner.value = item.ownerAid || ""; owner.placeholder = "明确指定 Owner AID"; owner.setAttribute("aria-label", `${aid} 宿主委托 Owner AID`);
-      const challenge = document.createElement("button"); challenge.type = "button"; challenge.textContent = "发送 Owner 验证";
+      const challenge = document.createElement("button"); challenge.type = "button"; challenge.textContent = "发送 Owner 确认通知";
       const proof = document.createElement("p"); proof.setAttribute("role", "status");
       ownerCell.append(owner, challenge, proof); row.append(ownerCell);
       const choices = document.createElement("td");
@@ -102,7 +102,7 @@
         save.title = verified ? state.item.reason || "保存当前选择的能力" : "请先验证当前管理会话的宿主委托 Owner";
         revoke.disabled = state.busy || !state.item.published;
         challenge.disabled = state.challengeBusy || !owner.value.trim();
-        proof.textContent = verified ? "当前管理会话的 Owner 已验证；每次调用仍须单独批准。" : state.challengeExpiresAt > Date.now() && owner.value.trim() === state.item.ownerAid ? `等待指定 Owner 通过 AUN 回复验证指令；验证截止：${new Date(state.challengeExpiresAt).toLocaleString()}` : "当前 Owner 未验证，请发送验证。";
+        proof.textContent = verified ? "当前 Owner 已验证；每次调用仍须单独批准。" : state.challengeExpiresAt > Date.now() && owner.value.trim() === state.item.ownerAid ? `验证通知已通过 AUN 发送给指定 Owner，请直接回复“确认”；截止：${new Date(state.challengeExpiresAt).toLocaleString()}` : "当前 Owner 未验证，请发送确认通知。";
       } };
       abilityRows.set(aid, state);
       owner.oninput = () => { state.sync(); for (const pending of pendingRows) pending.sync(); };
@@ -114,9 +114,9 @@
         state.sync(); for (const pending of pendingRows) pending.sync();
         try {
           const result = await request("/api/plugins/aun/abilities/owner-challenge", "POST", { aid, ownerAid });
-          state.item = { ...state.item, ownerAid, ownerVerified: false, publishAvailable: false };
-          state.challengeExpiresAt = result.expiresAt;
-          notify("Owner 验证已发送", `验证指令已通过 AUN 发送给 ${ownerAid}。请该 Owner 在 AUN 中回复收到的 /ability-owner 指令；仅验证当前管理会话，不会执行能力。`);
+          state.item = { ...state.item, ownerAid, ownerVerified: Boolean(result.alreadyVerified), publishAvailable: Boolean(result.alreadyVerified) };
+          state.challengeExpiresAt = result.alreadyVerified ? 0 : result.expiresAt;
+          notify("Owner 确认通知结果", result.alreadyVerified ? `${ownerAid} 已完成验证，无需重复确认。` : `加密确认通知已通过 AUN 发送给 ${ownerAid}。请直接回复“确认”；仅验证 Owner 身份，不会执行能力。`);
         } catch (error) { notify("Owner 验证发送失败", errorMessage(error), true); }
         finally { state.challengeBusy = false; state.sync(); for (const pending of pendingRows) pending.sync(); }
       };
@@ -153,17 +153,18 @@
       cell(`operation_id: ${entry.operationId}\nkey: ${entry.key}\nconfirmationFingerprint: ${entry.confirmationFingerprint}`, true);
       cell(`path: ${entry.path}\ndefinition_id: ${entry.definitionId}`, true);
       cell(JSON.stringify(entry.params, null, 2), true);
-      const details = cell(""); const contract = document.createElement("pre"); contract.textContent = `effects: ${JSON.stringify(entry.effects)}\n执行目标: ${JSON.stringify(entry.executionTarget, null, 2)}\n过期时间: ${new Date(entry.expiresAt).toLocaleString()} (${entry.expiresAt})\n状态: ${entry.state}`; details.append(contract);
+      const details = cell(""); const contract = document.createElement("pre"); contract.textContent = `effects: ${JSON.stringify(entry.effects)}\n执行目标: ${JSON.stringify(entry.executionTarget, null, 2)}\nOwner 审批截止时间: ${new Date(entry.confirmationExpiresAt).toLocaleString()} (${entry.confirmationExpiresAt})\n调用最晚启动时间: ${new Date(entry.expiresAt).toLocaleString()} (${entry.expiresAt})\n状态: ${entry.state}`; details.append(contract);
       const expiry = document.createElement("p"); details.append(expiry);
       const actions = cell(""); const proof = document.createElement("p");
       const approve = document.createElement("button"); approve.type = "button"; approve.textContent = "批准一次";
       const reject = document.createElement("button"); reject.type = "button"; reject.textContent = "拒绝";
       const pending = { sync: () => {
         const verified = ownerVerified(entry.providerAid);
-        const expired = !Number.isFinite(entry.expiresAt) || entry.expiresAt <= Date.now();
+        const confirmationExpired = !Number.isFinite(entry.confirmationExpiresAt) || entry.confirmationExpiresAt <= Date.now();
+        const messageExpired = !Number.isFinite(entry.expiresAt) || entry.expiresAt <= Date.now();
         const unavailable = confirming || !verified || entry.state !== "pending_confirmation";
-        approve.disabled = unavailable || expired; reject.disabled = unavailable;
-        expiry.textContent = expired ? "已过期，不能批准" : "有效期内，每次批准只执行本条请求";
+        approve.disabled = unavailable || confirmationExpired || messageExpired; reject.disabled = unavailable || confirmationExpired;
+        expiry.textContent = confirmationExpired ? "Owner 审批申请已过期" : messageExpired ? "调用已超过最晚启动时间；不能再执行，但仍可拒绝" : "可在调用截止前批准一次；审批记录最长保留 12 小时";
         proof.textContent = verified ? "当前会话的 Owner 已验证" : "此 Provider 的 Owner 未验证，请先验证 Owner";
       } };
       const confirm = async (approved) => {

@@ -1,0 +1,129 @@
+{
+  "sourceCommit": "f8ba788e6b69c35b314ab128b37c10f978a042b3",
+  "sourceRoot": "/tmp/mab-merged-ability-20261105-AWBsTO",
+  "artifacts": "/tmp/mab-merged-ability-20261105-AWBsTO/.verification-packages/artifacts",
+  "stamp": 1793863800325,
+  "packages": [
+    {
+      "id": "abweb",
+      "name": "agent-bridge-abweb",
+      "version": "1.0.19-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.18",
+      "registryVersion": "1.0.18",
+      "installedVersion": "1.0.18",
+      "filename": "agent-bridge-abweb-1.0.19-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-WqsbhHtP6oVNgugGU/S6UheVFiBDLWGpN9SDmvkyLRYGaXY7dzkXGJ2lAN4ppu7h+FQiyGMQTC7LqdZEriF6iQ==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 12,
+        "sha256": "c31bb38fc8d406f964dc8dc8017befd11cd0b444272d2546b710e2e9b7975b92"
+      }
+    },
+    {
+      "id": "personal-assistant",
+      "name": "agent-bridge-pa",
+      "version": "1.0.10-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.8",
+      "registryVersion": "1.0.8",
+      "installedVersion": "1.0.9",
+      "filename": "agent-bridge-pa-1.0.10-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-ZcWTlQ8pvqcyV/L7KmaGvCmLw7lcZTpaL0fbms+hfIfEURFz3PAV2M/PrYxq/u5kVj8fM+MZaoOHFShPKDDCJA==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 21,
+        "sha256": "278c6805155373f7cb5945e5e544f718f7e5994502bf08ad79a612d7b652e3cc"
+      }
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.43-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.42",
+      "registryVersion": "1.0.42",
+      "installedVersion": "1.0.42",
+      "filename": "agent-bridge-doubao-1.0.43-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-CBTIerneUVoej5a4wIfCGMTU2IUwkUCOG3KGynPYvuOsaR54pvN6wOWwWILPaF+o3pjooBqCqJQ/xf0z8O/zvg==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 249,
+        "sha256": "1710db761fee128a39717986a32bd7660d4fa6aa5d72c31b2b8706222995f028"
+      }
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.32-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.31",
+      "registryVersion": "1.0.31",
+      "installedVersion": "1.0.31",
+      "filename": "agent-bridge-qwenwork-1.0.32-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-zWOPGVbNKZGmO1bW1D82GG8BY+lB9ZhCG5G0S9M76XQCcL3lfQ8ObYporjc4Y39U/ODFlHbhyAUBFVfCcZSmxg==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 15,
+        "sha256": "5f30c4de35959b18e09c6157b488162e61e5186de6990e78a8f66c4fd065d874"
+      }
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.20-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.19",
+      "registryVersion": "1.0.19",
+      "installedVersion": "1.0.19",
+      "filename": "agent-bridge-dsh-1.0.20-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-sn1/j9IUE+tzyrlHtalQ9LeI5QOIzyMGMj11pKJ7FU8IjHQLDz04+TRciLPcovcl53Xp7RtNeQRpIVcSxe1v+g==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 17,
+        "sha256": "d011e38bdacbf57e475aad7aa04454988ca8e6397998e070312ca630afc52c54"
+      }
+    },
+    {
+      "id": "dsh-chrome",
+      "name": "agent-bridge-dsh-chrome",
+      "version": "1.0.3-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.2",
+      "registryVersion": "1.0.0",
+      "installedVersion": "1.0.1",
+      "filename": "agent-bridge-dsh-chrome-1.0.3-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-S7moCRjyQeX63AYrC52z7QnZ6O7CGkOle+g+OloI1G5U/lfx0oKncmdwJRUNDZjeB/l9J2vkIiVk2nT2kk/bSg==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 19,
+        "sha256": "d14215bdcac5014f92d6cce4d4781fe09b243bcb67e980d187556e6471c154c6"
+      }
+    },
+    {
+      "id": "zcode",
+      "name": "agent-bridge-zcode",
+      "version": "1.0.14-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.13",
+      "registryVersion": "1.0.13",
+      "installedVersion": "1.0.13",
+      "filename": "agent-bridge-zcode-1.0.14-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-/1A34qIEffYW+eI7/+GUuaN5KBrryRffn3Roo9YCoiuM+wEGypDgvloisK4/aqzCgukHdBoSC3el/edtmT9goA==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 19,
+        "sha256": "d27b653435005c0c61e7825c96442b51fba4d5b6ab5e1180dcf0c5ca8f4b3c38"
+      }
+    },
+    {
+      "id": "chatgpt",
+      "name": "agent-bridge-chatgpt",
+      "version": "1.0.15-verify.20261105.1793863800325",
+      "sourceVersion": "1.0.14",
+      "registryVersion": "1.0.13",
+      "installedVersion": "1.0.13",
+      "filename": "agent-bridge-chatgpt-1.0.15-verify.20261105.1793863800325.tgz",
+      "integrity": "sha512-+rhYigHGSGEVOJOZZERbXdXQ1lgZMlENcMHsXOCmIsnLrwggtviw3Ab6eCm8s533/GZGAqTk+5imCLLv8vaMsg==",
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 14,
+        "sha256": "ea569c9b5d0a1d9774b1a16e5afa0f3aab22063507cf2e8551a9d611481d48c1"
+      }
+    }
+  ],
+  "generatedAt": "2026-11-05T07:30:08.530Z"
+}

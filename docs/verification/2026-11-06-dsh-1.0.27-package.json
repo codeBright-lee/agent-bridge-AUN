@@ -1,0 +1,82 @@
+{
+  "packageName": "agent-bridge-dsh",
+  "version": "1.0.27",
+  "source": "09a7021d89bb675a2e3103feb320141a9524cf21",
+  "integrity": "sha512-7W187f1wE/7BDACnCcIjxNWOSNk8Z2NhAY71EYkJb9oQXsNT1xJzS492RLcUdDvCZdfhPfX7HiaG9t2D/mZ8tg==",
+  "shasum": "46d010207891fc39776fbc64d7d89b9136b906dd",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "a29b33cd7340414b59fcb8bfdc8261603e6ecfe76a29797f3892beb6f51293b7"
+    },
+    {
+      "path": "config.schema.json",
+      "sha256": "c78d61fbbc7f5c2b19d6de901b1fbd0379bd04c29a415428d4cc1cb8c360bfba"
+    },
+    {
+      "path": "dist/src-ts/agent.js",
+      "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+    },
+    {
+      "path": "dist/src-ts/attachments.js",
+      "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+    },
+    {
+      "path": "dist/src-ts/dsh-agent.js",
+      "sha256": "637d7978a67963e19cdacc3e308150dfd4837886ef53a34cd6bfa8873aacad45"
+    },
+    {
+      "path": "dist/src-ts/dsh-paths.js",
+      "sha256": "aad2bac50ef107dbea79430744cdc46397599fd2ca6e962b0e73d0bac47f2535"
+    },
+    {
+      "path": "dist/src-ts/headless-account.patch.yml",
+      "sha256": "4f29e118c7460b2afc9b2f8ed6677e64a3fe6dadb9bd9ac8a8197bb9e4c0e133"
+    },
+    {
+      "path": "dist/src-ts/plugin.js",
+      "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+    },
+    {
+      "path": "dist/src-ts/plugins/desktop-launch.js",
+      "sha256": "4a4ad25edd12b8c0d480ce5f51fd22ad2ba6c2eeeee6fad4b7278b7ecc7bc834"
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/ability/generated/index.js",
+      "sha256": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9"
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/ability/index.js",
+      "sha256": "8157179f336473c083a4c7489965b543a0e8e01e1574fa3f4b014d15aa519aeb"
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/cdp-client.js",
+      "sha256": "d9718b90ca5fcdbb65aaba0ecf355023c0c65467df62f5c97ce59b2214617d9e"
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/desktop-selection.js",
+      "sha256": "a72774a39c87acf256beb4683fd5b3bc3dc835cde7af7aef543a8a79eaac66f0"
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/index.js",
+      "sha256": "0d34e5217388151c3a584151d6485a8fdf449f36f8fbc629f6b14f26b6781715"
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/session-history.js",
+      "sha256": "947361eb9ae2293f749a9b2d09ffe8f6a5819e6017530da18769c83d1d66f4be"
+    },
+    {
+      "path": "dist/src-ts/plugins/qwenwork/openai-adapter.js",
+      "sha256": "1664f3ef621b305f8fc966ef5622f0a073682d561b2c177d59c20fda793fc2cb"
+    },
+    {
+      "path": "package.json",
+      "sha256": "c0ea609f4cd938bf548f235db04babf806e209245fa0ce2879214c51679f9b25"
+    },
+    {
+      "path": "plugin.json",
+      "sha256": "3f4ca968717ac521625bf317355820e343064d22630a7c71db5198fb5fb1f6cc"
+    }
+  ],
+  "installedDigest": "f1a0cd79b8968a6dd8a4781d0a8714c93734db75f254fef1a6ff14d4055be9bd"
+}

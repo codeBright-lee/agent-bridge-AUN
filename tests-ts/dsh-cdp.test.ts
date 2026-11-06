@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { access, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentRequest } from "../src-ts/agent";
 import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
 
@@ -79,6 +82,23 @@ class FakeWebSocket {
   close(): void { this.readyState = 3; this.onclose?.(); }
 }
 
+test("DSH 不强制复用其他通道已绑定的空白页，也不等待生成超时", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 30,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    socket.state.blank = true;
+    socket.state.turnCount = 0;
+    assert.equal(await client.createSession(), "dsh-session-1");
+    await assert.rejects(client.createSession(true), /空白会话.*其他通道/);
+    assert.equal(socket.sent.some(r => r.method === "Input.insertText"), false);
+  } finally { client.close(); }
+});
+
 test("DSH CDP 只连接 DSH 会话页，并将用户原文提交到可见历史", async () => {
   let socket: FakeWebSocket | undefined;
   const client = new DshCdpClient({
@@ -135,6 +155,100 @@ test("DSH CDP 持续收到流式输出时重置无进展超时", async () => {
   assert.match(result.text, /桌面模型回复$/);
   assert.ok(Date.now() - startedAt > 1_000);
   client.close();
+});
+
+test("DSH 生成中切换桌面后按原轮次回传回复，不重发也不切回", async () => {
+  let socket!: FakeWebSocket;
+  let reads = 0;
+  const client = new DshCdpClient({
+    timeoutMs: 4_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readTaskState: async (sessionId: string, after: number, task: string) => {
+      assert.equal(sessionId, "dsh-session-1");
+      if (!task) return { sequence: 10 };
+      assert.equal(after, 10);
+      assert.equal(task, "原任务");
+      return { sequence: 11 + ++reads, task: { turn: 2, sequence: 11, text: "原任务的正确回复", ...(reads >= 2 ? { end: "completed" } : {}) } };
+    },
+  } as any);
+  try {
+    await client.connect();
+    const timer = setTimeout(() => { socket.state.sessionId = "dsh-session-2"; socket.flowNodes = [{ kind: "assistant-step", text: "另一会话的回复", part: "response" }]; }, 100);
+    try {
+      assert.deepEqual(await client.complete({ task: "原任务" }), { text: "原任务的正确回复" });
+      assert.equal(await client.activeSession(), "dsh-session-2");
+      assert.equal(socket.sent.filter(r => r.method === "Input.insertText").length, 1);
+      assert.equal(socket.sent.some(r => String(r.params.expression).includes("const id =")), false);
+    } finally { clearTimeout(timer); }
+  } finally { client.close(); }
+});
+
+test("DSH 切换后原任务被取消时明确报错，不采用其他会话的成功回复", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 2_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readTaskState: async (_id: string, _after: number, task: string) => task ? { sequence: 3, task: { turn: 1, sequence: 1, text: "未完成的部分回复", end: "aborted" } } : { sequence: 0 },
+  } as any);
+  try {
+    await client.connect();
+    const timer = setTimeout(() => { socket.state.sessionId = "dsh-session-2"; }, 100);
+    try { await assert.rejects(client.complete({ task: "取消验收" }), /原任务.*aborted/); }
+    finally { clearTimeout(timer); }
+  } finally { client.close(); }
+});
+
+test("DSH 切换桌面后保留原任务输出目录，完成才读取并清理回传文件", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "dsh-detached-file-"));
+  let socket!: FakeWebSocket;
+  let directory = "";
+  let reads = 0;
+  const client = new DshCdpClient({
+    timeoutMs: 4_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readDeliveryState: async () => ({ cwd, sequence: 0, presented: reads >= 2 ? [{ sequence: 3, paths: [join(directory, "报告.txt")] }] : [] }),
+    readTaskState: async (_id, _after, task) => {
+      if (!task) return { sequence: 0 };
+      directory = join(cwd, (await readdir(cwd)).find(name => name.startsWith(".agent-bridge-dsh-"))!);
+      await access(directory);
+      if (++reads === 2) await writeFile(join(directory, "报告.txt"), "原任务生成的真实文件");
+      return { sequence: reads + 1, task: { turn: 1, sequence: 1, text: "文件已生成", ...(reads >= 2 ? { end: "completed", endSequence: 4 } : {}) } };
+    },
+  });
+  try {
+    await client.connect();
+    const timer = setTimeout(() => { socket.state.sessionId = "dsh-session-2"; }, 100);
+    try {
+      const result = await client.complete({ task: "生成文件", attachmentOutput: true });
+      assert.equal(result.text, "文件已生成");
+      assert.equal(result.attachments?.[0].filename, "报告.txt");
+      assert.equal(Buffer.from(result.attachments![0].data).toString(), "原任务生成的真实文件");
+      await assert.rejects(access(directory), { code: "ENOENT" });
+      assert.equal(await client.activeSession(), "dsh-session-2");
+    } finally { clearTimeout(timer); }
+  } finally { client.close(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("DSH 输入期间发生切换时拒绝发送，避免把原任务提交到另一会话", async () => {
+  class SwitchingSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      if (JSON.parse(raw).method === "Input.insertText") this.state.sessionId = "dsh-session-2";
+    }
+  }
+  let socket!: SwitchingSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new SwitchingSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "不应发到另一会话" }), /输入期间会话发生变化/);
+    assert.equal(socket.sent.some(r => r.method === "Input.dispatchKeyEvent"), false);
+  } finally { client.close(); }
 });
 
 test("DSH CDP 推理流变化也会续期超时，但不混入回复正文", async () => {

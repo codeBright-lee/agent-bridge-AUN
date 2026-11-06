@@ -1,0 +1,56 @@
+{
+  "at": "2026-11-06T08:04:43.676Z",
+  "host": "molian@192.168.31.246",
+  "branch": "feature/dsh-ts-bridge",
+  "baseCommit": "edf79d77580fa77d15cfd498f9a81a1ffed2e480",
+  "package": "agent-bridge-dsh",
+  "version": "1.0.26",
+  "published": false,
+  "packageSha256": "a91e688e901a5310139a9afc97bff7ce1c5364aaae112e3cc88a8e0253e2ffaf",
+  "remotePackageFilesMatched": 18,
+  "peerAid": "devproj.agentid.cn",
+  "providerAid": "dshfor246.agentid.cn",
+  "thread": "dsh-selection-873b04c0-1862-43c4-b3e2-9a75049fca26",
+  "otherThread": "dsh-isolation-30b36232-a622-4bc6-a3be-93ee49338ab7",
+  "marker": "DSH_SELECT_1793952283677",
+  "originalSession": "session-73ce92ac-004e-4606-b9db-d5f5cd8cc1ca",
+  "targetSession": "session-fb4484fe-34d5-4ee4-9492-e8ea7b8d537c",
+  "targetWorkspace": "C:\\dsh-work-area",
+  "switchedWhileGeneratingAt": "2026-11-06T08:04:52.943Z",
+  "betweenTurnsSession": "session-79ba5464-84e0-484b-b8fe-fe5846e806be",
+  "otherSession": "session-8d425ec1-fb0d-4467-ac75-321c0aa5423a",
+  "visibleSession": "session-79ba5464-84e0-484b-b8fe-fe5846e806be",
+  "encryptedReplies": 7,
+  "checks": {
+    "initialVisibleMessage": true,
+    "detachedOriginalReply": true,
+    "detachedOriginalFileDownloaded": true,
+    "desktopSelectionKept": true,
+    "nextRequestUsesSelectedWorkspace": true,
+    "betweenTurnsSelectionKept": true,
+    "selectionSurvivesPluginReload": true,
+    "separateThreadIsolated": true,
+    "originalThreadResumesSelectedSession": true
+  },
+  "originalFileTask": {
+    "turn": 2,
+    "end": "completed",
+    "endSequence": 53
+  },
+  "file": {
+    "filename": "selection-check.txt",
+    "sizeBytes": 27,
+    "sha256": "eea8eb2da98b78bb0d729cfc4cd29f9d785891b610ddb22b7205f3d4af63da07",
+    "downloaded": true,
+    "contentMatchesMarker": true
+  },
+  "tests": {
+    "dshPassed": 67,
+    "fullTotal": 1426,
+    "fullPassed": 1420,
+    "fullFailed": 0,
+    "fullSkippedWindowsOnly": 6
+  },
+  "backup": "C:\\Users\\molian\\AppData\\Local\\Temp\\dsh-before-1.0.26-20261106160141",
+  "passed": true
+}

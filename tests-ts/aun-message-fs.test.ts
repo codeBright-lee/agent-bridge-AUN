@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { receiveAunMessage } from "./aun-test-helpers";
 import { parseAunFsCommand } from "../src-ts/plugins/aun/fs-commands";
 
 const local = "local.agentid.cn";
@@ -46,7 +47,7 @@ async function fixture(run: (state: any) => Promise<void>, aids = [local], agent
         async remove(path: string, options: unknown) { state.calls.push({ method: "remove", path, options }); return {}; },
         lowlevel: {},
       };
-      on(_event: string, handler: (value: unknown) => Promise<void>) { handlers.set(this.aid, handler); return { unsubscribe() {} }; }
+      on(_event: string, handler: (value: unknown) => Promise<void>) { handlers.set(this.aid, payload => receiveAunMessage(plugin, handler, payload)); return { unsubscribe() {} }; }
       async connect() {} async close() {}
       async call(method: string, params: unknown) { if (method === "message.send") state.sent.push(params); else state.calls.push({ method, params }); return { status: "delivered" }; }
     },

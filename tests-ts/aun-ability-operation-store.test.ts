@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -97,14 +98,40 @@ test("批准前检查完整指纹与过期时间，终态结果在保留期内�
   const store = await AbilityOperationStore.open(file, { now: () => clock });
   const { entry } = await store.draft(input());
   await assert.rejects(store.approve(entry.key, "wrong-fingerprint"), /confirmation_mismatch/);
-  clock = now + 60_001;
+  clock = now + 12 * 60 * 60 * 1000 + 1;
   const expired = await store.approve(entry.key, entry.confirmationFingerprint);
   assert.equal(expired.started, false);
   assert.equal(expired.entry.state, "failed");
   await assert.rejects(store.draft(input({ path: "agent/other/readiness" })), /idempotency_conflict/);
-  clock = now + 3661_000;
+  clock = now + 13 * 60 * 60 * 1000 + 1;
   const afterRetention = await store.draft(input({ path: "agent/other/readiness" }));
   assert.equal(afterRetention.created, true);
+}));
+
+test("审批记录保留 12 小时，但消息 TTL 到期后不得再启动执行", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const accepted = await store.draft(input());
+  const confirmationExpiresAt = accepted.entry.confirmationExpiresAt;
+  assert.equal(confirmationExpiresAt, now + 12 * 60 * 60 * 1000);
+  clock = accepted.entry.expiresAt + 1;
+  assert.equal((await store.pending()).some(entry => entry.key === accepted.entry.key), true);
+  const tooLate = await store.approve(accepted.entry.key, accepted.entry.confirmationFingerprint);
+  assert.equal(tooLate.started, false);
+  assert.equal((tooLate.entry.result?.error as Record<string, unknown>).code, "message_expired");
+  assert.equal(tooLate.entry.result?.execution_state, "not_executed");
+
+  const rejectable = await store.draft(input({ operationId: "reject-after-ttl" }));
+  const denied = await store.reject(rejectable.entry.key, rejectable.entry.confirmationFingerprint);
+  assert.equal((denied.entry.result?.error as Record<string, unknown>).code, "user_denied");
+
+  const expired = await store.draft(input({ operationId: "confirmation-expired" }));
+  clock = expired.entry.confirmationExpiresAt;
+  assert.equal((await store.pending()).some(entry => entry.key === expired.entry.key), false);
+  const rejected = await store.approve(expired.entry.key, expired.entry.confirmationFingerprint);
+  assert.equal(rejected.started, false);
+  assert.equal(rejected.entry.state, "failed");
+  assert.equal((rejected.entry.result?.error as Record<string, unknown>).code, "confirmation_expired");
 }));
 
 test("批准记录落盘失败时不返回执行许可，修复后仍可批准一次", () => temporary(async (file) => {
@@ -148,7 +175,7 @@ test("失败执行结果重启后只回投，过期待确认项保存失败且 u
   const restarted = await AbilityOperationStore.open(file, { now: () => clock });
   assert.equal((await restarted.replay(failed.entry.key, "retry-failed"))?.result?.call_id, "retry-failed");
   assert.equal((await restarted.draft(input())).created, false);
-  clock += 7200_000;
+  clock += 12 * 60 * 60 * 1000;
   assert.equal((await restarted.draft(input({ operationId: "pending" }))).created, false);
   assert.equal((await restarted.draft(input({ operationId: "interrupted" }))).created, false);
   assert.deepEqual(await restarted.pending(), []);
@@ -171,6 +198,7 @@ test("重传时间不改变幂等指纹，新草稿的旧确认不能批准", ()
   const duplicate = await store.draft(input({ callId: "retry", expiresAt: now + 120_000 }));
   assert.equal(duplicate.created, false);
   assert.equal(duplicate.entry.expiresAt, first.entry.expiresAt);
+  assert.equal(duplicate.entry.confirmationExpiresAt, first.entry.confirmationExpiresAt);
   await store.reject(first.entry.key, first.entry.confirmationFingerprint);
   clock += 3601_000;
   const recreated = await store.draft(input({ expiresAt: clock + 60_000 }));
@@ -208,18 +236,18 @@ test("停用时只把执行中操作持久化为 unknown，保留待确认与终
   assert.equal((await restarted.approve(executing.entry.key, executing.entry.confirmationFingerprint)).started, false);
 }));
 
-test("get 读取过期待确认操作时原子保存 message_expired，重启后不再 pending", () => temporary(async (file) => {
+test("get 读取过期待确认操作时原子保存 confirmation_expired，重启后不再 pending", () => temporary(async (file) => {
   let clock = now;
   const store = await AbilityOperationStore.open(file, { now: () => clock });
   const { entry } = await store.draft(input());
-  clock = entry.expiresAt;
+  clock = entry.confirmationExpiresAt;
   const expired = await store.get(entry.key);
   assert.equal(expired?.state, "failed");
-  assert.equal((expired?.result?.error as Record<string, unknown>).code, "message_expired");
+  assert.equal((expired?.result?.error as Record<string, unknown>).code, "confirmation_expired");
   const restarted = await AbilityOperationStore.open(file, { now: () => clock });
   assert.equal((await restarted.pending()).length, 0);
   const replay = await restarted.replay(entry.key, "retry");
-  assert.equal((replay?.result?.error as Record<string, unknown>).code, "message_expired");
+  assert.equal((replay?.result?.error as Record<string, unknown>).code, "confirmation_expired");
 }));
 
 test("replay、重复 draft 与 pending 访问均持久化过期结果", () => temporary(async (file) => {
@@ -228,14 +256,14 @@ test("replay、重复 draft 与 pending 访问均持久化过期结果", () => t
   const replayEntry = (await store.draft(input({ operationId: "replay" }))).entry;
   const duplicateEntry = (await store.draft(input({ operationId: "duplicate" }))).entry;
   const pendingEntry = (await store.draft(input({ operationId: "pending" }))).entry;
-  clock = now + 60_000;
+  clock = now + 12 * 60 * 60 * 1000;
   assert.equal((await store.replay(replayEntry.key, "retry"))?.state, "failed");
   assert.equal((await store.draft(input({ operationId: "duplicate", callId: "retry" }))).entry.state, "failed");
   assert.deepEqual((await store.pending()).map(item => item.key), []);
   const restarted = await AbilityOperationStore.open(file, { now: () => clock });
   for (const entry of [replayEntry, duplicateEntry, pendingEntry]) {
     assert.equal((await restarted.get(entry.key))?.state, "failed");
-    assert.equal(((await restarted.get(entry.key))?.result?.error as Record<string, unknown>).code, "message_expired");
+    assert.equal(((await restarted.get(entry.key))?.result?.error as Record<string, unknown>).code, "confirmation_expired");
   }
 }));
 
@@ -262,7 +290,7 @@ test("读取过期结果落盘失败时拒绝返回，修复后仍可持久化�
   const { entry } = await store.draft(input());
   await rename(file, `${file}.backup`);
   await mkdir(file);
-  clock = entry.expiresAt;
+  clock = entry.confirmationExpiresAt;
   await assert.rejects(store.get(entry.key));
   await rm(file, { recursive: true });
   await rename(`${file}.backup`, file);
@@ -296,4 +324,23 @@ test("旧账本 expired 失败码在读取时兼容迁移为 message_expired", (
   assert.equal(((await restarted.get(entry.key))?.result?.error as Record<string, unknown>).code, "message_expired");
   const persisted = JSON.parse(await readFile(file, "utf8"));
   assert.equal(persisted.entries[0].result.error.code, "message_expired");
+}));
+
+test("旧账本迁移保留原确认截止时间，不延长历史待确认请求", () => temporary(async (file) => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(input());
+  const snapshot = JSON.parse(await readFile(file, "utf8"));
+  delete snapshot.entries[0].confirmationExpiresAt;
+  snapshot.entries[0].confirmationFingerprint = createHash("sha256").update(JSON.stringify({
+    expiresAt: entry.expiresAt,
+    fingerprint: entry.fingerprint,
+    key: entry.key,
+  })).digest("hex");
+  await writeFile(file, JSON.stringify(snapshot));
+  clock = entry.expiresAt;
+  const migrated = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal((await migrated.pending()).length, 0);
+  assert.equal((await migrated.get(entry.key))?.confirmationExpiresAt, entry.expiresAt);
+  assert.equal(((await migrated.get(entry.key))?.result?.error as Record<string, unknown>).code, "confirmation_expired");
 }));

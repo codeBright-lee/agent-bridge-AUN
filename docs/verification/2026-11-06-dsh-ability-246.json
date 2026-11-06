@@ -1,0 +1,33 @@
+{
+  "startedAt": "2026-11-06T04:56:01.728Z",
+  "peerAid": "devproj.agentid.cn",
+  "ownerAid": "lihui7.agentid.cn",
+  "mocked": false,
+  "providers": [
+    {
+      "aid": "dshfor246.agentid.cn",
+      "plugin": "dsh",
+      "pluginVersion": "1.0.22",
+      "stages": [
+        "Owner 验证、FS L1/L3 发布通过",
+        "真实 Peer Discover 成功",
+        "Owner 逐次确认后真实调用成功"
+      ],
+      "ok": true,
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "catalogRevision": 2,
+      "call": {
+        "callId": "5584ab6f-0468-4bca-9393-00e34f9a50fb",
+        "operationId": "0790e7b6-1dde-431f-8b57-ba3d3ee12971",
+        "pendingState": "pending_confirmation",
+        "result": {
+          "status": "ready"
+        },
+        "executionState": "completed",
+        "encrypted": true
+      }
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-06T04:56:06.652Z"
+}

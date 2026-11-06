@@ -11,10 +11,11 @@ import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
 import { createDshAbilities } from "./ability";
+import { DshDesktopSelection } from "./desktop-selection";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.21",
+  version: "1.0.27",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -61,6 +62,7 @@ export class DshPlugin {
   private unregister: Array<() => void> = [];
   protected ownedProcess?: ManagedDesktopProcess;
   private autoStartAttempted = false;
+  private desktopSelection?: DshDesktopSelection;
 
   constructor(private readonly options: DshPluginOptions = {}) {
     this.manifest = options.manifest ?? dshManifest;
@@ -71,6 +73,10 @@ export class DshPlugin {
     this.context = context;
     this.autoStartAttempted = false;
     this.modelConfig = context.config;
+    if (this.options.sessionHistory !== false) {
+      this.desktopSelection = new DshDesktopSelection(context.dataDir);
+      await this.desktopSelection.load();
+    }
     this.modelSessions.clear();
     this.modelSessionsPath = context.dataDir ? join(context.dataDir, "model-provider-sessions.json") : undefined;
     if (this.modelSessionsPath) {
@@ -92,7 +98,10 @@ export class DshPlugin {
       pageUrlPrefix: typeof context.config.pageUrlPrefix === "string" ? context.config.pageUrlPrefix : this.options.pageUrlPrefix,
       timeoutMs: typeof context.config.timeoutMs === "number" && context.config.timeoutMs > 0 ? context.config.timeoutMs : undefined,
       connectionTimeoutMs: typeof context.config.startupTimeoutMs === "number" && context.config.startupTimeoutMs > 0 ? context.config.startupTimeoutMs : undefined,
-      ...(this.sessionHistory instanceof DshSessionHistoryProvider ? { readDeliveryState: (sessionId: string) => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId) } : {}),
+      ...(this.sessionHistory instanceof DshSessionHistoryProvider ? {
+        readDeliveryState: (sessionId: string) => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId),
+        readTaskState: (sessionId: string, after: number, task: string) => (this.sessionHistory as DshSessionHistoryProvider).readTaskState(sessionId, after, task),
+      } : {}),
     });
     this.adapter = this.options.modelProvider === false ? undefined : new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then(result => result.text), {
       model: "dsh", prefix: "/dsh/v1",
@@ -155,8 +164,10 @@ export class DshPlugin {
     if (!request.sessionId?.trim()) throw new Error("DSH 新会话缺少 sessionId");
     return this.enqueue(async () => {
       await this.ensureConnected();
-      const sessionId = await this.client!.createSession();
+      const current = await this.client!.activeSession();
+      const sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
       this.pendingSessions.add(sessionId);
+      await this.desktopSelection?.start(sessionId, sessionId);
       return { text: "DSH 已创建新会话", sessionId };
     });
   }
@@ -167,25 +178,34 @@ export class DshPlugin {
       this.activeRequests++;
       try {
         const current = await this.client!.activeSession();
+        await this.desktopSelection?.observe(current);
         let sessionId = request.sessionId?.trim();
         if (request.newSession) {
-          if (sessionId && (this.pendingSessions.has(sessionId) || current === sessionId)) {
-            if (current !== sessionId) await this.client!.activateSession(sessionId);
+          if (sessionId && (this.pendingSessions.has(sessionId) || current === sessionId || this.desktopSelection?.has(sessionId))) {
             this.pendingSessions.delete(sessionId);
+            sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
+            if (current !== sessionId) await this.client!.activateSession(sessionId);
           } else {
-            sessionId = await this.client!.createSession();
+            sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
           }
         } else if (sessionId) {
+          sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
           if (current !== sessionId) await this.client!.activateSession(sessionId);
         } else {
-          sessionId = await this.client!.createSession();
+          sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
         }
+        await this.desktopSelection?.start(request.sessionId?.trim() || sessionId, sessionId);
         try {
           // 网页插件没有持久化会话日志，不能探测本地附件交付状态。
           const clientRequest = this.options.sessionHistory === false ? { ...request, attachmentOutput: false } : request;
           const response = await this.client!.complete(clientRequest);
-          return { ...response, sessionId };
+          await this.desktopSelection?.observe(await this.client!.activeSession());
+          return { ...response, sessionId: this.desktopSelection?.selected(sessionId) ?? sessionId };
         } catch (error) {
+          if (this.client!.connected()) {
+            try { await this.desktopSelection?.observe(await this.client!.activeSession()); }
+            catch (selectionError) { this.context?.logger?.error?.(`DSH 桌面选择保存失败：${errorDetails(selectionError)}`); }
+          }
           if (error instanceof Error && /DSH CDP/i.test(error.message)) {
             this.client!.close();
             this.status = "degraded";

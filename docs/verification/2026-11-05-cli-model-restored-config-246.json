@@ -1,0 +1,9 @@
+{
+  "restored": true,
+  "config": {
+    "cwd": "C:\\Users\\molian\\agent-bridge-pa-test-20261027\\assistant-model",
+    "model": "deepseek-flash 4.1"
+  },
+  "at": "2026-11-05T09:37:47.291Z",
+  "reason": "回退不含 model 配置字段的旧 Claude 包后，按升级前配置备份恢复 model 字段。"
+}

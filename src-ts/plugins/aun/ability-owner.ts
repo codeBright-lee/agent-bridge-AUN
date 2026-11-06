@@ -11,6 +11,7 @@ interface OwnerRecord {
 }
 
 const lifetime = 10 * 60_000;
+const confirmationLifetime = 12 * 60 * 60_000;
 const limit = 1024;
 const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 
@@ -41,7 +42,7 @@ export class OwnerProof {
     const recordKey = key(session, providerAid, ownerAid);
     if (!this.entries.has(recordKey) && this.entries.size >= limit) throw new Error("Owner 证明记录已达上限，请稍后重试");
     const nonce = randomBytes(32).toString("hex");
-    const expiresAt = Math.min(session.expiresAt, now + lifetime);
+    const expiresAt = Math.min(session.expiresAt, now + confirmationLifetime);
     this.entries.set(recordKey, { providerAid, ownerAid, sessionExpiresAt: session.expiresAt, expiresAt, nonceHash: createHash("sha256").update(nonce).digest("hex") });
     return { nonce, expiresAt };
   }
@@ -57,6 +58,25 @@ export class OwnerProof {
       entry.expiresAt = Math.min(entry.sessionExpiresAt, now + lifetime);
       return true;
     }
+    return false;
+  }
+
+  acceptConfirmation(providerAid: string, authenticatedSenderAid: string | undefined, text: string, encrypted: boolean): boolean {
+    const now = this.now();
+    this.prune(now);
+    if (encrypted !== true || !authenticatedSenderAid || text !== "确认") return false;
+    for (const entry of this.entries.values()) {
+      if (entry.providerAid !== providerAid || entry.ownerAid !== authenticatedSenderAid || entry.nonceHash === undefined) continue;
+      this.clear(providerAid);
+      return true;
+    }
+    return false;
+  }
+
+  hasPendingConfirmation(providerAid: string): boolean {
+    const now = this.now();
+    this.prune(now);
+    for (const entry of this.entries.values()) if (entry.providerAid === providerAid && entry.nonceHash !== undefined) return true;
     return false;
   }
 

@@ -1,0 +1,27 @@
+{
+  "time": "2026-11-05T08:50:00.513Z",
+  "host": "molian@192.168.31.246",
+  "transport": "cdp",
+  "steps": [
+    {
+      "name": "真实插件第一轮模型回复",
+      "sessionId": "session-73153611-7d0a-455e-9e86-c6c20efa04a8",
+      "marker": "DSH恢复验收bbf15780",
+      "firstReply": "DSH恢复验收bbf15780第一轮",
+      "passed": true
+    },
+    {
+      "name": "真实插件新建并续聊折叠工作区中的会话",
+      "sessionId": "session-73153611-7d0a-455e-9e86-c6c20efa04a8",
+      "marker": "DSH恢复验收bbf15780",
+      "firstReply": "DSH恢复验收bbf15780第一轮",
+      "secondReply": "DSH恢复验收bbf15780第二轮",
+      "userMessages": 2,
+      "duplicateSubmissions": 0,
+      "screenshot": "2026-11-05-dsh-merged-recovery-246.png",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "restoredOriginal": true
+}

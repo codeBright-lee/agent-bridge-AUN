@@ -1,0 +1,45 @@
+{
+  "startedAt": "2026-11-05T09:58:40.474Z",
+  "peerAid": "devproj.agentid.cn",
+  "ownerAid": "lihui7.agentid.cn",
+  "mocked": false,
+  "providers": [
+    {
+      "aid": "doubao246.agentid.cn",
+      "plugin": "doubao",
+      "pluginVersion": "1.0.44",
+      "stages": [],
+      "ok": false,
+      "ownerChallengeExpiresAt": 1793873322358
+    },
+    {
+      "aid": "qw246.agentid.cn",
+      "plugin": "qwenwork",
+      "pluginVersion": "1.0.33",
+      "stages": [],
+      "ok": false,
+      "ownerChallengeExpiresAt": 1793873322398
+    },
+    {
+      "aid": "dshfor246.agentid.cn",
+      "plugin": "dsh",
+      "pluginVersion": "1.0.21",
+      "stages": [],
+      "ok": false,
+      "ownerChallengeExpiresAt": 1793873322454
+    },
+    {
+      "aid": "zcode246.agentid.cn",
+      "plugin": "zcode",
+      "pluginVersion": "1.0.15",
+      "stages": [],
+      "ok": false,
+      "ownerChallengeExpiresAt": 1793873322504
+    }
+  ],
+  "ok": false,
+  "error": {
+    "message": "等待超时：lihui7 对四个真实 Provider 的 Owner 验证"
+  },
+  "finishedAt": "2026-11-05T10:07:40.778Z"
+}

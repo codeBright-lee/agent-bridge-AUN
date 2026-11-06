@@ -1,0 +1,7 @@
+{
+  "host": "molian@192.168.31.246",
+  "desktopProcessesBefore": 65,
+  "desktopProcessesAfter": 65,
+  "sameProcessIds": true,
+  "daemonRestarted": false
+}

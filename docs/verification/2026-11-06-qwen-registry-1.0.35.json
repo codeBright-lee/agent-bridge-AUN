@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-06T05:26:25.358Z",
+  "packageName": "agent-bridge-qwenwork",
+  "version": "1.0.35",
+  "sourceCommit": "e40b9ce9f46147cd2b396f200f7b57e3e0d5b73a",
+  "integrity": "sha512-KAk38zA5HA1DvjaSI4+Z3pV/+gCWGuHfll4VbftPipByF/W+XWfa2H+s8/xT78MkWeITgUcW1FbX4jVdhiuOzg==",
+  "shasum": "11769b801d7f2d4d5379069587c9a0928389efe4",
+  "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.35.tgz",
+  "isolated": "/tmp/qwen-registry-final-fI32Ag",
+  "installedDigest": {
+    "files": 15,
+    "sha256": "d3aaabfcbb5bf579ffad4dba2530b51666ac377af8b69b1e75f2daf392d3d9d0"
+  },
+  "loaded": true,
+  "passed": true
+}

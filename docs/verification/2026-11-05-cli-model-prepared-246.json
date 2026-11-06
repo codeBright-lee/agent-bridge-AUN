@@ -1,0 +1,24 @@
+{
+  "sourceCommit": "a3bd32fb6571d123a9306781808219753ce0d3dc",
+  "checks": [
+    {
+      "id": "abweb",
+      "version": "1.0.20-verify.20261105.1793868921135",
+      "files": 12,
+      "sha256": "57dc2f8a6d5b01891ad94db308cbb66c1560aaaffb3749ecb7bc9779bbf81c35"
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.4-verify.20261105.1793868921135",
+      "files": 8,
+      "sha256": "226e6f91777e78a88dad412fbe69eebd9687633059925bc45e158d80970359b4"
+    },
+    {
+      "id": "codex-cli",
+      "version": "1.0.4-verify.20261105.1793868921135",
+      "files": 8,
+      "sha256": "0517cd79ba01da53362f1dc340e5583a3c78b70ae592caf24f06181d66375223"
+    }
+  ],
+  "at": "2026-11-05T08:58:26.495Z"
+}

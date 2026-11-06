@@ -1,0 +1,58 @@
+{
+  "sourceCommit": "a3bd32fb6571d123a9306781808219753ce0d3dc",
+  "sourceRoot": "/tmp/mab-cli-model-merged-fhgwzm9j",
+  "stamp": 1793868921135,
+  "packages": [
+    {
+      "id": "abweb",
+      "name": "agent-bridge-abweb",
+      "version": "1.0.20-verify.20261105.1793868921135",
+      "sourceVersion": "1.0.18",
+      "registryVersion": "1.0.18",
+      "installedVersion": "1.0.19-verify.20261105.1793863800325",
+      "filename": "agent-bridge-abweb-1.0.20-verify.20261105.1793868921135.tgz",
+      "integrity": "sha512-f/4LFqQTgPg0cWshokPJ66Bz2rz2XH7ZeXItAE0OC++Sy+P15gDPcNy3X/Ll5qjiEZDD0xJTlL1iNwaZJJkgtQ==",
+      "files": 12,
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 12,
+        "sha256": "57dc2f8a6d5b01891ad94db308cbb66c1560aaaffb3749ecb7bc9779bbf81c35"
+      }
+    },
+    {
+      "id": "claude-cli",
+      "name": "agent-bridge-claude-cli",
+      "version": "1.0.4-verify.20261105.1793868921135",
+      "sourceVersion": "1.0.3",
+      "registryVersion": "1.0.3",
+      "installedVersion": "1.0.3",
+      "filename": "agent-bridge-claude-cli-1.0.4-verify.20261105.1793868921135.tgz",
+      "integrity": "sha512-BCRDBNkz37PnEoyI+gzlnWgkkU8JwKr+3ZBSxZouOLbodpjkG9r8eOY366jilN9fxTY7vS+XJ6chXiM3MF1W1w==",
+      "files": 8,
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 8,
+        "sha256": "226e6f91777e78a88dad412fbe69eebd9687633059925bc45e158d80970359b4"
+      }
+    },
+    {
+      "id": "codex-cli",
+      "name": "agent-bridge-codex-cli",
+      "version": "1.0.4-verify.20261105.1793868921135",
+      "sourceVersion": "1.0.3",
+      "registryVersion": "1.0.3",
+      "installedVersion": "1.0.3",
+      "filename": "agent-bridge-codex-cli-1.0.4-verify.20261105.1793868921135.tgz",
+      "integrity": "sha512-ZEfR7ZPHWmn8KmNLHaTVR4W97KTG3PW3mytVDBExOOLYVRL+g+NLxJOeI6VRrlLTTS/wURU0d3xeu5X09/L8MA==",
+      "files": 8,
+      "isolatedLoadPassed": true,
+      "installedDigest": {
+        "files": 8,
+        "sha256": "0517cd79ba01da53362f1dc340e5583a3c78b70ae592caf24f06181d66375223"
+      },
+      "activationDeferred": true,
+      "activationDeferredReason": "测试主机未安装 Codex CLI，且没有配置工作目录；仅完成包安装及 Windows 入口加载，不替换现有实例。"
+    }
+  ],
+  "generatedAt": "2026-11-05T08:58:01.298Z"
+}

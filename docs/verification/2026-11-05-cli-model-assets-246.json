@@ -1,0 +1,17 @@
+{
+  "sourceCommit": "a3bd32fb6571d123a9306781808219753ce0d3dc",
+  "assets": [
+    {
+      "name": "index.html",
+      "sha256": "1670536f6720498e052d761398b8fc964478b367a3f71e3d7515dda99893ba22",
+      "matchesInstalledPackage": true,
+      "cacheControl": "no-store"
+    },
+    {
+      "name": "app.js",
+      "sha256": "d14479df4c8558d11cf11d9f01c3553ae6570c0e34bac9d202d5140d37d1cd46",
+      "matchesInstalledPackage": true,
+      "cacheControl": "no-store"
+    }
+  ]
+}

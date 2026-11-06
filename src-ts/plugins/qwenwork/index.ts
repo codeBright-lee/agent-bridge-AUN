@@ -6,7 +6,7 @@ import type { ModelProviderRequest, PluginDeactivateOptions } from "../../plugin
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, launchAndWait, prepareDesktopPort, terminateWindowsDesktop } from "../desktop-launch";
+import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, terminateWindowsDesktop } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createQwenworkAbilities } from "./ability";
@@ -26,7 +26,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.33",
+  version: "1.0.35",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -148,6 +148,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.relayTarget = relayTarget === "dsh" ? relayTarget : undefined;
       this.callPlugin = context.callPlugin;
       this.pluginStatus = context.pluginStatus;
+      let startupError = "";
       this.activeCdpPort = resolveRuntimePort(config, context.runtime, "qwenwork", "QWEN_CDP_PORT", this.configuredCdpPort ?? qwenworkManifest.defaults.cdpPort);
       this.sessionHistory = new QwenworkSessionHistoryProvider({
         scope: `qwenwork:cdp:${this.activeCdpPort}`,
@@ -166,20 +167,20 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           workspace: typeof config.workspace === "string" ? config.workspace : undefined,
         });
         this.client = client;
-        let executable: string | undefined;
         try { await client.connect(); }
         catch (first) {
-          if (config.autoStart === false || this.injectedClient || process.platform !== "win32") throw first;
-          executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
-          if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 QwenWorkCN.exe，请配置 executablePath"));
-          context.logger?.info(`正在启动千问办公，等待 CDP ${this.activeCdpPort}`, { executablePath: executable });
-          this.activeCdpPort = await prepareDesktopPort(executable, this.activeCdpPort);
-          client.setPort?.(this.activeCdpPort);
-          try { await launchAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], () => client.connect(), typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000); }
-          catch (error) { throw new Error(`已启动千问办公，但 CDP ${this.activeCdpPort} 未就绪：${error instanceof Error ? error.message : String(error)}`); }
+          if (!this.canStartDesktop()) throw first;
+          try { await this.startDesktop(client); }
+          catch (error) {
+            if (!(error instanceof AgentOperationError) || error.code !== "QWEN_CDP_START_FAILED") throw error;
+            // 保留插件实例和定时器，避免一次启动超时后永远失去自动恢复。
+            startupError = `千问办公启动未就绪，等待空闲后自动恢复：${error.message}`;
+            client.close();
+            context.logger?.error(startupError);
+          }
         }
-        if (config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
-          executable ??= await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
+        if (!startupError && config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
+          const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
           if (executable) await terminateWindowsDesktop(executable, this.activeCdpPort);
         }
       }
@@ -194,8 +195,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         this.configuredHttpPort = asNumber(config.httpPort, this.configuredHttpPort ?? qwenworkManifest.defaults.httpPort);
         if (this.configuredHttpPort > 0) await this.adapter.listen(this.configuredHttpPort);
       }
-      this.state = "ready";
-      this.message = "";
+      this.state = startupError ? "degraded" : "ready";
+      this.message = startupError;
       this.startHealthWatch();
       void this.checkHealth();
     } catch (error) {
@@ -413,7 +414,16 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.state = "starting";
       this.context?.logger?.info("千问 CDP 自动重连开始", { reason: this.message });
       client.close();
-      await client.connect();
+      try { await client.connect(); }
+      catch (first) {
+        if (this.stopped) { client.close(); return; }
+        if (!this.canStartDesktop()) throw first;
+        this.context?.logger?.info("千问 CDP 重连失败，准备重启桌面", { error: first instanceof Error ? first.message : String(first) });
+        try { await this.startDesktop(client); }
+        catch (restartError) {
+          throw new Error(`${first instanceof Error ? first.message : String(first)}；千问桌面重启失败：${restartError instanceof Error ? restartError.message : String(restartError)}`);
+        }
+      }
       await this.verifyConnection(client);
       if (this.stopped) { client.close(); return; }
       this.state = "ready";
@@ -425,11 +435,33 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (!this.stopped) {
         this.state = "failed";
         this.message = error instanceof Error ? error.message : String(error);
-        this.context?.logger?.error(`千问 CDP 重连失败，桌面未重启，下次空闲检查重试：${this.message}`);
+        this.context?.logger?.error(`千问 CDP 重连失败，下次空闲检查重试：${this.message}`);
       }
       throw error;
     }).finally(() => { this.recovery = undefined; });
     return this.recovery;
+  }
+
+  private canStartDesktop(): boolean {
+    return this.context?.config.autoStart !== false && Boolean(this.restartDesktopHook || (!this.injectedClient && process.platform === "win32"));
+  }
+
+  private async startDesktop(client: QwenClient): Promise<void> {
+    if (this.restartDesktopHook) {
+      try { await this.restartDesktopHook(); await client.connect(); }
+      catch (error) { throw new AgentOperationError("QWEN_CDP_START_FAILED", "启动千问办公 CDP", error); }
+      return;
+    }
+    const config = this.context?.config;
+    const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config?.executablePath === "string" ? config.executablePath : undefined);
+    if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 QwenWorkCN.exe，请配置 executablePath"));
+    if (this.stopped) return;
+    this.activeCdpPort = await prepareDesktopPort(executable, this.activeCdpPort ?? qwenworkManifest.defaults.cdpPort);
+    if (this.stopped) return;
+    client.setPort?.(this.activeCdpPort);
+    this.context?.logger?.info(`正在启动千问办公，等待 CDP ${this.activeCdpPort}`, { executablePath: executable });
+    try { await launchManagedAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], undefined, () => client.connect(), typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000, () => {}); }
+    catch (error) { throw new AgentOperationError("QWEN_CDP_START_FAILED", "启动千问办公 CDP", error); }
   }
 
   private async verifyConnection(client: QwenClient): Promise<void> {

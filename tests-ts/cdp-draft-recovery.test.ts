@@ -24,6 +24,7 @@ function desktop(text: string) {
     get activeElement() { return active ? editor : null; },
     get URL() { return `file:///index.html?chat=${newChat ? "new" : "old"}`; },
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor
+      : selector === ".new-task-model-selector" ? (newChat ? {} : null)
       : selector.includes("Stop") || selector.includes("停止") ? (generating ? {} : null)
       : selector.includes('aria-label="发送消息"') ? send
       : selector.includes('aria-label="新任务"') ? create : null,

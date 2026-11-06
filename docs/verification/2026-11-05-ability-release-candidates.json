@@ -1,0 +1,108 @@
+{
+  "sourceCommit": "0b421141752dbc24d32d31826fae772a9b04cc4c",
+  "sourceRoot": "/tmp/mab-ability-release-246-20261105",
+  "packages": [
+    {
+      "id": "abweb",
+      "name": "agent-bridge-abweb",
+      "version": "1.0.20",
+      "registryVersion": "1.0.18",
+      "installedVersion": "1.0.20-verify.20261105.1793868921135",
+      "previousReleaseVersion": "1.0.18",
+      "filename": "agent-bridge-abweb-1.0.20.tgz",
+      "integrity": "sha512-IXSSylkOMkkxC4MUoL44FQvcZyBFlQlIceoJZ/MWZsepimUF8mTw5CiuYzl2pnzJSCS/qMg8rDPUNqOJOPOQvA==",
+      "files": 12,
+      "installedDigest": {
+        "files": 12,
+        "sha256": "7ed54d9ff76777be29783f6d8db4f9366bf4fd36305fea3bdd9ea143c93e395d"
+      },
+      "isolatedLoadPassed": true,
+      "tarballSha1": "f4ca5c431aacdc71f140e9094a6f6663db332581"
+    },
+    {
+      "id": "personal-assistant",
+      "name": "agent-bridge-pa",
+      "version": "1.0.11",
+      "registryVersion": "1.0.8",
+      "installedVersion": "1.0.10-verify.20261105.1793863800325",
+      "previousReleaseVersion": "1.0.8",
+      "filename": "agent-bridge-pa-1.0.11.tgz",
+      "integrity": "sha512-4Ou4uOGQ2ZQX5/SNDx/oXMPTYvle1bxu5R3mWBqiXrJpzumq7Ep9earPit605fmFVDvOgKAPo0Tq3PsXheqWYA==",
+      "files": 21,
+      "installedDigest": {
+        "files": 21,
+        "sha256": "0c42ff75827902844619ebd2cc1955278984f86482bb985811299d4cd32515ca"
+      },
+      "isolatedLoadPassed": true,
+      "tarballSha1": "b03296efc093fb902626326908408ac0a2dcc35c"
+    },
+    {
+      "id": "doubao",
+      "name": "agent-bridge-doubao",
+      "version": "1.0.44",
+      "registryVersion": "1.0.42",
+      "installedVersion": "1.0.43-verify.20261105.1793863800325",
+      "previousReleaseVersion": "1.0.42",
+      "filename": "agent-bridge-doubao-1.0.44.tgz",
+      "integrity": "sha512-qGFLxpEvAEttEX8DlMslL4XOy5TyGVO7jFD3QnfKH0NLW8Ah/eyUHQIbGxIWhcnN6L7saLUyS8g2MBp7vwVwkg==",
+      "files": 249,
+      "installedDigest": {
+        "files": 249,
+        "sha256": "77aaa9f7b90af6f13823ccfab152745738a37015d32ac6015662e6ec0969ad6f"
+      },
+      "isolatedLoadPassed": true,
+      "tarballSha1": "a234045a0222fa57b649f454e10d18187d1807ef"
+    },
+    {
+      "id": "qwenwork",
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.33",
+      "registryVersion": "1.0.31",
+      "installedVersion": "1.0.32-verify.20261105.1793863800325",
+      "previousReleaseVersion": "1.0.31",
+      "filename": "agent-bridge-qwenwork-1.0.33.tgz",
+      "integrity": "sha512-UtexpuMMC7aR8W1X7+G/yTS2dT5S3fWosg2pO4+kdeVbaV2my5m8aFn8e5WoyBHdwso8/rkliVAd3ONixhV0bw==",
+      "files": 15,
+      "installedDigest": {
+        "files": 15,
+        "sha256": "360240f566e1141c0e3a7a2db2b44c6d13f759fe4cc5f4b7024b193aac4e607e"
+      },
+      "isolatedLoadPassed": true,
+      "tarballSha1": "6ea3e3cbc9af3eb1eaaffb8a74ac38d0dfb4a7ff"
+    },
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.21",
+      "registryVersion": "1.0.19",
+      "installedVersion": "1.0.20-verify.20261105.1793863800325",
+      "previousReleaseVersion": "1.0.19",
+      "filename": "agent-bridge-dsh-1.0.21.tgz",
+      "integrity": "sha512-zrKRO9c2RgB1UtkVsrE6YnEMqDyV2YAMF1WdIdE/KL3kkgh72UGNCEkhRSFCODeYlvKPHzY69zupFj4gKse6VQ==",
+      "files": 17,
+      "installedDigest": {
+        "files": 17,
+        "sha256": "baa896612ab9aeb83bb96a6c9817673ffb4fecfefce4264e0140f4f64eac65ff"
+      },
+      "isolatedLoadPassed": true,
+      "tarballSha1": "f7fa343da4238ab509c40666f95cbab58dfa5d6c"
+    },
+    {
+      "id": "zcode",
+      "name": "agent-bridge-zcode",
+      "version": "1.0.15",
+      "registryVersion": "1.0.13",
+      "installedVersion": "1.0.14-verify.20261105.1793863800325",
+      "previousReleaseVersion": "1.0.13",
+      "filename": "agent-bridge-zcode-1.0.15.tgz",
+      "integrity": "sha512-Tgxslszc8RERAsFHGFJBpmeNSfBiJYxqnSOmPEdm54PPYIHfuvzDB2uD83KiKJdO6FbWG4gQ24kcF44PvFvqPQ==",
+      "files": 19,
+      "installedDigest": {
+        "files": 19,
+        "sha256": "4a353a6e1bda5cf3daefb7730c049c33161a1d1fc5f15151e781c1553ef83525"
+      },
+      "isolatedLoadPassed": true,
+      "tarballSha1": "0d72559ec064dd8a12723b6dbbde63680cabb481"
+    }
+  ]
+}

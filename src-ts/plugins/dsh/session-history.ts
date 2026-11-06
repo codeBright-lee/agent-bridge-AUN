@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import type { SessionHistoryPage, SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadPage, SessionHistoryReadQuery, SessionHistorySession, SessionHistoryTurn, SessionHistoryUnsupported } from "../../session-history";
 
@@ -19,12 +19,14 @@ const KNOWN_EVENTS = new Set([
   "step/end", "step/start", "subagent/catalog", "subagent/descriptor", "subagent/model-selection-policy", "system/message", "team/member",
   "team/message/delivered", "team/message/queued", "team/task", "todo/write", "tool-workflow/agent-end", "tool-workflow/agent-start",
   "tool-workflow/run-end", "tool-workflow/run-start", "tool/call", "tool/ptc-dispatch", "tool/ptc-dispatch-start", "tool/result", "turn/end",
-  "turn/start", "user/message", "web/deepseek-search-llm-request", "workspace/changes",
+  "turn/start", "user/message", "web/deepseek-search-llm-request", "working-directory/change", "workspace/changes",
 ]);
 
 interface HistoryOptions { sessionsRoot?: string; unavailableReason?(): string }
 interface FileEntry { path: string; id: string; mtime: number; generation: number; compressed: boolean }
-interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> }
+type TaskTurn = { turn: number; sequence: number; user: string; text: string; end?: string; endSequence?: number };
+export type DshTaskState = { sequence: number; task?: Omit<TaskTurn, "user"> };
+interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }>; tasks: TaskTurn[] }
 const unsupported = (reason: string): SessionHistoryUnsupported => ({ supported: false, reason });
 const validTime = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && Number.isFinite(new Date(value).getTime());
 
@@ -125,6 +127,23 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
   }
 
   async readDeliveryState(sessionId: string): Promise<{ cwd: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> }> {
+    const parsed = await this.readParsedSession(sessionId);
+    if (!parsed.cwd) throw new Error("DSH 会话工作目录无法验证");
+    return { cwd: parsed.cwd, sequence: parsed.sequence, presented: parsed.presented };
+  }
+
+  async readTaskState(sessionId: string, after: number, text: string): Promise<DshTaskState> {
+    const parsed = await this.readParsedSession(sessionId);
+    const normalize = (value: string) => value.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " ").trim();
+    const matches = text ? parsed.tasks.filter(task => task.sequence > after && normalize(task.user) === normalize(text)) : [];
+    if (matches.length > 1) throw new Error("DSH 提交后存在重复请求，无法确认原任务结果");
+    const task = matches[0];
+    if (!task) return { sequence: parsed.sequence };
+    const { user: _user, ...result } = task;
+    return { sequence: parsed.sequence, task: result };
+  }
+
+  private async readParsedSession(sessionId: string): Promise<ParsedSession> {
     if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 512) throw new Error("DSH 会话标识无效");
     const root = await this.realRoot();
     if (typeof root !== "string") throw new Error(root.reason);
@@ -132,8 +151,8 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
     const entry = discovered.entries.find(item => item.id === sessionId);
     if (!entry) throw new Error("DSH 会话尚无可读取的持久化日志");
     const parsed = await this.readEntry(root, entry);
-    if (!parsed.complete || !parsed.cwd) throw new Error(parsed.reasons.join("；") || "DSH 会话工作目录无法验证");
-    return { cwd: parsed.cwd, sequence: parsed.sequence, presented: parsed.presented };
+    if (!parsed.complete) throw new Error(parsed.reasons.join("；") || "DSH 会话日志不完整");
+    return parsed;
   }
 
   private async realRoot(): Promise<string | SessionHistoryUnsupported> {
@@ -195,7 +214,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
 
   private async readEntry(root: string, entry: FileEntry): Promise<ParsedSession> {
     const reasons: string[] = [];
-    const fail = (reason: string): ParsedSession => ({ session: { id: entry.id, title: entry.id }, turns: [], complete: false, reasons: [...new Set([...reasons, reason])], sequence: -1, presented: [] });
+    const fail = (reason: string): ParsedSession => ({ session: { id: entry.id, title: entry.id }, turns: [], complete: false, reasons: [...new Set([...reasons, reason])], sequence: -1, presented: [], tasks: [] });
     try {
       if (!await this.inside(root, entry.path)) return fail("DSH 会话日志路径越界或为符号链接");
       const before = await lstat(entry.path);
@@ -219,14 +238,37 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
       if (header.type !== "session" || header.version !== 4 || header.id !== entry.id || !validTime(header.createdAt) || typeof header.isSeeded !== "boolean" || !Number.isSafeInteger(header.delegationDepth) || (header.delegationDepth as number) < 0) return fail("DSH 会话头格式或身份无法验证");
       const turns: SessionHistoryTurn[] = [];
       const presented: Array<{ sequence: number; paths: string[] }> = [];
+      const tasks: TaskTurn[] = [];
+      let turn: number | undefined;
       let complete = true;
       let sequence = -1;
+      let cwd = typeof header.cwd === "string" ? header.cwd : undefined;
       for (let index = 1; index < rows.length; index++) {
         let event: any;
         try { event = JSON.parse(rows[index]); } catch { return fail("DSH 会话日志包含损坏记录"); }
         if (!event || event.seq !== index - 1 || typeof event.type !== "string" || !validTime(event.time) || typeof event.data !== "object" || event.data === null) return fail("DSH 会话事件序号、时间或结构无法验证");
         sequence = event.seq;
         if (!KNOWN_EVENTS.has(event.type) && event.ignorable !== true) { complete = false; reasons.push(`存在未知且不可安全忽略的 DSH 事件：${event.type}`); continue; }
+        if (event.type === "turn/start" || event.type === "turn/end") {
+          if (!Number.isSafeInteger(event.data.turn) || event.data.turn < 1 || (event.type === "turn/end" && typeof event.data.reason?.kind !== "string")) {
+            complete = false; reasons.push("DSH 轮次事件无法验证"); continue;
+          }
+          if (event.type === "turn/start") turn = event.data.turn;
+          else {
+            for (const task of tasks.filter(task => task.turn === event.data.turn)) { task.end = event.data.reason.kind; task.endSequence = sequence; }
+            turn = undefined;
+          }
+          continue;
+        }
+        if (event.type === "working-directory/change") {
+          const next = event.data.cwd;
+          if (typeof next !== "string" || !next.trim() || /[\u0000-\u001f]/.test(next) || !(isAbsolute(next) || win32.isAbsolute(next))) {
+            complete = false; reasons.push("DSH 工作目录切换记录无效"); continue;
+          }
+          // 会话头保留初始目录，后续文件交付必须使用最后一次切换后的目录。
+          cwd = next;
+          continue;
+        }
         if (event.type === "deliverables/presented") {
           const files = event.data.files;
           if (!Array.isArray(files) || files.some((file: any) => !file || typeof file.path !== "string" || !file.path.trim())) {
@@ -243,14 +285,19 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
         const parts: string[] = [];
         for (const block of content) {
           if (!block || typeof block !== "object" || typeof block.type !== "string") { complete = false; reasons.push("部分 DSH 消息包含无法解释的正文块"); continue; }
-          if (block.type === "reasoning" || block.type === "tool-call") continue;
+          if (block.type === "reasoning" || block.type === "tool-call" || (event.type === "user/message" && ["image", "file", "video", "audio"].includes(block.type))) continue;
           if (block.type === "text" && typeof block.text === "string") parts.push(block.text);
           else { complete = false; reasons.push(`DSH ${block.type} 正文块未纳入文本历史读取`); }
         }
         const message = parts.join("\n").trim();
+        if (event.type === "user/message" && message && turn !== undefined && (event.data.source === undefined || event.data.source === "user" || event.data.source?.kind === "user")) {
+          tasks.push({ turn, sequence, user: message, text: "" });
+        } else if (event.type === "assistant/message" && message) {
+          for (const task of tasks.filter(task => task.turn === turn && !task.end && (event.data.turn === undefined || event.data.turn === task.turn))) task.text = message;
+        }
         if (message) turns.push({ id: `${entry.id}:${event.seq}`, role: event.type === "user/message" ? "user" : "assistant", text: message, time: new Date(event.time).toISOString() });
       }
-      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(typeof header.cwd === "string" ? { cwd: header.cwd } : {}), sequence, presented };
+      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(cwd ? { cwd } : {}), sequence, presented, tasks };
     } catch (error) {
       return fail(error instanceof Error && /maximum output length|larger than/.test(error.message) ? "DSH 解压日志超过读取上限" : "DSH 会话日志无法按官方 v4 格式完整解析");
     }

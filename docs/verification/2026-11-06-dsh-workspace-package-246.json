@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-06T06:00:38.335Z",
+  "host": "molian@192.168.31.246",
+  "id": "dsh",
+  "version": "1.0.23",
+  "status": "ready",
+  "transport": "cdp",
+  "port": 9226,
+  "installedDigest": {
+    "files": 17,
+    "sha256": "140643fb2e425570e483dd5be48705a38027ef8e660c1538363ec83773e999c4"
+  },
+  "registryMatched": true,
+  "passed": true
+}
