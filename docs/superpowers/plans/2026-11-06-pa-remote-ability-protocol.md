@@ -12,8 +12,8 @@
 - [x] 修改 `src-ts/plugins/personal-assistant/index.ts`、`tools.ts`、`remote-ability.ts`、`model-client.ts`：复用原生文件与消息端口；空 Provider 名单遵循不额外限制的语义，显式名单继续限制；保留 schema、来源、设备和完整关联字段校验。
 - [x] 修改原有“拒绝需确认契约”的测试，验证请求提交给 Provider 后返回真实待确认状态；AUN 账本接收关联字段及设备匹配的待处理 `ack`，完成必须由最终认证结果证明。
 - [x] 同步配置 schema、插件 README 和模型工具说明；远端目标的协调工具提示引导到 Ability 发现，不再要求创建或绑定远端身份。
-- [x] 运行专项测试、完整 `npm test`（含 `build:packages`）和 `git diff --check`，通过后先提交当前分支。全量 1446 项，1440 通过、6 项既有 Windows 专项跳过、0 失败；PA、AUN 打包预检通过。
-- [ ] 按项目门槛制作并核对隔离候选包，再在 `.246` 验证 PA 发现 WorkBuddy 的真实契约；需要 Owner 批准的请求只报告真实申请状态，不代替用户批准。
+- [x] 运行专项测试、完整 `npm test`（含 `build:packages`）和 `git diff --check`，通过后先提交当前分支。最终全量 1448 项，1442 通过、6 项既有 Windows 专项跳过、0 失败；PA、AUN 打包预检通过。
+- [x] 按项目门槛制作并核对隔离候选包，再在 `.246` 验证 PA 发现 WorkBuddy 的真实契约；需要 Owner 批准的请求只报告真实申请状态，不代替用户批准。最终仅部署 PA 候选，21 个运行包文件匹配；真实 `devproj → pa246 → WorkBuddy/DSH` 的调用与查询均为待确认，Provider 账本交叉核对通过。最终新现场基线的回滚与恢复检查通过，历史失败及并行版本变化见验收记录。
 
 验证限制：`dsh-linux.agentid.cn` 的公开规范索引和旧索引本次 HTTPS 读取均返回 404，不能据此认定其没有在线声明能力。必须以在线发现回复为准；发现无响应与发现结果为空分别报告。真实远端没有发布聊天或任务能力时，不扩展为未经请求的新 Provider 功能。
 

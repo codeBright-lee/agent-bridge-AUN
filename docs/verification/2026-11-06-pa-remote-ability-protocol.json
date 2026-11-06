@@ -1,0 +1,151 @@
+{
+  "date": "2026-11-06",
+  "branch": "feat/personal-assistant-extensions",
+  "sourceCommit": "7618ad43279e1556b749dc8ec4bfe09f6b58caa2",
+  "mocked": false,
+  "tests": {
+    "total": 1448,
+    "passed": 1442,
+    "skipped": 6,
+    "failed": 0,
+    "skipReason": "既有 Windows 专项，当前 Linux 环境跳过",
+    "buildPackages": true,
+    "paPackagePreflight": true,
+    "aunPackagePreflight": true
+  },
+  "candidate": {
+    "name": "agent-bridge-pa",
+    "version": "1.0.14-verify.20261106.7618ad4",
+    "sha256": "dec1e39f5d357249c84c52948f1731588ded1021c2d102be91ac40bfc5f4c771",
+    "integrity": "sha512-X6DIYz8FNOkUHH4a9tmOGvaEq/WuIs8oRqEzfat5W5nVEdkQ5eL5I5N60hAwx09CzMEiFI09Igm22xuvxnGQzg==",
+    "isolatedLoad": true,
+    "matchedRuntimeFiles": 21,
+    "publishedToNpm": false
+  },
+  "peerTest": {
+    "startedAt": "2026-11-06T10:23:56.568Z",
+    "finishedAt": "2026-11-06T10:27:57.496Z",
+    "sourceAid": "devproj.agentid.cn",
+    "targetAid": "pa246.agentid.cn",
+    "encryptedFinalReplies": 4,
+    "actualTools": [
+      "ability_discover",
+      "ability_discover",
+      "ability_discover",
+      "ability_call",
+      "ability_request_get",
+      "ability_discover",
+      "ability_call",
+      "ability_request_get"
+    ],
+    "usedAgentsCall": false,
+    "usedCoordinationDispatch": false
+  },
+  "discovery": [
+    {
+      "providerAid": "dsh-linux.agentid.cn",
+      "requestId": "c-9fcd4ef4-2257-4c60-aa20-ca7e15d36219",
+      "path": "protocol/discover",
+      "response": {
+        "ability_path": "protocol/discover",
+        "call_id": "c-9fcd4ef4-2257-4c60-aa20-ca7e15d36219",
+        "execution_state": "completed",
+        "ok": true,
+        "operation_id": "op-5366c4e8-7a9f-4471-a7b3-a2c567197078",
+        "result": {
+          "capabilities": [],
+          "spec_version": "aid-ability/2"
+        },
+        "role": "result",
+        "type": "ability"
+      },
+      "providerManagement": {
+        "host": "192.168.31.239",
+        "agent": "dsh-chrome",
+        "pluginVersion": "1.0.2",
+        "selected": [],
+        "published": false,
+        "ownerVerified": false,
+        "definitionPaths": ["agent/status/readiness"]
+      }
+    },
+    {
+      "providerAid": "209530905.agentid.cn",
+      "path": "agent/status/readiness",
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "authRequired": true,
+      "requireConfirm": true,
+      "effects": ["state.read"],
+      "allowedModes": ["explicit"]
+    }
+  ],
+  "calls": [
+    {
+      "providerAid": "209530905.agentid.cn",
+      "path": "agent/status/readiness",
+      "requestId": "c-fed8838e-61a9-4e70-83cb-1e1aee83ff6c",
+      "operationId": "op-e399c007-4f48-4e55-b15e-a6ed86b6d6fb",
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "ttlSeconds": 300,
+      "status": "pending",
+      "responseRole": "ack",
+      "executionState": "pending",
+      "resultPresent": false,
+      "providerState": "pending_confirmation",
+      "authenticatedCaller": "pa246.agentid.cn",
+      "originalRequestQueryStatus": "pending"
+    },
+    {
+      "providerAid": "dshfor246.agentid.cn",
+      "path": "agent/status/readiness",
+      "requestId": "c-38d2e5fc-6f0f-4c57-9fd8-a716dbe6b236",
+      "operationId": "op-beeff983-9d3a-4ad5-9aa8-afa0a5f80df1",
+      "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+      "ttlSeconds": 300,
+      "status": "pending",
+      "responseRole": "ack",
+      "executionState": "pending",
+      "resultPresent": false,
+      "providerState": "pending_confirmation",
+      "authenticatedCaller": "pa246.agentid.cn",
+      "originalRequestQueryStatus": "pending"
+    }
+  ],
+  "deployment": {
+    "host": "192.168.31.246",
+    "corePid": 12060,
+    "aunVersion": "1.0.47-verify.20261106.1",
+    "aunPreserved": true,
+    "modelProvider": "claude-cli",
+    "model": "默认模型",
+    "configUnchanged": true,
+    "firstRollbackGuard": {
+      "paRestoredVersion": "1.0.11",
+      "passed": false,
+      "reason": "无关 ZCode 版本从 1.0.16-verify.20261106.1 变为 1.0.16-verify.20261106.2，暂停并只读复核"
+    },
+    "freshBaselineRollback": {
+      "time": "2026-11-06T10:31:35.2696026Z",
+      "passed": true,
+      "paVersion": "1.0.11",
+      "paStatus": "ready",
+      "desktopProcessesKept": true
+    },
+    "finalRestore": {
+      "time": "2026-11-06T10:31:49.5166092Z",
+      "passed": true,
+      "paVersion": "1.0.14-verify.20261106.7618ad4",
+      "paStatus": "ready",
+      "checkedFiles": 21,
+      "desktopProcessesKept": true
+    }
+  },
+  "limitations": [
+    "待确认状态为验收时快照，旧请求可能过期；人工复测应发起新请求",
+    "未代替 Owner 批准，也未验证批准后的业务执行结果",
+    "dsh-linux.agentid.cn 当前未发布能力，插件定义不等于 AID 已发布",
+    "未新增远端聊天或任务执行能力",
+    "未发布 npm；未完成独立子 Agent 审查",
+    "Codex CLI、ChatGPT 的既有 failed 状态不在本次验收通过范围"
+  ]
+}
