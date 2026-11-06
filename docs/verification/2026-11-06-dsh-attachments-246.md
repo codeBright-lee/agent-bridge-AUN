@@ -24,4 +24,21 @@
 - `node scripts/publish-packages.mjs --only=agent-bridge-dsh`：包含 `build:packages` 和 `npm pack --dry-run`，预检通过。
 - 实际打包后在隔离目录安装并加载入口，包清单、插件清单、运行时版本均为 `1.0.28`，配置 schema 可读取。
 - 包完整性：`sha512-5Z+9m/RXJ0VSCffWuhd0QZ0aKKTW32t+n7AgDL/idEiW6zf0ilzfhzAtfiWkpIZbfhcJ216PPzDJQZYBnmVl9Q==`。
-- `git diff --check` 通过。真机验收结果在部署对应提交后补录，当前不能将候选视为已验收版本。
+- `git diff --check` 通过。
+
+## `.246` 真机验收
+
+源码先提交为 `d316d28fca2bd7bd4b5e41317b76fc237635d3ca`，再部署该提交构建的候选包。主机为 `molian@192.168.31.246`，ABWeb 已确认 `dsh@1.0.28` 为 `ready`。直接替换包后重载不会刷新后台保存的清单版本，因此最终使用后台现有的候选包缓存和升级接口完成加载，没有重启桌面或 daemon。
+
+包 SHA256 为 `41490213f926dcafb7336875fa347085a1d65694c371bf8f20e3f87450bfec98`。远端实际安装的 `cdp-client.js` 与本地候选文件摘要均为 `59f32b49e9fb02cfa726a44e812e9bf6a7e764cb0258e4756958317cec4d7046`。
+
+真实加密 AUN 链路为 `devproj.agentid.cn → dshfor246.agentid.cn`；独立话题为 `dsh-attachments-70ae1af3-4c8f-40b4-84cc-af4fe77f577f`，任务会话为 `session-84c83dcd-a898-4eea-a0cc-c678f63eb1de`。以下四步全部通过：
+
+1. 同时传入真实 UTF-8 文本和 PNG。模型从文件读取完整随机码 `CONTENT_e09a51f4-19bc-4ec1-99e9-338457b64cd0`，识别出图片左红、右蓝；文件名未包含这些内容。
+2. 普通对话只回复指定文字，桌面最新用户消息与发送原文严格相等，没有文件回传尾巴。
+3. 生成并 `present` 交付 `验证结果.txt`，通过 AUN 下载实际 151 字节文件，内容含完整校验码；SHA256 为 `bd026112fa48197e6cdd04db4948c7a4d01a79fc30a1d8ea6788515ae3160973`。
+4. 再次传入含空格文件名的文本及图片，在模型执行期间模拟用户切到 `session-0a989fe8-105f-4153-b88d-75570b560779`。插件按原任务日志回传 `后台结果.txt`，下载 151 字节并核对校验码，SHA256 为 `12c8ca8d4a006cbf9a7dc5eea71db37a69543c619dde4e3f421b02de9cae7d33`。完成后桌面仍停留在用户选择的会话，没有切回。原工作区文件仍存在。
+
+验收脚本按 AUN `message_id` 去除重复投递，并检查输入/输出附件、加密回包、下载内容和实际桌面会话。初次测试脚本误收了同话题旧回包，修正匹配后重新完成以上全部步骤。
+
+本轮没有发布 npm、创建正式发布标签或升级其它主机。原插件包备份位于 `C:\Users\molian\AppData\Local\Temp\dsh-before-1.0.28-20261106180320`；需要回滚时，先确认没有活动任务，再恢复备份并通过后台升级流程重新加载。
