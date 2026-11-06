@@ -94,6 +94,21 @@ test("短等待返回真实业务回包，SDK同步回执的completed不能冒�
   } finally { await f.cleanup(); }
 });
 
+test("Ability ack 落账为待处理，最终 result 才能完成请求", async () => {
+  const f = await fixture();
+  try {
+    await f.store.send(input, async () => ({}));
+    const ack = { type: "ability", role: "ack", call_id: call.call_id, operation_id: call.operation_id, ability_path: call.ability_path, definition_id: call.definition_id, execution_state: "pending" };
+    assert.equal(await f.store.accept(input.selfAid, event(ack)), true);
+    const pending = await f.store.query({ ...input, requestId: call.call_id });
+    assert.equal(pending.status, "pending");
+    assert.equal(pending.response?.role, "ack");
+    assert.equal(await f.store.accept(input.selfAid, event({ ...ack, execution_state: "succeeded" })), false);
+    assert.equal(await f.store.accept(input.selfAid, event()), true);
+    assert.equal((await f.store.query({ ...input, requestId: call.call_id })).status, "completed");
+  } finally { await f.cleanup(); }
+});
+
 test("账本总字节预算超限时拒绝新发送并保留已有记录", async () => {
   const f = await fixture();
   try {

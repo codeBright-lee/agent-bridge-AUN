@@ -47,8 +47,8 @@ try {
       const payload = message.payload;
       const outputs = await downloadAunAttachments(client, (payload.attachments ?? []).map(parseAunAttachment));
       const text = String(payload.text ?? "");
-      textMarkerReturned ||= text.includes(marker);
-      evidence.replies.push({ id, type: payload.type, textMarkerReturned: text.includes(marker), receivedAt: new Date().toISOString(), attachments: outputs.map(describe) });
+      textMarkerReturned ||= payload.type === "text" && text.includes(marker);
+      evidence.replies.push({ id, type: payload.type, textMarkerReturned: payload.type === "text" && text.includes(marker), receivedAt: new Date().toISOString(), attachments: outputs.map(describe) });
       for (const item of outputs) {
         if (item.filename !== "读写结果.txt") continue;
         assert.equal(payload.type, "file", "AUN 消息类型必须是普通文件");
@@ -70,11 +70,12 @@ try {
   await save();
   console.log(JSON.stringify({ event: "已发送普通文件", peer, target, thread, resultPath: join(directory, "result.json") }));
   const deadline = Date.now() + 240_000;
-  while (Date.now() < deadline && !verified && !failure) await new Promise((resolve) => setTimeout(resolve, 1000));
+  while (Date.now() < deadline && !(verified && textMarkerReturned) && !failure) await new Promise((resolve) => setTimeout(resolve, 1000));
   accepting = false;
   await queue;
   if (failure) throw failure;
   assert.ok(verified, "未收到字节校验通过的新建文件附件，未自动重发或重启服务");
+  assert.ok(textMarkerReturned, "未收到含正确校验串的独立正文，文件卡片内的文字不能替代聊天正文");
   // 新文件完整包含仅在输入附件中的随机串与中文文本，可独立证明读取和写入。
   evidence.passed = true;
   evidence.textMarkerReturned = textMarkerReturned;
