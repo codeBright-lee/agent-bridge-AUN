@@ -35,3 +35,7 @@
 然后向豆包发送 `/skill run daily-summary 整理今天的工作`。也可在 daemon 停止后修改其状态目录内的 `doubao/config.json`，保留已有其他配置，再启动 daemon。状态目录由 `AGENT_BRIDGE_STATE_DIR` 指定；未设置时为 `$APPDATA/agent-bridge/state`，`APPDATA` 未设置时为 `~/.agent-bridge/agent-bridge/state`。
 
 个人助理可用 `/assistant skill share <id>` 将技能导出到管理员配置的目录，再把 `skillDirs` 指向该目录。也可将 Claude Code、Codex、Hermes 等客户端的技能目录加入 `skillDirs`。豆包桥接不会替客户端安装技能或触发其自动发现；各客户端仍需按自己的规则管理技能搜索路径和重载。模型来源接口与豆包普通任务入口隔离，不会处理 `/skill run`。
+
+## 远端任务 Ability
+
+声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。

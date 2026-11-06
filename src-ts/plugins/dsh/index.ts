@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
@@ -36,7 +37,7 @@ type DshPluginContext = {
 
 export class DshPlugin {
   readonly manifest: typeof dshManifest;
-  readonly abilities = createDshAbilities(() => this.health());
+  readonly abilities = [...createDshAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
   get modelProvider() { return this.options.modelProvider === false ? undefined : { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) }; }
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
@@ -174,6 +175,7 @@ export class DshPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
+      request.signal?.throwIfAborted();
       await this.ensureConnected();
       this.activeRequests++;
       try {
@@ -195,6 +197,7 @@ export class DshPlugin {
           sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
         }
         await this.desktopSelection?.start(request.sessionId?.trim() || sessionId, sessionId);
+        request.signal?.throwIfAborted();
         try {
           // 网页插件没有持久化会话日志，不能探测本地附件交付状态。
           const clientRequest = this.options.sessionHistory === false ? { ...request, attachmentOutput: false } : request;

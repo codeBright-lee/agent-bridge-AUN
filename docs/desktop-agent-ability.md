@@ -8,7 +8,17 @@
 
 该 handler 读取插件健康状态，不发送聊天消息，不启动或重启桌面程序。AUN 只从当前绑定且已就绪的插件取得可发布定义；离线状态不能据此推断为可远程调用。
 
-普通聊天、生成图片、视频或文档继续走插件已有的自然语言任务入口，个人助理使用现有 `agents_call`。它们不会因注册了 readiness 就自动成为独立的机器 Ability；新增机器接口须提供真实 handler、准确的参数/结果与副作用声明，再分别验证桌面执行和附件交付。
+七个桌面插件以及 Claude CLI、Codex CLI 还声明了 `agent/task/run`，复用各自真实的大模型任务入口。参数示例：
+
+```json
+{"task":"查询上海明天天气，说明日期与信息来源；无法联网请如实说明。"}
+```
+
+任务必须为 1 至 20,000 字符的非空文字，结果为 `{"text":"目标 Agent 的实际回复"}`，文字最多 60,000 字符。每次调用使用独立新会话，不接受已有会话 ID、工作目录、模型配置或核心管理权限。当前传输不能提供隔离会话时明确拒绝；不会退回桌面旧会话。ChatGPT 的任务正文不会被当作本机会话列表或切换快捷命令。
+
+任务可能调用目标 Agent 已有的工具、读写文件、访问网络或执行代码，契约按这些风险声明 `effects`，继续要求 Owner 验证、选择发布和逐次确认。`completed` 表示后端已返回结果；天气是否联网、信息是否准确仍以实际回复为准，接口不会凭空增加目标模型没有的功能。Claude CLI、Codex CLI 仅声明任务能力，不声明桌面 readiness。
+
+**本期 Ability 只交付文字**，不接受或传输图片、文件等二进制附件。若后端仍返回附件，结果含 `attachments_omitted` 数量，文字明确提示“附件尚未通过本次 Ability 交付”；不会返回本地路径或声称附件已送达。原有普通聊天的图文附件入口继续可用，本机调用也仍可用 `agents_call`。扩展专用图文接口须另行验证桌面执行和附件交付。
 
 ## 为各插件增加能力
 
@@ -49,13 +59,13 @@ src-ts/plugins/<plugin>/ability/
 3. 执行 `npm test`、`npm run build:packages`，按工程发布门槛验证并更新对应插件包。
 4. 插件升级或安全重载后，由 AUN Owner 明确选择并发布。源码生成和启用都不会自动公开能力。
 
-DSH Chrome 只复用 DSH 的 readiness 实现，维护自己的生成清单，不暴露 DSH 桌面版新增的扩展项。WorkBuddy 的清单 schema 和原有注册行为保持兼容。
+DSH Chrome 复用 DSH 的 readiness 和共享任务实现，维护自己的生成清单，不暴露 DSH 桌面版新增的扩展项。共享任务 handler 在插件实例上追加，生成注册表只维护扩展项。WorkBuddy 的清单 schema 和原有注册行为保持兼容。
 
 ## 通过 AUN 发布并让 Peer 发现
 
 1. 在 ABWeb → Channel 设置 → AUN 中，将 Provider AID 关联到目标桌面插件，确认插件与 AID 就绪。
-2. 在“Agent 能力发布”中为该 Provider 填写宿主委托 Owner，点击“发送 Owner 验证”。Owner 在自己的 AUN 会话回复收到的完整 `/ability-owner` 指令；不要自行构造挑战值。
-3. Owner 验证完成后，选择要公开的能力并“保存发布”。AUN 使用自身 SDK 上传不可变 L3，再更新规范 L1；无需 `ec` 命令，也不上传 handler 源码。
+2. 在“Agent 能力发布”中为该 Provider 填写宿主委托 Owner，点击“发送 Owner 验证”。Owner 在自己的 AUN 会话按实际收到的通知回复（新版本为“确认”，旧版本可能要求完整 `/ability-owner` 指令），不要自行构造挑战值。
+3. Owner 验证完成后，选择要公开的能力（远端执行任务需勾选 `agent/task/run`）并“保存发布”。AUN 使用自身 SDK 上传不可变 L3，再更新规范 L1；无需 `ec` 命令，也不上传 handler 源码。升级不会自动替 Owner 扩大发布范围。
 4. 独立 Peer 从 `<provider-aid>:/.well-known/ability/index.json` 发现能力，按 `detail_ref` 读取 L3 并校验契约，再进行在线发现和加密 Ability 调用。
 5. 在“待确认能力调用”中逐项核对并批准；Peer 收到关联 ID、契约和结果一致的成功回包后，才算真实调用成功。
 
@@ -68,4 +78,4 @@ FS 路径由既有 AUN 发布端生成：
 
 `/.well-known` 提供发现入口，`definition_id` 标识精确契约，本地 `generated` 目录不参与远端寻址。模板生成不等于 FS 已发布，公开索引可读也不等于调用已获授权。普通聊天白名单留空接受全部，不会替代能力发布授权和逐次确认。
 
-本次沿用 WorkBuddy 已有的机器能力入口；公开 `skill.md`、个人助理直接执行需确认的远端 Ability，仍按既有设计单独推进。不能把本机注册或构建测试当作 Peer 已收到结果。
+PA 可用 `ability_discover(providerAid)` 发现所选能力，再用 `ability_call(providerAid, path="agent/task/run", params={"task":"…"})` 提交请求。无需将远端 AID 绑成本机 Agent。`pending` 表示等待 Provider 的 Owner 批准，不能当作执行结果；真实验收须收到同一次调用的最终回包。实施步骤见[任务能力计划](superpowers/plans/2026-11-06-agent-task-ability.md)。

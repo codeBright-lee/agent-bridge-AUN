@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -19,7 +20,7 @@ export interface ZcodePluginOptions { client?: WorkbuddyClient; cdpPort?: number
 
 export class ZcodePlugin {
   readonly manifest = zcodeManifest;
-  readonly abilities = createZcodeAbilities(() => this.health());
+  readonly abilities = [...createZcodeAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
   private delegate?: WorkbuddyPlugin;
   private process?: ManagedDesktopProcess;
 

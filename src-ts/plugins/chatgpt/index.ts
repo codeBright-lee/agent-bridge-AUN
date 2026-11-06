@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash } from "node:crypto";
 import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQuery, SessionHistoryPage, SessionHistoryReadPage, SessionHistorySession } from "../../session-history";
@@ -31,7 +32,7 @@ function port(value: unknown, fallback: number): number {
 
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
-  readonly abilities = createChatgptAbilities(() => this.health());
+  readonly abilities = [...createChatgptAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
   get modelProvider() {
     if (!this.client?.createSession || !this.client.listSessions || !this.client.activeSession || !this.client.switchSession || !this.store) return undefined;
     return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };
@@ -223,20 +224,25 @@ export class ChatgptPlugin {
     const sessionId = request.sessionId?.trim();
     if (!sessionId) throw new Error("ChatGPT 新会话缺少 sessionId");
     if (!this.client?.createSession || !this.client.listSessions || !this.store) throw new Error("ChatGPT 当前传输不支持新建会话");
-    const run = this.enqueue(async () => {
-      const existing = new Set((await this.client!.listSessions!()).map(item => JSON.stringify([item.host, item.id])));
-      const created = await this.client!.createSession!(request.name);
-      if (created) {
-        this.store!.remember(created, "", "");
-        this.store!.bindings[sessionId] = created;
-      } else {
-        delete this.store!.bindings[sessionId];
-        this.store!.pendingBindings[sessionId] = [...existing];
-      }
-      this.persist();
+    return this.enqueue(async () => {
+      await this.createSession(sessionId, request.name);
       return { text: "ChatGPT 已创建新会话", sessionId };
     });
-    return run;
+  }
+
+  private async createSession(sessionId: string, name?: string): Promise<void> {
+    if (!this.client?.createSession || !this.client.listSessions || !this.store) throw new Error("ChatGPT 当前传输不支持隔离任务会话");
+    const existing = new Set((await this.client.listSessions()).map(item => JSON.stringify([item.host, item.id])));
+    const created = await this.client.createSession(name);
+    if (created) {
+      this.store.remember(created, "", "");
+      this.store.bindings[sessionId] = created;
+      delete this.store.pendingBindings[sessionId];
+    } else {
+      delete this.store.bindings[sessionId];
+      this.store.pendingBindings[sessionId] = [...existing];
+    }
+    this.persist();
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -344,10 +350,17 @@ export class ChatgptPlugin {
   }
 
   private async run(request: AgentRequest, modelRequest = false): Promise<string | AgentResponse> {
+    request.signal?.throwIfAborted();
+    if (request.newSession) {
+      if (!request.sessionId) throw new Error("ChatGPT 隔离任务缺少会话标识");
+      await this.createSession(request.sessionId);
+      request.signal?.throwIfAborted();
+    }
     const store = this.store!;
     const text = request.task.trim();
-    const refresh = !modelRequest && /^(?:刷新最近任务|刷新任务列表|刷新最近会话)$/.test(text);
-    const listing = !modelRequest && /^(?:最近任务|列出最近会话|有哪些已保存的 ChatGPT 任务)[？?。]?$/.test(text);
+    const commands = !modelRequest && !request.newSession;
+    const refresh = commands && /^(?:刷新最近任务|刷新任务列表|刷新最近会话)$/.test(text);
+    const listing = commands && /^(?:最近任务|列出最近会话|有哪些已保存的 ChatGPT 任务)[？?。]?$/.test(text);
     if (refresh || listing) {
       if (refresh || !store.fresh()) {
         try { await this.synchronize(); }
@@ -360,7 +373,7 @@ export class ChatgptPlugin {
     }
     const explicit = text.match(/^切换会话\s*[:：]\s*([^；;\n]+)(?:[；;\n]\s*([\s\S]+))?$/);
     const natural = text.match(/^(?:继续处理|接着处理|继续任务|切换到)\s*(.+?)[。]?$/);
-    const query = modelRequest ? undefined : explicit?.[1].trim() ?? natural?.[1].trim();
+    const query = commands ? explicit?.[1].trim() ?? natural?.[1].trim() : undefined;
     let selected: ChatgptSession | undefined;
     if (query) {
       if (!store.fresh()) await this.synchronize();
@@ -382,7 +395,7 @@ export class ChatgptPlugin {
       await (this.reconnect?.() ?? this.client!.connect());
     }
     selected ??= await this.client!.activeSession?.();
-    const message = (modelRequest ? undefined : explicit?.[2]?.trim()) || request.task;
+    const message = (commands ? explicit?.[2]?.trim() : undefined) || request.task;
     const reply = await this.client!.direct(message, request.timeoutMs, request.attachments, request.signal, modelRequest);
     const baseline = request.sessionId ? store.pendingBindings[request.sessionId] : undefined;
     if (baseline) {
