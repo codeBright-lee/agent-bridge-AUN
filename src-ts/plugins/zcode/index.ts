@@ -10,7 +10,7 @@ import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, termin
 import { createZcodeAbilities } from "./ability";
 
 export const zcodeManifest = {
-  id: "zcode", version: "1.0.16-verify.20261106.1", displayName: "ZCode", type: "agent" as const,
+  id: "zcode", version: "1.0.16-verify.20261106.2", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };

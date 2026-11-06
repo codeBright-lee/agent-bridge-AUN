@@ -10,9 +10,21 @@ import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import type { AgentAttachment } from "../src-ts/agent";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES } from "../src-ts/attachments";
 
+test("ZCode 从当前助手行读取完整 Markdown，保留代码块和表格且不读取其它行或工具内容", async () => {
+  const markdown = "分析如下：\n\n```\nFILE_READ_完整校验串\n```\n\n| 项目 | 结果 |\n| --- | --- |\n| 正文 | 完整 |";
+  for (const [rowId, kind, expected] of [[3, "assistantText", markdown], [2, "assistantText", "text"], [3, "tool", "text"]] as const) {
+    const { page, internal } = fixture();
+    page.rows = [{ id: "3", role: "assistant", text: "text" }];
+    page.assistantSource = { rowId, kind, text: markdown };
+    const snapshot = await internal.evaluate(zcodeSnapshotScript);
+    assert.equal(snapshot.rows[0].text, expected);
+  }
+});
+
 function fixture(timeoutMs = 50) {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
-  const page = { renderedUser: undefined as string | undefined, draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, files: {} as Record<string, Array<{ path: string; remote?: string; plain?: boolean }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
+  const assistant = { assistantSource: undefined as { rowId: number; kind: string; text: string } | undefined };
+  const page = { ...assistant, renderedUser: undefined as string | undefined, draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, files: {} as Record<string, Array<{ path: string; remote?: string; plain?: boolean }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
   const uploads: Array<{ id: string; filename: string; status: string }> = [];
   const delivered: Array<{ path: string; data: Buffer }> = [];
@@ -40,7 +52,7 @@ function fixture(timeoutMs = 50) {
   }
   const content = (text: string, rowId?: string, user = false) => ({
     innerText: user && page.renderedUser !== undefined ? page.renderedUser : text,
-    ...(user ? { __reactFiber_test: { memoizedProps: { rowId, contentText: text } } } : {}),
+    ...(user ? { __reactFiber_test: { memoizedProps: { rowId, contentText: text } } } : page.assistantSource ? { __reactFiber_test: { memoizedProps: { row: page.assistantSource, copyText: "其它行的回复内容" } } } : {}),
     querySelectorAll: (query: string) => query.includes("data-markdown-image") ? (page.images[rowId ?? ""] ?? []).map(image => ({
       getAttribute: (name: string) => name === "src" ? image.src : null,
       closest: () => ({ getAttribute: (name: string) => name === "title" ? image.title ?? null : null }),

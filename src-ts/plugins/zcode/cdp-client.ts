@@ -48,9 +48,12 @@ export const zcodeSnapshotScript = `(() => {
     const content = user || assistant;
     const id = row.getAttribute('data-row-id');
     let text = content ? content.innerText.trim() : '';
-    if (user && id) {
-      for (let fiber = user[Object.keys(user).find(key => key.startsWith('__reactFiber'))]; fiber; fiber = fiber.return) {
-        if (String(fiber.memoizedProps?.rowId) === id && typeof fiber.memoizedProps?.contentText === 'string') { text = fiber.memoizedProps.contentText.trim(); break; }
+    if (content && id) {
+      for (let fiber = content[Object.keys(content).find(key => key.startsWith('__reactFiber'))]; fiber; fiber = fiber.return) {
+        if (user && String(fiber.memoizedProps?.rowId) === id && typeof fiber.memoizedProps?.contentText === 'string') { text = fiber.memoizedProps.contentText.trim(); break; }
+        const source = fiber.memoizedProps?.row;
+        // 代码块可能只渲染语言标签，从同一助手行取 Markdown 原文，避免遗漏正文。
+        if (assistant && String(source?.rowId) === id && source.kind === 'assistantText' && typeof source.text === 'string') { text = source.text.trim(); break; }
       }
     }
     return content && id ? [{ id, role: user ? 'user' : 'assistant', text,
