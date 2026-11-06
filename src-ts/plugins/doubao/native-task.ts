@@ -1,15 +1,27 @@
 // shortcut: 依赖桌面端原生模块导出，豆包升级接口后需重新校验；接口缺失时拒绝发送。
 export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getRequestUrl) => {
+  const waiting = window.__mab_doubao_question;
+  if (waiting && !window.__mab_doubao_controller?.signal.aborted) {
+    window.__mab_doubao_result = null;
+    window.__mab_doubao_request_id = body.option.unique_key;
+    waiting.resume(body).catch(error => {
+      window.__mab_doubao_result = JSON.stringify({ failed: true, requestId: body.option.unique_key, reason: error?.message || String(error) });
+    });
+    return;
+  }
   window.__mab_doubao_controller?.abort();
   const controller = new AbortController();
   window.__mab_doubao_controller = controller;
   window.__mab_doubao_read_artifacts = undefined;
   window.__mab_doubao_request_id = body.option.unique_key;
   let progressSequence = 0;
+  let activeRequestId = body.option.unique_key;
   window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: progressSequence };
   window.__mab_doubao_result = null;
   const finish = result => {
-    if (window.__mab_doubao_controller === controller) window.__mab_doubao_result = JSON.stringify(result);
+    if (window.__mab_doubao_controller !== controller) return;
+    if (!result.waitingForInput && window.__mab_doubao_question?.controller === controller) window.__mab_doubao_question = undefined;
+    window.__mab_doubao_result = JSON.stringify({ ...result, requestId: activeRequestId });
   };
   (async () => {
     window.__mab_doubao_request_url = getRequestUrl().href;
@@ -112,7 +124,46 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     controller.signal.addEventListener('abort', () => { Promise.resolve().then(() => handle.cancel()).catch(() => {}); }, { once: true });
     const localIds = new Set(body.messages.map(item => item.local_message_id)), replies = new Map();
     const questionIds = new Set(), messageIds = new Set();
+    const submittedQuestions = new Set();
     let expectVideo = false, conversationId = body.client_meta.conversation_id;
+    const ask = block => {
+      const question = block.content?.interaction_ask_block;
+      if (question?.status !== 1 || question.quick_reply_scene || !question.clarify_id || !Array.isArray(question.questions) || !question.questions.length || submittedQuestions.has(question.clarify_id)) return;
+      if (window.__mab_doubao_question?.id === question.clarify_id) return;
+      let index = 0, unknownSubmission = false;
+      const answers = new Map();
+      const show = () => {
+        const current = question.questions[index];
+        const options = (current.options || []).map((option, i) => (i + 1) + '. ' + option.label + (option.description ? '：' + option.description : ''));
+        finish({ ok: true, waitingForInput: true, conversationId, reply: [current.title, ...options].filter(Boolean).join('\n') });
+      };
+      const pending = { id: question.clarify_id, controller, async resume(next) {
+        if (next.client_meta.conversation_id !== conversationId) throw Error('豆包原任务正在等待另一会话的用户回答，未取消或发送新任务');
+        if (unknownSubmission) throw Error('豆包上次回答的提交状态未知，请在原桌面确认，未重复提交');
+        activeRequestId = next.option.unique_key;
+        if (next.messages.some(message => message.content_block.some(block => block.block_type !== 10000))) throw Error('请先用文字回答当前问题，附件未提交');
+        const text = readTexts(next.messages.map(message => message.content_block)).join('\n').trim();
+        const current = question.questions[index], options = current.options || [];
+        const selected = options.find(option => option.label === text) || (/^[1-9]\d*$/.test(text) ? options[Number(text) - 1] : undefined);
+        let answer;
+        if (selected && (!selected.action_type || selected.action_type === 0)) answer = { status: 2, selected_option_ids: [selected.option_id], question_id: current.question_id };
+        else if (text && (current.type === 3 || current.question_capability?.allow_text === true)) answer = { status: 2, selected_option_ids: [], capability_answer: { text }, question_id: current.question_id };
+        if (!answer) { show(); return; }
+        answers.set(current.question_id, answer);
+        if (index + 1 < question.questions.length) { index++; show(); return; }
+        const result = { ...question, status: 2, questions: question.questions.map(item => ({ ...item, answer: answers.get(item.question_id) })) };
+        const submit = only(load('Interaction submit receipt timed out'), value => value.constructor.name === 'AsyncFunction');
+        unknownSubmission = true;
+        const receipt = await submit({ interactionId: question.clarify_id, payload: { kind: 'interaction-ask-block', cancelled: false, interactionAskBlockJson: JSON.stringify(result) } });
+        if (!receipt?.accepted) { unknownSubmission = false; throw Error('豆包未接受本次回答，原任务仍在等待'); }
+        submittedQuestions.add(question.clarify_id);
+        if (window.__mab_doubao_question === pending) window.__mab_doubao_question = undefined;
+        // 与桌面一致：本地交互收据确认后同步服务端，不把同步失败当成可重发的回答。
+        Promise.resolve().then(() => named('officeToolLocalhubFacadeApiService').AGWUploadAskHumanResult({ ask_human_result: { tool_call_id: question.clarify_id, InteractionAsk: { interaction_ask_block_json: JSON.stringify(result) } } })).catch(() => {});
+      } };
+      window.__mab_doubao_question = pending;
+      show();
+    };
     const collect = message => {
       const statuses = Object.values(message.final_status || {});
       if (statuses.some(status => ['Broken', 'CancelError', 'Cancelled', 'Canceled'].includes(status))) throw Error('豆包本地电脑任务已中止');
@@ -122,9 +173,10 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         messageIds.add(message.message_id);
         replies.set(message.message_id, message.content_blocks_v2 || message.content_blocks || message.content_block || []);
       }
+      for (const block of message.content_blocks_v2 || message.content_blocks || message.content_block || []) ask(block);
     };
     for await (const message of handle.subscribe()) {
-      if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: body.option.unique_key, sequence: ++progressSequence };
+      if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: activeRequestId, sequence: ++progressSequence };
       if (message.conversation_id) conversationId = message.conversation_id;
       if (localIds.has(message.local_message_id) || localIds.has(message.unique_id)) {
         if (message.error_details?.has_error) throw Error('豆包本地电脑任务发送失败');
@@ -141,7 +193,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     // 异步媒体按本轮引用读取原生消息列表，不依赖人工当前打开的会话。
     if (window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
     window.__mab_doubao_read_artifacts = async requestId => {
-      if (requestId !== body.option.unique_key || window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
+      if (requestId !== activeRequestId || window.__mab_doubao_controller !== controller) throw Error('豆包本地电脑原任务上下文已变化');
       controller.signal.throwIfAborted();
       if (typeof messageService.fetchAndUpdateMessageList !== 'function') throw Error('豆包本地电脑异步产物读取接口不可用');
       const page = await messageService.fetchAndUpdateMessageList({ conversationId, options: { limit: 50 } });

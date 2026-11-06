@@ -1,7 +1,8 @@
 import { randomUUID, createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import { extname, isAbsolute, normalize } from "node:path";
+import { lstat, open, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, isAbsolute, normalize, join } from "node:path";
 import { AgentOperationError, type AgentRequest, type AgentResponse, type AgentAttachment } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { formatInteraction, interactionChoice, type WorkbuddyClient } from "../workbuddy/cdp-client";
@@ -16,6 +17,7 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 
 type Snapshot = {
   sessionId?: string; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
+  attachments: Array<{ id: string | null; filename: string | null; status: string | null }>;
   completed: boolean;
   interaction?: Interaction;
   rows: Array<{ id: string; role: "user" | "assistant"; text: string; finished?: boolean }>;
@@ -46,9 +48,12 @@ export const zcodeSnapshotScript = `(() => {
     const content = user || assistant;
     const id = row.getAttribute('data-row-id');
     let text = content ? content.innerText.trim() : '';
-    if (user && id) {
-      for (let fiber = user[Object.keys(user).find(key => key.startsWith('__reactFiber'))]; fiber; fiber = fiber.return) {
-        if (String(fiber.memoizedProps?.rowId) === id && typeof fiber.memoizedProps?.contentText === 'string') { text = fiber.memoizedProps.contentText.trim(); break; }
+    if (content && id) {
+      for (let fiber = content[Object.keys(content).find(key => key.startsWith('__reactFiber'))]; fiber; fiber = fiber.return) {
+        if (user && String(fiber.memoizedProps?.rowId) === id && typeof fiber.memoizedProps?.contentText === 'string') { text = fiber.memoizedProps.contentText.trim(); break; }
+        const source = fiber.memoizedProps?.row;
+        // 代码块可能只渲染语言标签，从同一助手行取 Markdown 原文，避免遗漏正文。
+        if (assistant && String(source?.rowId) === id && source.kind === 'assistantText' && typeof source.text === 'string') { text = source.text.trim(); break; }
       }
     }
     return content && id ? [{ id, role: user ? 'user' : 'assistant', text,
@@ -57,6 +62,9 @@ export const zcodeSnapshotScript = `(() => {
   return {
     sessionId: id && id !== 'draft' ? id : undefined,
     editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
+    attachments: [...(root?.querySelectorAll('[data-composer-attachment-kind]') || [])].map(node => ({
+      id: node.getAttribute('data-testid'), filename: node.querySelector('[title]')?.getAttribute('title') || node.querySelector('img[alt]')?.getAttribute('alt') || null, status: node.getAttribute('data-upload-status'),
+    })),
     running: running === 'true' || Boolean(root?.querySelector(${JSON.stringify(busySelector)})),
     send: Boolean(root?.querySelector(${JSON.stringify(sendSelector)})),
     error: error?.innerText.trim() || '', errorId: error ? (error.__agentBridgeErrorId ??= crypto.randomUUID()) : undefined, rows,
@@ -101,21 +109,24 @@ export const zcodeReplyArtifactsScript = `(expected, rowId) => {
 }`;
 
 type Pending = { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout };
-export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
+export interface ZcodeCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch; attachmentDirectory?: string }
 
 export class ZcodeCdpClient implements WorkbuddyClient {
+  readonly attachmentInput = true;
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
   private port: number;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly attachmentDirectory: string;
   private pendingInteraction?: { interaction: Interaction; turn: Turn };
 
   constructor(options: ZcodeCdpOptions = {}) {
     this.port = options.port ?? 9231;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.attachmentDirectory = options.attachmentDirectory ?? tmpdir();
   }
   setPort(port: number): void { this.port = port; }
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
@@ -196,11 +207,12 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     let stage = "准备 ZCode 桌面任务";
     try {
       if (typeof request.task !== "string" || !request.task.trim()) throw new Error("ZCode 消息不能为空");
-      if (request.attachments?.length) throw new Error("ZCode 当前仅支持文本消息");
+      validateAttachments(request.attachments);
       if (expert) throw new Error("ZCode 当前不支持 WorkBuddy 专家选择");
       request.signal?.throwIfAborted();
       if (this.pendingInteraction) {
         stage = "确认 ZCode 权限选择";
+        if (request.attachments?.length) throw new Error("ZCode 正在等待权限选择，请先处理原任务，再发送新附件");
         if (this.pendingInteraction.turn.sessionId !== request.sessionId) throw new Error("ZCode 正在等待另一个会话的选择");
         return await this.continueInteraction(request, expectedConversationId);
       }
@@ -210,16 +222,20 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       this.assertIdle(before);
       if (expectedConversationId !== undefined && (before.sessionId ?? null) !== expectedConversationId) throw new Error("ZCode 桌面任务已切换，与逻辑会话预期任务不符，未输入消息");
       const beforeIds = before.rows.map(row => row.id);
+      stage = "准备 ZCode 附件";
+      const attachments = request.attachments?.length ? await this.injectAttachments(request.attachments, before, request.signal) : [];
       stage = "填写 ZCode 输入框";
       await this.evaluate(`document.querySelector(${JSON.stringify(paneSelector)}).querySelector(${JSON.stringify(editorSelector)}).focus()`);
       await this.cdp("Input.insertText", { text: request.task });
       const filled = await this.snapshot();
-      if (filled.draft !== request.task.trim() || filled.sessionId !== before.sessionId) throw new Error("ZCode 输入内容或任务校验失败，未发送消息");
+      if (filled.draft !== request.task.trim() || filled.sessionId !== before.sessionId || JSON.stringify(filled.attachments) !== JSON.stringify(attachments)) throw new Error("ZCode 输入内容、附件或任务校验失败，未发送消息");
       request.signal?.throwIfAborted();
       stage = "向 ZCode 提交任务（尚未确认发送，请勿重复提交）";
       await this.waitFor(async () => Boolean(await this.evaluate(`(() => { const root = document.querySelector(${JSON.stringify(paneSelector)}); const button = root?.querySelector(${JSON.stringify(sendSelector)}); return button && !button.disabled; })()`)), "ZCode 发送按钮未就绪", request.signal);
       request.signal?.throwIfAborted();
       const sent = await this.evaluate(`(() => {
+        const state = ${zcodeSnapshotScript};
+        if (JSON.stringify(state.attachments) !== ${JSON.stringify(JSON.stringify(attachments))}) return false;
         const root = document.querySelector(${JSON.stringify(paneSelector)});
         const editor = root?.querySelector(${JSON.stringify(editorSelector)});
         const button = root?.querySelector(${JSON.stringify(sendSelector)});
@@ -328,8 +344,44 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     // 旧轮次的错误横幅不阻止用户重试，本轮错误在提交后回传。
     if (!state.editor) throw new Error("ZCode 输入框未就绪，请先登录并打开主任务页面");
     if (state.draft) throw new Error("ZCode 有未发送的用户草稿，请先在桌面处理");
+    if (state.attachments.length) throw new Error("ZCode 有未发送的附件草稿，请先在桌面处理");
     if (state.interaction) throw new Error("ZCode 正在等待权限确认，请先处理原任务的选择");
     if (state.running) throw new Error("ZCode 正在生成回复，请等待当前任务结束");
+  }
+  private async injectAttachments(items: readonly AgentAttachment[], before: Snapshot, signal?: AbortSignal): Promise<Snapshot["attachments"]> {
+    await mkdir(this.attachmentDirectory, { recursive: true, mode: 0o700 });
+    const directory = await mkdtemp(join(this.attachmentDirectory, "agent-bridge-zcode-"));
+    let handedOff = false;
+    try {
+      const files: string[] = [];
+      for (const [index, item] of items.entries()) {
+        signal?.throwIfAborted();
+        const folder = join(directory, String(index));
+        await mkdir(folder, { mode: 0o700 });
+        const path = join(folder, attachmentFilename(item.filename));
+        await writeFile(path, item.data, { mode: 0o600, flag: "wx" });
+        files.push(path);
+      }
+      const { root } = await this.cdp("DOM.getDocument");
+      const { nodeId } = await this.cdp("DOM.querySelector", { nodeId: root.nodeId, selector: `${paneSelector} [data-testid="v4-composer"] input[type="file"]` });
+      if (!nodeId) throw new Error("ZCode 原生附件控件未找到");
+      const current = await this.snapshot();
+      this.assertIdle(current);
+      if (current.sessionId !== before.sessionId) throw new Error("ZCode 附件上传前任务已变化，未输入附件");
+      signal?.throwIfAborted();
+      // 本地 ZCode 会持久引用原文件，交给控件后保留文件，供权限续聊和历史任务读取。
+      handedOff = true;
+      await this.cdp("DOM.setFileInputFiles", { nodeId, files });
+      let attachments: Snapshot["attachments"] = [];
+      await this.waitFor(async () => {
+        const state = await this.snapshot();
+        if (state.sessionId !== before.sessionId || state.draft || state.running || state.interaction) throw new Error("ZCode 附件上传时任务或草稿已变化，未发送消息");
+        attachments = state.attachments;
+        if (attachments.some(item => item.status === "failed")) throw new Error("ZCode 附件上传失败，未发送消息");
+        return attachments.length === items.length && attachments.every((item, index) => item.status === "ready" && item.filename === attachmentFilename(items[index].filename));
+      }, "ZCode 附件上传未就绪，未发送消息", signal);
+      return attachments;
+    } finally { if (!handedOff) await rm(directory, { recursive: true, force: true }); }
   }
   private replyAttachments(images: ReplyImage[] | undefined) {
     if (!images?.length) return [];
@@ -401,7 +453,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   private async clickIdle(selector: string): Promise<boolean> {
     return await this.evaluate(`(() => {
       const state = ${zcodeSnapshotScript};
-      if (!state.editor || state.draft || state.running || state.interaction) throw new Error('ZCode 有草稿、待确认权限、正在生成或页面未就绪，未切换任务');
+      if (!state.editor || state.draft || state.attachments.length || state.running || state.interaction) throw new Error('ZCode 有草稿、附件、待确认权限、正在生成或页面未就绪，未切换任务');
       const item = document.querySelector(${JSON.stringify(selector)});
       if (!item || item.disabled || item.getAttribute('aria-disabled') === 'true') return false;
       item.click(); return true;

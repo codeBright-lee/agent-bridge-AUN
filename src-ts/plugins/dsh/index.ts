@@ -15,7 +15,7 @@ import { DshDesktopSelection } from "./desktop-selection";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.27",
+  version: "1.0.28",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -100,7 +100,7 @@ export class DshPlugin {
       connectionTimeoutMs: typeof context.config.startupTimeoutMs === "number" && context.config.startupTimeoutMs > 0 ? context.config.startupTimeoutMs : undefined,
       ...(this.sessionHistory instanceof DshSessionHistoryProvider ? {
         readDeliveryState: (sessionId: string) => (this.sessionHistory as DshSessionHistoryProvider).readDeliveryState(sessionId),
-        readTaskState: (sessionId: string, after: number, task: string) => (this.sessionHistory as DshSessionHistoryProvider).readTaskState(sessionId, after, task),
+        readTaskState: (sessionId: string, after: number, task: string, inputPaths?: readonly string[]) => (this.sessionHistory as DshSessionHistoryProvider).readTaskState(sessionId, after, task, inputPaths),
       } : {}),
     });
     this.adapter = this.options.modelProvider === false ? undefined : new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then(result => result.text), {

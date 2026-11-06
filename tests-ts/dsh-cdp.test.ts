@@ -13,7 +13,7 @@ class FakeWebSocket {
   onerror?: () => void;
   onmessage?: (event: { data: string }) => void;
   sent: Array<{ method: string; params: Record<string, unknown> }> = [];
-  state = { sessionId: "dsh-session-1", editorText: "", conversationText: "已有历史", progressText: "", busy: false, turnCount: 1, blank: false, pendingAttachments: [] as string[] };
+  state = { sessionId: "dsh-session-1", editorText: "", conversationText: "已有历史", progressText: "", busy: false, turnCount: 1, blank: false, pendingAttachments: [] as string[], sendEnabled: true, attachmentError: "" };
   flowNodes = [
     { kind: "user", text: "已有历史\n12:00", userText: "已有历史" },
     { kind: "assistant-step", part: "response", text: "旧回复" },
@@ -116,6 +116,60 @@ test("DSH CDP 只连接 DSH 会话页，并将用户原文提交到可见历史"
   client.close();
 });
 
+test("DSH 通道支持文件回传时，普通对话仍按原文发送且不创建回传目录", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "dsh-plain-chat-"));
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readDeliveryState: async () => ({ cwd, sequence: 0, presented: [] }),
+  });
+  try {
+    await client.connect();
+    await client.complete({ task: "天气适合钓鱼吗？", attachmentOutput: true });
+    assert.equal(socket.inserted, "天气适合钓鱼吗？");
+    assert.deepEqual(await readdir(cwd), []);
+  } finally { client.close(); await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("DSH 文件上传未完成时等待发送按钮，上传失败时不发送", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 3_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    socket.state.sendEnabled = false;
+    socket.state.attachmentError = "上传失败，点击重试";
+    await assert.rejects(client.complete({
+      task: "读取附件",
+      attachments: [{ kind: "file", filename: "待上传.txt", contentType: "text/plain", data: Buffer.from("测试内容") }],
+    }), /附件上传失败/);
+    assert.equal(socket.sent.some(item => item.method === "Input.dispatchKeyEvent" && item.params.key === "Enter"), false);
+  } finally { client.close(); }
+});
+
+test("DSH 回传本轮 present 的工作区文件并保留源文件，不依赖任务关键词", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "dsh-native-present-"));
+  const path = join(cwd, "结果.txt");
+  await writeFile(path, "实际交付内容");
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    readDeliveryState: async () => ({ cwd, sequence: socket.inserted ? 2 : 0, presented: socket.inserted ? [{ sequence: 2, cwd, paths: ["结果.txt"] }] : [] }),
+  });
+  try {
+    await client.connect();
+    const result = await client.complete({ task: "把刚才的结果给我", attachmentOutput: true });
+    assert.equal(socket.inserted, "把刚才的结果给我");
+    assert.equal(Buffer.from(result.attachments![0].data).toString(), "实际交付内容");
+    await access(path);
+  } finally { client.close(); await rm(cwd, { recursive: true, force: true }); }
+});
+
 test("DSH CDP 持续收到流式输出时重置无进展超时", async () => {
   class StreamingWebSocket extends FakeWebSocket {
     override send(raw: string): void {
@@ -200,10 +254,10 @@ test("DSH 切换后原任务被取消时明确报错，不采用其他会话的�
   } finally { client.close(); }
 });
 
-test("DSH 切换桌面后保留原任务输出目录，完成才读取并清理回传文件", async () => {
+test("DSH 切换桌面后完成才读取原任务 present 的文件，保留源文件", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "dsh-detached-file-"));
   let socket!: FakeWebSocket;
-  let directory = "";
+  const directory = cwd;
   let reads = 0;
   const client = new DshCdpClient({
     timeoutMs: 4_000,
@@ -212,7 +266,6 @@ test("DSH 切换桌面后保留原任务输出目录，完成才读取并清理�
     readDeliveryState: async () => ({ cwd, sequence: 0, presented: reads >= 2 ? [{ sequence: 3, paths: [join(directory, "报告.txt")] }] : [] }),
     readTaskState: async (_id, _after, task) => {
       if (!task) return { sequence: 0 };
-      directory = join(cwd, (await readdir(cwd)).find(name => name.startsWith(".agent-bridge-dsh-"))!);
       await access(directory);
       if (++reads === 2) await writeFile(join(directory, "报告.txt"), "原任务生成的真实文件");
       return { sequence: reads + 1, task: { turn: 1, sequence: 1, text: "文件已生成", ...(reads >= 2 ? { end: "completed", endSequence: 4 } : {}) } };
@@ -226,7 +279,7 @@ test("DSH 切换桌面后保留原任务输出目录，完成才读取并清理�
       assert.equal(result.text, "文件已生成");
       assert.equal(result.attachments?.[0].filename, "报告.txt");
       assert.equal(Buffer.from(result.attachments![0].data).toString(), "原任务生成的真实文件");
-      await assert.rejects(access(directory), { code: "ENOENT" });
+      await access(join(directory, "报告.txt"));
       assert.equal(await client.activeSession(), "dsh-session-2");
     } finally { clearTimeout(timer); }
   } finally { client.close(); await rm(cwd, { recursive: true, force: true }); }
@@ -299,10 +352,36 @@ test("DSH CDP 通过桌面文件控件上传真实附件", async () => {
     attachments: [{ kind: "file", filename: "说明.txt", contentType: "text/plain", data: Buffer.from("真实文件内容") }],
   });
   assert.deepEqual(socket?.state.pendingAttachments, ["说明.txt"]);
-  assert.match(socket?.inserted ?? "", /请读取本条已上传附件：说明\.txt/);
+  assert.equal(socket?.inserted, "请分析这个文件");
   assert.ok(socket?.sent.some(item => item.method === "DOM.setFileInputFiles"));
   assert.equal(result.text, "桌面模型回复");
   client.close();
+});
+
+test("DSH 同时识别桌面文件引用和图片附件，校验正文时排除引用标签", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    const expression = String(socket.sent.find(item => item.method === "Runtime.evaluate")!.params.expression);
+    const plain = { textContent: "读取附件说明.txt", querySelectorAll: (selector: string) => selector.includes("reference") ? [{ remove: () => { plain.textContent = "读取附件"; } }] : [] };
+    const node = (attributes: Record<string, string>) => ({ getAttribute: (key: string) => attributes[key] ?? null });
+    const editor = { innerText: "读取附件说明.txt", cloneNode: () => plain, querySelectorAll: (selector: string) => selector.includes("reference") ? [node({ title: "说明.txt" })] : [] };
+    const content = { getAttribute: (key: string) => key === "data-conversation-session" ? "s1" : "history", querySelectorAll: () => [] };
+    const pending = { innerText: "", querySelectorAll: () => [node({ alt: "照片.png" })] };
+    const send = { ...node({ "aria-label": "发送消息" }), disabled: false, title: "", innerText: "" };
+    const document = {
+      querySelector: (selector: string) => selector.includes("data-conversation-content") ? content : selector.includes("data-composer-input") ? editor : pending,
+      querySelectorAll: (selector: string) => selector.includes("data-composer-seat") ? [send] : [],
+    };
+    const state = JSON.parse(Function("document", `return ${expression}`)(document));
+    assert.equal(state.editorText, "读取附件");
+    assert.deepEqual(state.pendingAttachments, ["照片.png", "说明.txt"]);
+    assert.equal(state.sendEnabled, true);
+  } finally { client.close(); }
 });
 
 test("DSH CDP 不连接其他 Electron 页面", async () => {
