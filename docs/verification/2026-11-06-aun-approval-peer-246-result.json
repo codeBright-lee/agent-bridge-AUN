@@ -1,0 +1,266 @@
+{
+  "verifiedAt": "2026-11-06T06:20:36.885719+00:00",
+  "approvalSource": "用户在对话明确批准两个指定 operation_id，由助理通过已认证管理接口逐项提交；未观察到 ABWeb 页面点击生效",
+  "peerTest": {
+    "startedAt": "2026-11-06T06:13:23.974Z",
+    "peerAid": "devproj.agentid.cn",
+    "ownerAid": "lihui7.agentid.cn",
+    "mocked": false,
+    "approval": "人工逐次批准",
+    "providers": [
+      {
+        "aid": "doubao246.agentid.cn",
+        "plugin": "doubao",
+        "pluginVersion": "1.0.44",
+        "stages": [
+          "真实 Peer Discover 成功",
+          "pending 加密回执、12 小时记录、重复投递不延长通过",
+          "人工批准后真实加密结果回包、终态结果重投通过"
+        ],
+        "ok": true,
+        "call": {
+          "type": "ability",
+          "role": "call",
+          "call_id": "dede9691-2574-46b9-8c79-d75f258f0205",
+          "operation_id": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+          "ability_path": "agent/status/readiness",
+          "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "params": {},
+          "sent_at": 1793945606579,
+          "ttl": 3600
+        },
+        "pending": {
+          "authenticatedCaller": "devproj.agentid.cn",
+          "callId": "dede9691-2574-46b9-8c79-d75f258f0205",
+          "dedupeRetentionSeconds": 3600,
+          "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "effects": [
+            "state.read"
+          ],
+          "executionTarget": {
+            "ownerAid": "lihui7.agentid.cn",
+            "pluginId": "doubao",
+            "pluginVersion": "1.0.44"
+          },
+          "expiresAt": 1793949206579,
+          "operationId": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+          "params": {},
+          "path": "agent/status/readiness",
+          "providerAid": "doubao246.agentid.cn",
+          "key": "22c1eb5608578ed4981e0eea32e83c74ea83f92310230b475e433b4f0d880d56",
+          "fingerprint": "decda239120cd1bef32d2b235b75af484bc6782c7bb2cad4f7408a928b013476",
+          "confirmationExpiresAt": 1793988807302,
+          "confirmationFingerprint": "3ee9f6bc246ff1a296af7d60ca4e7961216c592761f32cf97b17d30e6b1ff53c",
+          "state": "pending_confirmation",
+          "createdAt": 1793945607302,
+          "updatedAt": 1793945607302,
+          "retainUntil": 1793949207302
+        },
+        "final": {
+          "ability_path": "agent/status/readiness",
+          "call_id": "dede9691-2574-46b9-8c79-d75f258f0205",
+          "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "execution_state": "completed",
+          "ok": true,
+          "operation_id": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+          "result": {
+            "status": "ready"
+          },
+          "role": "result",
+          "type": "ability"
+        }
+      },
+      {
+        "aid": "dshfor246.agentid.cn",
+        "plugin": "dsh",
+        "pluginVersion": "1.0.23",
+        "stages": [
+          "真实 Peer Discover 成功",
+          "pending 加密回执、12 小时记录、重复投递不延长通过",
+          "人工批准后真实加密结果回包、终态结果重投通过"
+        ],
+        "ok": true,
+        "call": {
+          "type": "ability",
+          "role": "call",
+          "call_id": "0a1724fe-6b77-4e6b-8e5c-d2109669b5de",
+          "operation_id": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+          "ability_path": "agent/status/readiness",
+          "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "params": {},
+          "sent_at": 1793945609845,
+          "ttl": 3600
+        },
+        "pending": {
+          "authenticatedCaller": "devproj.agentid.cn",
+          "callId": "0a1724fe-6b77-4e6b-8e5c-d2109669b5de",
+          "dedupeRetentionSeconds": 3600,
+          "definitionId": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "effects": [
+            "state.read"
+          ],
+          "executionTarget": {
+            "ownerAid": "lihui7.agentid.cn",
+            "pluginId": "dsh",
+            "pluginVersion": "1.0.23"
+          },
+          "expiresAt": 1793949209845,
+          "operationId": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+          "params": {},
+          "path": "agent/status/readiness",
+          "providerAid": "dshfor246.agentid.cn",
+          "key": "0eeb0fdd73330c7833c616cd827840011cdf100bb3ad9b3a61f889c2e5146765",
+          "fingerprint": "2cd70d39b742b1670c6b4e871ce0f7034e014d037b2455c3305a7647bae88670",
+          "confirmationExpiresAt": 1793988810565,
+          "confirmationFingerprint": "b2efecc97eb3de32a8ce984bc224d7deb2fd53c108b8ac58bc94d822761cfcc6",
+          "state": "pending_confirmation",
+          "createdAt": 1793945610565,
+          "updatedAt": 1793945610565,
+          "retainUntil": 1793949210565
+        },
+        "final": {
+          "ability_path": "agent/status/readiness",
+          "call_id": "0a1724fe-6b77-4e6b-8e5c-d2109669b5de",
+          "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+          "execution_state": "completed",
+          "ok": true,
+          "operation_id": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+          "result": {
+            "status": "ready"
+          },
+          "role": "result",
+          "type": "ability"
+        }
+      }
+    ],
+    "ok": true,
+    "stage": "dshfor246.agentid.cn 等待逐次批准",
+    "aunVersion": "1.0.47-test.20261106",
+    "finishedAt": "2026-11-06T06:18:55.082Z"
+  },
+  "approvalSubmission": {
+    "source": "用户在本轮对话明确批准两个指定操作号，代为通过已认证管理接口提交",
+    "startedAt": "2026-11-06T06:18:52.565Z",
+    "decisions": [
+      {
+        "providerAid": "doubao246.agentid.cn",
+        "operationId": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+        "response": {
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "succeeded",
+            "result": {
+              "execution_state": "completed",
+              "ok": true,
+              "result": {
+                "status": "ready"
+              },
+              "role": "result",
+              "type": "ability",
+              "call_id": "dede9691-2574-46b9-8c79-d75f258f0205",
+              "operation_id": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+              "ability_path": "agent/status/readiness",
+              "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6"
+            },
+            "delivered": true
+          }
+        }
+      },
+      {
+        "providerAid": "dshfor246.agentid.cn",
+        "operationId": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+        "response": {
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "succeeded",
+            "result": {
+              "execution_state": "completed",
+              "ok": true,
+              "result": {
+                "status": "ready"
+              },
+              "role": "result",
+              "type": "ability",
+              "call_id": "0a1724fe-6b77-4e6b-8e5c-d2109669b5de",
+              "operation_id": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+              "ability_path": "agent/status/readiness",
+              "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6"
+            },
+            "delivered": true
+          }
+        }
+      }
+    ]
+  },
+  "serverLogs": {
+    "doubao246.agentid.cn": [
+      {
+        "time": "2026-11-06T06:18:53.378Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN Ability 逐次确认完成，需本机已认证管理会话",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "callerAid": "devproj.agentid.cn",
+          "operationId": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+          "state": "succeeded",
+          "delivered": true
+        }
+      },
+      {
+        "time": "2026-11-06T06:13:27.443Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN Ability Owner 申请通知已投递",
+        "fields": {
+          "aid": "doubao246.agentid.cn",
+          "ownerAid": "lihui7.agentid.cn",
+          "callerAid": "devproj.agentid.cn",
+          "path": "agent/status/readiness",
+          "operationId": "d0b9c0e4-77fd-42a2-a45b-2f3024492d9f",
+          "status": "delivered",
+          "stage": "Owner 申请通知"
+        }
+      }
+    ],
+    "dshfor246.agentid.cn": [
+      {
+        "time": "2026-11-06T06:18:53.488Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN Ability 逐次确认完成，需本机已认证管理会话",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "callerAid": "devproj.agentid.cn",
+          "operationId": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+          "state": "succeeded",
+          "delivered": true
+        }
+      },
+      {
+        "time": "2026-11-06T06:13:31.231Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN Ability Owner 申请通知已投递",
+        "fields": {
+          "aid": "dshfor246.agentid.cn",
+          "ownerAid": "lihui7.agentid.cn",
+          "callerAid": "devproj.agentid.cn",
+          "path": "agent/status/readiness",
+          "operationId": "a0d0b525-e7b1-4bce-aec1-8e180c57212b",
+          "status": "delivered",
+          "stage": "Owner 申请通知"
+        }
+      }
+    ]
+  },
+  "limitations": [
+    "脚本 stage 字段保留最后一个等待提示，最终通过结论以 ok、final 和正常退出码为准",
+    "未验收 ABWeb 页面按钮提交路径",
+    "readiness 只验证实际插件的就绪能力，不代表桌面生成任务",
+    "12 小时到期由可控时钟回归覆盖，没有实际等待 12 小时",
+    "本轮未发布 npm"
+  ]
+}

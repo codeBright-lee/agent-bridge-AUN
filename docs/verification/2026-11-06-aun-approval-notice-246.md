@@ -18,7 +18,8 @@
 - [x] AUN 管理页显示两种截止时间，过期后禁止执行；补充专项回归测试。
 - [x] 运行完整测试、独立插件构建、隔离安装及源码包内容核对。
 - [x] 在 `.246` 重载 AUN 测试包，验证 Owner 真实“确认”、真实 Peer Discover、pending 和通知投递。
-- [ ] Owner 在 ABWeb 对两条申请逐次批准后，核对真实加密结果及终态重投。
+- [x] 用户明确批准两条指定申请后，经已认证管理接口逐项提交，核对真实加密结果及终态重投。
+- [ ] ABWeb 页面点击批准的独立验收：用户反馈已点击，但后台记录仍待确认，具体界面原因尚未查明。
 
 ## 本地结果
 
@@ -55,10 +56,24 @@ AUN 测试包：`agent-bridge-aun@1.0.47-test.20261106`。
 
 | Provider | 当前插件版本 | 新 operation_id | 业务截止（北京时间） | 状态 |
 | --- | --- | --- | --- | --- |
-| doubao246.agentid.cn | 1.0.44 | d0b9c0e4-77fd-42a2-a45b-2f3024492d9f | 2026-11-06 15:13:26 | Discover、加密 pending、通知 delivered，待人工批准 |
-| dshfor246.agentid.cn | 1.0.23 | a0d0b525-e7b1-4bce-aec1-8e180c57212b | 2026-11-06 15:13:29 | Discover、加密 pending、通知 delivered，待人工批准 |
+| doubao246.agentid.cn | 1.0.44 | d0b9c0e4-77fd-42a2-a45b-2f3024492d9f | 2026-11-06 15:13:26 | 已批准执行，真实加密结果与终态重投通过 |
+| dshfor246.agentid.cn | 1.0.23 | a0d0b525-e7b1-4bce-aec1-8e180c57212b | 2026-11-06 15:13:29 | 已批准执行，真实加密结果与终态重投通过 |
 
 此轮管理端口仍只监听 `127.0.0.1:26107`，daemon PID 仍为 12060。首轮没有批准成功的具体界面原因未取得证据，不能推断为发送失败或 Owner 验证失败。
+
+## 14:18 最终结果
+
+用户在本轮对话明确回复“已批准这两条新申请”后，后台账本仍为待确认状态。助理据此仅对上述两个具体 operation_id，经已有认证管理会话提交 `approved: true`，未自动批准其它请求，也没有将用户批准伪称为已经观察到的页面点击。
+
+两个管理请求均返回 HTTP 200、`state: succeeded`、`delivered: true`。真实 devproj SDK 连接随后收到两条加密 Ability result，逐一核对 Provider 身份、`call_id`、`operation_id`、能力路径、契约指纹和结果：
+
+```json
+{"ok": true, "execution_state": "completed", "result": {"status": "ready"}}
+```
+
+脚本再次发送同一 operation、不同 call_id 后，收到相同终态结果；整个脚本于北京时间 14:18:55 正常退出，`ok: true`。这证明真实发现、申请、通知、用户批准、实际 readiness handler、加密回包及结果重投链路通过。ABWeb 页面按钮的提交路径仍未完成独立验收，不能将管理 API 成功作为该按钮已修复的证据。
+
+保存的真实结果与批准来源见 [2026-11-06-aun-approval-peer-246-result.json](2026-11-06-aun-approval-peer-246-result.json)。
 
 `.246` 本地保存的 devproj 身份加载后私钥不可用，最初尝试未发送调用；随后使用本机真实 devproj 身份，通过 SSH 隧道访问 `.246` 管理接口，AUN 通信由本机 SDK 直接完成。没有复制私钥，也没有调用 `ec` 命令。
 
@@ -66,4 +81,4 @@ AUN 测试包：`agent-bridge-aun@1.0.47-test.20261106`。
 
 可复用脚本：[2026-11-06-aun-approval-peer-246.cjs](2026-11-06-aun-approval-peer-246.cjs)。脚本只发送真实调用、等待人工批准并验证结果，不自动批准操作。
 
-尚未等待真实 12 小时；到期边界由可控时钟回归覆盖。SDK 在本机 Peer 连接时另报 ownership 后台任务数据库恢复不可用的警告，本次 Discover 和 pending 收发已成功；最终结果以实际批准后的回包记录为准。
+尚未等待真实 12 小时；到期边界由可控时钟回归覆盖。SDK 在本机 Peer 连接时另报 ownership 后台任务数据库恢复不可用的警告，本次 Discover、pending、最终结果及重投均已实际收发成功；未在本轮修改 SDK 或外部仓库。
