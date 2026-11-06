@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { receiveAunMessage } from "./aun-test-helpers";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityStorage } from "../src-ts/plugins/aun/ability-publication";
 import { parseAbilityEnvelope, abilityFailureResult } from "../src-ts/plugins/aun/ability-operations";
@@ -295,7 +296,7 @@ async function withAunAbilities(work: (state: { receive(value: unknown): Promise
         async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; },
         async writeBytes(path: string, bytes: Uint8Array) { if (path === "/.well-known/ability/index.json") await storageWriteGate?.(); if (storageFailure && path === "/.well-known/ability/index.json") throw new Error("测试存储不可用"); storage.set(path, bytes); return {}; },
       };
-      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() {} }; }
+      on(_event: string, handler: typeof receive) { receive = payload => receiveAunMessage(plugin, handler, payload); return { unsubscribe() {} }; }
       async connect() {} async close() {}
       async call(_method: string, params: Record<string, any>) { sent.push(params); return { status: "delivered" }; }
     },

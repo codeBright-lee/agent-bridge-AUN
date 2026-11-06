@@ -629,7 +629,12 @@ export class AunPlugin implements Plugin {
   private subscribeAid(aid: string): void {
     const connection = this.clients.get(aid);
     if (!connection || connection.subscription || !this.bindings[aid]) return;
-    connection.subscription = connection.client.on("message.received", (payload) => this.onMessage(payload, aid));
+    connection.subscription = connection.client.on("message.received", (payload) => this.enqueueMessage(payload, aid));
+  }
+
+  private enqueueMessage(payload: unknown, aid: string): void {
+    // SDK 串行等待事件回调；任务由现有入站账本排空，不能占住 SDK 的消息分发队列。
+    void this.onMessage(payload, aid).catch(error => this.context?.logger.warn("AUN 入站消息处理失败", { aid, stage: "处理已接收消息", error: safeError(errorDetails(error)) }));
   }
 
   private async connectAid(aid: string): Promise<string | undefined> {
@@ -641,7 +646,7 @@ export class AunPlugin implements Plugin {
       const ownedSubscription = this.ownedProfiles && !(this.config.owner_watch_aids as string[] | undefined)?.includes(aid)
         ? client.on("owned_agentmd.changed", payload => this.onOwnedProfile(aid, payload)) : undefined;
       const subscription = this.bindings[aid]
-        ? client.on("message.received", (payload) => this.onMessage(payload, aid))
+        ? client.on("message.received", (payload) => this.enqueueMessage(payload, aid))
         : undefined;
       this.clients.set(aid, { client, subscription, ownedSubscription });
       try { await client.connect(); }

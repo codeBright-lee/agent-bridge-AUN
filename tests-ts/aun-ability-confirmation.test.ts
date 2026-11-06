@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Ajv2020 from "ajv/dist/2020";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { receiveAunMessage } from "./aun-test-helpers";
 import { abilityDefinitionId } from "../src-ts/plugins/aun/ability-publication";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
 
@@ -70,7 +71,7 @@ async function fixture(corruptStore = false) {
     AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: providerAid }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
     AUNClient: class {
       storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
-      on(_event: string, listener: typeof receive) { receive = listener; return { unsubscribe() {} }; }
+      on(_event: string, listener: typeof receive) { receive = payload => receiveAunMessage(plugin, listener, payload); return { unsubscribe() {} }; }
       async connect() {} async close() {}
       async call(_method: string, params: Record<string, any>) { if (failSend || failOwnerNotice && params.to === ownerAid) throw new Error("测试回投失败"); sent.push(params); return { status: "delivered" }; }
     },

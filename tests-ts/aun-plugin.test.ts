@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import { receiveAunMessage } from "./aun-test-helpers";
 import { addOwnerContact, OWNER_CONTACTS_PATH } from "../src-ts/plugins/aun/owner-directory";
 import type { ChannelMessage } from "../src-ts/channel";
 import { ControlServer } from "../src-ts/control-server";
@@ -184,7 +185,7 @@ test("AUN 新建会话失败向原对端和话题回信", async () => {
       close() {}
     },
     AUNClient: class {
-      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() {} }; }
+      on(_event: string, handler: typeof receive) { receive = payload => receiveAunMessage(plugin, handler, payload); return { unsubscribe() {} }; }
       async connect() {}
       async close() {}
       async call(_method: string, params: Record<string, unknown>) { sent.push(params); }
@@ -215,7 +216,7 @@ test("AUN 回传遇到传输断开时重连并重试一次", async () => {
       close() {}
     },
     AUNClient: class {
-      on(_event: string, handler: typeof receive) { receive = handler; return { unsubscribe() {} }; }
+      on(_event: string, handler: typeof receive) { receive = payload => receiveAunMessage(plugin, handler, payload); return { unsubscribe() {} }; }
       async connect() { connects++; }
       async close() {}
       async call(_method: string, _params: Record<string, unknown>) {
@@ -275,7 +276,7 @@ test("AUN 绑定目标未就绪时不调用插件且不改动其它 AID", async 
       async connect() {}
       async close() {}
       constructor(private aid: string) {}
-      on(_event: string, handler: typeof receive) { if (this.aid === "selected.agentid.cn") receive = handler; return { unsubscribe() {} }; }
+      on(_event: string, handler: typeof receive) { if (this.aid === "selected.agentid.cn") receive = payload => receiveAunMessage(plugin, handler, payload); return { unsubscribe() {} }; }
       async call(_method: string, params: Record<string, unknown>) { sent.push(params); }
     },
   } as unknown as AunSdk;
@@ -320,7 +321,7 @@ async function withAunAttachmentPlugin(run: (receive: (payload: unknown) => Prom
   try {
     await plugin.activate({ dataDir: root, config, logger, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     if (!Object.keys(config.bindings ?? {}).length) assert.equal(handler, undefined);
-    await run(async (payload) => { if (handler) await handler(payload); }, sent, storage, logs, plugin, notified);
+    await run(async (payload) => { if (handler) await receiveAunMessage(plugin, handler, payload); }, sent, storage, logs, plugin, notified);
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 
@@ -473,7 +474,7 @@ test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", a
       close() { events.push("关闭密钥库"); }
     },
     AUNClient: class {
-      on(event: string, handler: typeof receive) { if (event === "message.received") receive = handler; return { unsubscribe() { if (event === "message.received") events.push("取消订阅"); } }; }
+      on(event: string, handler: typeof receive) { if (event === "message.received") receive = payload => receiveAunMessage(plugin, handler, payload); return { unsubscribe() { if (event === "message.received") events.push("取消订阅"); } }; }
       async connect() {}
       async close() { events.push("关闭客户端"); }
       async call(_method: string, params: any) { events.push(`回复${params.payload.text}`); }
@@ -1234,7 +1235,7 @@ test("AUN 插件注册 AID 并将加密回复发回来源 Peer", async () => {
       close() { calls.push("store.close"); }
     },
     AUNClient: class {
-      constructor() { const current = this as unknown as (typeof clients)[number]; current.emit = (payload) => current.handler?.(payload); clients.push(current); }
+      constructor() { const current = this as unknown as (typeof clients)[number]; current.emit = async payload => { if (current.handler) await receiveAunMessage(plugin, current.handler, payload); }; clients.push(current); }
       on(_event: string, handler: (payload: unknown) => Promise<void>) { (this as any).handler = handler; return { unsubscribe() {} }; }
       async connect() { calls.push("client.connect"); if (connectError) throw new Error(connectError); }
       async close() { calls.push("client.close"); }
