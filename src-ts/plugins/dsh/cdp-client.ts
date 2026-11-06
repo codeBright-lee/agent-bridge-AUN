@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
@@ -9,7 +8,7 @@ import type { DshTaskState } from "./session-history";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve(value: any): void; reject(error: Error): void };
-export type DshDeliveryState = { cwd: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> };
+export type DshDeliveryState = { cwd: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }> };
 export interface DshDesktopClient {
   connect(): Promise<void>;
   close(): void;
@@ -27,28 +26,36 @@ export interface DshCdpOptions {
   fetchImpl?: typeof fetch;
   webSocketFactory?: (url: string) => WebSocket;
   readDeliveryState?(sessionId: string): Promise<DshDeliveryState>;
-  readTaskState?(sessionId: string, after: number, task: string): Promise<DshTaskState>;
+  readTaskState?(sessionId: string, after: number, task: string, inputPaths?: readonly string[]): Promise<DshTaskState>;
 }
 
-type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[] };
+type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[]; sendEnabled: boolean; attachmentError: string };
 const stateExpression = `JSON.stringify((() => {
   const content = document.querySelector('[data-conversation-content][data-conversation-session]');
   const editor = document.querySelector('[data-composer-input][contenteditable="true"]');
+  const plain = editor?.cloneNode(true);
+  plain?.querySelectorAll('[data-composer-chip="reference"]').forEach(node => node.remove());
+  plain?.querySelectorAll('br').forEach(node => node.replaceWith('\\n'));
+  plain?.querySelectorAll('p').forEach(node => node.append('\\n'));
   const transcript = [...(content?.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])') || [])].map(node => node.getAttribute('data-chat-flow-kind') === 'user' ? node.querySelector('[data-slot="conversation.user.text.node"]')?.innerText.trim() || '' : node.innerText.trim()).filter(Boolean).join('\\n\\n');
   const progress = [...(content?.querySelectorAll('[data-chat-flow-kind="assistant-step"]') || [])].map(node => node.innerText.trim()).filter(Boolean).join('\\n\\n');
   const labels = button => [button.getAttribute('aria-label'), button.title, button.innerText].filter(Boolean).join(' ').trim();
   const busy = [...document.querySelectorAll('button,[role="button"]')].some(button => /停止|stop|interrupt/i.test(labels(button)) && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
   const pending = document.querySelector('[data-composer-seat] [role="group"][aria-label*="Pending attachments"], [data-composer-seat] [role="group"][aria-label*="待发送附件"]');
-  const pendingAttachments = pending ? [...pending.querySelectorAll('[title],[alt]')].map(item => item.getAttribute('title') || item.getAttribute('alt')).filter(Boolean) : [];
+  const pendingAttachments = [...(pending?.querySelectorAll('[title],[alt]') || []), ...(editor?.querySelectorAll('[data-composer-chip="reference"] [title]') || [])].flatMap(item => [item.getAttribute('title'), item.getAttribute('alt')]).filter(Boolean);
+  const send = [...document.querySelectorAll('[data-composer-seat] button')].find(button => /^(发送消息|Send message)$/i.test(labels(button)));
+  const attachmentError = /上传失败|upload failed/i.test(pending?.innerText || '') ? pending.innerText : '';
   return {
     sessionId: content?.getAttribute('data-conversation-session') || '',
-    editorText: (editor?.innerText || '').replace(/[\\u200b\\ufeff]/g, '').trim(),
+    editorText: (plain?.textContent || '').replace(/[\\u200b\\ufeff]/g, '').trim(),
     conversationText: transcript,
     progressText: progress,
     busy,
     turnCount: content?.querySelectorAll('[data-turn-tail]').length || 0,
     blank: content?.getAttribute('data-content-phase') === 'hero',
     pendingAttachments,
+    sendEnabled: Boolean(send && !send.disabled && send.getAttribute('aria-disabled') !== 'true'),
+    attachmentError,
   };
 })())`;
 
@@ -190,21 +197,12 @@ export class DshCdpClient implements DshDesktopClient {
     const taskBefore = await this.options.readTaskState?.(before.sessionId, -1, "");
     const deliveryBefore = request.attachmentOutput ? await this.readDeliveryState(before.sessionId) : undefined;
     const workDirectory = request.attachments?.length ? await mkdtemp(join(tmpdir(), "agent-bridge-dsh-cdp-")) : undefined;
-    let outputDirectory: string | undefined;
-    let outputCwd: string | undefined;
-    let failed = true;
+    const inputPaths: string[] = [];
     try {
-      if (deliveryBefore) {
-        if (!isAbsolute(deliveryBefore.cwd)) throw new Error("DSH 工作目录不是绝对路径，无法安全回传文件");
-        const cwd = await realpath(deliveryBefore.cwd);
-        const info = await lstat(cwd);
-        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("DSH 工作目录不是受信任的目录");
-        outputCwd = cwd;
-        outputDirectory = join(cwd, `.agent-bridge-dsh-${randomUUID()}`);
-        await mkdir(outputDirectory, { mode: 0o700 });
-        const outputRelative = relative(cwd, await realpath(outputDirectory));
-        if (outputRelative === ".." || outputRelative.startsWith(`..${sep}`) || isAbsolute(outputRelative)) throw new Error("DSH 回传目录超出工作目录");
-      }
+      const task = request.task;
+      const focused = await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
+      if (focused !== true) throw new Error("DSH 输入框不可用或已有草稿，未发送消息");
+      await this.cdp("Input.insertText", { text: task });
 
       const filenames: string[] = [];
       if (request.attachments?.length && workDirectory) {
@@ -217,19 +215,20 @@ export class DshCdpClient implements DshDesktopClient {
           const path = join(directory, filename);
           await writeFile(path, item.data, { mode: 0o600, flag: "wx" });
           paths.push(path);
+          if (!item.contentType.startsWith("image/")) inputPaths.push(path);
         }
         await this.setFiles(paths);
-        await this.waitForState(state => filenames.every(filename => state.pendingAttachments.includes(filename)), "DSH 未确认收到上传附件");
+        await this.waitForState(state => {
+          if (state.sessionId !== before.sessionId) throw new Error("DSH 附件上传期间会话发生变化，未发送消息");
+          if (state.attachmentError) throw new Error(`DSH 附件上传失败：${state.attachmentError}`);
+          return filenames.every(filename => state.pendingAttachments.includes(filename)) && state.sendEnabled;
+        }, "DSH 未确认收到上传附件");
       }
 
-      let task = request.task;
-      if (filenames.length) task += `\n\n请读取本条已上传附件：${filenames.join("、")}。`;
-      if (outputDirectory) task += `\n\n如需回传文件，将文件写入 ${outputDirectory} 并调用 present 声明。`;
-      await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
-      await this.cdp("Input.insertText", { text: task });
       const entered = await this.state();
       if (entered.sessionId !== before.sessionId) throw new Error("DSH 输入期间会话发生变化，未发送消息");
       if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
+      if (!entered.sendEnabled) throw new Error("DSH 发送按钮尚未就绪，未发送消息");
       const turnCount = entered.turnCount;
       await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
@@ -248,18 +247,16 @@ export class DshCdpClient implements DshDesktopClient {
         detached ||= state.sessionId !== before.sessionId;
         if (detached && taskBefore && this.options.readTaskState) {
           let persisted: DshTaskState | undefined;
-          try { persisted = await this.options.readTaskState(before.sessionId, taskBefore.sequence, task); lastReadError = ""; }
+          try { persisted = await this.options.readTaskState(before.sessionId, taskBefore.sequence, task, inputPaths); lastReadError = ""; }
           catch (error) { lastReadError = error instanceof Error ? error.message : String(error); }
           if (persisted && persisted.sequence !== lastSequence) { lastSequence = persisted.sequence; deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs); }
           const result = persisted?.task;
           if (result?.end) {
             if (result.end !== "completed") throw new Error(`DSH 原任务结束状态为 ${result.end}，未重发（会话 ${before.sessionId}）`);
-            const presented = request.attachmentOutput && deliveryBefore
-              ? (await this.readDeliveryState(before.sessionId)).presented.filter(item => item.sequence > result.sequence && item.sequence <= result.endSequence!).flatMap(item => item.paths)
-              : [];
-            const attachments = outputDirectory && presented.length ? await readPresentedFiles(outputDirectory, presented, outputCwd!, request.attachments ?? []) : [];
+            const delivery = request.attachmentOutput && deliveryBefore ? await this.readDeliveryState(before.sessionId) : undefined;
+            const presented = delivery?.presented.filter(item => item.sequence > result.sequence && item.sequence <= result.endSequence!) ?? [];
+            const attachments = delivery ? await this.readAttachments(delivery.cwd, presented, request.attachments) : [];
             if (!result.text && !attachments.length) throw new Error("DSH 原任务完成但没有可确认的回复内容");
-            failed = false;
             return { text: result.text, ...(attachments.length ? { attachments } : {}) };
           }
           if (Date.now() >= deadline) break;
@@ -281,14 +278,10 @@ export class DshCdpClient implements DshDesktopClient {
         if (stable >= 2 && observed) {
           const userIndex = observed.lastIndexOf(task);
           const reply = userIndex >= 0 ? observed.slice(userIndex + task.length).trim() : "";
-          const presented = request.attachmentOutput && deliveryBefore
-            ? (await this.readDeliveryState(before.sessionId)).presented.filter(item => item.sequence > deliveryBefore.sequence).flatMap(item => item.paths)
-            : [];
-          const attachments = outputDirectory && presented.length
-            ? await readPresentedFiles(outputDirectory, presented, outputCwd!, request.attachments ?? [])
-            : [];
+          const delivery = request.attachmentOutput && deliveryBefore ? await this.readDeliveryState(before.sessionId) : undefined;
+          const presented = delivery?.presented.filter(item => item.sequence > deliveryBefore!.sequence) ?? [];
+          const attachments = delivery ? await this.readAttachments(delivery.cwd, presented, request.attachments) : [];
           if (!reply && !attachments.length) throw new Error("DSH 本轮历史中没有可确认的回复内容");
-          failed = false;
           return { text: reply, ...(attachments.length ? { attachments } : {}) };
         }
         if (Date.now() >= deadline) break;
@@ -296,10 +289,6 @@ export class DshCdpClient implements DshDesktopClient {
       throw new Error(`DSH 桌面回复超时；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）${lastReadError ? `；${lastReadError}` : ""}`);
     } finally {
       if (workDirectory) await rm(workDirectory, { recursive: true, force: true });
-      if (outputDirectory) {
-        try { await rm(outputDirectory, { recursive: true, force: true }); }
-        catch (error) { if (!failed) throw error; }
-      }
     }
   }
 
@@ -312,7 +301,7 @@ export class DshCdpClient implements DshDesktopClient {
 
   private async setFiles(files: string[]): Promise<void> {
     const document = await this.cdp("DOM.getDocument", { depth: -1, pierce: true });
-    const result = await this.cdp("DOM.querySelector", { nodeId: document.root.nodeId, selector: 'input[type="file"]' });
+    const result = await this.cdp("DOM.querySelector", { nodeId: document.root.nodeId, selector: '[data-composer-seat] input[type="file"]' });
     if (!result.nodeId) throw new Error("DSH 桌面原生附件输入控件未找到");
     await this.cdp("DOM.setFileInputFiles", { nodeId: result.nodeId, files });
   }
@@ -326,7 +315,7 @@ export class DshCdpClient implements DshDesktopClient {
     const value = await this.evaluate(stateExpression);
     if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
     const state = JSON.parse(value) as PageState;
-    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments)) throw new Error("DSH 桌面页面结构不符合预期");
+    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments) || typeof state.sendEnabled !== "boolean" || typeof state.attachmentError !== "string") throw new Error("DSH 桌面页面结构不符合预期");
     return state;
   }
 
@@ -334,8 +323,10 @@ export class DshCdpClient implements DshDesktopClient {
     const deadline = Date.now() + timeoutMs;
     let lastError: unknown;
     while (Date.now() < deadline) {
-      try { const state = await this.state(); if (predicate(state)) return state; }
+      let state: PageState | undefined;
+      try { state = await this.state(); }
       catch (error) { lastError = error; }
+      if (state && predicate(state)) return state;
       await sleep(250);
     }
     throw new Error(message, lastError ? { cause: lastError } : undefined);
@@ -380,5 +371,27 @@ export class DshCdpClient implements DshDesktopClient {
   private async readDeliveryState(sessionId: string): Promise<DshDeliveryState> {
     if (!this.options.readDeliveryState) throw new Error("DSH 附件回传需要可读取的持久化会话日志");
     return this.options.readDeliveryState(sessionId);
+  }
+
+  private async readAttachments(fallbackCwd: string, presented: DshDeliveryState["presented"], inputs: readonly AgentAttachment[] = []): Promise<AgentAttachment[]> {
+    const attachments: AgentAttachment[] = [];
+    const seen = new Set<string>();
+    for (const delivery of presented) {
+      const cwd = delivery.cwd ?? fallbackCwd;
+      if (!isAbsolute(cwd)) throw new Error("DSH 工作目录不是绝对路径，无法安全回传文件");
+      const root = await realpath(cwd);
+      for (const path of delivery.paths) {
+        const target = resolve(cwd, path);
+        const actual = await realpath(target);
+        const rel = relative(root, actual);
+        if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error("DSH 回传附件路径超出工作目录");
+        if (seen.has(actual)) continue;
+        seen.add(actual);
+        // 只读取本轮 present 明确交付的工作区普通文件，复用大小和文件类型校验。
+        attachments.push(...await readPresentedFiles(dirname(target), [target], cwd, inputs));
+        validateAttachments(attachments);
+      }
+    }
+    return attachments;
   }
 }
