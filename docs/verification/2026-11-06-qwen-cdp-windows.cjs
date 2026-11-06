@@ -19,7 +19,10 @@ const api = async (path, body) => {
   return value;
 };
 const plugin = async () => (await api("/api/plugins")).plugins.find(item => item.id === "qwenwork");
-const processes = () => JSON.parse(ps("@(Get-CimInstance Win32_Process | Where-Object { $_.Name -ieq 'QwenWorkCN.exe' } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,CreationDate) | ConvertTo-Json -Compress") || "[]");
+const processes = () => {
+  const value = JSON.parse(ps("@(Get-CimInstance Win32_Process | Where-Object { $_.Name -ieq 'QwenWorkCN.exe' } | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine,CreationDate) | ConvertTo-Json -Compress") || "[]");
+  return Array.isArray(value) ? value : [value];
+};
 const mains = list => list.filter(item => !/--type=|browser-extension-relay-worker/i.test(item.CommandLine || ""));
 const snapshot = async () => ({ at: new Date().toISOString(), plugin: await plugin(), health: await api("/api/plugins/qwenwork/health"), processes: processes() });
 async function digest(directory) {
@@ -40,7 +43,8 @@ async function idle(record) {
   const client = new QwenCdpClient({ port: 9228 });
   try {
     await client.connect();
-    const value = await client.evaluate('({input:document.querySelector("[contenteditable=true]")?.innerText,generating:!!document.querySelector("button[aria-label=停止],button[aria-label=停止生成]")})');
+    const value = await client.evaluate('({input:document.querySelector("[contenteditable=true]")?.innerText,generating:!!document.querySelector("button[aria-label=停止],button[aria-label=停止生成]"),login:document.body.innerText.includes("欢迎使用千问办公")&&document.body.innerText.includes("登录/注册")})');
+    if (["ordinary", "startup"].includes(action) && value.input === undefined && value.login && !value.generating) return value;
     assert.equal(value.input, "", "存在未发送草稿，停止验收");
     assert.equal(value.generating, false, "桌面正在生成，停止验收");
     return value;
@@ -117,8 +121,10 @@ async function ready() {
         const { terminateWindowsDesktop } = require(join(before.plugin.path, "dist/src-ts/plugins/desktop-launch.js"));
         await save("terminated", await terminateWindowsDesktop(previous.ExecutablePath));
         if (action === "ordinary") {
-          ps(`Start-Process -FilePath '${previous.ExecutablePath.replaceAll("'", "''")}' -WindowStyle Hidden`);
+          // SSH 位于会话 0；使用交互令牌复现用户在桌面普通启动的实例。
+          ps(`$name='MAB-Qwen-CDP-${Date.now()}';$principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited;try{Register-ScheduledTask -TaskName $name -Action (New-ScheduledTaskAction -Execute '${previous.ExecutablePath.replaceAll("'", "''")}') -Principal $principal -Force | Out-Null;Start-ScheduledTask -TaskName $name;Start-Sleep -Seconds 2}finally{Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue}`);
           for (let index = 0; index < 40 && !mains(processes()).length; index++) await sleep(250);
+          await sleep(10_000);
           const ordinary = mains(processes());
           assert.equal(ordinary.length, 1);
           assert.doesNotMatch(ordinary[0].CommandLine, /--remote-debugging/);
