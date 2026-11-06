@@ -1,0 +1,129 @@
+{
+  "package": {
+    "version": "1.0.23",
+    "integrity": "sha512-31PZ3ET0FyWtlIPlvEvOK71BYEnA+nF7seY7Vm9c06PPE2TYUmyrFyWtYUPdRTgmr1mSIXLD1EwnwpQ5S1583g==",
+    "shasum": "52ad9a74759a97709da8fecc1e75e244d07447fa",
+    "installedDigest": {
+      "files": 17,
+      "sha256": "140643fb2e425570e483dd5be48705a38027ef8e660c1538363ec83773e999c4"
+    },
+    "loaded": true,
+    "files": [
+      "config.schema.json",
+      "dist/src-ts/agent.js",
+      "dist/src-ts/attachments.js",
+      "dist/src-ts/dsh-agent.js",
+      "dist/src-ts/dsh-paths.js",
+      "dist/src-ts/headless-account.patch.yml",
+      "dist/src-ts/plugin.js",
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/dsh/ability/generated/index.js",
+      "dist/src-ts/plugins/dsh/ability/index.js",
+      "dist/src-ts/plugins/dsh/cdp-client.js",
+      "dist/src-ts/plugins/dsh/index.js",
+      "dist/src-ts/plugins/dsh/session-history.js",
+      "dist/src-ts/plugins/qwenwork/openai-adapter.js",
+      "package.json",
+      "plugin.json",
+      "README.md"
+    ]
+  },
+  "packageDiff": {
+    "changed": [
+      "dist/src-ts/plugins/desktop-launch.js",
+      "dist/src-ts/plugins/dsh/index.js",
+      "dist/src-ts/plugins/dsh/session-history.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "reproduction": {
+    "startedAt": "2026-11-06T05:47:01.256Z",
+    "peerAid": "devproj.agentid.cn",
+    "mocked": false,
+    "cases": [
+      {
+        "id": "dsh-workspace-switch",
+        "aid": "dshfor246.agentid.cn",
+        "command": "请把当前 DSH 会话和工作区切换到 C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace 下的 dsh-workspace-test 目录。若目录不存在只创建这个空目录，完成后报告真实的会话ID和工作目录。不要改其它文件。",
+        "expected": "",
+        "startedAt": "2026-11-06T05:47:01.946Z",
+        "steps": [],
+        "ok": false,
+        "error": "消息处理失败：存在未知且不可安全忽略的 DSH 事件：working-directory/change",
+        "finishedAt": "2026-11-06T05:47:19.196Z"
+      }
+    ],
+    "ok": false,
+    "finishedAt": "2026-11-06T05:47:19.618Z"
+  },
+  "peer": {
+    "at": "2026-11-06T05:54:23.991Z",
+    "host": "molian@192.168.31.246",
+    "peerAid": "devproj.agentid.cn",
+    "providerAid": "dshfor246.agentid.cn",
+    "version": "1.0.23",
+    "steps": [
+      {
+        "task": "这是工作区切换验收。记住标记 DSH_WORKSPACE_1793944463992；请只回复这个标记。不要修改文件。",
+        "reply": "DSH_WORKSPACE_1793944463992",
+        "sessionId": "session-0a989fe8-105f-4153-b88d-75570b560779",
+        "encrypted": true,
+        "duplicateSubmissions": 0
+      },
+      {
+        "task": "请使用 working_directory 把当前会话的工作目录切换到 C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test，保持当前会话。只报告实际目录和标记，不要修改文件。",
+        "reply": "实际目录：C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test 标记：DSH_WORKSPACE_1793944463992",
+        "sessionId": "session-0a989fe8-105f-4153-b88d-75570b560779",
+        "encrypted": true,
+        "duplicateSubmissions": 0
+      },
+      {
+        "task": "继续刚才的验收。请用 working_directory 实际读取当前目录，并报告目录、当前会话ID及验收标记，不要切回初始目录。",
+        "reply": "当前目录：C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test\n当前会话 ID：session-0a989fe8-105f-4153-b88d-75570b560779\n验收标记：DSH_WORKSPACE_1793944463992\n\n目录仍为切换后的 dsh-workspace-test，未切回初始目录，也未修改任何文件。",
+        "sessionId": "session-0a989fe8-105f-4153-b88d-75570b560779",
+        "encrypted": true,
+        "duplicateSubmissions": 0
+      },
+      {
+        "task": "插件重载后的续聊验收。请用 working_directory 读取当前目录，报告实际目录与验收标记，不要改变目录或新建会话。",
+        "reply": "实际目录：C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test\n验收标记：DSH_WORKSPACE_1793944463992\n\n目录未改变，会话未新建，也没有修改任何文件。",
+        "sessionId": "session-0a989fe8-105f-4153-b88d-75570b560779",
+        "encrypted": true,
+        "duplicateSubmissions": 0
+      }
+    ],
+    "passed": true,
+    "sessionId": "session-0a989fe8-105f-4153-b88d-75570b560779",
+    "thread": "dsh-workspace-f0bf106f-3387-4f03-b4fb-05d17314f366",
+    "cwd": "C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test"
+  },
+  "file": {
+    "at": "2026-11-06T05:57:04.508Z",
+    "host": "molian@192.168.31.246",
+    "peerAid": "devproj.agentid.cn",
+    "providerAid": "dshfor246.agentid.cn",
+    "version": "1.0.23",
+    "steps": [],
+    "passed": true,
+    "sessionId": "session-0a989fe8-105f-4153-b88d-75570b560779",
+    "cwd": "C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test",
+    "file": {
+      "filename": "workspace-check.txt",
+      "sizeBytes": 22,
+      "sha256": "1dd14827d5712c82668f70fa0c2a39c790288b898b59591b148185547f06ae2b",
+      "downloaded": true
+    }
+  },
+  "checks": {
+    "tests": 1414,
+    "passed": 1408,
+    "failed": 0,
+    "skipped": 6,
+    "dshTests": 55,
+    "buildPackages": true,
+    "preflight": true,
+    "isolatedInstall": true,
+    "diffCheck": true
+  }
+}

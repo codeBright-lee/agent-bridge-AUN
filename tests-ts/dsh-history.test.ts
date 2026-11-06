@@ -62,6 +62,37 @@ test("DSH 日志返回工作目录、事件序号和本轮 present 文件", asyn
   } finally { await f.close(); }
 });
 
+test("DSH 切换工作目录后保持同一会话，并按最后一次切换读取附件交付目录", async () => {
+  const f = await fixture();
+  try {
+    const cwd = join(f.root, "新工作区");
+    await f.session("workspace", [
+      event(0, "user/message", { content: [{ type: "text", text: "切换工作区" }] }),
+      event(1, "working-directory/change", { cwd: "C:\\DSH\\中间工作区" }),
+      event(2, "working-directory/change", { cwd }),
+      event(3, "assistant/message", { message: { content: [{ type: "text", text: "已切换" }] } }),
+      event(4, "deliverables/presented", { files: [{ path: "新目录文件.txt" }] }),
+    ]);
+    assert.deepEqual(await f.provider.readDeliveryState("session-workspace"), {
+      cwd, sequence: 4, presented: [{ sequence: 4, paths: ["新目录文件.txt"] }],
+    });
+    const body = await f.provider.readSession({ sessionId: "session-workspace", limit: 10 });
+    assert.equal(body.supported && body.complete, true);
+    assert.equal(body.supported && body.session.id, "session-workspace");
+    assert.deepEqual(body.supported && body.turns.map(turn => turn.text), ["切换工作区", "已切换"]);
+  } finally { await f.close(); }
+});
+
+test("DSH 工作目录切换记录无效时拒绝沿用旧目录交付文件", async () => {
+  const f = await fixture();
+  try {
+    for (const cwd of [undefined, "", "relative/workspace"]) {
+      await f.session("invalid-workspace", [event(0, "working-directory/change", { cwd })]);
+      await assert.rejects(f.provider.readDeliveryState("session-invalid-workspace"), /工作目录切换记录无效/);
+    }
+  } finally { await f.close(); }
+});
+
 test("DSH 文件任务的作业生命周期事件不阻断附件与正文读取，未知事件仍拒绝交付", async () => {
   const f = await fixture();
   try {

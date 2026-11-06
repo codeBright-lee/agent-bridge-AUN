@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import type { SessionHistoryPage, SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadPage, SessionHistoryReadQuery, SessionHistorySession, SessionHistoryTurn, SessionHistoryUnsupported } from "../../session-history";
 
@@ -19,7 +19,7 @@ const KNOWN_EVENTS = new Set([
   "step/end", "step/start", "subagent/catalog", "subagent/descriptor", "subagent/model-selection-policy", "system/message", "team/member",
   "team/message/delivered", "team/message/queued", "team/task", "todo/write", "tool-workflow/agent-end", "tool-workflow/agent-start",
   "tool-workflow/run-end", "tool-workflow/run-start", "tool/call", "tool/ptc-dispatch", "tool/ptc-dispatch-start", "tool/result", "turn/end",
-  "turn/start", "user/message", "web/deepseek-search-llm-request", "workspace/changes",
+  "turn/start", "user/message", "web/deepseek-search-llm-request", "working-directory/change", "workspace/changes",
 ]);
 
 interface HistoryOptions { sessionsRoot?: string; unavailableReason?(): string }
@@ -221,12 +221,22 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
       const presented: Array<{ sequence: number; paths: string[] }> = [];
       let complete = true;
       let sequence = -1;
+      let cwd = typeof header.cwd === "string" ? header.cwd : undefined;
       for (let index = 1; index < rows.length; index++) {
         let event: any;
         try { event = JSON.parse(rows[index]); } catch { return fail("DSH 会话日志包含损坏记录"); }
         if (!event || event.seq !== index - 1 || typeof event.type !== "string" || !validTime(event.time) || typeof event.data !== "object" || event.data === null) return fail("DSH 会话事件序号、时间或结构无法验证");
         sequence = event.seq;
         if (!KNOWN_EVENTS.has(event.type) && event.ignorable !== true) { complete = false; reasons.push(`存在未知且不可安全忽略的 DSH 事件：${event.type}`); continue; }
+        if (event.type === "working-directory/change") {
+          const next = event.data.cwd;
+          if (typeof next !== "string" || !next.trim() || /[\u0000-\u001f]/.test(next) || !(isAbsolute(next) || win32.isAbsolute(next))) {
+            complete = false; reasons.push("DSH 工作目录切换记录无效"); continue;
+          }
+          // 会话头保留初始目录，后续文件交付必须使用最后一次切换后的目录。
+          cwd = next;
+          continue;
+        }
         if (event.type === "deliverables/presented") {
           const files = event.data.files;
           if (!Array.isArray(files) || files.some((file: any) => !file || typeof file.path !== "string" || !file.path.trim())) {
@@ -250,7 +260,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
         const message = parts.join("\n").trim();
         if (message) turns.push({ id: `${entry.id}:${event.seq}`, role: event.type === "user/message" ? "user" : "assistant", text: message, time: new Date(event.time).toISOString() });
       }
-      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(typeof header.cwd === "string" ? { cwd: header.cwd } : {}), sequence, presented };
+      return { session: { id: entry.id, title: entry.id, updatedAt: new Date(before.mtimeMs).toISOString() }, turns, complete, reasons: [...new Set(reasons)], ...(cwd ? { cwd } : {}), sequence, presented };
     } catch (error) {
       return fail(error instanceof Error && /maximum output length|larger than/.test(error.message) ? "DSH 解压日志超过读取上限" : "DSH 会话日志无法按官方 v4 格式完整解析");
     }

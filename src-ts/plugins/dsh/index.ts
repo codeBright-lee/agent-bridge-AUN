@@ -14,7 +14,7 @@ import { createDshAbilities } from "./ability";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.22",
+  version: "1.0.23",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
