@@ -1,0 +1,197 @@
+{
+  "verifiedAt": "2026-11-06T10:31:59.489Z",
+  "branch": "feature/zcode-cdp",
+  "host": "molian@192.168.31.246",
+  "incident": {
+    "firstTraceId": "fceb6827-aa74-4b22-bf72-b35d31bc7b8b",
+    "firstResponseLength": 1355,
+    "firstAttachmentCount": 1,
+    "firstSendTypes": [
+      "file"
+    ],
+    "followupTraceId": "4cf49d06-6e00-4f58-ac9d-9fcbc01c989a",
+    "followupResponseLength": 775,
+    "followupSendTypes": [
+      "text"
+    ]
+  },
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.47-verify.20261106.1",
+      "sourceCommit": "6c1264b2270e5c8fcdb5a7c0e3fb4b8f0310def2",
+      "integrity": "sha512-V/9QnEWUcvg+qv1FBcooS8rO2DJJ85bNG4ypkUq6Z1SMtDuDaZBxQ3Pw8aqVvaLdhtV0USGPayibe+naSXX/bQ==",
+      "sha256": "ea2fd18d4faac01b362b322c9464f80389f73feda281bc6dadda2adf77d0c606",
+      "verifiedInstalledFiles": 28,
+      "installedBytesMatch": true
+    },
+    {
+      "name": "agent-bridge-zcode",
+      "version": "1.0.16-verify.20261106.2",
+      "sourceCommit": "8d38e74ebfcfb7aba3567942c1a0d056c5ccc336",
+      "integrity": "sha512-/PC5cNs8FQOKOi1kI3Vq5rRbyB21ne8VkV4lHNL5odpRTa2uaS+j+Po5k918gSZx92k/4VYcPQNCNfsuA/eB2A==",
+      "sha256": "025782c5ab2a22c4d35ff1231efa37548d9639df5ffc5dbd221235b37487266d",
+      "verifiedInstalledFiles": 19,
+      "installedBytesMatch": true
+    }
+  ],
+  "tests": {
+    "tests": 1441,
+    "pass": 1435,
+    "fail": 0,
+    "skipped": 6
+  },
+  "firstVerification": {
+    "peer": "devproj.agentid.cn",
+    "target": "zcode246.agentid.cn",
+    "thread": "ordinary-file-37c5618e-b1a4-4ffa-aa46-6c63a023592b",
+    "startedAt": "2026-11-06T10:16:16.176Z",
+    "input": {
+      "filename": "读写输入.txt",
+      "contentType": "text/plain",
+      "kind": "file",
+      "size": 72,
+      "sha256": "7089c051f8a329b1feb4e2d3580fc23413a9472cc5e3d29fffbb04569b705443"
+    },
+    "expected": {
+      "filename": "读写结果.txt",
+      "contentType": "text/plain",
+      "kind": "file",
+      "size": 92,
+      "sha256": "8331c1a99f25ce258dbe2398bda425d4e608b9956e63b3c43a0cf0c3fa036a85"
+    },
+    "replies": [
+      {
+        "id": "m-a0d98df572164be28556ef58ee54b961",
+        "type": "file",
+        "textMarkerReturned": false,
+        "receivedAt": "2026-11-06T10:18:43.990Z",
+        "attachments": [
+          {
+            "filename": "读写结果.txt",
+            "contentType": "text/plain",
+            "kind": "file",
+            "size": 92,
+            "sha256": "8331c1a99f25ce258dbe2398bda425d4e608b9956e63b3c43a0cf0c3fa036a85"
+          }
+        ]
+      },
+      {
+        "id": "m-9b9a0f935ce54eb88d3b348c6bd99c7e",
+        "type": "text",
+        "textMarkerReturned": false,
+        "receivedAt": "2026-11-06T10:18:45.943Z",
+        "attachments": []
+      }
+    ],
+    "passed": false,
+    "sentAt": "2026-11-06T10:16:16.836Z",
+    "failure": "未收到含正确校验串的独立正文，文件卡片内的文字不能替代聊天正文"
+  },
+  "finalVerification": {
+    "peer": "devproj.agentid.cn",
+    "target": "zcode246.agentid.cn",
+    "thread": "ordinary-file-596f7b3a-a187-4e8b-8cdf-ad042e2b4775",
+    "startedAt": "2026-11-06T10:27:42.935Z",
+    "input": {
+      "filename": "读写输入.txt",
+      "contentType": "text/plain",
+      "kind": "file",
+      "size": 72,
+      "sha256": "1bfd3442a0407e8510636cde9ff89ac5f7c0b76365b28bb134a70c018b18ea90"
+    },
+    "expected": {
+      "filename": "读写结果.txt",
+      "contentType": "text/plain",
+      "kind": "file",
+      "size": 92,
+      "sha256": "f42da2e22571dd9585e2a0777d7c1243e2532820a09c59761191cdf1711e61c9"
+    },
+    "replies": [
+      {
+        "id": "m-0e95812e51234ca980711def34081469",
+        "type": "file",
+        "textLength": 0,
+        "codeBlockReturned": false,
+        "textMarkerReturned": false,
+        "receivedAt": "2026-11-06T10:29:00.010Z",
+        "attachments": [
+          {
+            "filename": "读写结果.txt",
+            "contentType": "text/plain",
+            "kind": "file",
+            "size": 92,
+            "sha256": "f42da2e22571dd9585e2a0777d7c1243e2532820a09c59761191cdf1711e61c9"
+          }
+        ]
+      },
+      {
+        "id": "m-2ff726900b6a4c90bb22a1bd4a78553b",
+        "type": "text",
+        "textLength": 625,
+        "codeBlockReturned": true,
+        "textMarkerReturned": true,
+        "receivedAt": "2026-11-06T10:29:00.012Z",
+        "attachments": []
+      }
+    ],
+    "passed": true,
+    "sentAt": "2026-11-06T10:27:43.684Z",
+    "textMarkerReturned": true,
+    "finishedAt": "2026-11-06T10:29:00.786Z"
+  },
+  "sendLogs": [
+    {
+      "time": "2026-11-06T10:29:00.671Z",
+      "message": "AUN 任务处理完成",
+      "stage": "回复已发送"
+    },
+    {
+      "time": "2026-11-06T10:29:00.671Z",
+      "message": "AUN 附件正文已发送",
+      "stage": "发送附件正文"
+    },
+    {
+      "time": "2026-11-06T10:29:00.646Z",
+      "message": "AUN 附件消息已发送",
+      "stage": "发送附件消息"
+    },
+    {
+      "time": "2026-11-06T10:29:00.616Z",
+      "message": "AUN FS 标准附件上传完成",
+      "stage": "上传附件"
+    },
+    {
+      "time": "2026-11-06T10:27:45.037Z",
+      "message": "AUN 开始调用 Agent",
+      "stage": "调用 Agent"
+    },
+    {
+      "time": "2026-11-06T10:27:44.552Z",
+      "message": "AUN 收到任务",
+      "stage": "接收消息"
+    }
+  ],
+  "plugins": [
+    {
+      "id": "aun",
+      "version": "1.0.47-verify.20261106.1",
+      "status": "ready"
+    },
+    {
+      "id": "zcode",
+      "version": "1.0.16-verify.20261106.2",
+      "status": "ready"
+    }
+  ],
+  "desktopRestore": {
+    "restored": true,
+    "sessionId": "session_9d0e203ab5edce5a1a03295986f38629"
+  },
+  "publishedToNpm": false,
+  "limits": [
+    "未直接检查用户聊天网页 UI",
+    "本轮未重复生成图片和视频",
+    "6 项 Windows 专用测试在 Linux 跳过"
+  ]
+}
