@@ -42,10 +42,23 @@ AUN 测试包：`agent-bridge-aun@1.0.47-test.20261106`。
 
 | Provider | 插件版本 | operation_id | 当前结果 |
 | --- | --- | --- | --- |
-| doubao246.agentid.cn | 豆包 1.0.44 | 255ca6f4-9b16-4fe9-930a-7fa096f5e82c | Discover、加密 pending、通知 delivered，等待逐次批准 |
-| dshfor246.agentid.cn | DSH 1.0.22 | 81938f14-48ac-43d2-a097-002e7b3c9cc8 | Discover、加密 pending、通知 delivered，等待逐次批准 |
+| doubao246.agentid.cn | 豆包 1.0.44 | 255ca6f4-9b16-4fe9-930a-7fa096f5e82c | 首轮调用在 13:58 超过业务 TTL，未收到最终结果 |
+| dshfor246.agentid.cn | DSH 1.0.22 | 81938f14-48ac-43d2-a097-002e7b3c9cc8 | 首轮调用在 13:58 超过业务 TTL，未收到最终结果 |
 
 两条真实申请均核对审批截止为创建后 12 小时、业务截止为发起后 1 小时。重传后仍各有一条待审批记录，指纹与审批截止不变。
+
+## 14:13 重新发起
+
+用户回复已批准后，14:11 只读核对发现首轮账本仍为 `pending_confirmation`，日志只有申请投递记录，没有成功批准记录。Peer 测试在 13:58 超时退出，不能据此报告闭环成功。此时 DSH 已由其他升级流程更新为 1.0.23，旧申请的执行目标版本也不再一致；本轮没有为继续旧调用而修改时间、账本或目标校验。
+
+14:13 重新发送两项相同的只读 readiness 调用，沿用已持久验证的 Owner，不重复身份挑战：
+
+| Provider | 当前插件版本 | 新 operation_id | 业务截止（北京时间） | 状态 |
+| --- | --- | --- | --- | --- |
+| doubao246.agentid.cn | 1.0.44 | d0b9c0e4-77fd-42a2-a45b-2f3024492d9f | 2026-11-06 15:13:26 | Discover、加密 pending、通知 delivered，待人工批准 |
+| dshfor246.agentid.cn | 1.0.23 | a0d0b525-e7b1-4bce-aec1-8e180c57212b | 2026-11-06 15:13:29 | Discover、加密 pending、通知 delivered，待人工批准 |
+
+此轮管理端口仍只监听 `127.0.0.1:26107`，daemon PID 仍为 12060。首轮没有批准成功的具体界面原因未取得证据，不能推断为发送失败或 Owner 验证失败。
 
 `.246` 本地保存的 devproj 身份加载后私钥不可用，最初尝试未发送调用；随后使用本机真实 devproj 身份，通过 SSH 隧道访问 `.246` 管理接口，AUN 通信由本机 SDK 直接完成。没有复制私钥，也没有调用 `ec` 命令。
 
