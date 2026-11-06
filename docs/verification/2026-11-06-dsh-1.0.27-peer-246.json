@@ -55,9 +55,49 @@
       "encrypted": true,
       "messageId": "m-0c825187ea074179b5e50c52cb391ded",
       "time": "2026-11-06T08:50:21.250Z"
+    },
+    {
+      "topic": "dsh-isolation-b7799cde-8520-46fb-8a71-6173bcf86eb8",
+      "task": "继续这个独立话题，只回复之前收到的 ISOLATED_ 开头完整代码。",
+      "reply": "ISOLATED_DSH_RELEASE_1793954984306",
+      "messageId": "m-ed3263ab67db4262955127d134e3a228",
+      "encrypted": true,
+      "time": "2026-11-06T08:58:13.866Z"
+    },
+    {
+      "topic": "dsh-release-5dadb51c-6723-4ac9-b55a-02fc4ebd18d3",
+      "task": "请只回复本话题之前记住的 NEXT_ 开头完整代码。",
+      "reply": "NEXT_DSH_RELEASE_1793954984306",
+      "messageId": "m-6d5abdf905c74361b8becf2660797b82",
+      "encrypted": true,
+      "time": "2026-11-06T08:58:16.898Z"
+    },
+    {
+      "topic": "dsh-release-5dadb51c-6723-4ac9-b55a-02fc4ebd18d3",
+      "task": "继续原话题，请只报告当前实际工作目录及之前记住的 NEXT_ 开头完整代码。 同时在回复中原样写出本次校验码 CHECK_dcca9603-0538-48e2-8f88-695f5b88d0cc。",
+      "reply": "当前实际工作目录：C:\\Users\\molian\\Documents\\deepseek-harness\\default-workspace\\dsh-workspace-test\n\n记住的代码：NEXT_DSH_RELEASE_1793954984306\n\n校验码：CHECK_dcca9603-0538-48e2-8f88-695f5b88d0cc",
+      "messageId": "m-8223a0f150e94fdfbef6f4f0cd175872",
+      "encrypted": true,
+      "time": "2026-11-06T08:59:29.436Z"
+    },
+    {
+      "topic": "dsh-isolation-b7799cde-8520-46fb-8a71-6173bcf86eb8",
+      "task": "继续这个独立话题，只回复之前收到的 ISOLATED_ 开头完整代码。 同时在回复中原样写出本次校验码 CHECK_e9e0bc2a-1a9e-4828-b02a-b2e66509aa1a。",
+      "reply": "ISOLATED_DSH_RELEASE_1793954984306\n\nCHECK_e9e0bc2a-1a9e-4828-b02a-b2e66509aa1a",
+      "messageId": "m-1622574e0ad94385a56bb4dceadb4663",
+      "encrypted": true,
+      "time": "2026-11-06T08:59:32.465Z"
+    },
+    {
+      "topic": "dsh-release-5dadb51c-6723-4ac9-b55a-02fc4ebd18d3",
+      "task": "请只回复本话题之前记住的 NEXT_ 开头完整代码。 同时在回复中原样写出本次校验码 CHECK_fc7fee0c-6b3b-4e6e-97f6-6084b4f1d613。",
+      "reply": "NEXT_DSH_RELEASE_1793954984306 CHECK_fc7fee0c-6b3b-4e6e-97f6-6084b4f1d613",
+      "messageId": "m-cc0cbb9cf7ac48a3b77d5e9d9171ce1c",
+      "encrypted": true,
+      "time": "2026-11-06T08:59:35.521Z"
     }
   ],
-  "passed": false,
+  "passed": true,
   "originalDesktop": "session-73ce92ac-004e-4606-b9db-d5f5cd8cc1ca",
   "targetSession": "session-12c3b0a7-9023-4994-ae2b-6fc3ba1af319",
   "taskSession": "session-4e64e1cd-d59d-48fa-ad86-210c7591ee0b",
@@ -69,5 +109,14 @@
     "downloaded": true
   },
   "interruptedAt": "2026-11-06T08:50:23Z",
-  "interruptionReason": "用户确认正在同时操作 DSH 桌面，停止本地验收脚本；没有停止远程桌面或 daemon。最后一轮已提交，服务端随后记录正确回复，但验收脚本未接收最后加密回包。"
+  "interruptionReason": "用户确认正在同时操作 DSH 桌面，停止本地验收脚本；没有停止远程桌面或 daemon。最后一轮已提交，服务端随后记录正确回复，但验收脚本未接收最后加密回包。",
+  "otherSession": "session-2834a16d-e21c-475a-8f20-2de812bdbfa9",
+  "visibleSession": "session-12c3b0a7-9023-4994-ae2b-6fc3ba1af319",
+  "finishedAt": "2026-11-06T08:59:35.721Z",
+  "excludedReplays": [
+    {
+      "messageId": "m-6214e37fbabd49359fbff1889396c78a",
+      "reason": "重连收到已有回包，不计为本轮结果"
+    }
+  ]
 }

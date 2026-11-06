@@ -1,0 +1,12 @@
+{
+  "checkedAt": "2026-11-06T09:03:08.2816721Z",
+  "host": "molian@192.168.31.246",
+  "computerName": "DESKTOP-HANKUMD",
+  "packageName": "agent-bridge-dsh",
+  "version": "1.0.27",
+  "status": "ready",
+  "filesVerified": 18,
+  "installedDigest": "f1a0cd79b8968a6dd8a4781d0a8714c93734db75f254fef1a6ff14d4055be9bd",
+  "matchesRegistryPackage": true,
+  "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh"
+}
