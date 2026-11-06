@@ -53,6 +53,7 @@ async function fixture(corruptStore = false) {
   let sessionId = "管理会话甲";
   let executions = 0;
   let failSend = false;
+  let failOwnerNotice = false;
   let chats = 0;
   let definitionReads = 0;
   let blockingRead = 0;
@@ -71,7 +72,7 @@ async function fixture(corruptStore = false) {
       storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
       on(_event: string, listener: typeof receive) { receive = listener; return { unsubscribe() {} }; }
       async connect() {} async close() {}
-      async call(_method: string, params: Record<string, any>) { if (failSend) throw new Error("测试回投失败"); sent.push(params); return { status: "delivered" }; }
+      async call(_method: string, params: Record<string, any>) { if (failSend || failOwnerNotice && params.to === ownerAid) throw new Error("测试回投失败"); sent.push(params); return { status: "delivered" }; }
     },
   } as unknown as AunSdk, ingress: { publish: async () => { chats++; } } });
   const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: { [providerAid]: ownerAid }, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
@@ -120,7 +121,7 @@ async function fixture(corruptStore = false) {
     async pending() { const response = await http("GET", "/pending"); assert.equal(response.statusCode, 200); return response.body.operations as Array<Record<string, any>>; },
     confirm: (entry: Record<string, unknown>, approved = true) => http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved }),
     setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
-    setSendFailure(value: boolean) { failSend = value; }, setHandler(value: () => Promise<unknown>) { handler = value; },
+    setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: () => Promise<unknown>) { handler = value; },
     delayNextExecutionValidation() { blockingRead = definitionReads + 2; definitionReadGate = new Promise<void>(resolve => { releaseDefinitionRead = resolve; }); definitionReadEntered = new Promise<void>(resolve => { enteredDefinitionRead = resolve; }); },
     waitForExecutionValidation() { return definitionReadEntered; },
     releaseExecutionValidation() { releaseDefinitionRead?.(); },
@@ -201,8 +202,8 @@ test("持久 Owner 验证仍要求有效管理会话逐次批准，结果持久�
   const state = await fixture();
   try {
     await state.call();
-    assert.equal(state.sent.at(-1)?.payload.role, "ack");
-    assert.equal(state.sent.at(-1)?.payload.execution_state, "pending");
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.role, "ack");
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.execution_state, "pending");
     const [entry] = await state.pending();
     assert.equal(entry.authenticatedCaller, callerAid); assert.equal(entry.providerAid, providerAid);
     assert.equal(state.executions(), 0);
@@ -264,9 +265,9 @@ test("handler 失败保存为终态，不会随重复 operation_id 再次执行"
     const [entry] = await state.pending();
     state.setHandler(async () => { throw new Error("测试 handler 失败"); });
     assert.equal((await state.confirm(entry)).statusCode, 200);
-    assert.equal(state.sent.at(-1)?.payload.execution_state, "failed");
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.execution_state, "failed");
     await state.call("操作一", "失败重投");
-    assert.equal(state.sent.at(-1)?.payload.execution_state, "failed"); assert.equal(state.executions(), 1);
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.execution_state, "failed"); assert.equal(state.executions(), 1);
   } finally { await state.close(); }
 });
 
@@ -277,6 +278,41 @@ test("Discover 只返回已发布且 handler 当前可用的能力", async () =>
     const capabilities = state.sent.at(-1)?.payload.result.capabilities;
     assert.equal(capabilities.length, 1); assert.equal(capabilities[0].path, definition.path); assert.equal(capabilities[0].definition_id, definitionId);
     assert.equal(capabilities[0].contract_revision, undefined);
+    assert.equal(state.sent.some(item => item.to === ownerAid), false);
+    assert.deepEqual(await state.pending(), []);
+  } finally { await state.close(); }
+});
+
+test("新调用先回 pending 再向 Owner 加密发送申请通知，重复投递不重复通知", async () => {
+  const state = await fixture();
+  try {
+    await state.call();
+    const [entry] = await state.pending();
+    assert.equal(state.sent[0].to, callerAid);
+    assert.equal(state.sent[0].payload.execution_state, "pending");
+    const notices = state.sent.filter(item => item.to === ownerAid);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].encrypt, true);
+    for (const value of [callerAid, providerAid, definition.path, entry.operationId, "12 小时", "ABWeb", "待确认能力调用", "最晚启动"]) assert.ok(notices[0].payload.text.includes(value), value);
+    assert.equal(entry.confirmationExpiresAt - entry.createdAt, 12 * 60 * 60 * 1000);
+    await state.restart();
+    await state.call("操作一", "重投通知");
+    assert.equal(state.sent.filter(item => item.to === ownerAid).length, 1);
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("Owner 通知发送失败不丢失待确认申请，也不阻塞 Peer pending 回执", async () => {
+  const state = await fixture();
+  try {
+    state.setOwnerNoticeFailure(true);
+    await assert.doesNotReject(state.call());
+    assert.equal(state.sent[0].payload.execution_state, "pending");
+    assert.equal((await state.pending()).length, 1);
+    assert.equal(state.executions(), 0);
+    const warning = state.warnings.find(item => item.details.stage === "Owner 申请通知");
+    assert.match(warning?.message ?? "", /失败.*ABWeb/);
+    assert.match(String(warning?.details.error), /测试回投失败/);
   } finally { await state.close(); }
 });
 
@@ -285,7 +321,7 @@ test("兼容未携带 sent_at 的合法协议调用，仍用接收时刻限制 T
   try {
     await state.proveOwner();
     await state.call("无sent_at", "无sent_at调用", { sent_at: undefined, ttl: 60 });
-    assert.equal(state.sent.at(-1)?.payload.role, "ack");
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.role, "ack");
     assert.equal((await state.pending()).length, 1);
   } finally { await state.close(); }
 });
@@ -304,10 +340,10 @@ test("执行中重载会保存 unknown，旧 handler 返回和重复调用都不
     await entered;
     await state.restart();
     await state.call("操作一", "重载查询");
-    assert.equal(state.sent.at(-1)?.payload.execution_state, "unknown");
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.execution_state, "unknown");
     release(); await confirming;
     await state.call("操作一", "旧处理器完成后查询");
-    assert.equal(state.sent.at(-1)?.payload.execution_state, "unknown");
+    assert.equal(state.sent.filter(item => item.payload.type === "ability").at(-1)?.payload.execution_state, "unknown");
     assert.equal(state.executions(), 1);
   } finally { release?.(); await state.close(); }
 });
@@ -414,7 +450,7 @@ test("旧 nonce 指令仍可完成 Owner 验证并转为持久状态", async () 
   } finally { await state.close(); }
 });
 
-test("批准后再次校验跨过 TTL 时保存 message_expired，绝不启动 handler", async () => {
+test("12 小时审批窗口不会绕过协议 TTL，批准期间跨过最晚启动时间不得执行", async () => {
   const state = await fixture();
   try {
     await state.proveOwner();
@@ -429,6 +465,7 @@ test("批准后再次校验跨过 TTL 时保存 message_expired，绝不启动 h
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.state, "failed");
     assert.equal(response.body.result.error.code, "message_expired");
+    assert.equal(response.body.result.execution_state, "not_executed");
     assert.equal(state.executions(), 0);
   } finally { state.releaseExecutionValidation(); await state.close(); }
 });

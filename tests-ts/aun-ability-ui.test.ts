@@ -36,7 +36,7 @@ const providerAid = "provider.agentid.cn";
 const ownerAid = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const ability = (ownerVerified = false) => ({ agent: "dsh", pluginVersion: "1.0.0", definitions: [{ name: "读取状态", path: "/status", summary: "状态" }], selected: ["/status"], published: true, ownerAid, ownerVerified, publishAvailable: ownerVerified });
-const operation = (overrides = {}) => ({ key: "operation-key", confirmationFingerprint: "exact-confirmation-fingerprint", providerAid, authenticatedCaller: "caller.agentid.cn", operationId: "operation-1", path: "/status", definitionId: "definition-1", params: { message: "待处理内容" }, effects: ["read"], executionTarget: { pluginId: "dsh", pluginVersion: "1.0.0", ownerAid }, expiresAt: Date.now() + 60_000, state: "pending_confirmation", ...overrides });
+const operation = (overrides = {}) => ({ key: "operation-key", confirmationFingerprint: "exact-confirmation-fingerprint", providerAid, authenticatedCaller: "caller.agentid.cn", operationId: "operation-1", path: "/status", definitionId: "definition-1", params: { message: "待处理内容" }, effects: ["read"], executionTarget: { pluginId: "dsh", pluginVersion: "1.0.0", ownerAid }, expiresAt: Date.now() + 60_000, confirmationExpiresAt: Date.now() + 12 * 60 * 60 * 1000, state: "pending_confirmation", ...overrides });
 
 async function ui(options: { verified?: boolean; operations?: ReturnType<typeof operation>[]; handler?: (path: string, body: any) => Promise<any> } = {}) {
   const elements = new Map<string, Element>();
@@ -130,7 +130,7 @@ test("重新发起时服务端发现 Owner 已验证，界面恢复发布状态�
 test("待确认界面展示完整请求，只提交原始指纹和逐项批准决定", async () => {
   const entry = operation();
   const app = await ui({ verified: true, operations: [entry], handler: async path => path.endsWith("/confirm") ? { ok: true, state: "succeeded", result: { value: "已完成" }, delivered: false } : undefined });
-  for (const text of [entry.key, entry.confirmationFingerprint, entry.providerAid, entry.authenticatedCaller, entry.operationId, entry.path, entry.definitionId, "待处理内容", "read", "dsh", "pending_confirmation", String(entry.expiresAt)]) assert.ok(app.pending.textContent.includes(text), `显示 ${text}`);
+  for (const text of [entry.key, entry.confirmationFingerprint, entry.providerAid, entry.authenticatedCaller, entry.operationId, entry.path, entry.definitionId, "待处理内容", "read", "dsh", "pending_confirmation", String(entry.confirmationExpiresAt)]) assert.ok(app.pending.textContent.includes(text), `显示 ${text}`);
   assert.equal(app.pending.querySelectorAll("pre").some(node => node.textContent.includes("待处理内容")), true);
   button(app.pending, "批准一次").click();
   await tick();
@@ -141,9 +141,9 @@ test("待确认界面展示完整请求，只提交原始指纹和逐项批准�
 });
 
 test("待确认界面阻止过期批准和无 Owner 证明的确认，失败后恢复按钮", async () => {
-  const expired = await ui({ verified: true, operations: [operation({ expiresAt: Date.now() - 1 })] });
+  const expired = await ui({ verified: true, operations: [operation({ confirmationExpiresAt: Date.now() - 1 })] });
   assert.equal(button(expired.pending, "批准一次").disabled, true);
-  assert.match(expired.pending.textContent, /已过期/);
+  assert.match(expired.pending.textContent, /审批申请已过期/);
   const unverified = await ui({ operations: [operation()] });
   assert.equal(button(unverified.pending, "批准一次").disabled, true);
   assert.equal(button(unverified.pending, "拒绝").disabled, true);
@@ -156,6 +156,15 @@ test("待确认界面阻止过期批准和无 Owner 证明的确认，失败后�
   assert.equal(button(app.pending, "批准一次").disabled, false);
   assert.deepEqual(app.requests.find(item => item.path.endsWith("/confirm"))?.body, { key: "operation-key", confirmationFingerprint: "exact-confirmation-fingerprint", approved: false });
   assert.match(app.notices.at(-1).message, /确认失败/);
+});
+
+test("协议 TTL 到期后审批记录仍可查看和拒绝，但禁止执行", async () => {
+  const entry = operation({ expiresAt: Date.now() - 1 });
+  const app = await ui({ verified: true, operations: [entry] });
+  assert.equal(button(app.pending, "批准一次").disabled, true);
+  assert.equal(button(app.pending, "拒绝").disabled, false);
+  assert.match(app.pending.textContent, /Owner 审批截止时间/);
+  assert.match(app.pending.textContent, /调用已超过最晚启动时间/);
 });
 
 test("确认进行中和按钮聚焦时轮询保留当前操作行", async () => {

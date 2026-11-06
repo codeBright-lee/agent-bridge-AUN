@@ -865,7 +865,7 @@ export class AunPlugin implements Plugin {
         } finally { this.revokingAbilityAids.delete(aid); }
       }
       const challenge = this.ownerProof.start(session, aid, ownerAid);
-      await this.callAunWithRecovery(aid, { to: ownerAid, encrypt: true, payload: { type: "text", text: `AUN Ability 管理授权确认\nProvider AID：${aid}\nOwner AID：${ownerAid}\n用途：管理本 Provider 已公开的 Ability，并逐项确认能力调用。\n请直接回复：确认\n此操作只验证 Owner 身份，不批准任何能力调用。` } });
+      await this.callAunWithRecovery(aid, { to: ownerAid, encrypt: true, payload: { type: "text", text: `AUN Ability 管理授权确认\nProvider AID：${aid}\nOwner AID：${ownerAid}\n用途：管理本 Provider 已公开的 Ability，并逐项确认能力调用。\n请直接回复：确认\n确认截止：${new Date(challenge.expiresAt).toLocaleString("zh-CN")}（最长 12 小时，受发起管理会话有效期限制）。\n此操作只验证 Owner 身份，不批准任何能力调用。` } });
       this.context?.logger.info("AUN Owner 会话验证已发起，需本机已认证管理会话", { aid, ownerAid });
       this.json(response, 200, { ok: true, aid, ownerAid, expiresAt: challenge.expiresAt });
     } catch (error) { this.json(response, 409, { error: safeError(error) }); }
@@ -905,10 +905,12 @@ export class AunPlugin implements Plugin {
         let handlerAuthorized = false;
         try {
           const failure = await this.abilityInvocationFailure(entry.providerAid, entry.authenticatedCaller, entry.path, entry.definitionId, entry.params);
-          const expired = Date.now() >= entry.expiresAt;
+          const messageExpired = Date.now() >= entry.expiresAt;
+          const confirmationExpired = Date.now() >= entry.confirmationExpiresAt;
+          const expired = messageExpired || confirmationExpired;
           const invalidated = (this.abilityRevisions.get(entry.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(entry.providerAid);
           if (failure || expired || invalidated || !this.isAbilityOwnerVerified(entry.providerAid, ownerAid) || this.abilityOwners[entry.providerAid] !== entry.executionTarget.ownerAid || this.bindings[entry.providerAid] !== entry.executionTarget.pluginId || (this.context?.pluginVersion?.(String(entry.executionTarget.pluginId)) ?? "") !== entry.executionTarget.pluginVersion) {
-            result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, expired ? "message_expired" : failure?.code ?? (invalidated ? "provider_invalidated" : "permission_denied"), expired ? "调用已超过最晚启动时间" : failure?.message ?? "Owner 管理会话或执行目标已改变，本次能力没有执行"), execution_state: "not_executed" }; state = "failed";
+            result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, expired ? (messageExpired ? "message_expired" : "confirmation_expired") : failure?.code ?? (invalidated ? "provider_invalidated" : "permission_denied"), messageExpired ? "调用已超过最晚启动时间" : confirmationExpired ? "Owner 确认申请已过期，不会执行" : failure?.message ?? "Owner 管理会话或执行目标已改变，本次能力没有执行"), execution_state: "not_executed" }; state = "failed";
           } else {
             const context = this.context!;
             const confirmed = entry;
@@ -926,8 +928,8 @@ export class AunPlugin implements Plugin {
         } catch (error) {
           this.context?.logger.warn("AUN Ability 执行失败，结果将持久保存", { aid: entry.providerAid, path: entry.path, error: safeError(error) });
           const code = (error as { code?: string }).code;
-          const notExecuted = !handlerAuthorized && ["message_expired", "provider_invalidated", "confirmation_unavailable"].includes(code ?? "");
-          result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, notExecuted ? code! : "execution_failed", notExecuted ? (code === "message_expired" ? "调用已超过最晚启动时间" : "管理会话或 Provider 状态已改变，本次能力没有执行") : "能力执行失败，请检查 Provider 运行日志；不会自动重试"), execution_state: notExecuted ? "not_executed" : "failed" }; state = "failed";
+          const notExecuted = !handlerAuthorized && ["message_expired", "confirmation_expired", "provider_invalidated", "confirmation_unavailable"].includes(code ?? "");
+          result = { ...abilityFailureResult({ call_id: entry.callId, operation_id: entry.operationId, ability_path: entry.path, definition_id: entry.definitionId }, notExecuted ? code! : "execution_failed", notExecuted ? (code === "message_expired" ? "调用已超过最晚启动时间" : code === "confirmation_expired" ? "Owner 确认申请已过期，不会执行" : "管理会话或 Provider 状态已改变，本次能力没有执行") : "能力执行失败，请检查 Provider 运行日志；不会自动重试"), execution_state: notExecuted ? "not_executed" : "failed" }; state = "failed";
         }
         entry = await store.finish(entry.key, state, result);
       }
@@ -1517,6 +1519,7 @@ export class AunPlugin implements Plugin {
     const { payload, callerAid } = call;
     const rules = String(this.config.allow_from ?? "").split(",").map(value => value.trim()).filter(Boolean);
     let result: Record<string, unknown>;
+    let ownerNotice: AbilityOperationEntry | undefined;
     if (rules.length && !rules.includes("*") && !rules.includes(callerAid)) result = abilityFailureResult(payload, "permission_denied", "调用来源不在 AUN 允许名单中");
     else if (payload.ability_path === "protocol/discover") {
       const params = payload.params as Record<string, unknown> | undefined;
@@ -1561,6 +1564,7 @@ export class AunPlugin implements Plugin {
               else {
                 const draft = await store.draft({ providerAid: aid, authenticatedCaller: callerAid, operationId: String(payload.operation_id), callId: String(payload.call_id), path, definitionId: String(payload.definition_id), params, effects: definition.effects, dedupeRetentionSeconds: definition.dedupe_retention_seconds, executionTarget: { pluginId, pluginVersion, ownerAid }, expiresAt, ...(payload.async === undefined ? {} : { async: payload.async as boolean }) });
                 result = this.abilityOperationResponse(draft.entry);
+                if (draft.created) ownerNotice = draft.entry;
               }
             }
           }
@@ -1572,6 +1576,28 @@ export class AunPlugin implements Plugin {
       }
     }
     await this.sendAbilityResponse(aid, callerAid, result);
+    if (ownerNotice) await this.notifyAbilityOwner(ownerNotice);
+  }
+
+  private async notifyAbilityOwner(entry: AbilityOperationEntry): Promise<void> {
+    const ownerAid = String(entry.executionTarget.ownerAid ?? "");
+    const text = [
+      "有新的远程 Ability 调用申请",
+      `调用方：${entry.authenticatedCaller}`,
+      `Provider AID：${entry.providerAid}`,
+      `能力路径：${entry.path}`,
+      `operation_id：${entry.operationId}`,
+      `Owner 审批截止：${new Date(entry.confirmationExpiresAt).toLocaleString("zh-CN")}`,
+      `调用最晚启动时间：${new Date(entry.expiresAt).toLocaleString("zh-CN")}`,
+      "请在 ABWeb → AUN 通道 → 待确认能力调用中核对并批准一次或拒绝。只有在调用最晚启动时间前批准才会执行；12 小时审批期限不会延长协议调用 TTL。",
+    ].join("\n");
+    try {
+      const sent = await this.callAunWithRecovery(entry.providerAid, { to: ownerAid, encrypt: true, payload: { type: "text", text } }) as { status?: unknown } | undefined;
+      if (typeof sent?.status !== "string" || !successfulSendStatuses.has(sent.status)) throw new Error(`AUN 通知投递状态未确认：${sent?.status === undefined ? "未返回状态" : String(sent.status)}`);
+      this.context?.logger.info("AUN Ability Owner 申请通知已投递", { aid: entry.providerAid, ownerAid, callerAid: entry.authenticatedCaller, path: entry.path, operationId: entry.operationId, status: sent.status, stage: "Owner 申请通知" });
+    } catch (error) {
+      this.context?.logger.warn("AUN Ability Owner 申请通知发送失败，待确认请求仍保留在 ABWeb", { aid: entry.providerAid, ownerAid, callerAid: entry.authenticatedCaller, path: entry.path, operationId: entry.operationId, stage: "Owner 申请通知", error: safeError(errorDetails(error)) });
+    }
   }
 
   private async abilityInvocationFailure(aid: string, callerAid: string, path: string, definitionId: string, params: Record<string, unknown>): Promise<{ code: string; message: string } | undefined> {

@@ -153,17 +153,18 @@
       cell(`operation_id: ${entry.operationId}\nkey: ${entry.key}\nconfirmationFingerprint: ${entry.confirmationFingerprint}`, true);
       cell(`path: ${entry.path}\ndefinition_id: ${entry.definitionId}`, true);
       cell(JSON.stringify(entry.params, null, 2), true);
-      const details = cell(""); const contract = document.createElement("pre"); contract.textContent = `effects: ${JSON.stringify(entry.effects)}\n执行目标: ${JSON.stringify(entry.executionTarget, null, 2)}\n过期时间: ${new Date(entry.expiresAt).toLocaleString()} (${entry.expiresAt})\n状态: ${entry.state}`; details.append(contract);
+      const details = cell(""); const contract = document.createElement("pre"); contract.textContent = `effects: ${JSON.stringify(entry.effects)}\n执行目标: ${JSON.stringify(entry.executionTarget, null, 2)}\nOwner 审批截止时间: ${new Date(entry.confirmationExpiresAt).toLocaleString()} (${entry.confirmationExpiresAt})\n调用最晚启动时间: ${new Date(entry.expiresAt).toLocaleString()} (${entry.expiresAt})\n状态: ${entry.state}`; details.append(contract);
       const expiry = document.createElement("p"); details.append(expiry);
       const actions = cell(""); const proof = document.createElement("p");
       const approve = document.createElement("button"); approve.type = "button"; approve.textContent = "批准一次";
       const reject = document.createElement("button"); reject.type = "button"; reject.textContent = "拒绝";
       const pending = { sync: () => {
         const verified = ownerVerified(entry.providerAid);
-        const expired = !Number.isFinite(entry.expiresAt) || entry.expiresAt <= Date.now();
+        const confirmationExpired = !Number.isFinite(entry.confirmationExpiresAt) || entry.confirmationExpiresAt <= Date.now();
+        const messageExpired = !Number.isFinite(entry.expiresAt) || entry.expiresAt <= Date.now();
         const unavailable = confirming || !verified || entry.state !== "pending_confirmation";
-        approve.disabled = unavailable || expired; reject.disabled = unavailable;
-        expiry.textContent = expired ? "已过期，不能批准" : "有效期内，每次批准只执行本条请求";
+        approve.disabled = unavailable || confirmationExpired || messageExpired; reject.disabled = unavailable || confirmationExpired;
+        expiry.textContent = confirmationExpired ? "Owner 审批申请已过期" : messageExpired ? "调用已超过最晚启动时间；不能再执行，但仍可拒绝" : "可在调用截止前批准一次；审批记录最长保留 12 小时";
         proof.textContent = verified ? "当前会话的 Owner 已验证" : "此 Provider 的 Owner 未验证，请先验证 Owner";
       } };
       const confirm = async (approved) => {
