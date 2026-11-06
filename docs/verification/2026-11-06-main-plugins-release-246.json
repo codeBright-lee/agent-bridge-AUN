@@ -1,0 +1,361 @@
+{
+  "sourceCommit": "601e6fc612613a431d5b4ab2215e67f2dc2ef633",
+  "startedAt": "2026-11-06T11:26:16.262Z",
+  "host": "molian@192.168.31.246",
+  "peer": "devproj.agentid.cn",
+  "cases": [
+    {
+      "id": "aun-dsh-queue",
+      "startedAt": "2026-11-06T11:26:17.000Z",
+      "passed": true,
+      "target": "dshfor246.agentid.cn",
+      "thread": "release-queue-d191aa56-a26f-4e1b-9462-8505f5d0b719",
+      "markers": [
+        "QUEUE_A_c4c0df1e-1e10-4daa-970d-1c1f593648cb",
+        "QUEUE_B_2219fe2b-bfab-4bce-9fc2-e752421fed58"
+      ],
+      "replies": [
+        {
+          "messageId": "m-afb6319d1b1d4aa580558148b924cda8",
+          "encrypted": true,
+          "payload": {
+            "ref_message_id": "m-db8c324fa2e748e892c92c6cc7c707a5",
+            "sent_at": 1793964378420,
+            "severity": "info",
+            "subtype": "task.queued",
+            "task_id": "m-db8c324fa2e748e892c92c6cc7c707a5",
+            "text": "消息已排队：当前会话仍有任务未完成，本条将按接收顺序处理。",
+            "thread_id": "release-queue-d191aa56-a26f-4e1b-9462-8505f5d0b719",
+            "type": "notice"
+          }
+        },
+        {
+          "messageId": "m-6319b624884240f094ebc5ef0f3423ce",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "QUEUE_A_c4c0df1e-1e10-4daa-970d-1c1f593648cb",
+            "thread_id": "release-queue-d191aa56-a26f-4e1b-9462-8505f5d0b719",
+            "type": "text"
+          }
+        },
+        {
+          "messageId": "m-1ddd7d5f61f74b0da4b84b6b12168da8",
+          "encrypted": true,
+          "payload": {
+            "ref_message_id": "m-db8c324fa2e748e892c92c6cc7c707a5",
+            "sent_at": 1793964381955,
+            "severity": "info",
+            "subtype": "task.dequeued",
+            "task_id": "m-db8c324fa2e748e892c92c6cc7c707a5",
+            "text": "本条消息已结束会话排队，开始处理（排队 3 秒）。",
+            "thread_id": "release-queue-d191aa56-a26f-4e1b-9462-8505f5d0b719",
+            "type": "notice"
+          }
+        },
+        {
+          "messageId": "m-a3a46f723d8d4eb8bd892fd718766684",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "QUEUE_B_2219fe2b-bfab-4bce-9fc2-e752421fed58",
+            "thread_id": "release-queue-d191aa56-a26f-4e1b-9462-8505f5d0b719",
+            "type": "text"
+          }
+        }
+      ],
+      "finishedAt": "2026-11-06T11:26:23.998Z"
+    },
+    {
+      "id": "dsh-attachment-roundtrip",
+      "startedAt": "2026-11-06T11:26:23.999Z",
+      "passed": true,
+      "target": "dshfor246.agentid.cn",
+      "thread": "release-files-5554013f-d7ef-431a-819c-ec0ef7050b19",
+      "marker": "FILE_528c5006-9cea-40dd-a786-5628305861a9",
+      "file": {
+        "filename": "release-output.txt",
+        "bytes": 124,
+        "sha256": "ca9e53de7b41b19d30d0dc4219f80753d4ba4ab96370ab3c4d35bffbd477c695",
+        "downloaded": true
+      },
+      "text": "我已将校验码和颜色识别结果写入并交付 release-output.txt。\n\n左侧：红色\n右侧：蓝色\n\n校验码：\n\n代码块\nFILE_528c5006-9cea-40dd-a786-5628305861a9\n文件下载链接：\nhttps://dshfor246.agentid.cn/shared/5b607200-0d27-4909-8d40-fb2f6552335b/release-output.txt",
+      "cardId": "m-bf6190fc5f3445ecb87eae1e9c461ed7",
+      "bodyId": "m-ac4613ae3b6c4aedbc46df95e712cd63",
+      "finishedAt": "2026-11-06T11:26:49.854Z"
+    },
+    {
+      "id": "doubao-native-question",
+      "startedAt": "2026-11-06T11:26:49.855Z",
+      "passed": true,
+      "target": "doubao246.agentid.cn",
+      "thread": "release-question-81465c77-c3f6-4314-b615-30e907957f8a",
+      "marker": "QUESTION_2f96c252-1d15-4067-8239-602f42372181",
+      "question": "QUESTION_2f96c252-1d15-4067-8239-602f42372181：请选择颜色\n1. 红色：选择红色作为答案\n2. 蓝色：选择蓝色作为答案",
+      "nativeWaiting": true,
+      "reply": "QUESTION_2f96c252-1d15-4067-8239-602f42372181 已选择：蓝色",
+      "finishedAt": "2026-11-06T11:27:02.678Z"
+    },
+    {
+      "id": "zcode-image-input",
+      "startedAt": "2026-11-06T11:27:02.679Z",
+      "passed": true,
+      "target": "zcode246.agentid.cn",
+      "thread": "release-image-0f7ad0b5-2134-4e3c-be82-cb7aa3a590f0",
+      "marker": "IMAGE_79dbed77-078c-4275-816e-72126935e5c1",
+      "reply": "IMAGE_79dbed77-078c-4275-816e-72126935e5c1 左：红色，右：蓝色",
+      "messageId": "m-5f320d5d7f1f4decb878add851dfbde0",
+      "finishedAt": "2026-11-06T11:27:23.951Z"
+    },
+    {
+      "id": "workbuddy-dialogue",
+      "startedAt": "2026-11-06T11:27:23.952Z",
+      "passed": true,
+      "target": "209530905.agentid.cn",
+      "thread": "release-workbuddy-626a77e4-31b2-439e-9176-0ba4a75f5ff2",
+      "marker": "WB_5e2b5863-e66c-4dc7-ad9a-a9e42f5d116e",
+      "firstId": "m-512fbf2108344f01a898158d34f01bb7",
+      "secondId": "m-c53d34b751c04ebd9e80dffde2208ec1",
+      "reply": "WB_5e2b5863-e66c-4dc7-ad9a-a9e42f5d116e",
+      "finishedAt": "2026-11-06T11:27:40.230Z"
+    },
+    {
+      "id": "pa-claude-and-ability",
+      "startedAt": "2026-11-06T11:30:10.461Z",
+      "passed": true,
+      "target": "pa246.agentid.cn",
+      "thread": "release-pa-f65eb790-af2a-45a7-9806-afd62261ca47",
+      "marker": "PA_6f909f9f-5bcf-497d-a83e-d55fa19df00f",
+      "modelReply": "PA_6f909f9f-5bcf-497d-a83e-d55fa19df00f",
+      "abilityReply": "已发现 dshfor246.agentid.cn 发布的能力「Agent 就绪状态」(agent/status/readiness,只读 state.read,需要 Owner 确认),并已实际提交一次调用。\n\n当前状态:pending(待 Owner 确认)\n- call_id / requestId:c-527b3229-cac2-4930-85ba-ec4ee3103bca\n- operation_id:op-0d9c6e27-b234-4040-a688-7520e40e962f\n\n这只表示申请已提交,Agent 是否就绪的结果还没有返回。我没有代替 Owner 批准,也没有使用 agents_call 或 coordination_dispatch。",
+      "finishedAt": "2026-11-06T11:31:20.809Z",
+      "providerOperation": {
+        "authenticatedCaller": "pa246.agentid.cn",
+        "providerAid": "dshfor246.agentid.cn",
+        "path": "agent/status/readiness",
+        "callId": "c-527b3229-cac2-4930-85ba-ec4ee3103bca",
+        "operationId": "op-0d9c6e27-b234-4040-a688-7520e40e962f",
+        "state": "pending_confirmation",
+        "createdAt": 1793964644614,
+        "expiresAt": 1793964944392,
+        "confirmationExpiresAt": 1794007844614
+      },
+      "confirmationRetentionHours": 12,
+      "callTtlSeconds": 299.778,
+      "ownerNoticeDelivered": true
+    },
+    {
+      "id": "abweb-model-example",
+      "startedAt": "2026-11-06T11:27:42.729Z",
+      "passed": true,
+      "url": "http://192.168.31.246:26107/abweb/",
+      "example": "deepseek-v4.1-flash",
+      "finishedAt": "2026-11-06T11:27:42.748Z"
+    }
+  ],
+  "finishedAt": "2026-11-06T11:31:20.833Z",
+  "passed": true,
+  "initialConfigurationFailure": {
+    "id": "pa-claude-and-ability",
+    "startedAt": "2026-11-06T11:27:40.231Z",
+    "passed": false,
+    "target": "pa246.agentid.cn",
+    "thread": "release-pa-f72b0c16-84c6-4c20-b5d6-bd91ee00a9db",
+    "marker": "PA_3fe8be62-1d7a-4c31-9668-10840e090607",
+    "error": "个人助理请求失败（来源 claude-cli，阶段：模型调用，错误码：PA_REQUEST_FAILED）。",
+    "finishedAt": "2026-11-06T11:27:42.728Z"
+  },
+  "configurationCorrection": {
+    "plugin": "claude-cli",
+    "previousModel": "deepseek-flash 4.1",
+    "upstreamError": "API Error: 400 模型 deepseek-flash 4.1 未配置定价，暂不支持",
+    "modelOverrideCleared": true,
+    "defaultModel": "sonnet",
+    "directCliStructuredReply": "CLI_RELEASE_OK"
+  },
+  "finalState": {
+    "time": "2026-11-06T11:53:09.4877613Z",
+    "daemonPid": 12060,
+    "desktopRoots": [
+      {
+        "name": "DeepSeek Harness.exe",
+        "pid": 12440,
+        "preserved": true
+      },
+      {
+        "name": "WorkBuddy.exe",
+        "pid": 4336,
+        "preserved": true
+      },
+      {
+        "name": "Doubao.exe",
+        "pid": 15388,
+        "preserved": true
+      },
+      {
+        "name": "ZCode.exe",
+        "pid": 9504,
+        "preserved": true
+      },
+      {
+        "name": "QwenWorkCN.exe",
+        "pid": 13248,
+        "preserved": true
+      }
+    ],
+    "changedConfigurations": [
+      "claude-cli"
+    ],
+    "plugins": [
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-feishu\\node_modules\\agent-bridge-feishu"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.3",
+        "status": "failed",
+        "error": "Error: 请配置已存在的绝对工作目录 cwd",
+        "path": "C:\\Users\\molian\\mab-pa-peer-20261105\\runtime\\node_modules\\mu-agent-bridge\\plugins-selected\\codex-cli"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.3-verify.20261105.1793863800325",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh-chrome\\node_modules\\agent-bridge-dsh-chrome"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.15-verify.20261105.1793863800325",
+        "status": "failed",
+        "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-chatgpt\\node_modules\\agent-bridge-chatgpt"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.35",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.21",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.4",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-claude-cli\\node_modules\\agent-bridge-claude-cli"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.29",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.46",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.17",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.42",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.15",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.48",
+        "status": "ready",
+        "error": null,
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      }
+    ]
+  },
+  "postPublishVersionCheck": [
+    {
+      "packageName": "agent-bridge-abweb",
+      "currentVersion": "1.0.21",
+      "latestVersion": "1.0.21",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:31.862Z"
+    },
+    {
+      "packageName": "agent-bridge-claude-cli",
+      "currentVersion": "1.0.4",
+      "latestVersion": "1.0.4",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:31.969Z"
+    },
+    {
+      "packageName": "agent-bridge-dsh",
+      "currentVersion": "1.0.29",
+      "latestVersion": "1.0.29",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:32.233Z"
+    },
+    {
+      "packageName": "agent-bridge-doubao",
+      "currentVersion": "1.0.46",
+      "latestVersion": "1.0.46",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:32.165Z"
+    },
+    {
+      "packageName": "agent-bridge-zcode",
+      "currentVersion": "1.0.17",
+      "latestVersion": "1.0.17",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:31.833Z"
+    },
+    {
+      "packageName": "agent-bridge-workbuddy",
+      "currentVersion": "1.1.42",
+      "latestVersion": "1.1.42",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:31.646Z"
+    },
+    {
+      "packageName": "agent-bridge-pa",
+      "currentVersion": "1.0.15",
+      "latestVersion": "1.0.15",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:36.620Z"
+    },
+    {
+      "packageName": "agent-bridge-aun",
+      "currentVersion": "1.0.48",
+      "latestVersion": "1.0.48",
+      "state": "latest",
+      "checkedAt": "2026-11-06T11:52:31.864Z"
+    }
+  ]
+}
