@@ -277,7 +277,7 @@ test("豆包本地电脑只读回传本轮原生产物块提供的准确路径",
 
   const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
   const result = extract([
-    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "diff", path: filePath } } },
+    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "file", path: filePath } } },
     { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "shell", path: filePath } } },
   ], workspace);
   assert.deepEqual(result, { artifacts: [{ kind: "file", filename, path: filePath, workspace }], pending: false });
@@ -297,6 +297,37 @@ test("豆包本地电脑只读回传本轮原生产物块提供的准确路径",
   const fromOutsideWorkspace = await doubao.downloadDoubaoArtifact(externalArtifact);
   assert.deepEqual(fromOutsideWorkspace.data, data);
   assert.equal(fromOutsideWorkspace.filename, "outside.docx");
+});
+
+test("豆包不把文件差异补丁当成最终附件", () => {
+  const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
+  const result = extract({
+    block_type: 10019,
+    is_finish: true,
+    content: { file_operation_block: { file_type: "diff", path: "C:\\Users\\molian\\workspace\\build_composition.py" } },
+  }, "C:\\Users\\molian\\workspace");
+  assert.deepEqual(result, { artifacts: [], pending: false });
+});
+
+test("豆包回传本地文件块中的 Word 文档", () => {
+  const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
+  const result = extract({
+    block_type: 10063,
+    is_finish: true,
+    content: { local_file_block: { type: "docx", name: "从有意思出发.docx", path: "C:\\Users\\molian\\Doubao\\chats\\2026-11-05\\new-chat-4\\从有意思出发.docx", uri: "" } },
+  }, "C:\\Users\\molian\\Doubao\\chats\\2026-11-05\\new-chat-4");
+  assert.deepEqual(result, {
+    artifacts: [{ kind: "file", filename: "从有意思出发.docx", path: "C:\\Users\\molian\\Doubao\\chats\\2026-11-05\\new-chat-4\\从有意思出发.docx", workspace: "C:\\Users\\molian\\Doubao\\chats\\2026-11-05\\new-chat-4" }],
+    pending: false,
+  });
+});
+
+test("豆包不回传内部会话工作区文件", () => {
+  const extract = new Function(`return (${doubao.responseArtifactsScript})`)();
+  const result = extract([
+    { block_type: 10019, is_finish: true, content: { file_operation_block: { file_type: "file", path: "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\doubao\\desktop-profile\\Default\\.doubao\\agent_mode\\workspace\\.sessions\\conversation\\agents\\task\\draft.xml" } } },
+  ], "C:\\Users\\molian\\Doubao\\chats\\2026-11-05\\new-chat-4");
+  assert.deepEqual(result, { artifacts: [], pending: false });
 });
 
 test("豆包相对产物路径基于符号链接工作区的真实路径解析", async t => {

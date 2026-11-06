@@ -146,12 +146,14 @@ export const responseArtifactsScript = `(value, workspace) => {
         else pending = true;
       }
     }
-    if (type === 10019) {
-      const file = content?.file_operation_block;
+    if (type === 10019 || type === 10063) {
+      const file = type === 10063 ? content?.local_file_block : content?.file_operation_block;
       const windowsAbsolute = typeof file?.path === 'string' && /^[a-zA-Z]:/.test(file.path) && (file.path[2] === '/' || file.path[2] === String.fromCharCode(92));
       const absolutePath = typeof file?.path === 'string' && (file.path.startsWith('/') || file.path.startsWith(String.fromCharCode(92, 92)) || windowsAbsolute);
-      if ((file?.file_type === 'file' || file?.file_type === 'diff') && typeof file.path === 'string' && file.path && ((typeof workspace === 'string' && workspace) || absolutePath)) {
-        if (item.is_finish === true) add({ kind: 'file', filename: file.path.replaceAll(String.fromCharCode(92), '/').split('/').pop(), path: file.path, workspace });
+      const privateSessionPath = typeof file?.path === 'string' && ('/' + file.path.replaceAll(String.fromCharCode(92), '/').toLowerCase()).includes('/.doubao/agent_mode/workspace/.sessions/');
+      // 豆包的内部会话工作区只存放草稿和工具脚本，不是用户要下载的交付文件。
+      if (!privateSessionPath && (type === 10063 || file?.file_type === 'file') && typeof file?.path === 'string' && file.path && ((typeof workspace === 'string' && workspace) || absolutePath)) {
+        if (item.is_finish === true) add({ kind: 'file', filename: type === 10063 && file.name || file.path.replaceAll(String.fromCharCode(92), '/').split('/').pop(), path: file.path, workspace });
         else pending = true;
       }
     }
