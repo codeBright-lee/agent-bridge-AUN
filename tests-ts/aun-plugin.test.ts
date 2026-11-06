@@ -462,6 +462,7 @@ test("AUN 同话题下载和任务按到达顺序执行，其他话题可并行"
 test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-stop-drain-"));
   const events: string[] = [];
+  const notices: string[] = [];
   let receive!: (payload: unknown) => Promise<void>;
   let releaseFirst!: () => void;
   let startFirst!: () => void;
@@ -477,7 +478,10 @@ test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", a
       on(event: string, handler: typeof receive) { if (event === "message.received") receive = payload => receiveAunMessage(plugin, handler, payload); return { unsubscribe() { if (event === "message.received") events.push("取消订阅"); } }; }
       async connect() {}
       async close() { events.push("关闭客户端"); }
-      async call(_method: string, params: any) { events.push(`回复${params.payload.text}`); }
+      async call(_method: string, params: any) {
+        if (params.payload.type === "notice") notices.push(params.payload.text);
+        else events.push(`回复${params.payload.text}`);
+      }
     },
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async (message) => {
@@ -501,6 +505,9 @@ test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", a
     releaseFirst();
     await Promise.all([first, second, stopped]);
     assert.deepEqual(events, ["执行任务一", "取消订阅", "回复任务一", "执行任务二", "回复任务二", "关闭客户端", "关闭密钥库", "注销路由"]);
+    assert.equal(notices.length, 2);
+    assert.match(notices[0], /已排队/);
+    assert.match(notices[1], /结束.*排队/);
   } finally {
     releaseFirst();
     await Promise.allSettled([first, second, stopped]);

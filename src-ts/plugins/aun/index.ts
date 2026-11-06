@@ -1466,11 +1466,46 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
       return;
     }
-    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => this.processMessage(message, aid, agentPlugin, inboundId));
+    const queuedAt = Date.now();
+    const notices = new Set<Promise<void>>();
+    let queueTimer: ReturnType<typeof setInterval> | undefined;
+    const reportQueue = (started = false) => {
+      if (!started && notices.size) return;
+      const elapsedSeconds = Math.floor((Date.now() - queuedAt) / 1000);
+      const stage = started ? "结束会话排队" : "等待同会话前序任务";
+      const text = started ? `本条消息已结束会话排队，开始处理（排队 ${elapsedSeconds} 秒）。`
+        : elapsedSeconds === 0 ? "消息已排队：当前会话仍有任务未完成，本条将按接收顺序处理。"
+        : `本条消息仍在排队，已等待 ${elapsedSeconds} 秒；尚未转交 Agent，前序任务完成后自动处理。`;
+      const payload = {
+        type: "notice", subtype: started ? "task.dequeued" : "task.queued", severity: "info", text,
+        task_id: message.messageId || inboundId, sent_at: Date.now(),
+        ...(message.threadId ? { thread_id: message.threadId } : {}),
+        ...(message.messageId ? { ref_message_id: message.messageId } : {}),
+      };
+      this.context?.logger.info("AUN 会话排队状态", { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", agentPlugin, stage, elapsedSeconds });
+      // 通知不占执行队列；notice 不会被对端作为普通任务自动互答。
+      const notice = this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true })
+        .then(() => undefined)
+        .catch(error => this.context?.logger.warn("AUN 排队通知发送失败", { aid, peer: message.peerId, traceId: message.messageId || inboundId, stage, error: safeError(errorDetails(error)) }))
+        .finally(() => { notices.delete(notice); });
+      notices.add(notice);
+    };
+    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => {
+      clearInterval(queueTimer);
+      if (pending) reportQueue(true);
+      return this.processMessage(message, aid, agentPlugin, inboundId);
+    });
     this.pendingMessages.set(sourceKey, current);
+    if (pending) {
+      reportQueue();
+      queueTimer = setInterval(reportQueue, 60_000);
+      queueTimer.unref();
+    }
     try { await current; }
     finally {
+      clearInterval(queueTimer);
       if (this.pendingMessages.get(sourceKey) === current) this.pendingMessages.delete(sourceKey);
+      await Promise.allSettled(notices);
     }
   }
 
