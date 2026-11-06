@@ -64,7 +64,7 @@ export class RemoteAbilityClient {
     let index: Awaited<ReturnType<RemoteAbilityClient["readIndex"]>>;
     try { index = await this.readIndex(providerAid); }
     catch (error) {
-      if (!isNotFound(error)) throw error;
+      if (!isNotFound(error) && (error as { code?: unknown })?.code !== "UNKNOWN_BACKEND") throw error;
       const record = await this.discoverDevices(providerAid);
       if (record.status === "pending") throw new Error("在线能力发现尚未完成，请稍后重试");
       const entries: AbilityEntry[] = [];

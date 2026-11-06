@@ -152,6 +152,21 @@ test("公开目录网络错误不回退在线发现", async () => {
   assert.equal(f.sends.length, 0);
 });
 
+test("无法确认 FS 后端时仍可在线发现并提交真实能力", async () => {
+  const f = fixture({ fsFailure: "UNKNOWN_BACKEND" });
+  const found = await f.client.discover(providerAid);
+  assert.equal(found[0].definition_id, contract.definition_id);
+  const submitted = await f.client.call(providerAid, contract.path, {});
+  assert.equal(submitted.status, "pending");
+  assert.equal(f.sends.at(-1)?.targetDeviceId, "remote-device");
+});
+
+test("FS 权限拒绝不回退在线发现", async () => {
+  const f = fixture({ fsFailure: "PERMISSION_DENIED" });
+  await assert.rejects(f.client.discover(providerAid), /读取失败/);
+  assert.equal(f.sends.length, 0);
+});
+
 test("在线目录为空与没有有效回包分别处理", async () => {
   assert.deepEqual(await fixture({ missingFiles: true, capabilities: [] }).client.discover(providerAid), []);
   await assert.rejects(fixture({ missingFiles: true, devices: [] }).client.discover(providerAid), /有效回复/);
