@@ -202,7 +202,7 @@ export async function prepareDesktopPort(executable: string, preferred: number, 
   return selectDesktopPort(preferred);
 }
 
-/** 只清理同一用户、同一安装路径且带 CDP 启动参数的桌面进程。 */
+/** 清理同一用户、同一安装路径的桌面进程；千问还需接管无参数的单实例主进程。 */
 export async function terminateWindowsDesktop(executable: string, keepPort?: number, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<number[]> {
   if (platform !== "win32") return [];
   if (keepPort !== undefined && (!Number.isInteger(keepPort) || keepPort < 1 || keepPort > 65535)) throw new Error("要保留的桌面 CDP 端口无效");
@@ -213,7 +213,8 @@ $ProgressPreference = 'SilentlyContinue'
 $target = '${resolve(executable).replace(/'/g, "''")}'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $all = @(Get-CimInstance Win32_Process)
-$processes = @($all | Where-Object { $_.ExecutablePath -ieq $target -and $_.CommandLine -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
+$isQwen = [IO.Path]::GetFileName($target) -ieq 'QwenWorkCN.exe'
+$processes = @($all | Where-Object { $_.ExecutablePath -ieq $target -and (($isQwen -and $_.CommandLine -notmatch '(?i)--type=|browser-extension-relay-worker') -or (-not $isQwen -and $_.CommandLine -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")')) } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
 $ids = @($processes.ProcessId)
 $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
 ${keepPort === undefined ? "" : `

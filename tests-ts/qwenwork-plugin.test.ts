@@ -330,6 +330,22 @@ test("千问空白新任务页重复 /new 不要求 URL 再次变化", async () 
   assert.equal(clicks, 0);
 });
 
+for (const changeUrl of [false, true]) test(`千问新会话按空白任务状态校验，URL ${changeUrl ? "变化但状态未就绪则失败" : "不变也能成功"}`, async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const client = new QwenCdpClient({ timeoutMs: 10 });
+  let clicked = false;
+  const document = {
+    querySelector: (selector: string) => selector.includes("contenteditable") ? { innerText: "" }
+      : selector === ".new-task-model-selector" ? (clicked && !changeUrl ? {} : null)
+      : selector.includes('aria-label="新任务"') ? { click() { clicked = true; }, getAttribute() { return null; } } : null,
+    querySelectorAll: () => clicked ? [] : [{}],
+  };
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, location: { get href() { return `file:///index.html?chat=${changeUrl && clicked ? "new" : "old"}`; } } });
+  if (changeUrl) await assert.rejects(client.createSession(), /新会话状态校验失败/);
+  else await client.createSession();
+  assert.equal(clicked, true);
+});
+
 test("千问只有用户消息的任务不能按空白新任务直接确认", async () => {
   const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
   const client = new QwenCdpClient();

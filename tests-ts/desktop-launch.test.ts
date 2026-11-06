@@ -228,15 +228,15 @@ test("使用客户端原有用户目录时，管理式启动不覆盖用户数�
   assert.deepEqual(args, ["--remote-debugging-port=9229"]);
 });
 
-test("Windows 清理重复桌面保留有效 CDP 整棵进程树，并拒绝无关端口归属", { skip: process.platform !== "win32" }, async () => {
+for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe"]) test(`Windows 清理 ${fileName} 保留有效 CDP 进程树，并拒绝无关端口归属`, { skip: process.platform !== "win32" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-kill-desktop-"));
   const children: ReturnType<typeof spawn>[] = [];
   try {
     for (const folder of ["selected", "other"]) {
       await mkdir(join(root, folder));
-      await copyFile(process.execPath, join(root, folder, "WorkBuddyAI.exe"));
+      await copyFile(process.execPath, join(root, folder, fileName));
     }
-    const executable = join(root, "selected", "WorkBuddyAI.exe");
+    const executable = join(root, "selected", fileName);
     const listener = "const s = require('node:net').createServer(); s.listen(0, '127.0.0.1', () => process.send({ port: s.address().port, pid: process.pid }));";
     const parent = `const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(listener)}], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }); child.once('message', value => process.send(value));`;
     let active: { port: number; pid: number } | undefined;
@@ -245,10 +245,12 @@ test("Windows 清理重复桌面保留有效 CDP 整棵进程树，并拒绝无�
       [executable, parent, ["--remote-debugging-port=9227"]],
       [executable, "setInterval(() => {}, 60000)", ["--remote-debugging-port=9228"]],
       [executable, "setInterval(() => {}, 60000)", []],
-      [join(root, "other", "WorkBuddyAI.exe"), listener, []],
+      [join(root, "other", fileName), listener, []],
+      [executable, "setInterval(() => {}, 60000)", ["--type=renderer"]],
+      [executable, "setInterval(() => {}, 60000)", ["browser-extension-relay-worker"]],
     ];
     for (const [file, script, extraArgs] of fixtures) {
-      const child = spawn(file, ["-e", script, ...extraArgs], { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      const child = spawn(file, ["-e", script, "--", ...extraArgs], { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });
       children.push(child);
       const listening = script === "setInterval(() => {}, 60000)" ? undefined : new Promise<{ port: number; pid: number }>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("测试监听端口启动超时")), 10_000);
@@ -264,12 +266,14 @@ test("Windows 清理重复桌面保留有效 CDP 整棵进程树，并拒绝无�
     assert.ok(active);
     assert.deepEqual(await terminateWindowsDesktop(executable, otherPort), []);
     for (const child of children) process.kill(child.pid!, 0);
-    assert.deepEqual(await terminateWindowsDesktop(executable, active.port), [children[1].pid]);
-    for (const pid of [children[0].pid!, active.pid, children[2].pid!, children[3].pid!]) process.kill(pid, 0);
+    const ordinary = fileName === "QwenWorkCN.exe" ? [] : [children[2].pid!];
+    const expected = [children[1].pid!, ...(fileName === "QwenWorkCN.exe" ? [children[2].pid!] : [])];
+    assert.deepEqual((await terminateWindowsDesktop(executable, active.port)).sort(), expected.sort());
+    for (const pid of [children[0].pid!, active.pid, ...ordinary, children[3].pid!, children[4].pid!, children[5].pid!]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable, active.port), []);
     const pids = await terminateWindowsDesktop(executable);
     assert.deepEqual(pids, [children[0].pid]);
-    for (const pid of [children[2].pid!, children[3].pid!]) process.kill(pid, 0);
+    for (const pid of [...ordinary, children[3].pid!, children[4].pid!, children[5].pid!]) process.kill(pid, 0);
     assert.deepEqual(await terminateWindowsDesktop(executable), []);
   } finally {
     for (const child of children) await terminateOwnedProcess(child);

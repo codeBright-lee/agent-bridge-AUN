@@ -159,7 +159,8 @@ export class QwenCdpClient implements QwenClient {
     if (!forceNew && before.input !== null && before.messages === 0 && before.blank) return this.currentSessionId();
     const clicked = await this.evaluate(`(() => { if (document.querySelector(${JSON.stringify(inputSelector)})?.innerText.trim() || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问当前有未发送内容或正在生成回复，不能新建会话'); const button = document.querySelector('button[aria-label="新任务"]'); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
     if (clicked !== true) throw new Error("千问新任务入口未找到或不可用");
-    await this.waitFor(`(() => { const state = ${snapshot}; return state.input !== null && state.input.trim() === '' && state.messages === 0 && state.url !== ${JSON.stringify(before.url)}; })()`, "千问新会话状态校验失败");
+    // 千问通过内部状态切换新任务页，URL 不一定变化。
+    await this.waitFor(`(() => { const state = ${snapshot}; return state.input !== null && state.input.trim() === '' && state.messages === 0 && state.blank; })()`, "千问新会话状态校验失败");
     return this.currentSessionId();
   }
 
