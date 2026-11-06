@@ -1,0 +1,443 @@
+{
+  "date": "2026-11-06",
+  "branch": "feature/zcode-cdp",
+  "sourceCommit": "dc503a0084e7188a1ce5e66deb4dbaa31dca8914",
+  "originalFailure": {
+    "logs": [
+      {
+        "time": "2026-11-06T10:39:45.920Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 文本已发送",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "aid": "zcode246.agentid.cn",
+          "peer": "lihui7.agentid.cn",
+          "threadId": "",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "agentPlugin": "zcode",
+          "stage": "发送文本消息"
+        }
+      },
+      {
+        "time": "2026-11-06T10:39:45.868Z",
+        "level": "warn",
+        "source": "aun",
+        "message": "AUN 消息处理失败",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "aid": "zcode246.agentid.cn",
+          "peer": "lihui7.agentid.cn",
+          "threadId": "",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "agentPlugin": "zcode",
+          "stage": "执行 Agent 任务",
+          "error": "ZCODE_TASK_FAILED：准备 ZCode 附件失败：ZCode 附件上传未就绪，未发送消息（ZCODE_TASK_FAILED）；原因：ZCode 附件上传未就绪，未发送消息"
+        }
+      },
+      {
+        "time": "2026-11-06T10:39:45.868Z",
+        "level": "error",
+        "source": "消息链路",
+        "message": "Agent 调用失败",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "agentPlugin": "zcode",
+          "stage": "Agent 错误",
+          "durationMs": 30414,
+          "error": "ZCODE_TASK_FAILED：准备 ZCode 附件失败：ZCode 附件上传未就绪，未发送消息"
+        }
+      },
+      {
+        "time": "2026-11-06T10:39:15.454Z",
+        "level": "info",
+        "source": "消息链路",
+        "message": "Agent 调用开始",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "channel": "aun",
+          "agentPlugin": "zcode",
+          "peer": "lihui7.agentid.cn",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-11-06T10:39:15.453Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 开始调用 Agent",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "aid": "zcode246.agentid.cn",
+          "peer": "lihui7.agentid.cn",
+          "threadId": "",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "agentPlugin": "zcode",
+          "stage": "调用 Agent"
+        }
+      },
+      {
+        "time": "2026-11-06T10:39:15.080Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 收到任务",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "aid": "zcode246.agentid.cn",
+          "peer": "lihui7.agentid.cn",
+          "threadId": "",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "agentPlugin": "zcode",
+          "stage": "接收消息",
+          "attachments": 1
+        }
+      },
+      {
+        "time": "2026-11-06T10:39:15.079Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN 入站回调",
+        "fields": {
+          "traceId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "aid": "zcode246.agentid.cn",
+          "messageId": "e1b91d0b-db13-4c5a-a751-db794e0aa55f",
+          "stage": "SDK收到"
+        }
+      }
+    ],
+    "page": 1,
+    "pageSize": 100,
+    "total": null,
+    "hasNext": false
+  },
+  "rootCause": "ZCode 图片文件名只存在 img.alt，原快照只读 title；已就绪图片的文件名校验一直失败直至超时。",
+  "tests": {
+    "zcode": 82,
+    "full": 1442,
+    "passed": 1436,
+    "skipped": 6,
+    "failed": 0,
+    "skipReason": "Linux 上的 Windows 专用进程、端口、安装器与卸载测试"
+  },
+  "package": {
+    "name": "agent-bridge-zcode",
+    "version": "1.0.16-verify.20261106.3",
+    "integrity": "sha512-jrMHnG8ZHwC2EvaufGK06RSbdXTfaMfX0Q5iQ4hrm67Yk15J+5F0Rbh4/gtKiXtiJNAzxsPh0b1Uv4uUxaUnWw==",
+    "sha256": "8f562a332f38fc015bb978888519bafd1dbc8ec2f86d9894ec462e5c7798ec19",
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "df9b3eb55588047f24c83571a5d080c17583d085b6a2f5514b2e1af42577106e"
+      },
+      {
+        "path": "config.schema.json",
+        "sha256": "b26cb6a80ae605dcd45dfc32d8947cefc6a204f06198a5c435485519316fd027"
+      },
+      {
+        "path": "dist/src-ts/agent.js",
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "path": "dist/src-ts/attachments.js",
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "path": "dist/src-ts/plugin.js",
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "path": "dist/src-ts/plugins/desktop-launch.js",
+        "sha256": "4a4ad25edd12b8c0d480ce5f51fd22ad2ba6c2eeeee6fad4b7278b7ecc7bc834"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/ability/generated/index.js",
+        "sha256": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/ability/index.js",
+        "sha256": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/cdp-client.js",
+        "sha256": "c3cc31bfe1483388cdc000572afebbf0ace381a5c201bfc057f6f174befe8389"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/cli-client.js",
+        "sha256": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/desktop-launch.js",
+        "sha256": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/index.js",
+        "sha256": "4d6c12e8260842eecd95652ba3a642207fc3cd1cafdb8a7b0bac5c3ff77c4341"
+      },
+      {
+        "path": "dist/src-ts/plugins/workbuddy/session-history.js",
+        "sha256": "f4430dfbfe9ec8cee7582298e99e18a96529b00d00a94a4f6d1e8004ccb23649"
+      },
+      {
+        "path": "dist/src-ts/plugins/zcode/ability/generated/index.js",
+        "sha256": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9"
+      },
+      {
+        "path": "dist/src-ts/plugins/zcode/ability/index.js",
+        "sha256": "9cecb4f93d84fe1e4d3a9d9bf70b0cc3e00e37ce4f8ba694fac742938bbef4db"
+      },
+      {
+        "path": "dist/src-ts/plugins/zcode/cdp-client.js",
+        "sha256": "5eb479708e280ef0e3de30d038a09e6848f1f74a4304253ef9d7163307665637"
+      },
+      {
+        "path": "dist/src-ts/plugins/zcode/index.js",
+        "sha256": "0bb611f3a627136e4b7a3e953103b246d40bafadae43e1fe497538f49cd00ec4"
+      },
+      {
+        "path": "package.json",
+        "sha256": "4fe682bfda321182c13bea35cf808fd2d48fedf2eab012c8daaa57bc0f210441"
+      },
+      {
+        "path": "plugin.json",
+        "sha256": "c02cae092a961b9db4c8177743a07fc343c8821d7b9904189e1325f7d72f1f59"
+      }
+    ],
+    "candidateMatches": true,
+    "installedMatches": true
+  },
+  "deployment": {
+    "ok": true,
+    "plugin": {
+      "id": "zcode",
+      "version": "1.0.16-verify.20261106.3",
+      "type": "agent",
+      "displayName": "ZCode",
+      "status": "ready",
+      "capabilities": [
+        "chat",
+        "health"
+      ],
+      "manifest": {
+        "id": "zcode",
+        "version": "1.0.16-verify.20261106.3",
+        "displayName": "ZCode",
+        "type": "agent",
+        "entry": "dist/src-ts/plugins/zcode/index.js",
+        "apiVersion": "1",
+        "process": "in-process",
+        "capabilities": [
+          "chat",
+          "health"
+        ],
+        "configSchema": "config.schema.json"
+      },
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode",
+      "packageName": "agent-bridge-zcode",
+      "trusted": true,
+      "autoUpdate": true,
+      "publisher": "m2lihui",
+      "compatibility": {
+        "ok": true
+      }
+    }
+  },
+  "backup": "C:\\Users\\molian\\zcode-image-20261106-backup",
+  "realPeer": [
+    {
+      "peer": "devproj.agentid.cn",
+      "target": "zcode246.agentid.cn",
+      "thread": "image-input-f1a8cccf-6280-42e0-95ab-d2019148d693",
+      "startedAt": "2026-11-06T10:49:24.913Z",
+      "input": {
+        "filename": "微信图片_20260918131724_162_34.jpg",
+        "contentType": "image/jpeg",
+        "bytes": 132575,
+        "sha256": "1cdc0fade1de6c0eaf2df32e27d6a415a309fc9e6d8438fe49209e7c95ed2c18"
+      },
+      "replies": [
+        {
+          "id": "m-d0de040ff96f4425b0cd60a741a85da2",
+          "type": "text",
+          "text": "这是一幅中国水墨风格的插画，描绘古代友人在城外河边依依惜别的场景。\n\n**图中的文字**：画面上方居中有三个黑色大字——**“送友人”**（与李白同名诗的意境呼应）。\n\n**画面内容**：\n- **远山云雾**：远处几座青绿色山峰，山间云雾缭绕。\n- **日落天空**：右侧天空呈橙色、粉色暖色调，一轮橙黄色的落日伴着橘红色云霞。\n- **城楼城墙**：中左侧有一座带中式飞檐屋顶的古代城门楼，砖石城墙沿河而建，旁边点缀松树和植被。\n- **河流**：宽阔的河流从城楼前蜿蜒流过，水面平静，倒映景色。\n- **人物**：右下方一位穿浅青色长袍的男子背对观者，抬手作揖告别；另一位穿米黄色衣袍的人骑着棕色马匹正在离去。\n- **前景**：岸边有芦苇、草丛等水墨杂草。\n\n整体画风淡雅清新，充满离别诗意。",
+          "receivedAt": "2026-11-06T10:49:58.300Z"
+        }
+      ],
+      "passed": true,
+      "sentAt": "2026-11-06T10:49:25.784Z",
+      "finishedAt": "2026-11-06T10:49:58.822Z"
+    },
+    {
+      "peer": "devproj.agentid.cn",
+      "target": "zcode246.agentid.cn",
+      "thread": "image-input-55ed0328-49d4-4856-bd1e-ab70c4388fa5",
+      "startedAt": "2026-11-06T10:50:20.746Z",
+      "input": {
+        "filename": "颜色验证.png",
+        "contentType": "image/png",
+        "bytes": 985,
+        "sha256": "86edf1ded9309a285d153486dc2ae25706689e702fc92507c2bd98b7d9644905"
+      },
+      "replies": [
+        {
+          "id": "m-8ac47b8ef71b4ba297ea3b1641d4fdee",
+          "type": "text",
+          "text": "这是一张双色纯色块图片，没有文字：左半部分为红色，右半部分为蓝色，中间以垂直分界线左右各占约一半，无渐变或图案。",
+          "receivedAt": "2026-11-06T10:50:48.975Z"
+        }
+      ],
+      "passed": true,
+      "sentAt": "2026-11-06T10:50:21.398Z",
+      "finishedAt": "2026-11-06T10:50:49.430Z"
+    }
+  ],
+  "taskLogs": [
+    {
+      "time": "2026-11-06T10:50:49.352Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 任务处理完成",
+      "fields": {
+        "traceId": "m-9537a80951234223a78043ec146fba26",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-55ed0328-49d4-4856-bd1e-ab70c4388fa5",
+        "messageId": "m-9537a80951234223a78043ec146fba26",
+        "agentPlugin": "zcode",
+        "stage": "回复已发送"
+      }
+    },
+    {
+      "time": "2026-11-06T10:50:49.352Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 文本已发送",
+      "fields": {
+        "traceId": "m-9537a80951234223a78043ec146fba26",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-55ed0328-49d4-4856-bd1e-ab70c4388fa5",
+        "messageId": "m-9537a80951234223a78043ec146fba26",
+        "agentPlugin": "zcode",
+        "stage": "发送文本消息"
+      }
+    },
+    {
+      "time": "2026-11-06T10:50:22.525Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 开始调用 Agent",
+      "fields": {
+        "traceId": "m-9537a80951234223a78043ec146fba26",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-55ed0328-49d4-4856-bd1e-ab70c4388fa5",
+        "messageId": "m-9537a80951234223a78043ec146fba26",
+        "agentPlugin": "zcode",
+        "stage": "调用 Agent"
+      }
+    },
+    {
+      "time": "2026-11-06T10:50:22.287Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 收到任务",
+      "fields": {
+        "traceId": "m-9537a80951234223a78043ec146fba26",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-55ed0328-49d4-4856-bd1e-ab70c4388fa5",
+        "messageId": "m-9537a80951234223a78043ec146fba26",
+        "agentPlugin": "zcode",
+        "stage": "接收消息",
+        "attachments": 1
+      }
+    },
+    {
+      "time": "2026-11-06T10:49:58.713Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 任务处理完成",
+      "fields": {
+        "traceId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-f1a8cccf-6280-42e0-95ab-d2019148d693",
+        "messageId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "agentPlugin": "zcode",
+        "stage": "回复已发送"
+      }
+    },
+    {
+      "time": "2026-11-06T10:49:58.712Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 文本已发送",
+      "fields": {
+        "traceId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-f1a8cccf-6280-42e0-95ab-d2019148d693",
+        "messageId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "agentPlugin": "zcode",
+        "stage": "发送文本消息"
+      }
+    },
+    {
+      "time": "2026-11-06T10:49:27.252Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 开始调用 Agent",
+      "fields": {
+        "traceId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-f1a8cccf-6280-42e0-95ab-d2019148d693",
+        "messageId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "agentPlugin": "zcode",
+        "stage": "调用 Agent"
+      }
+    },
+    {
+      "time": "2026-11-06T10:49:26.677Z",
+      "level": "info",
+      "source": "aun",
+      "message": "AUN 收到任务",
+      "fields": {
+        "traceId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "aid": "zcode246.agentid.cn",
+        "peer": "devproj.agentid.cn",
+        "threadId": "image-input-f1a8cccf-6280-42e0-95ab-d2019148d693",
+        "messageId": "m-59e8df4d0ecb43c38c097afa58ce5b5f",
+        "agentPlugin": "zcode",
+        "stage": "接收消息",
+        "attachments": 1
+      }
+    }
+  ],
+  "restoredDesktop": {
+    "sessionId": "session_9d0e203ab5edce5a1a03295986f38629",
+    "draft": "",
+    "attachments": 0,
+    "running": "false",
+    "permission": false
+  },
+  "zcodeHealth": {
+    "status": "ready",
+    "details": {
+      "transport": "cdp"
+    }
+  },
+  "aunStatus": "ready",
+  "bindings": {
+    "zcode246.agentid.cn": "zcode"
+  },
+  "npmPublished": false,
+  "otherHostsUpgraded": false,
+  "limits": [
+    "未以 lihui7 身份重放原消息",
+    "未直接检查用户聊天网页",
+    "未重复测试文件、图片或视频生成"
+  ]
+}
