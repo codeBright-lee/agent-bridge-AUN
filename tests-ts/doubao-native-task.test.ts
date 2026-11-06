@@ -5,6 +5,8 @@ import { buildLocalComputerInjection, DoubaoCdpClient, requestBody } from "../sr
 
 function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
+  const interactions: any[] = [];
+  let onInteraction: (() => void) | undefined;
   const modules: Record<string, any> = {
     enums: { AgentMode: { MOA: 17, Chat: 21 } },
     environment: { sandboxEnvironmentController: { query: async () => { options.onEnvironmentQuery?.(); return { isReady: options.ready !== false, environmentId: "native-env" }; } } },
@@ -15,6 +17,8 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     connector: { getFeishuConnectorEnabledForConversation: async () => ({ enabled: true, id: "native-lark" }) },
     connectorInfo: { build: function build(enabled: boolean, id: string) { return { connector_id: id, switch: enabled ? 2 : 1, connector_vendor: 2 }; } },
     message: { createSendMessage: (value: any) => ({ ...value.message, ...value.conversationContext, local_message_id: value.message.unique_id, user_type: 1, create_from: "sse-stream" }) },
+    interaction: { submit: async (value: any) => { interactions.push(value); onInteraction?.(); return { accepted: true }; } },
+    interactionApi: { officeToolLocalhubFacadeApiService: { AGWUploadAskHumanResult: async () => {} } },
     service: { get: async function get() {
       return { getMessageService: async () => ({ sendMessage(value: any) {
         sent.push(value);
@@ -30,6 +34,7 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     } },
   };
   const markers: Record<string, string> = {
+    interaction: "Interaction submit receipt timed out", interactionApi: "officeToolLocalhubFacadeApiService:()=>",
     enums: "AgentMode:()=>", environment: "sandboxEnvironmentController:()=>", task: "buildGeneralAgentCompletionTaskParam:()=>", store: "chat-ioc-manager: cannot bind empty store", auth: "new WeakMap sandboxAuthType:", modify: "general_agent_conversation_modify_params", connector: "getFeishuConnectorEnabledForConversation:()=>", connectorInfo: "connector_info_list connector_vendor wrapped:!0", message: "createSendMessage:()=>", service: "chat-ioc-manager: cannot bind empty service", ...options.factoryMarkers,
   };
   const factories = Object.fromEntries(Object.keys(modules).map(id => {
@@ -41,7 +46,7 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   const chunks: any = [[[], factories]];
   chunks.push = (chunk: any) => { chunk[2](requireNative); return 1; };
   const window: any = { "@flow-web/desktop:stable": chunks };
-  return { sent, window, modules, factories, requireNative };
+  return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, modules, factories, requireNative };
 }
 
 test("豆包客户端默认使用本地电脑，纯聊天需要显式选择", () => {
@@ -83,9 +88,49 @@ test("豆包本地电脑生成图片持续输出时可跨过三分钟等待并�
   assert.equal(page.sent.length, 1, "持续等待不能重新提交生成任务");
 });
 
-function start(page: ReturnType<typeof nativePage>, conversationId: string) {
-  runInNewContext(buildLocalComputerInjection(requestBody("请执行命令", conversationId, "bot", ["feishu"], [], "local-computer")), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+function start(page: ReturnType<typeof nativePage>, conversationId: string, text = "请执行命令") {
+  runInNewContext(buildLocalComputerInjection(requestBody(text, conversationId, "bot", ["feishu"], [], "local-computer")), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
 }
+
+test("豆包把原生选择题回传后，用户回答续原任务，不重发也不取消", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "ask", conversation_id: "question-chat", content_blocks_v2: [{ block_type: 10082, block_id: "q-block", content: { interaction_ask_block: {
+      clarify_id: "clarify-1", status: 1, questions: [{ question_id: "where", title: "文件夹建在哪里？", type: 1, options: [{ option_id: "local", label: "本地电脑上", description: "Windows 本地" }, { option_id: "cloud", label: "云工作区" }] }],
+    } } }] };
+    await gate;
+    yield { message_id: "done", conversation_id: "question-chat", content_blocks_v2: [{ content: { text_block: { text: "已按本地电脑选项继续原任务" } } }] };
+  } });
+  page.setOnInteraction(release);
+  start(page, "question-chat");
+  for (let i = 0; i < 100 && !page.window.__mab_doubao_result; i++) await new Promise(setImmediate);
+  assert.ok(page.window.__mab_doubao_result, "不能等用户作答后才回传问题");
+  const question = JSON.parse(page.window.__mab_doubao_result);
+  assert.match(question.reply, /文件夹建在哪里/);
+  assert.match(question.reply, /1.*本地电脑上/);
+  assert.match(question.reply, /2.*云工作区/);
+  const controller = page.window.__mab_doubao_controller;
+  start(page, "another-chat", "1");
+  for (let i = 0; i < 100 && !page.window.__mab_doubao_result; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /另一会话/);
+  assert.equal(page.interactions.length, 0);
+  start(page, "question-chat", "99");
+  for (let i = 0; i < 100 && !page.window.__mab_doubao_result; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reply, /文件夹建在哪里/);
+  assert.equal(page.interactions.length, 0);
+  start(page, "question-chat", "1");
+  for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已按"); i++) await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "已按本地电脑选项继续原任务");
+  assert.equal(controller.signal.aborted, false);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.interactions.length, 1);
+  assert.equal(page.interactions[0].interactionId, "clarify-1");
+  const answer = JSON.parse(page.interactions[0].payload.interactionAskBlockJson);
+  assert.equal(answer.status, 2);
+  assert.deepEqual(answer.questions[0].answer.selected_option_ids, ["local"]);
+  await page.window.__mab_doubao_read_artifacts(page.window.__mab_doubao_request_id);
+});
 
 async function execute(page: ReturnType<typeof nativePage>, conversationId = "peer-conversation") {
   start(page, conversationId);

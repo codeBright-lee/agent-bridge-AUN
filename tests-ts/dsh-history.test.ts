@@ -23,6 +23,22 @@ async function fixture() {
 
 const event = (seq: number, type: string, data: unknown, time = "2026-10-21T02:00:00.000Z") => ({ seq, type, time: Date.parse(time), data });
 
+test("DSH 只以本轮实际上传的文件引用匹配后台任务，兼容空格和相对路径", async () => {
+  const f = await fixture();
+  try {
+    await f.session("file-reference", [
+      event(0, "turn/start", { turn: 1 }),
+      event(1, "user/message", { source: "user", content: [{ type: "text", text: '读取附件 @"C:\\Temp\\目录 一\\说明.txt" @图片说明.txt' }] }),
+      event(2, "assistant/message", { message: { content: [{ type: "text", text: "已读取" }] } }),
+      event(3, "turn/end", { turn: 1, reason: { kind: "completed" } }),
+    ]);
+    const state = await f.provider.readTaskState("session-file-reference", -1, "读取附件", ["C:\\Temp\\目录 一\\说明.txt", "C:\\project\\图片说明.txt"]);
+    assert.equal(state.task?.text, "已读取");
+    assert.equal((await f.provider.readTaskState("session-file-reference", -1, "读取附件")).task, undefined);
+    assert.equal((await f.provider.readTaskState("session-file-reference", -1, "读取附件", ["不同.txt"])).task, undefined);
+  } finally { await f.close(); }
+});
+
 test("DSH 后台结果只匹配提交后的原始用户消息，并等待对应轮次结束", async () => {
   const f = await fixture();
   try {
@@ -116,7 +132,7 @@ test("DSH 日志返回工作目录、事件序号和本轮 present 文件", asyn
       event(1, "deliverables/presented", { turn: 1, callId: "present-1", files: [{ path: "report.txt" }] }),
     ]);
     const state = await (f.provider as any).readDeliveryState("session-delivery");
-    assert.deepEqual(state, { cwd: "C:\\project", sequence: 1, presented: [{ sequence: 1, paths: ["report.txt"] }] });
+    assert.deepEqual(state, { cwd: "C:\\project", sequence: 1, presented: [{ sequence: 1, cwd: "C:\\project", paths: ["report.txt"] }] });
   } finally { await f.close(); }
 });
 
@@ -132,7 +148,7 @@ test("DSH 切换工作目录后保持同一会话，并按最后一次切换读�
       event(4, "deliverables/presented", { files: [{ path: "新目录文件.txt" }] }),
     ]);
     assert.deepEqual(await f.provider.readDeliveryState("session-workspace"), {
-      cwd, sequence: 4, presented: [{ sequence: 4, paths: ["新目录文件.txt"] }],
+      cwd, sequence: 4, presented: [{ sequence: 4, cwd, paths: ["新目录文件.txt"] }],
     });
     const body = await f.provider.readSession({ sessionId: "session-workspace", limit: 10 });
     assert.equal(body.supported && body.complete, true);
@@ -163,7 +179,7 @@ test("DSH 文件任务的作业生命周期事件不阻断附件与正文读取�
       event(4, "assistant/message", { message: { content: [{ type: "text", text: "文件已生成" }] } }),
     ];
     await f.session("jobs", events);
-    assert.deepEqual(await f.provider.readDeliveryState("session-jobs"), { cwd: "C:\\project", sequence: 4, presented: [{ sequence: 3, paths: ["report.txt"] }] });
+    assert.deepEqual(await f.provider.readDeliveryState("session-jobs"), { cwd: "C:\\project", sequence: 4, presented: [{ sequence: 3, cwd: "C:\\project", paths: ["report.txt"] }] });
     const body = await f.provider.readSession({ sessionId: "session-jobs", limit: 10 });
     assert.equal(body.supported && body.complete, true);
     assert.deepEqual(body.supported && body.turns.map(turn => turn.text), ["生成文件", "文件已生成"]);

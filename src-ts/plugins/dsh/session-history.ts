@@ -24,9 +24,9 @@ const KNOWN_EVENTS = new Set([
 
 interface HistoryOptions { sessionsRoot?: string; unavailableReason?(): string }
 interface FileEntry { path: string; id: string; mtime: number; generation: number; compressed: boolean }
-type TaskTurn = { turn: number; sequence: number; user: string; text: string; end?: string; endSequence?: number };
-export type DshTaskState = { sequence: number; task?: Omit<TaskTurn, "user"> };
-interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }>; tasks: TaskTurn[] }
+type TaskTurn = { turn: number; sequence: number; user: string; cwd?: string; text: string; end?: string; endSequence?: number };
+export type DshTaskState = { sequence: number; task?: Omit<TaskTurn, "user" | "cwd"> };
+interface ParsedSession { session: SessionHistorySession; turns: SessionHistoryTurn[]; complete: boolean; reasons: string[]; cwd?: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }>; tasks: TaskTurn[] }
 const unsupported = (reason: string): SessionHistoryUnsupported => ({ supported: false, reason });
 const validTime = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && Number.isFinite(new Date(value).getTime());
 
@@ -126,20 +126,31 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
     };
   }
 
-  async readDeliveryState(sessionId: string): Promise<{ cwd: string; sequence: number; presented: Array<{ sequence: number; paths: string[] }> }> {
+  async readDeliveryState(sessionId: string): Promise<{ cwd: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }> }> {
     const parsed = await this.readParsedSession(sessionId);
     if (!parsed.cwd) throw new Error("DSH 会话工作目录无法验证");
     return { cwd: parsed.cwd, sequence: parsed.sequence, presented: parsed.presented };
   }
 
-  async readTaskState(sessionId: string, after: number, text: string): Promise<DshTaskState> {
+  async readTaskState(sessionId: string, after: number, text: string, inputPaths: readonly string[] = []): Promise<DshTaskState> {
     const parsed = await this.readParsedSession(sessionId);
     const normalize = (value: string) => value.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " ").trim();
-    const matches = text ? parsed.tasks.filter(task => task.sequence > after && normalize(task.user) === normalize(text)) : [];
+    const matches = text ? parsed.tasks.filter(task => {
+      if (task.sequence <= after) return false;
+      if (normalize(task.user) === normalize(text)) return true;
+      if (!inputPaths.length) return false;
+      // 桌面把非图片附件序列化为 @路径，只接受本次实际上传的路径。
+      const root = task.cwd?.replace(/[/\\]+$/, "");
+      const references = inputPaths.map(path => {
+        const local = root && (path.startsWith(root + "/") || path.startsWith(root + "\\")) ? path.slice(root.length + 1) : path;
+        return /\s/u.test(local) ? `@"${local}"` : `@${local}`;
+      });
+      return normalize(task.user) === normalize(`${text} ${references.join(" ")}`);
+    }) : [];
     if (matches.length > 1) throw new Error("DSH 提交后存在重复请求，无法确认原任务结果");
     const task = matches[0];
     if (!task) return { sequence: parsed.sequence };
-    const { user: _user, ...result } = task;
+    const { user: _user, cwd: _cwd, ...result } = task;
     return { sequence: parsed.sequence, task: result };
   }
 
@@ -237,7 +248,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
       const header = JSON.parse(rows[0]) as Record<string, unknown>;
       if (header.type !== "session" || header.version !== 4 || header.id !== entry.id || !validTime(header.createdAt) || typeof header.isSeeded !== "boolean" || !Number.isSafeInteger(header.delegationDepth) || (header.delegationDepth as number) < 0) return fail("DSH 会话头格式或身份无法验证");
       const turns: SessionHistoryTurn[] = [];
-      const presented: Array<{ sequence: number; paths: string[] }> = [];
+      const presented: ParsedSession["presented"] = [];
       const tasks: TaskTurn[] = [];
       let turn: number | undefined;
       let complete = true;
@@ -274,7 +285,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
           if (!Array.isArray(files) || files.some((file: any) => !file || typeof file.path !== "string" || !file.path.trim())) {
             complete = false; reasons.push("DSH present 事件缺少有效文件路径"); continue;
           }
-          presented.push({ sequence, paths: files.map((file: { path: string }) => file.path) });
+          presented.push({ sequence, cwd, paths: files.map((file: { path: string }) => file.path) });
           continue;
         }
         if (event.type !== "user/message" && event.type !== "assistant/message") continue;
@@ -291,7 +302,7 @@ export class DshSessionHistoryProvider implements SessionHistoryProvider {
         }
         const message = parts.join("\n").trim();
         if (event.type === "user/message" && message && turn !== undefined && (event.data.source === undefined || event.data.source === "user" || event.data.source?.kind === "user")) {
-          tasks.push({ turn, sequence, user: message, text: "" });
+          tasks.push({ turn, sequence, user: message, cwd, text: "" });
         } else if (event.type === "assistant/message" && message) {
           for (const task of tasks.filter(task => task.turn === turn && !task.end && (event.data.turn === undefined || event.data.turn === task.turn))) task.text = message;
         }
