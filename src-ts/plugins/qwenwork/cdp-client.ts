@@ -245,6 +245,8 @@ export class QwenCdpClient implements QwenClient {
         if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
       }
       await this.ensureVisible();
+      // 冷启动的 CDP 可早于输入框就绪，只在真实请求中等待页面挂载。
+      await this.waitForInputReady();
       if (!preserveDraft) await this.recoverDraft();
       const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
@@ -631,5 +633,15 @@ export class QwenCdpClient implements QwenClient {
       await wait(200);
     }
     throw new Error(message);
+  }
+
+  private async waitForInputReady(): Promise<void> {
+    const deadline = Date.now() + this.options.timeoutMs;
+    while (Date.now() < deadline) {
+      await this.restoreVisible();
+      if (await this.evaluate(`Boolean(document.querySelector(${JSON.stringify(inputSelector)}))`)) return;
+      await wait(200);
+    }
+    throw new Error("千问办公等待输入框就绪超时（任务尚未提交）");
   }
 }
