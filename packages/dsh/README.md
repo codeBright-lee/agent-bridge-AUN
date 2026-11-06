@@ -10,13 +10,13 @@
 & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\DeepSeek Harness.exe" --remote-debugging-port=9226
 ```
 
-端口只监听本机回环地址。插件不会代为启动或重启 DSH；端口未开启、连接的不是 DSH 会话页或桌面断连时，请求会明确失败，不会回退后台 CLI。
+端口只监听本机回环地址。插件激活或收到真实消息时，若端口拒绝连接，默认按需启动带调试参数的 DSH 桌面；`autoStart: false` 可禁止自动启动。用户关闭桌面后，定时状态检查只标记离线，不重新拉起程序；下一条 Peer AID 消息才再次按需启动。ABWeb 中显式启动、重载和重启桌面仍可启动程序。连接的不是 DSH 会话页时会明确失败，不会回退后台 CLI。
 
 ## 配置
 
 默认调试端口为 `9226`，可在插件配置中用 `cdpPort` 修改。`timeoutMs` 默认 `240000`，表示等待回复的毫秒数。`sessionsRoot` 默认读取 `DSH_HOME/sessions`，未设置 `DSH_HOME` 时读取 `%USERPROFILE%\\.dsh\\sessions`。
 
-普通聊天通过 CDP 发送，不使用 `executablePath` 和 `patchPath`。个人助理的独立模型入口沿用原有 headless CLI，这两个字段仅用于定位其可执行文件和隔离配置；模型映射保存在插件数据目录中，与桌面聊天会话分开。两条路径共用请求队列，普通聊天不会在 CDP 失败后回退 CLI。
+普通聊天通过 CDP 发送，`executablePath` 可指定自动启动的桌面程序，不读取 `patchPath`。个人助理的独立模型入口沿用原有 headless CLI；模型映射保存在插件数据目录中，与桌面聊天会话分开。两条路径共用请求队列，普通聊天不会在 CDP 失败后回退 CLI。
 
 ## 文件和图片
 

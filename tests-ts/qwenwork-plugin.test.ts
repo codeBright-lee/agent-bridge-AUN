@@ -408,7 +408,7 @@ test("千问真实通信失败后 CDP 检查通过仍保持降级，真实回复
 });
 
 
-test("定时连接检查只重连 socket，不调用桌面重启或页面探测", async () => {
+test("定时连接检查不重连 socket，收到消息才重连且不重启可用桌面", async () => {
   let connected = true;
   let connects = 0;
   let restarts = 0;
@@ -422,6 +422,10 @@ test("定时连接检查只重连 socket，不调用桌面重启或页面探测"
     await (plugin as any).requestQueue;
     connected = false;
     await (plugin as any).checkHealth();
+    assert.equal(connects, 1);
+    assert.equal(restarts, 0);
+    assert.equal((await plugin.health()).status, "degraded");
+    assert.deepEqual(await plugin.handle({ task: "按需恢复连接" }), { text: "完成" });
     assert.equal(connects, 2);
     assert.equal(restarts, 0);
     assert.equal((await plugin.health()).status, "ready");
@@ -465,7 +469,7 @@ test("CDP 仍连接时恢复请求无操作", async () => {
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("socket 重连失败后下次空闲检查重试，停用后不再重连", async () => {
+test("socket 重连失败后定时检查不重试，下次消息重试，停用后不再重连", async () => {
   let connected = true;
   let attempts = 0;
   const plugin = new QwenworkPlugin({ healthIntervalMs: 60_000, httpPort: 0,
@@ -476,9 +480,11 @@ test("socket 重连失败后下次空闲检查重试，停用后不再重连", a
   await plugin.activate({ config: {}, dataDir: "." });
   await (plugin as any).requestQueue;
   connected = false;
+  await assert.rejects(plugin.handle({ task: "第一次恢复失败" }), /不得重启桌面/);
+  assert.equal((await plugin.health()).status, "degraded");
   await (plugin as any).checkHealth();
-  assert.equal((await plugin.health()).status, "failed");
-  await (plugin as any).checkHealth();
+  assert.equal(attempts, 2);
+  assert.deepEqual(await plugin.handle({ task: "再次收到消息后恢复" }), { text: "完成" });
   assert.equal((await plugin.health()).status, "ready");
   assert.equal(attempts, 3);
   await plugin.deactivate("stop");

@@ -280,8 +280,9 @@ test("DSH 桌面已运行但 CDP 未开放时恢复不会再次唤起窗口", as
     assert.equal(launches, 0);
     assert.equal((await plugin.health()).status, "degraded");
     desktopRunning = false;
-    const deadline = Date.now() + 1_000;
-    while (launches === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(launches, 0);
+    await (plugin as any).ensureConnected();
     assert.equal(launches, 1);
     assert.equal((await plugin.health()).status, "ready");
   } finally {
@@ -339,7 +340,7 @@ test("DSH Chrome 在 Linux 默认启动带配置端口的独立 Chrome，保留�
   }
 });
 
-test("DSH Chrome 首次自动启动失败后恢复轮询仍会重试 Chrome", { skip: process.platform !== "linux" }, async () => {
+test("DSH Chrome 首次启动失败后保持离线，收到请求才重试 Chrome", { skip: process.platform !== "linux" }, async () => {
   let connects = 0;
   const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
     if (++connects < 3) throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
@@ -354,7 +355,10 @@ test("DSH Chrome 首次自动启动失败后恢复轮询仍会重试 Chrome", { 
   const plugin = new DshChromePlugin({ recoveryIntervalMs: 1 });
   try {
     await plugin.activate({ config: {} });
-    for (let attempt = 0; attempt < 50 && (await plugin.health()).status !== "ready"; attempt++) await new Promise(resolve => setTimeout(resolve, 2));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(launches, 1);
+    assert.equal((await plugin.health()).status, "degraded");
+    await (plugin as any).ensureConnected();
     assert.equal(launches, 2);
     assert.equal((await plugin.health()).status, "ready");
   } finally {
@@ -380,7 +384,7 @@ test("DSH Chrome 保留显式关闭自动启动的插件选项", { skip: process
   }
 });
 
-test("DSH CDP 启动或运行中断开后自动恢复，任务只提交一次", async () => {
+test("DSH CDP 启动失败或运行中断开后仅在新请求恢复，任务只提交一次", async () => {
   let connected = false;
   let connects = 0;
   const tasks: string[] = [];
@@ -397,20 +401,18 @@ test("DSH CDP 启动或运行中断开后自动恢复，任务只提交一次", 
   try {
     await plugin.activate({ config: {} });
     assert.equal((await plugin.health()).status, "degraded");
-    const deadline = Date.now() + 1_000;
-    while ((await plugin.health()).status !== "ready" && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal((await plugin.health()).status, "ready");
-
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(connects, 1);
+    assert.equal((await plugin.health()).status, "degraded");
+    assert.deepEqual(await plugin.handle({ task: "启动失败后新请求" }), { text: "桌面回复", sessionId: "desktop-session" });
     connected = false;
-    const reconnectDeadline = Date.now() + 1_000;
-    while (connects < 3 && Date.now() < reconnectDeadline) await new Promise(resolve => setTimeout(resolve, 10));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(connects, 2);
+    assert.equal((await plugin.health()).status, "degraded");
+    assert.deepEqual(await plugin.handle({ task: "断线后新请求" }), { text: "桌面回复", sessionId: "desktop-session" });
+    assert.deepEqual(tasks, ["启动失败后新请求", "断线后新请求"]);
     assert.equal(connects, 3);
     assert.equal((await plugin.health()).status, "ready");
-
-    connected = false;
-    assert.deepEqual(await plugin.handle({ task: "断线后新请求" }), { text: "桌面回复", sessionId: "desktop-session" });
-    assert.deepEqual(tasks, ["断线后新请求"]);
-    assert.equal(connects, 4);
   } finally { await plugin.deactivate(); }
 });
 

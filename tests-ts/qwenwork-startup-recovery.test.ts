@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 
-test("首次启动未就绪后保留定时恢复，成功后只提交一次任务", async () => {
+test("首次启动未就绪后定时检查不再启动，收到消息才恢复并只提交一次任务", async () => {
   let available = false;
   let connected = false;
   let sends = 0;
@@ -16,12 +16,13 @@ test("首次启动未就绪后保留定时恢复，成功后只提交一次任�
     await plugin.activate({ config: {}, dataDir: "." });
     assert.notEqual((await plugin.health()).status, "ready");
     available = true;
-    for (let index = 0; index < 100 && (await plugin.health()).status !== "ready"; index++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal((await plugin.health()).status, "ready");
-    assert.ok(restarts >= 1);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal((await plugin.health()).status, "degraded");
+    assert.equal(restarts, 1);
     assert.equal(sends, 0);
     assert.deepEqual(await plugin.handle({ task: "恢复验证" }), { text: "完成" });
     assert.equal(sends, 1);
+    assert.equal((await plugin.health()).status, "ready");
   } finally { await plugin.deactivate("stop"); }
 });
 

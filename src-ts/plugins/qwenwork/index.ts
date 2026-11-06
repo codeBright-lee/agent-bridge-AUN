@@ -173,8 +173,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
           try { await this.startDesktop(client); }
           catch (error) {
             if (!(error instanceof AgentOperationError) || error.code !== "QWEN_CDP_START_FAILED") throw error;
-            // 保留插件实例和定时器，避免一次启动超时后永远失去自动恢复。
-            startupError = `千问办公启动未就绪，等待空闲后自动恢复：${error.message}`;
+            // 保留插件实例，让后续消息仍可按需启动。
+            startupError = `千问办公启动未就绪，等待收到消息后重试：${error.message}`;
             client.close();
             context.logger?.error(startupError);
           }
@@ -385,8 +385,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.checking = true;
     await this.enqueue(async () => {
       try {
-        // 健康轮询只看连接状态，不发对话或 CDP 探测，避免打断桌面任务。
-        if (!this.stopped && !this.busy && !this.client?.connected()) await this.recover();
+        // 用户关闭桌面后保持离线，只在收到消息时恢复连接或启动桌面。
+        if (!this.stopped && !this.busy && !this.client?.connected()) {
+          this.state = "degraded";
+          this.message = this.message || "千问 CDP 已断开，收到消息后将按需连接或启动桌面";
+        }
       } finally { this.checking = false; }
     });
   }
@@ -394,7 +397,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private async recover(): Promise<void> {
     if (this.stopped || this.busy) return;
     try { await this.reconnect(); }
-    catch { /* 失败已记录，留待下次空闲检查。 */ }
+    catch { /* 失败已记录，留待下次请求重试。 */ }
   }
 
   private async ensureConnected(signal?: AbortSignal): Promise<void> {
@@ -435,7 +438,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (!this.stopped) {
         this.state = "failed";
         this.message = error instanceof Error ? error.message : String(error);
-        this.context?.logger?.error(`千问 CDP 重连失败，下次空闲检查重试：${this.message}`);
+        this.context?.logger?.error(`千问 CDP 重连失败，下次收到消息时重试：${this.message}`);
       }
       throw error;
     }).finally(() => { this.recovery = undefined; });

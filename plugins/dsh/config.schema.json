@@ -1,11 +1,11 @@
 {
   "type": "object",
   "properties": {
-    "executablePath": { "type": "string", "description": "旧配置兼容字段；CDP 插件不启动客户端" },
+    "executablePath": { "type": "string", "description": "DSH 桌面程序路径，用于激活或收到消息时按需启动" },
     "aid": { "type": "string", "description": "复用的 EvolCore 已有 AID" },
     "patchPath": { "type": "string", "description": "旧配置兼容字段；CDP 桌面请求不读取" },
     "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9226, "description": "DSH 桌面调试端口" },
-    "autoStart": { "type": "boolean", "default": true, "description": "CDP 端口不可用时自动启动带调试参数的 DSH 桌面" },
+    "autoStart": { "type": "boolean", "default": true, "description": "激活或收到消息时，CDP 端口不可用则启动 DSH；定时检查不启动桌面" },
     "timeoutMs": { "type": "integer", "minimum": 1000, "default": 240000, "description": "连续无新输出时等待 DSH 桌面回复的毫秒数；有流式输出会重新计时" },
     "startupTimeoutMs": { "type": "integer", "minimum": 1000, "default": 10000, "description": "连接 DSH 桌面调试端口的超时毫秒数" },
     "sessionsRoot": { "type": "string", "description": "DSH 官方持久化会话目录；默认使用 DSH_HOME/sessions 或用户目录下的 .dsh/sessions" }

@@ -54,7 +54,6 @@ export class DshPlugin {
   private queue: Promise<unknown> = Promise.resolve();
   private recovery?: Promise<void>;
   private recoveryTimer?: NodeJS.Timeout;
-  private recoveryQueued = false;
   private recoveryFailureLogged = false;
   protected context?: DshPluginContext;
   private readonly recoveryIntervalMs: number;
@@ -114,7 +113,7 @@ export class DshPlugin {
     } catch (error) {
       this.status = "degraded";
       this.message = error instanceof Error ? error.message : String(error);
-      context.logger?.error?.(`DSH CDP 初始连接失败，将自动重试：${this.message}`);
+      context.logger?.error?.(`DSH CDP 初始连接失败，收到消息后重试：${this.message}`);
       this.recoveryFailureLogged = true;
       this.client.close();
     }
@@ -271,9 +270,10 @@ export class DshPlugin {
   private startRecoveryWatch(): void {
     if (this.recoveryTimer) return;
     this.recoveryTimer = setInterval(() => {
-      if (this.status === "failed" || !this.client || this.client.connected() || this.recovery || this.recoveryQueued) return;
-      this.recoveryQueued = true;
-      void this.enqueue(() => this.ensureConnected()).catch(() => undefined).finally(() => { this.recoveryQueued = false; });
+      if (this.status === "failed" || !this.client || this.client.connected() || this.recovery || this.activeRequests) return;
+      // 用户关闭桌面后保持离线，消息处理仍通过 ensureConnected 按需启动。
+      this.status = "degraded";
+      this.message = this.message || "DSH CDP 已断开，收到消息后将按需连接或启动桌面";
     }, this.recoveryIntervalMs);
     this.recoveryTimer.unref();
   }
@@ -301,7 +301,7 @@ export class DshPlugin {
           if (this.status !== "failed") {
             this.status = "degraded";
             this.message = error instanceof Error ? error.message : String(error);
-            if (!this.recoveryFailureLogged) this.context?.logger?.error?.(`DSH CDP 自动恢复失败，将继续重试：${this.message}`);
+            if (!this.recoveryFailureLogged) this.context?.logger?.error?.(`DSH CDP 恢复失败，下次收到消息时重试：${this.message}`);
             this.recoveryFailureLogged = true;
           }
           throw error;
