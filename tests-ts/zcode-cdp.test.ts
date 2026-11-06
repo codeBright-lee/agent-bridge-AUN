@@ -26,7 +26,7 @@ function fixture(timeoutMs = 50) {
   const assistant = { assistantSource: undefined as { rowId: number; kind: string; text: string } | undefined };
   const page = { ...assistant, renderedUser: undefined as string | undefined, draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, files: {} as Record<string, Array<{ path: string; remote?: string; plain?: boolean }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
-  const uploads: Array<{ id: string; filename: string; status: string }> = [];
+  const uploads: Array<{ id: string; filename: string; status: string; kind?: "image" }> = [];
   const delivered: Array<{ path: string; data: Buffer }> = [];
   let fileInputAvailable = true;
   function permissionList(): any {
@@ -98,7 +98,7 @@ function fixture(timeoutMs = 50) {
     querySelectorAll(selector: string) {
       if (selector.includes('data-composer-attachment-kind')) return uploads.map(item => ({
         getAttribute: (name: string) => name === "data-testid" ? item.id : name === "data-upload-status" ? item.status : null,
-        querySelector: () => ({ getAttribute: () => item.filename }),
+        querySelector: (selector: string) => (item.kind === "image" ? selector === "img[alt]" : selector === "[title]") ? { getAttribute: () => item.filename } : null,
       }));
       if (selector.includes("data-permission-option-kind")) return permissionList()?.querySelectorAll() ?? [];
       if (selector !== '[data-row-id]') return [];
@@ -142,6 +142,23 @@ test("ZCode 入站文件通过原生控件保留中文文件名、重复文件�
     assert.equal(delivered.length, attachments.length);
     for (const [index, file] of delivered.entries()) { assert.equal(basename(file.path), attachments[index].filename); assert.deepEqual(file.data, attachments[index].data); assert.deepEqual(await readFile(file.path), file.data); }
     assert.notEqual(delivered[0].path, delivered[1].path);
+  } finally { if (delivered.length) await rm(dirname(dirname(delivered[0].path)), { recursive: true, force: true }); }
+});
+
+test("ZCode 图片缩略图仅以 alt 保存文件名时，校验就绪并保留图片字节", async () => {
+  const { client, page, internal, delivered, uploads } = fixture(100);
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
+  const cdp = internal.cdp;
+  internal.cdp = async (...args: any[]) => {
+    const result = await cdp(...args);
+    if (args[0] === "DOM.setFileInputFiles") uploads[0].kind = "image";
+    return result;
+  };
+  try {
+    const result = await client.complete({ task: "描述这张图片", attachments: [{ kind: "image", filename: "送友人.png", contentType: "image/png", data: image }], timeoutMs: 2500 });
+    assert.equal(page.sent, 1); assert.equal(result.text, "本轮回复");
+    assert.equal(basename(delivered[0].path), "送友人.png");
+    assert.deepEqual(delivered[0].data, image);
   } finally { if (delivered.length) await rm(dirname(dirname(delivered[0].path)), { recursive: true, force: true }); }
 });
 

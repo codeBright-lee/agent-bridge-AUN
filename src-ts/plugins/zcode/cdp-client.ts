@@ -63,7 +63,7 @@ export const zcodeSnapshotScript = `(() => {
     sessionId: id && id !== 'draft' ? id : undefined,
     editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
     attachments: [...(root?.querySelectorAll('[data-composer-attachment-kind]') || [])].map(node => ({
-      id: node.getAttribute('data-testid'), filename: node.querySelector('[title]')?.getAttribute('title') || null, status: node.getAttribute('data-upload-status'),
+      id: node.getAttribute('data-testid'), filename: node.querySelector('[title]')?.getAttribute('title') || node.querySelector('img[alt]')?.getAttribute('alt') || null, status: node.getAttribute('data-upload-status'),
     })),
     running: running === 'true' || Boolean(root?.querySelector(${JSON.stringify(busySelector)})),
     send: Boolean(root?.querySelector(${JSON.stringify(sendSelector)})),
