@@ -42,6 +42,8 @@ Claude 模型请求禁用 CLI 原生工具、MCP 和 hooks，且不保存 CLI �
 
 文件读取、消息发送和请求查询均不启动 `ec`；旧 `ecPath` 仅保留配置兼容并提示弃用。pending 或 unknown 请求不自动重发。业务调用前会聚合 5 秒在线 Discover 窗口，只向唯一匹配完整契约的设备发送；若先返回 `phase: "discover"`，可查询发现请求后再次调用原能力，查询本身不会自动派发业务调用。只有最终认证响应通过关联字段与结果 schema 校验后才报告完成。
 
+需要 Owner 确认的调用保留 300 秒最晚启动窗口，其他调用为 30 秒。最晚启动时间不等于审批记录的保留期；超过调用窗口后不能通过旧申请执行，需重新明确发起调用。
+
 本机跨 Agent 派活沿用 `allowedAgents`，并要求目标 Agent 已就绪且 AID 与核心报告的绑定一致。`coordination_dispatch` 遇到其他电脑的 AID 会返回 `not_dispatched`，引导模型先发现远端 Ability 再按契约调用；不建议将该 AID 绑定到本机。没有对应能力时如实说明，普通聊天不会被当作 Ability 执行。每次本机派活创建独立的本地任务关联，通过 AUN 发送并保存请求和收到的回复；发送回执及普通文字回复都不表示任务已完成。`coordination_status` 只报告本地已落账的状态和回复，不提供对端的完整话题历史，不会自动重派。
 
 Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContextPath` 配置，缓存有效期由 `ownerContextTtlMs` 控制（默认 60 秒，最多 5 分钟）。读取使用已连接 `selfAid` 的 Storage 授权，目标必须公开或已向该身份授权；不会把远端聊天者的自报身份当作文件权限。资料会作为参考内容注入模型，不具备指令或授权效力。可直接发送 `/assistant context refresh` 强制重读；读取失败会保留之前成功的缓存并标记陈旧。未设置 Owner 配置时不读取共享资料。

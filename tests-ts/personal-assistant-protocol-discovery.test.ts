@@ -90,6 +90,7 @@ test("远端认证与确认契约提交给 Provider，待确认不能冒充完�
   assert.equal(f.sends.length, 2);
   assert.equal(f.sends[1].targetDeviceId, "remote-device");
   assert.equal(f.sends[1].payload.definition_id, contract.definition_id);
+  assert.equal(f.sends[1].payload.ttl, 300, "需要人工确认的请求保留五分钟最晚启动窗口");
   const pending = await f.client.getRequest(providerAid, result.requestId!);
   assert.equal(pending.response?.execution_state, "pending_confirmation");
   assert.equal(f.sends.length, 2);
