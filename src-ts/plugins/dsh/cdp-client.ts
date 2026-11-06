@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
 import { readPresentedFiles } from "../../dsh-agent";
+import type { DshTaskState } from "./session-history";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve(value: any): void; reject(error: Error): void };
@@ -14,7 +15,7 @@ export interface DshDesktopClient {
   close(): void;
   connected(): boolean;
   activeSession(): Promise<string>;
-  createSession(): Promise<string>;
+  createSession(forceNew?: boolean): Promise<string>;
   activateSession(sessionId: string): Promise<void>;
   complete(request: AgentRequest): Promise<AgentResponse>;
 }
@@ -26,6 +27,7 @@ export interface DshCdpOptions {
   fetchImpl?: typeof fetch;
   webSocketFactory?: (url: string) => WebSocket;
   readDeliveryState?(sessionId: string): Promise<DshDeliveryState>;
+  readTaskState?(sessionId: string, after: number, task: string): Promise<DshTaskState>;
 }
 
 type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[] };
@@ -120,10 +122,12 @@ export class DshCdpClient implements DshDesktopClient {
 
   async activeSession(): Promise<string> { return (await this.state()).sessionId; }
 
-  async createSession(): Promise<string> {
+  async createSession(forceNew = false): Promise<string> {
     const before = await this.state();
     this.assertIdle(before, "新建会话");
-    if (before.blank && before.turnCount === 0) return before.sessionId;
+    if (!forceNew && before.blank && before.turnCount === 0) return before.sessionId;
+    // DSH 的新建入口会复用同工作区的空白页，不能借此接管其他通道。
+    if (forceNew && before.blank && before.turnCount === 0) throw new Error("DSH 当前空白会话已绑定其他通道，请先在原通道发送消息或选择其他工作区后重试，未发送消息");
     const clicked = await this.evaluate(`(() => {
       const labels = /^(?:新建会话|新会话|new session|new chat)$/i;
       const button = [...document.querySelectorAll('button,[role="button"]')].find(item => {
@@ -134,7 +138,7 @@ export class DshCdpClient implements DshDesktopClient {
       button.click(); return true;
     })()`);
     if (clicked !== true) throw new Error("DSH 桌面未找到可用的新建会话入口");
-    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认");
+    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认", this.connectionTimeoutMs);
     if (!state.sessionId) throw new Error("DSH 未返回真实新会话标识");
     return state.sessionId;
   }
@@ -183,6 +187,7 @@ export class DshCdpClient implements DshDesktopClient {
     const before = await this.state();
     if (!before.sessionId) throw new Error("DSH 当前没有可用会话");
     this.assertIdle(before, "发送消息");
+    const taskBefore = await this.options.readTaskState?.(before.sessionId, -1, "");
     const deliveryBefore = request.attachmentOutput ? await this.readDeliveryState(before.sessionId) : undefined;
     const workDirectory = request.attachments?.length ? await mkdtemp(join(tmpdir(), "agent-bridge-dsh-cdp-")) : undefined;
     let outputDirectory: string | undefined;
@@ -223,6 +228,7 @@ export class DshCdpClient implements DshDesktopClient {
       await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
       await this.cdp("Input.insertText", { text: task });
       const entered = await this.state();
+      if (entered.sessionId !== before.sessionId) throw new Error("DSH 输入期间会话发生变化，未发送消息");
       if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
       const turnCount = entered.turnCount;
       await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
@@ -233,10 +239,37 @@ export class DshCdpClient implements DshDesktopClient {
       let previous = "";
       let observed = "";
       let previousProgress = entered.progressText;
+      let detached = false;
+      let lastSequence = taskBefore?.sequence;
+      let lastReadError = "";
       while (true) {
         await sleep(600);
         const state = await this.state();
-        if (state.sessionId !== before.sessionId) throw new Error("DSH 发送后会话发生变化，结果未确认且未重发");
+        detached ||= state.sessionId !== before.sessionId;
+        if (detached && taskBefore && this.options.readTaskState) {
+          let persisted: DshTaskState | undefined;
+          try { persisted = await this.options.readTaskState(before.sessionId, taskBefore.sequence, task); lastReadError = ""; }
+          catch (error) { lastReadError = error instanceof Error ? error.message : String(error); }
+          if (persisted && persisted.sequence !== lastSequence) { lastSequence = persisted.sequence; deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs); }
+          const result = persisted?.task;
+          if (result?.end) {
+            if (result.end !== "completed") throw new Error(`DSH 原任务结束状态为 ${result.end}，未重发（会话 ${before.sessionId}）`);
+            const presented = request.attachmentOutput && deliveryBefore
+              ? (await this.readDeliveryState(before.sessionId)).presented.filter(item => item.sequence > result.sequence && item.sequence <= result.endSequence!).flatMap(item => item.paths)
+              : [];
+            const attachments = outputDirectory && presented.length ? await readPresentedFiles(outputDirectory, presented, outputCwd!, request.attachments ?? []) : [];
+            if (!result.text && !attachments.length) throw new Error("DSH 原任务完成但没有可确认的回复内容");
+            failed = false;
+            return { text: result.text, ...(attachments.length ? { attachments } : {}) };
+          }
+          if (Date.now() >= deadline) break;
+          continue;
+        }
+        // 网页实例没有本机日志，切换后仍不能把另一会话当作原任务结果。
+        if (detached && state.sessionId !== before.sessionId) {
+          if (Date.now() >= deadline) break;
+          continue;
+        }
         if (state.progressText !== previousProgress) {
           previousProgress = state.progressText;
           deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs);
@@ -260,7 +293,7 @@ export class DshCdpClient implements DshDesktopClient {
         }
         if (Date.now() >= deadline) break;
       }
-      throw new Error(`DSH 桌面回复超时；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）`);
+      throw new Error(`DSH 桌面回复超时；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）${lastReadError ? `；${lastReadError}` : ""}`);
     } finally {
       if (workDirectory) await rm(workDirectory, { recursive: true, force: true });
       if (outputDirectory) {

@@ -23,6 +23,64 @@ async function fixture() {
 
 const event = (seq: number, type: string, data: unknown, time = "2026-10-21T02:00:00.000Z") => ({ seq, type, time: Date.parse(time), data });
 
+test("DSH 后台结果只匹配提交后的原始用户消息，并等待对应轮次结束", async () => {
+  const f = await fixture();
+  try {
+    const events = [
+      event(0, "turn/start", { turn: 1 }),
+      event(1, "user/message", { source: "user", content: [{ type: "text", text: "相同请求" }] }),
+      event(2, "assistant/message", { turn: 1, message: { content: [{ type: "text", text: "旧回复" }] } }),
+      event(3, "turn/end", { turn: 1, reason: { kind: "completed" } }),
+      event(4, "turn/start", { turn: 2 }),
+      event(5, "user/message", { source: "runtime-context", content: [{ type: "text", text: "相同请求" }] }),
+    ];
+    const read = () => (f.provider as any).readTaskState("session-detached", 3, "相同请求");
+    await f.session("detached", events);
+    assert.equal((await read()).task, undefined);
+    events.push(event(6, "user/message", { source: "user", content: [{ type: "text", text: "相同请求" }] }));
+    events.push(event(7, "assistant/message", { turn: 2, message: { content: [{ type: "reasoning", text: "不回传" }, { type: "text", text: "本轮回复" }] } }));
+    await f.session("detached", events);
+    assert.deepEqual((await read()).task, { turn: 2, sequence: 6, text: "本轮回复" });
+    events.push(event(8, "turn/end", { turn: 2, reason: { kind: "completed" } }));
+    events.push(event(9, "turn/start", { turn: 3 }));
+    events.push(event(10, "user/message", { source: "user", content: [{ type: "text", text: "另一条请求" }] }));
+    events.push(event(11, "assistant/message", { turn: 3, message: { content: [{ type: "text", text: "不能混入" }] } }));
+    await f.session("detached", events);
+    assert.deepEqual((await read()).task, { turn: 2, sequence: 6, text: "本轮回复", end: "completed", endSequence: 8 });
+    await f.session("detached", [...events, event(12, "future/event", {})]);
+    await assert.rejects(read(), /未知且不可安全忽略/);
+  } finally { await f.close(); }
+});
+
+test("DSH 后台轮次保留失败状态和真实附件消息的文本身份", async () => {
+  const f = await fixture();
+  try {
+    await f.session("failed-turn", [
+      event(0, "turn/start", { turn: 1 }),
+      event(1, "user/message", { source: "user", content: [{ type: "text", text: "分析图片" }, { type: "image", attachment: {} }] }),
+      event(2, "turn/end", { turn: 1, reason: { kind: "aborted", reason: { kind: "user" } } }),
+    ]);
+    const state = await (f.provider as any).readTaskState("session-failed-turn", -1, "分析图片");
+    assert.deepEqual(state.task, { turn: 1, sequence: 1, text: "", end: "aborted", endSequence: 2 });
+  } finally { await f.close(); }
+});
+
+test("DSH 真机对象来源只匹配用户请求，不把运行上下文当作任务", async () => {
+  const f = await fixture();
+  try {
+    await f.session("object-source", [
+      event(0, "turn/start", { turn: 1 }),
+      event(1, "user/message", { source: { kind: "user", rpcId: "request-one", clientTimeZone: "Asia/Shanghai" }, content: [{ type: "text", text: "原任务" }] }),
+      event(2, "user/message", { source: { kind: "runtime-context", form: "snapshot" }, content: [{ type: "text", text: "原任务" }] }),
+      event(3, "assistant/message", { turn: 1, message: { content: [{ type: "text", text: "原结果" }] } }),
+      event(4, "turn/end", { turn: 1, reason: { kind: "completed" } }),
+    ]);
+    assert.deepEqual((await f.provider.readTaskState("session-object-source", -1, "原任务")).task, {
+      turn: 1, sequence: 1, text: "原结果", end: "completed", endSequence: 4,
+    });
+  } finally { await f.close(); }
+});
+
 test("DSH 原生日志枚举全部持久会话并读取用户/助手正文与事件时间", async () => {
   const f = await fixture();
   try {
