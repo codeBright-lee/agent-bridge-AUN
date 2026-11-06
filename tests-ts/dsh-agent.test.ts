@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test, { mock } from "node:test";
 import { join } from "node:path";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolveDshPaths } from "../src-ts/dsh-paths";
 import { DshAgent } from "../src-ts/dsh-agent";
@@ -10,6 +10,7 @@ import { DshPlugin } from "../src-ts/plugins/dsh";
 import { DshChromePlugin } from "../src-ts/plugins/dsh-chrome";
 import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
+import { ChannelSessions } from "../src-ts/channel-sessions";
 
 test("DSH Chrome 只暴露网页聊天，不注册 DSH 本地历史或模型 API", async () => {
   let receivedRequest: any;
@@ -75,6 +76,124 @@ test("DSH CDP 不可用时保持降级并重试，不回退到后台 CLI", async
   assert.deepEqual((await plugin.health()).details, { transport: "cdp", port: 9226, connected: false });
   assert.deepEqual(calls, ["close"]);
   await plugin.deactivate();
+});
+
+test("DSH 桌面切换在后续消息和重载后保留，其他通道不能接管已有会话", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-desktop-selection-"));
+  let active = "session-a";
+  const sent: string[] = [];
+  const selected: string[] = [];
+  const client = {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    activeSession: async () => active,
+    createSession: async () => active = "session-new",
+    activateSession: async (id: string) => { active = id; selected.push(id); },
+    complete: async (request: any) => { sent.push(active); if (request.task === "执行期间切换") active = "session-b"; return { text: "已完成" }; },
+  };
+  let plugin = new DshPlugin({ client });
+  try {
+    await plugin.activate({ config: {}, dataDir: directory });
+    await plugin.handle({ sessionId: "session-a", task: "执行期间切换" });
+    assert.equal(active, "session-b");
+    await plugin.deactivate("reload");
+    plugin = new DshPlugin({ client });
+    await plugin.activate({ config: {}, dataDir: directory });
+    assert.equal((await plugin.handle({ sessionId: "session-a", task: "切换后继续" })).sessionId, "session-b");
+    assert.deepEqual(selected, []);
+    await plugin.handle({ sessionId: "session-other-peer", task: "另一通道" });
+    assert.equal(active, "session-other-peer");
+    await plugin.handle({ sessionId: "session-b", task: "原通道回来" });
+    assert.equal(active, "session-b");
+    active = "session-c";
+    await plugin.handle({ sessionId: "session-b", task: "两轮之间切换" });
+    assert.equal(active, "session-c");
+    active = "session-other-peer";
+    const before = sent.length;
+    await assert.rejects(plugin.handle({ sessionId: "session-c", task: "不应串话" }), /其他通道/);
+    assert.equal(sent.length, before);
+    assert.equal(active, "session-other-peer");
+    assert.deepEqual(sent, ["session-a", "session-b", "session-other-peer", "session-b", "session-c"]);
+  } finally { await plugin.deactivate(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test("DSH 升级后识别核心已有会话归属，失败后的桌面选择仍能恢复", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-selection-upgrade-"));
+  const dataDir = join(directory, "dsh");
+  await mkdir(dataDir);
+  await writeFile(join(directory, "channel-sessions.json"), JSON.stringify({ version: 1, active: {}, sessions: { other: { agentPlugin: "dsh", sessionId: "other-owned" } } }));
+  let active = "session-a";
+  let fail = true;
+  const client = {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    activeSession: async () => active, createSession: async () => active = "new-session",
+    activateSession: async (id: string) => { active = id; },
+    complete: async () => { if (fail) { active = "session-b"; throw new Error("原任务真实失败"); } return { text: "继续成功" }; },
+  };
+  const plugin = new DshPlugin({ client });
+  try {
+    await plugin.activate({ config: {}, dataDir });
+    await assert.rejects(plugin.handle({ sessionId: "session-a", task: "原任务" }), /原任务真实失败/);
+    fail = false;
+    const result = await plugin.handle({ sessionId: "session-a", newSession: true, task: "首轮失败后继续" });
+    assert.equal(result.sessionId, "session-b");
+    active = "other-owned";
+    await assert.rejects(plugin.handle({ sessionId: "session-b", task: "不能串话" }), /其他通道/);
+  } finally { await plugin.deactivate(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test("DSH 首轮失败后沿用通道既有身份保存的桌面选择，重载后继续", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "dsh-first-failure-"));
+  const dataDir = join(directory, "dsh");
+  await mkdir(dataDir);
+  let active = "initial";
+  let created = 0;
+  let fail = true;
+  const sent: string[] = [];
+  const client = {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    activeSession: async () => active, createSession: async () => active = `created-${++created}`,
+    activateSession: async (id: string) => { active = id; },
+    complete: async () => { sent.push(active); if (fail) { active = "selected-after-first-failure"; throw new Error("原任务失败"); } return { text: "继续成功" }; },
+  };
+  const message = { channel: "aun", recipientId: "local.agentid.cn", peerId: "peer.agentid.cn", text: "任务", reply: async () => undefined };
+  let sessions = new ChannelSessions(directory);
+  let plugin = new DshPlugin({ client });
+  const run = () => sessions.run(message, "dsh", (sessionId, newSession) => plugin.handle({ sessionId, newSession, task: message.text }));
+  try {
+    await sessions.current(message, "dsh");
+    await plugin.activate({ config: {}, dataDir });
+    await assert.rejects(run(), /原任务失败/);
+    await plugin.deactivate("reload");
+    plugin = new DshPlugin({ client });
+    sessions = new ChannelSessions(directory);
+    await plugin.activate({ config: {}, dataDir });
+    fail = false;
+    const response = await run();
+    assert.equal(response.sessionId, "selected-after-first-failure");
+    assert.equal(created, 1);
+    assert.deepEqual(sent, ["created-1", "selected-after-first-failure"]);
+  } finally { await plugin.deactivate(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test("DSH 新通道不得复用另一通道已绑定的空白会话", async () => {
+  for (const request of [{ sessionId: "new-peer-logical", newSession: true, task: "另一通道首轮" }, { task: "无绑定首轮" }]) {
+    let active = "original";
+    const requests: string[] = [];
+    const client = {
+      connect: async () => undefined, close: () => undefined, connected: () => true,
+      activeSession: async () => active,
+      createSession: async (forceNew?: boolean) => active = forceNew ? "new-peer-session" : "selected-blank",
+      activateSession: async (id: string) => { active = id; },
+      complete: async (request: any) => { requests.push(active); if (request.task === "选择新空白页") active = "selected-blank"; return { text: "完成" }; },
+    };
+    const plugin = new DshPlugin({ client });
+    try {
+      await plugin.activate({ config: {} });
+      await plugin.handle({ sessionId: "original", task: "选择新空白页" });
+      await plugin.handle(request);
+      assert.deepEqual(requests, ["original", "new-peer-session"]);
+    } finally { await plugin.deactivate(); }
+  }
 });
 
 test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", async () => {

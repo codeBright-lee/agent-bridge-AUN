@@ -1,0 +1,14 @@
+{
+  "at": "2026-11-06T06:00:39.487Z",
+  "packageName": "agent-bridge-dsh",
+  "version": "1.0.23",
+  "integrity": "sha512-31PZ3ET0FyWtlIPlvEvOK71BYEnA+nF7seY7Vm9c06PPE2TYUmyrFyWtYUPdRTgmr1mSIXLD1EwnwpQ5S1583g==",
+  "shasum": "52ad9a74759a97709da8fecc1e75e244d07447fa",
+  "tarball": "https://registry.npmjs.org/agent-bridge-dsh/-/agent-bridge-dsh-1.0.23.tgz",
+  "installedDigest": {
+    "files": 17,
+    "sha256": "140643fb2e425570e483dd5be48705a38027ef8e660c1538363ec83773e999c4"
+  },
+  "loaded": true,
+  "passed": true
+}
