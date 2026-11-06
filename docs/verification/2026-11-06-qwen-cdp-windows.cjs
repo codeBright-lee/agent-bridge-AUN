@@ -101,10 +101,13 @@ async function ready() {
       const { terminateWindowsDesktop } = require(join(before.plugin.path, "dist/src-ts/plugins/desktop-launch.js"));
       await save("terminated", await terminateWindowsDesktop(mains(before.processes)[0].ExecutablePath));
       const client = load.default({ httpPort: 0, healthIntervalMs: 30_000 });
+      const config = { executablePath: mains(before.processes)[0].ExecutablePath, httpPort: 0, startupTimeoutMs: 1 };
       try {
-        await client.activate({ dataDir: join(process.env.USERPROFILE, "qwen-startup-verification"), config: { executablePath: mains(before.processes)[0].ExecutablePath, httpPort: 0, startupTimeoutMs: 1 }, logger: { info: message => console.log(message), error: message => console.log(message) } });
+        await client.activate({ dataDir: join(process.env.USERPROFILE, "qwen-startup-verification"), config, logger: { info: message => console.log(message), error: message => console.log(message) } });
         const initial = await client.health();
         assert.notEqual(initial.status, "ready", "应先复现启动超时");
+        // 注入的一毫秒超时只用于首次失败，下一轮恢复使用实际启动等待时间。
+        config.startupTimeoutMs = 30_000;
         await save("initial-timeout", initial);
         for (let index = 0; index < 180 && (await client.health()).status !== "ready"; index++) await sleep(500);
         assert.equal((await client.health()).status, "ready");
