@@ -26,6 +26,16 @@ function startupFixture(error = new TypeError("fetch failed", { cause: Object.as
 
 const startupContext = (config: Record<string, unknown> = {}) => ({ config, logger: { info() {}, warn() {}, error() {} } }) as any;
 
+test("ZCode 插件向路由声明实际客户端的附件输入能力并传递附件", async () => {
+  const attachment = { kind: "file" as const, filename: "测试.txt", contentType: "text/plain", data: Buffer.from("附件内容") };
+  let received: unknown;
+  const plugin = new ZcodePlugin({ client: { attachmentInput: true, connect: async () => undefined, connected: () => true, close() {}, direct: async () => "", complete: async request => { received = request.attachments; return { text: "已读取" }; } } });
+  assert.equal((plugin as any).attachmentInput, false);
+  try { await plugin.activate(startupContext()); assert.equal((plugin as any).attachmentInput, true); assert.equal((await plugin.handle({ task: "读取文件", attachments: [attachment] })).text, "已读取"); assert.deepEqual(received, [attachment]); }
+  finally { await plugin.deactivate("stop"); }
+  assert.equal((plugin as any).attachmentInput, false);
+});
+
 test("ZCode 后台激活自动发现程序并带 CDP 和附加参数启动，重载重新启动自有桌面", async () => {
   const fixture = startupFixture();
   const previous = process.env.ELECTRON_RUN_AS_NODE;

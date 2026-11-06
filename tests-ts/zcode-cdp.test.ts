@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, writeFile, rm, mkdir, truncate, symlink } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm, mkdir, truncate, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, basename, dirname } from "node:path";
 import { runInNewContext } from "node:vm";
 import { randomUUID } from "node:crypto";
 import { ZcodeCdpClient, zcodeSnapshotScript } from "../src-ts/plugins/zcode/cdp-client";
@@ -14,6 +14,9 @@ function fixture(timeoutMs = 50) {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
   const page = { renderedUser: undefined as string | undefined, draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, files: {} as Record<string, Array<{ path: string; remote?: string; plain?: boolean }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
+  const uploads: Array<{ id: string; filename: string; status: string }> = [];
+  const delivered: Array<{ path: string; data: Buffer }> = [];
+  let fileInputAvailable = true;
   function permissionList(): any {
     if (!page.permission) return null;
     const permission = page.permission;
@@ -58,6 +61,7 @@ function fixture(timeoutMs = 50) {
     if (page.sessionId === "draft") page.sessionId = "session_test";
     page.rows.push({ id: "2", role: "user", text: page.draft }, { id: "3", role: "assistant", text: page.reply });
     page.draft = "";
+    uploads.length = 0;
   } };
   const root = {
     closest: () => ({ getAttribute: () => page.running ? "true" : page.hostState }),
@@ -80,6 +84,10 @@ function fixture(timeoutMs = 50) {
       return null;
     },
     querySelectorAll(selector: string) {
+      if (selector.includes('data-composer-attachment-kind')) return uploads.map(item => ({
+        getAttribute: (name: string) => name === "data-testid" ? item.id : name === "data-upload-status" ? item.status : null,
+        querySelector: () => ({ getAttribute: () => item.filename }),
+      }));
       if (selector.includes("data-permission-option-kind")) return permissionList()?.querySelectorAll() ?? [];
       if (selector !== '[data-row-id]') return [];
       return page.rows.map(row => ({
@@ -96,11 +104,75 @@ function fixture(timeoutMs = 50) {
     const value = runInNewContext(expression, { document, crypto: { randomUUID } });
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   };
-  internal.cdp = async (method: string, params: { text: string }) => {
+  internal.cdp = async (method: string, params: any) => {
+    if (method === "DOM.getDocument") return { root: { nodeId: 1 } };
+    if (method === "DOM.querySelector") { assert.match(params.selector, /v4-pane-shell-workspace-main.*v4-composer.*input/); return { nodeId: fileInputAvailable ? 2 : 0 }; }
+    if (method === "DOM.setFileInputFiles") {
+      assert.equal(params.nodeId, 2);
+      for (const path of params.files) { delivered.push({ path, data: await readFile(path) }); uploads.push({ id: `v4-attachment-${uploads.length}`, filename: basename(path), status: "ready" }); }
+      return {};
+    }
     assert.equal(method, "Input.insertText"); page.inserted++; page.draft += params.text;
   };
-  return { page, client, document, internal, errorNodes };
+  return { page, client, document, internal, errorNodes, uploads, delivered, disableFileInput() { fileInputAvailable = false; } };
 }
+
+test("ZCode 入站文件通过原生控件保留中文文件名、重复文件名及完整字节", async () => {
+  const { page, client, delivered } = fixture();
+  const attachments: AgentAttachment[] = [
+    { kind: "file", filename: "输入 文件.txt", contentType: "text/plain", data: Buffer.from("完整内容\n".repeat(12000)) },
+    { kind: "file", filename: "输入 文件.txt", contentType: "text/plain", data: Buffer.from("第二个同名文件") },
+    { kind: "file", filename: "数据.bin", contentType: "application/octet-stream", data: Buffer.from([0, 1, 2, 255]) },
+  ];
+  try {
+    const result = await client.complete({ task: "读取本条附件", attachments, timeoutMs: 2500 });
+    assert.equal(result.text, "本轮回复"); assert.equal(page.sent, 1);
+    assert.equal(delivered.length, attachments.length);
+    for (const [index, file] of delivered.entries()) { assert.equal(basename(file.path), attachments[index].filename); assert.deepEqual(file.data, attachments[index].data); assert.deepEqual(await readFile(file.path), file.data); }
+    assert.notEqual(delivered[0].path, delivered[1].path);
+  } finally { if (delivered.length) await rm(dirname(dirname(delivered[0].path)), { recursive: true, force: true }); }
+});
+
+test("ZCode 已有待发附件时不切换任务、不输入也不发送", async () => {
+  const { client, page, uploads } = fixture(); uploads.push({ id: "v4-attachment-user", filename: "用户草稿.txt", status: "ready" });
+  await assert.rejects(client.complete({ task: "读取附件" }), /草稿|附件/);
+  await assert.rejects(client.createTask(), /草稿|附件/);
+  await assert.rejects(client.activateConversation("other"), /草稿|附件/);
+  assert.equal(page.sent, 0); assert.equal(page.inserted, 0); assert.equal(uploads[0].filename, "用户草稿.txt");
+});
+
+test("ZCode 原生附件入口缺失、上传失败或会话变化时不发送", async () => {
+  for (const mode of ["missing", "failed", "session", "cancel"] as const) {
+    const { client, page, internal, delivered, uploads, disableFileInput } = fixture(100);
+    const controller = new AbortController(); const cdp = internal.cdp;
+    if (mode === "missing") disableFileInput();
+    internal.cdp = async (...args: any[]) => { const result = await cdp(...args); if (args[0] === "DOM.setFileInputFiles") { if (mode === "failed") uploads[0].status = "failed"; if (mode === "session") page.sessionId = "other"; if (mode === "cancel") controller.abort(new Error("已取消")); } return result; };
+    try { await assert.rejects(client.complete({ task: "读取附件", attachments: [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: Buffer.from("测试") }], signal: controller.signal }), /控件|上传|变化|取消/); assert.equal(page.sent, 0); }
+    finally { if (delivered.length) await rm(dirname(dirname(delivered[0].path)), { recursive: true, force: true }); }
+  }
+});
+
+test("ZCode 等待附件就绪，填写消息期间附件变化则不发送", async () => {
+  for (const changed of [false, true]) {
+    const { client, page, internal, delivered, uploads } = fixture(1500);
+    const cdp = internal.cdp;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    internal.cdp = async (...args: any[]) => {
+      const result = await cdp(...args);
+      if (args[0] === "DOM.setFileInputFiles") {
+        uploads[0].status = "uploading";
+        timer = setTimeout(() => { uploads[0].status = "ready"; }, 30);
+      }
+      if (args[0] === "Input.insertText") { assert.equal(uploads[0].status, "ready"); if (changed) uploads[0].filename = "其他文件.txt"; }
+      return result;
+    };
+    try {
+      const result = client.complete({ task: "读取附件", attachments: [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: Buffer.from("测试") }] });
+      if (changed) { await assert.rejects(result, /附件.*校验失败/); assert.equal(page.sent, 0); }
+      else { assert.equal((await result).text, "本轮回复"); assert.equal(page.sent, 1); }
+    } finally { clearTimeout(timer); if (delivered.length) await rm(dirname(dirname(delivered[0].path)), { recursive: true, force: true }); }
+  }
+});
 
 test("ZCode 快照按真实 v4 DOM 区分用户、助手与工具行", () => {
   const { page, document } = fixture();

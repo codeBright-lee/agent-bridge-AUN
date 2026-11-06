@@ -1,5 +1,6 @@
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { AgentOperationError } from "../../agent";
 import { resolveRuntimePort, type PluginContext, type PluginDeactivateOptions, type PluginHealth } from "../../plugin";
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
@@ -9,7 +10,7 @@ import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, termin
 import { createZcodeAbilities } from "./ability";
 
 export const zcodeManifest = {
-  id: "zcode", version: "1.0.15", displayName: "ZCode", type: "agent" as const,
+  id: "zcode", version: "1.0.16-verify.20261106.1", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -25,12 +26,13 @@ export class ZcodePlugin {
   constructor(private readonly options: ZcodePluginOptions = {}) {}
 
   get sessionOperations(): readonly string[] { return this.delegate?.sessionOperations ?? []; }
+  get attachmentInput(): boolean { return this.delegate?.attachmentInput ?? false; }
 
   async activate(context: PluginContext): Promise<void> {
     let activePort = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
     const args = context.config.startupArgs ?? [];
     if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || /^--remote-debugging-(?:port|address)(?:=|$)/i.test(arg))) throw new Error("startupArgs 必须为字符串数组，CDP 地址和端口由插件配置管理");
-    const client = this.options.client ?? new ZcodeCdpClient({ port: activePort });
+    const client = this.options.client ?? new ZcodeCdpClient({ port: activePort, attachmentDirectory: context.dataDir ? join(context.dataDir, "attachments") : undefined });
     if (!this.options.client) {
       const connect = client.connect.bind(client);
       client.connect = async () => {
