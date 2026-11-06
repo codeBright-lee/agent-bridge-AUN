@@ -1,0 +1,37 @@
+{
+  "time": "2026-11-06T04:53:28.706Z",
+  "host": "molian@192.168.31.246",
+  "transport": "cdp",
+  "steps": [
+    {
+      "name": "旧实现复现历史列表折叠错误",
+      "sessionId": "session-73d337ff-143b-4d0f-bd4e-fd38872abd68",
+      "passed": true
+    },
+    {
+      "name": "候选展开历史列表并恢复同一会话",
+      "sessionId": "session-73d337ff-143b-4d0f-bd4e-fd38872abd68",
+      "passed": true
+    },
+    {
+      "name": "真实插件第一轮模型回复",
+      "sessionId": "session-67efd75f-6bcb-4b9f-880d-30e9cecc528e",
+      "marker": "DSH恢复验收d291c44b",
+      "firstReply": "DSH恢复验收d291c44b第一轮",
+      "passed": true
+    },
+    {
+      "name": "真实插件新建并续聊折叠工作区中的会话",
+      "sessionId": "session-67efd75f-6bcb-4b9f-880d-30e9cecc528e",
+      "marker": "DSH恢复验收d291c44b",
+      "firstReply": "DSH恢复验收d291c44b第一轮",
+      "secondReply": "DSH恢复验收d291c44b第二轮",
+      "userMessages": 2,
+      "duplicateSubmissions": 0,
+      "screenshot": "/tmp/dsh-session-recovery-246-20261106.png",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "restoredOriginal": true
+}
