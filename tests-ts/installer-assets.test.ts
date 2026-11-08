@@ -4,6 +4,11 @@ import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+test("Windows 关闭向导会结束安装子进程，清理残留后可再次启动", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer-exit.test.ps1"]);
+  assert.match(stdout, /向导退出、安装子进程清理和重复启动验证通过/);
+});
+
 test("Windows 向导识别自定义安装目录并保存 DSH 真实路径", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer-detection.test.ps1"]);
   assert.match(stdout, /自定义安装目录检测验证通过/);

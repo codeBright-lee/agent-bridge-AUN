@@ -22,7 +22,38 @@ function Read-SetupJsonFile {
     return ConvertFrom-Json -InputObject $json -ErrorAction Stop
 }
 
+function Stop-SetupProcessTree {
+    param([int]$ProcessId)
+    if (-not (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) { return }
+    Start-Process -FilePath taskkill.exe -ArgumentList "/PID $ProcessId /T /F" -WindowStyle Hidden -Wait | Out-Null
+    try { Wait-Process -Id $ProcessId -Timeout 5 -ErrorAction SilentlyContinue } catch { }
+    if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) { throw "无法结束旧安装进程：$ProcessId。" }
+}
+
+function Stop-OldSetupProcesses {
+    param([string]$ScriptPath)
+    $path = [IO.Path]::GetFullPath($ScriptPath)
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    foreach ($old in @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'")) {
+        if ($old.ProcessId -eq $PID) { continue }
+        $arguments = [regex]::Matches([string]$old.CommandLine, '"[^"]*"|\S+')
+        for ($i = 1; $i -lt $arguments.Count - 1; $i++) {
+            if ($arguments[$i].Value -ine '-File') { continue }
+            try { $oldPath = [IO.Path]::GetFullPath($arguments[$i + 1].Value.Trim('"')) } catch { break }
+            if ($oldPath -ine $path) { break }
+            $owner = Invoke-CimMethod -InputObject $old -MethodName GetOwnerSid
+            if ($owner.ReturnValue -ne 0) { throw "无法确认旧安装进程 $($old.ProcessId) 的用户，已停止安装。" }
+            if ($owner.Sid -eq $sid) {
+                Stop-SetupProcessTree $old.ProcessId
+                Write-SetupLog "已结束旧配置向导及其安装子进程：$($old.ProcessId)。"
+            }
+            break
+        }
+    }
+}
+
 function Initialize-WizardGui {
+    Stop-OldSetupProcesses $PSCommandPath
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -71,6 +102,20 @@ function Initialize-WizardGui {
     $detailsButton.Add_Click($detailsClick)
     $shown = { $form.Activate(); $form.BringToFront() }.GetNewClosure()
     $form.Add_Shown($shown)
+    $form.Add_FormClosed({
+        # 关闭窗口必须终止安装流程，避免隐藏的 npm 进程与下次安装争用文件。
+        try {
+            if ($script:WizardBusyTimer) { $script:WizardBusyTimer.Stop() }
+            if ($script:WizardNpmProcess -and -not $script:WizardNpmProcess.HasExited) {
+                Stop-SetupProcessTree $script:WizardNpmProcess.Id
+            }
+            Add-Content -LiteralPath $script:SetupLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') 用户关闭配置向导，安装已停止。" -Encoding UTF8
+            [Environment]::Exit(0)
+        } catch {
+            Add-Content -LiteralPath $script:SetupLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') 停止安装失败：$($_.Exception.Message)" -Encoding UTF8
+            [Environment]::Exit(1)
+        }
+    })
     $form.Show()
     $script:WizardForm = $form
     $script:WizardDetails = $details
@@ -153,6 +198,7 @@ function Invoke-WizardNpmInstall {
         $process = New-Object System.Diagnostics.Process
         $process.StartInfo = $startInfo
         if (-not $process.Start()) { throw '无法启动 npm 安装进程。' }
+        $script:WizardNpmProcess = $process
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         while (-not $process.HasExited) {
@@ -161,6 +207,7 @@ function Invoke-WizardNpmInstall {
             $process.Refresh()
         }
         $process.WaitForExit()
+        $script:WizardNpmProcess = $null
         $output = (($stdout.GetAwaiter().GetResult() -split '\r?\n') + ($stderr.GetAwaiter().GetResult() -split '\r?\n') | Where-Object { $_ })
         foreach ($line in $output) { Write-SetupLog $line }
         if ($process.ExitCode -eq 0) { return 0 }
