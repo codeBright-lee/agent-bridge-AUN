@@ -358,7 +358,7 @@ export class DoubaoCdpClient implements DoubaoClient {
       const clicked = await this.evaluate(`(() => { const button = document.querySelector('[data-testid="create_conversation_button"] [role="button"]'); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
       if (clicked !== true) throw new Error("豆包新对话入口未找到或不可用");
     }
-    const deadline = Date.now() + Math.min(this.options.timeoutMs, 10_000);
+    const deadline = Date.now() + Math.min(this.options.timeoutMs, 30_000);
     while (Date.now() < deadline) {
       const state = await this.evaluate(snapshot) as typeof before;
       if (state.blank && state.input !== null && !state.input.trim() && state.messages === 0) { this.conversationId = ""; return; }

@@ -955,6 +955,44 @@ test("豆包完整回复解析 SSE 图片并保留增量正文中的重复词", 
   } finally { await client.close(); globalThis.WebSocket = original; }
 });
 
+test("豆包新会话等待最多 30 秒且仍受 timeoutMs 限制", async () => {
+  const originalNow = Date.now;
+  const originalSetTimeout = globalThis.setTimeout;
+  const clients: DoubaoCdpClient[] = [];
+  let now = 0;
+  Date.now = () => now;
+  globalThis.setTimeout = ((callback: (...args: any[]) => void, delay?: number, ...args: any[]) => originalSetTimeout(() => {
+    if (delay === 100) now += 11_000;
+    callback(...args);
+  }, 0)) as typeof globalThis.setTimeout;
+  const client = new DoubaoCdpClient({ mode: "chat", timeoutMs: 120_000 });
+  clients.push(client);
+  let snapshots = 0;
+  (client as any).connect = async () => {};
+  (client as any).evaluate = async (expression: string) => expression.includes("create_conversation_button")
+    ? true
+    : (++snapshots < 3 ? { blank: false, input: "", messages: 1 } : { blank: true, input: "", messages: 0 });
+
+  const shortClient = new DoubaoCdpClient({ mode: "chat", timeoutMs: 5_000 });
+  clients.push(shortClient);
+  let shortSnapshots = 0;
+  (shortClient as any).connect = async () => {};
+  (shortClient as any).evaluate = async (expression: string) => expression.includes("create_conversation_button")
+    ? true
+    : (++shortSnapshots, { blank: false, input: "", messages: 1 });
+
+  try {
+    await client.createSession();
+    assert.equal(snapshots, 3);
+    await assert.rejects(shortClient.createSession(), /豆包新会话状态校验失败/);
+    assert.equal(shortSnapshots, 2);
+  } finally {
+    Date.now = originalNow;
+    globalThis.setTimeout = originalSetTimeout;
+    await Promise.all(clients.map(value => value.close()));
+  }
+});
+
 test("豆包图片下载兼容 byteimg 主域和任意子域，不限定分片或业务前缀", async () => {
   for (const url of ["https://p26-flow-sign.byteimg.com/image.png", "https://p3-flow-imagex-sign.byteimg.com/image.png", "https://p1-flow-image-cdn.byteimg.com/image.png", "https://imgx.cdn.byteimg.com/image.png", "https://byteimg.com/image.png"]) {
     const image = await doubao.downloadDoubaoImage(url, async (input, init) => {
