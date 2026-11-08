@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { buildLocalComputerInjection, DoubaoCdpClient, requestBody } from "../src-ts/plugins/doubao/cdp-client";
+import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 
 function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
@@ -19,6 +20,7 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
     message: { createSendMessage: (value: any) => ({ ...value.message, ...value.conversationContext, local_message_id: value.message.unique_id, user_type: 1, create_from: "sse-stream" }) },
     interaction: { submit: async (value: any) => { interactions.push(value); onInteraction?.(); return { accepted: true }; } },
     interactionApi: { officeToolLocalhubFacadeApiService: { AGWUploadAskHumanResult: async () => {} } },
+    actions: { actions: [{ type: 1010, execute: async (context: any) => { interactions.push(context); onInteraction?.(); return { completed: true }; } }, { type: 1011, execute: async () => false }, { type: 1013, Content: () => undefined }] },
     service: { get: async function get() {
       return { getMessageService: async () => ({ sendMessage(value: any) {
         sent.push(value);
@@ -35,6 +37,7 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   };
   const markers: Record<string, string> = {
     interaction: "Interaction submit receipt timed out", interactionApi: "officeToolLocalhubFacadeApiService:()=>",
+    actions: "cua_file_permission_elevation_action_submit_failed",
     enums: "AgentMode:()=>", environment: "sandboxEnvironmentController:()=>", task: "buildGeneralAgentCompletionTaskParam:()=>", store: "chat-ioc-manager: cannot bind empty store", auth: "new WeakMap sandboxAuthType:", modify: "general_agent_conversation_modify_params", connector: "getFeishuConnectorEnabledForConversation:()=>", connectorInfo: "connector_info_list connector_vendor wrapped:!0", message: "createSendMessage:()=>", service: "chat-ioc-manager: cannot bind empty service", ...options.factoryMarkers,
   };
   const factories = Object.fromEntries(Object.keys(modules).map(id => {
@@ -91,6 +94,139 @@ test("豆包本地电脑生成图片持续输出时可跨过三分钟等待并�
 function start(page: ReturnType<typeof nativePage>, conversationId: string, text = "请执行命令") {
   runInNewContext(buildLocalComputerInjection(requestBody(text, conversationId, "bot", ["feishu"], [], "local-computer")), { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
 }
+
+test("豆包订阅在问题后立即结束也不能覆盖待答选项，回答后继续读取原任务", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "ask", conversation_id: "question-chat", content_blocks_v2: [{ content: { interaction_ask_block: {
+      clarify_id: "close-after-question", status: 1, questions: [{ question_id: "where", title: "请选择保存位置", options: [{ option_id: "local", label: "本地电脑" }] }],
+    } } }] };
+    yield { message_id: "done", conversation_id: "question-chat", content_blocks_v2: [{ content: { text_block: { text: "已继续原任务" } } }] };
+  } });
+  start(page, "question-chat");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  const waiting = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(waiting.waitingForInput, true, "订阅结束或尾部快照不能抢先清除交互问题");
+  assert.match(waiting.reply, /请选择保存位置/);
+  start(page, "question-chat", "1");
+  for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已继续"); i++) await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "已继续原任务");
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+});
+
+test("豆包快速回复授权面板先返回题干选项，明确选择后复用原生动作继续原任务", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "quick-ask", conversation_id: "quick-chat", content_blocks_v2: [{ block_type: 10080, block_id: "quick-block", content: { quick_reply_block: {
+      scene: 6, status: 0, decision_context: { title: "允许访问文件夹吗？", content: "需要读取指定目录后生成文档" },
+      items: [{ text: "允许本次", action_type: 1010, schema_payload: JSON.stringify({ tool_call_id: "folder-call", server_option: { path: "C:\\文档" } }) }, { text: "拒绝", action_type: 1011 }],
+    } } }] };
+    yield { message_id: "quick-done", conversation_id: "quick-chat", content_blocks_v2: [{ content: { text_block: { text: "已完成文件任务" } } }] };
+  } });
+  start(page, "quick-chat");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  const question = JSON.parse(page.window.__mab_doubao_result);
+  assert.equal(question.waitingForInput, true);
+  assert.match(question.reply, /允许访问文件夹/);
+  assert.match(question.reply, /1\. 允许本次/);
+  assert.match(question.reply, /2\. 拒绝/);
+  assert.equal(page.interactions.length, 0, "不能替用户自动批准");
+  start(page, "another-chat", "1");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /另一会话/);
+  start(page, "quick-chat", "99");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reply, /允许访问文件夹/);
+  assert.equal(page.interactions.length, 0);
+  start(page, "quick-chat", "允许本次");
+  for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已完成"); i++) await new Promise(setImmediate);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "已完成文件任务");
+  assert.equal(page.interactions.length, 1);
+  assert.equal(page.interactions[0].schemaPayload.parsed.tool_call_id, "folder-call");
+  assert.equal(page.interactions[0].block.block_id, "quick-block");
+  assert.equal(page.interactions[0].message.message_id, "quick-ask");
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+});
+
+test("豆包隐藏快速回复与普通推荐选项不会被误认为待答交互", async () => {
+  const page = nativePage({ messages: async function* () {
+    for (const [scene, status] of [[6, 2], [3, 1]]) yield { message_id: "suggestion", conversation_id: "question-chat", content_blocks_v2: [{ content: { quick_reply_block: { scene, status, items: [{ text: "旧选项", action_type: 1010 }] } } }] };
+    yield { message_id: "done", conversation_id: "question-chat", content_blocks_v2: [{ content: { text_block: { text: "正常完成" } } }] };
+  } });
+  const result = await execute(page, "question-chat");
+  assert.equal(result.reply, "正常完成");
+  assert.equal(page.window.__mab_doubao_question, undefined);
+  assert.equal(page.interactions.length, 0);
+});
+
+test("豆包插件完整调用先返回快速回复题目，下一条回答在同一绑定会话完成任务", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "quick-ask", conversation_id: "123", content_blocks_v2: [{ block_id: "binding-quick", content: { quickReplyBlock: {
+      scene: "6", status: "1", decisionContext: { title: "是否继续生成 Word？" },
+      items: [{ text: "继续", actionType: "1010", schemaPayload: '{"tool_call_id":"binding-call"}' }],
+    } } }] };
+    yield { message_id: "done", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "文档已完成" } } }] };
+  } });
+  const warnings: string[] = [];
+  const client = new DoubaoCdpClient({ logger: { warn: message => warnings.push(message) } });
+  client.connect = async () => {};
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const plugin = new DoubaoPlugin(client);
+  await plugin.activate({ config: {} });
+  const question = await plugin.handle({ task: "生成 Word", sessionId: "bridge-session" });
+  assert.match(question.text, /是否继续生成 Word/);
+  assert.match(question.text, /1\. 继续/);
+  assert.equal(question.sessionId, "bridge-session");
+  assert.ok(warnings.some(message => message.includes("等待用户选择") && message.includes("binding-quick")));
+  const result = await plugin.handle({ task: "1", sessionId: question.sessionId });
+  assert.equal(result.text, "文档已完成");
+  assert.equal(result.sessionId, question.sessionId);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.interactions.length, 1);
+});
+
+test("豆包原生拒绝选择或需要桌面选择文件时返回具体原因并保留题目", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "quick-ask", conversation_id: "quick-chat", content_blocks_v2: [{ block_id: "reject-quick", content: { quick_reply_block: {
+      scene: 6, status: 1, guide_text: "请选择目录", items: [{ text: "选择文件夹", action_type: 1013 }, { text: "继续", action_type: 1011 }],
+    } } }] };
+  } });
+  start(page, "quick-chat");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  start(page, "quick-chat", "1");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /DOUBAO_INTERACTION_DESKTOP_REQUIRED.*选择文件夹.*1013/);
+  assert.equal(page.window.__mab_doubao_question.id, "reject-quick");
+  start(page, "quick-chat", "2");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /DOUBAO_INTERACTION_REJECTED/);
+  assert.equal(page.window.__mab_doubao_controller.signal.aborted, false);
+  assert.equal(page.sent.length, 1);
+  page.window.__mab_doubao_controller.abort();
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.equal(page.window.__mab_doubao_question, undefined, "取消应释放等待订阅");
+});
+
+test("豆包快速回复提交异常包含阶段和交互编号，状态未知时不重复执行", async () => {
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "quick-ask", conversation_id: "quick-chat", content_blocks_v2: [{ block_id: "unknown-quick", content: { quick_reply_block: {
+      scene: 6, status: 1, items: [{ text: "允许", action_type: 1010 }],
+    } } }] };
+  } });
+  let submissions = 0;
+  page.modules.actions.actions[0].execute = async () => { submissions++; throw new Error("本地交互收据未收到"); };
+  start(page, "quick-chat");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  start(page, "quick-chat", "1");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /DOUBAO_INTERACTION_SUBMIT_UNKNOWN.*unknown-quick.*1010.*本地交互收据未收到/);
+  start(page, "quick-chat", "1");
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.match(JSON.parse(page.window.__mab_doubao_result).reason, /DOUBAO_INTERACTION_RESULT_UNKNOWN/);
+  assert.equal(submissions, 1);
+  assert.equal(page.sent.length, 1);
+  page.window.__mab_doubao_controller.abort();
+});
 
 test("豆包把原生选择题回传后，用户回答续原任务，不重发也不取消", async () => {
   let release!: () => void;

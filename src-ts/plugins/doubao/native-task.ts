@@ -126,23 +126,33 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const questionIds = new Set(), messageIds = new Set();
     const submittedQuestions = new Set();
     let expectVideo = false, conversationId = body.client_meta.conversation_id;
+    const holdQuestion = pending => {
+      pending.answered = new Promise(resolve => {
+        pending.release = () => { controller.signal.removeEventListener('abort', pending.release); resolve(); };
+        controller.signal.addEventListener('abort', pending.release, { once: true });
+      });
+      window.__mab_doubao_question = pending;
+    };
+    const answerText = next => {
+      if (next.client_meta.conversation_id !== conversationId) throw Error('豆包原任务正在等待另一会话的用户回答，未取消或发送新任务');
+      activeRequestId = next.option.unique_key;
+      if (next.messages.some(message => message.content_block.some(block => block.block_type !== 10000))) throw Error('请先用文字回答当前问题，附件未提交');
+      return readTexts(next.messages.map(message => message.content_block)).join('\n').trim();
+    };
     const ask = block => {
       const question = block.content?.interaction_ask_block;
       if (question?.status !== 1 || question.quick_reply_scene || !question.clarify_id || !Array.isArray(question.questions) || !question.questions.length || submittedQuestions.has(question.clarify_id)) return;
-      if (window.__mab_doubao_question?.id === question.clarify_id) return;
+      if (window.__mab_doubao_question?.controller === controller) return;
       let index = 0, unknownSubmission = false;
       const answers = new Map();
       const show = () => {
         const current = question.questions[index];
         const options = (current.options || []).map((option, i) => (i + 1) + '. ' + option.label + (option.description ? '：' + option.description : ''));
-        finish({ ok: true, waitingForInput: true, conversationId, reply: [current.title, ...options].filter(Boolean).join('\n') });
+        finish({ ok: true, waitingForInput: true, interactionId: question.clarify_id, conversationId, reply: [current.title, ...options, '请在当前 AUN 对话回复选项编号或答案，原任务正在等待你的选择。'].filter(Boolean).join('\n') });
       };
       const pending = { id: question.clarify_id, controller, async resume(next) {
-        if (next.client_meta.conversation_id !== conversationId) throw Error('豆包原任务正在等待另一会话的用户回答，未取消或发送新任务');
+        const text = answerText(next);
         if (unknownSubmission) throw Error('豆包上次回答的提交状态未知，请在原桌面确认，未重复提交');
-        activeRequestId = next.option.unique_key;
-        if (next.messages.some(message => message.content_block.some(block => block.block_type !== 10000))) throw Error('请先用文字回答当前问题，附件未提交');
-        const text = readTexts(next.messages.map(message => message.content_block)).join('\n').trim();
         const current = question.questions[index], options = current.options || [];
         const selected = options.find(option => option.label === text) || (/^[1-9]\d*$/.test(text) ? options[Number(text) - 1] : undefined);
         let answer;
@@ -158,10 +168,48 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         if (!receipt?.accepted) { unknownSubmission = false; throw Error('豆包未接受本次回答，原任务仍在等待'); }
         submittedQuestions.add(question.clarify_id);
         if (window.__mab_doubao_question === pending) window.__mab_doubao_question = undefined;
+        pending.release();
         // 与桌面一致：本地交互收据确认后同步服务端，不把同步失败当成可重发的回答。
         Promise.resolve().then(() => named('officeToolLocalhubFacadeApiService').AGWUploadAskHumanResult({ ask_human_result: { tool_call_id: question.clarify_id, InteractionAsk: { interaction_ask_block_json: JSON.stringify(result) } } })).catch(() => {});
       } };
-      window.__mab_doubao_question = pending;
+      holdQuestion(pending);
+      show();
+    };
+    const askQuickReply = (block, message) => {
+      const quick = block.content?.quick_reply_block ?? block.content?.quickReplyBlock;
+      if (!quick || ![2, 6, 7, 8, 9, 10, 12].includes(Number(quick.scene)) || Number(quick.status) === 2 || !quick.items?.length || !block.block_id || submittedQuestions.has(block.block_id) || window.__mab_doubao_question?.controller === controller) return;
+      const context = quick.decision_context ?? quick.decisionContext;
+      const items = quick.items.map(item => ({ ...item, action_type: Number(item.action_type ?? item.actionType), schema_payload: item.schema_payload ?? item.schemaPayload, extra_params: item.extra_params ?? item.extraParams }));
+      let unknownSubmission = false;
+      const show = () => finish({ ok: true, waitingForInput: true, interactionId: block.block_id, conversationId, reply: [
+        context?.title, context?.content, quick.guide_text ?? quick.guideText,
+        ...items.map((item, i) => (i + 1) + '. ' + (item.text || '选项 ' + (i + 1))),
+        '请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。',
+      ].filter(Boolean).join('\n') });
+      const pending = { id: block.block_id, controller, async resume(next) {
+        const text = answerText(next);
+        if (unknownSubmission) throw Error('DOUBAO_INTERACTION_RESULT_UNKNOWN：上次选项提交状态未知，保留原任务，未重复执行');
+        const index = /^[1-9]\d*$/.test(text) ? Number(text) - 1 : items.findIndex(item => item.text === text);
+        const item = items[index];
+        if (!item) { show(); return; }
+        const actions = Object.values(load('cua_file_permission_elevation_action_submit_failed')).find(value => Array.isArray(value) && value.every(action => typeof action.type === 'number'));
+        const action = actions?.find(action => action.type === item.action_type);
+        if (typeof action?.execute !== 'function') throw Error('DOUBAO_INTERACTION_DESKTOP_REQUIRED：选项“' + item.text + '”需要在豆包桌面完成文件选择或授权（动作 ' + item.action_type + '），原任务已保留，未自动选择');
+        const raw = item.schema_payload;
+        let parsed;
+        try { parsed = typeof raw === 'string' ? JSON.parse(raw) : raw; }
+        catch { throw Error('DOUBAO_INTERACTION_INVALID：豆包选项参数格式无效，未执行，原任务仍在等待'); }
+        let rejected = false;
+        unknownSubmission = true;
+        let result;
+        try { result = await action.execute({ item, itemIndex: index, block, message, conversationId, messageId: message.message_id, extraParams: item.extra_params, schemaPayload: { raw, parsed }, onLocalSubmitRejected: () => { rejected = true; } }); }
+        catch (error) { throw Error('DOUBAO_INTERACTION_SUBMIT_UNKNOWN：向豆包提交选项“' + item.text + '”失败（交互 ' + block.block_id + '，动作 ' + item.action_type + '），提交状态未知，未重复执行：' + (error?.message || String(error))); }
+        if (rejected || result === false || result?.accepted === false) { unknownSubmission = false; throw Error('DOUBAO_INTERACTION_REJECTED：豆包未接受本次选择，原任务仍在等待'); }
+        submittedQuestions.add(block.block_id);
+        if (window.__mab_doubao_question === pending) window.__mab_doubao_question = undefined;
+        pending.release();
+      } };
+      holdQuestion(pending);
       show();
     };
     const collect = message => {
@@ -173,7 +221,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
         messageIds.add(message.message_id);
         replies.set(message.message_id, message.content_blocks_v2 || message.content_blocks || message.content_block || []);
       }
-      for (const block of message.content_blocks_v2 || message.content_blocks || message.content_block || []) ask(block);
+      for (const block of message.content_blocks_v2 || message.content_blocks || message.content_block || []) { ask(block); askQuickReply(block, message); }
     };
     for await (const message of handle.subscribe()) {
       if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: activeRequestId, sequence: ++progressSequence };
@@ -185,6 +233,9 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       }
       if (message.reply_id) questionIds.add(message.reply_id);
       collect(message);
+      // 交互先回传；收到回答前保留订阅，避免尾部消息覆盖题目或抢先结束任务。
+      const pending = window.__mab_doubao_question;
+      if (pending?.controller === controller) { await pending.answered; controller.signal.throwIfAborted(); }
     }
     const mediaSnapshot = () => {
       const media = readArtifacts([...replies.values()], workspace);

@@ -446,7 +446,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         deadline = Date.now() + this.options.timeoutMs;
       }
       if (typeof result !== "string") continue;
-      const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean };
+      const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean; waitingForInput?: boolean; interactionId?: string };
       if (parsed.requestId && parsed.requestId !== requestId) continue;
       if (parsed.failed) {
         const failure = parsed.reason ?? `豆包任务失败${parsed.errorCode ? `（错误码 ${parsed.errorCode}）` : ""}`;
@@ -461,6 +461,12 @@ export class DoubaoCdpClient implements DoubaoClient {
         throw new AgentOperationError(parsed.errorCode ? "DOUBAO_PLATFORM_ERROR" : "DOUBAO_STREAM_FAILED", "等待豆包平台流式响应（CDP 提交已完成）", new Error(`${failure}${retryable ? `；已尝试 ${attempts} 次，保留原会话` : ""}`));
       }
       if (!parsed.ok) throw new Error(`豆包请求失败: ${parsed.reason ?? "未知错误"}`);
+      if (parsed.waitingForInput) {
+        if (!parsed.conversationId || !parsed.reply?.trim()) throw new Error("DOUBAO_INTERACTION_INVALID：待答交互缺少会话标识或题目，不能作为任务完成返回");
+        this.options.logger?.warn("豆包等待用户选择（交互回传）：会话 " + parsed.conversationId + "，交互 " + parsed.interactionId + "；题目已交给原通道回传，原任务未取消");
+        this.conversationId = parsed.conversationId;
+        return { text: parsed.reply, sessionId: parsed.conversationId };
+      }
       let artifacts = permissionRequestAttempted ? [] : parsed.artifacts ?? [];
       if (!permissionRequestAttempted && (parsed.pending || parsed.expectVideo)) {
         const current = await this.evaluate(this.options.mode === "local-computer"
