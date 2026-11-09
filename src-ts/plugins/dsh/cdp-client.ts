@@ -137,7 +137,15 @@ export class DshCdpClient implements DshDesktopClient {
   async activeSession(): Promise<string> { return (await this.state()).sessionId; }
 
   async createSession(forceNew = false): Promise<string> {
-    const before = await this.state();
+    let before = await this.state();
+    if (before.busy) {
+      const previous = before;
+      before = await this.waitForState(
+        state => !state.busy && (state.sessionId !== previous.sessionId || state.turnCount > previous.turnCount),
+        "DSH 当前回复未完成，等待超时，未新建会话",
+        this.timeoutMs,
+      );
+    }
     this.assertIdle(before, "新建会话");
     if (!forceNew && before.blank && before.turnCount === 0) return before.sessionId;
     // DSH 的新建入口会复用同工作区的空白页，不能借此接管其他通道。

@@ -99,6 +99,39 @@ test("DSH 不强制复用其他通道已绑定的空白页，也不等待生成�
   } finally { client.close(); }
 });
 
+test("DSH 新建会话等待当前回复结束后再切换", async () => {
+  class NewSessionWebSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      const request = JSON.parse(raw) as { id: number; method: string; params: Record<string, unknown> };
+      if (request.method === "Runtime.evaluate" && String(request.params.expression).includes("new session")) {
+        this.state.sessionId = "dsh-session-2";
+        this.state.blank = true;
+        this.state.turnCount = 0;
+        this.state.conversationText = "";
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value: true } } }) }));
+        return;
+      }
+      super.send(raw);
+    }
+  }
+  let socket!: NewSessionWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 1_000,
+    connectionTimeoutMs: 1_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new NewSessionWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    socket.state.busy = true;
+    setTimeout(() => { socket.state.busy = false; socket.state.turnCount++; }, 25);
+    assert.equal(await client.createSession(), "dsh-session-2");
+    socket.state.editorText = "尚未发送的草稿";
+    await assert.rejects(client.createSession(), /未发送内容或附件/);
+    assert.equal(socket.state.editorText, "尚未发送的草稿");
+  } finally { client.close(); }
+});
+
 test("DSH CDP 只连接 DSH 会话页，并将用户原文提交到可见历史", async () => {
   let socket: FakeWebSocket | undefined;
   const client = new DshCdpClient({
