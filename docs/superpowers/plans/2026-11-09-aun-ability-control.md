@@ -46,7 +46,10 @@ node --test dist/tests-ts/aun-ability-confirmation.test.js dist/tests-ts/aun-abi
 
 - [x] 更新当前用户操作文档，指向 AUN 命令；历史验收保留原始事实，不回写旧日期结果。
 - [x] 执行专项（124/124）、完整 `npm test`（1504 项，1498 通过、6 项跳过、0 失败）、`npm run build:packages` 和 `git diff --check`；`npm pack --dry-run` 确认仅有预期 29 个文件，隔离安装后实例 manifest 为 `aun@1.0.49-test.20261109`。候选高于 main、npm registry 和 `.246` 的 `1.0.48`。
-- [ ] 只暂存本次文件，在 `feat/personal-assistant-extensions` 用中文说明提交；不合并 main、不发布 npm。
-- [ ] 提交后部署对应 AUN 测试包到 `.246`，保留原包与回滚信息；确认服务健康与运行产物匹配。
+- [x] 只暂存本次文件，在 `feat/personal-assistant-extensions` 用中文说明提交；不合并 main、不发布 npm。实现提交 `86b76c0`。
+- [x] 提交后部署对应 AUN 测试包到 `.246`，保留原包与回滚信息；确认服务健康与运行产物匹配。版本 `1.0.49-test.20261109`，AUN `ready`，已核对 `ability-control.js` 摘要。
+- [x] 处理验收发现的 CLI 模型工具协议混淆：旧会话历史下 Claude 直接调用原生同名工具，未输出宿主 `tool_calls`；统一模型决策提示，明确数据声明与原生工具边界并携带响应 Schema。先补回归，运行专项、全量和包预检，PA/CLI 提示边界回归通过；本轮 AUN/PA 专项 292/292，全量 1507 项（1501 通过、6 项 Windows 跳过、0 失败）。提交、部署及旧会话复测见下一项。
+- [x] 审查修复连续申请及空 pending 后不能直接确认的问题，消费视图时删除条目并保留在途对象比较；缺少 Owner 配置时仅向通过私聊校验的发送者回复配置说明，不认领身份。三项断言先失败后通过，复核无新增问题。
+- [ ] 提交并部署 PA `1.0.16-test.20261109` 和 AUN `1.0.49-test.20261109.1` 候选，复测原无 thread 的旧会话。
 - [ ] 真 Peer 发送只读 Ability 请求，Owner 在 AUN 读取通知并回复完整批准命令；核对 Peer 加密终态、operation/call/definition ID 与结果，另验拒绝或重放；等待人工输入时继续其他不依赖该输入的验证。
 - [ ] 写验收记录，说明通过项、缺项及风险，更新计划状态并提交。

@@ -56,7 +56,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.49-test.20261109", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.49-test.20261109.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -1015,7 +1015,7 @@ export class AunPlugin implements Plugin {
     if (!store || this.abilityAuditUnavailable) throw new AunCommandError("持久操作账本不可用", 503);
     const entries = (await store.pending()).filter(entry => entry.providerAid === aid);
     if (!entries.length) {
-      this.abilityApprovalViews.set(this.abilityApprovalViewKey(aid, ownerAid, threadId), {});
+      this.abilityApprovalViews.delete(this.abilityApprovalViewKey(aid, ownerAid, threadId));
       await this.sendAbilityControlText(aid, ownerAid, "当前没有待确认的 Ability 调用。", threadId);
       return;
     }
@@ -1055,7 +1055,7 @@ export class AunPlugin implements Plugin {
       if (command.action === "confirm-view" || command.action === "reject-view") {
         const key = this.abilityApprovalViewKey(aid, ownerAid!, threadId);
         const view = this.abilityApprovalViews.get(key);
-        this.abilityApprovalViews.set(key, {});
+        this.abilityApprovalViews.delete(key);
         if (!view?.entries?.length) {
           await this.sendAbilityControlText(aid, peerId, "当前话题没有已展示的待确认清单。请先发送 /ability pending，核对清单后再回复确认或拒绝。", threadId);
           return true;
@@ -1091,8 +1091,9 @@ export class AunPlugin implements Plugin {
         await this.sendAbilityControlText(aid, peerId, `Ability 操作状态：${String(result.state)}；结果已${result.delivered ? "回传 Peer" : "保存，等待重投"}。`, threadId);
       }
     } catch (error) {
-      if (authenticated) {
-        try { await this.sendAbilityControlText(aid, ownerAid!, `Ability 管理操作未完成：${safeError(error)}`, typeof body?.thread_id === "string" ? body.thread_id : undefined); }
+      const replyAid = authenticated ? ownerAid : (error as { code?: string }).code === "ability_owner_unconfigured" ? sender : undefined;
+      if (replyAid) {
+        try { await this.sendAbilityControlText(aid, replyAid, `Ability 管理操作未完成：${safeError(error)}`, typeof body?.thread_id === "string" ? body.thread_id : undefined); }
         catch (replyError) { this.context?.logger.warn("AUN Ability 管理错误回复失败", { aid, ownerAid, error: safeError(replyError) }); }
       }
     }

@@ -249,6 +249,31 @@ test("AUN 原生批量确认只批准已展示清单，未送达的新申请不�
   } finally { await state.close(); }
 });
 
+test("AUN 原生连续单条申请均可在通知送达后直接确认", async () => {
+  const state = await fixture();
+  try {
+    for (const operation of ["连续申请一", "连续申请二"]) {
+      await state.call(operation);
+      await state.ownerCommand("确认");
+      assert.equal(state.sent.filter(item => item.to === callerAid).at(-1)?.payload.ok, true);
+      assert.equal((await state.pending()).length, 0);
+    }
+    assert.equal(state.executions(), 2);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生空待办清单不影响后续单条通知的直接确认", async () => {
+  const state = await fixture();
+  try {
+    await state.ownerCommand("/ability pending");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /当前没有待确认/);
+    await state.call("空清单后的申请");
+    await state.ownerCommand("确认");
+    assert.equal(state.executions(), 1);
+    assert.equal((await state.pending()).length, 0);
+  } finally { await state.close(); }
+});
+
 test("AUN 原生通知失败或插件重载后，旧确认视图不能批准待办", async () => {
   const failed = await fixture();
   try {
@@ -296,6 +321,8 @@ test("AUN 原生未配置 Owner 时不能由消息自动认领", async () => {
   const state = await fixture(false, false);
   try {
     await state.ownerCommand(`/ability publish ${definition.path}`);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /尚未配置有效的 Ability Owner.*本机配置/);
+    assert.equal(state.sent.at(-1)?.encrypt, true);
     assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
     assert.equal(state.chats(), 0);
     assert.equal(state.executions(), 0);

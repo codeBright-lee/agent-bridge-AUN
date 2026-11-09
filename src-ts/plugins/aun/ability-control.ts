@@ -50,9 +50,8 @@ export function parseAbilityControlMessage(value: unknown, providerAid: string, 
   if (!command) return undefined;
   const envelope = record(raw.envelope);
   if (raw.envelope !== undefined && !envelope) throw new Error("Ability 管理消息的认证信封格式无效");
-  if (!ownerAid || !aidPattern.test(ownerAid)) throw new Error("尚未配置有效的 Ability Owner，请先在本机配置该 Provider 的 Owner AID");
   const peerId = typeof raw.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : "";
-  if (peerId !== ownerAid || peerId === providerAid || !aidPattern.test(providerAid)) throw new Error("Ability 管理消息来源必须是该 Provider 配置的 Owner 身份");
+  if (!aidPattern.test(peerId) || peerId === providerAid || !aidPattern.test(providerAid)) throw new Error("Ability 管理消息来源必须是该 Provider 配置的 Owner 身份");
   for (const fields of [raw, body, envelope]) {
     if (!fields) continue;
     if ([fields.from, fields.sender_aid].some(sender => sender !== undefined && sender !== peerId)) throw new Error("Ability 管理消息来源与认证信封身份不一致");
@@ -63,6 +62,8 @@ export function parseAbilityControlMessage(value: unknown, providerAid: string, 
   if (raw.encrypted !== true || !privateMessage) throw new Error("Ability 管理命令仅接受 Owner 的加密私聊消息");
   if ((raw.type !== undefined && !["text", "message"].includes(String(raw.type))) || (body?.type !== undefined && body.type !== "text")
     || raw.attachments !== undefined || body?.attachments !== undefined) throw new Error("Ability 管理命令必须是无附件的纯文本消息，通知和错误不能作为命令");
+  if (!ownerAid || !aidPattern.test(ownerAid)) throw Object.assign(new Error("尚未配置有效的 Ability Owner，请先在本机配置该 Provider 的 Owner AID"), { code: "ability_owner_unconfigured" });
+  if (peerId !== ownerAid) throw new Error("Ability 管理消息来源必须是该 Provider 配置的 Owner 身份");
   return { command, peerId,
     ...(typeof raw.message_id === "string" ? { messageId: raw.message_id } : {}),
     ...(typeof body?.thread_id === "string" ? { threadId: body.thread_id } : {}),
