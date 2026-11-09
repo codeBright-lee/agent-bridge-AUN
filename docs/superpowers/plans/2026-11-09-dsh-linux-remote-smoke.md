@@ -8,18 +8,18 @@
 
 ## 一、验收脚本
 
-- [ ] 新增 `scripts/verify-remote-code.mjs`，默认目标为 `dsh-linux.agentid.cn`；运行前检查构建产物和测试身份。
-- [ ] 复用现有消息账本接收加密回包；写入唯一临时验收目录，保存请求及最终结果，最长观察 10 分钟。观察结束未收到终态时保留原始 ID，不能自动重发。
-- [ ] 任务要求 DSH 自身创建临时目录，使用正式工具切换 cwd，编写 `sum_demo.py` 计算 17 + 25 并运行；输出 JSON 证据，包含真实 cwd、文件绝对路径、输出 `42` 和随机标记。
-- [ ] `pending` 只表示等待，不当成功；匹配最终 `ok`、`execution_state`、`result.text`，并解析和校验证据 JSON。
-- [ ] 在 `tests-ts/remote-code-verification.test.ts` 覆盖待确认不能通过、输出值不符不能通过、正确证据可通过；先运行失败用例，再实现最小校验函数。
+- [x] 新增 `scripts/verify-remote-code.mjs`，默认目标为 `dsh-linux.agentid.cn`；运行前检查构建产物和测试身份。
+- [x] 复用现有消息账本接收加密回包；写入唯一临时验收目录，保存请求及最终结果，最长观察 10 分钟。观察结束未收到终态时保留原始 ID，不能自动重发。
+- [x] 任务要求 DSH 自身创建临时目录，使用正式工具切换 cwd，编写 `sum_demo.py` 计算 17 + 25 并运行；输出 JSON 证据，包含真实 cwd、文件绝对路径、输出 `42` 和随机标记。
+- [x] `pending` 只表示等待，不当成功；匹配最终 `ok`、`execution_state`、`result.text`，并解析和校验证据 JSON。
+- [x] 在 `tests-ts/remote-code-verification.test.ts` 覆盖待确认不能通过、输出值不符不能通过、正确证据可通过；先运行失败用例，再实现最小校验函数。
 
 ## 二、授权和真机调用
 
 - [x] 检查真实运行状态：DSH Chrome 候选已注册任务能力，CDP 在线且输入框无草稿；当前无发布选择、无 Owner 验证记录。
 - [x] 经正式管理 API 重新向 `lihui7.agentid.cn` 发出 Owner 验证请求；等待真实回复，不伪造持久验证。
 - [ ] Owner 验证成功后，通过管理 API 明确发布 `agent/status/readiness` 与 `agent/task/run`，核对 FS 和在线契约。
-- [ ] 本地专项测试及 `git diff --check` 通过后提交当前分支；脚本不作为运行时插件部署，也不发布 npm。
+- [x] 本地构建、33 项专项测试及 `git diff --check` 通过后提交当前分支；脚本不作为运行时插件部署，也不发布 npm。
 - [ ] 使用 `devproj.agentid.cn` 发起远端任务，保留 call/operation ID；确认仅本次临时目录写入测试，并等待真实 handler 回包。
 - [ ] 检查 DSH 的实际工具执行、工作目录和文件内容；仅最终自然语言声称成功不足以验收。
 - [ ] 保存脱敏验收记录并提交分支，给出可人工复跑的一条命令。
@@ -27,3 +27,13 @@
 ## 范围
 
 本次优先完成已有 MAB 协议下真实远程调用，不升级 SDK、不发布 npm、不合并 main、不改参考仓库。此前审计的 EvolCore 全协议互通问题仍单独记录，不能以本测试通过宣称已经修复。
+
+## 人工复跑
+
+先在当前源码目录执行 `npm run build`，通过环境变量配置已有 Peer：`AUN_TEST_AID`、`AUN_TEST_PATH`、`AUN_TEST_SEED`（沿用现有文件验收脚本的配置，不将口令写进文档）。然后执行：
+
+```bash
+node scripts/verify-remote-code.mjs dsh-linux.agentid.cn
+```
+
+脚本输出本机 `result.json` 和消息账本路径。未发布时明确失败；已提交但未批准时保留请求，不自动重发。`passed` 仅表示对端结构化报告符合本次测试的格式和预期，实际 cwd 变化及文件仍须从真实工具执行中复核。
