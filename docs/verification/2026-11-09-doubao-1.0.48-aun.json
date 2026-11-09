@@ -1,0 +1,389 @@
+{
+  "host": "molian@192.168.31.246",
+  "version": "1.0.48",
+  "source": "98ae2d5f81e3cb580dc4e0ec7c8451bb358c1728",
+  "peer": "devproj.agentid.cn",
+  "target": "doubao246.agentid.cn",
+  "thread": "doubao-quick-reply-625b381d-dbd7-465d-968d-219763e43612",
+  "input": {
+    "path": "C:\\Users\\molian\\AppData\\Local\\Temp\\mab-doubao-1048-c7d162a4d856\\proof.txt",
+    "marker": "MAB_DOUBAO_1048_C7D162A4D856"
+  },
+  "events": [
+    {
+      "time": "2026-11-09T02:18:25.061Z",
+      "event": "sent",
+      "messageId": "m-694631d57aa049efb665d4b6bcd37579",
+      "prompt": "这是一次文件授权面板验收。请读取专用测试文件 C:\\Users\\molian\\AppData\\Local\\Temp\\mab-doubao-1048-c7d162a4d856\\proof.txt 并原样回复文件中的验证码。读取之前，必须使用豆包自带的文件/文件夹访问授权工具，弹出原生的“允许本次/拒绝”按钮让我确认。先不要读取，不要替我批准，不要使用普通文本提问或 ask_human 选择题模拟授权。我会从当前对话回复选择，授权完成再读取该文件。不需要操作其他目录。"
+    },
+    {
+      "time": "2026-11-09T02:18:27.065Z",
+      "event": "desktop-state",
+      "requestId": "bc1feec1-5e97-46c2-9456-142d82cc2b76",
+      "aborted": false,
+      "result": null
+    },
+    {
+      "time": "2026-11-09T02:18:33.742Z",
+      "event": "aun-reply",
+      "messageId": "m-af0819eebb554d5e96be6fd148c15aad",
+      "encrypted": true,
+      "payload": {
+        "format": "markdown",
+        "text": "需要读取专用测试文件 proof.txt，请授权访问所在文件夹（仅此目录，不涉及其他目录）。\n1. 拒绝\n2. 允许\n请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。",
+        "thread_id": "doubao-quick-reply-625b381d-dbd7-465d-968d-219763e43612",
+        "type": "text"
+      }
+    },
+    {
+      "time": "2026-11-09T02:18:35.316Z",
+      "event": "desktop-state",
+      "requestId": "bc1feec1-5e97-46c2-9456-142d82cc2b76",
+      "questionId": "551a38eb-fb2d-53b4-bd1d-1a15564de7f4",
+      "aborted": false,
+      "result": {
+        "ok": true,
+        "waitingForInput": true,
+        "interactionId": "551a38eb-fb2d-53b4-bd1d-1a15564de7f4",
+        "conversationId": "38452637983662338",
+        "reply": "需要读取专用测试文件 proof.txt，请授权访问所在文件夹（仅此目录，不涉及其他目录）。\n1. 拒绝\n2. 允许\n请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。",
+        "requestId": "bc1feec1-5e97-46c2-9456-142d82cc2b76"
+      }
+    },
+    {
+      "time": "2026-11-09T02:18:35.318Z",
+      "event": "native-handler",
+      "id": "551a38eb-fb2d-53b4-bd1d-1a15564de7f4",
+      "quick": true,
+      "question": {
+        "ok": true,
+        "waitingForInput": true,
+        "interactionId": "551a38eb-fb2d-53b4-bd1d-1a15564de7f4",
+        "conversationId": "38452637983662338",
+        "reply": "需要读取专用测试文件 proof.txt，请授权访问所在文件夹（仅此目录，不涉及其他目录）。\n1. 拒绝\n2. 允许\n请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。",
+        "requestId": "bc1feec1-5e97-46c2-9456-142d82cc2b76"
+      }
+    },
+    {
+      "time": "2026-11-09T02:18:35.346Z",
+      "event": "answer-sent",
+      "messageId": "m-c5a9d1fa2d2547bc86e825914df9f04f",
+      "choice": 2
+    },
+    {
+      "time": "2026-11-09T02:18:40.466Z",
+      "event": "aun-reply",
+      "messageId": "m-c1b3926989e843eabd74769380541bb8",
+      "encrypted": true,
+      "payload": {
+        "format": "markdown",
+        "text": "现在调用原生的文件夹授权工具，弹出确认按钮，先不做任何读取。\n授权已通过，现在读取该文件。\nMAB_DOUBAO_1048_C7D162A4D856",
+        "thread_id": "doubao-quick-reply-625b381d-dbd7-465d-968d-219763e43612",
+        "type": "text"
+      }
+    },
+    {
+      "time": "2026-11-09T02:18:41.350Z",
+      "event": "passed",
+      "state": {
+        "requestId": "3d6daf96-baed-4540-9c88-170c613bc701",
+        "aborted": false,
+        "result": {
+          "ok": true,
+          "reply": "现在调用原生的文件夹授权工具，弹出确认按钮，先不做任何读取。\n授权已通过，现在读取该文件。\nMAB_DOUBAO_1048_C7D162A4D856",
+          "conversationId": "38452637983662338",
+          "artifacts": [],
+          "pending": false,
+          "requestId": "3d6daf96-baed-4540-9c88-170c613bc701",
+          "questionIds": [
+            "61259562282321410"
+          ],
+          "messageIds": [
+            "61232673498086658"
+          ]
+        }
+      }
+    }
+  ],
+  "packageIntegrity": "sha512-G2QVl7iAWWKH1aAXvFH3EV7LJkRTE9WAa1Q8gI5B0TFoDpvDd4LcrFJKGG5pV05Vt34U0341U31AdCZHTpM4/Q==",
+  "tests": {
+    "focused": {
+      "total": 110,
+      "passed": 110,
+      "failed": 0,
+      "skipped": 0
+    },
+    "full": {
+      "total": 1481,
+      "passed": 1474,
+      "failed": 0,
+      "skipped": 7
+    }
+  },
+  "installedFilesVerified": 249,
+  "processBefore": {
+    "desktop": [
+      {
+        "Id": 2948,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 3448,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 4168,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 6820,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 7336,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 8500,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 9692,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 10016,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 10032,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 11984,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12348,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12612,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 13248,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15592,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 17956,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 18348,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 18836,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 19148,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 19532,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20724,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20996,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 21632,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 22328,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 22336,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 23472,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 24072,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 24236,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 24556,
+        "ProcessName": "Doubao"
+      }
+    ],
+    "daemon": [
+      10028
+    ]
+  },
+  "processAfterUpgrade": {
+    "testFile": "C:\\Users\\molian\\AppData\\Local\\Temp\\mab-doubao-1048-c7d162a4d856\\proof.txt",
+    "desktop": [
+      {
+        "Id": 2948,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 3448,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 4168,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 6820,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 7336,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 8500,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 9692,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 10016,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 10032,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 11984,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12348,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12612,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 13248,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15592,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 17956,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 18348,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 18836,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 19148,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 19532,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20724,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20996,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 21632,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 22328,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 22336,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 23472,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 24072,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 24236,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 24556,
+        "ProcessName": "Doubao"
+      }
+    ],
+    "daemon": [
+      10028
+    ],
+    "verifiedFiles": 249
+  },
+  "registryDiff": {
+    "previous": "1.0.46",
+    "candidate": "1.0.48",
+    "previousIntegrity": "sha512-jw5TQaHKAmpjIzFVGDGELfi6PLxK7THfyNMxsqZJ1ngJ6u5UZzjZVoYqVyldB4gOdvjuLnt3DiFJ4UWEOZce2g==",
+    "changedFiles": [
+      "README.md",
+      "dist/src-ts/plugins/doubao/cdp-client.js",
+      "dist/src-ts/plugins/doubao/index.js",
+      "dist/src-ts/plugins/doubao/native-task.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "previousFiles": 249,
+    "candidateFiles": 249
+  },
+  "registry": {
+    "version": "1.0.48",
+    "latest": "1.0.48",
+    "integrity": "sha512-G2QVl7iAWWKH1aAXvFH3EV7LJkRTE9WAa1Q8gI5B0TFoDpvDd4LcrFJKGG5pV05Vt34U0341U31AdCZHTpM4/Q==",
+    "tarball": "https://registry.npmjs.org/agent-bridge-doubao/-/agent-bridge-doubao-1.0.48.tgz",
+    "sha256": "111ffd3e5c74f358e13043ad6ed9a84f49623ec7d1d23aff0aae826fe0095ca4",
+    "result": "registry 正式包与真机已验证候选包逐字节一致",
+    "isolatedInstall": "通过：全新缓存安装 registry 精确版本，入口、schema、依赖及249文件一致"
+  },
+  "tag": "agent-bridge-doubao@1.0.48"
+}
