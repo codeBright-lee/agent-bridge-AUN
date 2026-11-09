@@ -140,8 +140,19 @@ export class DshCdpClient implements DshDesktopClient {
     let before = await this.state();
     if (before.busy) {
       const previous = before;
+      let stableSamples = 0;
+      let previousSignature = "";
       before = await this.waitForState(
-        state => !state.busy && (state.sessionId !== previous.sessionId || state.turnCount > previous.turnCount),
+        state => {
+          if (state.busy || (state.sessionId === previous.sessionId && state.turnCount <= previous.turnCount)) {
+            stableSamples = 0;
+            return false;
+          }
+          const signature = `${state.sessionId}:${state.turnCount}:${state.conversationText}:${state.progressText}`;
+          stableSamples = signature === previousSignature ? stableSamples + 1 : 1;
+          previousSignature = signature;
+          return stableSamples >= 5;
+        },
         "DSH 当前回复未完成，等待超时，未新建会话",
         this.timeoutMs,
       );
@@ -160,7 +171,7 @@ export class DshCdpClient implements DshDesktopClient {
       button.click(); return true;
     })()`);
     if (clicked !== true) throw new Error("DSH 桌面未找到可用的新建会话入口");
-    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认", this.connectionTimeoutMs);
+    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认", Math.max(this.connectionTimeoutMs, 30_000));
     if (!state.sessionId) throw new Error("DSH 未返回真实新会话标识");
     return state.sessionId;
   }
