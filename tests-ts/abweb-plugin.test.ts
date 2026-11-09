@@ -79,11 +79,14 @@ test("abweb serves its own static management page", async () => {
   const styleHandler = routes.get("/abweb/style.css");
   assert.ok(styleHandler);
   const style = await styleHandler({ method: "GET", path: "/abweb/style.css" });
-  assert.match(String(style.body), /\.shell \{ padding: 24px; \}/);
+  assert.match(String(style.body), /\.shell \{ min-height: 100vh; display: flex; flex-direction: column; padding: 24px; \}/);
   assert.match(String(style.body), /\.logs-table th:nth-child\(4\) \{ width: 320px; \}/);
   assert.match(String(style.body), /\.logs-table th:nth-child\(5\) \{ width: auto; \}/);
   assert.match(String(style.body), /\.version-toolbar, \.version-actions, \.trust-toolbar \{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; \}/);
   assert.match(String(style.body), /\.trust-toolbar p \{ margin: 0; \}/);
+  assert.match(String(style.body), /#settings-panel \{ flex: 1; display: flex; flex-direction: column; \}/);
+  assert.match(String(style.body), /#settings-panel > section:last-child, #channel-settings, #channel-panel \{ flex: 1; display: flex; flex-direction: column; min-height: 0; \}/);
+  assert.match(String(style.body), /\.channel-frame \{ width: 100%; height: 100%; min-height: 0; flex: 1; border: 0; background: #fff; \}/);
 });
 
 test("插件设置的所有一级区块可独立折叠且默认展开，操作保留在各自区块内", async () => {
