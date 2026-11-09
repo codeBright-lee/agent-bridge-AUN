@@ -63,11 +63,11 @@ DSH Chrome 复用 DSH 的 readiness 和共享任务实现，维护自己的生�
 
 ## 通过 AUN 发布并让 Peer 发现
 
-1. 在 ABWeb → Channel 设置 → AUN 中，将 Provider AID 关联到目标桌面插件，确认插件与 AID 就绪。
-2. 在“Agent 能力发布”中为该 Provider 填写宿主委托 Owner，点击“发送 Owner 验证”。Owner 在自己的 AUN 会话按实际收到的通知回复（新版本为“确认”，旧版本可能要求完整 `/ability-owner` 指令），不要自行构造挑战值。
-3. Owner 验证完成后，选择要公开的能力（远端执行任务需勾选 `agent/task/run`）并“保存发布”。AUN 使用自身 SDK 上传不可变 L3，再更新规范 L1；无需 `ec` 命令，也不上传 handler 源码。升级不会自动替 Owner 扩大发布范围。
-4. 独立 Peer 从 `<provider-aid>:/.well-known/ability/index.json` 发现能力，按 `detail_ref` 读取 L3 并校验契约，再进行在线发现和加密 Ability 调用。
-5. 在“待确认能力调用”中逐项核对并批准；Peer 收到关联 ID、契约和结果一致的成功回包后，才算真实调用成功。
+1. 在 ABWeb → Channel 设置 → AUN 中，将 Provider AID 关联到目标桌面插件，确认插件与 AID 就绪；在 AUN 配置中为 Provider 设置 `ability_owners`。
+2. Owner 通过该 AID 的加密私聊发送 `/ability list` 查看能力，再发送 `/ability publish <路径...>` 发布完整选择，例如 `/ability publish agent/status/readiness agent/task/run`。发送任一有效管理命令会验证已配置 Owner 的 AUN 身份；未配置 Owner 时不能从消息中自动认领。
+3. 独立 Peer 从 `<provider-aid>:/.well-known/ability/index.json` 发现能力，按 `detail_ref` 读取 L3 并校验契约，再进行在线发现和加密 Ability 调用。
+4. 新调用会在 AUN 私聊中向 Owner 发送完整请求、参数、影响、执行目标、操作键和确认指纹。Owner 可按通知中的 `/ability approve <操作键> <确认指纹>` 或 `/ability reject <操作键> <确认指纹>` 处理单项。
+5. Owner 可发送 `/ability pending` 获取当前 Provider 的固定待确认清单，再回复“确认”或“拒绝”逐项处理该清单。之后新到的请求不会加入已经展示的清单；插件重载后需重新读取清单。调用最晚启动时间仍受原协议 TTL 限制。
 
 FS 路径由既有 AUN 发布端生成：
 

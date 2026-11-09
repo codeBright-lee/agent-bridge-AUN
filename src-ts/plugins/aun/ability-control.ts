@@ -1,0 +1,70 @@
+export type AbilityControlCommand =
+  | { action: "help" | "list" | "revoke" | "pending" | "confirm-view" | "reject-view" }
+  | { action: "publish"; paths: string[] }
+  | { action: "approve" | "reject"; key: string; confirmationFingerprint: string };
+
+export interface AbilityControlMessage {
+  command: AbilityControlCommand;
+  peerId: string;
+  messageId?: string;
+  threadId?: string;
+}
+
+const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const pathPattern = /^(?!protocol\/|definitions\/)[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?)+$/;
+const fingerprintPattern = /^[0-9a-f]{64}$/;
+const maxControlTextLength = 4096;
+
+export function parseAbilityControl(text: string): AbilityControlCommand | undefined {
+  if (text === "确认") return { action: "confirm-view" };
+  if (text === "拒绝") return { action: "reject-view" };
+  const trimmed = text.replace(/^ +| +$/g, "");
+  if (!/^\/ability(?:\s|$)/.test(trimmed)) return undefined;
+  if (text.length > maxControlTextLength) throw new Error("Ability 管理命令过长，最多允许 4096 个字符");
+  if (!/^[a-z0-9./ _-]+$/.test(trimmed)) throw new Error("Ability 管理命令格式无效：请发送单行完整命令，仅使用空格分隔参数");
+  const [, action, ...args] = trimmed.split(/ +/);
+  if (["help", "list", "revoke", "pending"].includes(action) && args.length === 0) return { action: action as "help" | "list" | "revoke" | "pending" };
+  if (action === "publish") {
+    if (!args.length) throw new Error("Ability 发布命令缺少路径参数");
+    if (args.some(path => path.length > 512 || !pathPattern.test(path))) throw new Error("Ability 路径格式无效：必须符合插件 Ability path 规则且不能使用协议保留命名空间");
+    if (new Set(args).size !== args.length) throw new Error("Ability 发布路径不能重复");
+    return { action, paths: args };
+  }
+  if ((action === "approve" || action === "reject") && args.length === 2) {
+    if (!args.every(value => fingerprintPattern.test(value))) throw new Error("Ability 操作键与确认指纹格式无效：必须是完整的 64 位小写十六进制摘要");
+    return { action, key: args[0], confirmationFingerprint: args[1] };
+  }
+  throw new Error("Ability 管理命令或参数数量不正确，请发送 /ability help 查看用法");
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function parseAbilityControlMessage(value: unknown, providerAid: string, ownerAid?: string): AbilityControlMessage | undefined {
+  const raw = record(value);
+  if (!raw) return undefined;
+  const body = record(raw.payload);
+  const text = typeof raw.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
+  const command = parseAbilityControl(text);
+  if (!command) return undefined;
+  const envelope = record(raw.envelope);
+  if (raw.envelope !== undefined && !envelope) throw new Error("Ability 管理消息的认证信封格式无效");
+  if (!ownerAid || !aidPattern.test(ownerAid)) throw new Error("尚未配置有效的 Ability Owner，请先在本机配置该 Provider 的 Owner AID");
+  const peerId = typeof raw.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : "";
+  if (peerId !== ownerAid || peerId === providerAid || !aidPattern.test(providerAid)) throw new Error("Ability 管理消息来源必须是该 Provider 配置的 Owner 身份");
+  for (const fields of [raw, body, envelope]) {
+    if (!fields) continue;
+    if ([fields.from, fields.sender_aid].some(sender => sender !== undefined && sender !== peerId)) throw new Error("Ability 管理消息来源与认证信封身份不一致");
+    if (fields.to !== undefined && fields.to !== providerAid) throw new Error("Ability 管理消息收件者与当前 Provider 不一致");
+  }
+  const privateMessage = [raw, body, envelope].every(fields => !fields || (fields.group_id === undefined && fields.group_aid === undefined
+    && (fields.chat_type === undefined || ["private", "direct", "p2p", "dm"].includes(String(fields.chat_type)))));
+  if (raw.encrypted !== true || !privateMessage) throw new Error("Ability 管理命令仅接受 Owner 的加密私聊消息");
+  if ((raw.type !== undefined && !["text", "message"].includes(String(raw.type))) || (body?.type !== undefined && body.type !== "text")
+    || raw.attachments !== undefined || body?.attachments !== undefined) throw new Error("Ability 管理命令必须是无附件的纯文本消息，通知和错误不能作为命令");
+  return { command, peerId,
+    ...(typeof raw.message_id === "string" ? { messageId: raw.message_id } : {}),
+    ...(typeof body?.thread_id === "string" ? { threadId: body.thread_id } : {}),
+  };
+}

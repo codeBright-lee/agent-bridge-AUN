@@ -30,7 +30,7 @@ test("AUN 配置 Schema 接受有效 Owner 验证映射并拒绝无效 AID", asy
   assert.equal(validate({ ability_owner_verifications: { [providerAid]: "invalid" } }), false);
 });
 
-async function fixture(corruptStore = false) {
+async function fixture(corruptStore = false, ownerConfigured = true) {
   const root = await mkdtemp(join(tmpdir(), "aun-confirmation-"));
   if (corruptStore) await writeFile(join(root, "ability-operations.json"), "账本损坏", "utf8");
   const routes = new Map<string, any>();
@@ -55,6 +55,14 @@ async function fixture(corruptStore = false) {
   let executions = 0;
   let failSend = false;
   let failOwnerNotice = false;
+  let ownerNoticeStatus = "delivered";
+  let failOwnerNoticePart = 0;
+  let ownerNoticeParts = 0;
+  const ownerNoticeWaiters: Array<{ part: number; resolve: () => void }> = [];
+  let ownerNoticeEntered: Promise<void> | undefined;
+  let ownerNoticeGate: Promise<void> | undefined;
+  let enteredOwnerNotice!: () => void;
+  let releaseOwnerNotice!: () => void;
   let chats = 0;
   let definitionReads = 0;
   let blockingRead = 0;
@@ -73,10 +81,18 @@ async function fixture(corruptStore = false) {
       storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
       on(_event: string, listener: typeof receive) { receive = payload => receiveAunMessage(plugin, listener, payload); return { unsubscribe() {} }; }
       async connect() {} async close() {}
-      async call(_method: string, params: Record<string, any>) { if (failSend || failOwnerNotice && params.to === ownerAid) throw new Error("测试回投失败"); sent.push(params); return { status: "delivered" }; }
+      async call(_method: string, params: Record<string, any>) {
+        if (params.to === ownerAid) {
+          ownerNoticeParts++;
+          for (const waiter of ownerNoticeWaiters) if (ownerNoticeParts >= waiter.part) waiter.resolve();
+          if (ownerNoticeGate) { enteredOwnerNotice(); await ownerNoticeGate; }
+        }
+        if (failSend || failOwnerNotice && params.to === ownerAid || failOwnerNoticePart === ownerNoticeParts && params.to === ownerAid) throw new Error("测试回投失败");
+        sent.push(params); return { status: params.to === ownerAid ? ownerNoticeStatus : "delivered" };
+      }
     },
   } as unknown as AunSdk, ingress: { publish: async () => { chats++; } } });
-  const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: { [providerAid]: ownerAid }, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
+  const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: ownerConfigured ? { [providerAid]: ownerAid } : {}, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
   const activate = async () => {
     let activeConfig = config;
     try { activeConfig = JSON.parse(await readFile(join(root, "config.json"), "utf8")); } catch { /* 首次启动使用测试配置 */ }
@@ -102,9 +118,10 @@ async function fixture(corruptStore = false) {
     return response;
   };
   return {
-    root, plugin, sent, warnings, http, executions: () => executions, chats: () => chats,
+    root, plugin, sent, warnings, storage, http, executions: () => executions, chats: () => chats,
     call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
     receive: (value: unknown) => receive(value),
+    ownerCommand: (text: string, threadId = "", overrides: Record<string, unknown> = {}) => receive({ from: ownerAid, to: providerAid, encrypted: true, payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) }, ...overrides }),
     async proveOwner(threadId?: string) {
       const response = await http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
       assert.equal(response.statusCode, 200); assert.equal(response.body.nonce, undefined);
@@ -123,6 +140,10 @@ async function fixture(corruptStore = false) {
     confirm: (entry: Record<string, unknown>, approved = true) => http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved }),
     setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
     setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: () => Promise<unknown>) { handler = value; },
+    setOwnerNoticeStatus(value: string) { ownerNoticeStatus = value; },
+    failOwnerPart(part: number) { failOwnerNoticePart = ownerNoticeParts + part; },
+    delayOwnerNotice() { ownerNoticeGate = new Promise<void>(resolve => { releaseOwnerNotice = resolve; }); ownerNoticeEntered = new Promise<void>(resolve => { enteredOwnerNotice = resolve; }); },
+    waitForOwnerNotice(part = 1) { return part === 1 ? ownerNoticeEntered : ownerNoticeParts >= part ? Promise.resolve() : new Promise<void>(resolve => ownerNoticeWaiters.push({ part, resolve })); }, releaseOwnerNotice() { releaseOwnerNotice?.(); ownerNoticeGate = undefined; },
     delayNextExecutionValidation() { blockingRead = definitionReads + 2; definitionReadGate = new Promise<void>(resolve => { releaseDefinitionRead = resolve; }); definitionReadEntered = new Promise<void>(resolve => { enteredDefinitionRead = resolve; }); },
     waitForExecutionValidation() { return definitionReadEntered; },
     releaseExecutionValidation() { releaseDefinitionRead?.(); },
@@ -134,6 +155,217 @@ async function fixture(corruptStore = false) {
     async close() { try { await plugin.deactivate("stop"); } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); } },
   };
 }
+
+test("AUN 原生命令无需浏览器会话即可列出、发布和撤销能力", async () => {
+  const state = await fixture();
+  try {
+    state.setActor(false);
+    await state.receive({ encrypted: true, envelope: { from: ownerAid, to: providerAid }, payload: "/ability list" });
+    assert.match(state.sent.at(-1)?.payload.text ?? "", new RegExp(definition.path));
+    assert.match(state.sent.at(-1)?.payload.text ?? "", new RegExp(definitionId));
+    await state.ownerCommand(`/ability publish ${definition.path}`, "管理线程");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /已发布/);
+    assert.equal(state.sent.at(-1)?.payload.thread_id, "管理线程");
+    const index = JSON.parse(Buffer.from(state.storage.get("/.well-known/ability/index.json")!).toString());
+    assert.equal(index.capabilities[0].definition_id, definitionId);
+    await state.ownerCommand("/ability revoke");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /已撤销/);
+    assert.equal(JSON.parse(Buffer.from(state.storage.get("/.well-known/ability/index.json")!).toString()).capabilities.length, 0);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生首次并发管理命令共用已持久完成的 Owner 验证", async () => {
+  const state = await fixture();
+  try {
+    state.setActor(false);
+    await Promise.all([state.ownerCommand("/ability help", "帮助话题"), state.ownerCommand("/ability list", "列表话题")]);
+    const config = JSON.parse(await readFile(join(state.root, "config.json"), "utf8"));
+    assert.equal(config.ability_owner_verifications[providerAid], ownerAid);
+    assert.equal(state.sent.some(item => item.payload.thread_id === "帮助话题" && item.payload.text.includes("AUN Ability 管理命令")), true);
+    assert.equal(state.sent.some(item => item.payload.thread_id === "列表话题" && item.payload.text.includes(definition.path)), true);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生明确批准复用账本，重放只回投结果且不依赖管理会话", async () => {
+  const state = await fixture();
+  try {
+    await state.call();
+    const [entry] = await state.pending();
+    state.setActor(false);
+    const command = `/ability approve ${entry.key} ${entry.confirmationFingerprint}`;
+    await state.ownerCommand(command, "批准线程");
+    assert.equal(state.executions(), 1);
+    const result = state.sent.filter(item => item.to === callerAid && item.payload.role === "result").at(-1);
+    assert.deepEqual(result?.payload.result, { status: "ready" });
+    assert.equal(result?.payload.operation_id, entry.operationId);
+    assert.equal(state.sent.at(-1)?.payload.thread_id, "批准线程");
+    await state.ownerCommand(command);
+    assert.equal(state.executions(), 1);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /succeeded/);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生单条通知可直接确认，通知含完整参数、目标、指纹及拒绝指令", async () => {
+  const state = await fixture();
+  try {
+    await state.call();
+    const [entry] = await state.pending();
+    const notice = state.sent.filter(item => item.to === ownerAid).at(-1)?.payload.text ?? "";
+    for (const part of [entry.key, entry.confirmationFingerprint, definitionId, "原始参数", "state.read", "workbuddy", "确认", "拒绝"]) assert.ok(notice.includes(part), part);
+    state.setActor(false);
+    await state.ownerCommand("确认");
+    assert.equal(state.executions(), 1);
+    assert.equal(state.sent.filter(item => item.to === callerAid).at(-1)?.payload.ok, true);
+    await state.ownerCommand("确认");
+    assert.equal(state.executions(), 1);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生批量确认只批准已展示清单，未送达的新申请不会加入原清单", async () => {
+  const state = await fixture();
+  try {
+    await state.call("批量一"); await state.call("批量二");
+    state.setActor(false);
+    await state.ownerCommand("确认", "批量线程");
+    assert.equal(state.executions(), 0, "多条通知不能让普通确认隐式批准最新一条");
+    await state.ownerCommand("/ability pending", "批量线程");
+    const summary = state.sent.at(-1)?.payload.text ?? "";
+    assert.match(summary, /批量一/); assert.match(summary, /批量二/);
+    state.setOwnerNoticeFailure(true);
+    await state.call("未展示三");
+    state.setOwnerNoticeFailure(false);
+    await state.ownerCommand("确认", "批量线程");
+    assert.equal(state.executions(), 2);
+    state.setActor(true);
+    assert.deepEqual((await state.pending()).map(entry => entry.operationId), ["未展示三"]);
+    await state.ownerCommand("拒绝", "批量线程");
+    assert.equal(state.executions(), 2);
+    assert.equal((await state.pending()).length, 1, "已消费的清单不能套用到新申请");
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生通知失败或插件重载后，旧确认视图不能批准待办", async () => {
+  const failed = await fixture();
+  try {
+    failed.setOwnerNoticeFailure(true);
+    await failed.call("通知失败");
+    failed.setOwnerNoticeFailure(false);
+    failed.setActor(false);
+    await failed.ownerCommand("确认");
+    assert.equal(failed.executions(), 0);
+    failed.setActor(true);
+    await failed.confirm((await failed.pending())[0]);
+    assert.equal(failed.executions(), 1);
+  } finally { await failed.close(); }
+
+  const reloaded = await fixture();
+  try {
+    await reloaded.call("重载待办");
+    reloaded.setActor(false);
+    await reloaded.restart();
+    await reloaded.ownerCommand("确认");
+    assert.equal(reloaded.executions(), 0);
+    await reloaded.ownerCommand("/ability pending");
+    await reloaded.ownerCommand("确认");
+    assert.equal(reloaded.executions(), 1);
+  } finally { await reloaded.close(); }
+});
+
+test("AUN 原生拒绝及指纹不匹配都不执行，错收件者不会进入模型", async () => {
+  const state = await fixture();
+  try {
+    await state.call(); const [entry] = await state.pending();
+    state.setActor(false);
+    await state.ownerCommand(`/ability approve ${entry.key} ${"0".repeat(64)}`);
+    assert.equal(state.executions(), 0);
+    await state.ownerCommand(`/ability approve ${entry.key} ${entry.confirmationFingerprint}`, "", { to: "other.agentid.cn" });
+    assert.equal(state.executions(), 0);
+    await state.ownerCommand("拒绝");
+    assert.equal(state.sent.filter(item => item.to === callerAid).at(-1)?.payload.error.code, "user_denied");
+    assert.equal(state.executions(), 0);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生未配置 Owner 时不能由消息自动认领", async () => {
+  const state = await fixture(false, false);
+  try {
+    await state.ownerCommand(`/ability publish ${definition.path}`);
+    assert.equal((await state.http("GET", "")).body.abilities[providerAid].ownerVerified, false);
+    assert.equal(state.chats(), 0);
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生“确认”只拦截配置 Owner，其他 Peer 的普通确认仍进入聊天", async () => {
+  const state = await fixture();
+  try {
+    await state.ownerCommand("确认", "普通话题", { from: callerAid });
+    assert.equal(state.chats(), 1);
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN Ability 管理命令不允许其他 Peer 触发，也不把命令正文交给模型", async () => {
+  const state = await fixture();
+  try {
+    await state.ownerCommand("/ability publish agent/task/run", "", { from: callerAid });
+    assert.equal(state.chats(), 0);
+    assert.equal(state.executions(), 0);
+    assert.equal(state.storage.has("/.well-known/ability/index.json"), true);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生长通知分段保留全部内容，部分投递失败不能建立可确认视图", async () => {
+  const state = await fixture();
+  try {
+    const store = Reflect.get(state.plugin, "abilityOperations");
+    const draft = await store.draft({ providerAid, authenticatedCaller: callerAid, operationId: "长通知", callId: "长通知", path: definition.path, definitionId,
+      params: { note: "测试文本🙂".repeat(3000) }, effects: definition.effects, executionTarget: { pluginId: "workbuddy", pluginVersion: "1.0.0", ownerAid }, dedupeRetentionSeconds: 3600, expiresAt: Date.now() + 60000 });
+    state.failOwnerPart(2);
+    state.setActor(false);
+    await state.ownerCommand("/ability pending", "长通知话题");
+    assert.equal(state.sent.filter(item => item.to === ownerAid && item.payload.thread_id === "长通知话题").some(item => String(item.payload.text).includes("第 1/")), true);
+    await state.ownerCommand("确认", "长通知话题");
+    assert.equal((await store.get(draft.entry.key)).state, "pending_confirmation");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生通知没有成功投递状态时，确认不会执行", async () => {
+  const state = await fixture();
+  try {
+    state.setOwnerNoticeStatus("pending");
+    await state.call("未确认投递");
+    state.setOwnerNoticeStatus("delivered");
+    state.setActor(false);
+    await state.ownerCommand("确认");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生通知未完整送达前的确认不会在发送结束后恢复审批视图", async () => {
+  const state = await fixture();
+  try {
+    state.delayOwnerNotice();
+    const calling = state.call("通知发送中");
+    await state.waitForOwnerNotice();
+    const confirming = state.ownerCommand("确认");
+    await state.waitForOwnerNotice(2);
+    state.releaseOwnerNotice();
+    await Promise.all([calling, confirming]);
+    await state.ownerCommand("确认");
+    assert.equal(state.executions(), 0);
+    await state.ownerCommand("/ability pending");
+    await state.ownerCommand("确认");
+    assert.equal(state.executions(), 1);
+  } finally { state.releaseOwnerNotice(); await state.close(); }
+});
 
 test("Owner 验证成功后在原线程发送加密确认，不调用桌面 Agent", async () => {
   const state = await fixture();
@@ -149,6 +381,19 @@ test("Owner 验证成功后在原线程发送加密确认，不调用桌面 Agen
     assert.match(reply?.payload.text, /不会批准任何能力调用/);
     assert.equal(state.chats(), 0);
     assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("旧 Owner 挑战优先处理字符串正文的确认，不落入 Ability 审批", async () => {
+  const state = await fixture();
+  try {
+    await state.call("字符串挑战待办");
+    await state.http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
+    await state.receive({ from: ownerAid, encrypted: true, payload: "/ability help" });
+    await state.receive({ from: ownerAid, encrypted: true, payload: "确认" });
+    assert.equal(state.executions(), 0);
+    assert.equal(state.sent.at(-1)?.to, ownerAid);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /不会批准任何能力调用/);
   } finally { await state.close(); }
 });
 
@@ -294,7 +539,7 @@ test("新调用先回 pending 再向 Owner 加密发送申请通知，重复投�
     const notices = state.sent.filter(item => item.to === ownerAid);
     assert.equal(notices.length, 1);
     assert.equal(notices[0].encrypt, true);
-    for (const value of [callerAid, providerAid, definition.path, entry.operationId, "12 小时", "ABWeb", "待确认能力调用", "最晚启动"]) assert.ok(notices[0].payload.text.includes(value), value);
+    for (const value of [callerAid, providerAid, definition.path, entry.operationId, "12 小时", "/ability pending", "确认", "最晚启动"]) assert.ok(notices[0].payload.text.includes(value), value);
     assert.equal(entry.confirmationExpiresAt - entry.createdAt, 12 * 60 * 60 * 1000);
     await state.restart();
     await state.call("操作一", "重投通知");
@@ -312,7 +557,7 @@ test("Owner 通知发送失败不丢失待确认申请，也不阻塞 Peer pendi
     assert.equal((await state.pending()).length, 1);
     assert.equal(state.executions(), 0);
     const warning = state.warnings.find(item => item.details.stage === "Owner 申请通知");
-    assert.match(warning?.message ?? "", /失败.*ABWeb/);
+    assert.match(warning?.message ?? "", /失败.*pending/);
     assert.match(String(warning?.details.error), /测试回投失败/);
   } finally { await state.close(); }
 });
