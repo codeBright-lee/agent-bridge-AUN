@@ -73,5 +73,6 @@
 ## 边界
 
 - `dsh-chrome` 的真实 CDP 闭环依赖桌面运行带扩展的 DSH，本轮 `.246` 未运行该桌面，只验证了插件加载与记录状态，健康明细为 `degraded`。
+- 验收后 `.246` 上的 `dsh` 被另一条并行工作流（未合入的 `feature/dsh-ts-bridge`，`1.0.34` 候选）升级，主机当前显示 `1.0.34`。本记录中的 `1.0.33` 验收结论对应升级当时的状态，registry 上 `1.0.33` 仍为 `latest`，产物完整性未变。
 - 显示名只影响界面展示，插件 ID、npm 包名、目录名和配置项保持不变，已有安装无需迁移。
 - 其余当日有改动的插件（`chatgpt`、`claude-cli`、`codex-cli`、`doubao`、`qwenwork`、`workbuddy`、`zcode`）尚未发布。
