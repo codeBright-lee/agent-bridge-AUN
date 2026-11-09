@@ -1844,6 +1844,7 @@ export class AunPlugin implements Plugin {
 
   private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string): Promise<void> {
     let deliveryFailed = false;
+    let failureText: string | undefined;
     const trace = { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client;
@@ -1879,7 +1880,9 @@ export class AunPlugin implements Plugin {
           this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
         } catch (error) {
           deliveryFailed = true;
-          throw new AgentOperationError("AUN_TEXT_SEND_FAILED", "发送 AUN 文本消息（结果未确认，不自动重发）", error);
+          const failure = new AgentOperationError("AUN_TEXT_SEND_FAILED", "发送 AUN 文本消息（结果未确认，不自动重发）", error);
+          failureText = `回复回传失败：${safeError(errorDetails(failure))}`;
+          throw failure;
         }
       },
       replyAttachments: async (items, text, signal) => {
@@ -1938,6 +1941,7 @@ export class AunPlugin implements Plugin {
           deliveryFailed = true;
           const failure = sending ? new AgentOperationError("AUN_ATTACHMENT_SEND_FAILED", "发送 AUN 附件消息（FS 上传已完成）", error) : error;
           const progress = sending ? `（已确认发送 ${sent}/${groupsCount} 组，当前组结果未确认，请勿重复发送）` : "";
+          failureText = `附件回传失败${progress}：${safeError(errorDetails(failure))}`;
           const fallback = fallbackText && fallbackLinks.length ? `\n${withFailureDownloadLinks(fallbackText, fallbackLinks.map((url) => ({ url })) )}` : "";
           try { await this.sendText(aid, message.peerId, `附件回传失败${progress}：${safeError(errorDetails(failure))}${fallback}`, message.threadId, true, "markdown"); } catch { /* 尽力反馈 */ }
           throw failure;
@@ -1945,11 +1949,12 @@ export class AunPlugin implements Plugin {
       },
     };
     const taskId = message.messageId || inboundId;
-    const notifyStatus = (status: "started" | "progress" | "completed" | "error") => {
+    const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string) => {
       if (!client?.notify) return;
       const params = {
         type: "task.status", status, task_id: taskId, session_id: taskId,
         severity: status === "error" ? "error" : "info", initiator: message.peerId,
+        ...(text ? { text } : {}),
         ...(message.threadId ? { thread_id: message.threadId } : {}),
         ...(message.messageId ? { ref_message_id: message.messageId } : {}),
       };
@@ -1973,14 +1978,15 @@ export class AunPlugin implements Plugin {
     catch (error) {
       failed = true;
       this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
+      const action = deliveryFailed ? "回复回传失败" : attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
+      failureText ??= `${action}：${safeError(errorDetails(error))}`;
       if (!deliveryFailed) {
-        const action = attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
-        try { await channelMessage.reply(`${action}：${safeError(errorDetails(error))}`); }
+        try { await channelMessage.reply(failureText); }
         catch (replyError) { this.context?.logger.warn("AUN 错误回复失败", { ...trace, stage: "发送最终错误消息", error: safeError(errorDetails(replyError)) }); }
       }
     } finally {
       clearInterval(progressTimer);
-      notifyStatus(failed || deliveryFailed ? "error" : "completed");
+      notifyStatus(failed || deliveryFailed ? "error" : "completed", failureText);
     }
   }
 

@@ -67,7 +67,20 @@ test("AUN Agent 执行失败时发送 error 状态，状态通知失败不影响
     await receive({ from: "peer.agentid.cn", message_id: "task-status-error", payload: { text: "生成图片" } });
     assert.deepEqual(notified.map(item => item.params.status), ["started", "error"]);
     assert.match(sent.at(-1).payload.text, /桌面任务失败/);
+    assert.equal(notified.at(-1).params.text, sent.at(-1).payload.text);
   }, async () => { throw new Error("桌面任务失败"); }, { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "qwenwork" }, notifyFailure: true } as any);
+});
+
+test("AUN 新建会话的错误状态携带具体原因及原话题", async () => {
+  await withAunAttachmentPlugin(async (receive, sent, _storage, _logs, _plugin, notified) => {
+    await receive({ from: "peer.agentid.cn", message_id: "new-status-error", payload: { text: "/new", thread_id: "new-topic" } });
+    const failure = notified.at(-1).params;
+    assert.equal(failure.status, "error");
+    assert.equal(failure.text, "新建会话失败：DSH 正在生成回复，不能新建会话");
+    assert.equal(failure.text, sent.at(-1).payload.text);
+    assert.equal(failure.thread_id, "new-topic");
+    assert.equal(failure.ref_message_id, "new-status-error");
+  }, async () => { throw new Error("DSH 正在生成回复，不能新建会话"); });
 });
 
 test("AUN 思考和图片回传期间持续通知进度，结束后清理定时器", async t => {
