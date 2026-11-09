@@ -28,7 +28,9 @@ function npm(args, cwd, env = process.env) {
 
 function checkPackage(root, env) {
   const meta = JSON.parse(execFileSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(require('./package.json')))"], { cwd: root, encoding: "utf8" }));
-  const pack = JSON.parse(npm(["pack", "--dry-run", "--json"], root, env))[0];
+  // npm 11 输出数组，npm 12 输出以包名为键的对象，两种格式都要兼容。
+  const raw = JSON.parse(npm(["pack", "--dry-run", "--json"], root, env));
+  const pack = Array.isArray(raw) ? raw[0] : Object.values(raw)[0];
   const files = new Set(pack.files.map((file) => file.path));
   const required = root === "."
     ? ["dist/src-ts/cli.js", ...bundledPluginIds.flatMap((id) => {

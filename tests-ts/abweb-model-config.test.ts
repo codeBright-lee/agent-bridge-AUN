@@ -10,6 +10,7 @@ class Element {
   checked = false;
   value = "";
   textContent = "";
+  title = "";
   placeholder = "";
   open = false;
   children: Element[] = [];
@@ -47,6 +48,7 @@ async function openAssistant(config: Record<string, unknown>, providers = [
   await new Promise(resolve => setImmediate(resolve));
   const buttons = (element: Element): Element[] => [element, ...element.children.flatMap(buttons)];
   const configure = buttons(node("#plugins")).find(item => item.textContent === "配置模型");
+  assert.equal(configure?.title, "配置桌面AI管家模型来源", "配置入口应使用新显示名");
   assert.ok(configure, "个人助理应显示配置入口");
   configure.onclick!();
   await new Promise(resolve => setImmediate(resolve));
@@ -101,6 +103,8 @@ test("ABWeb 保留未就绪的 CLI 当前来源，修改其他设置时不误改
 test("ABWeb 技能与习惯在旧配置使用默认值，未修改时不提交配置", async () => {
   const html = await readFile("src-ts/plugins/abweb/public/index.html", "utf8");
   assert.ok(html.includes("<h3>技能与习惯</h3>"));
+  assert.ok(html.includes("桌面AI管家配置"), "个人助理设置标题应使用新显示名");
+  assert.equal(html.includes("个人助理配置"), false, "不应保留旧显示名");
   for (const id of ["assistant-skills-enabled", "assistant-skills-learn-mode", "assistant-skills-read-dirs", "assistant-skills-share-dir", "assistant-memory-mode"]) {
     assert.ok(html.includes('id="' + id + '"'), id);
     assert.ok(html.includes('for="' + id + '"'), id);
@@ -188,4 +192,15 @@ test("个人助理两份配置 Schema 声明技能与习惯默认值并拒绝无
       { memory: { mode: "auto" } }, { memory: { unknown: true } }, { memory: null },
     ]) assert.equal(validate({ ...base, ...patch }), false, JSON.stringify(patch));
   }
+});
+
+test("ABWeb 个人助理设置对话框与工具栏使用“桌面AI管家”显示名", async () => {
+  const [html, script] = await Promise.all([
+    readFile("src-ts/plugins/abweb/public/index.html", "utf8"),
+    readFile("src-ts/plugins/abweb/public/app.js", "utf8"),
+  ]);
+  assert.match(html, /<h2 id="assistant-config-title">桌面AI管家配置<\/h2>/);
+  assert.ok(script.includes("配置桌面AI管家模型来源"), "配置按钮标题应使用新显示名");
+  assert.ok(script.includes("桌面AI管家配置已保存"), "保存提示应使用新显示名");
+  assert.equal(script.includes("个人助理配置已保存"), false, "不应保留旧显示名提示");
 });

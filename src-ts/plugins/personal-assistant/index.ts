@@ -13,9 +13,9 @@ import { executeLearningCommand, parseLearningCommand } from "./learning-command
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.15",
+  version: "1.0.16",
   type: "agent" as const,
-  displayName: "个人助理",
+  displayName: "桌面AI管家",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
   apiVersion: "1",
   process: "in-process" as const,

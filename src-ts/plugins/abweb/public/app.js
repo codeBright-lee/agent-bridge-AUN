@@ -358,7 +358,7 @@
             if (plugin.manifest?.executionMode === "cli")
                 controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
             if (plugin.id === "personal-assistant")
-                controls.append(button("配置模型", "配置个人助理模型来源", () => configureAssistant(plugin)));
+                controls.append(button("配置模型", "配置桌面AI管家模型来源", () => configureAssistant(plugin)));
             if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) {
                 controlsUpgrade(plugin.id);
                 controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); }));
@@ -512,7 +512,7 @@
         }
         void request("/api/plugins/personal-assistant/config", "PATCH", body).then(result => {
             node("#assistant-config-dialog").close();
-            showResult("个人助理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "个人助理配置已更新。", false);
+            showResult("桌面AI管家配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "桌面AI管家配置已更新。", false);
             return load(false);
         }).catch(cause => { const detail = node("#assistant-config-error"); detail.textContent = String(cause); detail.hidden = false; }).finally(() => { save.disabled = false; });
     };

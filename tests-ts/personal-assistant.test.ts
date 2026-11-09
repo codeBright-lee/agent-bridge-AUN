@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 import { AgentOperationError } from "../src-ts/agent";
-import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
+import { PersonalAssistantPlugin, personalAssistantManifest } from "../src-ts/plugins/personal-assistant";
 import { cliModelCompletion } from "../src-ts/plugins/personal-assistant/claude-cli-model";
 import { executeTool, parseToolArguments, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
 
@@ -677,4 +677,10 @@ test("个人助理持久上下文按整轮裁剪并限制会话数量", async t 
   for (let i = 0; i < 129; i++) await send(String(i), "独立会话");
   await send("0", "已淘汰");
   assert.equal(inputs.at(-1).messages.length, 2);
+});
+
+test("个人助理插件显示名改为桌面AI管家，插件 ID 保持不变", () => {
+  assert.equal(personalAssistantManifest.displayName, "桌面AI管家");
+  assert.equal(personalAssistantManifest.id, "personal-assistant");
+  assert.equal(new PersonalAssistantPlugin().manifest.displayName, "桌面AI管家");
 });

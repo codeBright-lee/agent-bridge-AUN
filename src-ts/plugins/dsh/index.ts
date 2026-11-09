@@ -16,7 +16,7 @@ import { DshDesktopSelection } from "./desktop-selection";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.32",
+  version: "1.0.33",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
