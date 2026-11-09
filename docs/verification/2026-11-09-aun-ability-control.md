@@ -51,8 +51,17 @@ Provider：`209530905.agentid.cn`，绑定 `.246` WorkBuddy。
 | personal-assistant | `1.0.16-test.20261109` | 21 | `653a79493f5be803119f7a2b331cc7cc8c66fca8ef2bf84cc43737c457201fa3` |
 | aun | `1.0.49-test.20261109.1` | 29 | `d68a6ef390009c63c472048e238f6b6cfb7517c2d91456475721ad7d3a5d9a88` |
 
+## `.246` 部署及 AUN 真机测试
+
+- 修复提交：`f8d0105a6ba5cc5c8d9e102f52320c1dbe015c94`，位于 `feat/personal-assistant-extensions`。
+- 提交后升级 PA `1.0.16-test.20261109` 与 AUN `1.0.49-test.20261109.1`；控制端两个插件均为 `ready`，健康状态 `ok`。PA 21 个文件、AUN 29 个文件均与隔离安装的候选逐文件一致。
+- 备份：`C:\Users\molian\AppData\Local\Temp\aun-control-f8d0105-20261109\before`。其它插件版本及状态没有变化。
+- `devproj.agentid.cn → 209530905.agentid.cn` 真实加密 `protocol/discover` 返回 readiness：`definition_id=1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6`、`effects=["state.read"]`、`require_confirm=true`。
+- 对原来出错的无 thread PA 会话 `569d621aba447b59a502455575b12199e296b2e40bf178d1fbca8cd170558b46` 发起新的发现请求后，PA 会话历史保存了真实 `assistant.tool_calls=[ability_discover]` 和 `role=tool` 结果；AUN 加密回复包含上面的完整能力契约。该旧会话不再重现 `No such tool available`。
+- PA 随后真实调用 `ability_call` 一次，调用 WorkBuddy readiness，Peer 返回 `pending`：`requestId/call_id=c-8acd2185-e531-4087-8f58-c3a8d5034467`、`operation_id=op-ab0df0a5-76ee-46b8-a1aa-9ea373529cb8`。账本状态为 `pending_confirmation`，调用者为 `pa246.agentid.cn`。
+- AUN 日志确认 Owner 申请通知已投递给 `lihui7.agentid.cn`。截至记录时 Owner 尚未确认；只读复查同一 requestId 仍为 `pending`，返回体无 `ok` 和 `result`。没有执行结果，不能算成功闭环；不得重复发起，待 Owner 在 WorkBuddy AUN 会话明确批准后查询原请求。
+
 ## 待完成
 
-- 本轮修复提交和 `.246` 部署，以及同一旧话题复测。
-- WorkBuddy 的配置 Owner 为 `lihui7.agentid.cn`，本轮读取时尚无验证记录。已请真实 Owner 在 WorkBuddy 私聊发送 `/ability list`，不代其发送管理命令。
-- 后续发起只读调用，核对 AUN 通知、Owner 人工逐项或固定清单确认、同次请求的加密终态及重放。完成前不得把发现、pending 或通知投递写成业务调用成功。
+- Owner 人工批准后，查询同一 requestId，核对加密终态和 `result={status:"ready"}`，再以同一 operation_id 重投验证结果重放不重复执行。
+- 如果 Owner 选择拒绝，核对同一 requestId 返回拒绝终态且未执行。

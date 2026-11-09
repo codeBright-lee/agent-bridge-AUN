@@ -50,6 +50,6 @@ node --test dist/tests-ts/aun-ability-confirmation.test.js dist/tests-ts/aun-abi
 - [x] 提交后部署对应 AUN 测试包到 `.246`，保留原包与回滚信息；确认服务健康与运行产物匹配。版本 `1.0.49-test.20261109`，AUN `ready`，已核对 `ability-control.js` 摘要。
 - [x] 处理验收发现的 CLI 模型工具协议混淆：旧会话历史下 Claude 直接调用原生同名工具，未输出宿主 `tool_calls`；统一模型决策提示，明确数据声明与原生工具边界并携带响应 Schema。先补回归，运行专项、全量和包预检，PA/CLI 提示边界回归通过；本轮 AUN/PA 专项 292/292，全量 1507 项（1501 通过、6 项 Windows 跳过、0 失败）。提交、部署及旧会话复测见下一项。
 - [x] 审查修复连续申请及空 pending 后不能直接确认的问题，消费视图时删除条目并保留在途对象比较；缺少 Owner 配置时仅向通过私聊校验的发送者回复配置说明，不认领身份。三项断言先失败后通过，复核无新增问题。
-- [ ] 提交并部署 PA `1.0.16-test.20261109` 和 AUN `1.0.49-test.20261109.1` 候选，复测原无 thread 的旧会话。
-- [ ] 真 Peer 发送只读 Ability 请求，Owner 在 AUN 读取通知并回复完整批准命令；核对 Peer 加密终态、operation/call/definition ID 与结果，另验拒绝或重放；等待人工输入时继续其他不依赖该输入的验证。
+- [x] 提交修复并部署 PA `1.0.16-test.20261109` 和 AUN `1.0.49-test.20261109.1` 候选到 `.246`；同一旧会话完成真实发现，PA 历史含 `ability_discover` 与真实 `role=tool` 结果。
+- [ ] 真 Peer 发送只读 Ability 请求后 Owner 通知已送达；当前 `requestId=c-8acd2185-e531-4087-8f58-c3a8d5034467` 仍为 `pending_confirmation`。等待 Owner 在 AUN 明确批准后检查加密终态和重放；若拒绝则验证拒绝终态。不得代批，也不得重复发起。
 - [ ] 写验收记录，说明通过项、缺项及风险，更新计划状态并提交。
