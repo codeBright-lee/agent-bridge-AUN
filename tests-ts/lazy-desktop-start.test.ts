@@ -82,6 +82,48 @@ test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async (
   }
 });
 
+test("DSH 默认 CDP 端口被占用时切换空闲端口并同步客户端", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  let connected = false;
+  let launches = 0;
+  let selectedPort = 9226;
+  const executable = "C:\\DeepSeek Harness.exe";
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    if (!connected) throw new Error("DSH CDP /json HTTP 404");
+  });
+  const connectedState = mock.method(DshCdpClient.prototype, "connected", () => connected);
+  const setPort = mock.method(DshCdpClient.prototype, "setPort", (port: number) => { selectedPort = port; });
+  const find = mock.method(desktopLaunch, "findWindowsExecutable", async () => executable);
+  const running = mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false);
+  const select = mock.method(desktopLaunch, "selectDesktopPort", async () => 9333);
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    launches++;
+    assert.deepEqual(args[1], ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9333"]);
+    connected = true;
+    await args[3]();
+  });
+  const methods = [
+    ["activeSession", async () => "session-1"],
+    ["createSession", async () => "session-1"],
+    ["activateSession", async () => undefined],
+    ["complete", async () => ({ text: "DSH 回复" })],
+  ].map(([name, method]) => mock.method(DshCdpClient.prototype, name as keyof DshCdpClient, method as any));
+  const plugin = new DshPlugin();
+  try {
+    await plugin.activate({ config: {} });
+    assert.equal((await plugin.health()).details?.port, 9333);
+    assert.equal(selectedPort, 9333);
+    assert.equal(launches, 1);
+    assert.equal(select.mock.callCount(), 1);
+  } finally {
+    await plugin.deactivate();
+    for (const method of methods) method.mock.restore();
+    launch.mock.restore(); select.mock.restore(); running.mock.restore(); find.mock.restore(); setPort.mock.restore(); connectedState.mock.restore(); connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+  }
+});
+
 for (const [name, create] of [
   ["WorkBuddy", (client: any) => new WorkbuddyPlugin({ client })],
   ["豆包", (client: any) => new DoubaoPlugin(client)],
