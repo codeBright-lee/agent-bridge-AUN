@@ -50,6 +50,7 @@ export class DshPlugin {
   private message = "插件尚未启动";
   private adapter?: OpenAIAdapter;
   private activeRequests = 0;
+  private preferredPort = 9226;
   protected port = 9226;
   private queue: Promise<unknown> = Promise.resolve();
   private recovery?: Promise<void>;
@@ -86,7 +87,15 @@ export class DshPlugin {
         for (const [key, value] of Object.entries(saved)) this.modelSessions.set(key, value as string);
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     }
-    this.port = resolveRuntimePort(context.config, context.runtime, this.options.pluginId ?? "dsh", (this.options.pluginId ?? "dsh").replaceAll("-", "_").toUpperCase() + "_CDP_PORT", this.options.defaultPort ?? 9226);
+    this.port = this.preferredPort = resolveRuntimePort(context.config, context.runtime, this.options.pluginId ?? "dsh", (this.options.pluginId ?? "dsh").replaceAll("-", "_").toUpperCase() + "_CDP_PORT", this.options.defaultPort ?? 9226);
+    if (context.dataDir && !this.options.client) {
+      try {
+        const saved = JSON.parse(await readFile(join(context.dataDir, "desktop-cdp.json"), "utf8"));
+        if (saved?.preferredPort === this.preferredPort && Number.isInteger(saved.port) && saved.port > 0 && saved.port <= 65535) this.port = saved.port;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger?.error?.(`DSH 已保存端口读取失败，使用默认配置：${errorDetails(error)}`);
+      }
+    }
     const sessionsRoot = typeof context.config.sessionsRoot === "string" ? context.config.sessionsRoot : undefined;
     if (this.options.sessionHistory !== false) this.sessionHistory = new DshSessionHistoryProvider({
       ...(sessionsRoot ? { sessionsRoot } : {}),
@@ -317,7 +326,7 @@ export class DshPlugin {
     catch (error) {
       const details = errorDetails(error);
       const occupied = /DSH CDP \/json HTTP [45]\d{2}|未找到 DSH 桌面会话页/.test(details);
-      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !details.includes("ECONNREFUSED") && !occupied) throw error;
+      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !/ECONNREFUSED|ECONNRESET/.test(details) && !occupied) throw error;
       this.autoStartAttempted = true;
       try { await this.startDesktop(error); }
       finally { this.autoStartAttempted = false; }
@@ -331,11 +340,17 @@ export class DshPlugin {
     if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面"));
     if (await isWindowsExecutableRunning(executable)) throw new Error("DeepSeek Harness 已运行但未开放 CDP 端口；为避免重复唤起窗口，请关闭该桌面后由桥接重新启动");
     const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
-    const preferredPort = this.port;
+    const preferredPort = this.preferredPort;
     const port = await selectDesktopPort(preferredPort);
     if (port !== preferredPort) this.context?.logger?.info?.("DSH 默认 CDP 端口不可用，已切换空闲端口", { preferredPort, port });
     this.port = port;
     this.client!.setPort?.(port);
+    if (this.context?.dataDir) {
+      const path = join(this.context.dataDir, "desktop-cdp.json");
+      await mkdir(this.context.dataDir, { recursive: true });
+      await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
+    }
     this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port });
     await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });
   }
