@@ -131,8 +131,8 @@ export class DshCdpClient implements DshDesktopClient {
 
   async createSession(forceNew = false): Promise<string> {
     const before = await this.state();
-    this.assertIdle(before, "新建会话");
-    if (!forceNew && before.blank && before.turnCount === 0) return before.sessionId;
+    if (before.busy) throw new Error("DSH 正在生成回复，不能新建会话");
+    if (!forceNew && before.blank && before.turnCount === 0 && !before.editorText && !before.pendingAttachments.length) return before.sessionId;
     // DSH 的新建入口会复用同工作区的空白页，不能借此接管其他通道。
     if (forceNew && before.blank && before.turnCount === 0) throw new Error("DSH 当前空白会话已绑定其他通道，请先在原通道发送消息或选择其他工作区后重试，未发送消息");
     const clicked = await this.evaluate(`(() => {
@@ -145,7 +145,7 @@ export class DshCdpClient implements DshDesktopClient {
       button.click(); return true;
     })()`);
     if (clicked !== true) throw new Error("DSH 桌面未找到可用的新建会话入口");
-    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认", this.connectionTimeoutMs);
+    const state = await this.waitForState(value => value.sessionId !== before.sessionId && value.blank && !value.busy && !value.editorText && value.turnCount === 0 && !value.pendingAttachments.length, "DSH 新会话状态未确认：点击新建后未得到新的空白会话，请在桌面检查是否复用了已有草稿会话；未发送消息", this.connectionTimeoutMs);
     if (!state.sessionId) throw new Error("DSH 未返回真实新会话标识");
     return state.sessionId;
   }

@@ -19,3 +19,7 @@
 ## 桌面升级后的连接恢复
 
 已在 WorkBuddy 5.9.3 验证现有 CDP 启动方式：保留显式 `--remote-debugging-port` 参数、`WORKBUDDY_REMOTE_DEBUGGING_PORT` 与插件独立用户目录。升级器重启的实例可能不再监听 CDP；安装路径未变也会断线。此时先确认桌面没有执行中的任务，再在后台使用 WorkBuddy 的“重启桌面”操作（控制接口 `POST /api/plugins/workbuddy/restart-desktop`），由插件重新带参数启动。操作会关闭同一用户、同一安装路径的 WorkBuddy 进程；普通连接失败不会自动关闭桌面或切换 CLI。
+
+## 远端任务 Ability
+
+声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。

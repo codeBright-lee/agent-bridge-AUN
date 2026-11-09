@@ -3,10 +3,10 @@ import { AgentOperationError, type AgentAttachment, type AgentRequest, type Agen
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
 import { PersonalAssistantModelClient } from "./model-client";
-import { parseExplicitCommand, toolDefinitions } from "./tools";
+import { parseExplicitCommand } from "./tools";
 import { createRemoteAbilityClient } from "./remote-ability";
 import { createOwnerContextStore, type OwnerContextStore } from "./owner-context";
-import { cliModelCompletion, responseSchema } from "./claude-cli-model";
+import { cliModelCompletion, modelDecisionPrompt } from "./claude-cli-model";
 import { PersonalAssistantSessionMemory } from "./session-memory";
 import { LearningRuntime, learningOptions } from "./learning-runtime";
 import { executeLearningCommand, parseLearningCommand } from "./learning-commands";
@@ -88,7 +88,7 @@ export class PersonalAssistantPlugin {
         : undefined;
       const callModelProvider = context.callModelProvider;
       const pluginCompletion = pluginMode && modelPlugin && callModelProvider ? async (messages: import("./model-client").ModelMessage[], signal: AbortSignal, sessionId: string) => (await callModelProvider(modelPlugin, {
-        prompt: JSON.stringify({ instructions: "你是个人助理的模型推理器。依据 messages 处理本轮请求。需要查询或执行已列出的管理工具时，只返回 assistant JSON 中的 tool_calls；收到工具结果后再回答。最终回答只写入 content，tool_calls 为空数组。只返回符合 responseSchema 的 JSON 对象，禁止 Markdown 或额外文字。messages 中要求只回复某个词或标记时，只决定 content，不得省略 JSON 包装。", messages, tools: toolDefinitions(), responseSchema }),
+        prompt: modelDecisionPrompt(messages),
         sessionId,
         timeoutMs: validTimeout(config.timeoutMs),
         signal,

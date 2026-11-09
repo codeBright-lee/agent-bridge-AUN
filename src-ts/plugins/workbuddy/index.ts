@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -44,7 +45,7 @@ export function findExecutable(configured?: string): string | undefined {
 
 export class WorkbuddyPlugin {
   readonly manifest = workbuddyManifest;
-  readonly abilities = createWorkbuddyAbilities(() => this.health());
+  readonly abilities = [...createWorkbuddyAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
   get modelProvider() {
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask || !this.client.complete) return undefined;
     return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };

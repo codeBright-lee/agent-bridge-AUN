@@ -13,3 +13,7 @@
 在个人助理的“配置模型”中选择本插件，保存为 `modelProvider: "plugin"` 和相应的 `modelPlugin`。该入口与普通聊天任务分开，不恢复或保存普通 CLI 会话，也不传 `--model`；继续沿用用户默认模型及登录。
 
 Codex 模型调用使用一次性 `exec`、`--ephemeral`、`--sandbox read-only` 和 `--output-schema`，关闭 shell、apps、plugins、hooks、MCP 与工程规则。 CLI 不支持所需参数时明确失败，不回退到普通任务入口。结构化结果由个人助理校验后执行其白名单内的 Bridge 管理工具。配置的工作目录及用户环境仍须可信。
+
+## 远端任务 Ability
+
+声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。

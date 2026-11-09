@@ -1,0 +1,249 @@
+{
+  "sourceCommit": "6a2f4c7aa69e1f7d491f360011f0554d8f1b0d4c",
+  "artifacts": [
+    {
+      "id": "dsh",
+      "name": "agent-bridge-dsh",
+      "version": "1.0.30-verify.20261106.6a2f4c7",
+      "previous": "1.0.29",
+      "tarball": "agent-bridge-dsh-1.0.30-verify.20261106.6a2f4c7.tgz",
+      "sha256": "1afbad0a517820684f476ac34f1eb6fb4d24ce727e2c1c1be1320d6bade29f29",
+      "integrity": "sha512-cSYnGOYrn1URBK1GRSYn+4ZsvsGesJ3OCp+fITBvcv3E+QGQoS6xKd+hqJZ7+pksocJEszNMm+LiV9wqB1Fing==",
+      "checkedFiles": 19
+    },
+    {
+      "id": "dsh-chrome",
+      "name": "agent-bridge-dsh-chrome",
+      "version": "1.0.5-verify.20261106.6a2f4c7",
+      "previous": "1.0.4",
+      "tarball": "agent-bridge-dsh-chrome-1.0.5-verify.20261106.6a2f4c7.tgz",
+      "sha256": "271da3598976a208ad3d41d641d58f062fa6ccb63e385191cbeefa7769ea1dfe",
+      "integrity": "sha512-JY7MNWaY3nA6Jlic873+KFKYmC2ZyBTQG+DaYIysPjO378CRvUiSB3H+0RmZUzBIUqw3qJ/HVcQ3vtri4n6pLg==",
+      "checkedFiles": 21
+    },
+    {
+      "id": "workbuddy",
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.43-verify.20261106.6a2f4c7",
+      "previous": "1.1.42",
+      "tarball": "agent-bridge-workbuddy-1.1.43-verify.20261106.6a2f4c7.tgz",
+      "sha256": "3886f3aa75e11263f3ee65c592d877f98016650227e90af5e4b1be62cf68cfdc",
+      "integrity": "sha512-5Gqvz3crdVXxnCzeZi8U4LfD2rNa/k1z4spL8AkVNcuxcoE/uT7I7nL071cn/JsgdabsVf3V0yAftHHBFsqBnA==",
+      "checkedFiles": 16
+    }
+  ],
+  "local": {
+    "tests": 1477,
+    "passed": 1471,
+    "skipped": 6,
+    "failed": 0,
+    "isolatedPackages": 9
+  },
+  "smoke": [
+    {
+      "id": "dsh",
+      "passed": true,
+      "marker": "TASK_ABILITY_dsh_1793969863787",
+      "result": {
+        "text": "TASK_ABILITY_dsh_1793969863787"
+      },
+      "transport": "真实 CDP，本机 handler，未冒充远端已获批"
+    },
+    {
+      "id": "workbuddy",
+      "passed": true,
+      "marker": "TASK_ABILITY_workbuddy_1793969870495",
+      "result": {
+        "text": "TASK_ABILITY_workbuddy_1793969870495"
+      },
+      "transport": "真实 CDP，本机 handler，未冒充远端已获批"
+    },
+    {
+      "id": "dsh-chrome",
+      "passed": true,
+      "marker": "TASK_ABILITY_dsh_chrome_1793969917747",
+      "result": {
+        "text": "TASK_ABILITY_dsh_chrome_1793969917747"
+      },
+      "transport": "真实 CDP，本机 handler，未冒充远端已获批"
+    }
+  ],
+  "deployments": [
+    {
+      "action": "deploy",
+      "sourceCommit": "6a2f4c7aa69e1f7d491f360011f0554d8f1b0d4c",
+      "time": "2026-11-06T12:59:02.100Z",
+      "cases": [
+        {
+          "id": "dsh",
+          "version": "1.0.30-verify.20261106.6a2f4c7",
+          "status": "ready",
+          "checkedFiles": 19
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.43-verify.20261106.6a2f4c7",
+          "status": "ready",
+          "checkedFiles": 16
+        }
+      ]
+    },
+    {
+      "sourceCommit": "6a2f4c7aa69e1f7d491f360011f0554d8f1b0d4c",
+      "pid": 4016680,
+      "version": "1.0.5-verify.20261106.6a2f4c7",
+      "previous": "1.0.2",
+      "status": "ready",
+      "checkedFiles": 21,
+      "paths": [
+        "agent/status/readiness",
+        "agent/task/run"
+      ],
+      "aunConfigUnchanged": true
+    }
+  ],
+  "remote": {
+    "linuxOwnerVerified": false,
+    "workbuddyOwnerVerified": false,
+    "dsh246TaskPublished": true,
+    "paDiscovery": {
+      "encryptedReplies": [
+        {
+          "kind": "dsh-task-discover",
+          "encrypted": true,
+          "reply": "PA_PROTOCOL_dsh-task-discover_1793970138632\n\n已对 providerAid=dshfor246.agentid.cn 调用 ability_discover,返回 2 个 Ability。我没有执行任何任务,也没有调用 coordination_dispatch 或 agents_call。\n\n1. Agent 就绪状态\n- path: `agent/status/readiness`\n- definition_id: `1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6`\n- params_schema: 空对象,`{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"}`\n- effects: `state.read`\n- require_confirm: true\n- 其他:allowed_modes 为 explicit,auth_required 为 true,idempotency 为 keyed。result_schema 返回 `status`,取值为 ready、degraded 或 failed。\n\n2. 执行大模型任务\n- path: `agent/task/run`\n- definition_id: `4c86224c733ea68dc6f470a5849eef0e6682bfec8aa63cbe980247ad26ccc5fe`\n- params_schema: 必填 `task`,类型为字符串,长度 1 到 20000,必须含非空白字符,不允许其他字段。\n- effects: `state.read`、`state.write`、`data.egress`、`data.local_write`、`credential.access`、`code.execute`、`system.interact`\n- require_confirm: true\n- 其他:allowed_modes 为 explicit,auth_required 为 true,idempotency 为 keyed。result_schema 返回 `text`,可选返回 `attachments_omitted`。\n- 说明:在独立新会话中执行自然语言任务并返回文字。它可能使用目标 Agent 的工具、读写文件和访问网络,所以每次都要确认。图片和文件不通过此接口交付。\n\n两个 Ability 的 require_confirm 都是 true,调用时需要 Provider 的 Owner 确认。"
+        },
+        {
+          "kind": "linux-task-discover",
+          "encrypted": true,
+          "reply": "PA_PROTOCOL_linux-task-discover_1793970204132\n已实际调用 ability_discover,providerAid=dsh-linux.agentid.cn。返回结果为空列表 `[]`,说明该 Provider 目前尚未发布或在线声明任何 Ability。未改用其他工具。"
+        }
+      ],
+      "tools": [
+        {
+          "kind": "dsh-task-discover",
+          "sessionId": "a9747b94d3932ae0017523081c947e24458462a6f6100de94e5952990bc0cd09",
+          "name": "ability_discover",
+          "args": {
+            "providerAid": "dshfor246.agentid.cn"
+          },
+          "result": [
+            {
+              "aggregation": "none",
+              "allowed_modes": [
+                "explicit"
+              ],
+              "auth_required": true,
+              "dedupe_retention_seconds": 3600,
+              "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+              "effects": [
+                "state.read"
+              ],
+              "idempotency": "keyed",
+              "name": "Agent 就绪状态",
+              "params_schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              },
+              "path": "agent/status/readiness",
+              "require_confirm": true,
+              "result_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "ready",
+                      "degraded",
+                      "failed"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ],
+                "type": "object"
+              },
+              "summary": "读取 Agent 当前是否就绪。"
+            },
+            {
+              "aggregation": "none",
+              "allowed_modes": [
+                "explicit"
+              ],
+              "auth_required": true,
+              "dedupe_retention_seconds": 3600,
+              "definition_id": "4c86224c733ea68dc6f470a5849eef0e6682bfec8aa63cbe980247ad26ccc5fe",
+              "effects": [
+                "state.read",
+                "state.write",
+                "data.egress",
+                "data.local_write",
+                "credential.access",
+                "code.execute",
+                "system.interact"
+              ],
+              "idempotency": "keyed",
+              "name": "执行大模型任务",
+              "params_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "task": {
+                    "maxLength": 20000,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "task"
+                ],
+                "type": "object"
+              },
+              "path": "agent/task/run",
+              "require_confirm": true,
+              "result_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "attachments_omitted": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "text": {
+                    "maxLength": 60000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              },
+              "summary": "在独立新会话中执行自然语言任务并返回文字；可能使用目标 Agent 的工具、读写文件及访问网络，须逐次确认。图片和文件不通过此接口交付。"
+            }
+          ]
+        },
+        {
+          "kind": "linux-task-discover",
+          "sessionId": "20bc9af1f072e388a141720e5772ccdeb1c5620613d1446dbe2bb5884dcfc11a",
+          "name": "ability_discover",
+          "args": {
+            "providerAid": "dsh-linux.agentid.cn"
+          },
+          "result": []
+        }
+      ]
+    },
+    "remoteExecution": "尚未取得 Owner 对任务的逐次确认，未宣称完成",
+    "pendingTask": {
+      "providerAid": "dshfor246.agentid.cn",
+      "authenticatedCaller": "pa246.agentid.cn",
+      "path": "agent/task/run",
+      "callId": "c-9b58e05f-93ca-46a9-8f71-6c567564cc8a",
+      "state": "pending_confirmation",
+      "finalResultVerified": false
+    }
+  }
+}

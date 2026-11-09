@@ -372,7 +372,7 @@ test("撤销远端索引失败时，解绑保持绑定以便恢复后重试", as
   }, "", { ability_selections: { "local.agentid.cn": [id] }, ability_ledgers: { "local.agentid.cn": ledger } });
 });
 
-test("AUN 能力管理页明确禁用发布并保留已有索引撤销入口", async () => {
+test("AUN 保留已认证能力管理接口，页面不再显示或请求能力管理", async () => {
   await withAunAbilities(async state => {
     const response = publishResponse();
     await state.routes.get("GET /api/plugins/aun/abilities")({ socket: { remoteAddress: "127.0.0.1" } }, response);
@@ -381,10 +381,8 @@ test("AUN 能力管理页明确禁用发布并保留已有索引撤销入口", a
     assert.equal(response.body.abilities["local.agentid.cn"].published, true);
     const html = await readFile(join(process.cwd(), "src-ts/plugins/aun/public/index.html"), "utf8");
     const app = await readFile(join(process.cwd(), "src-ts/plugins/aun/public/app.js"), "utf8");
-    assert.match(html, /没有当前会话的 Owner 证明时，不能确认执行/);
-    assert.match(app, /save.disabled = state.busy \|\| !state.item.publishAvailable \|\| !verified/);
-    assert.match(app, /revoke.disabled = state.busy \|\| !state.item.published/);
-    assert.match(app, /finally \{ state.busy = false; state.sync\(\); \}/);
+    assert.doesNotMatch(html, /Agent 能力发布|待确认能力调用|ability-pending/);
+    assert.doesNotMatch(app, /api\/plugins\/aun\/abilities/);
   }, "", { ability_selections: { "local.agentid.cn": [definition.path] }, ability_ledgers: { "local.agentid.cn": { [definition.path]: { definition_id: "owned-id", release_id: "owned-release", plugin_id: "workbuddy", plugin_version: "1.2.3" } } } });
 });
 

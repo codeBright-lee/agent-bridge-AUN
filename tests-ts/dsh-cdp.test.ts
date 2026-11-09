@@ -99,6 +99,43 @@ test("DSH 不强制复用其他通道已绑定的空白页，也不等待生成�
   } finally { client.close(); }
 });
 
+for (const blank of [false, true]) for (const draft of ["文本", "附件"]) test(`DSH 新建会话允许旧${blank ? "空白" : "历史"}会话保留${draft}草稿`, async () => {
+  class NewSessionWebSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      const request = JSON.parse(raw);
+      if (request.method === "Runtime.evaluate" && String(request.params.expression).includes("const labels = /")) {
+        this.state = { ...this.state, sessionId: "dsh-session-new", editorText: "", pendingAttachments: [], blank: true, turnCount: 0 };
+      }
+      super.send(raw);
+    }
+  }
+  let socket!: NewSessionWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new NewSessionWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    Object.assign(socket.state, { blank, turnCount: blank ? 0 : 1, editorText: draft === "文本" ? "用户尚未发送的草稿" : "", pendingAttachments: draft === "附件" ? ["待发送.txt"] : [] });
+    assert.equal(await client.createSession(), "dsh-session-new");
+    assert.equal(socket.sent.some(item => item.method.startsWith("Input.") || item.method === "DOM.setFileInputFiles"), false);
+  } finally { client.close(); }
+});
+
+test("DSH 正在生成时仍拒绝新建会话", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    socket.state.busy = true;
+    await assert.rejects(client.createSession(), /正在生成回复，不能新建会话/);
+    assert.equal(socket.sent.some(item => String(item.params.expression).includes("button.click()")), false);
+  } finally { client.close(); }
+});
+
 test("DSH CDP 只连接 DSH 会话页，并将用户原文提交到可见历史", async () => {
   let socket: FakeWebSocket | undefined;
   const client = new DshCdpClient({

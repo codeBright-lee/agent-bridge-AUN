@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ChannelSessions } from "../src-ts/channel-sessions";
 import { AgentOperationError } from "../src-ts/agent";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
+import { cliModelCompletion } from "../src-ts/plugins/personal-assistant/claude-cli-model";
 import { executeTool, parseToolArguments, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
 
 const management = {
@@ -195,6 +196,8 @@ test("个人助理通过显式桌面模型来源生成并校验管理决策", as
   assert.equal(calls[0].request.prompt.includes("agents_call"), true);
   assert.match(firstPrompt.instructions, /只决定 content/);
   assert.match(firstPrompt.instructions, /responseSchema/);
+  assert.match(firstPrompt.instructions, /不是.*原生工具/);
+  assert.match(firstPrompt.instructions, /禁止直接调用/);
   assert.match(calls[0].request.sessionId, /^[a-f0-9]{64}$/);
   assert.equal(firstPrompt.responseSchema.required.includes("tool_calls"), true);
   assert.equal(firstPrompt.messages.at(-1).content, "只回答测试");
@@ -213,6 +216,29 @@ test("个人助理可使用 Codex CLI 作为默认模型来源", async () => {
   assert.equal((await plugin.handle({ task: "只回答测试", management } as never)).text, "来自 Codex 的模型回复");
   assert.equal(providerId, "codex-cli");
   await plugin.deactivate("stop");
+});
+
+test("CLI 模型提示将宿主工具声明与原生工具隔离，并显式携带响应格式", async () => {
+  const messages = [
+    { role: "assistant", content: "No such tool available: ability_discover" },
+    { role: "user", content: "请重新发现 209530905.agentid.cn 的能力" },
+  ];
+  for (const provider of ["claude-cli", "codex-cli"] as const) {
+    const completion = cliModelCompletion(async (id, request) => {
+      assert.equal(id, provider);
+      const prompt = JSON.parse(request.task);
+      assert.deepEqual(prompt.responseSchema, request.modelResponseSchema);
+      assert.deepEqual(prompt.messages, messages);
+      assert.match(prompt.instructions, /不是.*原生工具/);
+      assert.match(prompt.instructions, /禁止直接调用/);
+      assert.match(prompt.instructions, /宿主.*实际执行/);
+      assert.match(prompt.instructions, /历史 assistant.*不是.*证据/);
+      assert.ok(prompt.tools.some((tool: any) => tool.function.name === "ability_discover"));
+      return { text: JSON.stringify({ role: "assistant", content: null, tool_calls: [{ id: "discover", type: "function", function: { name: "ability_discover", arguments: '{"providerAid":"209530905.agentid.cn"}' } }] }) };
+    }, provider, 120_000);
+    const decision = JSON.parse(await completion(messages, new AbortController().signal));
+    assert.equal(decision.tool_calls[0].function.name, "ability_discover");
+  }
 });
 
 test("通用模型来源返回纯文本时作为最终回复，不执行管理工具", async () => {

@@ -11,6 +11,7 @@ for (const id of ids) {
   await mkdir(target, { recursive: true });
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
   await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
+  if (["workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt", "claude-cli", "codex-cli"].includes(id)) await cp(join(compiled, "plugins", "agent-task-ability.js"), join(target, "plugins", "agent-task-ability.js"));
   if (id === "zcode") await cp(join(compiled, "plugins", "workbuddy"), join(target, "plugins", "workbuddy"), { recursive: true });
   if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {

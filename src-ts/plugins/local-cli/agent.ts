@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -63,6 +64,7 @@ async function executable(provider: Provider, configured?: string): Promise<Comm
 }
 
 export class LocalCliAgent implements Plugin {
+  readonly abilities = [createTaskAbility(request => this.handle(request))];
   readonly sessionOperations = ["new"] as const;
   readonly attachmentInput = false;
   private context?: PluginContext;

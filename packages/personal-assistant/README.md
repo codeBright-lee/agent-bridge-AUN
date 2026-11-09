@@ -34,7 +34,7 @@
 
 桌面模型来源沿用客户端已有的文件和工具权限，Bridge 无法统一关闭这些原生能力。个人助理的管理白名单只约束 Bridge 管理工具，不代表桌面客户端运行在无工具环境中。
 
-也可设置 `modelProvider: "claude-cli"`，复用本机 `claude-cli` 插件的默认模型和登录，无需填写 `endpoint`、`model`、`apiKey`；未设置来源时仍使用原 OpenAI 兼容接口。先为 Claude CLI 插件配置已存在的独立绝对工作目录 `cwd`，并在 daemon 的运行用户下完成 CLI 登录。个人助理通过插件内部接口请求结构化决策，不传 `--model`，由 CLI 的用户配置决定默认模型。
+也可设置 `modelProvider: "claude-cli"`，复用本机 `claude-cli` 插件的默认模型和登录，无需填写 `endpoint`、`model`、`apiKey`；未设置来源时仍使用原 OpenAI 兼容接口。先为 Claude CLI 插件配置已存在的独立绝对工作目录 `cwd`，并在 daemon 的运行用户下完成 CLI 登录。个人助理通过插件内部接口请求结构化决策，沿用 CLI 插件的模型配置；该配置留空时由 CLI 的用户配置决定默认模型。管理工具仅作为 JSON 数据声明传入模型，由宿主收到 `tool_calls` 后执行，不作为 CLI 原生工具注册；旧会话中的工具错误文字不代表当前工具是否可用。
 
 Claude 模型请求禁用 CLI 原生工具、MCP 和 hooks，且不保存 CLI 会话；管理工具仍由个人助理按既有授权与白名单执行。普通 Claude CLI 聊天保留原行为。Claude 模式还要求核心提供 `modelInputGuard` 隔离能力保证；旧核心会使个人助理降级并提示升级，不会调用 CLI。CLI 需要支持 `--json-schema` 等隔离参数，不支持时会明确失败，不能回退为普通 CLI 任务。
 

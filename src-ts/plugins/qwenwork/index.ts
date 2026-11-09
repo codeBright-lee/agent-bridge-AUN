@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
@@ -80,7 +81,7 @@ function validModelSessionId(value: unknown): value is string {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
-  readonly abilities = createQwenworkAbilities(() => this.health());
+  readonly abilities = [...createQwenworkAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
@@ -269,6 +270,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   }
 
   private async completeRequest(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
+    request.signal?.throwIfAborted();
     if (this.relayTarget) {
       return this.callPlugin!(this.relayTarget, request);
     }
@@ -276,6 +278,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     try {
       if (modelRequest && !this.client.connected()) throw new Error("千问 CDP 已断开，模型请求不会启动或重启桌面");
       if (!modelRequest) await this.ensureConnected(request.signal);
+      if (request.newSession) {
+        if (!this.client.createSession) throw new Error("千问当前传输不支持隔离任务会话");
+        await this.client.createSession();
+      }
+      request.signal?.throwIfAborted();
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete

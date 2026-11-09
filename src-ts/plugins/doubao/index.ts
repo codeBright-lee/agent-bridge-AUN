@@ -1,3 +1,4 @@
+import { createTaskAbility } from "../agent-task-ability";
 import { execFile } from "node:child_process";
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
@@ -121,7 +122,7 @@ async function ensureDoubaoLoginState(target: string): Promise<void> {
 
 export class DoubaoPlugin {
   readonly manifest = doubaoManifest;
-  readonly abilities = createDoubaoAbilities(() => this.health());
+  readonly abilities = [...createDoubaoAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
   get modelProvider() {
     if (!this.client?.complete || !this.client.createSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
@@ -271,12 +272,18 @@ export class DoubaoPlugin {
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
     return this.enqueue(async () => {
+      request.signal?.throwIfAborted();
       await this.ensureConnected();
       const client = this.client!;
+      if (request.newSession) {
+        if (!client.createSession || !client.complete) throw new Error("豆包当前传输不支持隔离任务会话");
+        await client.createSession();
+      }
+      request.signal?.throwIfAborted();
       if (request.attachments?.length && !client.complete) throw new Error("当前豆包客户端不支持附件输入");
       const task = await this.skillTask(request.task);
       if (!client.complete) return { text: await client.direct(task, request.signal) };
-      const conversationId = request.sessionId ? this.bindings.get(request.sessionId) ?? "" : undefined;
+      const conversationId = request.newSession ? "" : request.sessionId ? this.bindings.get(request.sessionId) ?? "" : undefined;
       const response = await this.completeWithSandboxRecovery(client, task, request.signal, request.attachments, conversationId);
       if (!request.sessionId) return response;
       if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");

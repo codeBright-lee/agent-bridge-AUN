@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import type { PluginAbility } from "../src-ts/plugin";
+import type { Plugin, PluginAbility } from "../src-ts/plugin";
 import { WorkbuddyPlugin } from "../src-ts/plugins/workbuddy";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
@@ -9,6 +9,9 @@ import { ZcodePlugin } from "../src-ts/plugins/zcode";
 import { DshPlugin } from "../src-ts/plugins/dsh";
 import { DshChromePlugin } from "../src-ts/plugins/dsh-chrome";
 import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
+import { ClaudeCliPlugin } from "../src-ts/plugins/claude-cli";
+import { CodexCliPlugin } from "../src-ts/plugins/codex-cli";
+import type { AgentRequest } from "../src-ts/agent";
 
 const agents = [
   ["WorkBuddy", () => new WorkbuddyPlugin()],
@@ -20,12 +23,120 @@ const agents = [
   ["ChatGPT", () => new ChatgptPlugin()],
 ] as const;
 
+for (const [name, create] of [...agents, ["Claude CLI", () => new ClaudeCliPlugin()], ["Codex CLI", () => new CodexCliPlugin()]] as const) {
+  test(`${name} 的任务能力调用真实入口并隔离会话`, async () => {
+    const plugin: Pick<Plugin, "handle" | "abilities"> = create();
+    const ability = plugin.abilities?.find(item => item.definition.path === "agent/task/run");
+    assert.ok(ability, `${name} 缺少任务能力`);
+    const requests: AgentRequest[] = [];
+    plugin.handle = async request => { requests.push(request); return { text: "真实回复", sessionId: "后端内部 ID" }; };
+    const context = { providerAid: "test.agentid.cn", path: ability.definition.path, signal: new AbortController().signal };
+    assert.deepEqual(await ability.handler({ task: "查询上海天气" }, context), { text: "真实回复" });
+    await ability.handler({ task: "第二次调用" }, context);
+    assert.notEqual(requests[0].sessionId, requests[1].sessionId);
+    assert.equal(requests[0].newSession, true);
+    assert.equal(requests[0].signal, context.signal);
+    assert.equal(requests[0].management, undefined);
+    assert.equal(ability.definition.auth_required, true);
+    assert.equal(ability.definition.require_confirm, true);
+    assert.ok(ability.definition.effects.includes("code.execute"));
+    assert.ok(ability.definition.effects.includes("data.egress"));
+    for (const params of [{}, { task: " " }, { task: 1 }, { task: "任务", sessionId: "本机旧会话" }, { task: "x".repeat(20_001) }]) {
+      await assert.rejects(ability.handler(params, context), /任务参数/);
+    }
+    assert.equal(requests.length, 2);
+    const cancelled = new AbortController(); cancelled.abort(new Error("调用取消"));
+    await assert.rejects(ability.handler({ task: "不能执行" }, { ...context, signal: cancelled.signal }), /调用取消/);
+    assert.equal(requests.length, 2);
+    plugin.handle = async () => { throw new Error("后端执行失败"); };
+    await assert.rejects(ability.handler({ task: "任务" }, context), /后端执行失败/);
+    plugin.handle = async () => ({ text: "" });
+    await assert.rejects(ability.handler({ task: "任务" }, context), /未返回文字或附件/);
+    plugin.handle = async () => ({ text: "已生成", images: [{ data: new Uint8Array([1]), filename: "图.png", contentType: "image/png" }] });
+    const result = await ability.handler({ task: "生成图片" }, context) as { text: string; attachments_omitted: number };
+    assert.equal(result.attachments_omitted, 1);
+    assert.match(result.text, /附件尚未通过本次 Ability 交付/);
+  });
+}
+
+test("千问任务能力逐次新建会话，排队期间取消的任务不触及桌面", async () => {
+  const calls: string[] = [];
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const plugin = new QwenworkPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true, send: async () => ({ text: "不用" }),
+    createSession: async () => { calls.push("new"); },
+    direct: async (task: string) => { calls.push(task); if (task === "first") await gate; return "实际回复"; },
+  } });
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dataDir = await mkdtemp(join(tmpdir(), "ability-qwen-"));
+  await plugin.activate({ config: { autoStart: false }, dataDir, logger: { info() {}, error() {} } });
+  const ability = plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
+  const controller = new AbortController();
+  const context = { providerAid: "test.agentid.cn", path: "agent/task/run", signal: new AbortController().signal };
+  try {
+    const first = ability.handler({ task: "first" }, context);
+    while (!calls.includes("first")) await new Promise(resolve => setImmediate(resolve));
+    const cancelled = ability.handler({ task: "cancelled" }, { ...context, signal: controller.signal });
+    controller.abort(new Error("排队取消"));
+    await assert.rejects(cancelled, /排队取消/);
+    finish(); await first;
+    await ability.handler({ task: "second" }, context);
+    assert.deepEqual(calls, ["new", "first", "new", "second"]);
+  } finally { finish(); await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("ChatGPT 任务能力新建隔离会话，任务内容不会触发历史快捷命令", async () => {
+  const calls: string[] = [];
+  let id = 0;
+  let active = { id: "用户旧会话", host: "h", title: "私有历史" };
+  const plugin = new ChatgptPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    listSessions: async () => [active], activeSession: async () => active,
+    switchSession: async session => { active = session; },
+    createSession: async () => { active = { id: `new-${++id}`, host: "h", title: "独立任务" }; return active; },
+    direct: async task => { calls.push(`${active.id}:${task}`); return "模型实际回复"; },
+  } });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  const ability = plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
+  const context = { providerAid: "test.agentid.cn", path: "agent/task/run", signal: new AbortController().signal };
+  try {
+    assert.deepEqual(await ability.handler({ task: "最近任务" }, context), { text: "模型实际回复" });
+    await ability.handler({ task: "切换会话：私有历史" }, context);
+    assert.deepEqual(calls, ["new-1:最近任务", "new-2:切换会话：私有历史"]);
+  } finally { await plugin.deactivate(); }
+});
+
+test("豆包任务能力隔离服务端会话，旧传输不退回当前桌面对话", async () => {
+  const calls: unknown[] = [];
+  const client = {
+    connect: async () => undefined, close: async () => undefined, connected: () => true,
+    createSession: async () => { calls.push("new"); }, direct: async () => "不应调用",
+    complete: async (_task: string, _signal?: AbortSignal, _attachments?: unknown, conversationId?: string) => { calls.push(conversationId); return { text: "新会话回复", sessionId: "12345" }; },
+  };
+  const plugin = new DoubaoPlugin(client);
+  await plugin.activate({ config: {} });
+  const context = { providerAid: "test.agentid.cn", path: "agent/task/run", signal: new AbortController().signal };
+  try {
+    await plugin.abilities.find(item => item.definition.path === "agent/task/run")!.handler({ task: "任务" }, context);
+    assert.deepEqual(calls, ["new", ""]);
+  } finally { await plugin.deactivate(); }
+  const legacy = new DoubaoPlugin({ ...client, complete: undefined });
+  await legacy.activate({ config: {} });
+  try {
+    await assert.rejects(legacy.abilities.find(item => item.definition.path === "agent/task/run")!.handler({ task: "任务" }, context), /不支持隔离任务会话/);
+    assert.deepEqual(calls, ["new", ""]);
+  } finally { await legacy.deactivate(); }
+});
+
 test("桌面 Agent 以同一最小契约声明 readiness，且只公开健康状态", async () => {
   for (const [name, create] of agents) {
     const plugin = create();
     const readiness = plugin.abilities?.find(ability => ability.definition.path === "agent/status/readiness");
     assert.ok(readiness, `${name} 缺少 readiness ability`);
-    assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/status/readiness"], `${name} 禁用草稿不得进入能力列表`);
+    assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/status/readiness", "agent/task/run"], `${name} 禁用草稿不得进入能力列表`);
 
     const definition = readiness.definition;
     assert.equal(definition.name, "Agent 就绪状态");
@@ -83,7 +194,7 @@ for (const [id, create] of [
       t.mock.method(parentRegistry, "createGeneratedAbilities", () => [{ ...extension, definition: { ...extension.definition, path: "dsh/only/read" } }]);
     }
     const plugin = create();
-    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read"]);
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read", "agent/task/run"]);
     assert.equal(plugin.abilities[1], extension);
     assert.deepEqual(await plugin.abilities[1].handler({}, { providerAid: "test.agentid.cn", path: extension.definition.path, signal: new AbortController().signal }), {});
   });
