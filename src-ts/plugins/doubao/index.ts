@@ -22,7 +22,7 @@ export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOC
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.48",
+  version: "1.0.49",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",

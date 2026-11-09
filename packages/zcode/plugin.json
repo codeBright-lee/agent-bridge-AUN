@@ -1,6 +1,6 @@
 {
   "id": "zcode",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "type": "agent",
   "displayName": "ZCode",
   "entry": "dist/src-ts/plugins/zcode/index.js",
