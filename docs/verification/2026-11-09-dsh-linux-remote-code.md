@@ -35,6 +35,17 @@ DSH v4 持久日志：`/home/lihui/.dsh/sessions/--home-lihui-dev-lih-agent_brid
 
 另用本机 `python3` 对保留的文件复跑，输出同为 `42`。测试文件和目录保留在主工作目录下供人工检查，没有加入功能分支提交。
 
+## 目标完成前复核
+
+继续目标时重新读取了原始 `result.json`、消息账本、DSH 压缩日志和实际代码文件，没有重新派发任务或重复批准：
+
+- 原始调用方、目标、request ID、operation ID 与上述记录一致；最终回包仍为 `ok: true`、`execution_state: completed`，随机标记和路径通过当前 `verifyCodeResult` 校验。
+- 日志 seq 27、38、45、50、52、56 分别证实目录切换、文件创建、真实运行、代码重读、cwd 查询及最终输出，工具均未报告错误。
+- 实际 `sum_demo.py` 的内容为设置 `a = 17`、`b = 25` 并执行 `print(a + b)`；再次独立运行得到 `42`。
+- 当前 DSH Chrome 健康状态为 `ready`，CDP 9232 已连接；AUN 管理状态仍为 `ownerVerified: true`、`published: true`，公开索引仍含 readiness 与 task 两项能力。
+
+因此“远程调用 dsh-linux、切换工作目录、编写并运行小代码”的目标已有完整证据。另一次 `.246` WorkBuddy readiness 的待确认请求不属于本目标，不能用它的 pending 状态否定或代替本次 DSH 结果。
+
 ## 范围与限制
 
 - 这次只验证已有 AUN Ability 的真实跨 Peer 发现和代码任务执行；没有发布 npm 包、部署插件或合并分支。
