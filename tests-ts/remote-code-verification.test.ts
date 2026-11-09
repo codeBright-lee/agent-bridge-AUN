@@ -24,4 +24,5 @@ test("远程代码验收检查随机标记、实际目录、文件位置和运�
   ]) assert.throws(() => verifyCodeResult(receipt({ ...evidence, ...override }), marker), /标记|目录|文件|输出/);
   assert.deepEqual(verifyCodeResult(receipt(), marker), evidence);
   assert.deepEqual(verifyCodeResult({ ...receipt(), result: { text: "执行结果：\n```json\n" + JSON.stringify(evidence) + "\n```" } }, marker), evidence);
+  assert.deepEqual(verifyCodeResult({ ...receipt(), result: { text: "json\n" + JSON.stringify(evidence) } }, marker), evidence);
 });

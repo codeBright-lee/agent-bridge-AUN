@@ -11,7 +11,7 @@ export function verifyCodeResult(receipt, marker) {
   assert.ok(receipt?.status === "completed" && receipt.response?.ok === true && receipt.response.execution_state === "completed", "尚未收到最终结构化成功结果");
   const text = receipt.result?.text;
   assert.equal(typeof text, "string", "最终结果缺少文字证据");
-  const json = text.match(/```(?:json)?\s*\n([\s\S]*?)\n```/)?.[1] ?? text;
+  const json = text.match(/```(?:json)?\s*\n([\s\S]*?)\n```/)?.[1] ?? text.trim().replace(/^json\s*\n/, "");
   let evidence;
   try { evidence = JSON.parse(json); } catch { throw new Error("最终结果不是结构化 JSON 证据"); }
   assert.equal(evidence?.marker, marker, "结果随机标记不匹配");
