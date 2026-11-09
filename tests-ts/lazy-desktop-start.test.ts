@@ -85,7 +85,7 @@ test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async (
   }
 });
 
-for (const failure of [new Error("DSH CDP /json HTTP 404"), Object.assign(new Error("fetch failed"), { cause: { code: "ECONNRESET" } })]) test(`DSH 默认端口被占用后切换端口并在重载后恢复：${failure.message}`, async () => {
+for (const failure of [new Error("DSH CDP /json HTTP 404"), ...["ECONNRESET", "UND_ERR_SOCKET"].map(code => Object.assign(new Error(code), { cause: { code } }))]) test(`DSH 默认端口被占用后切换端口并在重载后恢复：${failure.message}`, async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "dsh-cdp-port-"));
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });

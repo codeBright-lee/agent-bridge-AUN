@@ -15,7 +15,7 @@ import { DshDesktopSelection } from "./desktop-selection";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.31",
+  version: "1.0.32",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -326,7 +326,7 @@ export class DshPlugin {
     catch (error) {
       const details = errorDetails(error);
       const occupied = /DSH CDP \/json HTTP [45]\d{2}|未找到 DSH 桌面会话页/.test(details);
-      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !/ECONNREFUSED|ECONNRESET/.test(details) && !occupied) throw error;
+      if (this.autoStartAttempted || this.options.autoStart === false || this.context?.config.autoStart === false || this.options.client || !/ECONNREFUSED|ECONNRESET|UND_ERR_SOCKET/.test(details) && !occupied) throw error;
       this.autoStartAttempted = true;
       try { await this.startDesktop(error); }
       finally { this.autoStartAttempted = false; }
