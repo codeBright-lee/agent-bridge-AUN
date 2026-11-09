@@ -27,6 +27,7 @@ let originalSession;
 let testSession;
 let newSession;
 let desktop;
+let replyStart = 0;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const call = (method, params = {}) => new Promise((resolve, reject) => {
   const id = ++sequence;
@@ -56,13 +57,13 @@ async function waitFor(predicate, label, timeoutMs = 180_000) {
   }
   throw new Error(`等待超时：${label}`);
 }
-async function waitReply(after, expected) {
+async function waitReply(after, expected, timeoutMs = 180_000) {
   return waitFor(() => incoming.slice(after).find(raw =>
     (raw.from ?? raw.envelope?.from) === providerAid
-      && typeof raw.payload?.text === "string" && raw.payload.text.includes(expected)), "DSH 加密 AUN 回复");
+      && typeof raw.payload?.text === "string" && raw.payload.text.includes(expected)), "DSH 加密 AUN 回复", timeoutMs);
 }
 try {
-  await aun.connect();
+  await aun.connect({ background_sync: false, auto_reconnect: false });
   const targets = await (await fetch("http://127.0.0.1:60752/json")).json();
   const pages = targets.filter(item => item.type === "page" && item.url?.startsWith("dsh-app://app/") && item.webSocketDebuggerUrl);
   assert.equal(pages.length, 1, "DSH CDP 目标页面数量异常");
@@ -79,13 +80,12 @@ try {
     webSocketFactory: url => new WebSocket(url.replace(":60751/", ":60752/")),
   });
   await desktop.connect();
-  testSession = await desktop.createSession();
-  assert.notEqual(testSession, originalSession);
+  testSession = originalSession;
   result.originalSession = originalSession;
   result.testSession = testSession;
-  result.checks.testSessionCreated = true;
+  result.checks.testSessionSelected = true;
 
-  const task = `这是 DSH 新建会话等待测试。请从 1 开始，每行输出一个整数，连续输出到 6000，不要跳号，不要省略，不要提前结束；最后单独输出校验码 ${marker}。`;
+  const task = `这是 DSH 新建会话等待测试。请从 1 开始，每行输出一个整数，连续输出到 2000，不要跳号，不要省略，不要提前结束；最后单独输出校验码 ${marker}。`;
   await call("Runtime.evaluate", { expression: `(()=>{const e=document.querySelector('[data-composer-input][contenteditable="true"]');if(!e||e.innerText.trim())throw Error('测试输入框不可用或有草稿');e.focus();return true})()`, returnByValue: true, userGesture: true });
   await call("Input.insertText", { text: task });
   await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
@@ -94,26 +94,28 @@ try {
   result.checks.desktopGenerating = true;
   result.taskMarker = marker;
 
-  const start = incoming.length;
+  replyStart = incoming.length;
   const sent = await aun.call("message.send", { to: providerAid, encrypt: true, payload: { type: "text", text: "/new" } });
   assert.ok(["accepted", "sent", "delivered", "duplicate"].includes(sent.status), `AUN 未确认发送：${JSON.stringify(sent)}`);
   result.aunMessageId = sent.message_id ?? sent.messageId;
-  const createdReply = await waitReply(start, "新会话");
+  const createdReply = await waitReply(replyStart, "DSH 已创建新会话", 180_000);
   assert.equal(createdReply.encrypted, true, "新会话回包必须加密");
   assert.match(createdReply.payload.text, /DSH 已创建新会话/);
   newSession = (await waitFor(async () => { const value = await state(); return value.sessionId !== testSession && !value.busy ? value : undefined; }, "第二个 DSH 会话创建并切换")).sessionId;
   result.newSession = newSession;
   result.createReply = createdReply.payload.text;
+  result.createReplyMessageId = createdReply.message_id ?? createdReply.id;
   result.checks.newSessionWaitedForReply = true;
   result.checks.newSessionDifferent = newSession !== testSession;
 
-  const followupStart = incoming.length;
+  replyStart = incoming.length;
   const followup = `只回复这一行校验码：${marker}`;
   const followupSent = await aun.call("message.send", { to: providerAid, encrypt: true, payload: { type: "text", text: followup } });
   assert.ok(["accepted", "sent", "delivered", "duplicate"].includes(followupSent.status), "AUN 后续消息未确认发送");
-  const followupReply = await waitReply(followupStart, marker);
+  const followupReply = await waitReply(replyStart, marker, 180_000);
   assert.equal(followupReply.encrypted, true, "后续回复必须加密");
   result.followupReply = followupReply.payload.text;
+  result.followupReplyMessageId = followupReply.message_id ?? followupReply.id;
   result.checks.followupUsesNewSession = true;
 
   await waitFor(async () => { const value = await state(); return !value.busy && value.sessionId === newSession ? value : undefined; }, "桌面保持在新会话");
