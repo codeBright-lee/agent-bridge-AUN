@@ -16,13 +16,13 @@
 
 ## 二、授权和真机调用
 
-- [x] 检查真实运行状态：DSH Chrome 候选已注册任务能力，CDP 在线且输入框无草稿；当前无发布选择、无 Owner 验证记录。
-- [x] 经正式管理 API 重新向 `lihui7.agentid.cn` 发出 Owner 验证请求；等待真实回复，不伪造持久验证。
-- [ ] Owner 验证成功后，通过管理 API 明确发布 `agent/status/readiness` 与 `agent/task/run`，核对 FS 和在线契约。
+- [x] 检查真实运行状态：DSH Chrome 候选已注册任务能力；最初没有发布选择和 Owner 验证记录。
+- [x] 经正式管理 API 请求 Owner 验证；收到真实回复后，管理接口确认 `ownerVerified: true`。
+- [x] 通过管理 API 发布 `agent/status/readiness` 与 `agent/task/run`；核对 L1 FS 索引、两个 L3 定义和 Peer 在线 Discover。
 - [x] 本地构建、33 项专项测试及 `git diff --check` 通过后提交当前分支；脚本不作为运行时插件部署，也不发布 npm。
-- [ ] 使用 `devproj.agentid.cn` 发起远端任务，保留 call/operation ID；确认仅本次临时目录写入测试，并等待真实 handler 回包。
-- [ ] 检查 DSH 的实际工具执行、工作目录和文件内容；仅最终自然语言声称成功不足以验收。
-- [ ] 保存脱敏验收记录并提交分支，给出可人工复跑的一条命令。
+- [x] 使用 `devproj.agentid.cn` 发起远端任务，保留 request/call/operation ID；核对本次临时目录测试参数后批准，收到加密终态回包。
+- [x] 检查 DSH 持久日志中的目录切换、文件写入、代码重读和 Python 运行，以及保留文件的独立复跑结果。
+- [x] 保存脱敏验收记录并提交分支，给出可人工复跑的一条命令。
 
 ## 范围
 
@@ -36,4 +36,4 @@
 node scripts/verify-remote-code.mjs dsh-linux.agentid.cn
 ```
 
-脚本输出本机 `result.json` 和消息账本路径。未发布时明确失败；已提交但未批准时保留请求，不自动重发。`passed` 仅表示对端结构化报告符合本次测试的格式和预期，实际 cwd 变化及文件仍须从真实工具执行中复核。
+脚本输出本机 `result.json` 和消息账本路径。未发布时明确失败；已提交但未批准时保留请求，不自动重发。`passed` 仅表示对端结构化报告符合本次测试的格式和预期；本次另已核对 DSH v4 工具日志与实际文件，完整结果见[验收记录](../../verification/2026-11-09-dsh-linux-remote-code.md)。

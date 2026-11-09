@@ -1,38 +1,43 @@
-# dsh-linux 目录与代码测试进展
+# dsh-linux 远程目录与代码验收记录
 
-## 当前结论
+## 结论
 
-执行端已真实完成切换会话目录、写入并运行 Python。远程 Ability 尚未完成：`devproj.agentid.cn` 的真实发现返回空能力，当前 Provider 未发布任务接口，脚本已按预期停止，未改用普通聊天充当远程能力成功。
+`devproj.agentid.cn` 已经通过 AUN Ability 成功发现并调用 `dsh-linux.agentid.cn`。对端在新建的临时目录中切换工作目录、创建并重新读取 `sum_demo.py`，再用 Python 运行 `17 + 25`，返回值为 `42`。AUN 返回 `ok: true`、`execution_state: completed`；DSH 持久会话日志也记录了对应的真实工具执行。
 
-## 已提交产物
+## Ability 发布与发现
 
-- [计划及复跑命令](../superpowers/plans/2026-11-09-dsh-linux-remote-smoke.md)。
-- [独立远程验收脚本](../../scripts/verify-remote-code.mjs)，复用现有 Ability 客户端和加密消息账本。
-- [结果校验测试](../../tests-ts/remote-code-verification.test.ts)，包括待确认、错误标记、错误 cwd、错误文件位置和错误输出不能通过。
-- `npm run build`、33 项专项测试、脚本语法和帮助入口、`git diff --check` 通过。只增加独立验收脚本，无运行时包更新，未发布或部署插件。
+- 目标 AID：`dsh-linux.agentid.cn`，绑定 `dsh-chrome`，版本 `1.0.5-verify.20261106.6a2f4c7`。
+- Owner 验证后，管理接口显示 `ownerVerified: true`、`published: true`，选择了 `agent/status/readiness` 与 `agent/task/run`。
+- `https://dsh-linux.agentid.cn/.well-known/ability/index.json` 返回 HTTP 200；通用 Peer 的在线 Discover 也返回这两个 Ability。
+- 两个 `detail_ref` 均返回 HTTP 200，L1 索引与 L3 定义的 `definition_id`、路径一致。
 
-## 真实本地执行预检
+## 真实远程调用
 
-路径为 `本机管理 HTTP → PluginManager → DSH Chrome → 真实 DSH 模型和工具`，并非远程 AUN Ability，不能替代后者验收。
+- 调用方：`devproj.agentid.cn`；目标：`dsh-linux.agentid.cn`。
+- Ability：`agent/task/run`；请求 ID：`c-cabb7eee-57ce-4d8d-97f5-200af3a188f4`；operation ID：`op-dd54d286-37c2-4aed-bea1-9fc042c3a987`。
+- 请求进入 `pending_confirmation`。按本次测试范围核对其目标、调用方、Ability 路径和任务参数后，经管理接口批准；随后收到加密 AUN 终态回包，`ok: true`、`execution_state: completed`。
+- 返回证据：随机标记 `REMOTE_CODE_fe46b192-2c09-4cb8-a16e-a7e48362ee70`；工作目录 `/home/lihui/dev-lih/agent_bridge/mab-remote-code-test-20261109-144705`；文件位于同目录的 `sum_demo.py`；输出 `42`。
 
-DSH 会话：`session-6e8c2376-0c24-4479-9ab1-40b7c50171e6`。其真实 v4 持久日志中：
+脚本保存的完整结构化记录在 `/tmp/mab-ability-evidence-XjK4DK/result.json`，消息账本在同目录的 `requests.json`。它们不含测试身份口令。
 
-| 事件序号 | 证据 |
-| --- | --- |
-| 54–57 | `working_directory` 工具成功，并记录 `working-directory/change`：`/home/lihui/dev-lih/agent_bridge/mab-remote-code-4VXfEhdxf9` |
-| 65–66 | `write` 工具在上述目录创建 `sum_demo.py` |
-| 70–73 | `bash` 工具执行 `pwd; python3 sum_demo.py`，输出同一 cwd、`42`、`exit=0`，工具元数据 cwd 也一致 |
-| 77–80 | `read` 重新读取 12 行代码，`working_directory` 再次确认当前目录 |
-| 86 | `turn/end`，结束状态 `completed` |
+## DSH 工具日志与文件复核
 
-已独立检查真实文件内容并重新运行，输出 `42`。目录按测试要求保留，不纳入 Git 提交。
+DSH v4 持久日志：`/home/lihui/.dsh/sessions/--home-lihui-dev-lih-agent_bridge--/session-8edb2520-b3af-455f-ba5e-3ebad6bd7ec7/session.v4.jsonl.zstd`。
 
-预检发现系统 `/tmp` 在各次沙箱工具调用间不保留。DSH 改为使用工作区内新建临时目录后完成，脚本提示也同步限定使用可写工作区下的新目录。网页代码块的复制文本带 `json` 语言前缀，已增加回归并兼容；不接受普通“已经完成”文字作为结果。
+| 序号 | 真实事件 | 证据 |
+| --- | --- | --- |
+| 27 | `working-directory/change` | 会话 cwd 切换到本次新建目录 |
+| 38 | `write` 成功 | 在该目录创建 `sum_demo.py` |
+| 45 | `bash` 成功 | cwd 正确，Python 输出 `42` |
+| 50 | `read` 成功 | 重新读取该目录中的代码文件 |
+| 52 | `working_directory` 成功 | 再次确认会话 cwd |
+| 56 | `bash` 成功 | 再次报告实际 cwd、文件路径和输出 `42` |
 
-## 远程调用阻塞证据
+另用本机 `python3` 对保留的文件复跑，输出同为 `42`。测试文件和目录保留在主工作目录下供人工检查，没有加入功能分支提交。
 
-独立 Peer：`devproj.agentid.cn`；目标：`dsh-linux.agentid.cn`。脚本真实结果保存在 `/tmp/mab-ability-evidence-Uik7pW/result.json` 和同目录 `requests.json`：两个 FS 索引不存在，在线发现合法回包但无能力，最终退出码 1，错误为“目标尚未发布 agent/task/run”。尚无业务调用 operation ID，没有执行远程代码任务。
+## 范围与限制
 
-当前 Provider 已注册 `agent/status/readiness`、`agent/task/run`，但 `selected: []`、`published: false`、`ownerVerified: false`。已于本次会话通过正式 API 重新向 `lihui7.agentid.cn` 发出 Owner 验证通知；仍等待真实 Owner 回复后，由管理 API 明确发布并批准本次小型测试。
-
-不能通过手改验证记录、代替 Owner 发回复或改发聊天绕过这个阻塞。后续须取得同一次 AUN 任务的最终成功回包，并核对该次任务的 cwd 变化、实际代码文件和工具执行，再将远程验收标为完成。
+- 这次只验证已有 AUN Ability 的真实跨 Peer 发现和代码任务执行；没有发布 npm 包、部署插件或合并分支。
+- `agent/task/run` 的定义允许使用目标 Agent 的工具、文件和网络，因此每次调用仍需要 Owner 明确批准。本次任务只获准在新建临时目录中执行简单加法代码。
+- 调用期间本机 AUN SDK 另打印一条 `ownership task database recovery is unavailable` 后台警告；它没有阻止本次加密请求和结果回投。本轮未进一步排查该后台恢复问题。
+- 本次验证证明该 DSH 实例可被通用 Peer 发现和调用，不代表所有主机、所有 Agent 或所有 Ability 均已启用。
