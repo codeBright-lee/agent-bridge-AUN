@@ -14,7 +14,7 @@
 
 ## 配置
 
-默认调试端口为 `9226`，可在插件配置中用 `cdpPort` 修改。`timeoutMs` 默认 `240000`，表示等待回复的毫秒数。`sessionsRoot` 默认读取 `DSH_HOME/sessions`，未设置 `DSH_HOME` 时读取 `%USERPROFILE%\\.dsh\\sessions`。
+首选调试端口为 `9226`，可在插件配置中用 `cdpPort` 修改。自动启动时若首选端口被其他程序占用，插件会让系统分配空闲端口，并同步给桌面和 CDP 客户端；ABWeb 健康状态及启动日志显示实际端口。实际端口保存在插件数据目录的 `desktop-cdp.json`，重载后继续使用；修改首选端口后不再复用旧记录。`timeoutMs` 默认 `240000`，表示等待回复的毫秒数。`sessionsRoot` 默认读取 `DSH_HOME/sessions`，未设置 `DSH_HOME` 时读取 `%USERPROFILE%\\.dsh\\sessions`。
 
 普通聊天通过 CDP 发送，`executablePath` 可指定自动启动的桌面程序，不读取 `patchPath`。个人助理的独立模型入口沿用原有 headless CLI；模型映射保存在插件数据目录中，与桌面聊天会话分开。两条路径共用请求队列，普通聊天不会在 CDP 失败后回退 CLI。
 

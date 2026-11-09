@@ -1,0 +1,196 @@
+{
+  "date": "2026-11-09",
+  "branch": "feature/dsh-ts-bridge",
+  "mergedMain": "0c716bd",
+  "deployment": {
+    "sourceCommit": "3351b68eceaf20b6ab4878761d8f226ec2bc54b7",
+    "version": "1.0.32",
+    "status": "ready",
+    "sha256": "cd55a7c43775566211676f169c734c10c3a1e08af1a9b548843ea058b6378f9f",
+    "integrity": "sha512-bWiAEm5zL/Cb+739ANLGhHrP2BVGgZHhr+XBf58CmDjPubYtoEO52R1INfHEEuh7EoTuDx7Y21N1WL8HeFrHwg==",
+    "backup": "C:\\Users\\molian\\AppData\\Local\\Temp\\dsh-before-1.0.32-20261109180021",
+    "filesMatched": 18,
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 51834,
+        "connected": true
+      }
+    },
+    "at": "2026-11-09T10:00:31.543Z"
+  },
+  "localTests": {
+    "full": {
+      "passed": 1481,
+      "failed": 0,
+      "skipped": 7
+    },
+    "portRegression": {
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0
+    },
+    "precheck": "npm 10.9.7，打包预检通过，隔离安装和配置 schema 编译通过"
+  },
+  "peer": {
+    "startedAt": "2026-11-09T10:00:39.819Z",
+    "finishedAt": "2026-11-09T10:01:06.661Z",
+    "thread": "dsh-port-2c141aa6-e6d4-4229-92de-49f9eec27d96",
+    "peer": "devproj.agentid.cn",
+    "target": "dshfor246.agentid.cn",
+    "passed": true,
+    "steps": [
+      {
+        "label": "首选端口被占用时使用动态端口",
+        "messageId": "m-8ea9505837a44451aa86ad49441f418c",
+        "marker": "DSH_PORT_999ad1e9-8e52-427e-9e50-720a7ca0b411",
+        "reply": "DSH_PORT_999ad1e9-8e52-427e-9e50-720a7ca0b411",
+        "encrypted": true,
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 51834,
+            "connected": true
+          }
+        },
+        "sessionId": "session-ddd3d6aa-c663-4f51-bbe3-c1af34224613",
+        "visible": true
+      },
+      {
+        "label": "用户关闭桌面后由 AUN 入站按需启动",
+        "messageId": "m-9d4070c64c504429a7cf9340b76e68f6",
+        "marker": "DSH_PORT_a31d5a0d-89af-4053-bc74-786a1441d67b",
+        "reply": "DSH_PORT_a31d5a0d-89af-4053-bc74-786a1441d67b",
+        "encrypted": true,
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 57663,
+            "connected": true
+          }
+        },
+        "sessionId": "session-ddd3d6aa-c663-4f51-bbe3-c1af34224613",
+        "visible": true
+      },
+      {
+        "label": "插件重载后继续通过动态端口收发",
+        "messageId": "m-b32a9db9161b4b5f821b6768e659371c",
+        "marker": "DSH_PORT_826c3626-f572-4af0-a7e7-61027b3bf246",
+        "reply": "DSH_PORT_826c3626-f572-4af0-a7e7-61027b3bf246",
+        "encrypted": true,
+        "health": {
+          "status": "ready",
+          "details": {
+            "transport": "cdp",
+            "port": 60751,
+            "connected": true
+          }
+        },
+        "sessionId": "session-ddd3d6aa-c663-4f51-bbe3-c1af34224613",
+        "visible": true
+      }
+    ]
+  },
+  "freshInstance": {
+    "version": "1.0.32",
+    "freshInstanceConnected": true,
+    "autoStart": false,
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 60751,
+        "connected": true
+      }
+    },
+    "saved": {
+      "preferredPort": 9226,
+      "port": 60751
+    }
+  },
+  "cleanup": {
+    "fixtureStopped": true,
+    "fixtureFilesRemoved": true,
+    "portRecord": {
+      "preferredPort": 9226,
+      "port": 60751
+    },
+    "desktop": {
+      "ProcessId": 6928,
+      "ParentProcessId": 10028,
+      "CommandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe\" --remote-debugging-address=127.0.0.1 --remote-debugging-port=60751"
+    },
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "cdp",
+        "port": 60751,
+        "connected": true
+      }
+    },
+    "at": "2026-11-09T10:02:10.251Z"
+  },
+  "logs": [
+    {
+      "time": "2026-11-09T10:01:03.274Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH 桌面 CDP 已连接",
+      "fields": {
+        "port": 60751
+      }
+    },
+    {
+      "time": "2026-11-09T10:00:58.494Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH CDP 端口不可用，正在启动带调试参数的桌面",
+      "fields": {
+        "executable": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe",
+        "port": 60751
+      }
+    },
+    {
+      "time": "2026-11-09T10:00:58.491Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH 默认 CDP 端口不可用，已切换空闲端口",
+      "fields": {
+        "preferredPort": 9226,
+        "port": 60751
+      }
+    },
+    {
+      "time": "2026-11-09T10:00:54.285Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH 桌面 CDP 自动恢复成功",
+      "fields": {
+        "port": 57663
+      }
+    },
+    {
+      "time": "2026-11-09T10:00:49.264Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH CDP 端口不可用，正在启动带调试参数的桌面",
+      "fields": {
+        "executable": "C:\\Users\\molian\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe",
+        "port": 57663
+      }
+    },
+    {
+      "time": "2026-11-09T10:00:49.262Z",
+      "level": "info",
+      "source": "dsh",
+      "message": "DSH 默认 CDP 端口不可用，已切换空闲端口",
+      "fields": {
+        "preferredPort": 9226,
+        "port": 57663
+      }
+    }
+  ]
+}

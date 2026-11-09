@@ -11,6 +11,7 @@ type Pending = { resolve(value: any): void; reject(error: Error): void };
 export type DshDeliveryState = { cwd: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }> };
 export interface DshDesktopClient {
   connect(): Promise<void>;
+  setPort?(port: number): void;
   close(): void;
   connected(): boolean;
   activeSession(): Promise<string>;
@@ -63,7 +64,7 @@ function sleep(ms: number): Promise<void> { return new Promise(resolve => setTim
 function normalize(value: string): string { return value.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " ").trim(); }
 
 export class DshCdpClient implements DshDesktopClient {
-  private readonly port: number;
+  private port: number;
   private readonly pageUrlPrefix: string;
   private readonly timeoutMs: number;
   private readonly connectionTimeoutMs: number;
@@ -83,6 +84,12 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   connected(): boolean { return this.socket?.readyState === 1; }
+
+  setPort(port: number): void {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("DSH CDP 端口无效");
+    if (this.port !== port) this.close();
+    this.port = port;
+  }
 
   async connect(): Promise<void> {
     if (this.connected()) return;

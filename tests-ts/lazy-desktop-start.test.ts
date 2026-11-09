@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DshPlugin } from "../src-ts/plugins/dsh";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import * as desktopLaunch from "../src-ts/plugins/desktop-launch";
@@ -79,6 +82,75 @@ test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async (
     for (const method of methods) method.mock.restore();
     launch.mock.restore(); running.mock.restore(); find.mock.restore(); connectedState.mock.restore(); connect.mock.restore();
     Object.defineProperty(process, "platform", platform);
+  }
+});
+
+for (const failure of [new Error("DSH CDP /json HTTP 404"), ...["ECONNRESET", "UND_ERR_SOCKET"].map(code => Object.assign(new Error(code), { cause: { code } }))]) test(`DSH 默认端口被占用后切换端口并在重载后恢复：${failure.message}`, async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "dsh-cdp-port-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  let connected = false;
+  let launches = 0;
+  let selectedPort = 9226;
+  const executable = "C:\\DeepSeek Harness.exe";
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
+    if (!connected) throw failure;
+  });
+  const connectedState = mock.method(DshCdpClient.prototype, "connected", () => connected);
+  const setPort = mock.method(DshCdpClient.prototype, "setPort", (port: number) => { selectedPort = port; });
+  const find = mock.method(desktopLaunch, "findWindowsExecutable", async () => executable);
+  const running = mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false);
+  const select = mock.method(desktopLaunch, "selectDesktopPort", async () => 9333);
+  const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    launches++;
+    assert.deepEqual(args[1], ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9333"]);
+    connected = true;
+    await args[3]();
+  });
+  const methods = [
+    ["activeSession", async () => "session-1"],
+    ["createSession", async () => "session-1"],
+    ["activateSession", async () => undefined],
+    ["complete", async () => ({ text: "DSH 回复" })],
+  ].map(([name, method]) => mock.method(DshCdpClient.prototype, name as keyof DshCdpClient, method as any));
+  let plugin = new DshPlugin();
+  try {
+    await plugin.activate({ config: {}, dataDir });
+    assert.equal((await plugin.health()).details?.port, 9333);
+    assert.equal(selectedPort, 9333);
+    assert.equal(launches, 1);
+    assert.equal(select.mock.callCount(), 1);
+    assert.deepEqual(JSON.parse(await readFile(join(dataDir, "desktop-cdp.json"), "utf8")), { preferredPort: 9226, port: 9333 });
+    await plugin.deactivate("reload", { preserveDesktop: true });
+    plugin = new DshPlugin();
+    await plugin.activate({ config: {}, dataDir });
+    assert.equal((await plugin.health()).details?.port, 9333);
+    assert.equal(launches, 1);
+  } finally {
+    await plugin.deactivate();
+    for (const method of methods) method.mock.restore();
+    launch.mock.restore(); select.mock.restore(); running.mock.restore(); find.mock.restore(); setPort.mock.restore(); connectedState.mock.restore(); connect.mock.restore();
+    Object.defineProperty(process, "platform", platform);
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("DSH 忽略配置已变化或无效的已保存端口", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "dsh-cdp-port-"));
+  const connect = mock.method(DshCdpClient.prototype, "connect", async () => undefined);
+  const connected = mock.method(DshCdpClient.prototype, "connected", () => true);
+  try {
+    for (const saved of ["{}", "无效数据", '{"preferredPort":9227,"port":9333}', '{"preferredPort":9226,"port":65536}', '{"preferredPort":9226,"port":"9333"}']) {
+      await writeFile(join(dataDir, "desktop-cdp.json"), saved);
+      const plugin = new DshPlugin();
+      try {
+        await plugin.activate({ config: {}, dataDir });
+        assert.equal((await plugin.health()).details?.port, 9226);
+      } finally { await plugin.deactivate(); }
+    }
+  } finally {
+    connected.mock.restore(); connect.mock.restore();
+    await rm(dataDir, { recursive: true, force: true });
   }
 });
 
