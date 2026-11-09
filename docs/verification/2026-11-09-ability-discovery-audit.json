@@ -1,0 +1,206 @@
+{
+  "startedAt": "2026-11-09T04:39:54.499Z",
+  "sourceAid": "devproj.agentid.cn",
+  "mocked": false,
+  "requests": [
+    {
+      "providerAid": "dsh-linux.agentid.cn",
+      "callId": "c-16e94db2-3e5c-4170-96dc-f5eb64718e6a",
+      "operationId": "op-3105bacb-351f-4b30-bcde-6491444ac93f",
+      "replies": [
+        {
+          "sender": "dsh-linux.agentid.cn",
+          "encrypted": true,
+          "senderDeviceId": "8268f83c-7430-42df-9439-cf2b5f33e43b",
+          "payload": {
+            "ability_path": "protocol/discover",
+            "call_id": "c-16e94db2-3e5c-4170-96dc-f5eb64718e6a",
+            "execution_state": "completed",
+            "ok": true,
+            "operation_id": "op-3105bacb-351f-4b30-bcde-6491444ac93f",
+            "result": {
+              "capabilities": [],
+              "spec_version": "aid-ability/2"
+            },
+            "role": "result",
+            "type": "ability"
+          }
+        }
+      ],
+      "delivery": {
+        "status": "delivered",
+        "messageId": "m-79b9bb8591624e1a9622750e8e8ab4ab"
+      }
+    },
+    {
+      "providerAid": "dshfor246.agentid.cn",
+      "callId": "c-1a0b3172-6f84-4059-8ed7-34df6683fc6c",
+      "operationId": "op-4f573f9c-ff71-4e55-89e9-6f6fee250879",
+      "replies": [
+        {
+          "sender": "dshfor246.agentid.cn",
+          "encrypted": true,
+          "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+          "payload": {
+            "ability_path": "protocol/discover",
+            "call_id": "c-1a0b3172-6f84-4059-8ed7-34df6683fc6c",
+            "execution_state": "completed",
+            "ok": true,
+            "operation_id": "op-4f573f9c-ff71-4e55-89e9-6f6fee250879",
+            "result": {
+              "capabilities": [
+                {
+                  "aggregation": "none",
+                  "allowed_modes": [
+                    "explicit"
+                  ],
+                  "auth_required": true,
+                  "dedupe_retention_seconds": 3600,
+                  "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+                  "effects": [
+                    "state.read"
+                  ],
+                  "idempotency": "keyed",
+                  "name": "Agent 就绪状态",
+                  "params_schema": {
+                    "additionalProperties": false,
+                    "properties": {},
+                    "type": "object"
+                  },
+                  "path": "agent/status/readiness",
+                  "require_confirm": true,
+                  "result_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "enum": [
+                          "ready",
+                          "degraded",
+                          "failed"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "summary": "读取 Agent 当前是否就绪。"
+                }
+              ],
+              "spec_version": "aid-ability/2"
+            },
+            "role": "result",
+            "type": "ability"
+          }
+        }
+      ],
+      "delivery": {
+        "status": "delivered",
+        "messageId": "m-13a9eb850ea24fa59c7b4233bc4a8207"
+      }
+    },
+    {
+      "providerAid": "209530905.agentid.cn",
+      "callId": "c-2af0f9da-ca64-4951-9243-ab36870270b2",
+      "operationId": "op-c3dad56e-de14-427e-91b2-1fe478a4dde7",
+      "replies": [
+        {
+          "sender": "209530905.agentid.cn",
+          "encrypted": true,
+          "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+          "payload": {
+            "ability_path": "protocol/discover",
+            "call_id": "c-2af0f9da-ca64-4951-9243-ab36870270b2",
+            "execution_state": "completed",
+            "ok": true,
+            "operation_id": "op-c3dad56e-de14-427e-91b2-1fe478a4dde7",
+            "result": {
+              "capabilities": [
+                {
+                  "aggregation": "none",
+                  "allowed_modes": [
+                    "explicit"
+                  ],
+                  "auth_required": true,
+                  "dedupe_retention_seconds": 3600,
+                  "definition_id": "1f3606051f876716610e65d42eee7a83b1dd315055f8d03c479d94d680f641d6",
+                  "effects": [
+                    "state.read"
+                  ],
+                  "idempotency": "keyed",
+                  "name": "Agent 就绪状态",
+                  "params_schema": {
+                    "additionalProperties": false,
+                    "properties": {},
+                    "type": "object"
+                  },
+                  "path": "agent/status/readiness",
+                  "require_confirm": true,
+                  "result_schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "enum": [
+                          "ready",
+                          "degraded",
+                          "failed"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "summary": "读取 Agent 当前是否就绪。"
+                }
+              ],
+              "spec_version": "aid-ability/2"
+            },
+            "role": "result",
+            "type": "ability"
+          }
+        }
+      ],
+      "delivery": {
+        "status": "delivered",
+        "messageId": "m-a53981e09b03445e9f0818cc191ee769"
+      }
+    }
+  ],
+  "finishedAt": "2026-11-09T04:40:03.639Z",
+  "referenceCommits": {
+    "kite": "fc31bfd810080b6e6027718d6273c79eeafd1f25",
+    "evolcore": "c2bbad46f2f69ca678a3a346fb143c272ddad615",
+    "mab": "9f3b46c97078028cad6e5092a5db0e56b8807468"
+  },
+  "verificationBoundary": "仅做只读协议发现；未执行业务能力、未代替 Owner 批准、未修改远端配置。",
+  "referenceParserChecks": {
+    "evolcoreParseMabPublicIndex": {
+      "accepted": true,
+      "paths": [
+        "agent/status/readiness",
+        "agent/task/run"
+      ]
+    },
+    "evolcoreParseReadinessDefinition": {
+      "accepted": true
+    },
+    "evolcoreParseTaskDefinition": {
+      "accepted": false,
+      "code": "contract_invalid",
+      "reason": "unsupported schema keyword: pattern"
+    },
+    "paReadV1IndexAtAbilityPath": {
+      "accepted": false,
+      "reason": "能力索引缺少 abilities 列表"
+    },
+    "evolcoreAccumulateLiveDiscoverReplies": {
+      "accepted": false,
+      "reason": "真机回包缺少 result.protocol；能力条目还缺少 release_id/detail_ref"
+    }
+  }
+}
