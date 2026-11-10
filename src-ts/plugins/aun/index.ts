@@ -982,7 +982,7 @@ export class AunPlugin implements Plugin {
             if ((this.abilityRevisions.get(confirmed.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(confirmed.providerAid) || !this.clients.has(confirmed.providerAid) || this.bindings[confirmed.providerAid] !== pluginId || this.abilityOwners[confirmed.providerAid] !== confirmed.executionTarget.ownerAid || (context.pluginVersion?.(pluginId) ?? "") !== confirmed.executionTarget.pluginVersion || context.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[confirmed.providerAid]?.includes(confirmed.path) || this.abilityLedgers[confirmed.providerAid]?.[confirmed.path]?.definition_id !== confirmed.definitionId || (rules.length && !rules.includes("*") && !rules.includes(confirmed.authenticatedCaller))) throw Object.assign(new Error("Provider 发布、Owner policy 或执行目标已改变，本次能力没有执行"), { code: "provider_invalidated" });
             handlerAuthorized = true;
           };
-          const value = await context.callPluginAbility!(String(entry.executionTarget.pluginId), entry.path, entry.params, { providerAid: entry.providerAid, expiresAt: entry.expiresAt, beforeStart });
+          const value = await context.callPluginAbility!(String(entry.executionTarget.pluginId), entry.path, entry.params, { providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, expiresAt: entry.expiresAt, beforeStart });
           result = { type: "ability", role: "result", ok: true, execution_state: "completed", result: value }; state = "succeeded";
         }
       } catch (error) {

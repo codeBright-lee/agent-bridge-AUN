@@ -54,6 +54,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
   let actor = true;
   let sessionId = "管理会话甲";
   let executions = 0;
+  const invokedCallerAids: Array<string | undefined> = [];
   let failSend = false;
   let failOwnerNotice = false;
   let ownerNoticeStatus = "delivered";
@@ -105,6 +106,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
         assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
         if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
         invocation.beforeStart?.();
+        invokedCallerAids.push(invocation.callerAid);
         executions++; return handler();
       }, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} },
     } as any);
@@ -119,7 +121,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     return response;
   };
   return {
-    root, plugin, sent, warnings, storage, http, executions: () => executions, chats: () => chats,
+    root, plugin, sent, warnings, storage, http, invokedCallerAids, executions: () => executions, chats: () => chats,
     call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
     receive: (value: unknown) => receive(value),
     ownerCommand: (text: string, threadId = "", overrides: Record<string, unknown> = {}) => receive({ from: ownerAid, to: providerAid, encrypted: true, payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) }, ...overrides }),
@@ -496,6 +498,23 @@ test("持久 Owner 验证仍要求有效管理会话逐次批准，结果持久�
     assert.equal(state.sent.at(-1)?.payload.call_id, "重投一");
     assert.deepEqual(state.sent.at(-1)?.payload.result, { status: "ready" });
     assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("AUN 从认证信封保存调用者，重载后仍向能力传递账本身份", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.receive({ encrypted: true, envelope: { from: callerAid, to: providerAid }, payload: {
+      type: "ability", role: "call", call_id: "信封调用", operation_id: "信封操作", ability_path: definition.path,
+      definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60,
+    } });
+    const [entry] = await state.pending();
+    assert.equal(entry.authenticatedCaller, callerAid);
+    await state.restart();
+    assert.equal((await state.confirm(entry)).statusCode, 200);
+    assert.equal(state.executions(), 1);
+    assert.deepEqual(state.invokedCallerAids, [callerAid]);
   } finally { await state.close(); }
 });
 

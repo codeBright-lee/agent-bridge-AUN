@@ -54,7 +54,7 @@ export interface PluginAbilityDefinition {
   aggregation: "none";
   dedupe_retention_seconds: number;
 }
-export interface PluginAbilityInvocation { providerAid: string; path: string; signal: AbortSignal; }
+export interface PluginAbilityInvocation { providerAid: string; callerAid?: string; path: string; signal: AbortSignal; }
 export interface PluginAbility { definition: PluginAbilityDefinition; handler(params: unknown, context: PluginAbilityInvocation): Promise<unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
 export interface ModelProviderRequest { prompt: string; sessionId: string; timeoutMs: number; signal: AbortSignal; }
@@ -94,7 +94,7 @@ export interface PluginContext {
   /** AUN 专用：仅读取当前 Provider AID 已绑定 Agent 的契约，不返回 handler。 */
   readonly listPluginAbilities?: (id: string, providerAid?: string) => Promise<PluginAbilityDefinition[]>;
   /** AUN 专用：按精确 path 调用已绑定 Agent 的 handler。 */
-  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; expiresAt?: number; beforeStart?: () => void }) => Promise<unknown>;
+  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void }) => Promise<unknown>;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }
