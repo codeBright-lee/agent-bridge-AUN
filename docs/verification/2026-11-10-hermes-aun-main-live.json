@@ -1,0 +1,81 @@
+{
+  "self": "devproj.agentid.cn",
+  "to": "hms246.agentid.cn",
+  "version": "1.0.2",
+  "aunVersion": "1.0.50",
+  "sourceCommit": "65b53c0",
+  "steps": [
+    {
+      "kind": "file",
+      "filename": "Hermes中文文件验收.txt",
+      "request": "请读取这个附件文件，原样回复文件中的英文标记和中文内容，不要只报告文件名。",
+      "send": {
+        "ok": true,
+        "message_id": "m-c80c4f8cbca848fe8d9d5840156d7c01",
+        "status": "delivered"
+      },
+      "reply": {
+        "messageId": "m-7fd33b5f3945492599339fdf8185d846",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "这是中文文件传输验收。\n文件标记：HERMES_FILE_1794283750810\n中文内容：春风送暖，文件可读。",
+          "type": "text"
+        }
+      }
+    },
+    {
+      "kind": "image",
+      "filename": "Hermes中文图片验收.png",
+      "request": "请查看这个附件图片，用中文说明左边方块与右边方块各是什么颜色，并抄写底部英文及数字。",
+      "send": {
+        "ok": true,
+        "message_id": "m-37b0cd678efe4b99888bb375f8383955",
+        "status": "delivered"
+      },
+      "reply": {
+        "messageId": "m-6515bbb7cb48450d9c7ae6c6576ecaf0",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "左边方块：红色\n右边方块：蓝色\n\n底部文字：HERMES IMAGE 2846",
+          "type": "text"
+        }
+      }
+    },
+    {
+      "kind": "encoding",
+      "request": "请只原样回复：中文编码验收通过📎",
+      "thread": "hermes-encoding-fc007b41-ffdc-41cb-9163-2302407a48fe",
+      "reply": {
+        "messageId": "m-89c3a283d05f4b9181d46eb2dab2ed35",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "中文编码验收通过📎",
+          "thread_id": "hermes-encoding-fc007b41-ffdc-41cb-9163-2302407a48fe",
+          "type": "text"
+        }
+      }
+    },
+    {
+      "kind": "resume",
+      "thread": "hermes-encoding-fc007b41-ffdc-41cb-9163-2302407a48fe",
+      "reply": {
+        "messageId": "m-88d526988b22488bbacae3d61c2bfab3",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "请只原样回复：中文编码验收通过📎",
+          "thread_id": "hermes-encoding-fc007b41-ffdc-41cb-9163-2302407a48fe",
+          "type": "text"
+        }
+      }
+    }
+  ],
+  "success": true
+}

@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "packages": [
+    {
+      "name": "agent-bridge-hermes",
+      "version": "1.0.2",
+      "latest": "1.0.2",
+      "integrity": "sha512-4PEpbYAqQJkcIO742JK+8jFhmF+TCzvYMHbP0pRXngZPS0aTvG8VUM/4VCp89tShB2pLAatV8Km+2pLKmiU47Q==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-hermes/-/agent-bridge-hermes-1.0.2.tgz"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.50",
+      "latest": "1.0.50",
+      "integrity": "sha512-xrnppdLbPelCrdPBwKjWcJF0As7J1b2j+v85NqdKvAgd9+72D6Q+Op2LlTyTerV6ixJHgnJswocnqG3TV1stvA==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.50.tgz"
+    }
+  ]
+}

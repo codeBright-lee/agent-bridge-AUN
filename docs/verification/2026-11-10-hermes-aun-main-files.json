@@ -1,0 +1,65 @@
+{
+  "success": true,
+  "sourceCommit": "65b53c0",
+  "checks": [
+    {
+      "id": "hermes",
+      "version": "1.0.2",
+      "verifiedFiles": 11,
+      "filesMatch": true,
+      "health": {
+        "status": "ready",
+        "details": {
+          "transport": "hermes-gateway"
+        }
+      }
+    },
+    {
+      "id": "aun",
+      "version": "1.0.50",
+      "verifiedFiles": 29,
+      "filesMatch": true,
+      "health": {
+        "status": "ready",
+        "message": "已连接",
+        "details": {
+          "aid": "hms246.agentid.cn",
+          "connected": true,
+          "aids": [
+            "dshfor246.agentid.cn",
+            "pa246.agentid.cn",
+            "qw246.agentid.cn",
+            "doubao246.agentid.cn",
+            "zcode246.agentid.cn",
+            "wkbdy246fst.agentid.cn",
+            "hms246.agentid.cn"
+          ],
+          "identities": [
+            "209530905.agentid.cn",
+            "doubao246.agentid.cn",
+            "dshfor246.agentid.cn",
+            "ec84036.agentid.cn",
+            "hms246.agentid.cn",
+            "pa246.agentid.cn",
+            "qw246.agentid.cn",
+            "sdk31-246-100932.agentid.cn",
+            "wkbdy246fst.agentid.cn",
+            "zcode246.agentid.cn"
+          ],
+          "bindings": {
+            "dshfor246.agentid.cn": "dsh",
+            "pa246.agentid.cn": "personal-assistant",
+            "qw246.agentid.cn": "qwenwork",
+            "doubao246.agentid.cn": "doubao",
+            "zcode246.agentid.cn": "zcode",
+            "wkbdy246fst.agentid.cn": "workbuddy",
+            "hms246.agentid.cn": "hermes"
+          },
+          "ownerWatchAids": [],
+          "ownedProfileSync": "ready",
+          "ownedProfilePending": 0
+        }
+      }
+    }
+  ]
+}
