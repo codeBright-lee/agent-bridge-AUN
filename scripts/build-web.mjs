@@ -16,3 +16,5 @@ for (const id of ["aun", "feishu"]) {
 }
 await cp("src-ts/headless-account.patch.yml", "dist/src-ts/headless-account.patch.yml");
 await chmod("dist/src-ts/cli.js", 0o755);
+
+await cp("src-ts/plugins/hermes/gateway-client.py", "dist/src-ts/plugins/hermes/gateway-client.py");

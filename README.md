@@ -179,3 +179,5 @@ mab feishu unbind cli_你的应用ID
 ### 本地 CLI Agent
 
 新增两个独立插件：`agent-bridge-codex-cli`（Codex CLI）与 `agent-bridge-claude-cli`（Claude Code CLI），随核心默认打包。支持在 abweb 配置、启停及通过通道关联 AID，沿用本机 CLI 的登录和默认模型。详见 [本地 CLI 插件使用说明](docs/local-cli-agents.md)。
+
+Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README.md)。

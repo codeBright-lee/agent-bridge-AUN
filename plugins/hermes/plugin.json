@@ -1,0 +1,14 @@
+{
+  "id": "hermes",
+  "version": "1.0.0",
+  "displayName": "Hermes Desktop",
+  "type": "agent",
+  "entry": "dist/src-ts/plugins/hermes/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json"
+}

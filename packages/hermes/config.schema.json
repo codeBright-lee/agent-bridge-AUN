@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "aid": {
+      "type": "string",
+      "description": "关联的 AID"
+    },
+    "hermesHome": {
+      "type": "string",
+      "description": "Hermes 安装根目录，默认使用当前用户官方安装目录"
+    },
+    "pythonPath": {
+      "type": "string",
+      "description": "Python 可执行文件，默认优先使用 Hermes 自带版本"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1200000,
+      "description": "等待回复的毫秒数；超时不终止桌面任务"
+    }
+  },
+  "additionalProperties": false
+}

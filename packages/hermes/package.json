@@ -1,0 +1,32 @@
+{
+  "name": "agent-bridge-hermes",
+  "version": "1.0.0",
+  "description": "mu-agent-bridge 的 Hermes 桌面原生网关插件。",
+  "keywords": [
+    "mu-agent-bridge-plugin",
+    "mu-agent-bridge-agent"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git",
+    "directory": "packages/hermes"
+  },
+  "main": "dist/src-ts/plugins/hermes/index.js",
+  "files": [
+    "dist/",
+    "plugin.json",
+    "config.schema.json",
+    "README.md"
+  ],
+  "agentBridge": {
+    "plugin": "./plugin.json",
+    "type": "agent"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
