@@ -24,6 +24,8 @@
 
 当前源码声明 `agent/task/run`、`agent/task/recent`、`agent/task/read`、`agent/task/switch` 和 `agent/task/new`。原生 CDP 的 `run` 接受 `{"task":"需要执行的自然语言任务"}`，未选择任务时独立新建；`switch` 或 `new` 成功后，同一 Provider 与已认证 Peer 的后续 `run` 续聊并返回 `text`、`sessionId`，重载清除选择。切换前后核对真实活动 ID，目标不存在时不新建替代任务。
 
+任务身份来自唯一可见编辑器的原生 `chatId`、`subChatId`，并经当前账号 scope 查询验证；URL 和“新任务”外观不能证明身份。切换到其他任务需要该任务已加载的唯一原生侧栏入口；入口缺失或不唯一时明确拒绝，不改写 URL 或猜测目标。
+
 尚未分配原生 ID 的空白页返回 `qwenwork-pending:` 临时句柄，首轮 `run` 后更新为原生 ID；页面状态变化后失效，`read` 不接受临时句柄。relay 中继及仅有 direct 接口的 CLI 客户端明确不支持四项管理能力，`run` 保留原文字契约，不声称返回本地原生会话 ID。
 
 需在 AUN 中验证 Provider 的 Owner、选择发布并逐次确认执行；升级不会自动公开。任务按目标 Agent 的权限执行，Ability 仅交付文字，附件会明确提示尚未交付。参数和契约见仓库[桌面 Agent Ability 使用说明](../../docs/desktop-agent-ability.md)。

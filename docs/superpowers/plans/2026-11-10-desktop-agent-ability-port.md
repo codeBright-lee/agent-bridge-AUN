@@ -84,6 +84,7 @@
 ### 任务 7: 集成验证与提交
 
 - [x] 运行相关专项测试、完整 `npm test`、`npm run build:packages` 和 `git diff --check`。
-- [ ] 提交中文说明：`移植桌面 Agent 任务管理 Ability`。
-- [ ] 提交后在 `.246` 加载实际插件，完成至少一个 WorkBuddy 或 ChatGPT 的 recent → switch/new → run 闭环；失败时保留证据并停止发布。
+- [x] 提交中文说明：`移植桌面 Agent 任务管理 Ability`（`845865b`）；真机 Slate 原生输入修复另见 `90afc9d`。
+- [x] 提交后在 `.246` 隔离加载候选：WorkBuddy、Hermes、ZCode 完成 recent → new → run → read → switch/run 及另一 Peer 独立任务闭环；保留结果，不替换线上插件或发布 npm。
+- [ ] 修复真机发现的千问身份上下文、新版豆包模块兼容和 ZCode 首轮确认期限，再验证对应候选；汇总准确的验收范围。
 

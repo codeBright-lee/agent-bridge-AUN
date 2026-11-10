@@ -1,0 +1,279 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { QwenCdpClient, inputSelector } from "../src-ts/plugins/qwenwork/cdp-client";
+
+function nativeTaskPage() {
+  const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
+  let active: string | undefined = "native-chat", sub = "native-sub", sent = false;
+  let onQuery: (() => void) | undefined;
+  const listeners = new Set<() => void>();
+  const visible = { getClientRects: () => [1], closest: () => null };
+  const editor = { ...visible, innerText: "", focus() {}, __reactFiberTest: {} as any };
+  const update = (id?: string, subId = "native-sub") => {
+    active = id; sub = subId;
+    editor.__reactFiberTest = { memoizedProps: id ? { chatId: id, subChatId: subId } : {}, return: null };
+  };
+  update(active);
+  const message = { ...visible, innerText: "本轮原生回复", getAttribute: () => "reply-new" };
+  const send = { disabled: false, getAttribute: () => null, click() {
+    for (const listener of listeners) listener();
+    if (!active) update("created-chat", "created-sub");
+    sent = true; editor.innerText = "";
+  } };
+  let editors = [editor], messages: any[] = [], rows: any[] = [];
+  const document = {
+    hidden: false,
+    querySelector: (selector: string) => selector === inputSelector ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? send : null,
+    querySelectorAll: (selector: string) => selector === inputSelector ? editors : selector.includes("data-message-id") ? sent ? [message] : messages : selector === "[data-chat-id]" ? rows : [],
+    addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
+    removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
+  };
+  const context = { document, window: {}, location: { href: "file:///index.html#windowId=main" }, globalThis: {}, URL, getComputedStyle: () => ({ visibility: "visible" }) };
+  client.evaluate = async (expression: string) => runInNewContext(expression, context);
+  const queries: Array<{ path: string; input: any }> = [];
+  client.trpc = async (path: string, _type: string, input: any) => {
+    queries.push({ path, input });
+    let data: unknown;
+    if (path === "auth.getLocalIdentityStatus") data = { state: "active", validUntil: Date.now() + 60_000, scope: { identityKey: "identity", identityVersion: 1, activationId: "activation" } };
+    else if (path === "auth.checkLocalIdentityScope") data = { valid: true };
+    else if (path === "chats.get") {
+      data = { id: input.id, subChats: [{ id: sub, chatId: input.id }] };
+      onQuery?.();
+    } else throw new Error(`未预期的原生查询：${path}`);
+    return { result: { type: "data", data: { json: data } } };
+  };
+  client.cdp = async (_method: string, params: { text: string }) => { editor.innerText = params.text; };
+  client.readArtifacts = async () => [];
+  return { client, editor, document, context, send, queries, update, listeners,
+    setEditors: (value: typeof editors) => { editors = value; }, setMessages: (value: any[]) => { messages = value; },
+    setRows: (value: any[]) => { rows = value; },
+    onQuery: (value: () => void) => { onQuery = value; } };
+}
+
+test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 与外观类名", async () => {
+  const page = nativeTaskPage();
+  assert.equal(await page.client.currentSessionId(), "native-chat");
+  assert.equal(page.queries.find(query => query.path === "chats.get")?.input.id, "native-chat");
+  assert.deepEqual(page.queries.find(query => query.path === "chats.get")?.input.expectedScope, { identityKey: "identity", identityVersion: 1, activationId: "activation" });
+  assert.ok(page.queries.some(query => query.path === "auth.checkLocalIdentityScope"));
+});
+
+test("千问任务上下文必须与原生子会话匹配，查询期间切换时拒绝身份", async () => {
+  const page = nativeTaskPage();
+  page.onQuery(() => page.update("other-chat", "other-sub"));
+  await assert.rejects(page.client.currentSessionId(), /身份|切换|上下文/);
+});
+
+test("千问原生子会话归属不符时不返回任务身份", async () => {
+  const page = nativeTaskPage();
+  page.client.queryHistory = async () => ({ id: "native-chat", subChats: [{ id: "native-sub", chatId: "other-chat" }] });
+  await assert.rejects(page.client.currentSessionId(), /关联不符/);
+});
+
+test("千问隐藏的旧编辑器不参与当前任务读取或发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  const hidden = { ...page.editor, innerText: "隐藏的旧草稿", getClientRects: () => [] };
+  page.setEditors([hidden, page.editor]);
+  const query = page.document.querySelector;
+  page.document.querySelector = selector => selector === inputSelector ? hidden : query(selector);
+  const result = page.client.complete("继续任务", 30_000, undefined, undefined, undefined, undefined, true, undefined, "native-chat").then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
+  assert.equal(hidden.innerText, "隐藏的旧草稿");
+});
+
+test("千问空白任务提交前校验固定身份上下文，失效时不插入文字", async () => {
+  const page = nativeTaskPage(); page.update(undefined);
+  const token = await page.client.blankTaskToken();
+  const trpc = page.client.trpc;
+  page.client.trpc = async (path: string, type: string, input: any) => path === "auth.checkLocalIdentityScope"
+    ? { result: { type: "data", data: { json: { valid: false } } } } : trpc(path, type, input);
+  let inserted = 0;
+  page.client.cdp = async () => { inserted++; };
+  await assert.rejects(page.client.complete("不得发送", 0, undefined, undefined, undefined, undefined, true, token), /身份/);
+  assert.equal(inserted, 0);
+});
+
+test("千问任务上下文出现多个可见编辑器或冲突时拒绝使用", async () => {
+  const page = nativeTaskPage();
+  page.setEditors([page.editor, { ...page.editor }]);
+  await assert.rejects(page.client.currentSessionId(), /编辑器|歧义|唯一/);
+  page.setEditors([page.editor]);
+  page.editor.__reactFiberTest.return = { memoizedProps: { chatId: "other-chat", subChatId: "other-sub" }, return: null };
+  await assert.rejects(page.client.currentSessionId(), /歧义|上下文|冲突/);
+});
+
+test("千问零消息既有任务不能取得空白凭据，无原生任务时才允许空白", async () => {
+  const page = nativeTaskPage();
+  assert.equal(await page.client.blankTaskToken(), undefined);
+  page.update(undefined);
+  const token = await page.client.blankTaskToken();
+  assert.ok(token);
+  assert.equal(await page.client.blankTaskToken(), token);
+  page.editor.innerText = "用户草稿";
+  assert.equal(await page.client.blankTaskToken(), undefined);
+  assert.equal(page.editor.innerText, "用户草稿");
+});
+
+test("千问有消息但无原生上下文时不接受 URL 任务身份", async () => {
+  const page = nativeTaskPage(); page.update(undefined); page.setMessages([{}]);
+  page.context.location.href = "file:///index.html?chat=stale-chat";
+  await assert.rejects(page.client.currentSessionId(), /身份|上下文/);
+  assert.equal(await page.client.blankTaskToken(), undefined);
+});
+
+test("千问精确任务入口缺失时拒绝切换，不改写 URL", async () => {
+  const page = nativeTaskPage();
+  const before = page.context.location.href;
+  await assert.rejects(page.client.activateSession("other-chat"), /入口|切换/);
+  assert.equal(page.context.location.href, before);
+});
+
+test("千问使用唯一原生任务行恢复会话，重复入口时不点击", async () => {
+  const page = nativeTaskPage(); let clicks = 0;
+  const button = { getClientRects: () => [1], closest: () => null, getAttribute: () => null, click() { clicks++; page.update("original-chat", "original-sub"); } };
+  const row = { getClientRects: () => [1], closest: () => null, getAttribute: () => "original-chat", querySelectorAll: () => [button] };
+  page.setRows([row]);
+  await page.client.activateSession("original-chat");
+  assert.equal(await page.client.currentSessionId(), "original-chat");
+  assert.equal(clicks, 1);
+  page.update("native-chat"); page.setRows([row, row]);
+  await assert.rejects(page.client.activateSession("original-chat"), /入口.*不唯一/);
+  assert.equal(clicks, 1);
+  assert.equal(page.context.location.href, "file:///index.html#windowId=main");
+});
+
+test("千问附件上传改变焦点后在准确任务编辑器重新聚焦再插入", async () => {
+  const page = nativeTaskPage(); let focused = false;
+  page.editor.focus = () => { focused = true; };
+  page.client.injectAttachments = async () => { focused = false; return []; };
+  page.client.cdp = async () => { assert.equal(focused, true, "插入前必须重新聚焦已验证编辑器"); throw new Error("已确认准确插入入口"); };
+  await assert.rejects(page.client.complete("继续任务", 0, undefined, undefined, [{ kind: "file", filename: "输入.txt", contentType: "text/plain", data: Buffer.from("内容") }], undefined, true, undefined, "native-chat"), /已确认准确插入入口/);
+});
+
+test("千问提交瞬间子会话变化时不点击，也不清理其他任务草稿", async () => {
+  const page = nativeTaskPage(); let clicks = 0, cleaned = 0;
+  page.client.cdp = async (_method: string, params: { text: string }) => { page.editor.innerText = params.text; };
+  page.send.click = () => { clicks++; };
+  const waitFor = page.client.waitFor.bind(page.client);
+  page.client.waitFor = async (expression: string, message: string) => { await waitFor(expression, message); page.update("native-chat", "other-sub"); };
+  page.client.recoverDraft = async () => { cleaned++; };
+  await assert.rejects(page.client.complete("继续任务", 0, undefined, undefined, undefined, undefined, true, undefined, "native-chat"), /身份.*变化/);
+  assert.equal(clicks, 0); assert.equal(cleaned, 0);
+});
+
+test("千问相同 URL 和主任务下切换子会话时停止读取和转发", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage(); const forwarded: string[] = [];
+  const result = page.client.complete("继续任务", 30_000, undefined, undefined, undefined, (text: string) => { forwarded.push(text); }, true, undefined, "native-chat").then(() => undefined, (error: Error) => error);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  page.update("native-chat", "other-sub");
+  t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve));
+  const error = await result;
+  assert.ok(error); assert.match(error.message, /会话.*切换|身份.*变化/); assert.deepEqual(forwarded, []);
+});
+
+test("千问无 URL ID 的原生续聊成功返回实际任务身份", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  const observed = page.client.complete("继续任务", 30_000, undefined, undefined, undefined, undefined, true, undefined, "native-chat");
+  const result = observed.then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
+});
+
+test("千问首轮无 URL 变化也必须绑定原生分配的真实任务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage(); page.update(undefined);
+  const token = await page.client.blankTaskToken();
+  const result = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token).then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "created-chat" } });
+});
+
+test("千问首轮输入清空后原生身份延迟出现时只提交一次", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage(); page.update(undefined); page.client.options.timeoutMs = 1000;
+  const token = await page.client.blankTaskToken(); let clicks = 0;
+  const click = page.send.click;
+  page.send.click = () => { clicks++; click(); page.update(undefined); };
+  const result = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token).then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  t.mock.timers.tick(100); await new Promise<void>(resolve => setImmediate(resolve));
+  page.update("created-chat", "created-sub");
+  t.mock.timers.tick(100); await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 6; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "created-chat" } });
+  assert.equal(clicks, 1);
+});
+
+test("千问权限详情使用已验证的原生任务身份，兼容无任务参数的 URL", async () => {
+  const page = nativeTaskPage();
+  page.client.evaluate = async () => true;
+  page.client.trpc = async () => ({ result: { data: { json: [{ chatId: "native-chat", pendingInteractions: [{ kind: "permission", toolName: "原生工具", toolInput: { operation: "读取" } }] }] } } });
+  assert.match(await page.client.permissionStatus(page.context.location.href, "native-chat"), /QWEN_PERMISSION_REQUIRED.*原生工具/);
+});
+
+test("千问取消提交后异步恢复草稿前切换同编辑器任务，不清理新任务", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const page = nativeTaskPage();
+  const dataDir = await mkdtemp(join(tmpdir(), "qwen-task-guard-"));
+  page.client.options.dataDir = dataDir;
+  (page.context.document as any).URL = page.context.location.href;
+  let clearedTask: string | undefined;
+  const controller = { clear() { clearedTask = (page.context as any).editorTask ?? "other-chat"; page.editor.innerText = ""; } };
+  page.editor.__reactFiberTest.memoizedProps = { chatId: "native-chat", subChatId: "native-sub", ref: { current: controller } };
+  page.client.cdp = async (_method: string, params: { text: string }) => { page.editor.innerText = params.text; };
+  page.client.waitFor = async () => { throw new Error("千问发送按钮不可用"); };
+  const evaluate = page.client.evaluate.bind(page.client);
+  page.client.evaluate = async (expression: string) => {
+    const result = await evaluate(expression);
+    if (expression.includes("text:") && expression.includes("document.URL")) {
+      page.update("other-chat", "other-sub");
+      (page.context as any).editorTask = "other-chat";
+    }
+    return result;
+  };
+  try {
+    await assert.rejects(page.client.complete("相同草稿", 0, undefined, undefined, undefined, undefined, true, undefined, "native-chat"), /发送按钮不可用/);
+    assert.equal(clearedTask, undefined);
+    assert.equal(page.editor.innerText, "相同草稿");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+for (const operation of ["create", "complete"] as const) test(`千问${operation === "create" ? "新建" : "提交"}前备份期间切换同编辑器任务，不删除相同文本的新草稿`, async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const page = nativeTaskPage();
+  const dataDir = await mkdtemp(join(tmpdir(), "qwen-initial-draft-guard-"));
+  page.client.options.dataDir = dataDir;
+  (page.context.document as any).URL = page.context.location.href;
+  page.editor.innerText = "相同的用户草稿";
+  let switched = false, cleared = false, inserted = false;
+  const controller = { clear() { cleared = true; page.editor.innerText = ""; } };
+  const bindController = () => { page.editor.__reactFiberTest.return = { memoizedProps: { ref: { current: controller } }, return: null }; };
+  bindController();
+  const evaluate = page.client.evaluate.bind(page.client);
+  page.client.evaluate = async (expression: string) => {
+    const result = await evaluate(expression);
+    if (expression.includes("text:") && expression.includes("document.URL")) {
+      page.update("other-chat", "other-sub"); bindController(); switched = true;
+    }
+    return result;
+  };
+  page.client.cdp = async () => { inserted = true; };
+  try {
+    const running = operation === "create" ? page.client.createSession() : page.client.complete("不得发送", 0);
+    await assert.rejects(running, /草稿恢复期间任务身份已变化/);
+    assert.equal(switched, true); assert.equal(cleared, false); assert.equal(inserted, false);
+    assert.equal(page.editor.innerText, "相同的用户草稿");
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});

@@ -1,9 +1,9 @@
+import { qwenTestPage } from "./qwenwork-test-page";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runInNewContext } from "node:vm";
 import Ajv from "ajv/dist/2020";
 import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import { QwenCdpClient } from "../src-ts/plugins/qwenwork/cdp-client";
@@ -264,7 +264,7 @@ test("千问 CDP 空白页凭据绑定实际编辑器和页面点击，旧 URL �
   const document = { querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector === ".new-task-model-selector" && blank ? {} : null, querySelectorAll: () => [], addEventListener: (_event: string, handler: () => void) => { click = handler; }, removeEventListener: () => undefined };
   const page = { document, location: { href: "file:///index.html?chat=old-chat" } };
   const context = { ...page, globalThis: {} };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, context);
+  (client as any).evaluate = qwenTestPage(client, context);
   assert.equal(await client.currentSessionId(), undefined);
   const first = await client.blankTaskToken(); assert.ok(first); assert.equal(await client.blankTaskToken(), first);
   click!(); assert.notEqual(await client.blankTaskToken(), first);
@@ -293,11 +293,12 @@ test("千问等待发送按钮期间取消后不点击提交", async () => {
   const controller = new AbortController();
   let clicks = 0;
   client.ensureVisible = client.waitForInputReady = client.recoverDraft = async () => undefined;
+  client.readTaskState = async () => ({ url: "file:///index.html?chat=old-chat", editor: 1, chatId: "old-chat", subChatId: "old-chat-sub" });
   client.cdp = async () => undefined;
   client.waitFor = async () => { controller.abort(new Error("等待发送期间取消")); };
   client.evaluate = async (expression: string) => {
     if (expression === "location.href") return "file:///index.html?chat=old-chat";
-    if (expression.startsWith("JSON.stringify")) return "[]";
+    if (expression.includes("JSON.stringify([...document.querySelectorAll")) return "[]";
     if (expression.includes(".click()")) { clicks++; throw new Error("不得点击"); }
     return true;
   };
@@ -317,8 +318,8 @@ function cdpPage() {
     querySelectorAll: () => sent ? [message] : [],
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler), removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
   };
-  const context = { document, window: {}, location: { get href() { return `file:///index.html?chat=${active}`; } }, globalThis: {}, URL };
-  client.evaluate = async (expression: string) => runInNewContext(expression, context);
+  const context = { document, window: {}, location: { href: "file:///index.html#windowId=main" }, globalThis: {}, URL, qwenTaskIdentity: () => blank ? undefined : active };
+  client.evaluate = qwenTestPage(client, context);
   client.cdp = async (_method: string, params: { text: string }) => { editor.innerText = params.text; };
   client.readArtifacts = async () => [];
   return { client, send, native: () => { blank = false; }, blank: () => { blank = true; }, switch: () => { for (const listener of listeners) listener(); active = "other-chat"; blank = false; } };
@@ -335,7 +336,7 @@ test("千问临时任务提交后绑定原生 ID，等待回复时切页不转�
   page.switch();
   for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
   const error = await observed;
-  assert.ok(error); assert.match(error.message, /会话.*切换|身份.*变化/);
+  assert.ok(error); assert.match(error.message, /会话.*切换|身份.*变化|原生任务上下文缺失/);
   assert.deepEqual(forwarded, []);
 });
 
@@ -344,13 +345,13 @@ test("千问临时任务返回实际分配的原生 ID，首轮身份不明不�
   for (const uncertain of [false, true]) {
     const page = cdpPage();
     const token = await page.client.blankTaskToken();
-    if (uncertain) page.client.currentSessionId = async () => undefined;
+    if (uncertain) page.client.queryHistory = async () => ({});
     const running = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token);
     const observed = running.then((value: unknown) => ({ value }), (error: Error) => ({ error }));
     await new Promise<void>(resolve => setImmediate(resolve));
     for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
     const result = await observed;
-    if (uncertain) { assert.ok("error" in result); assert.match(result.error.message, /原生.*标识|身份.*确认/); }
+    if (uncertain) { assert.ok("error" in result); assert.match(result.error.message, /原生|身份/); }
     else assert.deepEqual(result, { value: { text: "本轮原生回复", sessionId: "native-chat" } });
   }
 });
@@ -390,5 +391,5 @@ test("千问原生续聊等待回复时进入旧 URL 空白页，不接收其他
   page.blank();
   for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
   const error = await observed;
-  assert.ok(error); assert.match(error.message, /会话.*切换|身份.*变化/);
+  assert.ok(error); assert.match(error.message, /会话.*切换|身份.*变化|原生任务上下文缺失/);
 });
