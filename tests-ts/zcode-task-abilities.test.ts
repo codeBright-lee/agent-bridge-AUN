@@ -137,8 +137,8 @@ test("ZCode 原生空白令牌在用户操作后失效并在发送前复核", as
   assert.equal(inserted, false);
 });
 
-function firstTurnFixture() {
-  const state = { id: "draft", draft: "", sent: false, deferred: false, microtask: false, delayed: false, switchDuringSubmit: false, switchEvent: "pointerdown", rows: [] as Array<{ id: string; role: string; text: string }> };
+function firstTurnFixture(timeoutMs = 1000) {
+  const state = { id: "draft", draft: "", sent: false, sends: 0, deferred: false, microtask: false, delayed: false, delayMs: 20, switchDuringSubmit: false, switchEvent: "pointerdown", rows: [] as Array<{ id: string; role: string; text: string }> };
   const handlers = new Map<string, Set<() => void>>();
   const observers = new Set<() => void>();
   const events = { addEventListener: (name: string, listener: () => void) => { const set = handlers.get(name) ?? new Set(); set.add(listener); handlers.set(name, set); }, removeEventListener: (name: string, listener: () => void) => handlers.get(name)?.delete(listener) };
@@ -155,13 +155,14 @@ function firstTurnFixture() {
       if (selector.includes("v4-session-pane")) return { getAttribute: () => state.id };
       if (selector.includes("v4-composer-send")) return { disabled: !state.draft, click() {
         state.sent = true;
+        state.sends++;
         const text = state.draft;
         const commit = () => { if (!state.deferred) {
           state.id = "submitted-native";
           state.rows = [{ id: "submitted-user", role: "user", text }, { id: "submitted-reply", role: "assistant", text: "本轮真实回复" }];
           for (const observer of observers) observer();
         } };
-        if (state.delayed) setTimeout(commit, 20); else if (state.microtask) queueMicrotask(commit); else commit();
+        if (state.delayed) setTimeout(commit, state.delayMs); else if (state.microtask) queueMicrotask(commit); else commit();
         if (state.switchDuringSubmit) queueMicrotask(() => { for (const handler of handlers.get(state.switchEvent) ?? []) handler(); state.id = "other-native"; state.rows = [{ id: "other-user", role: "user", text }, { id: "other-reply", role: "assistant", text: "其他会话回复" }]; for (const observer of observers) observer(); });
         state.draft = "";
       } };
@@ -171,10 +172,10 @@ function firstTurnFixture() {
     querySelectorAll: (selector: string) => selector === "[data-row-id]" ? rows() : [],
   };
   const page: any = { document: { ...events, querySelector: () => root, querySelectorAll: () => [], createRange: () => ({ selectNodeContents() {}, collapse() {} }), execCommand: (_command: string, _ui: boolean, text: string) => { state.draft += text; return true; } }, window: { ...events, getSelection: () => ({ removeAllRanges() {}, addRange() {} }) }, location: { href: "zcode://workspace" }, crypto: { randomUUID: () => "native-token" }, setInterval, clearInterval, setTimeout, clearTimeout, MutationObserver: class { constructor(private callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } } };
-  const client = new ZcodeCdpClient({ timeoutMs: 1000 }) as any;
+  const client = new ZcodeCdpClient({ timeoutMs }) as any;
   client.evaluate = async (expression: string) => JSON.parse(JSON.stringify(await runInNewContext(expression, page)) ?? "null");
   client.cdp = async () => { state.draft = "相同问题"; };
-  return { client, state };
+  return { client, state, handlers, observers };
 }
 
 test("ZCode 空白首轮只认领实际提交时捕获的原生 ID 并返回该身份", async () => {
@@ -192,6 +193,74 @@ test("ZCode 空白首轮等待同一页面的微任务提交身份", async () =>
     const response = await client.complete({ task: "相同问题", timeoutMs: 2000 }, undefined, false, null);
     assert.equal(response.text, "本轮真实回复");
     assert.equal(response.sessionId, "submitted-native");
+  }
+});
+
+test("ZCode 空白首轮等待六秒后出现的原生身份且只提交一次", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const { client, state, handlers, observers } = firstTurnFixture(30_000);
+  state.delayed = true;
+  state.delayMs = 6000;
+  const result = client.complete({ task: "相同问题" }, undefined, false, null);
+  void result.catch(() => undefined);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(state.sends, 1);
+  t.mock.timers.tick(6000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let i = 0; i < 7; i++) {
+    t.mock.timers.tick(200);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  assert.deepEqual(await result, { text: "本轮真实回复", sessionId: "submitted-native" });
+  assert.equal(state.sends, 1);
+  assert.equal(observers.size, 0);
+  assert.ok([...handlers.values()].every(listeners => listeners.size === 0));
+});
+
+for (const { label, cdpTimeoutMs, requestTimeoutMs, deadlineMs } of [
+  { label: "显式短期限", cdpTimeoutMs: 30_000, requestTimeoutMs: 1200, deadlineMs: 1200 },
+  { label: "CDP 期限的 80%", cdpTimeoutMs: 1000, requestTimeoutMs: undefined, deadlineMs: 800 },
+  { label: "默认 24 秒", cdpTimeoutMs: 30_000, requestTimeoutMs: undefined, deadlineMs: 24_000 },
+]) {
+  test(`ZCode 空白首轮按${label}拒绝无法确认的身份且不重发`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+    const { client, state, handlers, observers } = firstTurnFixture(cdpTimeoutMs);
+    state.deferred = true;
+    let failure: unknown;
+    const result = client.complete({ task: "相同问题", timeoutMs: requestTimeoutMs }, undefined, false, null);
+    void result.catch((error: unknown) => { failure = error; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(state.sends, 1);
+    t.mock.timers.tick(deadlineMs - 1);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(failure, undefined, "达到确认期限前不能提前拒绝");
+    t.mock.timers.tick(1);
+    await assert.rejects(result, /身份无法证明.*确认超时/);
+    assert.equal(state.sends, 1);
+    assert.equal(observers.size, 0);
+    assert.ok([...handlers.values()].every(listeners => listeners.size === 0));
+  });
+}
+
+test("ZCode 空白首轮等待超过五秒时仍拒绝用户切换且不重发", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  for (const event of ["pointerdown", "keydown", "click", "popstate", "hashchange", "pagehide"]) {
+    const { client, state, handlers, observers } = firstTurnFixture(30_000);
+    state.deferred = true;
+    let settled = false;
+    const result = client.complete({ task: "相同问题" }, undefined, false, null);
+    void result.then(() => { settled = true; }, () => { settled = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(6000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    for (const handler of handlers.get(event) ?? []) handler();
+    state.id = "other-native";
+    state.rows = [{ id: "other-user", role: "user", text: "相同问题" }, { id: "other-reply", role: "assistant", text: "其他会话回复" }];
+    await assert.rejects(result, /身份|切换/);
+    assert.equal(state.sends, 1);
+    assert.equal(observers.size, 0);
+    assert.ok([...handlers.values()].every(listeners => listeners.size === 0));
   }
 });
 

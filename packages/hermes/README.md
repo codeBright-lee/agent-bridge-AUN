@@ -10,6 +10,6 @@ Windows 默认安装根目录为 `%LOCALAPPDATA%\hermes`，其他系统为 `~/.h
 
 当前源码声明 `agent/task/run`、`agent/task/recent`、`agent/task/read`、`agent/task/switch` 和 `agent/task/new`，使用原生 Gateway 接口。`run` 接受 `{"task":"需要执行的自然语言任务"}`，未选择任务时独立新建；`switch` 或 `new` 成功后，同一 Provider 与已认证 Peer 的后续 `run` 续聊并返回 `text`、持久会话 `sessionId`，重载清除选择。
 
-`recent` 仅覆盖当前配置公开的原生目录，不包含归档、隐藏或内部会话，也不宣称历史完整。`read` 只读 Gateway 已加载会话的用户和助手文字，不自动恢复或切换；未加载时需先显式 `switch`。`switch` 仅验证精确持久 ID，未加载的目标不在前 1,000 条可验证目录中时需先在桌面加载，正在运行的任务会拒绝切换或续聊；不以新建任务替代消失的目标。
+`recent` 使用 Gateway 的持久化目录（`session.list scope=stored`），不宣称历史完整。`read` 只读 Gateway 已加载会话的用户和助手文字，不自动恢复或切换；未加载时需先显式 `switch`。`switch` 仅验证精确持久 ID，未加载的目标不在前 200 条可验证目录中时需先在桌面加载，正在运行的任务会拒绝切换或续聊；不以新建任务替代消失的目标。
 
 需在 AUN 中验证 Provider 的 Owner、选择发布并逐次确认执行；升级不会自动公开。任务按目标 Agent 的权限执行，Ability 仅交付文字。参数和契约见仓库[桌面 Agent Ability 使用说明](../../docs/desktop-agent-ability.md)。

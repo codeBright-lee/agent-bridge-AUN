@@ -74,6 +74,7 @@ export function parseQwenFinalFileDetails(value: string): Array<{ address: strin
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+type LocalIdentityScope = { identityKey: string; identityVersion: number; activationId: string };
 
 export interface QwenCdpClientOptions {
   port?: number;
@@ -120,6 +121,7 @@ export class QwenCdpClient implements QwenClient {
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
+  private historyIdentityScope?: Promise<LocalIdentityScope>;
   private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
@@ -239,6 +241,7 @@ export class QwenCdpClient implements QwenClient {
   close(): void {
     const socket = this.socket;
     this.socket = undefined;
+    this.historyIdentityScope = undefined;
     socket?.close();
     for (const pending of this.pending.values()) pending.reject(new Error("CDP 已关闭"));
     this.pending.clear();
@@ -669,10 +672,37 @@ export class QwenCdpClient implements QwenClient {
 
   /** 仅开放已核实的会话历史只读查询，不允许从历史 provider 调用 mutation。 */
   async queryHistory(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown> {
-    const result = await this.trpc(path, "query", input);
-    const envelope = result as { result?: { type?: string; data?: { json?: unknown }; error?: { json?: { message?: string } } } };
-    if (envelope?.result?.type === "data") return envelope.result.data?.json;
-    throw new Error(envelope?.result?.error?.json?.message ?? `千问历史查询 ${path} 失败`);
+    const scope = await (this.historyIdentityScope ??= this.readHistoryIdentityScope());
+    const result = this.historyResult(await this.trpc(path, "query", { ...input, expectedScope: scope }), path);
+    const checked = this.historyResult(await this.trpc("auth.checkLocalIdentityScope", "query", { scope }), "auth.checkLocalIdentityScope") as { valid?: unknown } | undefined;
+    if (checked?.valid !== true) throw new Error("千问历史查询后身份校验失败，未返回任务内容");
+    return result;
+  }
+
+  private async readHistoryIdentityScope(): Promise<LocalIdentityScope> {
+    const status = this.historyResult(await this.trpc("auth.getLocalIdentityStatus", "query", {}), "auth.getLocalIdentityStatus") as { state?: unknown; scope?: Partial<LocalIdentityScope>; validUntil?: unknown } | undefined;
+    const scope = status?.scope;
+    if (status?.state !== "active" || typeof status.validUntil !== "number" || !Number.isFinite(status.validUntil) || status.validUntil <= Date.now()
+      || !scope || typeof scope.identityKey !== "string" || !scope.identityKey || scope.identityKey.length > 4096
+      || !Number.isSafeInteger(scope.identityVersion) || scope.identityVersion! < 0
+      || typeof scope.activationId !== "string" || !scope.activationId || scope.activationId.length > 256) {
+      throw new Error("千问本地身份不可用或已过期，请在千问桌面确认登录和身份后重载插件重试");
+    }
+    // 与原生渲染器一致，绑定当前身份；身份切换后由主进程拒绝，不改用新身份重试。
+    return { identityKey: scope.identityKey, identityVersion: scope.identityVersion!, activationId: scope.activationId };
+  }
+
+  private historyResult(value: unknown, path: string): unknown {
+    const envelope = value as { error?: { json?: { message?: unknown } }; result?: { type?: string; data?: { json?: unknown }; error?: { json?: { message?: unknown } } } } | undefined;
+    const error = envelope?.error ?? envelope?.result?.error;
+    if (error) {
+      const reason = typeof error.json?.message === "string" ? error.json.message : "原生接口未提供具体原因";
+      if (reason === "IDENTITY_SCOPE_STALE") throw new Error("千问本地身份上下文已变化，请在千问桌面确认当前身份并重载插件后重试（IDENTITY_SCOPE_STALE）");
+      if (reason.startsWith("IDENTITY_")) throw new Error(`千问本地身份不可用，请在千问桌面确认登录和访问权限后重试（${reason}）`);
+      throw new Error(`千问历史只读查询 ${path} 失败：${reason}`);
+    }
+    if (envelope?.result?.type === "data" && envelope.result.data && Object.hasOwn(envelope.result.data, "json")) return envelope.result.data.json;
+    throw new Error(`千问历史只读查询 ${path} 未返回有效数据`);
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {

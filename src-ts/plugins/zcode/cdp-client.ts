@@ -339,7 +339,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
           for (const event of ['pointerdown', 'keydown', 'click']) document.addEventListener(event, changed, true);
           for (const event of ['popstate', 'hashchange', 'pagehide']) window.addEventListener(event, changed, true);
           timer = setInterval(check, 25);
-          timeout = setTimeout(() => finish(null), ${Math.max(1, Math.min(this.timeoutMs * 0.8, request.timeoutMs ?? 5000, 5000))});
+          timeout = setTimeout(() => finish(null), ${Math.max(1, Math.min(this.timeoutMs * 0.8, request.timeoutMs ?? this.timeoutMs))});
           button.click(); submitting = false; check();
         });
       })()`) as false | null | { conversationId: string; userId?: string };

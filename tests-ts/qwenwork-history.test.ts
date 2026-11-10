@@ -1,8 +1,78 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { QwenworkSessionHistoryProvider } from "../src-ts/plugins/qwenwork/session-history";
+import { QwenCdpClient } from "../src-ts/plugins/qwenwork/cdp-client";
 
 const now = "2026-10-21T03:48:50.000Z";
+
+const identityScope = { identityKey: "本地测试身份", identityVersion: 3, activationId: "测试激活" };
+const trpcData = (json: unknown) => ({ result: { type: "data", data: { json } } });
+const trpcError = (message: string) => ({ error: { json: { message, code: -32009, data: { code: "CONFLICT", httpStatus: 409 } } } });
+
+function nativeHistoryClient(query: (path: string, input: Record<string, unknown>) => unknown) {
+  const client = new QwenCdpClient();
+  const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
+  (client as any).trpc = async (path: string, type: string, input: Record<string, unknown>) => {
+    assert.equal(type, "query");
+    calls.push({ path, input });
+    if (path === "auth.getLocalIdentityStatus") return trpcData({ state: "active", scope: identityScope, validUntil: Date.now() + 60_000 });
+    if (path === "auth.checkLocalIdentityScope") return trpcData({ valid: true });
+    return query(path, input);
+  };
+  return { client, calls };
+}
+
+test("千问历史只读查询携带原生身份 scope，正文与目录均复核身份后返回", async () => {
+  const { client, calls } = nativeHistoryClient((path, input) => {
+    assert.deepEqual(input.expectedScope, identityScope);
+    return trpcData(path === "chats.get" ? { id: input.id } : []);
+  });
+  const input = { id: "原生任务" };
+  assert.deepEqual(await client.queryHistory("chats.list", {}), []);
+  assert.deepEqual(await client.queryHistory("chats.get", input), { id: input.id });
+  assert.deepEqual(await client.queryHistory("chats.listBySubChat", { subChatId: "原生子任务", limit: 20 }), []);
+  assert.deepEqual(input, { id: "原生任务" });
+  assert.equal(calls.filter(call => call.path === "auth.getLocalIdentityStatus").length, 1);
+  assert.equal(calls.filter(call => call.path === "auth.checkLocalIdentityScope").length, 3);
+});
+
+test("千问历史顶层与旧嵌套错误保留具体原因，身份拒绝不降级或重试", async () => {
+  for (const nested of [false, true]) {
+    const error = trpcError("IDENTITY_SCOPE_STALE").error;
+    const { client, calls } = nativeHistoryClient(() => nested ? { result: { error } } : { error });
+    await assert.rejects(client.queryHistory("chats.list", {}), /IDENTITY_SCOPE_STALE.*身份|身份.*IDENTITY_SCOPE_STALE/);
+    assert.equal(calls.filter(call => call.path === "chats.list").length, 1);
+  }
+});
+
+test("千问本地身份未验证或过期时不查询历史，也不刷新登录状态", async () => {
+  for (const status of [{ state: "unverified", scope: null, validUntil: null }, { state: "active", scope: identityScope, validUntil: Date.now() - 1000 }, { state: "active", scope: identityScope, validUntil: NaN }]) {
+    const { client, calls } = nativeHistoryClient(() => assert.fail("无有效身份时不能读取历史"));
+    (client as any).trpc = async (path: string, type: string) => { calls.push({ path, input: {} }); assert.equal(type, "query"); return trpcData(status); };
+    await assert.rejects(client.queryHistory("chats.list", {}), /身份.*不可用|身份.*过期/);
+    assert.deepEqual(calls.map(call => call.path), ["auth.getLocalIdentityStatus"]);
+  }
+});
+
+test("千问历史查询后原生身份已变化时丢弃结果，后续仍绑定原 scope", async () => {
+  const { client, calls } = nativeHistoryClient(() => trpcData([{ id: "不能返回的目录" }]));
+  const trpc = (client as any).trpc;
+  (client as any).trpc = async (path: string, type: string, input: Record<string, unknown>) => path === "auth.checkLocalIdentityScope" ? trpcError("IDENTITY_SCOPE_STALE") : trpc(path, type, input);
+  await assert.rejects(client.queryHistory("chats.list", {}), /IDENTITY_SCOPE_STALE/);
+  await assert.rejects(client.queryHistory("chats.get", { id: "原任务" }), /IDENTITY_SCOPE_STALE/);
+  assert.equal(calls.filter(call => call.path === "auth.getLocalIdentityStatus").length, 1);
+  assert.deepEqual(calls.filter(call => call.path.startsWith("chats.")).map(call => call.input.expectedScope), [identityScope, identityScope]);
+});
+
+test("千问目录与正文将具体身份拒绝作为不可用原因返回", async () => {
+  const message = "千问本地身份已变化，请重载插件后重新选择任务（IDENTITY_SCOPE_STALE）";
+  const { history } = provider({ "chats.list": new Error(message), "chats.get": new Error(message) });
+  const listing = await history.listSessions({ limit: 10 });
+  const read = await history.readSession({ sessionId: "原任务", limit: 10 });
+  assert.equal(listing.supported, false); assert.equal(read.supported, false);
+  if (!listing.supported) assert.match(listing.reason, /IDENTITY_SCOPE_STALE/);
+  if (!read.supported) assert.match(read.reason, /IDENTITY_SCOPE_STALE/);
+});
 
 function provider(responses: Record<string, unknown>) {
   const calls: Array<{ path: string; input: Record<string, unknown> }> = [];

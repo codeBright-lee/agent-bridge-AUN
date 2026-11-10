@@ -25,7 +25,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   };
   (async () => {
     window.__mab_doubao_request_url = getRequestUrl().href;
-    const chunks = window['@flow-web/desktop:stable'];
+    // 豆包 2.32 将本地 webpack runtime 改名，兼容新版并保留旧版入口。
+    const chunks = window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'];
     if (!Array.isArray(chunks)) throw Error('豆包本地电脑原生接口不可用，请检查桌面端版本');
     let requireNative;
     chunks.push([['mab_task_' + body.option.unique_key], {}, value => { requireNative = value; }]);

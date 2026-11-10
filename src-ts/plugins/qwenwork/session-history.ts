@@ -106,8 +106,8 @@ export class QwenworkSessionHistoryProvider implements SessionHistoryProvider {
         missingReasons,
         readAt: new Date().toISOString(),
       };
-    } catch {
-      return { supported: false, reason: "千问会话目录只读查询失败" };
+    } catch (error) {
+      return { supported: false, reason: error instanceof Error ? error.message : "千问会话目录只读查询失败" };
     }
   }
 
@@ -205,8 +205,8 @@ export class QwenworkSessionHistoryProvider implements SessionHistoryProvider {
         missingReasons: [...new Set(missingReasons)],
         readAt: new Date().toISOString(),
       };
-    } catch {
-      return { supported: false, reason: "千问会话正文只读查询失败" };
+    } catch (error) {
+      return { supported: false, reason: error instanceof Error ? error.message : "千问会话正文只读查询失败" };
     }
   }
 

@@ -169,3 +169,70 @@ test("豆包历史目录 has_more 但游标缺失时报告不完整", async () =
   assert.equal(page.nextCursor, undefined);
   assert.ok(page.missingReasons.some(reason => reason.includes("游标")));
 });
+
+function currentHistoryRuntime(apis: Record<string, { marker: string; invoke: (query: Record<string, unknown>) => Promise<unknown> }>) {
+  const factories = Object.fromEntries(Object.entries(apis).map(([id, api]) => {
+    const factory = () => {};
+    factory.toString = () => api.marker;
+    return [id, factory];
+  }));
+  const require = Object.assign((id: string) => ({ native: apis[id].invoke }), { m: factories });
+  const chunks: unknown[] = [[[], factories]];
+  chunks.push = (...items: unknown[]) => {
+    for (const item of items) ((item as unknown[])[2] as (require: unknown) => void)(require);
+    return items.length;
+  };
+  return { "chunk_@flow-web/desktop": chunks };
+}
+
+test("豆包 2.32 历史目录按原生请求模块特征读取并保留新版分页游标", async () => {
+  let nativeQuery: Record<string, unknown> | undefined;
+  const window = currentHistoryRuntime({ recent: {
+    marker: 'url:"/im/chain/recent_conv",uplinkKey:"pull_recent_conv_chain_uplink_body",downlinkKey:"pull_recent_conv_chain_downlink_body"',
+    invoke: async query => {
+      nativeQuery = query;
+      return { code: 0, data: { cells: [{ conversation: rawConversation }], has_more: true, next_conv_version: "1792555702000000" } };
+    },
+  } });
+  const execute = runInNewContext(`(${doubaoHistoryPageScript})`, { window }) as (cursor: string, limit: number) => Promise<{ error?: string; conversations: Array<{ id: string }>; nextCursor?: string; complete: boolean }>;
+  const page = await execute("1792555770000000", 5);
+  assert.equal(page.error, undefined);
+  assert.equal(page.conversations[0].id, "conv-1");
+  assert.equal(page.nextCursor, "1792555702000000");
+  assert.equal(page.complete, true);
+  assert.equal(nativeQuery?.conv_version, 1792555770000000);
+  assert.equal(nativeQuery?.api_version, 1);
+  assert.equal(nativeQuery?.direction, 1);
+  assert.equal(nativeQuery?.limit, 5);
+  assert.equal(nativeQuery?.message_count_per_conv, 100);
+});
+
+test("豆包 2.32 正文按原生请求模块特征读取且拒绝不匹配会话", async () => {
+  let requestedId: unknown;
+  let returnedId = "conv-1";
+  const window = currentHistoryRuntime({ single: {
+    marker: 'url:"/im/chain/single",uplinkKey:"pull_singe_chain_uplink_body",downlinkKey:"pull_singe_chain_downlink_body"',
+    invoke: async query => {
+      requestedId = query.conversation_id;
+      assert.equal(query.anchor_index, 50);
+      assert.equal(query.direction, 1);
+      return { code: 0, data: { messages: [{ ...rawConversation.messages[0], conversation_id: returnedId }], has_more: false } };
+    },
+  } });
+  const execute = runInNewContext(`(${doubaoHistoryReadPageScript})`, { window }) as (id: string, cursor: string, limit: number) => Promise<{ error?: string; messages: Array<{ id: string }> }>;
+  const page = await execute("conv-1", "50", 20);
+  assert.equal(page.error, undefined);
+  assert.equal(requestedId, "conv-1");
+  assert.equal(page.messages[0].id, "user-1");
+  returnedId = "conv-other";
+  assert.match((await execute("conv-1", "50", 20)).error ?? "", /不匹配的会话/);
+});
+
+test("豆包 2.32 历史接口特征不唯一时拒绝选择模块", async () => {
+  let calls = 0;
+  const api = { marker: 'url:"/im/chain/recent_conv",uplinkKey:"pull_recent_conv_chain_uplink_body",downlinkKey:"pull_recent_conv_chain_downlink_body"', invoke: async () => { calls++; return {}; } };
+  const window = currentHistoryRuntime({ first: api, second: api });
+  const execute = runInNewContext(`(${doubaoHistoryPageScript})`, { window }) as (cursor: string, limit: number) => Promise<{ error?: string }>;
+  assert.ok((await execute("", 5)).error);
+  assert.equal(calls, 0);
+});

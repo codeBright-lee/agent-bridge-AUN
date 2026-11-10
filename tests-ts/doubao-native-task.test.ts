@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { buildLocalComputerInjection, DoubaoCdpClient, requestBody } from "../src-ts/plugins/doubao/cdp-client";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 
-function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
+function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; runtime?: "old" | "new"; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
   const interactions: any[] = [];
   let onInteraction: (() => void) | undefined;
@@ -48,9 +48,17 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   const requireNative = Object.assign((id: string) => modules[id], { m: { ...factories } });
   const chunks: any = [[[], factories]];
   chunks.push = (chunk: any) => { chunk[2](requireNative); return 1; };
-  const window: any = { "@flow-web/desktop:stable": chunks };
+  const window: any = { [options.runtime === "new" ? "chunk_@flow-web/desktop" : "@flow-web/desktop:stable"]: chunks };
   return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, modules, factories, requireNative };
 }
+
+test("豆包 2.32 本地电脑使用新版 webpack runtime 名称", async () => {
+  const page = nativePage({ runtime: "new" });
+  start(page, "runtime-chat");
+  for (let i = 0; i < 100 && (!page.sent.length || !JSON.parse(page.window.__mab_doubao_result || "null")); i++) await new Promise(setImmediate);
+  assert.equal(page.sent.length, 1);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).ok, true);
+});
 
 test("豆包客户端默认使用本地电脑，纯聊天需要显式选择", () => {
   assert.equal((new DoubaoCdpClient() as any).options.mode, "local-computer");
