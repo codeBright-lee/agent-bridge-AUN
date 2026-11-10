@@ -5,7 +5,7 @@ import type { PluginContext, PluginDeactivateOptions, PluginHealth } from "../..
 import { HermesGatewayClient, sessionTitle, type HermesGatewayClientOptions } from "./client";
 
 export const hermesManifest = {
-  id: "hermes", version: "1.0.1", displayName: "Hermes Desktop", type: "agent" as const,
+  id: "hermes", version: "1.0.2", displayName: "Hermes Desktop", type: "agent" as const,
   entry: "dist/src-ts/plugins/hermes/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };

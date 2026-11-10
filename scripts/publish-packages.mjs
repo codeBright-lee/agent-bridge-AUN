@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
-const roots = [".", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant"];
-const bundledPluginIds = ["abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "claude-cli", "personal-assistant"];
+const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant"];
+const bundledPluginIds = ["hermes", "abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "claude-cli", "personal-assistant"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const packageName = (root) => root === "." ? "mu-agent-bridge" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
