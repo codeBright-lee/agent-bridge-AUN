@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import Ajv2020 from "ajv/dist/2020";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { receiveAunMessage } from "./aun-test-helpers";
+import { AbilityOperationStore } from "../src-ts/plugins/aun/ability-operation-store";
 import { abilityDefinitionId } from "../src-ts/plugins/aun/ability-publication";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
 import { createTaskAbility } from "../src-ts/plugins/agent-task-ability";
@@ -94,7 +95,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
       }
     },
   } as unknown as AunSdk, ingress: { publish: async () => { chats++; } } });
-  const config = { aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: ownerConfigured ? { [providerAid]: ownerAid } : {}, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
+  const config = { created_aids: [providerAid], aun_path: join(root, "aun"), bindings: { [providerAid]: "workbuddy" }, ability_owners: ownerConfigured ? { [providerAid]: ownerAid } : {}, ability_selections: { [providerAid]: [definition.path] }, ability_ledgers: { [providerAid]: { [definition.path]: { definition_id: definitionId, release_id: "发布一", plugin_id: "workbuddy", plugin_version: "1.0.0" } } } };
   const activate = async () => {
     let activeConfig = config;
     try { activeConfig = JSON.parse(await readFile(join(root, "config.json"), "utf8")); } catch { /* 首次启动使用测试配置 */ }
@@ -1088,4 +1089,30 @@ test("宿主启动异步检查期间管理会话失效，handler 不执行并保
     assert.equal(response.body.result.execution_state, "not_executed");
     assert.equal(state.executions(), 0);
   } finally { state.releaseHandlerStart(); await state.close(); }
+});
+
+
+test("AUN 升级解除 EvolCore 旧绑定时同时作废持续授权与待确认申请", async () => {
+  const state = await fixture();
+  try {
+    await state.call("旧授权");
+    await state.call("旧待审批");
+    const entry = (await state.pending()).find(item => item.operationId === "旧授权")!;
+    await state.proveOwner();
+    const approved = await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs: null });
+    assert.equal(approved.statusCode, 200);
+    const [pending] = await state.pending();
+    assert.ok(pending);
+    const path = join(state.root, "config.json");
+    const config = JSON.parse(await readFile(path, "utf8"));
+    config.created_aids = [];
+    await writeFile(path, JSON.stringify(config));
+    await state.restart();
+    assert.deepEqual((await state.plugin.health()).details?.bindings, {});
+    assert.deepEqual(await state.pending(), []);
+    assert.ok((await state.http("GET", "/grants")).body.grants[0].revokedAt);
+    const store = await AbilityOperationStore.open(join(state.root, "ability-operations.json"));
+    assert.equal((await store.get(pending.key))?.state, "failed");
+    assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
 });

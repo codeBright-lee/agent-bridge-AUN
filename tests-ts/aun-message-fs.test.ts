@@ -54,7 +54,7 @@ async function fixture(run: (state: any) => Promise<void>, aids = [local], agent
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => { state.chats.push(message.text); } } });
   try {
-    await plugin.activate({ dataDir: root, config: { allow_from: peer, bindings: Object.fromEntries(aids.map(aid => [aid, agent])) }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", managementActor: () => state.actor, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
+    await plugin.activate({ dataDir: root, config: { created_aids: aids, allow_from: peer, bindings: Object.fromEntries(aids.map(aid => [aid, agent])) }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", managementActor: () => state.actor, http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
     const command = async (argv: string[]) => {
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
       await routes.get("POST /api/plugins/aun/commands")((async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv: ["fs", ...argv] })); })(), response);

@@ -197,7 +197,7 @@ test("资料恢复或 Owner 关闭失败不影响普通聊天启停及 HTTP 清�
       } as unknown as AunSdk;
       const plugin = new AunPlugin({ sdk, ingress: { async publish() {} } });
       try {
-        await plugin.activate({ dataDir: root, config: { owner_watch_aids: [owner], bindings: { [aid]: "workbuddy" } }, logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
+        await plugin.activate({ dataDir: root, config: { created_aids: [aid], owner_watch_aids: [owner], bindings: { [aid]: "workbuddy" } }, logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
           http: { register() { return () => { disposed++; }; }, unregister() { unregistered = true; } } });
         assert.deepEqual((await plugin.health()).details?.aids, [aid]);
         await plugin.deactivate("stop");

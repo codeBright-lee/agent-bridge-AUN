@@ -31,7 +31,7 @@ test("AUN SDK 回调立即返回，不让一个 Peer 的长任务阻塞其他 Pe
     events.push(`完成${message.text}`);
   } } });
   try {
-    await plugin.activate({ dataDir: root, config: { bindings: { "local.agentid.cn": "dsh" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], bindings: { "local.agentid.cn": "dsh" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
     const first = receive({ from: "first.agentid.cn", message_id: "first-1", payload: { text: "一" } });
     assert.equal(first, undefined, "SDK 不能等待桌面任务执行完成");
     receive({ from: "first.agentid.cn", message_id: "first-2", payload: { text: "二" } });
@@ -86,7 +86,7 @@ for (const sendMode of ["正常", "失败", "阻塞"] as const) {
       if (message.text === "二") await message.reply("第二条结果");
     } } });
     try {
-      await plugin.activate({ dataDir: root, config: { bindings: { "local.agentid.cn": "dsh" } }, logger: { info() {}, warn(_text, data) { warnings.push(data); }, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+      await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], bindings: { "local.agentid.cn": "dsh" } }, logger: { info() {}, warn(_text, data) { warnings.push(data); }, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
       const first = { from: "peer.agentid.cn", message_id: "one", payload: { text: "一", thread_id: "topic-1" } };
       assert.equal(receive(first), undefined);

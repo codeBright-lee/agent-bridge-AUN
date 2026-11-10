@@ -11,7 +11,7 @@ import { AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
-import { configureAidForPlugin, runEc } from "./evolcore";
+import type { runEc } from "./evolcore";
 import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
 import { AunDownloadUrlError, downloadAunAttachments, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
@@ -56,7 +56,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.53", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.54-test.20261110.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -297,6 +297,7 @@ export class AunPlugin implements Plugin {
     },
     create: async (aid, owner) => {
       if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
+      if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("EvolCore 来源身份不能由本工程创建或连接，请使用新的 AID");
       if (this.creating) throw new Error("正在创建身份，请稍后再试");
       this.creating = true;
       try {
@@ -337,8 +338,9 @@ export class AunPlugin implements Plugin {
         return { aid, status, connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}), directorySync };
       } finally { this.creating = false; }
     },
-    bind: async (pluginId, aid, port) => {
+    bind: async (pluginId, aid) => {
       if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
+      if (!this.isBridgeAid(aid)) throw new Error("EvolCore 来源身份不能关联 Agent，请使用本工程创建的 AID");
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
       if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
@@ -350,12 +352,6 @@ export class AunPlugin implements Plugin {
       try {
         const loaded = this.store!.load(aid);
         if (!loaded.ok || !loaded.data) throw new Error("AID 不在本地密钥库中，无法关联");
-        // 仅接管用户本次选中的 EvolCore Agent；纯密钥库身份不调用 ec。
-        if (existsSync(join(this.path(), "agents", aid, "config.json"))) {
-          const method = await configureAidForPlugin(pluginId, aid, port, this.options.runEc ?? runEc, this.path());
-          if (method === "json") this.context?.logger.warn("ec 命令不可用或失败，已通过 JSON 停用原 Agent 并配置 ecagent", { aid, pluginId });
-          else this.context?.logger.info("已通过 ec 命令停用原 Agent 并切换为 ecagent", { aid, pluginId });
-        }
         this.identities.add(aid);
         if (!connection) await this.connectAid(aid);
         if (!this.clients.has(aid)) throw new Error("AID 当前未连接");
@@ -450,6 +446,10 @@ export class AunPlugin implements Plugin {
         catch (error) { this.context?.logger.warn("关闭临时 Owner AUN 连接失败", { error: safeError(error) }); }
       }
     }
+  }
+
+  private isBridgeAid(aid: string): boolean {
+    return this.createdAids.has(aid) || this.legacyCreatedAids.has(aid);
   }
 
   private async persist(): Promise<void> {
@@ -572,7 +572,22 @@ export class AunPlugin implements Plugin {
       if (typeof aid === "string" && aidPattern.test(aid)) this.identities.add(aid);
     }
     if (this.aid) this.identities.add(this.aid);
-    if (staleOwnerVerification) await this.persist();
+    let removedExternalIdentity = false;
+    // 升级时先清理本地接管记录，不能为撤销旧发布而再次连接外部身份。
+    for (const aid of new Set([...this.identities, ...Object.keys(this.bindings), ...Object.keys(this.bindingTimes), ...Object.keys(this.abilitySelections), ...Object.keys(this.abilityOwners), ...Object.keys(this.abilityOwnerVerifications)])) {
+      if (this.isBridgeAid(aid)) continue;
+      await this.invalidateAbilityOperations(aid);
+      this.identities.delete(aid);
+      delete this.bindings[aid];
+      delete this.bindingTimes[aid];
+      delete this.abilitySelections[aid];
+      delete this.abilityOwners[aid];
+      delete this.abilityOwnerVerifications[aid];
+      if (this.aid === aid) this.config.aid = this.aid = "";
+      removedExternalIdentity = true;
+      context.logger.info("AUN 已自动解除 EvolCore 来源身份的旧关联，不再连接或接管该身份", { aid });
+    }
+    if (staleOwnerVerification || removedExternalIdentity) await this.persist();
     this.acceptingMessages = true;
     // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
     for (const aid of Object.keys(this.bindings)) {
@@ -1507,6 +1522,7 @@ export class AunPlugin implements Plugin {
   private async createIdentity(aid: string, owner: string): Promise<Awaited<ReturnType<NonNullable<Plugin["identity"]>["create"]>>> {
     try { return await this.identity.create(aid, owner); }
     catch (error) {
+      if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new AunCommandError("EvolCore 来源身份不能由本工程创建或连接，请使用新的 AID");
       if (this.identities.has(aid) || this.listStoreAids().includes(aid)) {
         throw new AunCommandError("AID 可能已创建，但后续连接或保存失败；请先执行 mab aun list 确认，不要重试创建", 502, { created: true, aid });
       }
