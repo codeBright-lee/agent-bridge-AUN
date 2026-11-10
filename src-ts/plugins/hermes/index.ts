@@ -1,10 +1,11 @@
+import { validateAttachments } from "../../attachments";
 import { createTaskAbility } from "../agent-task-ability";
 import { abortable, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import type { PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { HermesGatewayClient, sessionTitle, type HermesGatewayClientOptions } from "./client";
 
 export const hermesManifest = {
-  id: "hermes", version: "1.0.0", displayName: "Hermes Desktop", type: "agent" as const,
+  id: "hermes", version: "1.0.1", displayName: "Hermes Desktop", type: "agent" as const,
   entry: "dist/src-ts/plugins/hermes/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -15,7 +16,7 @@ export class HermesPlugin {
   readonly manifest = hermesManifest;
   readonly abilities = [createReadinessAbility(() => this.health()), createTaskAbility(request => this.handle(request))];
   readonly sessionOperations: readonly string[] = ["new"];
-  readonly attachmentInput = false;
+  readonly attachmentInput = true;
   private client?: HermesGatewayClient;
   private failure?: string;
   private timeoutMs = 1_200_000;
@@ -66,15 +67,15 @@ export class HermesPlugin {
   }
 
   private async runTask(request: AgentRequest): Promise<AgentResponse> {
-    const task = request.task?.trim();
+    validateAttachments(request.attachments);
+    const task = request.task?.trim() || (request.attachments?.length ? "请处理附件" : "");
     if (!task) throw new Error("消息内容不能为空");
-    if (request.attachments?.length) throw new Error("Hermes 插件暂不支持附件输入");
     request.signal?.throwIfAborted();
     const client = this.client;
     if (!client?.connected()) throw new Error("Hermes 插件未连接 Gateway");
     request.signal?.throwIfAborted();
     const session = await this.resolveSession(client, request, task);
-    const result = await abortable(client.complete(task, session, request.timeoutMs ?? this.timeoutMs, request.signal), request.signal);
+    const result = await abortable(client.complete(task, session, request.timeoutMs ?? this.timeoutMs, request.signal, request.attachments), request.signal);
     return { text: result.text, sessionId: result.sessionId };
   }
 

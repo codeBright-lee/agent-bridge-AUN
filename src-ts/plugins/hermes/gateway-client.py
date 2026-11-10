@@ -55,7 +55,31 @@ async def operate(client, request):
         return {"ok": True}
     if operation != "complete":
         fail("不支持的 Hermes 操作")
-    admission = await client.rpc("prompt.submit", session_id=session_id, text=str(request.get("task") or ""), submission_id=str(uuid.uuid4()))
+    text = str(request.get("task") or "")
+    images = []
+    try:
+        for item in request.get("attachments") or []:
+            if item["kind"] == "image":
+                staged = await client.rpc("image.attach_bytes", session_id=session_id,
+                                          content_base64=item["data"], filename=item["filename"])
+                if staged.get("attached") is not True:
+                    raise ValueError("图片暂存未完成")
+                images.append({"path": staged["path"], "mime": staged["mime"]})
+            elif item["kind"] == "file":
+                staged = await client.rpc("file.attach", session_id=session_id,
+                                          data_url="data:" + item["contentType"] + ";base64," + item["data"],
+                                          name=item["filename"])
+                if staged.get("attached") is not True or not staged.get("ref_text"):
+                    raise ValueError("文件暂存未完成")
+                text += "\n" + staged["ref_text"]
+            else:
+                raise ValueError("附件类型无效")
+    except Exception:
+        fail("Hermes 附件暂存失败，未提交任务，请检查桌面附件限制")
+    params = {"session_id": session_id, "text": text, "submission_id": str(uuid.uuid4())}
+    if images:
+        params["attachments"] = images
+    admission = await client.rpc("prompt.submit", **params)
     admission_id = admission.get("admission_id")
     if not admission_id:
         fail("Hermes Gateway 未返回 admission_id")
@@ -75,6 +99,8 @@ async def operate(client, request):
 
 
 try:
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     raw = sys.stdin.read()
     request = json.loads(raw)
     print(json.dumps(asyncio.run(main(request)), ensure_ascii=False), flush=True)

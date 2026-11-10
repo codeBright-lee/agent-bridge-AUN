@@ -79,3 +79,22 @@ test("Hermes 健康检查重新探测连接", async () => {
   assert.equal((await plugin.health()).status, "failed");
   await plugin.deactivate("stop");
 });
+
+test("Hermes 转发原始附件，纯附件消息也能提交，并拒绝伪造图片", async () => {
+  const calls: unknown[][] = [];
+  const transport: HermesTransport = {
+    async connect() {}, close() {}, async createSession() { return "attachments-session"; }, async resumeSession() {},
+    async complete(...args: unknown[]) { calls.push(args); return { sessionId: "attachments-session", text: "附件已读取" }; },
+  };
+  const plugin = new HermesPlugin({ transport });
+  await plugin.activate({ config: {}, logger: { info() {}, warn() {}, error() {} } });
+  const attachment = { kind: "file" as const, filename: "报告.txt", contentType: "text/plain", data: Buffer.from("HERMES_FILE_7913") };
+  assert.equal(plugin.attachmentInput, true);
+  assert.equal((await plugin.handle({ task: "读取文件", attachments: [attachment] })).text, "附件已读取");
+  assert.deepEqual(calls[0][4], [attachment]);
+  await plugin.handle({ task: "", attachments: [attachment] });
+  assert.ok(String(calls[1][0]).trim());
+  await assert.rejects(plugin.handle({ task: "看图", attachments: [{ ...attachment, kind: "image", contentType: "image/png" }] }), /图片内容/);
+  assert.equal(calls.length, 2);
+  await plugin.deactivate("stop");
+});

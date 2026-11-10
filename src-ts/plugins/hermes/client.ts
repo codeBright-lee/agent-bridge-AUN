@@ -1,3 +1,5 @@
+import type { AgentAttachment } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -12,7 +14,7 @@ export interface HermesTransport {
   close(): void;
   createSession(title: string): Promise<string>;
   resumeSession(sessionId: string): Promise<void>;
-  complete(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal): Promise<HermesCompletion>;
+  complete(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<HermesCompletion>;
 }
 
 export interface HermesGatewayClientOptions {
@@ -77,9 +79,11 @@ class PythonHermesTransport implements HermesTransport {
     await this.run({ op: "resume", sessionId });
   }
 
-  async complete(task: string, sessionId: string, timeoutMs = this.timeoutMs, signal?: AbortSignal): Promise<HermesCompletion> {
+  async complete(task: string, sessionId: string, timeoutMs = this.timeoutMs, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<HermesCompletion> {
     this.requireConnected();
-    const value = await this.run({ op: "complete", task, sessionId, timeoutMs }, signal, timeoutMs + 15_000);
+    validateAttachments(attachments);
+    const encoded = attachments?.map(item => ({ kind: item.kind, filename: attachmentFilename(item.filename), contentType: item.contentType, data: Buffer.from(item.data).toString("base64") }));
+    const value = await this.run({ op: "complete", task, sessionId, timeoutMs, attachments: encoded }, signal, timeoutMs + 15_000);
     if (!value || typeof value.sessionId !== "string" || typeof value.text !== "string" || !value.text.trim()) throw new Error("Hermes Gateway 未返回文字");
     return { sessionId: value.sessionId, text: value.text };
   }
@@ -117,7 +121,7 @@ class PythonHermesTransport implements HermesTransport {
           }
           finish(undefined, value as Record<string, unknown>);
         });
-        child.stdin.end(JSON.stringify(payload));
+        child.stdin.end(JSON.stringify(payload), "utf8");
       }).catch(error => reject(error));
     });
   }
@@ -136,7 +140,7 @@ export class HermesGatewayClient implements HermesTransport {
   close(): void { this.transport.close(); this.isConnected = false; }
   createSession(title: string): Promise<string> { return this.transport.createSession(title); }
   resumeSession(sessionId: string): Promise<void> { return this.transport.resumeSession(sessionId); }
-  complete(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal): Promise<HermesCompletion> { return this.transport.complete(task, sessionId, timeoutMs, signal); }
+  complete(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<HermesCompletion> { return this.transport.complete(task, sessionId, timeoutMs, signal, attachments); }
 }
 
 export function sessionTitle(task: string): string {
