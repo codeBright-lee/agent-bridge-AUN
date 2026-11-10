@@ -1,0 +1,684 @@
+{
+  "host": "molian@192.168.31.246",
+  "time": "2026-11-10T07:04:39.477Z",
+  "checks": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1080
+      },
+      "bounds": {
+        "x": 360,
+        "y": 54,
+        "width": 720,
+        "height": 972
+      },
+      "overflow": {
+        "scrollWidth": 714,
+        "clientWidth": 714
+      }
+    },
+    {
+      "viewport": {
+        "width": 620,
+        "height": 900
+      },
+      "bounds": {
+        "x": 24,
+        "y": 45,
+        "width": 572,
+        "height": 810
+      },
+      "overflow": {
+        "scrollWidth": 566,
+        "clientWidth": 566
+      }
+    }
+  ],
+  "sources": [
+    {
+      "value": "openai",
+      "text": "OpenAI 兼容接口",
+      "disabled": false
+    },
+    {
+      "value": "plugin:doubao",
+      "text": "豆包",
+      "disabled": false
+    },
+    {
+      "value": "plugin:qwenwork",
+      "text": "千问办公",
+      "disabled": false
+    },
+    {
+      "value": "plugin:workbuddy",
+      "text": "WorkBuddy",
+      "disabled": false
+    },
+    {
+      "value": "plugin:chatgpt",
+      "text": "ChatGPT（Codex）（未就绪）",
+      "disabled": true
+    },
+    {
+      "value": "plugin:dsh",
+      "text": "DeepSeek Harness",
+      "disabled": false
+    },
+    {
+      "value": "claude-cli",
+      "text": "Claude Code CLI",
+      "disabled": false
+    },
+    {
+      "value": "codex-cli",
+      "text": "Codex CLI（未就绪）",
+      "disabled": true
+    }
+  ],
+  "selected": "claude-cli",
+  "browserErrors": [],
+  "refreshPreservesDraft": true,
+  "registryPublication": false,
+  "plugins": [
+    {
+      "id": "abweb",
+      "version": "1.0.23",
+      "displayName": "Agent Bridge Web",
+      "status": "ready"
+    },
+    {
+      "id": "personal-assistant",
+      "version": "1.0.17",
+      "displayName": "桌面AI管理",
+      "status": "ready"
+    }
+  ],
+  "sourceCommit": "76f0b0bfda7d1165e4cbb7e2234c40f9c8b92a99",
+  "packages": [
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.23",
+      "integrity": "sha512-pUx3OlM9NXcSZH+7CYfDQBWRoKUOz82TrE1qOZB4S/PKxHBUft+up8hDIn9WVdUxZqR+PgiWasbzIAPWmtyWqQ==",
+      "sha256": "0aa92c6408ebadd832181ab241c3519631fb070fc774ec038e6a463b262b30ca",
+      "verifiedFiles": 12
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.17",
+      "integrity": "sha512-hV9a/LJxnkNF2PlK8Sht5wYTvJyyOTLjmpdwku0a6F5RkQIJjLg5+PIgaFh9n2FYiTGorMpRSRoToRfjnwc+uw==",
+      "sha256": "7f7c2c244541aa8500ec0708f8eefc4680d94a9fcf6059d2d2947282cb915260",
+      "verifiedFiles": 21
+    }
+  ],
+  "assets": [
+    {
+      "asset": "index.html",
+      "cacheControl": "no-store",
+      "sha256": "5d1514263daffda77cea4a1699be422a4bd6b6d9694275b7fdc57f57db0cd2f0"
+    },
+    {
+      "asset": "app.js",
+      "cacheControl": "no-store",
+      "sha256": "dc365e07dca50bb53d9e64d5fbe97f9ca22f569f168a0f500c40004296c0700e"
+    },
+    {
+      "asset": "style.css",
+      "cacheControl": "no-store",
+      "sha256": "b87277762ce401a926fd24624bc4e981aec3c3aee43f0bac472a72c7a1b22331"
+    }
+  ],
+  "processAndConfigBefore": {
+    "config": {
+      "personal-assistant": "776A2FAADA1D6E6226022CE8AB1728FC566AE38BE2C5E94E09FDCC6B7F332B31"
+    },
+    "daemon": [
+      10028
+    ],
+    "desktop": [
+      {
+        "Id": 6928,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 12892,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 20324,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 23916,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 23952,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 12016,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12360,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12680,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 13328,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15440,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15456,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15920,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 17308,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 17952,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 18436,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 19464,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20164,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20560,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20720,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 21596,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 1832,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 8160,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 11620,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 11724,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 11940,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 12896,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 14460,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 17780,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 18116,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 1396,
+        "ProcessName": "qwenworkhelper"
+      },
+      {
+        "Id": 4336,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 7316,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 9324,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 9456,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 9684,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 10640,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 14564,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 20660,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 1172,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 2060,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 2168,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 2604,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 3288,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 5968,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 6228,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 6356,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 6412,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 7092,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 7636,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 7688,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 9504,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 10204,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 12104,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 12600,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 12628,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 13696,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 14384,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 14672,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16196,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16404,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16480,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16492,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16896,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 17704,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 18072,
+        "ProcessName": "ZCode"
+      }
+    ]
+  },
+  "processAndConfigAfter": {
+    "config": {
+      "personal-assistant": "776A2FAADA1D6E6226022CE8AB1728FC566AE38BE2C5E94E09FDCC6B7F332B31"
+    },
+    "daemon": [
+      10028
+    ],
+    "desktop": [
+      {
+        "Id": 6928,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 12892,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 20324,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 23916,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 23952,
+        "ProcessName": "DeepSeek Harness"
+      },
+      {
+        "Id": 12016,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12360,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 12680,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 13328,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15440,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15456,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 15920,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 17308,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 17952,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 18436,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 19464,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20164,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20560,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 20720,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 21596,
+        "ProcessName": "Doubao"
+      },
+      {
+        "Id": 1832,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 8160,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 11620,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 11724,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 11940,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 12896,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 14460,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 17780,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 18116,
+        "ProcessName": "QwenWorkCN"
+      },
+      {
+        "Id": 1396,
+        "ProcessName": "qwenworkhelper"
+      },
+      {
+        "Id": 4336,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 7316,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 9324,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 9456,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 9684,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 10640,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 14564,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 20660,
+        "ProcessName": "WorkBuddy"
+      },
+      {
+        "Id": 1172,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 2060,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 2168,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 2604,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 3288,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 5968,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 6228,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 6356,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 6412,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 7092,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 7636,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 7688,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 9504,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 10204,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 12104,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 12600,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 12628,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 13696,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 14384,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 14672,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16196,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16404,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16480,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16492,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 16896,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 17704,
+        "ProcessName": "ZCode"
+      },
+      {
+        "Id": 18072,
+        "ProcessName": "ZCode"
+      }
+    ]
+  },
+  "fullTests": {
+    "total": 1549,
+    "passed": 1542,
+    "failed": 0,
+    "skipped": 7
+  },
+  "focusedTests": {
+    "total": 67,
+    "passed": 67,
+    "failed": 0,
+    "skipped": 0
+  }
+}
