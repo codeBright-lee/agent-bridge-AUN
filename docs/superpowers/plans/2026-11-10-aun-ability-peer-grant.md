@@ -10,4 +10,6 @@
 - [x] 修改 `src-ts/plugins/aun/ability-control.ts` 与 `index.ts`，接入 `12h` / `permanent`、固定清单“允许12小时” / “永久允许”、授权查询撤销、HTTP 模式及自动准入；复用 `decideAbilityOperation`，在 handler 开始前再查当前授权。
 - [x] 更新 `docs/aun-ability-call-flow.md` 与 AUN README；核对 registry、主线和 `.246` 版本，同步包清单、运行时清单和锁文件。
 - [x] 运行专项、完整 `npm test`、`npm run build:packages`、AUN 预检、隔离安装加载和 `git diff --check`，通过后先提交 `main`。
-- [ ] 部署 `.246` 并用真实 Peer 验证批准一次后的连续调用、撤销后重新待审批，记录回包、实际包摘要和健康状态；保存验收并提交推送。未通过时停止后续部署或发布并记录原因。
+- [x] 部署 `.246` 并用真实 Peer 验证批准一次后的连续调用、撤销后重新待审批，记录回包、实际包摘要和健康状态；保存验收并提交推送。未通过时停止后续部署或发布并记录原因。
+
+验收记录：`docs/verification/2026-11-10-aun-peer-grant-real.md`。主实现提交 `71fb545`；另验证了实际目标 `dsh-linux.agentid.cn` 的限时与永久授权。
