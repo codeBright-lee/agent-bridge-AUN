@@ -83,8 +83,11 @@
 
 ### 任务 7: 集成验证与提交
 
-- [x] 运行相关专项测试、完整 `npm test`、`npm run build:packages` 和 `git diff --check`。
+- [x] 运行相关专项测试、完整 `npm test`、`npm run build:packages` 和 `git diff --check`。最终完整测试 1704 项，1697 通过、7 项 Windows 条件跳过、0 失败；打包预检通过。
 - [x] 提交中文说明：`移植桌面 Agent 任务管理 Ability`（`845865b`）；真机 Slate 原生输入修复另见 `90afc9d`。
 - [x] 提交后在 `.246` 隔离加载候选：WorkBuddy、Hermes、ZCode 完成 recent → new → run → read → switch/run 及另一 Peer 独立任务闭环；保留结果，不替换线上插件或发布 npm。
-- [ ] 修复真机发现的千问身份上下文、新版豆包模块兼容和 ZCode 首轮确认期限，再验证对应候选；汇总准确的验收范围。
+- [x] 完成豆包真机兼容调整，最终候选六项通过；兼容千问深层身份链并通过 recent 验证。
+- [ ] 完成千问 new/run/read/switch 的真机闭环。最终候选新建任务时客户端恢复非空草稿，状态校验安全拒绝且未发送消息。
+- [ ] ChatGPT 插件包已构建并加载验证；`.246` 没有可用 ChatGPT 客户端，未做真机闭环。
+- [x] 将最终本地测试、提交和 `.246` 各源码版本的验收范围追加到[验收记录](../../verification/2026-11-10-desktop-agent-ability-port.md)。
 

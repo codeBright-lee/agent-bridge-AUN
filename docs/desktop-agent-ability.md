@@ -2,6 +2,8 @@
 
 WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode、ChatGPT 和 Hermes Desktop 使用同一套桌面 Agent Ability 发布流程。协议以 [AUN 能力开放协议 v1](ability-open-protocol-v1.md) 为准；任务管理能力矩阵及限制如下。
 
+2026-11-10 六个插件的任务 Ability 已完成代码接入和包加载验证；`.246` 真机验证中，WorkBuddy、Hermes、ZCode、豆包通过六项任务管理闭环，千问的 `recent` 通过但 `new` 因桌面自动恢复非空草稿而安全拒绝，ChatGPT 因测试主机没有可用客户端未能验证。完整验收证据见[移植验收记录](verification/2026-11-10-desktop-agent-ability-port.md)。
+
 ## 当前可调用能力
 
 各插件均有真实 handler 的 `agent/status/readiness`，参数为 `{}`，结果例如 `{"status":"ready"}`。状态可为 `ready`、`degraded` 或 `failed`，不会输出 CDP 端口、程序位置、凭据等本机信息。
