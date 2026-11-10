@@ -23,7 +23,7 @@ const agents = [
   ["ChatGPT", () => new ChatgptPlugin()],
 ] as const;
 
-for (const [name, create] of [...agents, ["Claude CLI", () => new ClaudeCliPlugin()], ["Codex CLI", () => new CodexCliPlugin()]] as const) {
+for (const [name, create] of [...agents.filter(([name]) => !name.startsWith("DSH")), ["Claude CLI", () => new ClaudeCliPlugin()], ["Codex CLI", () => new CodexCliPlugin()]] as const) {
   test(`${name} 的任务能力调用真实入口并隔离会话`, async () => {
     const plugin: Pick<Plugin, "handle" | "abilities"> = create();
     const ability = plugin.abilities?.find(item => item.definition.path === "agent/task/run");
@@ -136,7 +136,8 @@ test("桌面 Agent 以同一最小契约声明 readiness，且只公开健康状
     const plugin = create();
     const readiness = plugin.abilities?.find(ability => ability.definition.path === "agent/status/readiness");
     assert.ok(readiness, `${name} 缺少 readiness ability`);
-    assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/status/readiness", "agent/task/run"], `${name} 禁用草稿不得进入能力列表`);
+    const paths = ["agent/status/readiness", "agent/task/run", ...(name.startsWith("DSH") ? ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"] : [])];
+    assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), paths, `${name} 禁用草稿不得进入能力列表`);
 
     const definition = readiness.definition;
     assert.equal(definition.name, "Agent 就绪状态");
@@ -194,7 +195,7 @@ for (const [id, create] of [
       t.mock.method(parentRegistry, "createGeneratedAbilities", () => [{ ...extension, definition: { ...extension.definition, path: "dsh/only/read" } }]);
     }
     const plugin = create();
-    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read", "agent/task/run"]);
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read", "agent/task/run", ...(id.startsWith("dsh") ? ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"] : [])]);
     assert.equal(plugin.abilities[1], extension);
     assert.deepEqual(await plugin.abilities[1].handler({}, { providerAid: "test.agentid.cn", path: extension.definition.path, signal: new AbortController().signal }), {});
   });

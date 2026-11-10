@@ -14,38 +14,38 @@
 
 文件：`src-ts/plugin.ts`、`src-ts/plugin-manager.ts`、`src-ts/plugins/aun/index.ts`、`tests-ts/plugin-manager.test.ts`、`tests-ts/aun-ability-confirmation.test.ts`。
 
-- [ ] 在宿主测试中发送不同 callerAid，断言 handler 收到对应身份；在 AUN 测试中断言调用者取自信封及操作账本。先运行测试确认失败。
-- [ ] 新增可选 `callerAid?: string` 至 `PluginAbilityInvocation` 和 `PluginContext.callPluginAbility` 的上下文；由 AUN 调用 `context.callPluginAbility` 时填写 `entry.authenticatedCaller`。
-- [ ] `PluginManager` 将该字段透传给真实 handler；不从 params 或用户正文提取身份，保留现有绑定、取消、过期与 beforeStart 校验。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/plugin-manager.test.js dist/tests-ts/aun-ability-confirmation.test.js`，通过后只提交本项文件。
+- [x] 在宿主测试中发送不同 callerAid，断言 handler 收到对应身份；在 AUN 测试中断言调用者取自信封及操作账本。先运行测试确认失败。
+- [x] 新增可选 `callerAid?: string` 至 `PluginAbilityInvocation` 和 `PluginContext.callPluginAbility` 的上下文；由 AUN 调用 `context.callPluginAbility` 时填写 `entry.authenticatedCaller`。
+- [x] `PluginManager` 将该字段透传给真实 handler；不从 params 或用户正文提取身份，保留现有绑定、取消、过期与 beforeStart 校验。
+- [x] 运行 `npm run build && node --test dist/tests-ts/plugin-manager.test.js dist/tests-ts/aun-ability-confirmation.test.js`，通过后只提交本项文件。
 
 ## 二、DSH 页面任务查询
 
 文件：`src-ts/plugins/dsh/cdp-client.ts`、`tests-ts/dsh-cdp.test.ts`。
 
-- [ ] 使用可执行 DOM fixture 覆盖侧栏 ID、标题、相对时间、去重及当前选择；覆盖正文排除 reasoning/tool、读取前后 ID 改变、生成中拒绝。先运行新增测试确认失败。
-- [ ] 为 `DshDesktopClient` 增加可选 `listSessions` 和 `readSessionHistory`。`DshCdpClient` 从 `[data-row-key^="session:"]` 读取，不点击、不展开；从指定当前会话读取用户/助理正文，不读取推理或工具记录。
-- [ ] 输出并校验真实 ID、标题、时间说明；读取必须在前后都确认当前 ID 和空闲状态。无可验证数据时明确报错，不伪装成空历史成功。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/dsh-cdp.test.js`，通过后提交本项文件。
+- [x] 使用可执行 DOM fixture 覆盖侧栏 ID、标题、相对时间、去重及当前选择；覆盖正文排除 reasoning/tool、读取前后 ID 改变、生成中拒绝。先运行新增测试确认失败。
+- [x] 为 `DshDesktopClient` 增加可选 `listSessions` 和 `readSessionHistory`。`DshCdpClient` 从 `[data-row-key^="session:"]` 读取，不点击、不展开；从指定当前会话读取用户/助理正文，不读取推理或工具记录。
+- [x] 输出并校验真实 ID、标题、时间说明；读取必须在前后都确认当前 ID 和空闲状态。无可验证数据时明确报错，不伪装成空历史成功。
+- [x] 运行 `npm run build && node --test dist/tests-ts/dsh-cdp.test.js`，通过后提交本项文件。
 
 ## 三、能力注册与任务上下文
 
 文件：新增 `src-ts/plugins/dsh/task-abilities.ts`、`tests-ts/dsh-task-abilities.test.ts`；修改 `src-ts/plugins/dsh/index.ts`、`src-ts/plugins/dsh/desktop-selection.ts`、`src-ts/plugins/dsh-chrome/index.ts`、`tests-ts/agent-ability.test.ts`。
 
-- [ ] 通过插件真实 `abilities` 调用，先写注册、recent/read 只读、新建/切换不发送、切换后 run 续聊、不同 Peer/Provider 隔离、目标消失拒绝、取消排队、重载清除和普通聊天绑定不变的失败测试。
-- [ ] 能力定义固定为 `agent/task/recent`、`agent/task/read`、`agent/task/switch`、`agent/task/new`；DSH 的 run 使用修订 2，返回 `text` 和 `sessionId`，继续复用 `createTaskAbility` 的任务参数、文字结果和附件说明校验。
-- [ ] 所有参数只接受设计列明的字段；默认 recent.limit=20、read.limit=20；分别限制 50/100；ID≤512、cursor≤4096；分页正文≤60000，超长单条拒绝；游标绑定内容快照。
-- [ ] DSH 暴露一个受保护的队列任务入口，所有远程操作在队列开始时检查 signal；用 `(providerAid, callerAid)` 的 JSON 键保存远程选择，切换/新建要求可信 callerAid。
-- [ ] 在程序切换前记录既有桌面选择，再显式暂停普通聊天的“人工切换跟随”，不修改原绑定。续聊按精确原 ID 激活，不借用当前会话或偷偷新建。
-- [ ] 桌面 read 复用 `sessionHistory.readSession`；网页 read 使用当前页面。先前 run 未选择时仍独立新建；依赖身份的能力在旧宿主下明确拒绝并提示升级。
-- [ ] 更新注册表测试的预期内置路径，其它插件仍保持 readiness/run 和生成扩展。
-- [ ] 运行 `npm run build && node --test dist/tests-ts/dsh-task-abilities.test.js dist/tests-ts/dsh-agent.test.js dist/tests-ts/dsh-cdp.test.js dist/tests-ts/agent-ability.test.js dist/tests-ts/dsh-history.test.js`；完成设计匹配和代码质量复审后提交。
+- [x] 通过插件真实 `abilities` 调用，覆盖注册、recent/read 只读、新建/切换不发送、切换后 run 续聊、不同 Peer/Provider 隔离、目标消失拒绝、取消排队、重载清除和普通聊天绑定不变；另覆盖空白任务跨 Peer 不复用。
+- [x] 能力定义固定为 `agent/task/recent`、`agent/task/read`、`agent/task/switch`、`agent/task/new`；DSH 的 run 使用修订 2，返回 `text` 和 `sessionId`，继续复用 `createTaskAbility` 的任务参数、文字结果和附件说明校验。
+- [x] 所有参数只接受设计列明的字段；默认 recent.limit=20、read.limit=20；分别限制 50/100；ID≤512、cursor≤4096；分页正文≤60000，超长单条拒绝；游标绑定内容快照。
+- [x] DSH 暴露一个受保护的队列任务入口，所有远程操作在队列开始时检查 signal；用 `(providerAid, callerAid)` 的 JSON 键保存远程选择，切换/新建要求可信 callerAid。
+- [x] 在程序切换前记录既有桌面选择，再显式暂停普通聊天的“人工切换跟随”，不修改原绑定。续聊按精确原 ID 激活；空白会话已被其他远程选择占用时拒绝复用。
+- [x] 桌面 read 复用 `sessionHistory.readSession`；网页 read 使用当前页面。先前 run 未选择时仍独立新建；依赖身份的能力在旧宿主下明确拒绝并提示升级。
+- [x] 更新注册表测试的预期内置路径，其它插件仍保持 readiness/run 和生成扩展。
+- [x] 运行 `npm run build && node --test dist/tests-ts/dsh-task-abilities.test.js dist/tests-ts/dsh-agent.test.js dist/tests-ts/dsh-cdp.test.js dist/tests-ts/agent-ability.test.js dist/tests-ts/dsh-history.test.js`；完成设计匹配和代码质量复审后提交。
 
 ## 四、文档、构建与部署验收
 
 文件：`docs/desktop-agent-ability.md`、`packages/dsh/README.md`、`packages/dsh-chrome/README.md`；候选版本相关清单和锁文件；新增 `docs/verification/2026-11-10-dsh-task-management-ability.md`。
 
-- [ ] 写出各参数/结果、Owner 发布命令和“recent → switch → read/run”的人工操作；明确重载清除选择、网页范围及未发布不可发现。
+- [x] 写出各参数/结果、Owner 发布命令和“recent → switch → read/run”的人工操作；明确重载清除选择、网页范围及未发布不可发现。
 - [ ] 运行专项、完整 `npm test`、`npm run build:packages`、相关包预检、`npm pack --dry-run` 和 `git diff --check`。候选包在隔离目录实际安装并加载，版本、入口和包文件一致。
 - [ ] 本地全部通过后提交代码，再部署 `.246` 的候选宿主/AUN/DSH 组合；备份原包与启动信息，保留桌面及无关配置；验证健康和任务真实闭环。若部署需重启宿主，先检查进行中的任务，避免中断。
 - [ ] `.246` 验证通过后更新 `.239` 目标；Owner 选择发布 readiness/recent/read/switch/new/run，验证 L1 和各 L3、在线发现。不会从本地注册推断发布成功。

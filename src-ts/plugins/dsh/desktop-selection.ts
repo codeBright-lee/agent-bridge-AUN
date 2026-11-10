@@ -53,6 +53,13 @@ export class DshDesktopSelection {
   has(sessionId: string): boolean { return this.owner(sessionId) !== undefined; }
   selected(sessionId: string): string { const owner = this.owner(sessionId); return owner ? this.state.bindings[owner].selected : sessionId; }
 
+  /** 远程能力的程序切换不应改写上一个普通聊天通道的绑定。 */
+  async release(): Promise<void> {
+    delete this.state.owner;
+    delete this.state.desktop;
+    await this.save();
+  }
+
   async start(sessionId: string, desktop: string): Promise<void> {
     const owner = this.owner(sessionId) ?? sessionId;
     if (!Object.hasOwn(this.state.bindings, owner)) this.state.bindings = { ...this.state.bindings, [owner]: { selected: desktop, aliases: [sessionId, desktop] } };

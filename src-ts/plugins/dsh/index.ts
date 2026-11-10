@@ -1,4 +1,3 @@
-import { createTaskAbility } from "../agent-task-ability";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { abortable, AgentOperationError, errorDetails, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
@@ -13,6 +12,7 @@ import type { SessionHistoryProvider } from "../../session-history";
 import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
 import { createDshAbilities } from "./ability";
 import { DshDesktopSelection } from "./desktop-selection";
+import { DshTaskAbilities } from "./task-abilities";
 
 export const dshManifest = {
   id: "dsh",
@@ -37,7 +37,15 @@ type DshPluginContext = {
 
 export class DshPlugin {
   readonly manifest: typeof dshManifest;
-  readonly abilities = [...createDshAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
+  protected readonly taskAbilities = new DshTaskAbilities((signal, work, running) => this.enqueue(async () => {
+    signal.throwIfAborted();
+    await this.ensureConnected();
+    signal.throwIfAborted();
+    if (running) this.activeRequests++;
+    try { return await work(this.client!, this.sessionHistory, this.desktopSelection); }
+    finally { if (running) this.activeRequests--; }
+  }));
+  readonly abilities = [...createDshAbilities(() => this.health()), ...this.taskAbilities.abilities];
   get modelProvider() { return this.options.modelProvider === false ? undefined : { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) }; }
   readonly attachmentInput = true;
   readonly sessionOperations = ["new"] as const;
@@ -71,6 +79,7 @@ export class DshPlugin {
   }
 
   async activate(context: DshPluginContext): Promise<void> {
+    this.taskAbilities.reset();
     this.context = context;
     this.autoStartAttempted = false;
     this.modelConfig = context.config;
@@ -154,6 +163,7 @@ export class DshPlugin {
     this.agent = undefined;
     this.sessionHistory = undefined;
     this.pendingSessions.clear();
+    this.taskAbilities.reset();
     this.status = "failed";
     this.message = "插件已停止";
     this.context = undefined;
@@ -174,7 +184,7 @@ export class DshPlugin {
     return this.enqueue(async () => {
       await this.ensureConnected();
       const current = await this.client!.activeSession();
-      const sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
+      const sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
       this.pendingSessions.add(sessionId);
       await this.desktopSelection?.start(sessionId, sessionId);
       return { text: "DSH 已创建新会话", sessionId };
@@ -196,19 +206,19 @@ export class DshPlugin {
             sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
             if (current !== sessionId) await this.client!.activateSession(sessionId);
           } else {
-            sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
+            sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
           }
         } else if (sessionId) {
           sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
           if (current !== sessionId) await this.client!.activateSession(sessionId);
         } else {
-          sessionId = await this.client!.createSession(this.desktopSelection?.has(current));
+          sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
         }
         await this.desktopSelection?.start(request.sessionId?.trim() || sessionId, sessionId);
         request.signal?.throwIfAborted();
         try {
           // 网页插件没有持久化会话日志，不能探测本地附件交付状态。
-          const clientRequest = this.options.sessionHistory === false ? { ...request, attachmentOutput: false } : request;
+          const clientRequest = { ...request, sessionId, ...(this.options.sessionHistory === false ? { attachmentOutput: false } : {}) };
           const response = await this.client!.complete(clientRequest);
           await this.desktopSelection?.observe(await this.client!.activeSession());
           return { ...response, sessionId: this.desktopSelection?.selected(sessionId) ?? sessionId };

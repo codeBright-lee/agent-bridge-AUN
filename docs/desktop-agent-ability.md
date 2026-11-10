@@ -8,15 +8,38 @@
 
 该 handler 读取插件健康状态，不发送聊天消息，不启动或重启桌面程序。AUN 只从当前绑定且已就绪的插件取得可发布定义；离线状态不能据此推断为可远程调用。
 
-七个桌面插件以及 Claude CLI、Codex CLI 还声明了 `agent/task/run`，复用各自真实的大模型任务入口。参数示例：
+各桌面插件以及 Claude CLI、Codex CLI 声明了 `agent/task/run`，复用各自真实的大模型任务入口。DSH 和 DSH Chrome 另外声明任务管理能力，见下文。参数示例：
 
 ```json
 {"task":"查询上海明天天气，说明日期与信息来源；无法联网请如实说明。"}
 ```
 
-任务必须为 1 至 20,000 字符的非空文字，结果为 `{"text":"目标 Agent 的实际回复"}`，文字最多 60,000 字符。每次调用使用独立新会话，不接受已有会话 ID、工作目录、模型配置或核心管理权限。当前传输不能提供隔离会话时明确拒绝；不会退回桌面旧会话。ChatGPT 的任务正文不会被当作本机会话列表或切换快捷命令。
+任务必须为 1 至 20,000 字符的非空文字，结果为 `{"text":"目标 Agent 的实际回复"}`，文字最多 60,000 字符。除 DSH 专用续聊语义外，每次调用使用独立新会话，不接受已有会话 ID、工作目录、模型配置或核心管理权限。当前传输不能提供隔离会话时明确拒绝；不会退回桌面旧会话。ChatGPT 的任务正文不会被当作本机会话列表或切换快捷命令。
 
 任务可能调用目标 Agent 已有的工具、读写文件、访问网络或执行代码，契约按这些风险声明 `effects`，继续要求 Owner 验证、选择发布和逐次确认。`completed` 表示后端已返回结果；天气是否联网、信息是否准确仍以实际回复为准，接口不会凭空增加目标模型没有的功能。Claude CLI、Codex CLI 仅声明任务能力，不声明桌面 readiness。
+
+## DSH 任务管理能力
+
+DSH 与 DSH Chrome 还提供以下确定性能力：
+
+| 路径 | 参数 | 作用 |
+| --- | --- | --- |
+| `agent/task/recent` | `{"limit":20}`，可省略；范围 1–50 | 返回 `sessions` 中的 ID、标题、时间说明和 `active`，不切换或发消息 |
+| `agent/task/read` | `{"sessionId":"真实 ID","limit":20}`；limit 范围 1–100，可附上一页 `nextCursor` 作为 `cursor` | 返回 `session`、`turns` 和可选 `nextCursor`；只交付用户/助理文字 |
+| `agent/task/switch` | `{"sessionId":"真实 ID"}` | 仅切换已有任务，返回 `sessionId` 和标题 |
+| `agent/task/new` | `{}` | 新建并选择任务，返回 `sessionId` 和标题，不发送消息 |
+
+调用 `switch` 或 `new` 后，同一 Provider 与已认证 Peer 的 `agent/task/run` 会继续所选任务，并在结果中返回真实 `sessionId`。未选择任务时 `run` 仍使用独立新会话。选择只保存在当前插件实例，重载后清除；不同 Provider 或 Peer 的选择互相隔离。网页插件的 `recent` 仅代表当前已加载侧栏，`read` 仅支持当前活动任务；桌面插件的 `read` 可复用本机持久化历史。空白任务已被其他 Peer 选择时，插件拒绝复用，避免串话。
+
+这四项能力和 `agent/task/run` 一样需要 Owner 选择发布，并且每次调用仍需逐次确认。推荐调用顺序为 `recent` → `switch` 或 `new` → `read`/`run`；读取结果中的 `scope`、`complete` 和 `missingReasons` 必须按实际范围解释，不能把网页侧栏当作完整历史。没有可靠任务条目时明确报错；网页不会为补齐列表而自动展开工作区。每页正文最多 60,000 字符，超限时拒绝而不截断，正文变化后旧游标失效。
+
+Owner 可在 `dsh-linux.agentid.cn` 的加密私聊中先执行 `/ability list`，核对后发布六项内置能力：
+
+```text
+/ability publish agent/status/readiness agent/task/run agent/task/recent agent/task/read agent/task/switch agent/task/new
+```
+
+发布命令替换完整选择；如已发布自定义能力，也应保留其路径。新建要求新的 ID；DSH 若只能复用当前空白任务会明确拒绝，可先切换到有内容的任务后重试。未选择的首次 `run` 仍可使用无人绑定的默认空白页。依赖选择的能力需要透传认证调用者的新宿主与 AUN，旧组合会提示升级。
 
 **本期 Ability 只交付文字**，不接受或传输图片、文件等二进制附件。若后端仍返回附件，结果含 `attachments_omitted` 数量，文字明确提示“附件尚未通过本次 Ability 交付”；不会返回本地路径或声称附件已送达。原有普通聊天的图文附件入口继续可用，本机调用也仍可用 `agents_call`。扩展专用图文接口须另行验证桌面执行和附件交付。
 
