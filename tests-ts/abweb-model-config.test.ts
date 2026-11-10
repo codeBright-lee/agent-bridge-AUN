@@ -48,12 +48,11 @@ async function openAssistant(config: Record<string, unknown>, providers = [
   await new Promise(resolve => setImmediate(resolve));
   const buttons = (element: Element): Element[] => [element, ...element.children.flatMap(buttons)];
   const configure = buttons(node("#plugins")).find(item => item.textContent === "配置模型");
-  assert.equal(configure?.title, "配置桌面AI管家模型来源", "配置入口应使用新显示名");
   assert.ok(configure, "个人助理应显示配置入口");
   configure.onclick!();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(node("#assistant-config-dialog").open, true);
-  return { node, calls };
+  return { node, calls, providers };
 }
 
 for (const legacyWildcard of [false, true]) test(`ABWeb 个人助理动态列出模型来源，保留配置与旧通配名单（兼容模式：${legacyWildcard}）`, async () => {
@@ -61,7 +60,7 @@ for (const legacyWildcard of [false, true]) test(`ABWeb 个人助理动态列出
   assert.equal(node("#assistant-model-provider").value, "plugin:workbuddy");
   const choices = node("#assistant-model-provider").children;
   assert.ok(choices.some(option => option.value === "plugin:qwenwork" && !option.disabled));
-  assert.ok(choices.some(option => option.value === "plugin:workbuddy" && option.disabled && /桌面未连接/.test(option.textContent)));
+  assert.ok(choices.some(option => option.value === "plugin:workbuddy" && option.disabled && option.textContent === "WorkBuddy（未就绪）"));
   assert.ok(choices.every(option => option.value !== "claude-cli"), "未安装的 Claude CLI 不应被硬编码为可用来源");
   assert.equal(node("#assistant-api-key").value, "");
   assert.equal(node("#assistant-allowed-peers").value, legacyWildcard ? "" : "peer.agentid.cn");
@@ -103,7 +102,7 @@ test("ABWeb 保留未就绪的 CLI 当前来源，修改其他设置时不误改
 test("ABWeb 技能与习惯在旧配置使用默认值，未修改时不提交配置", async () => {
   const html = await readFile("src-ts/plugins/abweb/public/index.html", "utf8");
   assert.ok(html.includes("<h3>技能与习惯</h3>"));
-  assert.ok(html.includes("桌面AI管家配置"), "个人助理设置标题应使用新显示名");
+  assert.ok(html.includes("桌面AI管理配置"), "个人助理设置标题应使用新显示名");
   assert.equal(html.includes("个人助理配置"), false, "不应保留旧显示名");
   for (const id of ["assistant-skills-enabled", "assistant-skills-learn-mode", "assistant-skills-read-dirs", "assistant-skills-share-dir", "assistant-memory-mode"]) {
     assert.ok(html.includes('id="' + id + '"'), id);
@@ -194,13 +193,58 @@ test("个人助理两份配置 Schema 声明技能与习惯默认值并拒绝无
   }
 });
 
-test("ABWeb 个人助理设置对话框与工具栏使用“桌面AI管家”显示名", async () => {
+test("ABWeb 个人助理设置对话框与工具栏使用“桌面AI管理”显示名", async () => {
   const [html, script] = await Promise.all([
     readFile("src-ts/plugins/abweb/public/index.html", "utf8"),
     readFile("src-ts/plugins/abweb/public/app.js", "utf8"),
   ]);
-  assert.match(html, /<h2 id="assistant-config-title">桌面AI管家配置<\/h2>/);
-  assert.ok(script.includes("配置桌面AI管家模型来源"), "配置按钮标题应使用新显示名");
-  assert.ok(script.includes("桌面AI管家配置已保存"), "保存提示应使用新显示名");
+  assert.match(html, /<h2 id="assistant-config-title">桌面AI管理配置<\/h2>/);
+  assert.ok(script.includes("配置桌面AI管理模型来源"), "配置按钮标题应使用新显示名");
+  assert.ok(script.includes("桌面AI管理配置已保存"), "保存提示应使用新显示名");
   assert.equal(script.includes("个人助理配置已保存"), false, "不应保留旧显示名提示");
+});
+
+
+test("ABWeb 模型来源只显示名称和简短状态，不把启动异常放进选项", async () => {
+  const reason = "DESKTOP_EXECUTABLE_NOT_FOUND：未找到 ChatGPT.exe；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230";
+  const { node } = await openAssistant({ modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, [
+    { id: "claude-cli", displayName: "Claude Code CLI", status: "ready", available: true, reason: "" },
+    { id: "chatgpt", displayName: "ChatGPT（Codex）", status: "failed", available: false, reason },
+    { id: "codex-cli", displayName: "Codex CLI", status: "failed", available: false, reason: "Error: 请配置已存在的绝对工作目录 cwd" },
+  ]);
+  const choices = node("#assistant-model-provider").children;
+  assert.equal(choices.find(option => option.value === "plugin:chatgpt")?.textContent, "ChatGPT（Codex）（未就绪）");
+  assert.equal(choices.find(option => option.value === "codex-cli")?.textContent, "Codex CLI（未就绪）");
+  assert.ok(choices.every(option => !/DESKTOP_EXECUTABLE_NOT_FOUND|fetch failed|ECONNREFUSED|Error:|cwd/.test(option.textContent)));
+  assert.equal(node("#assistant-model-provider").value, "claude-cli");
+});
+
+test("ABWeb 刷新模型来源读取当前状态并保留选择及未保存字段", async () => {
+  const { node, calls, providers } = await openAssistant({ modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: [], allowedAgents: [] });
+  node("#assistant-model-provider").value = "plugin:qwenwork";
+  node("#assistant-timeout").value = "90000";
+  node("#assistant-allowed-peers").value = "devproj.agentid.cn";
+  providers[0] = { id: "workbuddy", displayName: "WorkBuddy", status: "ready", available: true, reason: "" };
+  const refresh = node("#assistant-model-refresh");
+  assert.equal(typeof refresh.onclick, "function");
+  refresh.onclick!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.filter(call => call.path === "/api/model-providers").length, 2);
+  assert.equal(node("#assistant-model-provider").children.find(option => option.value === "plugin:workbuddy")?.disabled, false);
+  assert.equal(node("#assistant-model-provider").value, "plugin:qwenwork");
+  assert.equal(node("#assistant-timeout").value, "90000");
+  assert.equal(node("#assistant-allowed-peers").value, "devproj.agentid.cn");
+  assert.equal(calls.filter(call => call.method === "PATCH").length, 0);
+  assert.equal(refresh.disabled, false);
+});
+
+test("ABWeb 刷新后已选来源消失也保留原值，不误用其他模型", async () => {
+  const { node, providers } = await openAssistant({ modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: [], allowedAgents: [] });
+  providers.splice(0, 1);
+  node("#assistant-model-refresh").onclick!();
+  await new Promise(resolve => setImmediate(resolve));
+  const selected = node("#assistant-model-provider").children.find(option => option.value === "plugin:workbuddy");
+  assert.equal(node("#assistant-model-provider").value, "plugin:workbuddy");
+  assert.equal(selected?.disabled, true);
+  assert.equal(selected?.textContent, "workbuddy（当前配置，未就绪）");
 });

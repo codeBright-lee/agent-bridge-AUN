@@ -679,8 +679,8 @@ test("个人助理持久上下文按整轮裁剪并限制会话数量", async t 
   assert.equal(inputs.at(-1).messages.length, 2);
 });
 
-test("个人助理插件显示名改为桌面AI管家，插件 ID 保持不变", () => {
-  assert.equal(personalAssistantManifest.displayName, "桌面AI管家");
+test("个人助理插件显示名改为桌面AI管理，插件 ID 保持不变", () => {
+  assert.equal(personalAssistantManifest.displayName, "桌面AI管理");
   assert.equal(personalAssistantManifest.id, "personal-assistant");
-  assert.equal(new PersonalAssistantPlugin().manifest.displayName, "桌面AI管家");
+  assert.equal(new PersonalAssistantPlugin().manifest.displayName, "桌面AI管理");
 });

@@ -358,7 +358,7 @@
             if (plugin.manifest?.executionMode === "cli")
                 controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
             if (plugin.id === "personal-assistant")
-                controls.append(button("配置模型", "配置桌面AI管家模型来源", () => configureAssistant(plugin)));
+                controls.append(button("配置模型", "配置桌面AI管理模型来源", () => configureAssistant(plugin)));
             if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) {
                 controlsUpgrade(plugin.id);
                 controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); }));
@@ -419,31 +419,46 @@
         }).finally(() => { save.disabled = false; });
     };
     node("#assistant-config-cancel").onclick = () => node("#assistant-config-dialog").close();
+    function renderAssistantSources(providers, selected) {
+        const select = node("#assistant-model-provider");
+        select.replaceChildren();
+        const add = (value, label, disabled = false) => { const option = document.createElement("option"); option.value = value; option.textContent = label; option.disabled = disabled; select.append(option); };
+        add("openai", "OpenAI 兼容接口");
+        for (const provider of providers) {
+            if (provider.id === "claude-cli" || provider.id === "codex-cli")
+                continue;
+            add(`plugin:${provider.id}`, `${provider.displayName || provider.id}${provider.available ? "" : "（未就绪）"}`, !provider.available);
+        }
+        for (const providerId of ["claude-cli", "codex-cli"]) {
+            const provider = providers.find(item => item.id === providerId);
+            if (provider)
+                add(providerId, `${provider.displayName || providerId}${provider.available ? "" : "（未就绪）"}`, !provider.available);
+        }
+        if (selected !== "openai" && !providers.some(provider => (provider.id === "claude-cli" || provider.id === "codex-cli" ? provider.id : `plugin:${provider.id}`) === selected)) {
+            const label = selected === "claude-cli" ? "Claude CLI" : selected === "codex-cli" ? "Codex CLI" : selected.replace(/^plugin:/, "");
+            add(selected, `${label}（当前配置，未就绪）`, true);
+        }
+        select.value = selected;
+    }
+    node("#assistant-model-refresh").onclick = () => {
+        const refresh = node("#assistant-model-refresh");
+        refresh.disabled = true;
+        node("#assistant-config-error").hidden = true;
+        void request("/api/model-providers").then(result => {
+            renderAssistantSources(result.providers ?? [], node("#assistant-model-provider").value);
+        }).catch(cause => {
+            const detail = node("#assistant-config-error");
+            detail.textContent = `刷新模型来源失败：${String(cause)}`;
+            detail.hidden = false;
+        }).finally(() => { refresh.disabled = false; });
+    };
     async function configureAssistant(plugin) {
         const [config, sourceResult] = await Promise.all([
             request(`/api/plugins/${encodeURIComponent(plugin.id)}/config`),
             request("/api/model-providers"),
         ]);
         assistantOriginal = config;
-        const select = node("#assistant-model-provider");
-        select.replaceChildren();
-        const add = (value, label, disabled = false) => { const option = document.createElement("option"); option.value = value; option.textContent = label; option.disabled = disabled; select.append(option); };
-        add("openai", "OpenAI 兼容接口");
-        for (const provider of sourceResult.providers ?? []) {
-            if (provider.id === "claude-cli" || provider.id === "codex-cli")
-                continue;
-            add(`plugin:${provider.id}`, `${provider.displayName || provider.id}${provider.available ? "" : `（不可用：${provider.reason || provider.status}）`}`, !provider.available);
-        }
-        for (const providerId of ["claude-cli", "codex-cli"]) {
-            const provider = (sourceResult.providers ?? []).find((item) => item.id === providerId);
-            if (provider)
-                add(providerId, `${provider.displayName || providerId}${provider.available ? "" : `（不可用：${provider.reason || provider.status}）`}`, !provider.available);
-            else if (config.modelProvider === providerId)
-                add(providerId, `${providerId === "claude-cli" ? "Claude CLI" : "Codex CLI"}（当前配置，插件不可用）`, true);
-        }
-        if (config.modelProvider === "plugin" && config.modelPlugin && !(sourceResult.providers ?? []).some((item) => item.id === config.modelPlugin))
-            add(`plugin:${config.modelPlugin}`, `${config.modelPlugin}（未安装或未声明模型来源）`, true);
-        select.value = config.modelProvider === "plugin" && config.modelPlugin ? `plugin:${config.modelPlugin}` : config.modelProvider ?? "openai";
+        renderAssistantSources(sourceResult.providers ?? [], config.modelProvider === "plugin" && config.modelPlugin ? `plugin:${config.modelPlugin}` : config.modelProvider ?? "openai");
         node("#assistant-model").value = config.model ?? "";
         node("#assistant-endpoint").value = config.endpoint ?? "";
         node("#assistant-api-key").value = "";
@@ -512,7 +527,7 @@
         }
         void request("/api/plugins/personal-assistant/config", "PATCH", body).then(result => {
             node("#assistant-config-dialog").close();
-            showResult("桌面AI管家配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "桌面AI管家配置已更新。", false);
+            showResult("桌面AI管理配置已保存", result.restartRequired || result.action === "restart" ? "配置已保存，需要重启后台后生效。" : "桌面AI管理配置已更新。", false);
             return load(false);
         }).catch(cause => { const detail = node("#assistant-config-error"); detail.textContent = String(cause); detail.hidden = false; }).finally(() => { save.disabled = false; });
     };
