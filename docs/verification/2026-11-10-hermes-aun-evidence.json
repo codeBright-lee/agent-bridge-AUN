@@ -1,0 +1,127 @@
+{
+  "peer": "devproj.agentid.cn",
+  "target": "hms246.agentid.cn",
+  "mocked": false,
+  "steps": [
+    {
+      "stage": "原模型",
+      "kind": "chat",
+      "thread": "hermes-aun-50b5cfa1-c806-4744-bbaa-f6b6c8355969",
+      "replies": [
+        {
+          "message_id": "m-90760d3087534f82b30c2af8f25b2a3b",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "HERMES_AUN_1794280741773",
+            "thread_id": "hermes-aun-50b5cfa1-c806-4744-bbaa-f6b6c8355969",
+            "type": "text"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "原模型",
+      "kind": "chat",
+      "thread": "hermes-aun-50b5cfa1-c806-4744-bbaa-f6b6c8355969",
+      "replies": [
+        {
+          "message_id": "m-e12b8c4f76d9479b913d93339ab39715",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "HERMES_AUN_1794280741773",
+            "thread_id": "hermes-aun-50b5cfa1-c806-4744-bbaa-f6b6c8355969",
+            "type": "text"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "原模型",
+      "kind": "file",
+      "send": {
+        "ok": true,
+        "message_id": "m-9f8a05f0c6e5426bac9d249efef63a65",
+        "status": "delivered"
+      },
+      "replies": [
+        {
+          "message_id": "m-0a0f4584264444ab8ceba782d6f3d46f",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "附件处理失败：插件 hermes 不支持接收附件",
+            "type": "text"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "原模型",
+      "kind": "image",
+      "send": {
+        "ok": true,
+        "message_id": "m-c47f8616c4f4459791684f88a5caf9a1",
+        "status": "delivered"
+      },
+      "replies": [
+        {
+          "message_id": "m-e94c6f0d66c54afe80775f65c5e4792c",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "附件处理失败：插件 hermes 不支持接收附件",
+            "type": "text"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "切换DeepSeek后",
+      "kind": "chat",
+      "thread": "hermes-aun-d7ba55cd-9909-4ad1-8f3f-9c6469f6ca85",
+      "replies": [
+        {
+          "message_id": "m-aa01d9a635bf48d88a917b6fbd0a4422",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "HERMES_DEEPSEEK_AUN_1794281024969",
+            "thread_id": "hermes-aun-d7ba55cd-9909-4ad1-8f3f-9c6469f6ca85",
+            "type": "text"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "切换DeepSeek后",
+      "kind": "chat",
+      "thread": "hermes-aun-d7ba55cd-9909-4ad1-8f3f-9c6469f6ca85",
+      "replies": [
+        {
+          "message_id": "m-b8bf225df658411e9b0cbc32fceed894",
+          "from": "hms246.agentid.cn",
+          "to": "devproj.agentid.cn",
+          "encrypted": true,
+          "payload": {
+            "format": "markdown",
+            "text": "HERMES_DEEPSEEK_AUN_1794281024969",
+            "thread_id": "hermes-aun-d7ba55cd-9909-4ad1-8f3f-9c6469f6ca85",
+            "type": "text"
+          }
+        }
+      ]
+    }
+  ]
+}
