@@ -57,3 +57,46 @@ for (const [width, height] of [[1920, 1100], [1280, 900], [620, 1100]]) {
     } finally { await rm(dir, { recursive: true, force: true, maxRetries: 5 }); }
   });
 }
+
+test("模型配置右上角操作滚动后仍可见，保存按钮提交原表单并保留原生校验", async (t) => {
+  try { await access(browser); } catch { t.skip("未安装 Chrome；可通过 ABWEB_TEST_BROWSER 指定浏览器执行布局验收"); return; }
+  const dir = await mkdtemp(join(tmpdir(), "abweb-config-actions-"));
+  try {
+    const [html, css] = await Promise.all([
+      readFile("src-ts/plugins/abweb/public/index.html", "utf8"),
+      readFile("src-ts/plugins/abweb/public/style.css", "utf8"),
+    ]);
+    const script = `<script>(() => {
+      const dialog = document.getElementById('assistant-config-dialog');
+      const form = document.getElementById('assistant-config-form');
+      const save = document.getElementById('assistant-config-save');
+      const cancel = document.getElementById('assistant-config-cancel');
+      let submits = 0;
+      form.addEventListener('submit', event => { event.preventDefault(); submits++; });
+      dialog.showModal();
+      save.click();
+      const invalidSubmits = submits;
+      document.getElementById('assistant-model-provider').append(new Option('测试模型', 'openai'));
+      document.getElementById('assistant-timeout').value = '120000';
+      dialog.scrollTop = dialog.scrollHeight;
+      const bounds = dialog.getBoundingClientRect();
+      const visible = [save, cancel].every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.top >= bounds.top && rect.bottom <= bounds.top + 140 && rect.bottom <= bounds.bottom && rect.left >= bounds.left && rect.right <= bounds.right;
+      });
+      save.click();
+      document.body.append(Object.assign(document.createElement('pre'), { id: 'config-actions-result', textContent: JSON.stringify({ visible, invalidSubmits, submits, originalForm: save.form === form, cancelType: cancel.type }) }));
+    })();</script>`;
+    const page = join(dir, "config.html");
+    await writeFile(page, html.replace('<link rel="stylesheet" href="/abweb/style.css">', `<style>${css}</style>`).replace('<script src="/abweb/app.js"></script>', script));
+    const { stdout } = await run(browser, ["--headless=new", "--disable-gpu", "--disable-extensions", "--no-first-run", `--user-data-dir=${join(dir, "profile")}`, "--window-size=620,900", "--virtual-time-budget=2000", "--dump-dom", pathToFileURL(page).href], { timeout: 15000, maxBuffer: 1024 * 1024 });
+    const output = stdout.match(/<pre id="config-actions-result">([^<]+)<\/pre>/);
+    assert.ok(output, "浏览器应完成表单和滚动检查");
+    const result = JSON.parse(output[1]);
+    assert.equal(result.visible, true, "滚到底部仍应看到右上角保存和取消按钮");
+    assert.equal(result.invalidSubmits, 0, "未填写必填项时不得绕过表单校验");
+    assert.equal(result.originalForm, true, "保存按钮必须仍提交原配置表单");
+    assert.equal(result.submits, 1, "合法输入仅提交一次");
+    assert.equal(result.cancelType, "button", "取消不得提交表单");
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});

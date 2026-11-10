@@ -88,4 +88,6 @@ th:nth-child(1) { width: 145px; } th:nth-child(2) { width: 100px; } th:nth-child
 #assistant-config-form { display: grid; min-width: 0; }
 #assistant-config-form input, #assistant-config-form select, #assistant-config-form textarea { width: 100%; }
 #assistant-config-dialog { width: min(720px, calc(100vw - 48px)); max-height: 90vh; overflow: auto; }
+.assistant-config-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; background: white; }
+.assistant-config-actions { display: flex; gap: 8px; margin-left: auto; }
 #assistant-config-form textarea { font: inherit; padding: 6px 9px; border: 1px solid #bfc9c5; border-radius: 5px; }

@@ -33,7 +33,10 @@
     </form>
   </dialog>
   <dialog id="assistant-config-dialog" aria-labelledby="assistant-config-title">
-    <h2 id="assistant-config-title">桌面AI管理配置</h2>
+    <div class="assistant-config-header">
+      <h2 id="assistant-config-title">桌面AI管理配置</h2>
+      <div class="assistant-config-actions"><button id="assistant-config-save" type="submit" form="assistant-config-form">保存并关闭</button><button id="assistant-config-cancel" type="button">取消</button></div>
+    </div>
     <form id="assistant-config-form">
       <div class="section-heading"><label for="assistant-model-provider">模型来源</label><button id="assistant-model-refresh" type="button">刷新来源</button></div>
       <select id="assistant-model-provider" required></select>
@@ -54,7 +57,6 @@
       <p class="muted">仅导出用户明确分享的技能正文和引用；填写后台主机上已存在的规范绝对路径，留空关闭分享。</p>
       <label for="assistant-memory-mode">习惯记录方式</label><select id="assistant-memory-mode"><option value="stated">仅记录明确表达的习惯</option><option value="off">关闭习惯记录</option></select>
       <p id="assistant-config-error" class="error" role="alert" hidden></p>
-      <div><button id="assistant-config-save" type="submit">保存配置</button><button id="assistant-config-cancel" type="button">取消</button></div>
     </form>
   </dialog>
   <dialog id="operation-result" aria-labelledby="operation-result-title" aria-describedby="operation-result-message">
