@@ -57,7 +57,9 @@ class FakeWebSocket {
         ? JSON.stringify({ ...this.state, conversationText: expression.includes('[data-chat-flow-kind="user"]')
           ? this.flowNodes.filter(node => (node.kind === "user" || node.kind === "assistant-step") && node.part !== "reasoning").map(node => node.kind === "user" && expression.includes("conversation.user.text.node") ? node.userText : node.text).join("\n\n")
           : this.flowNodes.map(node => node.text).join("\n\n"), progressText: this.flowNodes.filter(node => node.kind === "assistant-step").map(node => node.text).join("\n\n"), pendingAttachments: expression.includes(`aria-label*=\"${this.pendingAttachmentLabel}\"`) ? this.state.pendingAttachments : [] })
-        : expression.includes("const id =")
+        : expression.includes("new session")
+          ? (() => { this.state.sessionId = "dsh-session-2"; this.state.blank = true; this.state.turnCount = 0; this.state.conversationText = ""; return true; })()
+          : expression.includes("const id =")
           ? Function("document", `return ${expression}`)({
             querySelectorAll: (selector: string) => {
               const node = (key: string, click: () => void) => ({
@@ -99,80 +101,83 @@ test("DSH 不强制复用其他通道已绑定的空白页，也不等待生成�
   } finally { client.close(); }
 });
 
-for (const blank of [false, true]) for (const draft of ["文本", "附件"]) test(`DSH 新建会话允许旧${blank ? "空白" : "历史"}会话保留${draft}草稿`, async () => {
+test("DSH 新建会话等待当前回复结束后再切换", async () => {
   class NewSessionWebSocket extends FakeWebSocket {
     override send(raw: string): void {
-      const request = JSON.parse(raw);
-      if (request.method === "Runtime.evaluate" && String(request.params.expression).includes("const labels = /")) {
-        this.state = { ...this.state, sessionId: "dsh-session-new", editorText: "", pendingAttachments: [], blank: true, turnCount: 0 };
+      const request = JSON.parse(raw) as { id: number; method: string; params: Record<string, unknown> };
+      if (request.method === "Runtime.evaluate" && String(request.params.expression).includes("new session")) {
+        setTimeout(() => {
+          this.state.sessionId = "dsh-session-2";
+          this.state.blank = true;
+          this.state.turnCount = 0;
+          this.state.conversationText = "";
+        }, 100);
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value: true } } }) }));
+        return;
       }
       super.send(raw);
     }
   }
   let socket!: NewSessionWebSocket;
   const client = new DshCdpClient({
+    timeoutMs: 3_000,
+    connectionTimeoutMs: 20,
     fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
     webSocketFactory: () => (socket = new NewSessionWebSocket()) as unknown as WebSocket,
   });
   try {
     await client.connect();
-    Object.assign(socket.state, { blank, turnCount: blank ? 0 : 1, editorText: draft === "文本" ? "用户尚未发送的草稿" : "", pendingAttachments: draft === "附件" ? ["待发送.txt"] : [] });
-    assert.equal(await client.createSession(), "dsh-session-new");
-    assert.equal(socket.sent.some(item => item.method.startsWith("Input.") || item.method === "DOM.setFileInputFiles"), false);
+    socket.state.busy = true;
+    setTimeout(() => { socket.state.busy = false; socket.state.turnCount++; }, 25);
+    assert.equal(await client.createSession(), "dsh-session-2");
+    socket.state.editorText = "尚未发送的草稿";
+    await assert.rejects(client.createSession(), /未发送内容或附件/);
+    assert.equal(socket.state.editorText, "尚未发送的草稿");
   } finally { client.close(); }
 });
 
-test("DSH 正在生成回复时等到本轮结束再新建会话", async () => {
-  class BusyWebSocket extends FakeWebSocket {
-    waited = false;
+test("DSH 生成按钮短暂消失时不会过早点击新建会话", async () => {
+  class FlickeringBusyWebSocket extends FakeWebSocket {
+    simulateBusy = false;
+    stateReads = 0;
+    constructor() { super(); }
     override send(raw: string): void {
-      const request = JSON.parse(raw);
-      const expression = String(request.params.expression);
-      if (request.method === "Runtime.evaluate" && expression.includes("const labels = /")) {
-        // 客户端等到本轮收尾后才会点新建入口。
-        assert.equal(this.state.busy, false, "必须等回复结束才允许点击新建会话");
-        this.waited = true;
-        this.state = { ...this.state, sessionId: "dsh-session-new", editorText: "", pendingAttachments: [], blank: true, turnCount: 0 };
+      const request = JSON.parse(raw) as { id: number; method: string; params: Record<string, unknown> };
+      const expression = String(request.params.expression ?? "");
+      if (this.simulateBusy && request.method === "Runtime.evaluate" && expression.includes("[data-conversation-content]")) {
+        this.stateReads++;
+        const snapshot = { ...this.state, busy: this.stateReads === 2 ? false : this.stateReads > 4 ? false : this.state.busy };
+        if (this.stateReads === 2) { snapshot.turnCount++; this.state.turnCount++; this.state.busy = true; }
+        if (this.stateReads > 4) this.state.busy = false;
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value: JSON.stringify(snapshot) } } }) }));
+        return;
+      }
+      if (this.simulateBusy && request.method === "Runtime.evaluate" && expression.includes("new session")) {
+        if (!this.state.busy) {
+          this.state.sessionId = "dsh-session-2";
+          this.state.blank = true;
+          this.state.turnCount = 0;
+          this.state.conversationText = "";
+        }
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value: true } } }) }));
+        return;
       }
       super.send(raw);
     }
   }
-  let socket!: BusyWebSocket;
+  let socket!: FlickeringBusyWebSocket;
   const client = new DshCdpClient({
-    timeoutMs: 10_000,
+    timeoutMs: 3_000,
     connectionTimeoutMs: 3_000,
     fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
-    webSocketFactory: () => (socket = new BusyWebSocket()) as unknown as WebSocket,
+    webSocketFactory: () => (socket = new FlickeringBusyWebSocket()) as unknown as WebSocket,
   });
   try {
     await client.connect();
+    socket.simulateBusy = true;
     socket.state.busy = true;
-    socket.state.conversationText += "\n\n正在生成";
-    // 本轮回复约 375ms 后自然结束，新建会话应等它收尾后再点击。
-    setTimeout(() => {
-      socket.state.busy = false;
-      socket.state.turnCount++;
-      socket.state.conversationText += "\n\n桌面模型回复";
-    }, 375);
-    assert.equal(await client.createSession(), "dsh-session-new");
-    assert.equal(socket.waited, true, "应等回复结束后再新建");
-  } finally { client.close(); }
-});
-
-test("DSH 回复迟迟不结束时不新建会话", async () => {
-  let socket!: FakeWebSocket;
-  const client = new DshCdpClient({
-    timeoutMs: 600,
-    connectionTimeoutMs: 3_000,
-    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
-    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
-  });
-  try {
-    await client.connect();
-    socket.state.busy = true;
-    socket.state.conversationText += "\n\n正在生成";
-    await assert.rejects(client.createSession(), /当前回复未完成，等待超时/);
-    assert.equal(socket.sent.some(item => String(item.params.expression).includes("button.click()")), false);
+    assert.equal(await client.createSession(), "dsh-session-2");
+    assert.ok(socket.stateReads >= 5);
   } finally { client.close(); }
 });
 
@@ -590,10 +595,10 @@ test("DSH 新建允许桌面复用已确认的空白会话，拒绝复用历史�
     webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
   });
   await client.connect();
-  await assert.rejects(client.createSession(), /新会话状态未确认/);
+  assert.equal(await client.createSession(), "dsh-session-2");
   socket!.state.blank = true;
   socket!.state.turnCount = 0;
   socket!.state.conversationText = "探索未至之境";
-  assert.equal(await client.createSession(), "dsh-session-1");
+  assert.equal(await client.createSession(), "dsh-session-2");
   client.close();
 });

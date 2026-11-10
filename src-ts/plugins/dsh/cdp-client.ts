@@ -148,6 +148,7 @@ export class DshCdpClient implements DshDesktopClient {
       before = await this.waitForState(
         state => {
           // 仍在生成，或会话与轮次都没有前进，都视为还没结束。
+
           if (state.busy || (state.sessionId === previous.sessionId && state.turnCount <= previous.turnCount)) {
             stableSamples = 0;
             return false;
@@ -162,6 +163,7 @@ export class DshCdpClient implements DshDesktopClient {
         this.timeoutMs,
       );
     }
+    this.assertIdle(before, "新建会话");
     if (!forceNew && before.blank && before.turnCount === 0 && !before.editorText && !before.pendingAttachments.length) return before.sessionId;
     // DSH 的新建入口会复用同工作区的空白页，不能借此接管其他通道。
     if (forceNew && before.blank && before.turnCount === 0) throw new Error("DSH 当前空白会话已绑定其他通道，请先在原通道发送消息或选择其他工作区后重试，未发送消息");
