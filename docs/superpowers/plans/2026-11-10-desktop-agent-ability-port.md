@@ -17,53 +17,57 @@
 - 测试： `tests-ts/agent-task-abilities.test.ts`
 - 修改： `scripts/build-packages.mjs`
 
-- [ ] 以 DSH 现有契约为基线抽取通用工厂，适配器提供 `execute`、`scope`、`recent`、`read`、`select` 和 `run`；工厂提供 `reset`，保留文字/分页/游标上限、取消检查、`[providerAid, callerAid]` 隔离和 `sessionId` 结果。
-- [ ] 为工厂增加参数、调用、重载清理和目标消失保护测试。
-- [ ] 将共享模块复制到所有引用它的独立包并运行专项测试。
+- [x] 以 DSH 现有契约为基线抽取通用工厂，适配器提供 `execute`、`scope`、`recent`、`read`、`select` 和 `run`；工厂提供 `reset`，保留文字/分页/游标上限、取消检查、`[providerAid, callerAid]` 隔离和 `sessionId` 结果。
+- [x] 为工厂增加参数、调用、重载清理和目标消失保护测试。
+- [x] 将共享模块复制到所有引用它的独立包并运行专项测试。
 
 ### 任务 2: WorkBuddy 能力移植
 
 **文件：**
 - 修改： `src-ts/plugins/workbuddy/index.ts`
-- 修改： `src-ts/plugins/workbuddy/ability/index.ts`
-- 测试： `tests-ts/workbuddy-plugin.test.ts`
+- 修改： `src-ts/plugins/workbuddy/cdp-client.ts`、`session-history.ts`
+- 测试： `tests-ts/workbuddy-task-abilities.test.ts`、`workbuddy-history.test.ts`
 
-- [ ] 使用现有 CDP `listConversations`、`readHistorySnapshot`、`activateConversation`、`createTask` 和 `complete` 接入工厂。
-- [ ] 验证 recent/read/switch/new 注册、Peer 隔离、切换后 run 续聊和重载清理。
+- [x] 使用现有 CDP `listConversations`、`readHistorySnapshot`、`activateConversation`、`createTask` 和 `complete` 接入工厂。
+- [x] 验证 recent/read/switch/new 注册、Peer 隔离、切换后 run 续聊和重载清理。
 
 ### 任务 3: ChatGPT 能力移植
 
 **文件：**
 - 修改： `src-ts/plugins/chatgpt/index.ts`
-- 测试： `tests-ts/chatgpt-history.test.ts`
+- 修改： `src-ts/plugins/chatgpt/cdp-client.ts`
+- 测试： `tests-ts/chatgpt-task-abilities.test.ts`
 
-- [ ] 复用 ChatGPT 原生列表、正文、激活、新建接口，保留 `[host,id]` 会话身份。
-- [ ] 验证四项管理能力、跨 host 不串会话以及切换后 run 续聊。
+- [x] 复用 ChatGPT 原生列表、正文、激活、新建接口，保留 `[host,id]` 会话身份。
+- [x] 验证四项管理能力、跨 host 不串会话以及切换后 run 续聊。
 
 ### 任务 4: 千问办公能力移植
 
 **文件：**
 - 修改： `src-ts/plugins/qwenwork/index.ts`
-- 测试： `tests-ts/qwenwork-plugin.test.ts`
+- 修改： `src-ts/plugins/qwenwork/cdp-client.ts`
+- 测试： `tests-ts/qwenwork-task-abilities.test.ts`
 
-- [ ] 接入原生 CDP 的 list/read/activate/create；relay/CLI 模式的桌面管理能力返回明确 unsupported。
-- [ ] 验证能力注册、Peer 隔离和 run 续聊。
+- [x] 接入原生 CDP 的 list/read/activate/create；relay/CLI 模式的桌面管理能力返回明确 unsupported。
+- [x] 验证能力注册、Peer 隔离和 run 续聊。
 
 ### 任务 5: 豆包、ZCode 和 Hermes 能力适配
 
 **文件：**
 - 修改： `src-ts/plugins/doubao/index.ts`
 - 修改： `src-ts/plugins/zcode/index.ts`
-- 测试： `tests-ts/doubao-plugin.test.ts`
-- 测试： `tests-ts/zcode-task-abilities.test.ts`
+- 修改： `src-ts/plugins/doubao/cdp-client.ts`
+- 测试： `tests-ts/doubao-task-abilities.test.ts`
+- 修改： `src-ts/plugins/zcode/cdp-client.ts`
+- 测试： `tests-ts/zcode-task-abilities.test.ts`、`zcode-cdp.test.ts`
 - 修改： `src-ts/plugins/hermes/index.ts`
 - 修改： `src-ts/plugins/hermes/client.ts`
 - 修改： `src-ts/plugins/hermes/gateway-client.py`
 - 测试： `tests-ts/hermes-task-abilities.test.ts`
 
-- [ ] 豆包接入原生历史查询和已存在任务选择；switch 仅选择后续 run 的原生 conversationId，不点击或声称切换桌面；发送前重新验证存在，返回 ID 必须一致。
-- [ ] Hermes 复用 Gateway 原生 list/history/create/resume，持久 ID 对外，read 只读取现存 live runtime，不为只读恢复会话。
-- [ ] ZCode 透传 WorkBuddy 委托的任务能力，确保激活后再读取 delegate，避免静态初始化空引用。
+- [x] 豆包接入原生历史查询和已存在任务选择；switch 仅选择后续 run 的原生 conversationId，不点击或声称切换桌面；发送前重新验证存在，返回 ID 必须一致。
+- [x] Hermes 复用 Gateway 原生 list/history/create/resume，持久 ID 对外，read 只读取现存 live runtime，不为只读恢复会话。
+- [x] ZCode 透传 WorkBuddy 委托的任务能力，确保激活后再读取 delegate，避免静态初始化空引用。
 
 ### 任务 6: 能力矩阵、打包和文档
 
@@ -73,13 +77,13 @@
 - 修改： `docs/desktop-agent-ability.md`
 - 修改： `README.md`
 
-- [ ] 将测试中的 DSH 前缀判断改为显式插件支持矩阵，覆盖能力顺序和基础 run 兼容字段。
-- [ ] 验证独立包包含共享模块，避免源码通过但打包后缺文件。
-- [ ] 记录各插件支持的能力及明确限制，不把 CLI 或豆包的 unsupported 说成已实现。
+- [x] 将测试中的 DSH 前缀判断改为显式插件支持矩阵，覆盖能力顺序和基础 run 兼容字段。
+- [x] 验证独立包包含共享模块，避免源码通过但打包后缺文件。
+- [x] 记录各插件支持的能力及明确限制，不把 CLI 的 unsupported 或豆包的逻辑选择说成桌面视觉切换。
 
 ### 任务 7: 集成验证与提交
 
-- [ ] 运行相关专项测试、完整 `npm test`、`npm run build:packages` 和 `git diff --check`。
+- [x] 运行相关专项测试、完整 `npm test`、`npm run build:packages` 和 `git diff --check`。
 - [ ] 提交中文说明：`移植桌面 Agent 任务管理 Ability`。
 - [ ] 提交后在 `.246` 加载实际插件，完成至少一个 WorkBuddy 或 ChatGPT 的 recent → switch/new → run 闭环；失败时保留证据并停止发布。
 

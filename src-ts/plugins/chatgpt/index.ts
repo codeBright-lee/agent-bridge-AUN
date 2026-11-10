@@ -1,8 +1,8 @@
-import { createTaskAbility } from "../agent-task-ability";
+import { AgentTaskAbilities } from "../agent-task-abilities";
 import { abortable, AgentOperationError, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQuery, SessionHistoryPage, SessionHistoryReadPage, SessionHistorySession } from "../../session-history";
-import type { PluginContext, PluginDeactivateOptions, PluginHealth, PluginLogger } from "../../plugin";
+import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
 import { findChatgptExecutable, launchManagedAndWait, prepareDesktopPort, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
@@ -32,7 +32,18 @@ function port(value: unknown, fallback: number): number {
 
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
-  readonly abilities = [...createChatgptAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
+  private readonly taskAbilities = new AgentTaskAbilities({
+    scope: action => action === "recent" ? "sidebar" : "current",
+    execute: async (context, action, work) => {
+      if (action === "recent" || action === "read") return work();
+      return this.enqueue(async () => { context.signal.throwIfAborted(); return work(); });
+    },
+    recent: limit => this.sessionHistory.listSessions({ limit }),
+    read: query => this.sessionHistory.readSession(query),
+    select: (sessionId, context) => this.selectAbilityTask(sessionId, context),
+    run: (request, selectedId, context) => this.runAbilityTask(request, selectedId, context),
+  });
+  readonly abilities = [...createChatgptAbilities(() => this.health()), ...this.taskAbilities.abilities];
   get modelProvider() {
     if (!this.client?.createSession || !this.client.listSessions || !this.client.activeSession || !this.client.switchSession || !this.store) return undefined;
     return { complete: (request: import("../../plugin").ModelProviderRequest) => this.completeModelProvider(request) };
@@ -51,6 +62,7 @@ export class ChatgptPlugin {
   private historyProvider?: SessionHistoryProvider;
   private ownedProcess?: ManagedDesktopProcess;
   private reconnect?: () => Promise<void>;
+  private pendingAbilityTask?: { sessionId: string; token: string; existing: Set<string> };
 
   constructor(private readonly options: ChatgptPluginOptions = {}) {}
 
@@ -68,6 +80,8 @@ export class ChatgptPlugin {
   }
 
   async activate(context: Pick<PluginContext, "config" | "logger"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
+    this.taskAbilities.reset();
+    this.pendingAbilityTask = undefined;
     const config = context.config;
     const hasSshHost = config.sshHost !== undefined;
     const hasSshUser = config.sshUser !== undefined;
@@ -156,6 +170,8 @@ export class ChatgptPlugin {
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
     await this.queue;
+    this.taskAbilities.reset();
+    this.pendingAbilityTask = undefined;
     await this.store?.drain();
     this.client?.close();
     if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
@@ -185,6 +201,7 @@ export class ChatgptPlugin {
       request.signal.throwIfAborted();
       const run = this.enqueue(async () => {
         request.signal.throwIfAborted();
+        await this.rejectReservedAbilityBlank();
         stage = "连接 ChatGPT 模型（connect）";
         const store = this.store;
         const client = this.client;
@@ -231,6 +248,7 @@ export class ChatgptPlugin {
   }
 
   private async createSession(sessionId: string, name?: string): Promise<void> {
+    await this.rejectReservedAbilityBlank();
     if (!this.client?.createSession || !this.client.listSessions || !this.store) throw new Error("ChatGPT 当前传输不支持隔离任务会话");
     const existing = new Set((await this.client.listSessions()).map(item => JSON.stringify([item.host, item.id])));
     const created = await this.client.createSession(name);
@@ -250,6 +268,98 @@ export class ChatgptPlugin {
     const run = this.queue.then(work).finally(() => { this.queuedOperations--; });
     this.queue = run.then(() => undefined, () => undefined);
     return run;
+  }
+
+  private taskClient(): ChatgptClient {
+    const client = this.client;
+    if (!client?.listSessions || !client.activeSession || !client.switchSession || !client.createSession) throw new Error("ChatGPT 当前客户端不支持安全任务管理，请使用原生 CDP 客户端");
+    if (!client.connected()) throw new Error("ChatGPT CDP 当前未连接，任务管理不会启动或重启桌面");
+    return client;
+  }
+
+  private sourceId(session: ChatgptSession): string { return JSON.stringify([session.host, session.id]); }
+
+  private async rejectReservedAbilityBlank(exceptId?: string): Promise<void> {
+    const pending = this.pendingAbilityTask;
+    if (!pending || pending.sessionId === exceptId) return;
+    if (!await this.client?.activeSession?.() && await this.client?.blankTaskToken?.() === pending.token) throw new Error("ChatGPT 当前空白任务已绑定远程 Peer，请先由该 Peer 完成首条消息");
+    this.pendingAbilityTask = undefined;
+  }
+
+  private async abilityTarget(sessionId: string): Promise<ChatgptSession> {
+    let pair: unknown;
+    try { pair = JSON.parse(sessionId); } catch { throw new Error("ChatGPT 任务 ID 必须是 [host,id] JSON 标识"); }
+    if (!Array.isArray(pair) || pair.length !== 2 || pair.some(part => typeof part !== "string" || !part)) throw new Error("ChatGPT 任务 ID 必须是 [host,id] JSON 标识");
+    const session = (await this.taskClient().listSessions!()).find(item => item.host === pair[0] && item.id === pair[1]);
+    if (!session) throw new Error("ChatGPT 目标任务已删除或不在当前侧栏，未新建任务");
+    return session;
+  }
+
+  private async selectAbilityTask(sessionId: string | undefined, context: PluginAbilityInvocation): Promise<{ sessionId: string; title: string }> {
+    const client = this.taskClient();
+    await this.rejectReservedAbilityBlank();
+    context.signal.throwIfAborted();
+    if (sessionId !== undefined) {
+      const target = await this.abilityTarget(sessionId);
+      context.signal.throwIfAborted();
+      await client.switchSession!(target, true);
+      context.signal.throwIfAborted();
+      const active = await client.activeSession!();
+      if (!active || this.sourceId(active) !== sessionId) throw new Error("ChatGPT 切换后任务身份校验失败，选择未保存");
+      return { sessionId, title: target.title };
+    }
+    const existing = new Set((await client.listSessions!()).map(item => this.sourceId(item)));
+    context.signal.throwIfAborted();
+    const created = await client.createSession!(undefined, true);
+    context.signal.throwIfAborted();
+    const active = await client.activeSession!();
+    if (active) {
+      const id = this.sourceId(active);
+      if (existing.has(id) || created && this.sourceId(created) !== id) throw new Error("ChatGPT 新建任务身份未确认，拒绝复用原会话");
+      return { sessionId: id, title: active.title };
+    }
+    const token = await client.blankTaskToken?.();
+    context.signal.throwIfAborted();
+    if (!token) throw new Error("ChatGPT 不支持校验该空白页身份，请在桌面建立原生会话后重新选择");
+    const handle = `chatgpt-pending:${randomUUID()}`;
+    this.pendingAbilityTask = { sessionId: handle, token, existing };
+    return { sessionId: handle, title: "ChatGPT 临时空白任务（尚未分配原生 ID）" };
+  }
+
+  private async runAbilityTask(request: AgentRequest, selectedId: string | undefined, context: PluginAbilityInvocation): Promise<AgentResponse & { sessionId: string }> {
+    if (!this.client?.listSessions || !this.client.activeSession || !this.client.switchSession || !this.client.createSession) {
+      if (selectedId) throw new Error("ChatGPT 当前客户端不支持任务续聊");
+      const response = await this.run(request);
+      return { ...(typeof response === "string" ? { text: response } : response), sessionId: request.sessionId! };
+    }
+    const independent = !selectedId;
+    if (independent) selectedId = (await this.selectAbilityTask(undefined, context)).sessionId;
+    try {
+      const client = this.taskClient();
+      await this.rejectReservedAbilityBlank(selectedId);
+      const pending = this.pendingAbilityTask?.sessionId === selectedId ? this.pendingAbilityTask : undefined;
+      let target: ChatgptSession | undefined;
+      if (selectedId!.startsWith("chatgpt-pending:")) {
+        if (!pending || await client.activeSession!() || await client.blankTaskToken?.() !== pending.token) throw new Error("ChatGPT 临时空白任务绑定已失效，未发送消息");
+      } else {
+        target = await this.abilityTarget(selectedId!);
+        context.signal.throwIfAborted();
+        await client.switchSession!(target, true);
+        const active = await client.activeSession!();
+        if (!active || this.sourceId(active) !== selectedId) throw new Error("ChatGPT 执行前任务身份不一致，未发送消息");
+      }
+      context.signal.throwIfAborted();
+      const reply = await client.direct(request.task, request.timeoutMs, request.attachments, context.signal, true, target ?? null, pending?.token);
+      const active = await client.activeSession!();
+      const response = typeof reply === "string" ? { text: reply } : reply;
+      if (!active || target && this.sourceId(active) !== selectedId || pending && (!response.sessionId || pending.existing.has(this.sourceId(active))) || response.sessionId && response.sessionId !== this.sourceId(active)) throw new Error("ChatGPT 执行期间任务身份改变或新会话无法确认，未返回其他任务结果");
+      if (pending) this.pendingAbilityTask = undefined;
+      this.store?.remember(active, request.task, response.text);
+      this.persist();
+      return { ...response, sessionId: this.sourceId(active) };
+    } finally {
+      if (independent && this.pendingAbilityTask?.sessionId === selectedId) this.pendingAbilityTask = undefined;
+    }
   }
 
   private async listNativeSessions(query: SessionHistoryQuery): Promise<SessionHistoryPage | { supported: false; reason: string }> {
@@ -351,6 +461,7 @@ export class ChatgptPlugin {
 
   private async run(request: AgentRequest, modelRequest = false): Promise<string | AgentResponse> {
     request.signal?.throwIfAborted();
+    await this.rejectReservedAbilityBlank();
     if (request.newSession) {
       if (!request.sessionId) throw new Error("ChatGPT 隔离任务缺少会话标识");
       await this.createSession(request.sessionId);

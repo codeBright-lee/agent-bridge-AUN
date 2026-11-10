@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import type { PluginAbilityInvocation } from "../src-ts/plugin";
+import { DoubaoPlugin } from "../src-ts/plugins/doubao";
+import { DoubaoCdpClient } from "../src-ts/plugins/doubao/cdp-client";
+
+async function fixture() {
+  let blank = "", sequence = 0, changedResponse = false;
+  const sessions = [{ id: "101", title: "历史任务", messages: [], truncated: false }, { id: "102", title: "另一个任务", messages: [], truncated: false }];
+  const sent: Array<{ task: string; id: string }> = [];
+  const changes: string[] = [];
+  const client = {
+    connect: async () => undefined, close: async () => undefined, connected: () => true,
+    direct: async () => "不应使用旧入口",
+    createSession: async () => { blank = `blank-${++sequence}`; changes.push("new"); },
+    blankTaskToken: async (_create = false) => blank || undefined,
+    listHistory: async (_cursor: string | undefined, limit: number) => ({ conversations: sessions.slice(0, limit), complete: true, missingReasons: [] }),
+    readHistory: async (id: string) => ({ conversationId: id, messages: [{ id: "message-1", role: "assistant" as const, text: "真实正文", time: "2026-11-10T10:00:00Z" }], hasMore: false, complete: true, missingReasons: [] }),
+    complete: async (task: string, signal?: AbortSignal, _attachments?: unknown[], conversationId = "", expectedBlankToken?: string) => {
+      signal?.throwIfAborted();
+      if (expectedBlankToken && blank !== expectedBlankToken) throw new Error("豆包空白任务绑定失效");
+      const id = conversationId || String(200 + sequence);
+      if (!conversationId) { sessions.push({ id, title: "新任务", messages: [], truncated: false }); blank = ""; }
+      sent.push({ task, id });
+      return { text: "真实回复", sessionId: changedResponse ? "999" : id };
+    },
+  };
+  const plugin = new DoubaoPlugin(client);
+  const context = { config: {} };
+  await plugin.activate(context);
+  return { plugin, context, client, sessions, sent, changes, invalidate: () => { blank = ""; }, changedResponse: () => { changedResponse = true; },
+    call: async (action: string, params: unknown = {}, callerAid = "peer.agentid.cn", providerAid = "doubao.agentid.cn", signal = new AbortController().signal) => {
+      const ability = plugin.abilities.find(ability => ability.definition.path === `agent/task/${action}`);
+      assert.ok(ability, `缺少 ${action} 能力`);
+      return await ability.handler(params, { providerAid, callerAid, path: ability.definition.path, signal } as PluginAbilityInvocation) as any;
+    },
+    close: () => plugin.deactivate(),
+  };
+}
+
+test("豆包 recent/read 读取原生历史且不切换或发送", async () => {
+  const f = await fixture();
+  try {
+    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`)]);
+    assert.equal((await f.call("recent", { limit: 1 })).sessions[0].id, "101");
+    const body = await f.call("read", { sessionId: "101" });
+    assert.equal(body.turns[0].text, "真实正文");
+    assert.equal(body.scope, "persisted");
+    assert.deepEqual(f.sent, []);
+    assert.deepEqual(f.changes, []);
+  } finally { await f.close(); }
+});
+
+test("豆包 switch 只选择精确原生历史供 run 续聊并隔离 Provider 与 Peer", async () => {
+  const f = await fixture();
+  try {
+    assert.deepEqual(await f.call("switch", { sessionId: "101" }), { sessionId: "101", title: "历史任务" });
+    assert.equal((await f.call("run", { task: "继续历史" })).sessionId, "101");
+    await f.call("run", { task: "其他 Peer" }, "other.agentid.cn");
+    await f.call("run", { task: "其他 Provider" }, "peer.agentid.cn", "other.agentid.cn");
+    assert.equal((await f.call("run", { task: "原 Peer 继续" })).sessionId, "101");
+    assert.deepEqual(f.sent.map(item => item.id), ["101", "201", "202", "101"]);
+    assert.deepEqual(f.changes, ["new", "new"]);
+    const definition = f.plugin.abilities.find(ability => ability.definition.path === "agent/task/switch")!.definition;
+    assert.match(definition.summary, /不改变桌面/);
+  } finally { await f.close(); }
+});
+
+test("豆包 new 返回空白临时句柄且首轮 run 更新为原生 ID", async () => {
+  const f = await fixture();
+  try {
+    const created = await f.call("new");
+    assert.match(created.sessionId, /^doubao-pending:/);
+    assert.match(created.title, /临时|尚未/);
+    assert.equal(f.sent.length, 0);
+    const first = await f.call("run", { task: "首条任务" });
+    assert.equal(first.sessionId, "201");
+    assert.equal((await f.call("run", { task: "继续任务" })).sessionId, "201");
+    assert.deepEqual(f.changes, ["new"]);
+  } finally { await f.close(); }
+});
+
+test("豆包有效空白任务拒绝 switch 且保留原 Peer 的首轮选择", async () => {
+  const f = await fixture();
+  try {
+    await f.call("switch", { sessionId: "102" }, "other.agentid.cn");
+    await f.call("new");
+    await assert.rejects(f.call("switch", { sessionId: "101" }), /空白.*绑定/);
+    await assert.rejects(f.call("switch", { sessionId: "102" }, "other.agentid.cn"), /空白.*绑定/);
+    await assert.rejects(f.call("run", { task: "其他选择不能绕过占用" }, "other.agentid.cn"), /空白.*绑定/);
+    assert.equal((await f.call("run", { task: "仍在原空白任务首轮" })).sessionId, "201");
+    assert.deepEqual(f.sent.map(item => item.id), ["201"]);
+    await f.call("switch", { sessionId: "101" });
+    assert.equal((await f.call("run", { task: "首轮后可选择历史" })).sessionId, "101");
+  } finally { await f.close(); }
+});
+
+test("豆包新建结果交回共享契约时取消也会释放无主占用", async () => {
+  const f = await fixture();
+  try {
+    const controller = new AbortController();
+    const adapter = (f.plugin as any).taskAbilities.adapter;
+    const select = adapter.select;
+    adapter.select = async (...args: any[]) => { const result = await select(...args); controller.abort(new Error("选择保存前取消")); return result; };
+    await assert.rejects(f.call("new", {}, "peer.agentid.cn", "doubao.agentid.cn", controller.signal), /选择保存前取消/);
+    adapter.select = select;
+    assert.equal((await f.call("run", { task: "取消后恢复独立执行" })).sessionId, "202");
+  } finally { await f.close(); }
+});
+
+test("豆包读取空白令牌期间取消不会留下无主占用", async () => {
+  const f = await fixture();
+  try {
+    const controller = new AbortController();
+    const blankTaskToken = f.client.blankTaskToken;
+    f.client.blankTaskToken = async create => { const token = await blankTaskToken(create); controller.abort(new Error("取消新建")); return token; };
+    await assert.rejects(f.call("new", {}, "peer.agentid.cn", "doubao.agentid.cn", controller.signal), /取消新建/);
+    f.client.blankTaskToken = blankTaskToken;
+    assert.equal((await f.call("run", { task: "取消后独立执行" })).sessionId, "202");
+    assert.deepEqual(f.sent.map(item => item.id), ["202"]);
+  } finally { await f.close(); }
+});
+
+test("豆包无选择的首轮失败不会留下 pending 占用", async () => {
+  const f = await fixture();
+  try {
+    const complete = f.client.complete;
+    f.client.complete = async () => { throw new Error("提交前失败"); };
+    await assert.rejects(f.call("run", { task: "本轮失败" }), /提交前失败/);
+    f.client.complete = complete;
+    assert.match((await f.call("new")).sessionId, /^doubao-pending:/);
+    assert.equal((await f.call("run", { task: "下一轮可以执行" })).sessionId, "202");
+  } finally { await f.close(); }
+});
+
+test("豆包失效空白令牌拒绝旧选择且允许其他 Peer 新建", async () => {
+  const f = await fixture();
+  try {
+    const previous = await f.call("new");
+    f.invalidate();
+    const replacement = await f.call("new", {}, "other.agentid.cn");
+    assert.notEqual(replacement.sessionId, previous.sessionId);
+    await assert.rejects(f.call("run", { task: "旧句柄不能接管新空白页" }), /空白|失效/);
+    assert.equal((await f.call("run", { task: "新所有者执行" }, "other.agentid.cn")).sessionId, "202");
+    assert.deepEqual(f.sent.map(item => item.id), ["202"]);
+  } finally { await f.close(); }
+});
+
+test("豆包空白页失效、任务消失和回复身份变化均明确拒绝", async () => {
+  const f = await fixture();
+  try {
+    await f.call("new");
+    f.invalidate();
+    await assert.rejects(f.call("run", { task: "不能发到变更后的页面" }), /空白|失效/);
+    assert.equal(f.sent.length, 0);
+    await f.call("switch", { sessionId: "101" });
+    f.sessions.shift();
+    await assert.rejects(f.call("run", { task: "不能重建消失任务" }), /不存在|无法确认/);
+    assert.equal(f.sent.length, 0);
+    await f.call("switch", { sessionId: "102" });
+    f.changedResponse();
+    await assert.rejects(f.call("run", { task: "不能交付其他会话结果" }), /身份|标识/);
+  } finally { await f.close(); }
+});
+
+test("豆包任务重载清除选择且缺少可靠空白守卫时拒绝 new", async () => {
+  const f = await fixture();
+  try {
+    await f.call("switch", { sessionId: "101" });
+    await f.plugin.deactivate();
+    await f.plugin.activate(f.context);
+    assert.notEqual((await f.call("run", { task: "重载后独立运行" })).sessionId, "101");
+    delete (f.client as any).blankTaskToken;
+    const before = f.changes.length;
+    await assert.rejects(f.call("new"), /安全|空白|不支持/);
+    assert.equal(f.changes.length, before);
+  } finally { await f.close(); }
+});
+
+test("豆包客户端空白令牌检测同一页面及用户交互且不因恢复空白而复活", async () => {
+  const client = new DoubaoCdpClient() as any;
+  const handlers = new Map<string, () => void>();
+  const input = { innerText: "" };
+  const page: any = { window: {}, location: { pathname: "/chat" }, document: {
+    querySelector: () => input,
+    querySelectorAll: () => [],
+    addEventListener: (event: string, handler: () => void) => handlers.set(event, handler),
+    removeEventListener: (event: string) => handlers.delete(event),
+  }, MutationObserver: class { observe() {} disconnect() {} }, crypto: { randomUUID: () => "native-blank-token" } };
+  client.connect = async () => undefined;
+  client.evaluate = async (expression: string) => runInNewContext(expression, page);
+  await client.createSession();
+  const token = await client.blankTaskToken(true);
+  assert.equal(typeof token, "string");
+  assert.equal(await client.blankTaskToken(), token);
+  input.innerText = "暂存草稿";
+  assert.equal(await client.blankTaskToken(), undefined);
+  input.innerText = "";
+  assert.equal(await client.blankTaskToken(), undefined);
+  await client.blankTaskToken(true);
+  handlers.get("pointerdown")?.();
+  assert.equal(await client.blankTaskToken(), undefined);
+  assert.equal(await client.blankTaskToken(), undefined);
+  const nextToken = await client.blankTaskToken(true);
+  const evaluate = client.evaluate;
+  client.evaluate = async (expression: string) => {
+    if (expression.includes("const guard = window.__mab_doubao_blank_task")) handlers.get("pointerdown")?.();
+    return evaluate(expression);
+  };
+  await assert.rejects(client.complete("不能发送到已变更页面", undefined, undefined, "", nextToken), /空白任务绑定失效/);
+  assert.equal(page.window.__mab_doubao_request_id, undefined);
+});

@@ -109,11 +109,11 @@ function fixture(timeoutMs = 50) {
       }));
     },
   };
-  const document = { querySelector: (selector: string) => selector === '[data-testid="v4-pane-shell-workspace-main"]' ? root : root.querySelector(selector) };
+  const document = { querySelector: (selector: string) => selector === '[data-testid="v4-pane-shell-workspace-main"]' ? root : root.querySelector(selector), querySelectorAll: (selector: string) => root.querySelectorAll(selector), addEventListener() {}, removeEventListener() {} };
   const client = new ZcodeCdpClient({ timeoutMs });
   const internal = client as any;
   internal.evaluate = async (expression: string) => {
-    const value = runInNewContext(expression, { document, crypto: { randomUUID } });
+    const value = await runInNewContext(expression, { document, window: { addEventListener() {}, removeEventListener() {} }, location: { href: "zcode://workspace" }, crypto: { randomUUID }, setInterval, clearInterval, setTimeout, clearTimeout, MutationObserver: class { observe() {} disconnect() {} } });
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   };
   internal.cdp = async (method: string, params: any) => {
@@ -603,7 +603,7 @@ test("ZCode 点击发送时复核所属任务未开始运行", async () => {
   const { page, client, internal } = fixture();
   const original = internal.evaluate;
   internal.evaluate = async (expression: string) => {
-    if (expression.includes('button.click(); return true;')) page.hostState = "true";
+    if (expression.includes('const existingIds = new Set')) page.hostState = "true";
     return original(expression);
   };
   await assert.rejects(() => client.direct("禁止并行发送", 50), /未发送消息/);

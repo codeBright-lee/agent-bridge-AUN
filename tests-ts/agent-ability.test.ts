@@ -11,21 +11,68 @@ import { DshChromePlugin } from "../src-ts/plugins/dsh-chrome";
 import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
 import { ClaudeCliPlugin } from "../src-ts/plugins/claude-cli";
 import { CodexCliPlugin } from "../src-ts/plugins/codex-cli";
+import { HermesPlugin } from "../src-ts/plugins/hermes";
 import type { AgentRequest } from "../src-ts/agent";
 
 const agents = [
-  ["WorkBuddy", () => new WorkbuddyPlugin()],
-  ["千问办公", () => new QwenworkPlugin()],
-  ["豆包", () => new DoubaoPlugin()],
-  ["ZCode", () => new ZcodePlugin()],
-  ["DSH", () => new DshPlugin()],
-  ["DSH Chrome", () => new DshChromePlugin()],
-  ["ChatGPT", () => new ChatgptPlugin()],
+  ["workbuddy", "WorkBuddy", () => new WorkbuddyPlugin()],
+  ["qwenwork", "千问办公", () => new QwenworkPlugin()],
+  ["doubao", "豆包", () => new DoubaoPlugin()],
+  ["zcode", "ZCode", () => new ZcodePlugin()],
+  ["dsh", "DSH", () => new DshPlugin()],
+  ["dsh-chrome", "DSH Chrome", () => new DshChromePlugin()],
+  ["chatgpt", "ChatGPT", () => new ChatgptPlugin()],
+  ["hermes", "Hermes Desktop", () => new HermesPlugin()],
 ] as const;
 
-for (const [name, create] of [...agents.filter(([name]) => !name.startsWith("DSH")), ["Claude CLI", () => new ClaudeCliPlugin()], ["Codex CLI", () => new CodexCliPlugin()]] as const) {
+// 任务管理能力按插件逐项声明，避免把名称前缀当成能力契约。
+const taskManagementAbilities: Readonly<Record<string, readonly string[]>> = {
+  workbuddy: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  qwenwork: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  doubao: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  zcode: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  dsh: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  "dsh-chrome": ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  chatgpt: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+  hermes: ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"],
+};
+
+for (const [, name, create] of agents) {
+  test(`${name} 的任务能力保留文字契约、逐次确认和参数校验`, async t => {
+    let plugin = create();
+    if (plugin instanceof ZcodePlugin) {
+      const inactive = plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
+      await assert.rejects(inactive.handler({ task: "不能执行" }, { providerAid: "test.agentid.cn", path: "agent/task/run", signal: new AbortController().signal }), /ZCode 插件尚未激活/);
+      const active = new ZcodePlugin({ client: { connect: async () => undefined, close() {}, connected: () => true, direct: async () => { throw new Error("参数校验不应执行任务"); } } });
+      const { mkdtemp, rm } = await import("node:fs/promises");
+      const { join } = await import("node:path");
+      const { tmpdir } = await import("node:os");
+      const dataDir = await mkdtemp(join(tmpdir(), "ability-zcode-contract-"));
+      t.after(async () => { await active.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); });
+      await active.activate({ config: { autoStart: false }, dataDir, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => { throw new Error("参数校验不应转交任务"); }, pluginStatus: () => "ready" });
+      plugin = active;
+    }
+    const ability = plugin.abilities.find(item => item.definition.path === "agent/task/run");
+    assert.ok(ability, `${name} 缺少任务能力`);
+    assert.equal(ability.definition.contract_revision, "2");
+    assert.equal(ability.definition.auth_required, true);
+    assert.equal(ability.definition.require_confirm, true);
+    assert.ok(ability.definition.effects.includes("code.execute"));
+    assert.ok(ability.definition.effects.includes("data.egress"));
+    assert.deepEqual(ability.definition.result_schema.required, ["text", "sessionId"]);
+    const context = { providerAid: "test.agentid.cn", path: ability.definition.path, signal: new AbortController().signal };
+    for (const params of [{}, { task: " " }, { task: 1 }, { task: "任务", sessionId: "本机旧会话" }, { task: "x".repeat(20_001) }]) {
+      await assert.rejects(ability.handler(params, context), /任务参数/);
+    }
+    const cancelled = new AbortController(); cancelled.abort(new Error("调用取消"));
+    await assert.rejects(ability.handler({ task: "不能执行" }, { ...context, signal: cancelled.signal }), /调用取消/);
+  });
+}
+
+for (const [name, create] of [["Claude CLI", () => new ClaudeCliPlugin()], ["Codex CLI", () => new CodexCliPlugin()]] as const) {
   test(`${name} 的任务能力调用真实入口并隔离会话`, async () => {
     const plugin: Pick<Plugin, "handle" | "abilities"> = create();
+    assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), ["agent/task/run"]);
     const ability = plugin.abilities?.find(item => item.definition.path === "agent/task/run");
     assert.ok(ability, `${name} 缺少任务能力`);
     const requests: AgentRequest[] = [];
@@ -103,7 +150,7 @@ test("ChatGPT 任务能力新建隔离会话，任务内容不会触发历史快
   const ability = plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
   const context = { providerAid: "test.agentid.cn", path: "agent/task/run", signal: new AbortController().signal };
   try {
-    assert.deepEqual(await ability.handler({ task: "最近任务" }, context), { text: "模型实际回复" });
+    assert.deepEqual(await ability.handler({ task: "最近任务" }, context), { text: "模型实际回复", sessionId: JSON.stringify(["h", "new-1"]) });
     await ability.handler({ task: "切换会话：私有历史" }, context);
     assert.deepEqual(calls, ["new-1:最近任务", "new-2:切换会话：私有历史"]);
   } finally { await plugin.deactivate(); }
@@ -126,17 +173,17 @@ test("豆包任务能力隔离服务端会话，旧传输不退回当前桌面�
   const legacy = new DoubaoPlugin({ ...client, complete: undefined });
   await legacy.activate({ config: {} });
   try {
-    await assert.rejects(legacy.abilities.find(item => item.definition.path === "agent/task/run")!.handler({ task: "任务" }, context), /不支持隔离任务会话/);
+    await assert.rejects(legacy.abilities.find(item => item.definition.path === "agent/task/run")!.handler({ task: "任务" }, context), /不支持可验证原生任务执行/);
     assert.deepEqual(calls, ["new", ""]);
   } finally { await legacy.deactivate(); }
 });
 
 test("桌面 Agent 以同一最小契约声明 readiness，且只公开健康状态", async () => {
-  for (const [name, create] of agents) {
+  for (const [id, name, create] of agents) {
     const plugin = create();
     const readiness = plugin.abilities?.find(ability => ability.definition.path === "agent/status/readiness");
     assert.ok(readiness, `${name} 缺少 readiness ability`);
-    const paths = ["agent/status/readiness", "agent/task/run", ...(name.startsWith("DSH") ? ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"] : [])];
+    const paths = ["agent/status/readiness", "agent/task/run", ...taskManagementAbilities[id]];
     assert.deepEqual(plugin.abilities?.map(ability => ability.definition.path), paths, `${name} 禁用草稿不得进入能力列表`);
 
     const definition = readiness.definition;
@@ -195,7 +242,7 @@ for (const [id, create] of [
       t.mock.method(parentRegistry, "createGeneratedAbilities", () => [{ ...extension, definition: { ...extension.definition, path: "dsh/only/read" } }]);
     }
     const plugin = create();
-    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read", "agent/task/run", ...(id.startsWith("dsh") ? ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"] : [])]);
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/example/read", "agent/task/run", ...taskManagementAbilities[id]]);
     assert.equal(plugin.abilities[1], extension);
     assert.deepEqual(await plugin.abilities[1].handler({}, { providerAid: "test.agentid.cn", path: extension.definition.path, signal: new AbortController().signal }), {});
   });

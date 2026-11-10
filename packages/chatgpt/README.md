@@ -76,4 +76,8 @@ ChatGPT 原生历史 provider 仅枚举当前页面已加载的侧栏条目，�
 
 ## 远端任务 Ability
 
-声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。
+当前源码声明 `agent/task/run`、`agent/task/recent`、`agent/task/read`、`agent/task/switch` 和 `agent/task/new`。原生 CDP 的 `run` 接受 `{"task":"需要执行的自然语言任务"}`，任务正文不会触发最近任务或切换快捷命令；未选择任务时独立新建，`switch` 或 `new` 成功后，同一 Provider 与已认证 Peer 的后续 `run` 续聊并返回 `text`、`sessionId`，重载清除选择。原生会话 ID 为包含 host 和 id 的 JSON 数组字符串，不能只按 id 跨主机匹配。
+
+`recent` 仅列出已加载侧栏，`read` 仅返回当前活动会话的已加载、可验证正文，不切换或宣称历史完整。`new` 尚无原生 ID 时返回 `chatgpt-pending:` 临时句柄，首轮成功后更新为原生 ID；无法验证空白页身份时拒绝新建，空白页变化后旧句柄失效。有效空白选择不允许其他 Peer、普通聊天或模型调用接管。旧式仅有 direct 接口的客户端不支持四项管理能力。
+
+需在 AUN 中验证 Provider 的 Owner、选择发布并逐次确认执行；升级不会自动公开。任务按目标 Agent 的权限执行，Ability 仅交付文字，附件会明确提示尚未交付。参数和契约见仓库[桌面 Agent Ability 使用说明](../../docs/desktop-agent-ability.md)。

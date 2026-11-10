@@ -90,7 +90,7 @@ export interface QwenClient {
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
-  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean): Promise<AgentResponse>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
   setPort?(port: number): void;
@@ -99,6 +99,7 @@ export interface QwenClient {
   createSession?(name?: string, forceNew?: boolean, preserveDraft?: boolean): Promise<void | string>;
   activateSession?(sessionId: string): Promise<void>;
   currentSessionId?(): Promise<string | undefined>;
+  blankTaskToken?(): Promise<string | undefined>;
   queryHistory?(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown>;
 }
 
@@ -165,8 +166,29 @@ export class QwenCdpClient implements QwenClient {
   }
 
   async currentSessionId(): Promise<string | undefined> {
+    if (await this.evaluate("Boolean(document.querySelector('.new-task-model-selector'))") === true) return undefined;
     const href = String(await this.evaluate("location.href"));
     try { return new URL(href).searchParams.get("chat") ?? undefined; } catch { return undefined; }
+  }
+
+  async blankTaskToken(): Promise<string | undefined> {
+    const token = randomUUID();
+    return await this.evaluate(`(() => {
+      const editor = document.querySelector(${JSON.stringify(inputSelector)});
+      const previous = globalThis.__agentBridgeQwenBlankTask;
+      if (!editor || editor.innerText.trim() || !document.querySelector('.new-task-model-selector') || document.querySelectorAll('[data-message-id]').length || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) { previous?.clear(); return undefined; }
+      if (previous?.editor === editor && previous.url === location.href) return previous.token;
+      previous?.clear();
+      const reservation = { editor, url: location.href, token: ${JSON.stringify(token)}, submitting: false, invalidate: () => { if (!reservation.submitting) reservation.clear(); }, clear: () => {
+        if (globalThis.__agentBridgeQwenBlankTask === reservation) delete globalThis.__agentBridgeQwenBlankTask;
+        document.removeEventListener('click', reservation.invalidate, true);
+        document.removeEventListener('keydown', reservation.invalidate, true);
+      } };
+      globalThis.__agentBridgeQwenBlankTask = reservation;
+      document.addEventListener('click', reservation.invalidate, true);
+      document.addEventListener('keydown', reservation.invalidate, true);
+      return reservation.token;
+    })()`) as string | undefined;
   }
 
   async activateSession(sessionId: string): Promise<void> {
@@ -235,7 +257,7 @@ export class QwenCdpClient implements QwenClient {
     return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
   }
 
-  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false): Promise<AgentResponse> {
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse> {
     let stage = "准备千问办公桌面任务";
     let code = "QWEN_TASK_FAILED";
     try {
@@ -247,6 +269,9 @@ export class QwenCdpClient implements QwenClient {
       await this.ensureVisible();
       // 冷启动的 CDP 可早于输入框就绪，只在真实请求中等待页面挂载。
       await this.waitForInputReady();
+      signal?.throwIfAborted();
+      if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
+      if (expectedSessionId && await this.currentSessionId() !== expectedSessionId) throw new Error("千问发送前任务身份不一致，未发送消息");
       if (!preserveDraft) await this.recoverDraft();
       const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
@@ -268,23 +293,33 @@ export class QwenCdpClient implements QwenClient {
       let inserted = false;
       let submitAttempted = false;
       try {
+        signal?.throwIfAborted();
         submitUrl = String(await this.evaluate("location.href"));
+        if (expectedSessionId && new URL(submitUrl).searchParams.get("chat") !== expectedSessionId) throw new Error("千问提交前任务身份不一致，未发送消息");
+        if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
         const readyToSubmit = `(() => {
           const input = document.querySelector(${JSON.stringify(inputSelector)});
           const button = document.querySelector('button[aria-label="发送消息"]');
           const generating = document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
           return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
+            && ${expectedBlankTaskToken ? `globalThis.__agentBridgeQwenBlankTask?.token === ${JSON.stringify(expectedBlankTaskToken)} && globalThis.__agentBridgeQwenBlankTask?.editor === input && Boolean(document.querySelector('.new-task-model-selector')) && document.querySelectorAll('[data-message-id]').length === 0` : "true"}
+            && ${expectedSessionId ? `!document.querySelector('.new-task-model-selector') && new URL(location.href).searchParams.get('chat') === ${JSON.stringify(expectedSessionId)}` : "true"}
             && button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !generating);
         })()`;
+        signal?.throwIfAborted();
         await this.cdp("Input.insertText", { text });
         inserted = true;
         // 只有复查确认尚未点击时才再试一次，不能重发提交结果未知的任务。
         for (let attempt = 0; attempt < 2; attempt++) {
           await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
+          signal?.throwIfAborted();
           submitAttempted = true;
           const sent = await this.evaluate(`(() => {
             if (!${readyToSubmit}) return false;
-            document.querySelector('button[aria-label="发送消息"]').click();
+            const reservation = ${expectedBlankTaskToken ? "globalThis.__agentBridgeQwenBlankTask" : "undefined"};
+            if (reservation) reservation.submitting = true;
+            try { document.querySelector('button[aria-label="发送消息"]').click(); }
+            finally { if (reservation) reservation.submitting = false; }
             return true;
           })()`);
           if (sent === true) break;
@@ -301,6 +336,18 @@ export class QwenCdpClient implements QwenClient {
         throw error;
       }
       const sessionUrl = String(await this.evaluate("location.href"));
+      if (expectedBlankTaskToken) {
+        const identity = await this.evaluate(`(() => {
+          const reservation = globalThis.__agentBridgeQwenBlankTask;
+          const sessionId = new URL(location.href).searchParams.get('chat');
+          if (reservation?.token !== ${JSON.stringify(expectedBlankTaskToken)} || reservation.editor !== document.querySelector(${JSON.stringify(inputSelector)})) throw new Error('千问首轮空白页绑定已失效，任务可能已提交，请勿重复发送');
+          reservation.clear();
+          if (location.href !== ${JSON.stringify(sessionUrl)} || document.querySelector('.new-task-model-selector') || !sessionId || sessionId === new URL(reservation.url).searchParams.get('chat')) throw new Error('千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送');
+          return sessionId;
+        })()`);
+        if (!identity || identity !== await this.currentSessionId()) throw new Error("千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送");
+      }
+      if (expectedSessionId && new URL(sessionUrl).searchParams.get("chat") !== expectedSessionId) throw new Error("千问提交后任务身份变化，任务可能已提交，请勿重复发送");
       stage = "等待千问办公回复（任务已提交，桌面未被停止）";
       code = "QWEN_REPLY_FAILED";
       let previousReply = "";
@@ -308,11 +355,13 @@ export class QwenCdpClient implements QwenClient {
       let seenGenerating = false;
       let stoppedPolls = 0;
       const forwarded = new Set<string>();
+      const sessionGuard = `location.href === ${JSON.stringify(sessionUrl)} && !document.querySelector('.new-task-model-selector')`;
       let deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline || signal?.aborted) {
         // 上游取消不停止桌面生成；确认结束前保留插件队列。
         await wait(2_000);
         await this.restoreVisible();
+        if ((expectedBlankTaskToken || expectedSessionId) && await this.evaluate(sessionGuard) !== true) throw new Error("千问会话已切换，停止读取其他任务正文；原任务未被停止");
         const messagesJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
         const messages = JSON.parse(messagesJson || "[]") as AssistantMessage[];
         const fresh = freshAssistantMessages(beforeIds, messages);
@@ -322,6 +371,7 @@ export class QwenCdpClient implements QwenClient {
         previousReply = reply;
         if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("QWEN_REMOTE_ERROR：千问生成接口不可用；桌面仅返回通用错误，未提供服务端错误码；CDP 仍连接，未重启或重新提交任务");
         const generating = await this.evaluate(`Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]'))`);
+        if ((expectedBlankTaskToken || expectedSessionId) && await this.evaluate(sessionGuard) !== true) throw new Error("千问会话已切换，停止读取其他任务正文；原任务未被停止");
         seenGenerating ||= generating === true;
         stoppedPolls = seenGenerating && generating === false ? stoppedPolls + 1 : 0;
         if (signal?.aborted && !reply && stoppedPolls >= 2 && messages.some(message => message.id && !beforeIds.has(message.id))) {

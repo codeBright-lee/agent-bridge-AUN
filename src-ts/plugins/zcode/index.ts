@@ -1,9 +1,8 @@
-import { createTaskAbility } from "../agent-task-ability";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { AgentOperationError } from "../../agent";
-import { resolveRuntimePort, type PluginContext, type PluginDeactivateOptions, type PluginHealth } from "../../plugin";
+import { resolveRuntimePort, type PluginAbility, type PluginContext, type PluginDeactivateOptions, type PluginHealth } from "../../plugin";
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
@@ -20,8 +19,20 @@ export interface ZcodePluginOptions { client?: WorkbuddyClient; cdpPort?: number
 
 export class ZcodePlugin {
   readonly manifest = zcodeManifest;
-  readonly abilities = [...createZcodeAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
-  private delegate?: WorkbuddyPlugin;
+  get abilities(): PluginAbility[] {
+    const taskAbilities = this.delegate.abilities.filter(ability => ability.definition.path.startsWith("agent/task/"));
+    return [...createZcodeAbilities(() => this.health()), ...taskAbilities.map(ability => ({
+      ...ability,
+      handler: async (params: unknown, context: import("../../plugin").PluginAbilityInvocation) => {
+        if (!this.active) throw new Error("ZCode 插件尚未激活");
+        const current = this.delegate.abilities.find(item => item.definition.path === ability.definition.path)!;
+        try { return await current.handler(params, context); }
+        catch (error) { throw this.translateTaskError(error); }
+      },
+    }))];
+  }
+  private delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity });
+  private active = false;
   private process?: ManagedDesktopProcess;
 
   constructor(private readonly options: ZcodePluginOptions = {}) {}
@@ -67,6 +78,7 @@ export class ZcodePlugin {
     }
     this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity });
     await this.delegate.activate({ ...context, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
+    this.active = true;
   }
 
   async deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void> {
@@ -74,30 +86,35 @@ export class ZcodePlugin {
     finally {
       const child = this.process;
       this.process = undefined;
-      this.delegate = undefined;
+      this.active = false;
+      this.delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity });
       if (!options?.preserveDesktop) await terminateOwnedProcess(child);
     }
   }
 
   async health(): Promise<PluginHealth> {
-    return this.delegate ? this.delegate.health() : { status: "failed", message: "ZCode 插件尚未激活" };
+    return this.active ? this.delegate.health() : { status: "failed", message: "ZCode 插件尚未激活" };
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
-    if (!this.delegate) throw new Error("ZCode 插件尚未激活");
+    if (!this.active) throw new Error("ZCode 插件尚未激活");
     try { return await this.delegate.handle(request); }
-    catch (error) {
-      if (!(error instanceof AgentOperationError) || error.code !== "WORKBUDDY_TASK_FAILED") throw error;
-      const cause = error.cause;
-      const detail = cause instanceof Error && cause.message.includes("WorkBuddy")
-        ? Object.assign(new Error(cause.message.replaceAll("WorkBuddy", "ZCode"), { cause: cause.cause }), { code: (cause as NodeJS.ErrnoException).code }) : cause;
-      throw new AgentOperationError("ZCODE_TASK_FAILED", error.stage.replaceAll("WorkBuddy", "ZCode"), detail);
-    }
+    catch (error) { throw this.translateTaskError(error); }
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
-    if (!this.delegate) throw new Error("ZCode 插件尚未激活");
+    if (!this.active) throw new Error("ZCode 插件尚未激活");
     return this.delegate.controlSession(request);
+  }
+
+  private translateTaskError(error: unknown): unknown {
+    if (!(error instanceof AgentOperationError)) return error instanceof Error && error.message.includes("WorkBuddy")
+      ? Object.assign(new Error(error.message.replaceAll("WorkBuddy", "ZCode"), { cause: error.cause }), { code: (error as NodeJS.ErrnoException).code }) : error;
+    if (error.code !== "WORKBUDDY_TASK_FAILED") return error;
+    const cause = error.cause;
+    const detail = cause instanceof Error && cause.message.includes("WorkBuddy")
+      ? Object.assign(new Error(cause.message.replaceAll("WorkBuddy", "ZCode"), { cause: cause.cause }), { code: (cause as NodeJS.ErrnoException).code }) : cause;
+    return new AgentOperationError("ZCODE_TASK_FAILED", error.stage.replaceAll("WorkBuddy", "ZCode"), detail);
   }
 }
 

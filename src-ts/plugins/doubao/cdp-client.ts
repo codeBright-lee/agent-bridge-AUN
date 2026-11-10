@@ -15,7 +15,7 @@ export interface DoubaoHistoryMessage { id?: string; role: "user" | "assistant";
 export interface DoubaoHistoryConversation { id: string; title: string; createdAt?: string; updatedAt?: string; messages: DoubaoHistoryMessage[]; truncated: boolean; }
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
 
 export function doubaoStreamErrorMessage(data: string): string {
@@ -366,12 +366,32 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
     throw new Error("豆包新会话状态校验失败");
   }
-  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string): Promise<AgentResponse> {
-    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId));
+  async blankTaskToken(create = false): Promise<string | undefined> {
+    const value = await this.evaluate(create ? `(() => {
+      window.__mab_doubao_blank_task?.dispose();
+      const input = document.querySelector('[data-testid="chat_input_input"]');
+      const token = ${JSON.stringify(randomUUID())};
+      let valid = true;
+      const read = () => { valid = Boolean(valid && input && document.querySelector('[data-testid="chat_input_input"]') === input && location.pathname.replace(/\\/+$/, '') === '/chat' && !input.innerText.trim() && document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length === 0); return valid ? token : undefined; };
+      const events = ['pointerdown', 'keydown', 'input'];
+      const navigation = ['popstate', 'hashchange', 'pagehide'];
+      const dispose = () => { valid = false; observer.disconnect(); for (const event of events) document.removeEventListener(event, dispose, true); for (const event of navigation) window.removeEventListener?.(event, dispose, true); };
+      const observer = new MutationObserver(() => { if (!read()) dispose(); });
+      if (!read()) return;
+      observer.observe(input.ownerDocument?.documentElement ?? input, { childList: true, characterData: true, subtree: true });
+      for (const event of events) document.addEventListener(event, dispose, true);
+      for (const event of navigation) window.addEventListener?.(event, dispose, true);
+      window.__mab_doubao_blank_task = { read, dispose };
+      return read();
+    })()` : "window.__mab_doubao_blank_task?.read()");
+    return typeof value === "string" && value ? value : undefined;
+  }
+  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse> {
+    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId, false, expectedBlankToken));
     this.queue = run.then(() => undefined, () => undefined);
     return run;
   }
-  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false): Promise<AgentResponse> {
+  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false, expectedBlankToken?: string): Promise<AgentResponse> {
     validateAttachments(attachments);
     for (const item of attachments ?? []) {
       if (item.contentType.toLowerCase().startsWith("video/")) throw new Error("豆包桌面端不支持视频附件输入");
@@ -389,6 +409,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     let deadline = Date.now() + this.options.timeoutMs;
     let progressSequence = 0;
     let recovered = false;
+    let blankVerified = false;
     const recover = async (error: unknown) => {
       this.options.logger?.warn(`豆包 CDP ${this.options.port} 任务连接断开，重连并读取原任务 ${requestId}，不会重复提交：${errorDetails(error)}`);
       // Runtime.evaluate 超时不一定触发 WebSocket close；先丢弃失效 socket，避免 connect() 误判为已连接。
@@ -414,11 +435,15 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (restored !== requestId) throw new AgentOperationError("DOUBAO_RESULT_UNKNOWN", "恢复豆包原任务", new Error("原页面上下文或任务标识已丢失，结果未知；保留原会话，未重复提交"));
     };
     const submit = async () => {
-      try { await this.evaluate(this.options.mode === "chat" ? buildInjection(body) : buildLocalComputerInjection(body)); }
+      requestSignal.throwIfAborted();
+      const injection = this.options.mode === "chat" ? buildInjection(body) : buildLocalComputerInjection(body);
+      const guarded = expectedBlankToken && !blankVerified ? `(() => { const guard = window.__mab_doubao_blank_task; if (guard?.read() !== ${JSON.stringify(expectedBlankToken)}) throw Error('豆包空白任务绑定失效，未发送消息'); guard.dispose(); ${injection} })()` : injection;
+      try { await this.evaluate(guarded); }
       catch (error) {
         if (isRecoverableCdpError(error)) { await recover(error); recovered = true; }
         else throw new AgentOperationError("DOUBAO_SUBMIT_UNKNOWN", "通过 CDP 提交豆包任务（接收状态未知，未重复提交）", error);
       }
+      blankVerified = true;
     };
     await submit();
     while (Date.now() < deadline || signal?.aborted || recovered) {

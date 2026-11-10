@@ -102,7 +102,22 @@ npm 尚未发布时，核心包内置的十三个默认插件仍会出现在插�
 开发 checkout 仍支持 `plugins/<id>/plugin.json` 平铺目录。设置 `AGENT_BRIDGE_PLUGINS_DIR`
 可以使用其他插件目录；这条路径用于本地开发，不是公开 npm 包的安装方式。
 
-WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode 和 ChatGPT 均支持独立的 Ability 注册目录。源码开发可用 `mab ability add <plugin> <path> --name <名称>` 生成默认禁用的扩展模板，完成 handler 后编译进对应插件；AUN 复用统一的能力发布、发现和逐次确认流程。当前内置机器能力为 `agent/status/readiness`，具体步骤见[桌面 Agent Ability 使用说明](docs/desktop-agent-ability.md)。
+WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode 和 ChatGPT 均支持独立的 Ability 注册目录。源码开发可用 `mab ability add <plugin> <path> --name <名称>` 生成默认禁用的扩展模板，完成 handler 后编译进对应插件；AUN 复用统一的能力发布、发现和逐次确认流程。
+
+上述七个插件与 Hermes Desktop 均注册 readiness、`run`、`recent`、`read`、`switch` 和 `new`。注册不代表当前传输支持所有操作：
+
+| 插件 | 任务管理支持范围 |
+| --- | --- |
+| WorkBuddy | CDP 支持四项管理能力；目录和正文受已加载内容限制，CLI 模式明确返回不支持。 |
+| ChatGPT | CDP 支持四项管理能力；目录限已加载侧栏，正文限当前活动会话。 |
+| 千问办公 | 原生 CDP 支持四项管理能力；relay 和 CLI 模式明确返回不支持。 |
+| 豆包 | 支持四项管理能力；`switch` 只选择后续原生定向执行的会话，不切换桌面显示。 |
+| ZCode | 激活后委托 WorkBuddy 的 CDP 实现，支持范围由实际客户端决定。 |
+| DSH / DSH Chrome | 均支持四项管理能力；Chrome 网页版目录和正文范围受当前页面限制。 |
+| Hermes Desktop | 原生 Gateway 支持四项管理能力；正文仅能读取仍在 Gateway 内存中的会话。 |
+| Claude CLI / Codex CLI | 仅支持 `agent/task/run`，不提供 `recent`、`read`、`switch`、`new` 或桌面 readiness。 |
+
+参数、会话选择和临时 ID 限制见[桌面 Agent Ability 使用说明](docs/desktop-agent-ability.md)。
 
 ## 旧桥入口
 

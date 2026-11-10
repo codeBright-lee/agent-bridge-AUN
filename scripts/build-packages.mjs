@@ -12,6 +12,7 @@ for (const id of ids) {
   await cp(join(compiled, "agent.js"), join(target, "agent.js"));
   await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
   if (["hermes", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt", "claude-cli", "codex-cli"].includes(id)) await cp(join(compiled, "plugins", "agent-task-ability.js"), join(target, "plugins", "agent-task-ability.js"));
+  if (["hermes", "workbuddy", "qwenwork", "doubao", "zcode", "chatgpt"].includes(id)) await cp(join(compiled, "plugins", "agent-task-abilities.js"), join(target, "plugins", "agent-task-abilities.js"));
   if (id === "zcode") await cp(join(compiled, "plugins", "workbuddy"), join(target, "plugins", "workbuddy"), { recursive: true });
   if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {
