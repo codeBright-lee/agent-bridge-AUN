@@ -65,6 +65,21 @@ test("千问任务上下文必须与原生子会话匹配，查询期间切换�
   await assert.rejects(page.client.currentSessionId(), /身份|切换|上下文/);
 });
 
+test("千问深层 React 上下文仍能读取真机任务身份", async () => {
+  const page = nativeTaskPage();
+  let fiber = page.editor.__reactFiberTest;
+  for (let depth = 0; depth < 138; depth++) fiber.return = fiber = { memoizedProps: {}, return: null };
+  fiber.return = { memoizedProps: { chatId: "native-chat", subChatId: "native-sub" }, return: null };
+  assert.equal(await page.client.currentSessionId(), "native-chat");
+});
+
+test("千问超过 React 上下文遍历上限时拒绝猜测任务身份", async () => {
+  const page = nativeTaskPage();
+  let fiber = page.editor.__reactFiberTest;
+  for (let depth = 0; depth < 256; depth++) fiber = fiber.return = { memoizedProps: {}, return: null };
+  await assert.rejects(page.client.currentSessionId(), /上下文存在歧义/);
+});
+
 test("千问原生子会话归属不符时不返回任务身份", async () => {
   const page = nativeTaskPage();
   page.client.queryHistory = async () => ({ id: "native-chat", subChats: [{ id: "native-sub", chatId: "other-chat" }] });

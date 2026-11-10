@@ -24,7 +24,8 @@ const taskStateExpression = `(() => {
   const chats = new Set(), subs = new Set();
   const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
   let fiber = key ? editor[key] : null;
-  for (let depth = 0; fiber && depth < 80; depth++, fiber = fiber.return) {
+  // shortcut: 超过 256 层的 React 上下文拒绝使用，客户端结构更深时再提高上限。
+  for (let depth = 0; fiber && depth < 256; depth++, fiber = fiber.return) {
     const props = fiber.memoizedProps ?? {};
     for (const [name, values] of [['chatId', chats], ['subChatId', subs]]) {
       const value = props[name];
