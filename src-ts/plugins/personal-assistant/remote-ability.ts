@@ -123,7 +123,7 @@ export class RemoteAbilityClient {
     const operationId = `op-${randomUUID()}`;
     const payload = {
       type: "ability", role: "call", call_id: callId, operation_id: operationId,
-      ability_path: entry.path, definition_id: entry.definition_id, params, sent_at: Date.now(), ttl: entry.require_confirm ? 300 : 30, async: false,
+      ability_path: entry.path, definition_id: entry.definition_id, params, sent_at: Date.now(), ttl: entry.require_confirm ? 3600 : 30, async: false,
     };
     const receipt = await this.messaging().send({ selfAid: this.selfAid, peerAid: providerAid, payload, targetDeviceId: targetDevice, waitMs: this.timeoutMs });
     this.assertRecord(receipt, providerAid, callId);

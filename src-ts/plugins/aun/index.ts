@@ -18,7 +18,7 @@ import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedg
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
 import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry } from "./ability-operation-store";
 import { OwnerProof } from "./ability-owner";
-import { parseAbilityControlMessage } from "./ability-control";
+import { parseAbilityControl, parseAbilityControlMessage } from "./ability-control";
 import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAccess, type AunFsBackend, type AunFsClient, type AunFsRequest, type AunFsResult } from "./fs";
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
@@ -56,7 +56,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.52", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.53", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -1086,13 +1086,14 @@ export class AunPlugin implements Plugin {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const text = typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
-    const isControlText = text === "确认" || text === "拒绝" || text === "允许12小时" || text === "永久允许" || /^ *\/ability(?:\s|$)/.test(text);
-    if (!isControlText) return false;
+    const isCommand = /^ *\/ability(?:\s|$)/.test(text);
+    const isReply = !isCommand && parseAbilityControl(text) !== undefined;
+    if (!isCommand && !isReply) return false;
     const ownerAid = this.abilityOwners[aid];
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
     const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
-    if (ownerAid && sender !== ownerAid) return text === "确认" || text === "拒绝" || text === "允许12小时" || text === "永久允许" ? false : true;
-    if (!ownerAid && (text === "确认" || text === "拒绝" || text === "允许12小时" || text === "永久允许")) return false;
+    if (ownerAid && sender !== ownerAid) return !isReply;
+    if (!ownerAid && isReply) return false;
     let authenticated = false;
     const context = this.context;
     const store = this.abilityOperations;
@@ -1112,7 +1113,8 @@ export class AunPlugin implements Plugin {
         const view = this.abilityApprovalViews.get(key);
         this.abilityApprovalViews.delete(key);
         if (!view?.entries?.length) {
-          await this.sendAbilityControlText(aid, peerId, "当前话题没有已展示的待确认清单。请先发送 /ability pending，核对清单后再回复确认或拒绝。", threadId);
+          await this.sendAbilityControlText(aid, peerId, "当前话题没有完整的待确认清单，本次尚未批准任何调用。下面重新发送清单，请核对后再回复“确认”、“拒绝”、“允许12小时”或“永久允许”。", threadId);
+          await this.showAbilityPending(aid, peerId, threadId);
           return true;
         }
         const approved = command.action !== "reject-view";

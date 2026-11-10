@@ -41,6 +41,11 @@ test("Owner 可用精确确认或拒绝命令处理当前审批视图", () => {
   assert.deepEqual(parseAbilityControlMessage(event({ payload: { type: "text", text: "拒绝" } }), providerAid, ownerAid)?.command, { action: "reject-view" });
 });
 
+test("Owner 可直接使用申请通知中的持续授权完整措辞", () => {
+  assert.deepEqual(parseAbilityControl("永久允许该 Peer 使用此能力"), { action: "grant-view", grantDurationMs: null });
+  assert.deepEqual(parseAbilityControl("允许该 Peer 使用此能力12小时"), { action: "grant-view", grantDurationMs: 43_200_000 });
+});
+
 test("Ability 管理只接受单条完整命令和规定参数数量", () => {
   for (const text of ["/ability", "/ability unknown", "/ability list extra", "/ability publish", `/ability approve ${key}`, `/ability reject ${key} ${confirmationFingerprint} extra`, "/ability list\n/ability pending", "/ability\tlist"]) {
     assert.throws(() => parseAbilityControl(text), /命令|参数|格式/);

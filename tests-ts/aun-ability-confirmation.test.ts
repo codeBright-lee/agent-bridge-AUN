@@ -336,6 +336,32 @@ test("AUN 单次批准不自动授权未来调用，持续授权参数必须明�
   } finally { await state.close(); }
 });
 
+test("AUN 通知中的完整授权措辞不会误入桌面对话", async () => {
+  const state = await fixture();
+  try {
+    await state.call("完整措辞申请");
+    await state.ownerCommand("永久允许该 Peer 使用此能力");
+    assert.equal(state.chats(), 0, "审批不能转发为桌面任务");
+    assert.equal(state.executions(), 1);
+    assert.equal((await state.http("GET", "/grants")).body.grants[0].expiresAt, null);
+  } finally { await state.close(); }
+});
+
+test("AUN 缺少固定审批清单时主动重发清单，不隐式批准任何申请", async () => {
+  const state = await fixture();
+  try {
+    await state.call("清单一"); await state.call("清单二");
+    await state.ownerCommand("永久允许");
+    assert.equal(state.executions(), 0);
+    assert.equal(state.chats(), 0);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /待确认 Ability 调用清单/);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /2 项/);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /永久允许/);
+    await state.ownerCommand("永久允许");
+    assert.equal(state.executions(), 2);
+  } finally { await state.close(); }
+});
+
 test("AUN 撤销持续授权后已排队但未开始的handler不得执行", async () => {
   const state = await fixture();
   try {
@@ -508,7 +534,7 @@ test("AUN 原生通知没有成功投递状态时，确认不会执行", async (
   } finally { await state.close(); }
 });
 
-test("AUN 原生通知未完整送达前的确认不会在发送结束后恢复审批视图", async () => {
+test("AUN 通知未完整送达前的确认只补发清单，收全后再次确认才执行", async () => {
   const state = await fixture();
   try {
     state.delayOwnerNotice();
@@ -518,9 +544,8 @@ test("AUN 原生通知未完整送达前的确认不会在发送结束后恢复�
     await state.waitForOwnerNotice(2);
     state.releaseOwnerNotice();
     await Promise.all([calling, confirming]);
-    await state.ownerCommand("确认");
     assert.equal(state.executions(), 0);
-    await state.ownerCommand("/ability pending");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /待确认 Ability 调用清单/);
     await state.ownerCommand("确认");
     assert.equal(state.executions(), 1);
   } finally { state.releaseOwnerNotice(); await state.close(); }

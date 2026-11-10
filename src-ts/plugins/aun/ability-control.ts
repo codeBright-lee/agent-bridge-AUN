@@ -20,8 +20,8 @@ const maxControlTextLength = 4096;
 export function parseAbilityControl(text: string): AbilityControlCommand | undefined {
   if (text === "确认") return { action: "confirm-view" };
   if (text === "拒绝") return { action: "reject-view" };
-  if (text === "允许12小时") return { action: "grant-view", grantDurationMs: 43_200_000 };
-  if (text === "永久允许") return { action: "grant-view", grantDurationMs: null };
+  if (text === "允许12小时" || text === "允许该 Peer 使用此能力12小时") return { action: "grant-view", grantDurationMs: 43_200_000 };
+  if (text === "永久允许" || text === "永久允许该 Peer 使用此能力") return { action: "grant-view", grantDurationMs: null };
   const trimmed = text.replace(/^ +| +$/g, "");
   if (!/^\/ability(?:\s|$)/.test(trimmed)) return undefined;
   if (text.length > maxControlTextLength) throw new Error("Ability 管理命令过长，最多允许 4096 个字符");
