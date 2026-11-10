@@ -29,7 +29,7 @@ const unboundAid = "unbound.agentid.cn";
 const ownerAid = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function ui() {
+async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const name of ["aid", "ownerAid"]) elements.get("#create-form")!.elements[name] = new Element("input");
@@ -50,7 +50,7 @@ async function ui() {
       const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid] }, bindings: { [providerAid]: "dsh" } }
         : path === "/api/plugins" ? { plugins: [{ id: "dsh", displayName: "桌面助手", type: "agent" }, { id: "aun", type: "channel" }] }
         : path.endsWith("/config") ? { owner_aid: ownerAid, allow_from: "peer.agentid.cn", aun_path: "/data/aun" }
-        : path.endsWith("/aid") ? { status: "已创建", connection: "ready", directorySync: { status: "synced" } }
+        : path.endsWith("/aid") ? created
         : {};
       return { ok: true, json: async () => data };
     },
@@ -58,6 +58,20 @@ async function ui() {
   await tick();
   return { html, elements, requests, notices, storage, document, poll: async () => { timers[0](); await tick(); } };
 }
+
+test("AUN 创建等待 Owner 确认时显示普通提醒", async () => {
+  const app = await ui({ status: "等待 Owner 确认", connection: "ready", directorySync: { status: "not_synced" } });
+  const create = app.elements.get("#create-form")!;
+  create.elements.aid.value = "new.agentid.cn";
+  create.onsubmit?.({ preventDefault() {} });
+  await tick();
+  const notice = app.notices.at(-1);
+  assert.equal(notice.failed, false);
+  assert.equal(notice.title, "等待 Owner 确认");
+  assert.match(notice.message, /已创建并连接/);
+  assert.match(notice.message, /等待 Owner 确认/);
+  assert.doesNotMatch(notice.message, /失败|未同步|未知/);
+});
 
 test("AUN 页面加载、刷新和轮询不再请求能力管理 API", async () => {
   const app = await ui();

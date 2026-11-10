@@ -12,7 +12,7 @@ const self = "agentrouter.agentid.cn";
 const owner = "owner.agentid.cn";
 const contact = "test001.agentid.cn";
 
-async function fixture(options: { localOwner?: boolean; multiple?: boolean; status?: string; declaredOwner?: string; verified?: boolean; bindStatus?: string; authenticated?: boolean; bindError?: boolean; legacyCore?: boolean; noDeclaredOwner?: boolean; unverifiedAids?: string[]; unboundStoreAid?: string; ownershipReadError?: boolean; disconnectDuringResolve?: boolean; disconnectDuringBind?: boolean } = {}) {
+async function fixture(options: { localOwner?: boolean; publicOwner?: boolean; multiple?: boolean; status?: string; declaredOwner?: string; verified?: boolean; bindStatus?: string; authenticated?: boolean; bindError?: boolean; legacyCore?: boolean; noDeclaredOwner?: boolean; unverifiedAids?: string[]; unboundStoreAid?: string; ownershipReadError?: boolean; disconnectDuringResolve?: boolean; disconnectDuringBind?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-directory-cli-"));
   let bytes: Uint8Array | undefined;
   let version = 0;
@@ -41,7 +41,7 @@ async function fixture(options: { localOwner?: boolean; multiple?: boolean; stat
   const sdk = {
     AIDStore: class {
       list() { return { ok: true, data: { identities: [self, ...(options.localOwner ? [owner] : []), ...(options.multiple ? ["second.agentid.cn"] : []), ...(options.unboundStoreAid ? [options.unboundStoreAid] : [])].map(aid => ({ aid })) } }; }
-      load(aid: string) { return { ok: aid !== owner || options.localOwner === true, data: { aid } }; }
+      load(aid: string) { return { ok: aid !== owner || options.localOwner === true || options.publicOwner === true, data: { aid } }; }
       async register() { calls.push({ action: "register" }); throw new Error("不应重新注册"); }
       async resolve(aid: string, opts: any) {
         calls.push({ action: "resolve", aid, options: opts });
@@ -216,6 +216,16 @@ test("SDK completed 但单边关系仍返回 pending，不同步名录", async (
     assert.equal(result.body.data.operationId, "request-1");
     assert.match(result.body.message, /等待.*Owner/);
     assert.ok(f.calls.every(item => !["write", "register", "bindLocal"].includes(item.action)));
+  } finally { await f.close(); }
+});
+
+test("缓存的 Owner 公钥不触发本地双边修复，使用正式 Owner 请求", async () => {
+  const f = await fixture({ publicOwner: true, status: "single_sided" });
+  try {
+    const result = await f.run(["repair-owner", self, "--owner", owner]);
+    assert.equal(result.body.data.status, "pending");
+    assert.ok(f.calls.some(item => item.action === "bind"));
+    assert.ok(f.calls.every(item => item.action !== "bindLocal" && item.action !== "write"));
   } finally { await f.close(); }
 });
 

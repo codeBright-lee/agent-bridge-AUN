@@ -639,7 +639,7 @@ test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显
     await assert.rejects(plugin.aunManagement.bind({ aid: "new.agentid.cn", agentId: "qwenwork", replace: false }), /其他 AID 绑定.*replace/);
     await assert.rejects(plugin.aunManagement.bind({ aid: "old.agentid.cn", agentId: "personal-assistant", replace: true }), /已绑定到其他 Agent/);
     const created = await plugin.aunManagement.create({ aid: "new.agentid.cn" });
-    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "Owner AUN SDK 未提供 Storage，AID 已创建但无法同步名录" } });
+    assert.deepEqual(created, { aid: "new.agentid.cn", status: "已创建", connection: "ready", directorySync: { status: "not_synced", error: "本机没有 Owner 的有效私钥，AID 已创建但无法在本机同步 Owner 名录" } });
     assert.deepEqual(registered, ["new.agentid.cn"]);
     assert.doesNotMatch(JSON.stringify(created), /owner\.agentid\.cn|private-seed|token|path/i);
     failBinding = true;
