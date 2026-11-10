@@ -8,6 +8,7 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { receiveAunMessage } from "./aun-test-helpers";
 import { abilityDefinitionId } from "../src-ts/plugins/aun/ability-publication";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
+import { createTaskAbility } from "../src-ts/plugins/agent-task-ability";
 
 const providerAid = "local.agentid.cn";
 const ownerAid = "owner.agentid.cn";
@@ -30,7 +31,7 @@ test("AUN 配置 Schema 接受有效 Owner 验证映射并拒绝无效 AID", asy
   assert.equal(validate({ ability_owner_verifications: { [providerAid]: "invalid" } }), false);
 });
 
-async function fixture(corruptStore = false, ownerConfigured = true) {
+async function fixture(corruptStore = false, ownerConfigured = true, definitions = [definition]) {
   const root = await mkdtemp(join(tmpdir(), "aun-confirmation-"));
   if (corruptStore) await writeFile(join(root, "ability-operations.json"), "账本损坏", "utf8");
   const routes = new Map<string, any>();
@@ -100,7 +101,7 @@ async function fixture(corruptStore = false, ownerConfigured = true) {
       dataDir: root, config: activeConfig, logger: { info() {}, warn(message: string, details: Record<string, unknown>) { warnings.push({ message, details }); }, error() {} }, callPlugin: async () => ({ text: "" }),
       pluginStatus: () => "ready", pluginVersion: () => "1.0.0", managementActor: () => actor ? "local" : undefined,
       managementSession: () => actor ? { id: sessionId, expiresAt: Date.now() + 60_000 } : undefined,
-      listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return [definition]; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
+      listPluginAbilities: async () => { definitionReads++; if (definitionReads === blockingRead) { enteredDefinitionRead(); await definitionReadGate; } return definitions; }, callPluginAbility: async (id: string, path: string, params: unknown, invocation: any) => {
         assert.equal(id, "workbuddy"); assert.equal(path, definition.path); assert.deepEqual(params, {}); assert.equal(invocation.providerAid, providerAid);
         if (handlerStartGate) { enteredHandlerStart(); await handlerStartGate; }
         invocation.beforeStart?.();
@@ -557,6 +558,35 @@ test("Discover 只返回已发布且 handler 当前可用的能力", async () =>
     assert.equal(capabilities[0].contract_revision, undefined);
     assert.equal(state.sent.some(item => item.to === ownerAid), false);
     assert.deepEqual(await state.pending(), []);
+  } finally { await state.close(); }
+});
+
+test("AUN 文字任务契约使用共同 Schema 字段，空白任务在申请前仍被拒绝", async () => {
+  const task = createTaskAbility(async () => ({ text: "已完成" })).definition;
+  const original = structuredClone(task);
+  const state = await fixture(false, true, [definition, task]);
+  try {
+    await state.proveOwner();
+    const listed = await state.http("GET", "");
+    const wire = listed.body.abilities[providerAid].definitions.find((item: PluginAbilityDefinition) => item.path === task.path);
+    assert.equal(wire.params_schema.properties.task.pattern, undefined);
+    assert.equal(wire.params_schema.properties.task.minLength, 1);
+    assert.equal(wire.params_schema.properties.task.maxLength, 20000);
+    assert.deepEqual(task, original, "宿主契约不应被 AUN 适配修改");
+    const published = await state.http("POST", "/publish", { aid: providerAid, paths: [task.path] });
+    assert.equal(published.statusCode, 200);
+    const wireId = abilityDefinitionId(wire);
+    const index = JSON.parse(Buffer.from(state.storage.get("/.well-known/ability/index.json")!).toString());
+    assert.equal(index.capabilities[0].definition_id, wireId);
+    assert.notEqual(wireId, abilityDefinitionId({ ...task }));
+    const before = state.sent.length;
+    await state.call("空白任务", "空白任务", { ability_path: task.path, definition_id: wireId, params: { task: "  " } });
+    assert.equal(state.sent.at(-1)?.payload.error.code, "invalid_params");
+    assert.equal(state.sent.slice(before).some(item => item.to === ownerAid), false);
+    assert.deepEqual(await state.pending(), []);
+    await state.call("有效任务", "有效任务", { ability_path: task.path, definition_id: wireId, params: { task: "只回复测试标记" } });
+    assert.equal((await state.pending()).length, 1);
+    assert.equal(state.executions(), 0);
   } finally { await state.close(); }
 });
 
