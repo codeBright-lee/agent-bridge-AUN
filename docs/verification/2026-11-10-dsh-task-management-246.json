@@ -1,0 +1,22 @@
+{
+  "source": "1f5fba0",
+  "machine": "192.168.31.246",
+  "transport": "真实 DSH CDP，直接本机能力入口，未声称 AUN 业务审批闭环",
+  "checks": {
+    "recentReadonly": true,
+    "new": true,
+    "run": true,
+    "read": true,
+    "switchAndContinue": true,
+    "peerIsolation": true,
+    "originalRestored": true
+  },
+  "passed": true,
+  "recentCount": 15,
+  "sessionId": "session-87170b68-27d6-4979-8d54-19197dcd502d",
+  "readScope": "persisted",
+  "readTurns": 5,
+  "otherSessionId": "session-276886b4-4c1a-4eaa-a0e0-ae097b42b0cf",
+  "coreVersion": "1.0.83",
+  "pluginVersion": "1.0.38-test.20261110.1"
+}

@@ -46,8 +46,10 @@
 文件：`docs/desktop-agent-ability.md`、`packages/dsh/README.md`、`packages/dsh-chrome/README.md`；候选版本相关清单和锁文件；新增 `docs/verification/2026-11-10-dsh-task-management-ability.md`。
 
 - [x] 写出各参数/结果、Owner 发布命令和“recent → switch → read/run”的人工操作；明确重载清除选择、网页范围及未发布不可发现。
-- [ ] 运行专项、完整 `npm test`、`npm run build:packages`、相关包预检、`npm pack --dry-run` 和 `git diff --check`。候选包在隔离目录实际安装并加载，版本、入口和包文件一致。
-- [ ] 本地全部通过后提交代码，再部署 `.246` 的候选宿主/AUN/DSH 组合；备份原包与启动信息，保留桌面及无关配置；验证健康和任务真实闭环。若部署需重启宿主，先检查进行中的任务，避免中断。
-- [ ] `.246` 验证通过后更新 `.239` 目标；Owner 选择发布 readiness/recent/read/switch/new/run，验证 L1 和各 L3、在线发现。不会从本地注册推断发布成功。
+- [x] 运行专项、完整 `npm test`、`npm run build:packages`、相关包预检、`npm pack --dry-run` 和 `git diff --check`。候选包在隔离目录实际安装并加载，版本、入口和包文件一致。
+- [x] 本地全部通过后提交代码，在 `.246` 的隔离候选目录安装核心/AUN/DSH；候选宿主加载 DSH 完成真实桌面闭环，原后台保持运行。此项没有声称完成 `.246` 的 AUN Owner 审批，AUN 真实调用在下项 `.239` 核验。
+- [x] `.246` 桌面验证通过后更新 `.239` 目标；发布 readiness/recent/read/switch/new/run，独立 Peer 验证 L1 和各 L3、在线发现。不会从本地注册推断发布成功。
 - [ ] 从真实 Peer 发起最近任务、切换和续聊；Owner 逐次确认，收到同一 operation 的最终结构化结果，核对真实 sessionId 和文字。未确认则保留请求并报告待确认，不自动批准或重发。
 - [ ] 在验收记录保存源码提交、候选包摘要、各检查结果与真机调用 ID；更新计划勾选后提交。保持当前分支，不发布 npm、不合并 main。
+
+当前验收证据见[任务管理验收记录](../../verification/2026-11-10-dsh-task-management-ability.md)。代码及候选已提交；六项真实业务请求等待 Owner 确认，未计为完成。
