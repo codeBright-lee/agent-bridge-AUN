@@ -1,0 +1,65 @@
+{
+  "self": "devproj.agentid.cn",
+  "to": "hms246.agentid.cn",
+  "version": "1.0.1",
+  "sourceCommit": "1deeebc7533e55e86e31cb93efb87b41b1ba33a1",
+  "steps": [
+    {
+      "kind": "file",
+      "filename": "Hermes中文文件验收.txt",
+      "request": "请读取这个附件文件，原样回复文件中的英文标记和中文内容，不要只报告文件名。",
+      "send": {
+        "ok": true,
+        "message_id": "m-84d0af9d6e88430ca16996f5037d3597",
+        "status": "delivered"
+      },
+      "reply": {
+        "messageId": "m-02f1b777f61b437ea88b6884d4673f11",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "这是中文文件传输验收。\n文件标记：HERMES_FILE_1794282326499\n中文内容：春风送暖，文件可读。",
+          "type": "text"
+        }
+      }
+    },
+    {
+      "kind": "image",
+      "filename": "Hermes中文图片验收.png",
+      "request": "请查看这个附件图片，用中文说明左边方块与右边方块各是什么颜色，并抄写底部英文及数字。",
+      "send": {
+        "ok": true,
+        "message_id": "m-3826b20873e545fa95ee7083ccb797a2",
+        "status": "delivered"
+      },
+      "reply": {
+        "messageId": "m-4d3ac80b4530461c8e4501248d5195bb",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "左边方块：红色\n右边方块：蓝色\n\n底部文字：HERMES IMAGE 2846",
+          "type": "text"
+        }
+      }
+    },
+    {
+      "kind": "encoding",
+      "request": "请只原样回复：中文编码验收通过📎",
+      "thread": "hermes-encoding-856ee4e6-1534-4be5-a3aa-e405d87c5133",
+      "reply": {
+        "messageId": "m-0906a48fded843f1a06bf63d0af570e8",
+        "from": "hms246.agentid.cn",
+        "encrypted": true,
+        "payload": {
+          "format": "markdown",
+          "text": "中文编码验收通过📎",
+          "thread_id": "hermes-encoding-856ee4e6-1534-4be5-a3aa-e405d87c5133",
+          "type": "text"
+        }
+      }
+    }
+  ],
+  "success": true
+}

@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "checks": [
+    {
+      "sessionId": "local-987ae48e946f74d7de336093a431a6b3c96a138260769d3931acad1058e9d785",
+      "request": "请读取本会话已上传文件中的标记，只回复文件标记。",
+      "reply": "HERMES_FILE_7913",
+      "model": "deepseek-v4.1-flash",
+      "storedChinese": true
+    },
+    {
+      "sessionId": "local-8e8d11a53361421b9c41279d0859d215c662b4c21f0d183b3c71b0ea6249e895",
+      "request": "请用中文说明已上传图片中左右方块的颜色，并抄写底部文字。",
+      "reply": "左方块是红色，右方块是蓝色。\n\n底部文字：**HERMES IMAGE 2846**",
+      "model": "deepseek-v4.1-flash",
+      "storedChinese": true
+    },
+    {
+      "sessionId": "local-31f9a0e753989629c2a7eeb7ac3fd434f6993ac2afa6b7c4ee9bf7a1de1c0ad8",
+      "title": "Agent Bridge：请只原样回复：中文编码验收通过📎",
+      "model": "deepseek-v4.1-flash",
+      "storedChinese": true
+    }
+  ]
+}
