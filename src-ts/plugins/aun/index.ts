@@ -18,7 +18,7 @@ import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedg
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
 import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry } from "./ability-operation-store";
 import { OwnerProof } from "./ability-owner";
-import { parseAbilityControlMessage } from "./ability-control";
+import { isAbilitySelectionText, parseAbilityControlMessage } from "./ability-control";
 import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAccess, type AunFsBackend, type AunFsClient, type AunFsRequest, type AunFsResult } from "./fs";
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
@@ -1044,7 +1044,7 @@ export class AunPlugin implements Plugin {
     const viewKey = this.abilityApprovalViewKey(aid, ownerAid, threadId);
     const view = { explicit: true, entries: undefined as Array<{ key: string; confirmationFingerprint: string }> | undefined };
     this.abilityApprovalViews.set(viewKey, view);
-    const text = `待确认 Ability 调用清单（${entries.length} 项，仅包含本条消息展示的固定记录）\n\n${entries.map((entry, index) => `第 ${index + 1} 项\n${this.abilityEntrySummary(entry)}`).join("\n\n---\n\n")}\n\n回复“确认”或“拒绝”按本清单逐项处理；清单之后的新请求不会加入。`;
+    const text = `待确认 Ability 调用清单（${entries.length} 项，仅包含本条消息展示的固定记录）\n\n${entries.map((entry, index) => `第 ${index + 1} 项\n${this.abilityEntrySummary(entry)}`).join("\n\n---\n\n")}\n\n回复编号（例如 1,2,4）只批准选中项；回复“确认”批准全部，回复“拒绝”拒绝全部。清单之后的新请求不会加入。`;
     await this.sendAbilityControlText(aid, ownerAid, text, threadId);
     if (this.abilityApprovalViews.get(viewKey) === view && this.abilityOperations === store && this.abilityOwners[aid] === ownerAid && this.acceptingMessages) view.entries = entries.map(({ key, confirmationFingerprint }) => ({ key, confirmationFingerprint }));
   }
@@ -1053,11 +1053,14 @@ export class AunPlugin implements Plugin {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const text = typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
-    const isControlText = text === "确认" || text === "拒绝" || /^ *\/ability(?:\s|$)/.test(text);
-    if (!isControlText) return false;
     const ownerAid = this.abilityOwners[aid];
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
     const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
+    const threadId = typeof body?.thread_id === "string" ? body.thread_id : undefined;
+    const isSelectionForView = Boolean(ownerAid && sender === ownerAid && isAbilitySelectionText(text)
+      && this.abilityApprovalViews.has(this.abilityApprovalViewKey(aid, ownerAid, threadId)));
+    const isControlText = text === "确认" || text === "拒绝" || /^ *\/ability(?:\s|$)/.test(text) || isSelectionForView;
+    if (!isControlText) return false;
     if (ownerAid && sender !== ownerAid) return text === "确认" || text === "拒绝" ? false : true;
     if (!ownerAid && (text === "确认" || text === "拒绝")) return false;
     let authenticated = false;
@@ -1074,27 +1077,35 @@ export class AunPlugin implements Plugin {
       if (message.messageId && !this.seen.add(`ability-control:${aid}:${message.messageId}`)) return true;
       if (!this.isAbilityOwnerVerified(aid, ownerAid!)) await this.saveAbilityOwnerVerification(aid, ownerAid!);
       const { command, peerId, threadId } = message;
-      if (command.action === "confirm-view" || command.action === "reject-view") {
+      if (command.action === "confirm-view" || command.action === "reject-view" || command.action === "select-view") {
         const key = this.abilityApprovalViewKey(aid, ownerAid!, threadId);
         const view = this.abilityApprovalViews.get(key);
-        this.abilityApprovalViews.delete(key);
+        if (command.action !== "select-view") this.abilityApprovalViews.delete(key);
         if (!view?.entries?.length) {
           await this.sendAbilityControlText(aid, peerId, "当前话题没有已展示的待确认清单。请先发送 /ability pending，核对清单后再回复确认或拒绝。", threadId);
           return true;
         }
-        const approved = command.action === "confirm-view";
+        const selected = command.action === "select-view" ? command.indexes.map(index => view.entries![index - 1]) : view.entries;
+        if (selected.some(entry => !entry)) {
+          await this.sendAbilityControlText(aid, peerId, `Ability 清单编号无效：请输入 1 到 ${view.entries.length} 之间的编号，可用逗号或空格分隔。`, threadId);
+          return true;
+        }
+        this.abilityApprovalViews.delete(key);
+        const approved = command.action !== "reject-view";
         const results: string[] = [];
-        for (const entry of view.entries) {
+        for (const entry of selected as Array<{ key: string; confirmationFingerprint: string }>) {
           try {
             const result = await this.decideAbilityOperation(entry.key, entry.confirmationFingerprint, approved, authorized, aid);
             results.push(`${entry.key.slice(0, 12)}：${String(result.state)}`);
           } catch (error) { results.push(`${entry.key.slice(0, 12)}：未处理（${safeError(error)}）`); }
         }
-        await this.sendAbilityControlText(aid, peerId, `${approved ? "确认" : "拒绝"}处理完成：\n${results.join("\n")}`, threadId);
+        const remaining = command.action === "select-view" ? view.entries.filter((entry, index) => !command.indexes.includes(index + 1)) : [];
+        if (remaining.length && this.abilityOperations === store && this.abilityOwners[aid] === ownerAid && this.acceptingMessages) this.abilityApprovalViews.set(key, { explicit: true, entries: remaining });
+        await this.sendAbilityControlText(aid, peerId, `${command.action === "select-view" ? "选中项" : approved ? "确认" : "拒绝"}处理完成：\n${results.join("\n")}${remaining.length ? `\n仍有 ${remaining.length} 项待处理，可继续回复编号。` : ""}`, threadId);
         return true;
       }
       if (command.action === "help") {
-        await this.sendAbilityControlText(aid, peerId, "AUN Ability 管理命令：\n/ability list：查看当前 Provider 的能力\n/ability publish <路径...>：按完整路径列表发布\n/ability revoke：撤销本 Provider 的能力索引\n/ability pending：展示固定待确认清单\n/ability approve <操作键> <确认指纹>：批准单项\n/ability reject <操作键> <确认指纹>：拒绝单项\n也可在清单投递成功后回复“确认”或“拒绝”。", threadId);
+        await this.sendAbilityControlText(aid, peerId, "AUN Ability 管理命令：\n/ability list：查看当前 Provider 的能力\n/ability publish <路径...>：按完整路径列表发布\n/ability revoke：撤销本 Provider 的能力索引\n/ability pending：展示固定待确认清单\n/ability approve <操作键> <确认指纹>：批准单项\n/ability reject <操作键> <确认指纹>：拒绝单项\n也可在清单投递成功后回复编号（如 1,2,4）批准选中项，或回复“确认”“拒绝”处理全部。", threadId);
       } else if (command.action === "list") {
         const definitions = await this.abilityDefinitions(aid);
         const selected = new Set(this.abilitySelections[aid] ?? []);
@@ -1815,7 +1826,7 @@ export class AunPlugin implements Plugin {
     if (!existingView) this.abilityApprovalViews.set(viewKey, view);
     const pending = (await this.abilityOperations?.pending() ?? []).filter(item => item.providerAid === entry.providerAid);
     if (pending.length !== 1 && !view.explicit) view.entries = undefined;
-    const text = `有新的远程 Ability 调用申请\n${this.abilityEntrySummary(entry)}\n\n审批窗口最长 12 小时，不会延长调用最晚启动时间或协议 TTL。\n只有本话题中唯一、已完整投递的申请可直接回复“确认”或“拒绝”；多项、已处理或不确定时先发送 /ability pending 查看固定清单。`;
+    const text = `有新的远程 Ability 调用申请\n${this.abilityEntrySummary(entry)}\n\n审批窗口最长 12 小时，不会延长调用最晚启动时间或协议 TTL。\n只有本话题中唯一、已完整投递的申请可直接回复“确认”或“拒绝”；多项、已处理或不确定时先发送 /ability pending 查看固定清单，再回复编号（如 1,2,4）批准选中项。`;
     try {
       await this.sendAbilityControlText(entry.providerAid, ownerAid, text);
       const current = (await this.abilityOperations?.pending() ?? []).filter(item => item.providerAid === entry.providerAid);

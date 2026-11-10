@@ -41,6 +41,13 @@ test("Owner 可用精确确认或拒绝命令处理当前审批视图", () => {
   assert.deepEqual(parseAbilityControlMessage(event({ payload: { type: "text", text: "拒绝" } }), providerAid, ownerAid)?.command, { action: "reject-view" });
 });
 
+test("Owner 可用编号选择已展示清单中的部分申请", () => {
+  assert.deepEqual(parseAbilityControl("1,2,4"), { action: "select-view", indexes: [1, 2, 4] });
+  assert.deepEqual(parseAbilityControl("1 2 4"), { action: "select-view", indexes: [1, 2, 4] });
+  assert.throws(() => parseAbilityControl("0"), /编号|格式/);
+  assert.throws(() => parseAbilityControl("1,1"), /重复/);
+});
+
 test("Ability 管理只接受单条完整命令和规定参数数量", () => {
   for (const text of ["/ability", "/ability unknown", "/ability list extra", "/ability publish", `/ability approve ${key}`, `/ability reject ${key} ${confirmationFingerprint} extra`, "/ability list\n/ability pending", "/ability\tlist"]) {
     assert.throws(() => parseAbilityControl(text), /命令|参数|格式/);

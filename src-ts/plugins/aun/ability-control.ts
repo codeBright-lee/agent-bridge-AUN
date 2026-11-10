@@ -1,5 +1,6 @@
 export type AbilityControlCommand =
   | { action: "help" | "list" | "revoke" | "pending" | "confirm-view" | "reject-view" }
+  | { action: "select-view"; indexes: number[] }
   | { action: "publish"; paths: string[] }
   | { action: "approve" | "reject"; key: string; confirmationFingerprint: string };
 
@@ -14,11 +15,22 @@ const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const pathPattern = /^(?!protocol\/|definitions\/)[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?)+$/;
 const fingerprintPattern = /^[0-9a-f]{64}$/;
 const maxControlTextLength = 4096;
+const selectionPattern = /^\d+(?:[,\s]+\d+)*$/;
+
+export function isAbilitySelectionText(text: string): boolean {
+  return selectionPattern.test(text.trim());
+}
 
 export function parseAbilityControl(text: string): AbilityControlCommand | undefined {
   if (text === "确认") return { action: "confirm-view" };
   if (text === "拒绝") return { action: "reject-view" };
   const trimmed = text.replace(/^ +| +$/g, "");
+  if (isAbilitySelectionText(trimmed)) {
+    const indexes = trimmed.replace(/,/g, " ").split(/\s+/).map(value => Number(value));
+    if (indexes.some(value => !Number.isSafeInteger(value) || value < 1)) throw new Error("Ability 清单编号格式无效：请使用从 1 开始的编号");
+    if (new Set(indexes).size !== indexes.length) throw new Error("Ability 清单编号不能重复");
+    return { action: "select-view", indexes };
+  }
   if (!/^\/ability(?:\s|$)/.test(trimmed)) return undefined;
   if (text.length > maxControlTextLength) throw new Error("Ability 管理命令过长，最多允许 4096 个字符");
   if (!/^[a-z0-9./ _-]+$/.test(trimmed)) throw new Error("Ability 管理命令格式无效：请发送单行完整命令，仅使用空格分隔参数");

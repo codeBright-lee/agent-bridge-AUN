@@ -59,6 +59,6 @@
 发现 dsh-linux.agentid.cn 的能力，调用 agent/task/recent，列出最近三个任务的真实 ID。
 ```
 
-拿到 ID 后请求 `agent/task/switch`，再请求 `agent/task/read` 或 `agent/task/run`。Owner 在 dsh-linux 会话批准每次申请；多项待确认可先发 `/ability pending`，核对固定清单后回复“确认”。同一 Provider 与 Peer 的后续 run 继续所选任务，插件重载后应重新选择。
+拿到 ID 后请求 `agent/task/switch`，再请求 `agent/task/read` 或 `agent/task/run`。Owner 在 dsh-linux 会话批准每次申请；多项待确认可先发 `/ability pending`，核对固定清单后回复编号（例如 `1,2,4`）批准选中项，或回复“确认”处理全部。同一 Provider 与 Peer 的后续 run 继续所选任务，插件重载后应重新选择。
 
 网页 read 只读取当前活动任务；列表只代表已加载侧栏。new 要求新的 ID，当前空白页不能真正新建时明确报错；未选择的首次 run 可使用无人绑定的默认空白页。返回附件仍走既有聊天入口。
