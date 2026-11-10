@@ -228,6 +228,135 @@ test("AUN 原生单条通知可直接确认，通知含完整参数、目标、�
   } finally { await state.close(); }
 });
 
+test("AUN 明确授权12小时后新操作自动执行，重载不续期，撤销后再次审批", async () => {
+  const state = await fixture();
+  try {
+    await state.call("授权来源");
+    const [entry] = await state.pending();
+    await state.proveOwner();
+    const approved = await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs: 43_200_000 });
+    assert.equal(approved.statusCode, 200);
+    assert.equal(state.executions(), 1);
+    const notices = state.sent.filter(item => item.to === ownerAid).length;
+    await state.call("持续调用一");
+    assert.equal(state.executions(), 2, "新操作应使用已明确授予的12小时权限");
+    assert.equal(state.sent.filter(item => item.to === ownerAid).length, notices, "已授权范围无需重复审批通知");
+    const grants = await state.http("GET", "/grants");
+    assert.equal(grants.statusCode, 200);
+    const grant = grants.body.grants[0];
+    assert.equal(grant.expiresAt - grant.createdAt, 43_200_000);
+    assert.equal(grant.authenticatedCaller, callerAid);
+    await state.restart();
+    await state.call("持续调用二");
+    assert.equal(state.executions(), 3);
+    assert.equal((await state.http("GET", "/grants")).body.grants[0].expiresAt, grant.expiresAt);
+    const revoked = await state.http("POST", "/grants/revoke", { aid: providerAid, grantId: grant.id });
+    assert.equal(revoked.statusCode, 200);
+    await state.call("撤销后调用");
+    assert.equal(state.executions(), 3);
+    assert.equal((await state.pending()).length, 1);
+    await state.call("持续调用一", "重投已完成");
+    assert.equal(state.executions(), 3, "授权撤销不重跑已有操作");
+  } finally { await state.close(); }
+});
+
+test("AUN Owner 可在已展示通知回复允许12小时，其他Peer仍须独立审批", async () => {
+  const state = await fixture();
+  try {
+    await state.call("私聊授权");
+    const notice = state.sent.filter(item => item.to === ownerAid).at(-1)?.payload.text ?? "";
+    assert.match(notice, /允许12小时/);
+    assert.match(notice, /所有合法参数/);
+    await state.ownerCommand("允许12小时");
+    assert.equal(state.executions(), 1);
+    await state.call("私聊后续");
+    assert.equal(state.executions(), 2);
+    await state.receive({ from: "other.agentid.cn", encrypted: true, payload: { type: "ability", role: "call", call_id: "其他调用", operation_id: "其他操作", ability_path: definition.path, definition_id: definitionId, params: {}, ttl: 60 } });
+    assert.equal(state.executions(), 2);
+    await state.ownerCommand("/ability grants");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /peer.agentid.cn/);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /revoke-grant/);
+  } finally { await state.close(); }
+});
+
+test("AUN 永久授权可经管理API保存，重载后继续有效且可以撤销", async () => {
+  const state = await fixture();
+  try {
+    await state.call("永久授权申请"); await state.proveOwner();
+    const [entry] = await state.pending();
+    const approved = await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs: null });
+    assert.equal(approved.statusCode, 200);
+    assert.equal(approved.body.grant.expiresAt, null);
+    await state.restart();
+    await state.call("永久授权后续");
+    assert.equal(state.executions(), 2);
+    await state.ownerCommand("/ability grants");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /永久/);
+    await state.ownerCommand(`/ability revoke-grant ${approved.body.grant.id}`);
+    await state.call("永久撤销后");
+    assert.equal(state.executions(), 2);
+    assert.equal((await state.pending()).length, 1);
+  } finally { await state.close(); }
+});
+
+test("AUN Owner 申请通知提供永久允许，短回复及完整命令均可授权", async () => {
+  for (const shortReply of [true, false]) {
+    const state = await fixture();
+    try {
+      await state.call("永久私聊申请");
+      const notice = state.sent.filter(item => item.to === ownerAid).at(-1)?.payload.text ?? "";
+      assert.match(notice, /永久允许/);
+      assert.match(notice, /12小时/);
+      const [entry] = await state.pending();
+      await state.ownerCommand(shortReply ? "永久允许" : `/ability approve ${entry.key} ${entry.confirmationFingerprint} permanent`);
+      assert.equal(state.executions(), 1);
+      assert.match(state.sent.at(-1)?.payload.text ?? "", /已永久授权/);
+      await state.call("永久私聊后续");
+      assert.equal(state.executions(), 2);
+      assert.equal((await state.http("GET", "/grants")).body.grants[0].expiresAt, null);
+    } finally { await state.close(); }
+  }
+});
+
+test("AUN 单次批准不自动授权未来调用，持续授权参数必须明确且有效", async () => {
+  const state = await fixture();
+  try {
+    await state.call("单次"); await state.proveOwner();
+    const [entry] = await state.pending();
+    for (const value of [0, -1, 3600000, "43200000"]) {
+      assert.equal((await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs: value })).statusCode, 400);
+    }
+    for (const value of [43_200_000, null]) {
+      assert.equal((await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: false, grantDurationMs: value })).statusCode, 400);
+    }
+    await state.confirm(entry);
+    await state.call("单次后续");
+    assert.equal(state.executions(), 1);
+    assert.equal((await state.pending()).length, 1);
+  } finally { await state.close(); }
+});
+
+test("AUN 撤销持续授权后已排队但未开始的handler不得执行", async () => {
+  const state = await fixture();
+  try {
+    await state.call("建立授权");
+    const [entry] = await state.pending();
+    await state.ownerCommand(`/ability approve ${entry.key} ${entry.confirmationFingerprint} 12h`);
+    assert.equal(state.executions(), 1);
+    const [grant] = (await state.http("GET", "/grants")).body.grants;
+    state.delayHandlerStart();
+    const queued = state.call("等待handler");
+    await state.waitForHandlerStart();
+    await state.ownerCommand(`/ability revoke-grant ${grant.id}`);
+    state.releaseHandlerStart();
+    await queued;
+    assert.equal(state.executions(), 1);
+    const reply = state.sent.filter(item => item.to === callerAid && item.payload.role === "result").at(-1)?.payload;
+    assert.equal(reply.execution_state, "not_executed");
+    assert.equal(reply.error.code, "grant_unavailable");
+  } finally { state.releaseHandlerStart(); await state.close(); }
+});
+
 test("AUN 原生批量确认只批准已展示清单，未送达的新申请不会加入原清单", async () => {
   const state = await fixture();
   try {

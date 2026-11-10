@@ -31,6 +31,88 @@ async function temporary(run: (file: string) => Promise<void>): Promise<void> {
   finally { await rm(root, { recursive: true, force: true }); }
 }
 
+test("持续授权绑定Peer、Provider、契约及执行目标，到期与撤销不可复活", () => temporary(async file => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const target = { pluginId: "workbuddy", pluginVersion: "1.0.0", ownerAid: "owner.agentid.cn" };
+  const request = input({ executionTarget: target });
+  const { entry } = await store.draft(request);
+  const approval = await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: 43_200_000 });
+  assert.ok(approval.grant);
+  const grant = approval.grant;
+  assert.equal(grant.expiresAt, now + 43_200_000);
+  assert.equal((await store.activeGrant(request))?.id, grant.id);
+  for (const changed of [
+    { authenticatedCaller: "other.agentid.cn" }, { providerAid: "other.agentid.cn" }, { path: "agent/task/run" }, { definitionId: "new-definition" },
+    { executionTarget: { ...target, ownerAid: "other.agentid.cn" } }, { executionTarget: { ...target, pluginVersion: "2.0.0" } },
+  ]) assert.equal(await store.activeGrant({ ...request, ...changed }), undefined);
+  await store.finish(entry.key, "succeeded", { ok: true });
+  clock++;
+  await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: 43_200_000 });
+  assert.equal((await store.listGrants()).length, 1, "重复批准不新增或延长授权");
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal((await restarted.activeGrant(request))?.expiresAt, grant.expiresAt);
+  clock = grant.expiresAt;
+  assert.equal(await restarted.activeGrant(request), undefined);
+  clock = now + 2;
+  await restarted.revokeGrant(request.providerAid, grant.id);
+  const revoked = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal(await revoked.activeGrant(request), undefined);
+  assert.ok((await revoked.listGrants())[0].revokedAt);
+}));
+
+test("永久授权多年后及重载后仍有效，撤销和Provider失效均持久生效", () => temporary(async file => {
+  let clock = now;
+  const request = input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } });
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(request);
+  const { grant } = await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: null });
+  assert.ok(grant);
+  assert.equal(grant.expiresAt, null);
+  await store.finish(entry.key, "succeeded", { ok: true });
+  clock += 20 * 365 * 86400_000;
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal((await restarted.activeGrant(request))?.id, grant.id);
+  await restarted.revokeGrant(request.providerAid, grant.id);
+  const revoked = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal(await revoked.activeGrant(request), undefined);
+  const next = await revoked.draft({ ...request, operationId: "永久授权二", expiresAt: clock + 60000 });
+  await revoked.approve(next.entry.key, next.entry.confirmationFingerprint, { grantDurationMs: null });
+  await revoked.invalidateProvider(request.providerAid);
+  assert.equal(await (await AbilityOperationStore.open(file, { now: () => clock })).activeGrant(request), undefined);
+}));
+
+test("晚到持续授权只授权未来，不执行过期调用；撤销发布持久撤销授权", () => temporary(async file => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const request = input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } });
+  const { entry } = await store.draft(request);
+  clock += 120000;
+  const result = await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: 43_200_000 });
+  assert.equal(result.started, false);
+  assert.equal((result.entry.result?.error as any).code, "message_expired");
+  assert.equal((await store.activeGrant(request))?.createdAt, clock);
+  await store.invalidateProvider(request.providerAid);
+  assert.equal(await store.activeGrant(request), undefined);
+  const restarted = await AbilityOperationStore.open(file, { now: () => clock });
+  assert.equal(await restarted.activeGrant(request), undefined);
+}));
+
+test("持续授权与操作原子落盘，写失败不准入；损坏授权账本停止执行", () => temporary(async file => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const request = input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } });
+  const { entry } = await store.draft(request);
+  await rename(file, file + ".saved"); await mkdir(file);
+  await assert.rejects(store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: 43_200_000 }));
+  assert.equal((await store.get(entry.key))?.state, "pending_confirmation");
+  assert.equal(await store.activeGrant(request), undefined);
+  await rm(file, { recursive: true }); await rename(file + ".saved", file);
+  await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: 43_200_000 });
+  const snapshot = JSON.parse(await readFile(file, "utf8")); snapshot.grants[0].expiresAt = "错误时间";
+  await writeFile(file, JSON.stringify(snapshot));
+  await assert.rejects(AbilityOperationStore.open(file), /operation_store_corrupt/);
+}));
+
 test("并发相同 operation 只创建一个待确认记录并只批准一次执行", () => temporary(async (file) => {
   const store = await AbilityOperationStore.open(file, { now: () => now });
   const drafts = await Promise.all([store.draft(input()), store.draft(input({ callId: "call-2" }))]);
