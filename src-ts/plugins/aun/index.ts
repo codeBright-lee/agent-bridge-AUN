@@ -56,7 +56,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.50", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.51-test.20261110.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -825,7 +825,13 @@ export class AunPlugin implements Plugin {
   private async abilityDefinitions(aid: string): Promise<PluginAbilityDefinition[]> {
     const pluginId = this.bindings[aid];
     if (!pluginId || this.context?.pluginStatus(pluginId) !== "ready" || !this.context?.listPluginAbilities) return [];
-    return this.context.listPluginAbilities(pluginId, aid);
+    return (await this.context.listPluginAbilities(pluginId, aid)).map(definition => {
+      const properties = definition.params_schema.properties as Record<string, Record<string, unknown>> | undefined;
+      if (definition.path !== "agent/task/run" || properties?.task?.pattern !== "\\S") return definition;
+      // AUN 共同 Schema 不支持 pattern，非空白校验在申请入口及原宿主执行入口保留。
+      const { pattern: _pattern, ...task } = properties.task;
+      return { ...definition, params_schema: { ...definition.params_schema, properties: { ...properties, task } } };
+    });
   }
 
   private listAbilities: PluginHttpHandler = async (request, response) => {
@@ -976,7 +982,7 @@ export class AunPlugin implements Plugin {
             if ((this.abilityRevisions.get(confirmed.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(confirmed.providerAid) || !this.clients.has(confirmed.providerAid) || this.bindings[confirmed.providerAid] !== pluginId || this.abilityOwners[confirmed.providerAid] !== confirmed.executionTarget.ownerAid || (context.pluginVersion?.(pluginId) ?? "") !== confirmed.executionTarget.pluginVersion || context.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[confirmed.providerAid]?.includes(confirmed.path) || this.abilityLedgers[confirmed.providerAid]?.[confirmed.path]?.definition_id !== confirmed.definitionId || (rules.length && !rules.includes("*") && !rules.includes(confirmed.authenticatedCaller))) throw Object.assign(new Error("Provider 发布、Owner policy 或执行目标已改变，本次能力没有执行"), { code: "provider_invalidated" });
             handlerAuthorized = true;
           };
-          const value = await context.callPluginAbility!(String(entry.executionTarget.pluginId), entry.path, entry.params, { providerAid: entry.providerAid, expiresAt: entry.expiresAt, beforeStart });
+          const value = await context.callPluginAbility!(String(entry.executionTarget.pluginId), entry.path, entry.params, { providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, expiresAt: entry.expiresAt, beforeStart });
           result = { type: "ability", role: "result", ok: true, execution_state: "completed", result: value }; state = "succeeded";
         }
       } catch (error) {
@@ -1747,8 +1753,11 @@ export class AunPlugin implements Plugin {
       else {
         const definitions = await this.abilityDefinitions(aid);
         const capabilities = this.abilityOwners[aid] && this.abilityOperations && !this.abilityAuditUnavailable && this.context?.callPluginAbility
-          ? definitions.filter(definition => (this.abilitySelections[aid] ?? []).includes(definition.path) && this.abilityLedgers[aid]?.[definition.path]?.definition_id === abilityDefinitionId({ ...definition })).map(({ contract_revision: _revision, ...definition }) => ({ ...definition, definition_id: this.abilityLedgers[aid][definition.path].definition_id })) : [];
-        result = { type: "ability", role: "result", call_id: payload.call_id, operation_id: payload.operation_id, ability_path: "protocol/discover", ok: true, execution_state: "completed", result: { spec_version: "aid-ability/2", capabilities } };
+          ? definitions.filter(definition => (this.abilitySelections[aid] ?? []).includes(definition.path) && this.abilityLedgers[aid]?.[definition.path]?.definition_id === abilityDefinitionId({ ...definition })).map(({ contract_revision: _revision, ...definition }) => {
+            const published = this.abilityLedgers[aid][definition.path];
+            return { ...definition, definition_id: published.definition_id, release_id: published.release_id, plugin_version: published.plugin_version, detail_ref: `${aid}:/ability/definitions/${published.definition_id}/${definition.path}.json` };
+          }) : [];
+        result = { type: "ability", role: "result", call_id: payload.call_id, operation_id: payload.operation_id, ability_path: "protocol/discover", ok: true, execution_state: "completed", result: { protocol: { spec_version: "aid-ability/2" }, spec_version: "aid-ability/2", capabilities } };
       }
     } else {
       try {
@@ -1838,6 +1847,7 @@ export class AunPlugin implements Plugin {
     if (!this.acceptingMessages || this.revokingAbilityAids.has(aid) || !this.clients.has(aid) || this.context?.pluginStatus(pluginId) !== "ready") return { code: "provider_unavailable", message: "绑定的 Agent 插件或通道尚未就绪，本次能力没有执行" };
     if (!definition) return { code: "ability_not_found", message: "绑定的 Agent 不再声明指定能力" };
     if (published.definition_id !== definitionId || definitionId !== abilityDefinitionId({ ...definition })) return { code: "contract_changed", message: "能力契约已变更，请重新发现后确认" };
+    if (path === "agent/task/run" && typeof params.task === "string" && !params.task.trim()) return { code: "invalid_params", message: "任务参数 task 不能只包含空白" };
     const ajv = new Ajv2020({ allErrors: true, strict: false });
     const validate = ajv.compile(definition.params_schema);
     if (!validate(params)) return { code: "invalid_params", message: `能力参数不符合契约：${ajv.errorsText(validate.errors)}` };

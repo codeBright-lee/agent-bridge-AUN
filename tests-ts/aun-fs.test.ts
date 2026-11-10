@@ -262,6 +262,28 @@ test("普通 Storage 读取按服务内联上限分块且核对完整文件", as
   await assert.rejects(readAunFsBytes({ ...storage, async stat() { stats++; return { type: "file", size: source.byteLength, version: stats }; } }, "/docs/readme.txt", { owner: ownerAid, maxBytes: 32 }), /读取期间|版本/);
 });
 
+test("跨 AID 读取公开文件不查询对方存储配额，文件读取仍携带原授权", async () => {
+  const source = new TextEncoder().encode("公开能力索引");
+  const storage = {
+    lowlevel: { async getLimits(options?: Record<string, unknown>) {
+      if (options?.owner) throw Object.assign(new Error("forbidden"), { code: "EACCES" });
+      assert.equal(options, undefined);
+      return { max_inline_bytes: 8 };
+    } },
+    async stat(_path: string, options: Record<string, unknown>) {
+      assert.deepEqual(options, { owner: ownerAid, token: "read-token" });
+      return { type: "file", size: source.byteLength, version: 1 };
+    },
+    async readBytes(_path: string, options: Record<string, any>) {
+      assert.equal(options.owner, ownerAid);
+      assert.equal(options.token, "read-token");
+      return source.subarray(options.offset, options.offset + options.limit);
+    },
+  };
+  assert.deepEqual(await readAunFsBytes(storage, "/ability/index.json", { owner: ownerAid, maxBytes: 64, token: "read-token" }), source);
+  await assert.rejects(readAunFsBytes({ ...storage, async stat() { throw Object.assign(new Error("forbidden"), { code: "EACCES" }); } }, "/private.txt", { owner: ownerAid, maxBytes: 64 }), { code: "EACCES" });
+});
+
 test("文本和二进制超预算明确失败，不返回截断内容", async () => {
   const { client, context } = setup({ storage: {
     async stat() { return { type: "file", size: 256 * 1024 + 1 }; },

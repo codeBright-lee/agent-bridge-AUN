@@ -107,7 +107,7 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
   try {
     for (const [id, type, entry] of [
       ["aun", "channel", "module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.__mabAbilityContext=c},deactivate:async()=>{},health:async()=>({status:'ready'})};"],
-      ["sample", "agent", `const definition={contract_revision:'1',path:'agent/status/readiness',name:'就绪状态',summary:'读取 Agent 就绪状态',params_schema:{type:'object',properties:{wait:{type:'boolean'}},additionalProperties:false},result_schema:{type:'object'},effects:['state.read'],auth_required:true,require_confirm:true,idempotency:'keyed',allowed_modes:['explicit'],aggregation:'none',dedupe_retention_seconds:86400};module.exports={manifest:require('./plugin.json'),abilities:[{definition,handler:async(params,context)=>params.wait?await new Promise((resolve,reject)=>{globalThis.__mabAbilityStarted=true;context.signal.addEventListener('abort',()=>reject(context.signal.reason),{once:true})}):({status:'ready',params,providerAid:context.providerAid})}],activate:async c=>{globalThis.__mabSampleContext=c},deactivate:async()=>{},health:async()=>{if(globalThis.__mabHealthGate){globalThis.__mabHealthStarted=true;await globalThis.__mabHealthGate}return {status:globalThis.__mabSampleHealth??'ready'}},handle:async()=>({text:'ok'})};`],
+      ["sample", "agent", `const definition={contract_revision:'1',path:'agent/status/readiness',name:'就绪状态',summary:'读取 Agent 就绪状态',params_schema:{type:'object',properties:{wait:{type:'boolean'},callerAid:{type:'string'}},additionalProperties:false},result_schema:{type:'object'},effects:['state.read'],auth_required:true,require_confirm:true,idempotency:'keyed',allowed_modes:['explicit'],aggregation:'none',dedupe_retention_seconds:86400};module.exports={manifest:require('./plugin.json'),abilities:[{definition,handler:async(params,context)=>params.wait?await new Promise((resolve,reject)=>{globalThis.__mabAbilityStarted=true;context.signal.addEventListener('abort',()=>reject(context.signal.reason),{once:true})}):({status:'ready',params,providerAid:context.providerAid,callerAid:context.callerAid})}],activate:async c=>{globalThis.__mabSampleContext=c},deactivate:async()=>{},health:async()=>{if(globalThis.__mabHealthGate){globalThis.__mabHealthStarted=true;await globalThis.__mabHealthGate}return {status:globalThis.__mabSampleHealth??'ready'}},handle:async()=>({text:'ok'})};`],
       ["legacy", "agent", "module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'ok'})};"],
     ] as const) {
       const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
@@ -127,7 +127,12 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
     abilities[0].name = "已篡改";
     assert.equal((await context.listPluginAbilities("sample", "owner.agentid.cn"))[0].name, "就绪状态");
     assert.deepEqual(await context.listPluginAbilities("legacy", "other.agentid.cn"), []);
-    assert.deepEqual(await context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "owner.agentid.cn" }), { status: "ready", params: {}, providerAid: "owner.agentid.cn" });
+    assert.deepEqual(await context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "owner.agentid.cn" }), { status: "ready", params: {}, providerAid: "owner.agentid.cn", callerAid: undefined });
+    for (const callerAid of [undefined, "peer-one.agentid.cn", "peer-two.agentid.cn"]) {
+      const params = { callerAid: "parameter.agentid.cn" };
+      assert.deepEqual(await context.callPluginAbility("sample", "agent/status/readiness", params, { providerAid: "owner.agentid.cn", callerAid }),
+        { status: "ready", params, providerAid: "owner.agentid.cn", callerAid }, "调用者身份只能来自宿主上下文，不能读取业务参数");
+    }
     await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "other.agentid.cn" }), /未绑定|关联/);
     await assert.rejects(context.callPluginAbility("sample", "unknown/path", {} , { providerAid: "owner.agentid.cn" }), /未声明|不存在/);
     const ability = (manager.get("sample")!.instance as any).abilities[0];

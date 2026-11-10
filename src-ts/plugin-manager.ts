@@ -374,7 +374,7 @@ export class PluginManager {
         managementActor,
         managementSession,
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
-        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart),
+        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid),
         ingress: {
           publish: message => this.runPluginTask(loaded, undefined, async signal => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -792,7 +792,7 @@ export class PluginManager {
     if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
     return this.abilityDefinitions(target);
   }
-  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void): Promise<unknown> {
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string): Promise<unknown> {
     const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
     abilitySignal.throwIfAborted();
     const ability = target.instance?.abilities?.find(item => item.definition.path === path);
@@ -805,7 +805,7 @@ export class PluginManager {
     const result = await this.runPluginTask(target, abilitySignal, taskSignal => {
       if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
       beforeStart?.();
-      return ability.handler(structuredClone(params), { providerAid: providerAid!, path, signal: taskSignal });
+      return ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal });
     });
     if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
     return structuredClone(result);

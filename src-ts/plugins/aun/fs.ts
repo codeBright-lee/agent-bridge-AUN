@@ -209,7 +209,8 @@ export async function readAunFsBytes(storage: AunFsStorage, path: string, option
   if (before.type && before.type !== "file") throw new AunFsError("INVALID_REQUEST", "FS 读取目标不是文件");
   if (Number(size) > maxBytes) throw new AunFsError("OUTPUT_LIMIT", "FS 文件超过读取预算");
   if (expectedSize !== undefined && expectedSize !== size) throw new AunFsError("INVALID_RESPONSE", "FS 文件大小已变化");
-  const limits = storage.lowlevel?.getLimits ? record(await storage.lowlevel.getLimits(readOptions)) : {};
+  // 分块上限查询当前连接，不能要求读取者拥有目标 AID 的配额管理权限。
+  const limits = storage.lowlevel?.getLimits ? record(await storage.lowlevel.getLimits()) : {};
   const inline = limits.max_inline_bytes ?? 64 * 1024;
   if (!Number.isSafeInteger(inline) || Number(inline) < 1) unsupported("Storage 内联读取上限无效");
   const chunkSize = Math.min(Number(inline), 64 * 1024, maxBytes + 1);

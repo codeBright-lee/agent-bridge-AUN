@@ -5,10 +5,12 @@ import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { attachmentFilename, validateAttachments } from "../../attachments";
 import { readPresentedFiles } from "../../dsh-agent";
 import type { DshTaskState } from "./session-history";
+import type { SessionHistoryTurn } from "../../session-history";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve(value: any): void; reject(error: Error): void };
 export type DshDeliveryState = { cwd: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }> };
+export interface DshDesktopSession { id: string; title: string; active: boolean; updatedLabel?: string; }
 export interface DshDesktopClient {
   connect(): Promise<void>;
   setPort?(port: number): void;
@@ -17,6 +19,8 @@ export interface DshDesktopClient {
   activeSession(): Promise<string>;
   createSession(forceNew?: boolean): Promise<string>;
   activateSession(sessionId: string): Promise<void>;
+  listSessions?(): Promise<DshDesktopSession[]>;
+  readSessionHistory?(sessionId: string): Promise<SessionHistoryTurn[]>;
   complete(request: AgentRequest): Promise<AgentResponse>;
 }
 export interface DshCdpOptions {
@@ -135,6 +139,43 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   async activeSession(): Promise<string> { return (await this.state()).sessionId; }
+
+  async listSessions(): Promise<DshDesktopSession[]> {
+    const before = await this.state();
+    const value = await this.evaluate(`(() => {
+      const entries = [...document.querySelectorAll('[data-row-key^="session:"]')].map(item => {
+        const lines = item.innerText.split('\\n').map(text => text.trim()).filter(Boolean);
+        const label = item.querySelector('button[aria-label]')?.getAttribute('aria-label') || '';
+        return { id: item.getAttribute('data-row-key').slice(8), title: label.match(/^会话“([\\s\\S]*)”的操作$/)?.[1] || lines[0] || '',
+          ...(lines.length > 1 ? { updatedLabel: lines.at(-1) } : {}) };
+      });
+      return entries;
+    })()`);
+    if (!Array.isArray(value) || value.length > 10_000 || value.some(item => !item || typeof item.id !== "string" || !item.id.trim() || item.id.length > 512 || /[\u0000-\u001f]/.test(item.id) || typeof item.title !== "string" || !item.title.trim() || item.title.length > 2_000 || item.updatedLabel !== undefined && (typeof item.updatedLabel !== "string" || item.updatedLabel.length > 512))) throw new Error("DSH 侧栏任务目录格式无效");
+    const after = await this.state();
+    if (after.sessionId !== before.sessionId) throw new Error("DSH 列表读取期间当前会话发生变化，请重新查询");
+    return [...new Map(value.map(item => [item.id, { ...item, active: item.id === after.sessionId }])).values()];
+  }
+
+  async readSessionHistory(sessionId: string): Promise<SessionHistoryTurn[]> {
+    const before = await this.state();
+    if (!sessionId || before.sessionId !== sessionId) throw new Error("DSH 网页只支持读取当前活动会话，请先调用 agent/task/switch");
+    if (before.busy) throw new Error("DSH 正在生成回复，暂不读取任务正文");
+    const turns = await this.evaluate(`(() => {
+      const content = document.querySelector('[data-conversation-content][data-conversation-session]');
+      if (content?.getAttribute('data-conversation-session') !== ${JSON.stringify(sessionId)}) throw new Error('DSH 任务身份不一致');
+      const turns = [...content.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]')].map(item => {
+        const user = item.getAttribute('data-chat-flow-kind') === 'user';
+        return { role: user ? 'user' : 'assistant', text: (user ? item.querySelector('[data-slot="conversation.user.text.node"]')?.innerText || '' : item.innerText).trim() };
+      }).filter(turn => turn.text);
+      return turns;
+    })()`);
+    const after = await this.state();
+    if (after.sessionId !== sessionId || after.busy || after.turnCount !== before.turnCount || after.progressText !== before.progressText) throw new Error("DSH 任务读取期间身份或正文发生变化，请重新读取");
+    if (!Array.isArray(turns) || turns.length > 100_000 || turns.some(turn => !turn || !["user", "assistant"].includes(turn.role) || typeof turn.text !== "string" || !turn.text)) throw new Error("DSH 任务正文格式无效");
+    if (!turns.length && !after.blank) throw new Error("DSH 当前任务没有可验证的文字正文，未返回空历史");
+    return turns;
+  }
 
   async createSession(forceNew = false): Promise<string> {
     const current = await this.state();

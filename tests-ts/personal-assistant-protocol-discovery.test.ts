@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { RemoteAbilityClient } from "../src-ts/plugins/personal-assistant/remote-ability";
 import { executeTool } from "../src-ts/plugins/personal-assistant/tools";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
+import { PersonalAssistantModelClient } from "../src-ts/plugins/personal-assistant/model-client";
 import type { AunPeerMessageRecord, AunPeerMessageRequest } from "../src-ts/plugins/aun/peer-messaging";
 
 const providerAid = "remote.agentid.cn";
@@ -164,7 +165,25 @@ test("无法确认 FS 后端时仍可在线发现并提交真实能力", async (
 
 test("FS 权限拒绝不回退在线发现", async () => {
   const f = fixture({ fsFailure: "PERMISSION_DENIED" });
-  await assert.rejects(f.client.discover(providerAid), /读取失败/);
+  await assert.rejects(f.client.discover(providerAid), /能力资料读取未获授权/);
+  assert.equal(f.sends.length, 0);
+});
+
+test("模型收到具体的能力资料权限错误，且不泄露底层错误内容", async () => {
+  const f = fixture({ fsFailure: "EACCES" });
+  let round = 0;
+  const client = new PersonalAssistantModelClient({
+    timeoutMs: 1000, allowedAgents: [],
+    toolRuntime: { remoteAbility: f.client },
+    fetch: async (_input, init) => {
+      const payload = JSON.parse(String(init?.body));
+      if (++round === 1) return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", tool_calls: [{ id: "discover", type: "function", function: { name: "ability_discover", arguments: JSON.stringify({ providerAid }) } }] } }] }));
+      assert.match(payload.messages.at(-1).content, /能力资料读取未获授权.*能力发现未完成/);
+      assert.doesNotMatch(payload.messages.at(-1).content, /读取失败/);
+      return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已说明具体原因" } }] }));
+    },
+  });
+  assert.equal(await client.complete("发现远端能力", {} as never), "已说明具体原因");
   assert.equal(f.sends.length, 0);
 });
 

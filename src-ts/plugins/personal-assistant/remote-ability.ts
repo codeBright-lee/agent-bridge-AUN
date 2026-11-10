@@ -8,6 +8,7 @@ const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const ajv = new Ajv({ allErrors: true, strict: false });
 const maxAbilityReadBytes = 128 * 1024;
+export const ABILITY_FS_ACCESS_ERROR = "能力资料读取未获授权（AUN FS），本次能力发现未完成；聊天权限与文件读取权限不同";
 
 type JsonObject = Record<string, unknown>;
 export type AbilityEntry = {
@@ -210,6 +211,9 @@ export class RemoteAbilityClient {
     try { text = await this.readAunFile(providerAid, path, { maxBytes: maxAbilityReadBytes, timeoutMs: this.timeoutMs, sourceAid: this.selfAid }); }
     catch (cause) {
       const detail = cause && typeof cause === "object" ? cause as { code?: unknown; status?: unknown; message?: unknown } : {};
+      if (["EACCES", "EPERM", "ACCESS_DENIED", "PERMISSION_DENIED", "FORBIDDEN", "UNAUTHORIZED"].includes(String(detail.code).toUpperCase()) || [401, 403].includes(Number(detail.status))) {
+        throw Object.assign(new Error(ABILITY_FS_ACCESS_ERROR, { cause }), { code: detail.code, status: detail.status });
+      }
       throw Object.assign(new Error(`${label}读取失败：${String(detail.message ?? "AUN 读取失败")}`, { cause }), { code: detail.code, status: detail.status });
     }
     if (typeof text !== "string") throw new Error(`${label}不是 UTF-8 文本`);
