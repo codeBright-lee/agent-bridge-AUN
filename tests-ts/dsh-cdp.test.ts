@@ -602,3 +602,80 @@ test("DSH 新建允许桌面复用已确认的空白会话，拒绝复用历史�
   assert.equal(await client.createSession(), "dsh-session-2");
   client.close();
 });
+
+class HistoryWebSocket extends FakeWebSocket {
+  document: any;
+  afterRead?: () => void;
+  override send(raw: string): void {
+    const request = JSON.parse(raw);
+    const expression = String(request.params?.expression ?? "");
+    if (request.method !== "Runtime.evaluate" || !/const (entries|turns) =/.test(expression)) return super.send(raw);
+    this.sent.push(request);
+    let result;
+    try {
+      result = { result: { value: Function("document", `return ${expression}`)(this.document) } };
+      this.afterRead?.();
+    } catch (error) { result = { exceptionDetails: { text: String(error) } }; }
+    queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result }) }));
+  }
+}
+
+function historyClient() {
+  let socket!: HistoryWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new HistoryWebSocket()) as unknown as WebSocket,
+  });
+  return { client, socket: () => socket };
+}
+
+test("DSH 最近任务执行真实侧栏读取表达式，保留标题和时间说明且不点击", async () => {
+  const f = historyClient();
+  await f.client.connect();
+  const socket = f.socket();
+  const row = (id: string, title: string, updated: string) => ({
+    innerText: `${title}\n${updated}`,
+    getAttribute: (key: string) => key === "data-row-key" ? `session:${id}` : null,
+    querySelector: () => ({ getAttribute: () => `会话“${title}”的操作` }),
+  });
+  socket.document = { querySelectorAll: (selector: string) => {
+    assert.equal(selector, '[data-row-key^="session:"]');
+    return [row("dsh-session-1", "第一项", "3分钟"), row("dsh-session-2", "另一任务", "昨天"), row("dsh-session-2", "另一任务", "昨天")];
+  } };
+  try {
+    assert.equal(typeof (f.client as any).listSessions, "function", "缺少最近任务查询入口");
+    assert.deepEqual(await (f.client as any).listSessions(), [
+      { id: "dsh-session-1", title: "第一项", updatedLabel: "3分钟", active: true },
+      { id: "dsh-session-2", title: "另一任务", updatedLabel: "昨天", active: false },
+    ]);
+    assert.equal(socket.sent.some(item => /click\(|Input\./.test(JSON.stringify(item))), false);
+  } finally { f.client.close(); }
+});
+
+test("DSH 只读当前任务正文，排除推理与工具，身份变化或生成中明确失败", async () => {
+  const f = historyClient();
+  await f.client.connect();
+  const socket = f.socket();
+  socket.document = { querySelector: () => ({
+    getAttribute: () => socket.state.sessionId,
+    querySelectorAll: (selector: string) => {
+      assert.equal(selector, '[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]');
+      return [
+        { innerText: "含时间的用户行", getAttribute: () => "user", querySelector: () => ({ innerText: "用户原文" }) },
+        { innerText: "模型正文", getAttribute: () => "assistant-step" },
+      ];
+    },
+  }) };
+  try {
+    assert.equal(typeof (f.client as any).readSessionHistory, "function", "缺少任务正文读取入口");
+    const read = (id = "dsh-session-1") => (f.client as any).readSessionHistory(id);
+    assert.deepEqual(await read(), [{ role: "user", text: "用户原文" }, { role: "assistant", text: "模型正文" }]);
+    await assert.rejects(read("dsh-session-2"), /当前.*会话|当前.*任务/);
+    socket.state.busy = true;
+    await assert.rejects(read(), /生成/);
+    socket.state.busy = false;
+    socket.afterRead = () => { socket.state.sessionId = "dsh-session-2"; };
+    await assert.rejects(read(), /变化|不一致/);
+    assert.equal(socket.sent.some(item => /click\(|Input\./.test(JSON.stringify(item))), false);
+  } finally { f.client.close(); }
+});
