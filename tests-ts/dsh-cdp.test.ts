@@ -122,16 +122,56 @@ for (const blank of [false, true]) for (const draft of ["文本", "附件"]) tes
   } finally { client.close(); }
 });
 
-test("DSH 正在生成时仍拒绝新建会话", async () => {
+test("DSH 正在生成回复时等到本轮结束再新建会话", async () => {
+  class BusyWebSocket extends FakeWebSocket {
+    waited = false;
+    override send(raw: string): void {
+      const request = JSON.parse(raw);
+      const expression = String(request.params.expression);
+      if (request.method === "Runtime.evaluate" && expression.includes("const labels = /")) {
+        // 客户端等到本轮收尾后才会点新建入口。
+        assert.equal(this.state.busy, false, "必须等回复结束才允许点击新建会话");
+        this.waited = true;
+        this.state = { ...this.state, sessionId: "dsh-session-new", editorText: "", pendingAttachments: [], blank: true, turnCount: 0 };
+      }
+      super.send(raw);
+    }
+  }
+  let socket!: BusyWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 10_000,
+    connectionTimeoutMs: 3_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new BusyWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    socket.state.busy = true;
+    socket.state.conversationText += "\n\n正在生成";
+    // 本轮回复约 375ms 后自然结束，新建会话应等它收尾后再点击。
+    setTimeout(() => {
+      socket.state.busy = false;
+      socket.state.turnCount++;
+      socket.state.conversationText += "\n\n桌面模型回复";
+    }, 375);
+    assert.equal(await client.createSession(), "dsh-session-new");
+    assert.equal(socket.waited, true, "应等回复结束后再新建");
+  } finally { client.close(); }
+});
+
+test("DSH 回复迟迟不结束时不新建会话", async () => {
   let socket!: FakeWebSocket;
   const client = new DshCdpClient({
+    timeoutMs: 600,
+    connectionTimeoutMs: 3_000,
     fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
     webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
   });
   try {
     await client.connect();
     socket.state.busy = true;
-    await assert.rejects(client.createSession(), /正在生成回复，不能新建会话/);
+    socket.state.conversationText += "\n\n正在生成";
+    await assert.rejects(client.createSession(), /当前回复未完成，等待超时/);
     assert.equal(socket.sent.some(item => String(item.params.expression).includes("button.click()")), false);
   } finally { client.close(); }
 });
