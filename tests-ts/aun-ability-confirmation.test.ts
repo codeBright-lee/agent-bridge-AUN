@@ -550,6 +550,10 @@ test("Discover 只返回已发布且 handler 当前可用的能力", async () =>
     await state.receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: "发现", operation_id: "发现", ability_path: "protocol/discover", params: { spec_version: "aid-ability/2", window_seconds: 5 }, ttl: 5 } });
     const capabilities = state.sent.at(-1)?.payload.result.capabilities;
     assert.equal(capabilities.length, 1); assert.equal(capabilities[0].path, definition.path); assert.equal(capabilities[0].definition_id, definitionId);
+    assert.deepEqual(state.sent.at(-1)?.payload.result.protocol, { spec_version: "aid-ability/2" });
+    assert.equal(capabilities[0].release_id, "发布一");
+    assert.equal(capabilities[0].detail_ref, `${providerAid}:/ability/definitions/${definitionId}/${definition.path}.json`);
+    assert.equal(capabilities[0].plugin_version, "1.0.0");
     assert.equal(capabilities[0].contract_revision, undefined);
     assert.equal(state.sent.some(item => item.to === ownerAid), false);
     assert.deepEqual(await state.pending(), []);
