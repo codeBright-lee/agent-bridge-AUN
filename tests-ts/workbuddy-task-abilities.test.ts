@@ -269,11 +269,11 @@ test("WorkBuddy CDP 远程输入原子检查草稿，保留同一任务的后出
   }
 });
 
-test("WorkBuddy CDP 远程输入使用原子插入，空草稿时可正常提交", async () => {
+test("WorkBuddy CDP 远程输入使用 Slate 原生接口，避免只改占位 DOM", async () => {
   const client = new WorkbuddyCdpClient() as any;
   let text = "", sent = 0;
   const editor = {
-    __reactFiberTest: { memoizedProps: { viewConversationId: "native" } },
+    __reactFiberTest: { memoizedProps: { viewConversationId: "native" }, return: { memoizedProps: { editor: { string: () => text, end: () => ({ path: [0, 0], offset: 0 }), select() {}, insertText: (value: string) => { text = value; } } } } },
     get innerText() { return text; },
     cloneNode: () => ({ textContent: text, querySelectorAll: () => [] }),
     focus() {},
@@ -282,7 +282,7 @@ test("WorkBuddy CDP 远程输入使用原子插入，空草稿时可正常提交
     querySelectorAll: (selector: string) => selector === "[data-conversation-id]" ? [{ className: "_selected_", getAttribute: () => "native" }] : [],
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('button[aria-label="发送"]') ? { disabled: false, click: () => { sent++; } } : null,
     createRange: () => ({ selectNodeContents() {}, collapse() {} }),
-    execCommand: (_command: string, _ui: boolean, value: string) => { text = value; return true; },
+    execCommand: () => assert.fail("execCommand 只修改 Slate 的零宽占位 DOM，不能用于原生输入"),
   } });
   client.readInteraction = async () => undefined;
   client.waitForConversation = async () => undefined;
@@ -299,7 +299,7 @@ test("WorkBuddy CDP 空白任务首轮发送前追加草稿时拒绝提交", asy
     const client = new WorkbuddyCdpClient() as any;
     let text = "", selected: string | null = null, sent = 0;
     const editor = {
-      __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; } } },
+      __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; }, editor: { string: () => text, end: () => ({ path: [0, 0], offset: 0 }), select() {}, insertText: (value: string) => { text = value; } } } },
       get innerText() { return text; },
       cloneNode: () => ({ textContent: text, querySelectorAll: () => [] }),
       focus() {},

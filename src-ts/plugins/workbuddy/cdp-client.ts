@@ -339,11 +339,18 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           const empty = () => { const copy = element.cloneNode(true); copy.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return !copy.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim(); };
           if (!empty()) return false;
           element.focus();
-          const selection = window.getSelection(); const range = document.createRange();
-          range.selectNodeContents(element); range.collapse(false);
-          selection?.removeAllRanges(); selection?.addRange(range);
-          if (!empty() || !(${conversationMatches})) return false;
-          return document.execCommand('insertText', false, ${JSON.stringify(text)});
+          // execCommand 只改变零宽占位 DOM，必须通过 Slate 更新正文状态。
+          let fiber = element[Object.keys(element).find(key => key.startsWith('__reactFiber'))];
+          for (let depth = 0; fiber && depth < 32; depth++, fiber = fiber.return) {
+            const editor = fiber.memoizedProps?.editor;
+            if (!editor || !['string', 'end', 'select', 'insertText'].every(key => typeof editor[key] === 'function')) continue;
+            if (editor.string([]).trim()) return false;
+            editor.select(editor.end([]));
+            if (!empty() || editor.string([]).trim() || document.querySelector(${JSON.stringify(editorSelector)}) !== element || !(${conversationMatches})) return false;
+            editor.insertText(${JSON.stringify(text)});
+            return true;
+          }
+          return false;
         })()`)) throw new Error("WorkBuddy 输入框未就绪、任务变化或出现用户草稿，未输入消息");
       } else {
         if (!await this.evaluate(`(() => { if (!(${conversationMatches})) return false; const element = document.querySelector(${JSON.stringify(editorSelector)}); if (!element) return false; element.focus(); const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(element); selection?.removeAllRanges(); selection?.addRange(range); return true; })()`)) throw new Error("WorkBuddy 输入框未找到或桌面会话已切换，未输入消息");
