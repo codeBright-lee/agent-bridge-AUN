@@ -847,8 +847,12 @@ export class QwenCdpClient implements QwenClient {
   private async waitFor(expression: string, message: string): Promise<void> {
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
-      await this.restoreVisible();
-      if (await this.evaluate(expression)) return;
+      try {
+        await this.restoreVisible();
+        if (await this.evaluate(expression)) return;
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes("千问可见编辑器不唯一")) throw error;
+      }
       await wait(200);
     }
     throw new Error(message);

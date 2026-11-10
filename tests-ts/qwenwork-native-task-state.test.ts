@@ -80,6 +80,18 @@ test("千问超过 React 上下文遍历上限时拒绝猜测任务身份", asyn
   await assert.rejects(page.client.currentSessionId(), /上下文存在歧义/);
 });
 
+test("千问新建任务等待期间可见编辑器短暂重叠时继续等待", async () => {
+  const page = nativeTaskPage();
+  let attempts = 0;
+  page.client.options.timeoutMs = 1_000;
+  page.client.evaluate = async () => {
+    if (attempts++ === 0) throw new Error("千问页面 JS 异常：Error: 千问可见编辑器不唯一，不能确认任务身份");
+    return true;
+  };
+  await page.client.waitFor("true", "未恢复唯一编辑器");
+  assert.equal(attempts, 3);
+});
+
 test("千问原生子会话归属不符时不返回任务身份", async () => {
   const page = nativeTaskPage();
   page.client.queryHistory = async () => ({ id: "native-chat", subChats: [{ id: "native-sub", chatId: "other-chat" }] });
