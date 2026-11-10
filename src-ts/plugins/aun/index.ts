@@ -56,7 +56,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.49", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.50-test.20261110.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -318,16 +318,23 @@ export class AunPlugin implements Plugin {
           this.context?.logger.info("AUN 身份已创建", { aid });
         }
         const connectionError = !this.clients.has(aid) ? await this.connectAid(aid) : undefined;
+        let status = "已创建";
         let directorySync: OwnerDirectorySyncResult;
         try {
           await this.syncOwnerDirectory(aid, owner);
           directorySync = { status: "synced" };
           this.context?.logger.info("AUN 新 AID 已加入 Owner 名录", { aid });
         } catch (error) {
-          directorySync = { status: "not_synced", error: safeError(error) };
-          this.context?.logger.warn("AUN AID 已创建，但 Owner 名录未同步", { aid, error: directorySync.error });
+          if (error instanceof AunFsError && error.code === "OWNERSHIP_PENDING") {
+            status = "等待 Owner 确认";
+            directorySync = { status: "not_synced" };
+            this.context?.logger.info("AUN AID 已创建并连接，关联请求已发送，等待 Owner 确认", { aid });
+          } else {
+            directorySync = { status: "not_synced", error: safeError(error) };
+            this.context?.logger.warn("AUN AID 已创建，但 Owner 名录未同步", { aid, error: directorySync.error });
+          }
         }
-        return { aid, status: "已创建", connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}), directorySync };
+        return { aid, status, connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}), directorySync };
       } finally { this.creating = false; }
     },
     bind: async (pluginId, aid, port) => {
@@ -407,11 +414,20 @@ export class AunPlugin implements Plugin {
 
   private async syncOwnerDirectory(aid: string, ownerAid: string): Promise<void> {
     if (aid === ownerAid) throw new Error("新 AID 与 Owner AID 相同，未写入 Owner 名录");
+    const subClient = this.clients.get(aid)?.client;
+    if (this.store?.resolve && subClient?.checkOwnershipConsensus) {
+      const verified = await readAunOwnership(this.store, subClient, aid);
+      if (verified.declaredOwner !== ownerAid) throw new AunFsError("OWNERSHIP_CONFLICT", "指定 Owner 与已验签的现有 Owner 不同，未同步名录");
+      if (verified.ownership.status === "single_sided") throw new AunFsError("OWNERSHIP_PENDING", "关联请求已发送，等待 Owner 确认；确认前暂不加入通信名录，请勿重复创建 AID");
+      if (verified.ownership.status !== "consensus") throw new AunFsError("OWNERSHIP_UNAVAILABLE", `Owner 归属尚未核验完成（${verified.ownership.status}），未同步名录`);
+    }
     let client = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client;
     let temporary = false;
     if (!client) {
       const loaded = this.store?.load(ownerAid);
       if (!loaded?.ok || !loaded.data) throw new Error("Owner AID 不在本地密钥库，AID 已创建但无法同步 Owner 名录");
+      // SDK load() 成功也可能只有公钥证书；list() 只返回持有有效私钥的身份。
+      if (!this.listStoreAids().includes(ownerAid)) throw new Error("本机没有 Owner 的有效私钥，AID 已创建但无法在本机同步 Owner 名录");
       await this.prepareTrustRoots(ownerAid);
       const trusted = this.store?.load(ownerAid);
       if (!trusted?.ok || !trusted.data) throw new Error("Owner AID 加载失败，AID 已创建但无法同步 Owner 名录");
@@ -1304,8 +1320,8 @@ export class AunPlugin implements Plugin {
       let task: AunOwnershipTask | undefined;
       let operationError: unknown;
       if (verified.ownership.status !== "consensus") {
-        const local = this.store?.load(ownerAid);
-        const connectedOwner = this.clients.get(ownerAid)?.client;
+        const local = this.listStoreAids().includes(ownerAid) ? this.store?.load(ownerAid) : undefined;
+        const connectedOwner = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client;
         let temporary: InstanceType<AunSdk["AUNClient"]> | undefined;
         try {
           if (connectedOwner || local?.ok && local.data) {
@@ -1416,7 +1432,7 @@ export class AunPlugin implements Plugin {
       await this.requireAgent(agent);
     }
     const created = await this.createIdentity(aid, owner);
-    const data = { created: true, aid, connection: created.connection ?? "ready", directorySync: created.directorySync };
+    const data = { created: true, aid, connection: created.connection ?? "ready", directorySync: created.directorySync, ...(created.status === "等待 Owner 确认" ? { status: created.status } : {}) };
     if (created.connection !== "ready") throw new AunCommandError("AID 已创建，但连接失败；请先执行 mab aun list 确认，不要重试创建", 502, { ...data, connectionError: created.connectionError });
     if (agent) {
       try {
@@ -1428,7 +1444,8 @@ export class AunPlugin implements Plugin {
       }
     }
     return {
-      message: created.directorySync?.status === "not_synced"
+      message: created.status === "等待 Owner 确认" ? `AID 已创建并连接${agent ? `并关联到 ${agent}` : ""}，关联请求已发送，等待 Owner 确认`
+        : created.directorySync?.status === "not_synced"
         ? `AID 已创建${agent ? `并关联到 ${agent}` : "并连接"}，但 Owner 名录未同步：${created.directorySync.error ?? "原因未知"}`
         : agent ? `AID 已创建并关联到 ${agent}` : "AID 已创建并连接",
       data: { ...data, ...(agent ? { agent } : {}) },
