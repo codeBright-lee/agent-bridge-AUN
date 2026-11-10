@@ -42,11 +42,11 @@
 
 ## `.239` 部署与公开发现
 
-- 更新当前运行服务所用核心为候选 `1.0.83`，托管 AUN 为 `1.0.52-test.20261110.1`，DSH Chrome 为 `1.0.7-test.20261110.1`；健康状态均已核对。
+- 候选服务启动日志显示核心 `1.0.83`、AUN `1.0.52-test.20261110.1`、DSH Chrome `1.0.7-test.20261110.1`；健康状态均已核对。随后发现另一终端把 `.239` 磁盘上的 AUN 包元数据更新为 `1.0.52`，因此不把后续 AUN 运行状态归因于本候选包。
 - 原运行包、AUN 状态和启动脚本备份在 `/tmp/mab-dsh-task-candidate-48sc89zx/239-backup`；原桌面空闲且无草稿，切换服务前没有 executing 操作。
 - `.239` AUN 29 个文件、DSH Chrome 22 个文件与隔离安装候选逐一 SHA256 相同。
 - 已保留验证过的 Owner `lihui7.agentid.cn`，为 `dsh-linux.agentid.cn` 发布 readiness/run/recent/read/switch/new 六项能力。run 使用新的 definition_id，旧定义没有混用。
-- 独立真实 `devproj.agentid.cn` Peer 已成功读取公开索引和六项 L3 契约，在线 discover 已收到目标设备响应。
+- 独立真实 `devproj.agentid.cn` Peer 已成功读取公开索引和六项 L3 契约，在线 discover 已收到目标设备响应；六个业务操作均进入 `pending_confirmation`，操作账本明确记录 Owner 通知已投递，尚未计为执行成功。
 - 真实业务调用正在等待 Owner 逐次确认；尚未把 pending 记录计为成功。最终操作 ID 与回包结果待补。
 
 当前候选服务脚本：`/tmp/mab-dsh-task-service-1f5fba0.cjs`。既有 SDK 输出 `ownership task database recovery is unavailable` 后台警告；本次公开资料和在线发现仍已成功，不把此警告冒充业务调用失败原因。
