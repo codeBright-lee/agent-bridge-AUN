@@ -9,7 +9,7 @@ const dshUrl = "http://100.103.16.41:64220/";
 export const dshChromeManifest = {
   ...dshManifest,
   id: "dsh-chrome",
-  version: "1.0.6",
+  version: "1.0.7-test.20261110.1",
   displayName: "DSH Chrome",
   entry: "dist/src-ts/plugins/dsh-chrome/index.js",
   capabilities: ["chat", "health"],
