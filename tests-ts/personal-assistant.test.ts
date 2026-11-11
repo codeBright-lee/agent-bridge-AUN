@@ -339,6 +339,28 @@ test("模型来源未就绪时保留端口或缺失接口原因并隐藏任意�
   }
 });
 
+test("CLI 插件自检失败和模型超时在助理回复中给出具体阶段", async () => {
+  const cases = [
+    ['插件“Claude Code CLI”无法调用，插件未就绪：启动错误：Error: CLI 调用超时（10000ms），请检查登录、网络或权限审批', /Claude CLI 插件未就绪：启动自检超时（10000ms）/],
+    ['插件“Claude Code CLI”无法调用，插件未就绪：启动错误：Claude Code CLI 启动失败（功能检查）：Error: CLI 调用超时（60000ms）', /Claude CLI 插件未就绪：功能检查超时（60000ms）/],
+    ['Claude Code CLI：CLI 模型调用超时，请检查登录、网络或权限审批', /Claude CLI 模型调用超时/],
+    ['Codex CLI：CLI 退出码 1：请检查 CLI 登录、权限和网络', /Codex CLI 模型调用失败：CLI 退出码 1/],
+  ] as const;
+  for (const [reason, expected] of cases) {
+    const logs: unknown[] = [];
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, modelInputGuard: true,
+      logger: { info() {}, warn: (_message: string, fields: unknown) => logs.push(fields), error() {} },
+      callPlugin: async () => { throw new Error(`${reason}；token=private-value；C:\\private\\prompt`); },
+    } as never);
+    try {
+      const result = await plugin.handle({ task: "测试", management } as never);
+      assert.match(result.text, expected);
+      assert.doesNotMatch(JSON.stringify([result, logs]), /private-value|private\\\\prompt/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
 test("桌面模型提交失败显示固定按钮原因，不回显附加提示或路径", async () => {
   const plugin = new PersonalAssistantPlugin();
   await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => {
