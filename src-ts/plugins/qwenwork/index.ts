@@ -1,9 +1,11 @@
 import { createTaskAbility } from "../agent-task-ability";
+import { AgentTaskAbilities } from "../agent-task-abilities";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse, SessionControlRequest } from "../../agent";
 import { abortable, AgentOperationError } from "../../agent";
-import type { ModelProviderRequest, PluginDeactivateOptions } from "../../plugin";
+import type { ModelProviderRequest, PluginAbilityInvocation, PluginDeactivateOptions } from "../../plugin";
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
@@ -81,7 +83,26 @@ function validModelSessionId(value: unknown): value is string {
 /** 千问插件由后台守护，所有通道共用请求队列和恢复流程。 */
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
-  readonly abilities = [...createQwenworkAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
+  private readonly taskAbilities = new AgentTaskAbilities({
+    execute: (_context, action, work) => action === "recent" || action === "read" ? this.enqueue(work) : this.enqueueTask(work),
+    scope: () => "persisted",
+    recent: async limit => {
+      this.taskClient();
+      return this.sessionHistory!.listSessions({ limit });
+    },
+    read: async query => {
+      this.taskClient();
+      if (query.sessionId.startsWith("qwenwork-pending:")) throw new Error("千问临时空白任务尚无原生历史，请先发送首条消息");
+      return this.sessionHistory!.readSession(query);
+    },
+    select: (sessionId, context) => this.selectTask(sessionId, context),
+    run: (request, selectedId, context) => this.runTask(request, selectedId, context),
+  });
+  get abilities() {
+    const client = this.client ?? this.injectedClient;
+    const legacy = Boolean(this.relayTarget || client && (!client.complete || !client.createSession || !client.activateSession || !client.currentSessionId || !client.queryHistory));
+    return [...createQwenworkAbilities(() => this.health()), ...(legacy ? [createTaskAbility(request => this.handle(request)), ...this.taskAbilities.abilities.slice(1)] : this.taskAbilities.abilities)];
+  }
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;
     return { complete: (request: ModelProviderRequest) => this.completeModelProvider(request) };
@@ -117,6 +138,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private stopped = true;
   private readonly modelSessions = new Map<string, string>();
   private modelSessionsPath?: string;
+  private pendingAbilityTask?: { sessionId: string; token: string };
 
   constructor(options: QwenworkPluginOptions = {}) {
     this.injectedClient = options.client;
@@ -128,6 +150,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
 
   async activate(context: PluginContext): Promise<void> {
     if (this.state === "ready") return;
+    this.taskAbilities.reset();
+    this.pendingAbilityTask = undefined;
     this.state = "starting";
     this.stopped = false;
     this.lastHeartbeatAttempt = undefined;
@@ -240,6 +264,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (!this.client?.createSession) throw new Error("千问办公当前传输不支持新建会话");
     return this.enqueueTask(async () => {
       await this.ensureConnected();
+      await this.releaseStaleTask();
+      if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，请先完成首条消息");
       await this.client!.createSession!(request.name);
       return { text: "千问办公已创建新会话", sessionId };
     });
@@ -251,6 +277,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       return response.text;
     }
     if (!this.client) throw new Error("qwenwork 插件未就绪");
+    if (this.pendingAbilityTask) {
+      await this.ensureConnected(signal);
+      await this.releaseStaleTask();
+      if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，未接管该页面");
+    }
     try {
       await this.ensureConnected(signal);
       const reply = this.client.complete ? (await this.client.complete(prompt, timeoutMs, signal, undefined, undefined, onMessage)).text : await this.client.direct(prompt, timeoutMs, signal);
@@ -269,12 +300,17 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
   }
 
-  private async completeRequest(request: AgentRequest, modelRequest = false): Promise<AgentResponse> {
+  private async completeRequest(request: AgentRequest, modelRequest = false, taskAbility = false, blankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse> {
     request.signal?.throwIfAborted();
     if (this.relayTarget) {
       return this.callPlugin!(this.relayTarget, request);
     }
     if (!this.client) throw new Error("qwenwork 插件未就绪");
+    if (!taskAbility && this.pendingAbilityTask) {
+      if (!modelRequest) await this.ensureConnected(request.signal);
+      await this.releaseStaleTask();
+      if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，未接管该页面");
+    }
     try {
       if (modelRequest && !this.client.connected()) throw new Error("千问 CDP 已断开，模型请求不会启动或重启桌面");
       if (!modelRequest) await this.ensureConnected(request.signal);
@@ -286,7 +322,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
       const timeoutMs = request.timeoutMs ?? asNumber(this.context?.config.timeoutMs, 240_000);
       const response = this.client.complete
-        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest)
+        ? await this.client.complete(request.task, timeoutMs, request.signal, undefined, request.attachments, request.onMessage, modelRequest || taskAbility, blankTaskToken, expectedSessionId)
         : { text: await this.complete(request.task, timeoutMs, request.signal) };
       if (isQwenApiUnavailableReply(response.text)) throw new AgentOperationError("QWEN_REMOTE_ERROR", "等待千问办公回复", new Error("千问生成接口不可用；桌面未提供具体服务端错误码，CDP 仍连接，未重启或重新提交任务"));
       this.failures = 0;
@@ -303,14 +339,97 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
   }
 
+  private taskClient(): QwenClient {
+    if (this.relayTarget) throw new Error("千问办公中继模式不支持本地原生任务管理");
+    const client = this.client;
+    if (!client?.complete || !client.createSession || !client.activateSession || !client.currentSessionId || !client.queryHistory) throw new Error("千问 CLI 或当前客户端不支持原生任务管理");
+    if (this.stopped || !client.connected()) throw new Error("千问办公当前未连接，暂不管理原生任务");
+    return client;
+  }
+
+  private async taskEntry(client: QwenClient, sessionId: string): Promise<{ sessionId: string; title: string }> {
+    const value = await client.queryHistory!("chats.get", { id: sessionId });
+    const entry = value && typeof value === "object" && !Array.isArray(value) ? value as { id?: unknown; name?: unknown } : undefined;
+    if (entry?.id !== sessionId) throw new Error("千问目标任务不存在或已不可读取，未新建任务");
+    return { sessionId, title: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : "未命名会话" };
+  }
+
+  private async releaseStaleTask(): Promise<void> {
+    const pending = this.pendingAbilityTask;
+    const client = this.client;
+    if (pending && client?.connected() && (await client.currentSessionId?.() !== undefined || await client.blankTaskToken?.() !== pending.token)) this.pendingAbilityTask = undefined;
+  }
+
+  private async selectTask(sessionId: string | undefined, context: PluginAbilityInvocation): Promise<{ sessionId: string; title: string }> {
+    if (!this.relayTarget && this.client) await this.ensureConnected(context.signal);
+    const client = this.taskClient();
+    await this.releaseStaleTask();
+    if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定，请先完成该任务首条消息");
+    context.signal.throwIfAborted();
+    if (sessionId !== undefined) {
+      const entry = await this.taskEntry(client, sessionId);
+      context.signal.throwIfAborted();
+      await client.activateSession!(sessionId);
+      context.signal.throwIfAborted();
+      if (await client.currentSessionId!() !== sessionId) throw new Error("千问切换后任务身份校验失败，选择未保存");
+      return entry;
+    }
+    const before = await client.currentSessionId!();
+    await client.createSession!(undefined, true, true);
+    context.signal.throwIfAborted();
+    const nativeId = await client.currentSessionId!();
+    if (validModelSessionId(nativeId)) {
+      if (nativeId === before) throw new Error("千问新任务身份未变化，拒绝复用旧任务");
+      return { sessionId: nativeId, title: "千问新任务" };
+    }
+    const token = await client.blankTaskToken?.();
+    if (!token) throw new Error("千问无法校验新建空白页绑定，未发送消息");
+    context.signal.throwIfAborted();
+    const handle = `qwenwork-pending:${randomUUID()}`;
+    this.pendingAbilityTask = { sessionId: handle, token };
+    return { sessionId: handle, title: "千问临时空白任务（尚未分配原生 ID）" };
+  }
+
+  private async runTask(request: AgentRequest, selectedId: string | undefined, context: PluginAbilityInvocation): Promise<AgentResponse & { sessionId: string }> {
+    const independent = !selectedId;
+    await this.ensureConnected(context.signal);
+    if (!selectedId) selectedId = (await this.selectTask(undefined, context)).sessionId;
+    const pending = this.pendingAbilityTask;
+    try {
+      const client = this.taskClient();
+      const isBlank = pending?.sessionId === selectedId;
+      if (isBlank) {
+        await this.releaseStaleTask();
+        if (this.pendingAbilityTask !== pending) throw new Error("千问空白任务绑定已失效，未发送消息");
+      } else {
+        if (selectedId.startsWith("qwenwork-pending:")) throw new Error("千问空白任务绑定已失效，未发送消息");
+        if (pending) throw new Error("千问当前空白任务已绑定其他任务，未发送消息");
+        await this.taskEntry(client, selectedId);
+        context.signal.throwIfAborted();
+        await client.activateSession!(selectedId);
+        if (await client.currentSessionId!() !== selectedId) throw new Error("千问发送前任务身份校验失败，未发送消息");
+      }
+      context.signal.throwIfAborted();
+      const response = await this.completeRequest({ ...request, newSession: false }, false, true, isBlank ? pending.token : undefined, isBlank ? undefined : selectedId);
+      const nativeId = await client.currentSessionId!();
+      if (!validModelSessionId(nativeId) || !isBlank && nativeId !== selectedId || response.sessionId && response.sessionId !== nativeId) throw new Error("千问回复后任务身份变化，未接受其他任务结果");
+      if (isBlank) this.pendingAbilityTask = undefined;
+      return { ...response, sessionId: nativeId };
+    } finally {
+      if (independent && this.pendingAbilityTask === pending) this.pendingAbilityTask = undefined;
+    }
+  }
+
   private async completeModelProvider(request: ModelProviderRequest): Promise<{ text: string }> {
     let stage = "千问办公模型排队（queue）";
     try {
       request.signal.throwIfAborted();
       const run = this.enqueueTask(async () => {
         request.signal.throwIfAborted();
-        stage = "连接千问办公模型（connect）";
         const client = this.client;
+        if (this.pendingAbilityTask && client?.connected()) await this.releaseStaleTask();
+        if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，模型请求未接管该页面");
+        stage = "连接千问办公模型（connect）";
         if (this.state !== "ready" || !client?.connected() || !client.createSession || !client.activateSession || !client.complete) throw new Error("千问办公未连接或不支持隔离模型会话，模型请求不会启动或重启桌面");
         const previousSessionId = await client.currentSessionId?.();
         try {
@@ -362,6 +481,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.state = "stopped";
     this.stopped = true;
     await this.requestQueue;
+    this.taskAbilities.reset();
+    this.pendingAbilityTask = undefined;
     if (this.recovery) await this.recovery;
     for (const dispose of this.disposers.splice(0)) dispose();
     await this.adapter?.close();

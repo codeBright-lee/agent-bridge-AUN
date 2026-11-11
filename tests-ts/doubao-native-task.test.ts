@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { buildLocalComputerInjection, DoubaoCdpClient, requestBody } from "../src-ts/plugins/doubao/cdp-client";
 import { DoubaoPlugin } from "../src-ts/plugins/doubao";
 
-function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
+function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: boolean; failure?: boolean; runtime?: "old" | "new"; factoryMarkers?: Record<string, string>; onEnvironmentQuery?: () => void; messages?: (value: any) => AsyncGenerator<any>; historyMessages?: any[] } = {}) {
   const sent: any[] = [];
   const interactions: any[] = [];
   let onInteraction: (() => void) | undefined;
@@ -48,9 +48,17 @@ function nativePage(options: { ready?: boolean; mode?: boolean; authorization?: 
   const requireNative = Object.assign((id: string) => modules[id], { m: { ...factories } });
   const chunks: any = [[[], factories]];
   chunks.push = (chunk: any) => { chunk[2](requireNative); return 1; };
-  const window: any = { "@flow-web/desktop:stable": chunks };
+  const window: any = { [options.runtime === "new" ? "chunk_@flow-web/desktop" : "@flow-web/desktop:stable"]: chunks };
   return { sent, interactions, setOnInteraction: (callback: () => void) => { onInteraction = callback; }, window, modules, factories, requireNative };
 }
+
+test("豆包 2.32 本地电脑使用新版 webpack runtime 名称", async () => {
+  const page = nativePage({ runtime: "new" });
+  start(page, "runtime-chat");
+  for (let i = 0; i < 100 && (!page.sent.length || !JSON.parse(page.window.__mab_doubao_result || "null")); i++) await new Promise(setImmediate);
+  assert.equal(page.sent.length, 1);
+  assert.equal(JSON.parse(page.window.__mab_doubao_result).ok, true);
+});
 
 test("豆包客户端默认使用本地电脑，纯聊天需要显式选择", () => {
   assert.equal((new DoubaoCdpClient() as any).options.mode, "local-computer");
@@ -273,6 +281,87 @@ async function execute(page: ReturnType<typeof nativePage>, conversationId = "pe
   for (let i = 0; i < 100 && !page.window.__mab_doubao_result; i++) await new Promise(resolve => setImmediate(resolve));
   assert.ok(page.window.__mab_doubao_result, "原生任务必须结束并返回结果");
   return JSON.parse(page.window.__mab_doubao_result);
+}
+
+function shortenAgentModeExports(page: ReturnType<typeof nativePage>, values = [{ Unknown: 0, MOA: 17, Chat: 21 }]) {
+  for (const [index, mode] of values.entries()) {
+    const id = index === 0 ? "enums" : "enums" + index;
+    page.modules[id] = { xy: { ...mode, [mode.Unknown]: "Unknown", [mode.MOA]: "MOA", [mode.Chat]: "Chat" } };
+    const factory = () => {};
+    factory.toString = () => `(e={})[e.Unknown=${mode.Unknown}]="Unknown",e[e.MOA=${mode.MOA}]="MOA",e[e.Chat=${mode.Chat}]="Chat"`;
+    page.factories[id] = factory;
+    page.requireNative.m[id] = factory;
+  }
+}
+
+test("豆包新版 AgentMode 改名后复用原生枚举，允许多个同值候选", async () => {
+  const page = nativePage({ runtime: "new" });
+  shortenAgentModeExports(page, [{ Unknown: 0, MOA: 17, Chat: 21 }, { Unknown: 0, MOA: 17, Chat: 21 }]);
+  assert.equal((await execute(page)).ok, true);
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].messages[0].ext.agent_mode, "17");
+});
+
+test("豆包新版 AgentMode 候选值冲突时拒绝发送", async () => {
+  for (const conflict of [{ Unknown: 0, MOA: 18, Chat: 21 }, { Unknown: 0, MOA: 17, Chat: 22 }]) {
+    const page = nativePage({ runtime: "new" });
+    shortenAgentModeExports(page, [{ Unknown: 0, MOA: 17, Chat: 21 }, conflict]);
+    const result = await execute(page);
+    assert.equal(result.failed, true);
+    assert.match(result.reason, /AgentMode.*冲突/);
+    assert.equal(page.sent.length, 0);
+  }
+});
+
+test("豆包新版 AgentMode 结构不完整时拒绝发送", async () => {
+  const page = nativePage({ runtime: "new" });
+  shortenAgentModeExports(page);
+  delete page.modules.enums.xy[17];
+  const result = await execute(page);
+  assert.equal(result.failed, true);
+  assert.match(result.reason, /AgentMode/);
+  assert.equal(page.sent.length, 0);
+});
+
+for (const [apiShape, label] of [["legacy", "旧版具名"], ["short", "新版缩短"], ["ambiguous", "多实例歧义"], ["incomplete", "方法不完整"], ["unrelated", "无关端点"]] as const) {
+  test(`豆包${label}交互服务导出只在用户明确选择且收到原生收据后同步`, async () => {
+    const uploads: any[] = [];
+    const page = nativePage({ messages: async function* () {
+      yield { message_id: "ask", conversation_id: "question-chat", content_blocks_v2: [{ content: { interaction_ask_block: {
+        clarify_id: "short-service-question", status: 1, questions: [{ question_id: "where", title: "请选择保存位置", options: [{ option_id: "local", label: "本地电脑" }] }],
+      } } }] };
+      yield { message_id: "done", conversation_id: "question-chat", content_blocks_v2: [{ content: { text_block: { text: "已继续原任务" } } }] };
+    } });
+    const api: Record<string, unknown> = {
+      AGWUploadAskHumanResult: async (value: any) => { assert.equal(page.interactions.length, 1, "本地原生收据必须先于服务端同步"); uploads.push(value); },
+      AGWUploadAskHumanWarnResult: async () => {}, AGWUploadToolCallResult: async () => {},
+    };
+    if (apiShape === "legacy") page.modules.interactionApi.officeToolLocalhubFacadeApiService = api;
+    else {
+      page.factories.interactionApi.toString = () => apiShape === "unrelated" ? 'initApiService("otherFacade",g.A)' : '(0,i.initApiService)("officeToolLocalhubFacade",g.A)';
+      page.modules.interactionApi = apiShape === "ambiguous" ? { Go: api, other: { ...api } } : { Go: api };
+      if (apiShape === "incomplete") delete api.AGWUploadAskHumanWarnResult;
+    }
+    const waiting = await execute(page, "question-chat");
+    assert.equal(waiting.waitingForInput, true);
+    assert.equal(page.interactions.length, 0, "不能替用户自动选择");
+    assert.equal(uploads.length, 0, "不能在用户选择前同步答案");
+    start(page, "question-chat", "99");
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.equal(page.interactions.length, 0);
+    assert.equal(uploads.length, 0);
+    start(page, "question-chat", "1");
+    for (let i = 0; i < 100 && !JSON.parse(page.window.__mab_doubao_result || "null")?.reply?.includes("已继续"); i++) await new Promise(setImmediate);
+    assert.equal(JSON.parse(page.window.__mab_doubao_result).reply, "已继续原任务");
+    assert.equal(page.interactions.length, 1);
+    assert.equal(page.sent.length, 1);
+    assert.equal(uploads.length, apiShape === "legacy" || apiShape === "short" ? 1 : 0);
+    if (uploads.length) {
+      assert.equal(uploads[0].ask_human_result.tool_call_id, "short-service-question");
+      const answer = JSON.parse(uploads[0].ask_human_result.InteractionAsk.interaction_ask_block_json);
+      assert.deepEqual(answer.questions[0].answer.selected_option_ids, ["local"]);
+    }
+  });
 }
 
 test("豆包本地电脑请求使用原生模式、工作区、授权和伙伴，并通过原生发送链返回结果", async () => {

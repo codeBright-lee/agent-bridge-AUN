@@ -198,6 +198,19 @@ test("DSH CDP 只连接 DSH 会话页，并将用户原文提交到可见历史"
   client.close();
 });
 
+test("DSH 发送前校验请求目标会话，避免人工切换后投错任务", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "不能投到另一任务", sessionId: "dsh-session-other" }), /目标任务.*不一致/);
+    assert.equal(socket.sent.some(item => item.method === "Input.insertText"), false);
+  } finally { client.close(); }
+});
+
 test("DSH 通道支持文件回传时，普通对话仍按原文发送且不创建回传目录", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "dsh-plain-chat-"));
   let socket!: FakeWebSocket;
@@ -649,6 +662,8 @@ test("DSH 最近任务执行真实侧栏读取表达式，保留标题和时间�
       { id: "dsh-session-2", title: "另一任务", updatedLabel: "昨天", active: false },
     ]);
     assert.equal(socket.sent.some(item => /click\(|Input\./.test(JSON.stringify(item))), false);
+    socket.document = { querySelectorAll: () => [] };
+    await assert.rejects(f.client.listSessions(), /没有可验证的任务条目/);
   } finally { f.client.close(); }
 });
 

@@ -207,6 +207,32 @@ test("WorkBuddy 分页上限、不可伪造游标及 60000 字符限制", async 
   if (!result.supported) assert.match(result.reason, /60000/);
 });
 
+test("WorkBuddy 正文快照变化后拒绝使用旧历史游标", async () => {
+  let changed = false;
+  const value = await fixture({ readHistorySnapshot: async () => ({
+    ...snapshot(),
+    messages: changed
+      ? [{ id: "u1", role: "user", text: "改写后的问题", complete: true }, { id: "a1", role: "assistant", text: "回答", complete: true }]
+      : [{ id: "u1", role: "user", text: "问题", complete: true }, { id: "a1", role: "assistant", text: "回答", complete: true }],
+  }) });
+  const listed = await value.history.listSessions({ limit: 50 });
+  assert.equal(listed.supported, true);
+  if (!listed.supported) return;
+  const first = await value.history.readSession({ sessionId: listed.sessions[0].id, limit: 1 });
+  assert.equal(first.supported, true);
+  if (!first.supported || !first.nextCursor) return;
+  changed = true;
+  const rejected = await value.history.readSession({ sessionId: listed.sessions[0].id, limit: 1, cursor: first.nextCursor });
+  assert.equal(rejected.supported, false);
+  if (!rejected.supported) assert.match(rejected.reason, /快照|变化|游标/);
+  changed = false;
+  const restored = await value.history.readSession({ sessionId: listed.sessions[0].id, limit: 1, cursor: first.nextCursor });
+  assert.equal(restored.supported, false, "正文恢复后旧游标也必须保持失效");
+  const fresh = await value.history.readSession({ sessionId: listed.sessions[0].id, limit: 1 });
+  assert.equal(fresh.supported, true);
+  if (fresh.supported) assert.equal(fresh.turns[0].text, "问题");
+});
+
 test("WorkBuddy CDP 历史 DOM 只读排除推理、工具、附件、草稿及未完成正文", async () => {
   const client = new WorkbuddyCdpClient();
   const read = (client as unknown as { readHistorySnapshot?: () => Promise<Snapshot> }).readHistorySnapshot;

@@ -408,6 +408,39 @@ test("AUN 原生批量确认只批准已展示清单，未送达的新申请不�
   } finally { await state.close(); }
 });
 
+test("AUN 原生编号回复只批准已展示清单中的选中项", async () => {
+  const state = await fixture();
+  try {
+    await state.call("编号一"); await state.call("编号二"); await state.call("编号三");
+    state.setActor(false);
+    await state.ownerCommand("/ability pending", "编号线程");
+    await state.ownerCommand("1,3", "编号线程");
+    assert.equal(state.executions(), 2);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /1（原第 2 项）/);
+    state.setActor(true);
+    assert.equal((await state.pending()).length, 1);
+    state.setActor(false);
+    await state.ownerCommand("1", "编号线程");
+    assert.equal(state.executions(), 3);
+    state.setActor(true);
+    assert.equal((await state.pending()).length, 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 原生编号回复越界时保留待确认清单", async () => {
+  const state = await fixture();
+  try {
+    await state.call("编号越界");
+    state.setActor(false);
+    await state.ownerCommand("/ability pending", "编号越界线程");
+    await state.ownerCommand("2", "编号越界线程");
+    assert.equal(state.executions(), 0);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /编号|范围/);
+    await state.ownerCommand("1", "编号越界线程");
+    assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
 test("AUN 原生连续单条申请均可在通知送达后直接确认", async () => {
   const state = await fixture();
   try {

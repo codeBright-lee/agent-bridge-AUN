@@ -1,3 +1,4 @@
+import { qwenTestPage } from "./qwenwork-test-page";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -296,7 +297,8 @@ test("千问 CDP 仅在新任务状态校验通过后确认创建成功", async 
     send(raw: string) {
       const request = JSON.parse(raw);
       const expression = request.params.expression as string;
-      const value = expression.includes("button[aria-label") ? allowClick
+      const value = expression.startsWith("(() => { const current =") ? true
+        : expression.includes("button[aria-label") ? allowClick
         : expression.includes("const state =") ? true
         : expression.includes("url: location.href") ? { url: "file:///index.html?windowId=main&chat=old", messages: 4, input: "" }
         : "ok";
@@ -308,6 +310,8 @@ test("千问 CDP 仅在新任务状态校验通过后确认创建成功", async 
   const client = new QwenCdpClient({ fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "file:///index.html?windowId=main", webSocketDebuggerUrl: "ws://test" }])) });
   try {
     await client.connect();
+    (client as any).readTaskState = async () => ({ url: "file:///index.html", editor: 1, chatId: "old", subChatId: "old-sub", messages: 4, input: "" });
+    (client as any).currentSessionId = async () => undefined;
     await client.createSession();
     allowClick = false;
     await assert.rejects(client.createSession(), /新任务入口未找到或不可用/);
@@ -324,7 +328,7 @@ test("千问空白新任务页重复 /new 不要求 URL 再次变化", async () 
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="新任务"') ? { click() { clicks++; url = "file:///index.html?chat=blank"; }, getAttribute() { return null; } } : null,
     querySelectorAll: () => [],
   };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, location: { get href() { return url; } } });
+  (client as any).evaluate = qwenTestPage(client, { document, location: { get href() { return url; } } });
   await client.createSession();
   await client.createSession();
   assert.equal(clicks, 0);
@@ -334,13 +338,14 @@ for (const changeUrl of [false, true]) test(`千问新会话按空白任务状�
   const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
   const client = new QwenCdpClient({ timeoutMs: 10 });
   let clicked = false;
+  const editor = { innerText: "" };
   const document = {
-    querySelector: (selector: string) => selector.includes("contenteditable") ? { innerText: "" }
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor
       : selector === ".new-task-model-selector" ? (clicked && !changeUrl ? {} : null)
       : selector.includes('aria-label="新任务"') ? { click() { clicked = true; }, getAttribute() { return null; } } : null,
     querySelectorAll: () => clicked ? [] : [{}],
   };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, location: { get href() { return `file:///index.html?chat=${changeUrl && clicked ? "new" : "old"}`; } } });
+  (client as any).evaluate = qwenTestPage(client, { document, location: { get href() { return `file:///index.html?chat=${changeUrl && clicked ? "new" : "old"}`; } } });
   if (changeUrl) await assert.rejects(client.createSession(), /新会话状态校验失败/);
   else await client.createSession();
   assert.equal(clicked, true);
@@ -358,7 +363,7 @@ test("千问只有用户消息的任务不能按空白新任务直接确认", as
       : selector.includes('aria-label="新任务"') ? { click() { clicks++; blank = true; }, getAttribute() { return null; } } : null,
     querySelectorAll: (selector: string) => selector === "[data-message-id]" && !blank ? [{}] : [],
   };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, location: { get href() { return `file:///index.html?chat=${blank ? "new" : "old"}`; } } });
+  (client as any).evaluate = qwenTestPage(client, { document, location: { get href() { return `file:///index.html?chat=${blank ? "new" : "old"}`; } } });
   await client.createSession();
   assert.equal(clicks, 1);
 });
@@ -375,7 +380,7 @@ test("千问点击发送按钮并确认提交，Enter 无效时仍能得到本�
     querySelectorAll: () => sent ? [reply] : [],
   };
   const window = {};
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, window, location: { href: "file:///index.html?chat=current" } });
+  (client as any).evaluate = qwenTestPage(client, { document, window, location: { href: "file:///index.html?chat=current" } });
   (client as any).cdp = async (method: string, params: { text?: string }) => {
     if (method === "Input.insertText") { inserted++; editor.innerText += params.text; }
   };
@@ -599,7 +604,7 @@ test("千问模型新建、恢复和提交时保留用户草稿并拒绝切换",
     let href = "file:///index.html?chat=user";
     client.recoverDraft = async () => { edits++; editor.innerText = ""; };
     client.waitFor = async () => undefined;
-    client.evaluate = async (expression: string) => runInNewContext(expression, {
+    client.evaluate = qwenTestPage(client, {
       URL, window: {}, location: { get href() { return href; }, set href(value: string) { navigations++; href = value; } },
       document: { querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('aria-label="新任务"') ? { click() { clicks++; }, getAttribute() { return null; } } : null, querySelectorAll: () => [] },
     });
@@ -629,7 +634,8 @@ test("千问提交失败带具体阶段并保留底层错误码", async () => {
   const client = new QwenCdpClient() as any;
   client.ensureVisible = async () => undefined;
   client.recoverDraft = async () => undefined;
-  client.evaluate = async (expression: string) => expression.startsWith("JSON.stringify") ? "[]" : true;
+  client.evaluate = async (expression: string) => expression.includes("JSON.stringify([...document.querySelectorAll") ? "[]" : true;
+  client.readTaskState = async () => ({ url: "file:///index.html?chat=test", editor: 1, chatId: "test", subChatId: "test-sub" });
   client.cdp = async () => { throw Object.assign(new Error("connection reset"), { code: "ECONNRESET" }); };
   await assert.rejects(client.complete("测试"), /QWEN_SUBMIT_FAILED.*提交.*ECONNRESET/);
 });
@@ -681,10 +687,11 @@ test("千问取消后继续观察桌面生成直至结束，超过等待时限�
   let settled = false;
   client.ensureVisible = client.recoverDraft = client.waitFor = async () => undefined;
   client.readArtifacts = async () => [];
+  client.readTaskState = async () => ({ url: "file:///index.html?chat=model-chat", editor: 1, chatId: "model-chat", subChatId: "model-chat-sub" });
   client.cdp = async () => { submitted = true; };
   client.evaluate = async (expression: string) => {
     if (expression === "location.href") return "file:///index.html?chat=model-chat";
-    if (expression.startsWith("JSON.stringify([")) return JSON.stringify(submitted ? [{ id: "reply", text: "迟到回复" }] : []);
+    if (expression.includes("JSON.stringify([...document.querySelectorAll")) return JSON.stringify(submitted ? [{ id: "reply", text: "迟到回复" }] : []);
     if (expression.startsWith("Boolean(document.querySelector('button")) return generating;
     return true;
   };

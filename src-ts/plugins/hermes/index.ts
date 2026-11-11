@@ -1,7 +1,7 @@
 import { validateAttachments } from "../../attachments";
-import { createTaskAbility } from "../agent-task-ability";
+import { AgentTaskAbilities } from "../agent-task-abilities";
 import { abortable, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
-import type { PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
+import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { HermesGatewayClient, sessionTitle, type HermesGatewayClientOptions } from "./client";
 
 export const hermesManifest = {
@@ -14,7 +14,22 @@ export interface HermesPluginOptions extends HermesGatewayClientOptions { client
 
 export class HermesPlugin {
   readonly manifest = hermesManifest;
-  readonly abilities = [createReadinessAbility(() => this.health()), createTaskAbility(request => this.handle(request))];
+  private readonly taskAbilities = new AgentTaskAbilities({
+    execute: (context, _action, work) => this.enqueue(work, context.signal),
+    scope: () => "Hermes Gateway 当前配置的持久化任务目录；正文仅限已加载会话，不自动恢复或切换",
+    recent: (limit, context) => this.requireClient().listSessions(limit, context.signal),
+    read: (query, context) => this.requireClient().readSession(query, context.signal),
+    select: async (sessionId, context) => sessionId
+      ? this.requireClient().selectSession(sessionId, context.signal)
+      : { sessionId: await this.requireClient().createSession(sessionTitle("远程新任务"), context.signal), title: "远程新任务" },
+    run: async (request, selectedId, context) => selectedId
+      ? this.requireClient().completeSelected(request.task, selectedId, request.timeoutMs ?? this.timeoutMs, context.signal)
+      : this.runTask(request),
+  });
+  readonly abilities = [createReadinessAbility(() => this.health()), ...this.taskAbilities.abilities.map(ability => ({
+    ...ability,
+    handler: (params: unknown, context: PluginAbilityInvocation) => ability.handler(params, { ...context, signal: AbortSignal.any([context.signal, this.lifetime.signal]) }),
+  }))];
   readonly sessionOperations: readonly string[] = ["new"];
   readonly attachmentInput = true;
   private client?: HermesGatewayClient;
@@ -34,6 +49,7 @@ export class HermesPlugin {
       transport: this.options.transport,
     };
     this.failure = undefined;
+    this.taskAbilities.reset();
     this.lifetime = new AbortController();
     this.client = this.options.client ?? new HermesGatewayClient(options);
     try { await this.client.connect(); }
@@ -47,6 +63,7 @@ export class HermesPlugin {
 
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
     this.lifetime.abort(new Error("Hermes 插件已停用"));
+    this.taskAbilities.reset();
     this.client?.close();
     this.client = undefined;
   }
@@ -61,12 +78,22 @@ export class HermesPlugin {
 
   handle(request: AgentRequest): Promise<AgentResponse> {
     const signal = request.signal ? AbortSignal.any([request.signal, this.lifetime.signal]) : this.lifetime.signal;
-    const result = this.queue.then(() => this.runTask({ ...request, signal }));
-    this.queue = result.catch(() => undefined);
-    return abortable(result, request.signal);
+    return this.enqueue(() => this.runTask({ ...request, signal }), signal);
   }
 
-  private async runTask(request: AgentRequest): Promise<AgentResponse> {
+  private requireClient(): HermesGatewayClient {
+    if (!this.client?.connected()) throw new Error("Hermes 插件未连接 Gateway");
+    return this.client;
+  }
+
+  private enqueue<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const lifetime = this.lifetime.signal;
+    const result = this.queue.then(async () => { lifetime.throwIfAborted(); signal?.throwIfAborted(); return work(); });
+    this.queue = result.catch(() => undefined);
+    return abortable(result, signal);
+  }
+
+  private async runTask(request: AgentRequest): Promise<AgentResponse & { sessionId: string }> {
     validateAttachments(request.attachments);
     const task = request.task?.trim() || (request.attachments?.length ? "请处理附件" : "");
     if (!task) throw new Error("消息内容不能为空");
@@ -91,7 +118,7 @@ export class HermesPlugin {
 
   private async resolveSession(client: HermesGatewayClient, request: AgentRequest, task: string): Promise<string> {
     if (request.newSession || !request.sessionId) {
-      return client.createSession(sessionTitle(task));
+      return client.createSession(sessionTitle(task), request.signal);
     }
     await client.resumeSession(request.sessionId);
     return request.sessionId;

@@ -703,7 +703,7 @@ test("DSH 模型排队取消立即返回，桌面请求完成前不启动模型 
   await plugin.deactivate();
   assert.equal(canceledImmediately, true);
   assert.match(error.stage, /queue/);
-  assert.deepEqual(sent, [{ task: "用户任务" }, { task: "用户续聊" }]);
+  assert.deepEqual(sent, [{ task: "用户任务", sessionId: "desktop-session" }, { task: "用户续聊", sessionId: "desktop-session" }]);
 });
 
 test("DSH 模型会话在重载后恢复，普通桌面任务不调用 CLI 或写入模型映射", async () => {

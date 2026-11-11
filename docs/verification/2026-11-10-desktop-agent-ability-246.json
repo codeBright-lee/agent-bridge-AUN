@@ -1,0 +1,242 @@
+{
+  "candidate": {
+    "source": "90afc9d8d1e3dedcc01f265dc0f4ced2b7874444",
+    "packages": [
+      {
+        "id": "workbuddy",
+        "name": "agent-bridge-workbuddy",
+        "version": "1.1.43",
+        "filename": "agent-bridge-workbuddy-1.1.43.tgz",
+        "integrity": "sha512-rnUwyE625quSuC9cXR2/tJiMuctJLuNTesjryBnt4xZgQGI2cI7xdTwOOfaqDjSEcU/5b4fivebu0mOp+AU3og==",
+        "fileCount": 17,
+        "sha256": "7b93b605caf1b45fc0b0f7af40845d9823162612e1554d9386a6bcca4b66b99e"
+      },
+      {
+        "id": "qwenwork",
+        "name": "agent-bridge-qwenwork",
+        "version": "1.0.37",
+        "filename": "agent-bridge-qwenwork-1.0.37.tgz",
+        "integrity": "sha512-8RnrXpJpG6EmPwLEP1TUcMfjv/1dIhCS4vAJaiDxTQzE8NM14a1gjvbhFvg3Ws2cuuuikJPexvkclj4tj4YmnQ==",
+        "fileCount": 17,
+        "sha256": "15b05793fdad8096ee5d17d912886c7040977e4e61ade35ff707cc5f909447b1"
+      },
+      {
+        "id": "doubao",
+        "name": "agent-bridge-doubao",
+        "version": "1.0.49",
+        "filename": "agent-bridge-doubao-1.0.49.tgz",
+        "integrity": "sha512-/U6+SHk2OZBVeCJsTxyn2y8KQkcITbrWiVtYhqQUMEbQ6OL9d820LBvnUJSRLpeLvbIGffZaXb/w/pXIBLuRTA==",
+        "fileCount": 251,
+        "sha256": "471f94d107674ce26d232f6be22b01b71133d093725ca871b12b44b03d3f8624"
+      },
+      {
+        "id": "zcode",
+        "name": "agent-bridge-zcode",
+        "version": "1.0.18",
+        "filename": "agent-bridge-zcode-1.0.18.tgz",
+        "integrity": "sha512-BQuTW3nYX/Gcs3NVUv2Qw9DrOb2Rm6IR+LzrJqOtUwXDpF+kBUVBpD/1eRlfYyQ3Rw4+E/h8I+4X/d2193NXhw==",
+        "fileCount": 21,
+        "sha256": "46186199f63643f637b363f79e1a787478c3d08f237b2a4fb4465a6bac07efb0"
+      },
+      {
+        "id": "chatgpt",
+        "name": "agent-bridge-chatgpt",
+        "version": "1.0.17",
+        "filename": "agent-bridge-chatgpt-1.0.17.tgz",
+        "integrity": "sha512-1nw9wBCcAq2scFecsWgVgC3t6ZocPaN1Oc+JE769TBYWCkDuT8W1/YX4dqQ9LB8WWutzSp7svLUzv76TxGo7Lw==",
+        "fileCount": 16,
+        "sha256": "9639981357b24fbd79d3db5c98a2df72309858421e48d240139874307df38334"
+      },
+      {
+        "id": "hermes",
+        "name": "agent-bridge-hermes",
+        "version": "1.0.2",
+        "filename": "agent-bridge-hermes-1.0.2.tgz",
+        "integrity": "sha512-mTg7OR/9CqjrOAe/6sU19OkKfu4WcKXqm+zYxdhq20T1p7aBTXe4RsFHLLWyaJZBup1dpk9s4M/wcb+cX0b4LA==",
+        "fileCount": 12,
+        "sha256": "836c60a6186c3362a9c4a6d131124f21f2356519f3c1c32e2dabe7d505074b6f"
+      }
+    ]
+  },
+  "results": {
+    "workbuddy": {
+      "source": "90afc9d8d1e3dedcc01f265dc0f4ced2b7874444",
+      "plugin": "workbuddy",
+      "machine": "192.168.31.246",
+      "kind": "真实桌面本机 Ability handler；不代替 AUN Owner 确认闭环",
+      "checks": {
+        "recent": true,
+        "new": true,
+        "run": true,
+        "read": true,
+        "switchAndContinue": true,
+        "peerIsolation": true
+      },
+      "passed": true,
+      "originalSession": "42f0b8b7-3b15-49f6-8633-45eae0236439",
+      "recentCount": 5,
+      "initialSessionId": "workbuddy-pending:bc6ebf76-51a4-42d8-b5fe-744d55998d79",
+      "sessionId": "3199f32f-8f9f-4eaa-b1ea-d869f4b563c8",
+      "readScope": "current",
+      "otherSessionId": "5f9d184a-61a1-43b9-bf3c-53454ca00f97",
+      "restore": "已恢复并核对原活动任务或页面"
+    },
+    "hermes": {
+      "source": "90afc9d8d1e3dedcc01f265dc0f4ced2b7874444",
+      "plugin": "hermes",
+      "machine": "192.168.31.246",
+      "kind": "真实桌面本机 Ability handler；不代替 AUN Owner 确认闭环",
+      "checks": {
+        "recent": true,
+        "new": true,
+        "run": true,
+        "read": true,
+        "switchAndContinue": true,
+        "peerIsolation": true
+      },
+      "passed": true,
+      "recentCount": 1,
+      "initialSessionId": "local-802b254997771a3acc0eadb9f570e14d24ca2d9928f14d28e28ffbdf85c1b96f",
+      "sessionId": "local-802b254997771a3acc0eadb9f570e14d24ca2d9928f14d28e28ffbdf85c1b96f",
+      "readScope": "Hermes Gateway 当前配置的持久化任务目录；正文仅限已加载会话，不自动恢复或切换",
+      "otherSessionId": "local-d2d8df71ea884ce9017cd1b3b7fcd00d0cd07401f0bfad9bd5df3f0ac78e337b",
+      "restore": "仅创建和调用新测试任务，未切换现有桌面任务"
+    },
+    "qwenwork": {
+      "source": "90afc9d8d1e3dedcc01f265dc0f4ced2b7874444",
+      "plugin": "qwenwork",
+      "machine": "192.168.31.246",
+      "kind": "真实桌面本机 Ability handler；不代替 AUN Owner 确认闭环",
+      "checks": {},
+      "passed": false,
+      "queryFailures": [
+        {
+          "method": "queryHistory",
+          "path": "chats.list",
+          "error": "千问历史查询 chats.list 失败"
+        }
+      ],
+      "error": "千问会话目录只读查询失败",
+      "restore": "测试前无可验证的活动任务，未声称恢复"
+    },
+    "doubao": {
+      "source": "90afc9d8d1e3dedcc01f265dc0f4ced2b7874444",
+      "plugin": "doubao",
+      "machine": "192.168.31.246",
+      "kind": "真实桌面本机 Ability handler；不代替 AUN Owner 确认闭环",
+      "checks": {},
+      "passed": false,
+      "queryFailures": [
+        {
+          "method": "listHistory",
+          "error": "未找到豆包历史模块"
+        }
+      ],
+      "originalSession": "chrome://doubao-chat/chat",
+      "error": "豆包历史目录读取失败，请检查桌面端接口或版本兼容性",
+      "restore": "已恢复并核对原活动任务或页面"
+    },
+    "zcode": {
+      "source": "90afc9d8d1e3dedcc01f265dc0f4ced2b7874444",
+      "plugin": "zcode",
+      "machine": "192.168.31.246",
+      "kind": "真实桌面本机 Ability handler；不代替 AUN Owner 确认闭环",
+      "checks": {
+        "recent": true,
+        "new": true,
+        "run": true,
+        "read": true,
+        "switchAndContinue": true,
+        "peerIsolation": true
+      },
+      "passed": true,
+      "originalSession": "session_35eb3cd10b6dd0aee2cea27435815ec5",
+      "recentCount": 5,
+      "initialSessionId": "workbuddy-pending:3d8c1e7b-26fd-4129-9dff-8db7f5d0975d",
+      "submissionTrace": [
+        {
+          "ms": 25,
+          "id": "draft",
+          "rootSame": true,
+          "editorSame": true,
+          "hrefSame": true,
+          "rows": 0,
+          "draftLength": 35
+        },
+        {
+          "ms": 2623,
+          "id": "draft",
+          "rootSame": true,
+          "editorSame": true,
+          "hrefSame": true,
+          "rows": 0,
+          "draftLength": 1
+        },
+        {
+          "ms": 2720,
+          "id": "session_0376d86a4f8a338c090d343f171207f4",
+          "rootSame": true,
+          "editorSame": true,
+          "hrefSame": true,
+          "rows": 0,
+          "draftLength": 1
+        },
+        {
+          "ms": 3201,
+          "id": "session_0376d86a4f8a338c090d343f171207f4",
+          "rootSame": true,
+          "editorSame": true,
+          "hrefSame": true,
+          "rows": 1,
+          "draftLength": 1
+        }
+      ],
+      "sessionId": "session_baa56bfa64a04d6ceb3cb77326bf633d",
+      "readScope": "current",
+      "otherSessionId": "session_0376d86a4f8a338c090d343f171207f4",
+      "restore": "已恢复并核对原活动任务或页面",
+      "originalSessionRestore": {
+        "restored": "session_699def1b85df33b05bd55e398b57a0e7",
+        "evidence": "首轮原始baseline；空闲检查后恢复并核对"
+      }
+    }
+  },
+  "kind": "真实桌面本机 Ability handler 验证；不代替 AUN Owner 确认闭环",
+  "finalCandidate": {
+    "source": "9fe40f4b65452373b9e5ea7bc8202873ff85248b",
+    "directory": "C:/Users/molian/AppData/Local/Temp/mab-desktop-ability-9fe40f4",
+    "packages": [
+      {"id": "workbuddy", "version": "1.1.43", "sha256": "7b93b605caf1b45fc0b0f7af40845d9823162612e1554d9386a6bcca4b66b99e"},
+      {"id": "qwenwork", "version": "1.0.37", "sha256": "2c58f83743b56b762c6d57981125414986fb0c7329061bd3b9e6d2ac5841d678"},
+      {"id": "doubao", "version": "1.0.49", "sha256": "7fdfa064d06dc5f934b83765f4c894cbb5363a22e8d333e92c0fd67611ff7416"},
+      {"id": "zcode", "version": "1.0.18", "sha256": "f32d87a4c474ef12c7dac61c354f20ec4c7dca67d8f7aed322e0e6fbecfdf56d"},
+      {"id": "chatgpt", "version": "1.0.17", "sha256": "9639981357b24fbd79d3db5c98a2df72309858421e48d240139874307df38334"},
+      {"id": "hermes", "version": "1.0.2", "sha256": "e70529714935e45496d09816ac94f5226828213e42c7e5c9877fd98ef15b61f7"}
+    ],
+    "installedAndLoaded": true,
+    "results": {
+      "qwenwork": {
+        "passed": false,
+        "checks": {"recent": true},
+        "originalSession": "mw51rm2r6dkxz30p",
+        "error": "点击新任务后客户端恢复 47 字旧草稿，空白状态校验失败并安全拒绝；未发送测试消息",
+        "cleanupError": "千问本地身份不可用，请在千问桌面确认登录和访问权限后重试（IDENTITY_OWNER_MISMATCH）",
+        "finalState": "recent 通过，new 未通过。客户端恢复非空草稿后 Ability 拒绝新建，未清理、读取正文或发送消息。之后恢复原任务曾返回 IDENTITY_OWNER_MISMATCH；只读检查又观察到活动任务及草稿变化，因此停止切换。"
+      },
+      "doubao": {
+        "source": "9fe40f4b65452373b9e5ea7bc8202873ff85248b",
+        "passed": true,
+        "checks": {"recent": true, "new": true, "run": true, "read": true, "switchAndContinue": true, "peerIsolation": true},
+        "originalSession": "chrome://doubao-chat/chat",
+        "sessionId": "38453045910723586",
+        "otherSessionId": "38452339191819010",
+        "restore": "已恢复并核对测试前页面"
+      }
+    },
+    "aunOwnerEndToEnd": false,
+    "replacedOnlinePlugins": false,
+    "published": false,
+    "fullNpmTest": {"tests": 1704, "passed": 1697, "skipped": 7, "failed": 0},
+    "packagePrecheck": "通过"
+  }
+}

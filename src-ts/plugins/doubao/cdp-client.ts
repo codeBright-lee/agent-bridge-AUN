@@ -15,7 +15,7 @@ export interface DoubaoHistoryMessage { id?: string; role: "user" | "assistant";
 export interface DoubaoHistoryConversation { id: string; title: string; createdAt?: string; updatedAt?: string; messages: DoubaoHistoryMessage[]; truncated: boolean; }
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
 
 export function doubaoStreamErrorMessage(data: string): string {
@@ -366,12 +366,32 @@ export class DoubaoCdpClient implements DoubaoClient {
     }
     throw new Error("豆包新会话状态校验失败");
   }
-  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string): Promise<AgentResponse> {
-    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId));
+  async blankTaskToken(create = false): Promise<string | undefined> {
+    const value = await this.evaluate(create ? `(() => {
+      window.__mab_doubao_blank_task?.dispose();
+      const input = document.querySelector('[data-testid="chat_input_input"]');
+      const token = ${JSON.stringify(randomUUID())};
+      let valid = true;
+      const read = () => { valid = Boolean(valid && input && document.querySelector('[data-testid="chat_input_input"]') === input && location.pathname.replace(/\\/+$/, '') === '/chat' && !input.innerText.trim() && document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length === 0); return valid ? token : undefined; };
+      const events = ['pointerdown', 'keydown', 'input'];
+      const navigation = ['popstate', 'hashchange', 'pagehide'];
+      const dispose = () => { valid = false; observer.disconnect(); for (const event of events) document.removeEventListener(event, dispose, true); for (const event of navigation) window.removeEventListener?.(event, dispose, true); };
+      const observer = new MutationObserver(() => { if (!read()) dispose(); });
+      if (!read()) return;
+      observer.observe(input.ownerDocument?.documentElement ?? input, { childList: true, characterData: true, subtree: true });
+      for (const event of events) document.addEventListener(event, dispose, true);
+      for (const event of navigation) window.addEventListener?.(event, dispose, true);
+      window.__mab_doubao_blank_task = { read, dispose };
+      return read();
+    })()` : "window.__mab_doubao_blank_task?.read()");
+    return typeof value === "string" && value ? value : undefined;
+  }
+  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse> {
+    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId, false, expectedBlankToken));
     this.queue = run.then(() => undefined, () => undefined);
     return run;
   }
-  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false): Promise<AgentResponse> {
+  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false, expectedBlankToken?: string): Promise<AgentResponse> {
     validateAttachments(attachments);
     for (const item of attachments ?? []) {
       if (item.contentType.toLowerCase().startsWith("video/")) throw new Error("豆包桌面端不支持视频附件输入");
@@ -389,6 +409,7 @@ export class DoubaoCdpClient implements DoubaoClient {
     let deadline = Date.now() + this.options.timeoutMs;
     let progressSequence = 0;
     let recovered = false;
+    let blankVerified = false;
     const recover = async (error: unknown) => {
       this.options.logger?.warn(`豆包 CDP ${this.options.port} 任务连接断开，重连并读取原任务 ${requestId}，不会重复提交：${errorDetails(error)}`);
       // Runtime.evaluate 超时不一定触发 WebSocket close；先丢弃失效 socket，避免 connect() 误判为已连接。
@@ -414,11 +435,15 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (restored !== requestId) throw new AgentOperationError("DOUBAO_RESULT_UNKNOWN", "恢复豆包原任务", new Error("原页面上下文或任务标识已丢失，结果未知；保留原会话，未重复提交"));
     };
     const submit = async () => {
-      try { await this.evaluate(this.options.mode === "chat" ? buildInjection(body) : buildLocalComputerInjection(body)); }
+      requestSignal.throwIfAborted();
+      const injection = this.options.mode === "chat" ? buildInjection(body) : buildLocalComputerInjection(body);
+      const guarded = expectedBlankToken && !blankVerified ? `(() => { const guard = window.__mab_doubao_blank_task; if (guard?.read() !== ${JSON.stringify(expectedBlankToken)}) throw Error('豆包空白任务绑定失效，未发送消息'); guard.dispose(); ${injection} })()` : injection;
+      try { await this.evaluate(guarded); }
       catch (error) {
         if (isRecoverableCdpError(error)) { await recover(error); recovered = true; }
         else throw new AgentOperationError("DOUBAO_SUBMIT_UNKNOWN", "通过 CDP 提交豆包任务（接收状态未知，未重复提交）", error);
       }
+      blankVerified = true;
     };
     await submit();
     while (Date.now() < deadline || signal?.aborted || recovered) {
@@ -576,7 +601,9 @@ function buildResolveArtifactsInjection(artifacts: DoubaoArtifact[]): string {
 /** 复用豆包页面已加载的只读原生请求，不打开会话或发送任务。 */
 export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
   try {
-    const chunks = window["@flow-web/desktop:stable"];
+    // 2.32 起桌面端将 webpack 注册名改为 chunk_@flow-web/desktop，接口协议仍保持只读链路。
+    const modern = !Array.isArray(window["@flow-web/desktop:stable"]);
+    const chunks = modern ? window["chunk_@flow-web/desktop"] : window["@flow-web/desktop:stable"];
     if (!Array.isArray(chunks)) return { error: '未找到豆包历史模块' };
     // webpack 对同一 chunk 只执行一次 runtime，每次读取必须使用新的注册标识。
     window.__mab_doubao_history_sequence = (Number(window.__mab_doubao_history_sequence) || 0) + 1;
@@ -584,11 +611,28 @@ export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
     const chunkId = 'mab-readonly-history-' + window.__mab_doubao_history_sequence;
     chunks.push([[chunkId], {}, runtimeRequire => { require = runtimeRequire; }]);
     if (typeof require !== 'function') return { error: '豆包历史模块未就绪' };
-    const result = await require(55807).V({
-      conv_version: cursor || '', limit,
-      message_count_per_conv: 100,
-      option: { not_need_message: false, need_complete_conversation: true, exclude_archive: false, only_archive: false }
-    });
+    let query;
+    let request;
+    const factories = () => new Map([...chunks.flatMap(chunk => Object.entries(chunk[1] || {})), ...Object.entries(require.m || {})]);
+    for (const [id, factory] of modern ? factories() : []) {
+      const source = String(factory);
+      if (!source.includes('url:"/im/chain/recent_conv"') || !source.includes('uplinkKey:"pull_recent_conv_chain_uplink_body"') || !source.includes('downlinkKey:"pull_recent_conv_chain_downlink_body"')) continue;
+      const candidates = Object.values(require(id) || {}).filter(value => typeof value === 'function');
+      if (request || candidates.length !== 1) throw Error('豆包历史目录模块不唯一');
+      request = candidates[0];
+    }
+    if (!modern) {
+      // 旧版固定导出仅作为兼容路径，仍由 webpack 模块自身提供实现。
+      request = require(55807)?.V;
+      query = { conv_version: cursor || '', limit, message_count_per_conv: 100, option: { not_need_message: false, need_complete_conversation: true, exclude_archive: false, only_archive: false } };
+    } else {
+      if (!request) return { error: '豆包历史目录原生请求模块未找到' };
+      const version = Number(cursor || 0);
+      if (!Number.isSafeInteger(version) || version < 0) return { error: '豆包历史目录分页游标无效' };
+      query = { api_version: 1, conv_version: version, direction: version === 0 ? 0 : 1, limit, message_count_per_conv: 100, option: { not_need_message: false, need_complete_conversation: true, need_coco_conversation: version === 0, need_coco_bot: version === 0, exclude_archive: false, only_archive: false } };
+    }
+    if (typeof request !== 'function') return { error: '豆包历史目录模块未导出请求接口' };
+    const result = await request(query);
     if (!result || Number(result.code) !== 0 || !result.data || !Array.isArray(result.data.cells)) {
       return { error: '豆包历史目录读取失败：' + String(result?.msg || result?.code || '返回数据无效') };
     }
@@ -615,7 +659,8 @@ export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
       return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
     };
     const missingReasons = [];
-    if (result.data.has_more === true && !result.data.next_cursor) missingReasons.push('豆包历史目录还有后续会话但缺少分页游标，无法完成全部目录读取。');
+    const nextCursor = result.data.next_cursor || result.data.next_conv_version;
+    if (result.data.has_more === true && !nextCursor) missingReasons.push('豆包历史目录还有后续会话但缺少分页游标，无法完成全部目录读取。');
     const conversations = [];
     for (const cell of result.data.cells) {
       const conversation = cell?.conversation;
@@ -650,7 +695,7 @@ export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
     }
     return {
       conversations,
-      ...(result.data.has_more === true && result.data.next_cursor ? { nextCursor: String(result.data.next_cursor) } : {}),
+      ...(result.data.has_more === true && nextCursor ? { nextCursor: String(nextCursor) } : {}),
       complete: missingReasons.length === 0,
       missingReasons: [...new Set(missingReasons)]
     };
@@ -662,7 +707,8 @@ export const doubaoHistoryPageScript = String.raw`async (cursor, limit) => {
 /** 通过豆包原生单会话链接口只读分页，不切换当前会话。 */
 export const doubaoHistoryReadPageScript = String.raw`async (conversationId, cursor, limit, since) => {
   try {
-    const chunks = window["@flow-web/desktop:stable"];
+    const modern = !Array.isArray(window["@flow-web/desktop:stable"]);
+    const chunks = modern ? window["chunk_@flow-web/desktop"] : window["@flow-web/desktop:stable"];
     if (!Array.isArray(chunks)) return { error: '未找到豆包会话历史模块' };
     window.__mab_doubao_history_sequence = (Number(window.__mab_doubao_history_sequence) || 0) + 1;
     let require;
@@ -672,7 +718,18 @@ export const doubaoHistoryReadPageScript = String.raw`async (conversationId, cur
     if (!Number.isSafeInteger(anchor) || anchor < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) return { error: '豆包会话历史分页参数无效' };
     const sinceMs = since ? Date.parse(since) : undefined;
     if (since && !Number.isFinite(sinceMs)) return { error: '豆包会话历史起始时间无效' };
-    const result = await require(77049).J({
+    let request;
+    const factories = () => new Map([...chunks.flatMap(chunk => Object.entries(chunk[1] || {})), ...Object.entries(require.m || {})]);
+    for (const [id, factory] of modern ? factories() : []) {
+      const source = String(factory);
+      if (!source.includes('url:"/im/chain/single"') || !source.includes('uplinkKey:"pull_singe_chain_uplink_body"') || !source.includes('downlinkKey:"pull_singe_chain_downlink_body"')) continue;
+      const candidates = Object.values(require(id) || {}).filter(value => typeof value === 'function');
+      if (request || candidates.length !== 1) throw Error('豆包会话历史模块不唯一');
+      request = candidates[0];
+    }
+    if (!modern) request = require(77049)?.J;
+    if (typeof request !== 'function') return { error: '豆包会话历史模块未导出请求接口' };
+    const result = await request({
       conversation_id: conversationId, anchor_index: anchor, conversation_type: 3,
       direction: 1, limit, ext: {}, filter: { index_list: [] },
       evaluate_ab_params: '', evaluate_common_params: ''

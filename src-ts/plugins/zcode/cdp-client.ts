@@ -6,6 +6,7 @@ import { extname, isAbsolute, normalize, join } from "node:path";
 import { AgentOperationError, type AgentRequest, type AgentResponse, type AgentAttachment } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { formatInteraction, interactionChoice, type WorkbuddyClient } from "../workbuddy/cdp-client";
+import type { WorkbuddyHistorySnapshot } from "../workbuddy/session-history";
 
 const editorSelector = '[data-testid="v4-composer-input"]';
 const paneSelector = '[data-testid="v4-pane-shell-workspace-main"]';
@@ -23,7 +24,7 @@ type Snapshot = {
   rows: Array<{ id: string; role: "user" | "assistant"; text: string; finished?: boolean }>;
 };
 type Interaction = { id: string; prompt: string; options: string[]; labels: string[] };
-type Turn = { beforeIds: string[]; task: string; conversationId?: string; sessionId?: string; previousError?: { id?: string; text: string } };
+type Turn = { beforeIds: string[]; task: string; conversationId?: string; submittedUserId?: string; sessionId?: string; previousError?: { id?: string; text: string } };
 type ReplyImage = { src: string; title?: string };
 type ReplyArtifacts = { images: ReplyImage[]; files: string[] };
 
@@ -179,6 +180,54 @@ export class ZcodeCdpClient implements WorkbuddyClient {
 
   async conversationId(): Promise<string | undefined> { return (await this.snapshot()).sessionId; }
 
+  async listConversations(): Promise<Array<{ id: string; title: string }>> {
+    return await this.evaluate(`(() => {
+      const seen = new Set();
+      return [...document.querySelectorAll('[data-testid^="task-item-"]')].flatMap(element => {
+        const id = element.getAttribute('data-testid')?.slice('task-item-'.length);
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        if (!id || id === 'draft' || seen.has(id) || !rect.width || !rect.height || style.display === 'none' || style.visibility === 'hidden') return [];
+        seen.add(id);
+        return [{ id, title: element.innerText.trim() || id }];
+      });
+    })()`) as Array<{ id: string; title: string }>;
+  }
+
+  async historyAvailability(): Promise<{ conversationId?: string; waiting: boolean; generating: boolean; draft: boolean }> {
+    const state = await this.snapshot();
+    return { ...(state.sessionId ? { conversationId: state.sessionId } : {}), waiting: Boolean(state.interaction), generating: state.running, draft: !state.editor || Boolean(state.draft || state.attachments.length) };
+  }
+
+  async readHistorySnapshot(): Promise<WorkbuddyHistorySnapshot> {
+    const state = await this.snapshot();
+    return {
+      ...(state.sessionId ? { conversationId: state.sessionId } : {}),
+      messages: state.rows.filter(row => row.role === "user" || row.finished).map(row => ({ id: row.id, role: row.role, text: row.text, complete: true })),
+      missingReasons: ["仅包含 ZCode 当前已加载且已完成的用户和助理文字，无法证明完整历史。"],
+      ...(!state.editor || state.running || state.interaction ? { unavailableReason: "ZCode 页面未就绪、正在生成或等待权限确认，暂不读取正文" } : {}),
+    };
+  }
+
+  async blankTaskToken(): Promise<string | undefined> {
+    return await this.evaluate(`(() => {
+      const state = ${zcodeSnapshotScript};
+      if (!state.editor || state.sessionId || state.rows.length || state.draft || state.attachments.length || state.running || state.interaction) { globalThis.__agentBridgeZcodeBlankTask?.clear(); return undefined; }
+      const editor = document.querySelector(${JSON.stringify(paneSelector)})?.querySelector(${JSON.stringify(editorSelector)});
+      const previous = globalThis.__agentBridgeZcodeBlankTask;
+      if (previous?.editor === editor) return previous.token;
+      previous?.clear();
+      const events = ['pointerdown', 'keydown', 'click'];
+      const reservation = { token: crypto.randomUUID(), editor, clear: () => {
+        if (globalThis.__agentBridgeZcodeBlankTask === reservation) delete globalThis.__agentBridgeZcodeBlankTask;
+        for (const event of events) document.removeEventListener(event, reservation.clear, true);
+      } };
+      globalThis.__agentBridgeZcodeBlankTask = reservation;
+      for (const event of events) document.addEventListener(event, reservation.clear, true);
+      return reservation.token;
+    })()`) as string | undefined;
+  }
+
   async createTask(): Promise<void> {
     await this.waitFor(async () => (await this.snapshot()).editor, "ZCode 输入框未就绪，请等待任务加载或先登录");
     if (!await this.clickIdle('[data-testid="task-new-button"]')) throw new Error("ZCode 新建任务入口未找到");
@@ -203,7 +252,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     return (await this.complete({ task: text, timeoutMs }, expert, newTask)).text;
   }
 
-  async complete(request: AgentRequest, expert?: string, newTask = false, expectedConversationId?: string | null): Promise<AgentResponse> {
+  async complete(request: AgentRequest, expert?: string, newTask = false, expectedConversationId?: string | null, expectedBlankTaskToken?: string, preserveDraft = false): Promise<AgentResponse> {
     let stage = "准备 ZCode 桌面任务";
     try {
       if (typeof request.task !== "string" || !request.task.trim()) throw new Error("ZCode 消息不能为空");
@@ -221,31 +270,83 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       if (newTask) { await this.createTask(); before = await this.snapshot(); }
       this.assertIdle(before);
       if (expectedConversationId !== undefined && (before.sessionId ?? null) !== expectedConversationId) throw new Error("ZCode 桌面任务已切换，与逻辑会话预期任务不符，未输入消息");
+      if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("ZCode 空白任务绑定已失效，未输入消息");
       const beforeIds = before.rows.map(row => row.id);
       stage = "准备 ZCode 附件";
       const attachments = request.attachments?.length ? await this.injectAttachments(request.attachments, before, request.signal) : [];
       stage = "填写 ZCode 输入框";
-      await this.evaluate(`document.querySelector(${JSON.stringify(paneSelector)}).querySelector(${JSON.stringify(editorSelector)}).focus()`);
-      await this.cdp("Input.insertText", { text: request.task });
+      if (preserveDraft) {
+        const inserted = await this.evaluate(`(() => {
+          const root = document.querySelector(${JSON.stringify(paneSelector)});
+          const editor = root?.querySelector(${JSON.stringify(editorSelector)});
+          const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
+          const text = editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '';
+          if (!root || !editor || text || (id && id !== 'draft' ? id : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && (globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeZcodeBlankTask?.editor !== editor)) return false;
+          editor.focus();
+          const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(editor); range.collapse(false);
+          selection?.removeAllRanges(); selection?.addRange(range);
+          const beforeText = editor.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim();
+          const currentId = root.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
+          if (beforeText || document.querySelector(${JSON.stringify(paneSelector)}) !== root || root.querySelector(${JSON.stringify(editorSelector)}) !== editor || (currentId && currentId !== 'draft' ? currentId : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) return false;
+          return document.execCommand('insertText', false, ${JSON.stringify(request.task)});
+        })()`);
+        if (!inserted) throw new Error("ZCode 输入框未就绪、任务变化或出现用户草稿，未输入消息");
+      } else {
+        await this.evaluate(`(() => { if (${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) throw Error('ZCode 空白任务绑定失效，未输入消息'); document.querySelector(${JSON.stringify(paneSelector)}).querySelector(${JSON.stringify(editorSelector)}).focus(); })()`);
+        await this.cdp("Input.insertText", { text: request.task });
+      }
       const filled = await this.snapshot();
       if (filled.draft !== request.task.trim() || filled.sessionId !== before.sessionId || JSON.stringify(filled.attachments) !== JSON.stringify(attachments)) throw new Error("ZCode 输入内容、附件或任务校验失败，未发送消息");
       request.signal?.throwIfAborted();
       stage = "向 ZCode 提交任务（尚未确认发送，请勿重复提交）";
       await this.waitFor(async () => Boolean(await this.evaluate(`(() => { const root = document.querySelector(${JSON.stringify(paneSelector)}); const button = root?.querySelector(${JSON.stringify(sendSelector)}); return button && !button.disabled; })()`)), "ZCode 发送按钮未就绪", request.signal);
       request.signal?.throwIfAborted();
-      const sent = await this.evaluate(`(() => {
+      const sent = await this.evaluate(`(async () => {
         const state = ${zcodeSnapshotScript};
         if (JSON.stringify(state.attachments) !== ${JSON.stringify(JSON.stringify(attachments))}) return false;
         const root = document.querySelector(${JSON.stringify(paneSelector)});
         const editor = root?.querySelector(${JSON.stringify(editorSelector)});
         const button = root?.querySelector(${JSON.stringify(sendSelector)});
         const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
+        if (${JSON.stringify(expectedBlankTaskToken ?? "")} && (globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeZcodeBlankTask?.editor !== editor)) return false;
         if (!button || button.disabled || root.closest('[data-testid="side-pane-full-view-host"]')?.getAttribute('data-running') === 'true' || root.querySelector(${JSON.stringify(busySelector)}) || root.querySelector(${JSON.stringify(permissionSelector)}) || editor?.innerText.trim() !== ${JSON.stringify(request.task.trim())} || (id && id !== 'draft' ? id : undefined) !== ${JSON.stringify(before.sessionId)}) return false;
-        button.click(); return true;
-      })()`);
-      if (!sent) throw new Error("ZCode 页面或输入发生变化，未发送消息");
+        if (${JSON.stringify(before.sessionId)}) { button.click(); return { conversationId: ${JSON.stringify(before.sessionId)} }; }
+        // 在提交闭包内保留原节点和导航守卫，允许 React 异步提交首轮身份。
+        const existingIds = new Set([...document.querySelectorAll('[data-testid^="task-item-"]')].map(node => node.getAttribute('data-testid')?.slice('task-item-'.length)));
+        const href = location.href;
+        return await new Promise(resolve => {
+          let timer; let timeout; let candidate; let submitting = true; let settled = false;
+          const finish = value => {
+            if (settled) return; settled = true;
+            clearInterval(timer); clearTimeout(timeout); observer.disconnect();
+            for (const event of ['pointerdown', 'keydown', 'click']) document.removeEventListener(event, changed, true);
+            for (const event of ['popstate', 'hashchange', 'pagehide']) window.removeEventListener(event, changed, true);
+            resolve(value);
+          };
+          const changed = () => { if (!submitting) finish(null); };
+          const check = () => {
+            if (settled) return;
+            if (location.href !== href || root !== document.querySelector(${JSON.stringify(paneSelector)}) || editor !== root.querySelector(${JSON.stringify(editorSelector)})) { finish(null); return; }
+            const state = ${zcodeSnapshotScript};
+            if (candidate && state.sessionId !== candidate || state.sessionId && existingIds.has(state.sessionId)) { finish(null); return; }
+            if (state.sessionId) candidate = state.sessionId;
+            const users = state.rows.filter(row => row.role === 'user' && !${JSON.stringify(beforeIds)}.includes(row.id));
+            if (users.length > 1 || users.some(row => row.text !== ${JSON.stringify(request.task.trim())})) { finish(null); return; }
+            if (candidate && users.length === 1) finish({ conversationId: candidate, userId: users[0].id });
+          };
+          const observer = new MutationObserver(check);
+          observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true });
+          for (const event of ['pointerdown', 'keydown', 'click']) document.addEventListener(event, changed, true);
+          for (const event of ['popstate', 'hashchange', 'pagehide']) window.addEventListener(event, changed, true);
+          timer = setInterval(check, 25);
+          timeout = setTimeout(() => finish(null), ${Math.max(1, Math.min(this.timeoutMs * 0.8, request.timeoutMs ?? this.timeoutMs))});
+          button.click(); submitting = false; check();
+        });
+      })()`) as false | null | { conversationId: string; userId?: string };
+      if (sent === false) throw new Error("ZCode 页面或输入发生变化，未发送消息");
+      if (!sent) throw new Error("ZCode 提交后任务身份无法证明、页面已切换或确认超时，未交付回复；桌面任务未停止，请勿重复提交");
       stage = "等待 ZCode 回复（任务已提交，桌面未被停止，请勿重复提交）";
-      return await this.waitForReply(request, { beforeIds, task: request.task.trim(), conversationId: before.sessionId, sessionId: request.sessionId,
+      return await this.waitForReply(request, { beforeIds, task: request.task.trim(), conversationId: sent.conversationId, submittedUserId: sent.userId, sessionId: request.sessionId,
         previousError: before.error ? { id: before.errorId, text: before.error } : undefined });
     } catch (error) { throw new AgentOperationError("ZCODE_TASK_FAILED", stage, error); }
   }
@@ -260,12 +361,12 @@ export class ZcodeCdpClient implements WorkbuddyClient {
     }
     if (JSON.stringify(state.interaction) !== JSON.stringify(interaction)) throw new Error("ZCode 权限面板已变化，请在桌面核对，未确认权限");
     const index = interactionChoice(request.task, interaction.options) ?? interactionChoice(request.task, interaction.labels);
-    if (index === undefined) return { text: formatInteraction(interaction) };
+    if (index === undefined) return { text: formatInteraction(interaction), sessionId: turn.conversationId };
     // 聚焦只改变选中项；下一次 CDP 调用等 React 更新后才确认，避免误触默认选项。
     const action = (click: boolean) => `(() => {
       const state = ${zcodeSnapshotScript};
       if (state.error || state.draft || state.sessionId !== ${JSON.stringify(turn.conversationId)} || JSON.stringify(state.interaction) !== ${JSON.stringify(JSON.stringify(interaction))}) throw new Error('ZCode 任务、草稿或权限面板已变化，未确认权限');
-      const user = state.rows.findIndex(row => row.role === 'user' && !${JSON.stringify(turn.beforeIds)}.includes(row.id) && row.text === ${JSON.stringify(turn.task)});
+      const user = state.rows.findIndex(row => row.role === 'user' && (${JSON.stringify(turn.submittedUserId)} ? row.id === ${JSON.stringify(turn.submittedUserId)} : !${JSON.stringify(turn.beforeIds)}.includes(row.id)) && row.text === ${JSON.stringify(turn.task)});
       if (user < 0 || state.rows.slice(user + 1).some(row => row.role === 'user')) throw new Error('ZCode 出现人工追加的用户消息，未确认权限');
       const option = document.querySelector(${JSON.stringify(paneSelector)}).querySelectorAll(${JSON.stringify(permissionSelector)})[${index}];
       if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') throw new Error('ZCode 权限选项不可用');
@@ -292,12 +393,11 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       await sleep(200);
       const current = await this.snapshot();
       request.signal?.throwIfAborted();
-      if (turn.conversationId && current.sessionId !== turn.conversationId) throw new Error("ZCode 桌面任务已切换，未返回其他任务的消息");
-      turn.conversationId ??= current.sessionId;
+      if (!turn.conversationId || current.sessionId !== turn.conversationId) throw new Error("ZCode 桌面任务已切换或本轮提交身份无法证明，未返回其他任务的消息");
       if (turn.previousError && current.errorId === turn.previousError.id && current.error === turn.previousError.text) continue;
       turn.previousError = undefined;
       if (current.error) throw new Error(current.error);
-      const userIndex = current.rows.findIndex(row => row.role === "user" && !beforeIds.has(row.id) && row.text === turn.task);
+      const userIndex = current.rows.findIndex(row => row.role === "user" && (turn.submittedUserId ? row.id === turn.submittedUserId : !beforeIds.has(row.id)) && row.text === turn.task);
       const following = userIndex < 0 ? [] : current.rows.slice(userIndex + 1);
       if (following.some(row => row.role === "user")) throw new Error("ZCode 桌面追加了新的用户消息，未混入其他轮次回复");
       const reply = following.filter(row => row.role === "assistant" && !beforeIds.has(row.id)).at(-1);
@@ -308,7 +408,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       if (current.interaction) {
         if (current.interaction.id !== confirmedId && userIndex >= 0 && turn.conversationId) {
           this.pendingInteraction = { interaction: current.interaction, turn };
-          return { text: formatInteraction(current.interaction) };
+          return { text: formatInteraction(current.interaction), sessionId: turn.conversationId };
         }
         continue;
       }
@@ -327,7 +427,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
             if (!verified) { previous = ""; previousSince = 0; continue; }
             if (JSON.stringify(verified) !== JSON.stringify(artifacts)) throw new Error("ZCode 回复附件已变化，未回传其他文件");
             request.signal?.throwIfAborted();
-            return { text: reply.text || "附件已生成。", ...(attachments.length ? { attachments } : {}) };
+            return { text: reply.text || "附件已生成。", sessionId: turn.conversationId, ...(attachments.length ? { attachments } : {}) };
           }
           previous = signature;
           previousSince = Date.now();
