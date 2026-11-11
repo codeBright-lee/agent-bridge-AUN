@@ -7,7 +7,9 @@ const { randomUUID } = require("node:crypto");
 const installed = process.env.MAB_INSTALLED_AUN;
 const output = process.argv[2], sourceCommit = process.argv[3];
 assert.ok(installed && output); assert.match(sourceCommit || "", /^[a-f0-9]{40}$/);
-const self = "pa246.agentid.cn", owner = "209530905.agentid.cn";
+const self = "pa246.agentid.cn", owner = process.argv[4];
+assert.ok(typeof owner === "string" && owner.split(".").length >= 3
+  && owner.split(".").every(label => /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label)), "必须显式传入已确认的 Owner AID");
 const result = { self, owner, sourceCommit, startedAt: new Date().toISOString(), checks: [], requests: [] };
 let client, store, subscription, token, initial, current;
 const replies = new Map();
