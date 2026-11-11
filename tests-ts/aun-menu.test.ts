@@ -16,6 +16,7 @@ function canonical(value: any): string {
 async function fixture(allowFrom = "") {
   const root = await mkdtemp(join(tmpdir(), "aun-menu-"));
   const sent: Array<Record<string, any>> = [];
+  const logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
   let receive!: (value: unknown) => Promise<void>;
   let chats = 0, failSend = false, directoryAvailable = true, currentOwner = owner;
   let onChat = async () => {};
@@ -46,7 +47,7 @@ async function fixture(allowFrom = "") {
   };
   const plugin = new AunPlugin({ sdk, ingress: { async publish() { chats++; await onChat(); } } });
   const activate = () => plugin.activate({ dataDir: root, config: { created_aids: [self], bindings: { [self]: "workbuddy" }, allow_from: allowFrom },
-    logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }),
+    logger: { info(message: string, fields: Record<string, unknown>) { logs.push({ message, fields }); }, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }),
     http: { register() {}, unregister() {} } } as any);
   await activate();
   const request = async (payload: Record<string, unknown>, raw: Record<string, unknown> = {}) => {
@@ -54,7 +55,7 @@ async function fixture(allowFrom = "") {
     await receive({ from: owner, to: self, encrypted: true, payload: { ...payload, id }, ...raw });
     return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
   };
-  return { root, plugin, sent, request, directory, chats: () => chats,
+  return { root, plugin, sent, logs, request, directory, chats: () => chats,
     token: async () => { const reply = await request({ type: "menu.token.request" }); assert.ok(reply?.data?.menu_token, "应返回菜单 token"); return reply.data.menu_token as string; },
     chat: (from: string, text = "你好") => receive({ from, to: self, encrypted: true, message_id: randomUUID(), payload: { type: "text", text } }),
     setSendFailure(value: boolean) { failSend = value; }, setDirectoryAvailable(value: boolean) { directoryAvailable = value; }, setOwner(value: string) { currentOwner = value; },
@@ -63,7 +64,80 @@ async function fixture(allowFrom = "") {
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
 }
 const query = (token: string) => ({ type: "menu.query", name: "connect", menu_token: token, args: { self, view: "access" } });
-const update = (token: string, revision: string, resource: string, value: boolean, id = randomUUID()) => ({ type: "menu.update", id, name: "connect", menu_token: token, value: JSON.stringify(value), args: { self, resource, expectedAccessRevision: revision } });
+const update = (token: string, revision: string, resource: string, value: unknown, id = randomUUID()) => ({ type: "menu.update", id, name: "connect", menu_token: token, value: JSON.stringify(value), args: { self, resource, expectedAccessRevision: revision } });
+
+test("AUN Menu：手机 Owner 前置查询和初始化白名单形成完整链路", async () => {
+  const f = await fixture();
+  try {
+    const token = await f.token();
+    const base = await f.request({ type: "menu.query", name: "baseagent", menu_token: token });
+    assert.deepEqual(base.data, { baseagent: "workbuddy", scope: "agent", override: null, source: "agent" });
+    const agent = await f.request({ type: "menu.query", name: "agent", menu_token: token, args: { aid: self } });
+    assert.equal(agent.data.aid, self);
+    assert.deepEqual(agent.data.config, { owner, owners: [owner], active_baseagent: "workbuddy" });
+    assert.deepEqual(agent.data.safeConfig, agent.data.config);
+    assert.equal((await f.request({ type: "menu.query", name: "agent", menu_token: token, args: { aid: pa } })).error.code, "NOT_ALLOWED");
+    let state = (await f.request(query(token))).data;
+    state = (await f.request(update(token, state.accessRevision, "allowedAids", [owner, pa]))).data;
+    assert.deepEqual(state.policy.allowedAids, [owner, pa]);
+    for (const resource of ["allowInternalContacts", "allowExternalContacts", "allowAllContacts"]) {
+      state = (await f.request(update(token, state.accessRevision, resource, false))).data;
+      assert.equal(state.policy[resource], false);
+    }
+    const read = (await f.request(query(token))).data;
+    assert.deepEqual(read.policy, state.policy); assert.equal(read.accessRevision, state.accessRevision);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN Menu：六项 access 资源共用版本、校验和重启持久化", async () => {
+  const f = await fixture();
+  try {
+    const token = await f.token(); let state = (await f.request(query(token))).data;
+    for (const [resource, value] of [["allowedAids", [owner, pa, "a.agentid.cn", "ab.agentid.cn"]], ["deniedAids", ["external.agentid.cn"]], ["requestLimit", { maxTimes: 10, coolDown: 30 }]] as const) {
+      const request = update(token, state.accessRevision, resource, value);
+      const next = await f.request(request);
+      assert.ok(next.data, JSON.stringify(next.error)); assert.deepEqual(next.data.policy[resource], value);
+      assert.equal(next.data.resource, resource); assert.equal(next.data.changed, true);
+      assert.deepEqual((await f.request(request)).data, next.data);
+      assert.equal((await f.request(update(token, state.accessRevision, resource, value))).error.code, "CONFLICT");
+      state = next.data;
+    }
+    const unchanged = await f.request(update(token, state.accessRevision, "requestLimit", { coolDown: 30, maxTimes: 10 }));
+    assert.equal(unchanged.data.changed, false); assert.equal(unchanged.data.accessRevision, state.accessRevision);
+    for (const [resource, value] of [["allowedAids", [owner, owner]], ["deniedAids", ["非 AID"]], ["requestLimit", { maxTimes: 0, coolDown: 30 }], ["requestLimit", { maxTimes: 10, coolDown: 86401 }], ["requestLimit", { maxTimes: 10.5, coolDown: 30 }], ["requestLimit", { maxTimes: 10, coolDown: 30, other: 1 }]] as const) {
+      assert.equal((await f.request(update(token, state.accessRevision, resource, value))).error.code, "INVALID_ARGUMENT");
+    }
+    await f.restart();
+    const restored = await f.request(query(await f.token()));
+    assert.deepEqual(restored.data.policy, state.policy); assert.equal(restored.data.accessRevision, state.accessRevision);
+  } finally { await f.close(); }
+});
+
+test("AUN Menu：按请求端 SDK 选择兼容回复，日志不包含授权和更新内容", async () => {
+  const f = await fixture();
+  try {
+    for (const version of [undefined, "0.5.16", "0.5.17", "0.5.31", "1.0.0"]) {
+      const raw = { sender_device_id: "手机设备", protected_headers: { sdk_version: version } };
+      const reply = await f.request({ type: "menu.token.request" }, raw);
+      const sent = f.sent.at(-1)!;
+      const modern = version !== undefined && version !== "0.5.16";
+      assert.equal(sent.message_class, "control"); assert.equal(sent.encrypt, true);
+      assert.equal(sent.ttl, modern ? 60 : undefined); assert.equal(sent.to_device_id, modern ? "手机设备" : undefined);
+      assert.ok(Number.isSafeInteger(reply.processing_ms));
+      const logs = f.logs.filter(item => item.fields?.id === reply.id);
+      for (const message of ["AUN 菜单请求已收到", "AUN 菜单请求已处理", "AUN 菜单响应已发送"]) assert.ok(logs.some(item => item.message === message), message);
+      assert.equal(JSON.stringify(logs).includes(reply.data.menu_token), false);
+    }
+    const token = await f.token();
+    const reply = await f.request({ type: "menu.query", name: "session", menu_token: token });
+    assert.ok(f.logs.some(item => item.fields?.id === reply.id && item.fields?.code === "NOT_SUPPORTED"));
+    f.setSendFailure(true);
+    await assert.rejects(f.request(query(token)), /发送失败/);
+    assert.ok(f.logs.some(item => item.message === "AUN 菜单响应发送失败"));
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
 
 test("AUN Menu：Owner 获取 token、查询及按版本更新，不进入聊天", async () => {
   const f = await fixture();
@@ -141,7 +215,7 @@ test("AUN Menu：目录只声明已实现菜单，其余操作结构化返回不
   try {
     const token = await f.token();
     const list = await f.request({ type: "menu.list", menu_token: token });
-    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/connect"]);
+    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect"]);
     for (const type of ["menu.options", "menu.action", "menu.query"]) {
       const reply = await f.request({ type, name: "session", action: "new", menu_token: token });
       assert.equal(reply.error.code, "NOT_SUPPORTED");

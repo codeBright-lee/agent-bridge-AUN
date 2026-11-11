@@ -198,3 +198,18 @@ AUN 插件在现有 `message.received` 回调中增加菜单协议识别。请�
 未保存 access 策略的旧身份保留现有聊天准入，查询明确返回与现有行为一致的三个开关均为 true；`allow_from` 仍为不可绕过的额外限制。第一次显式更新后启用名录分类准入。策略按 AID 与实时核验的 Owner 绑定，Owner 变化时旧策略停止授权，新 Owner 查询时返回关闭的三项策略并显式更新后生效。查询不落盘；初始 revision 采用内容摘要，保存后采用不透明随机版本，首次更新（即便值相同）持久化新版本。
 
 普通聊天的 access 准入位于 FS、Ability、Owner 控制命令之后，不替代它们各自的管理鉴权。启用策略后先检查 denied/名录屏蔽，再允许 Owner 和个人助理，最后应用全部/内部/外部联系人开关；名录不可确认时普通 Peer 拒绝，Owner 管理通道仍可修复配置。所有菜单均要求直接加密私信、实时 Owner 共识和 token；token idle timeout 与 EvolCore 一致为 30 天，仅在插件内存保存，绑定当前 Agent 关联及 AUN 发送端设备，重启后重新申请。
+
+
+## 在线手机链路补正（本轮）
+
+此前仅在隔离 AID 上验收，不代表在线 `pa246.agentid.cn` 已具备菜单能力。2026-11-11 核对 `.246` 管理 API 后，实际在线包为 `1.0.54-test.20261110.1`，其入口没有菜单处理器；历史入站日志只有通用忽略原因，不能追认具体菜单类型。
+
+手机在 access 前可能先申请 token、查询 `baseagent` 和 `agent` 核验 Owner。新增这两个只读查询：baseagent 返回当前真实绑定的插件 ID 和 agent 作用域；agent 仅接受本 AID，返回 aid、config/safeConfig 中的实时共识 Owner 与真实 active_baseagent，不复制插件配置或冒充 EvolCore 运行时。菜单目录据此列出 agent、baseagent、connect。
+
+除三个开关外，完整支持 access 的 allowedAids、deniedAids、requestLimit 更新。前两项是唯一有效 AID 数组；requestLimit 仅允许 maxTimes（1–100000）和 coolDown（1–86400）整数。全部复用 JSON 字符串 value、CAS、原子落盘和重复成功请求回放，覆盖手机 Owner/个人助理加入 allowedAids 的初始化链。requestLimit 只保存协议字段，不新增任务限流。
+
+按 EvolCore 的传输契约：已认证 protected_headers.sdk_version >= 0.5.17 时，回复使用 control、TTL 60 和 SDK 顶层 sender_device_id；版本未知或旧版只用 control，不加 TTL 或设备定向。设备 ID 不接受空值、控制字符或超长值，不从 payload 读取，也不在失败时广播重试。
+
+菜单日志分别记录收到、已处理、已发送或发送失败，只包含 AID、Peer、type、id、name、processing_ms 和结构化错误码；响应带 processing_ms。不得记录 token、value、整个 payload 或凭据。
+
+本轮验收必须升级在线 AUN 后，对在线 pa246 发送手机同形加密请求，核对真实回包、日志、版本、六条绑定及健康状态，并恢复测试策略。真实 SDK 请求可证明在线协议链路；手机 UI 的点击效果须单独记录，未观察到则如实注明。

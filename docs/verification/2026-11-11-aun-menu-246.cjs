@@ -73,7 +73,7 @@ async function main() {
     plugin = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore, AUNClient: ObservedClient }, ingress: { async publish() { chats++; } } });
     const dataDir = join(root, "isolated-data"); await fs.mkdir(dataDir, { recursive: true });
     assert.equal(await fs.stat(join(dataDir, "access-policy.json")).then(() => true, () => false), false, "测试目录必须没有旧策略");
-    await plugin.activate({ dataDir, config: { aun_path: aunPath, bindings: { [self]: "workbuddy" } },
+    await plugin.activate({ dataDir, config: { aun_path: aunPath, created_aids: [self], bindings: { [self]: "workbuddy" } },
       logger: { info(message, details) { if (/菜单|入站/.test(message)) warnings.push({ level: "info", message, details }); }, warn(message, details) { warnings.push({ level: "warn", message, details }); }, error(message, details) { warnings.push({ level: "error", message, details }); } },
       pluginStatus: () => "ready", callPlugin: async () => { throw new Error("菜单不应调用桌面 Agent"); },
       http: { register() {}, unregister() {} } });

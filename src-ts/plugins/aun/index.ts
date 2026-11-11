@@ -57,7 +57,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.54-test.20261110.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.55-test.20261111.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -593,6 +593,8 @@ export class AunPlugin implements Plugin {
     this.menu = new AunMenu(context.dataDir, {
       target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
+      baseagent: aid => this.bindings[aid],
+      log: (message, fields) => context.logger.info(message, fields),
       owner: async aid => {
         try {
           const client = this.clients.get(aid)?.client;
