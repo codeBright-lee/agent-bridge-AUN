@@ -8,4 +8,8 @@
 
 ## 远端任务 Ability
 
-声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。
+DSH Chrome 声明 `agent/task/run`、`agent/task/recent`、`agent/task/read`、`agent/task/switch` 和 `agent/task/new`。所有能力都要在 AUN 中由 Provider Owner 选择发布，并对每次调用逐次确认；安装或升级不会自动公开。
+
+`agent/task/run` 参数为 `{"task":"需要执行的自然语言任务"}`。未选择任务时保持原行为，在独立新会话中执行；先调用 `switch` 或 `new` 后，同一 Provider 与认证 Peer 的后续 `run` 会继续该任务，并返回 `text` 与真实 `sessionId`。`recent`、`read`、`switch`、`new` 的行为与 DSH 桌面版一致，但 Chrome 只能读取当前网页活动任务，不能读取主机上的 DSH 持久化日志。选择只在插件实例内保存，重载后清除；不同 Provider 或 Peer 互相隔离。
+
+本接口仅交付文字。若后端产生图片或文件，结果会提示尚未通过 Ability 交付；原有聊天附件入口仍可用。

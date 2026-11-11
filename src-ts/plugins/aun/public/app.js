@@ -36,7 +36,7 @@
       list.replaceChildren();
       const entries = [];
       const seen = new Set();
-      for (const [group, label, values] of [[0, "本工程 · 已连接", identities.groups.muAgentBridge || []], [1, "EvolCore · 已连接", identities.groups.evolcore || []]]) {
+      for (const [group, label, values] of [[0, "本工程 · 已连接", identities.groups.muAgentBridge || []], [1, "EvolCore · 仅展示", identities.groups.evolcore || []]]) {
         for (const aid of values) {
           if (seen.has(aid)) continue;
           seen.add(aid);
@@ -44,10 +44,15 @@
         }
       }
       entries.sort((a, b) => Number(Boolean(b.bound)) - Number(Boolean(a.bound)) || a.group - b.group || b.time - a.time || a.aid.localeCompare(b.aid));
-      for (const { aid, label, bound } of entries) {
+      for (const { aid, label, bound, group } of entries) {
           const row = document.createElement("tr");
           for (const value of [aid, label, bound || "未关联"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
-          const cell = document.createElement("td"); const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
+          const cell = document.createElement("td");
+          if (group === 1) {
+            cell.textContent = "EvolCore 来源身份不能关联";
+            row.append(cell); list.append(row); continue;
+          }
+          const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
           select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
           select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
           cell.append(select); row.append(cell); list.append(row);

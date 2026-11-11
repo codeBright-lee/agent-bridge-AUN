@@ -25,7 +25,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
   };
   (async () => {
     window.__mab_doubao_request_url = getRequestUrl().href;
-    const chunks = window['@flow-web/desktop:stable'];
+    // 豆包 2.32 将本地 webpack runtime 改名，兼容新版并保留旧版入口。
+    const chunks = window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'];
     if (!Array.isArray(chunks)) throw Error('豆包本地电脑原生接口不可用，请检查桌面端版本');
     let requireNative;
     chunks.push([['mab_task_' + body.option.unique_key], {}, value => { requireNative = value; }]);
@@ -43,7 +44,32 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       }
       throw Error('豆包本地电脑接口缺失：' + name);
     };
-    const named = name => namedModule(name)[name];
+    const named = name => {
+      try { return namedModule(name)[name]; }
+      catch (error) {
+        if (name !== 'AgentMode' && name !== 'officeToolLocalhubFacadeApiService') throw error;
+        // 新版缩短导出名，只接受原生枚举或已初始化的唯一服务实例。
+        const matches = new Set(), enumKeys = ['Unknown', 'MOA', 'Chat'];
+        for (const [id, factory] of factories()) {
+          const source = String(factory);
+          if (name === 'AgentMode' ? !/\.MOA\s*=/.test(source) || !/\.Chat\s*=/.test(source) : !/\binitApiService\s*\)?\s*\(\s*["']officeToolLocalhubFacade["']\s*,/.test(source)) continue;
+          for (const candidate of Object.values(requireNative(id) || {})) {
+            if (!candidate || typeof candidate !== 'object') continue;
+            if (name === 'AgentMode') {
+              const values = enumKeys.map(key => candidate[key]);
+              if (Object.keys(candidate).length === 6 && values.every(Number.isSafeInteger) && new Set(values).size === 3 && enumKeys.every(key => candidate[candidate[key]] === key)) matches.add(candidate);
+            } else if (['AGWUploadAskHumanResult', 'AGWUploadAskHumanWarnResult', 'AGWUploadToolCallResult'].every(method => typeof candidate[method] === 'function')) matches.add(candidate);
+          }
+        }
+        if (name === 'AgentMode' && matches.size) {
+          const [mode] = matches;
+          if ([...matches].some(candidate => enumKeys.some(key => candidate[key] !== mode[key]))) throw Error('豆包本地电脑接口冲突：AgentMode 候选值冲突');
+          return mode;
+        }
+        if (matches.size === 1) return [...matches][0];
+        throw error;
+      }
+    };
     const only = (module, predicate) => {
       const matches = Object.values(module).filter(value => typeof value === 'function' && predicate(value));
       if (matches.length !== 1) throw Error('豆包本地电脑原生接口不兼容');

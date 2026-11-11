@@ -76,6 +76,6 @@ AUN 独立包支持核心后台每五分钟检测更新；可信提供者在自�
 
 ### 按 Peer 持续授权
 
-Owner 在完整调用申请通知下回复“允许12小时”，或使用 `/ability approve <操作键> <确认指纹> 12h`，可允许所示 Peer 对此 Provider 的此项能力连续调用12小时，覆盖该契约的所有合法参数。另可回复“永久允许”或 `/ability approve <操作键> <确认指纹> permanent`，授权同一范围直到撤销或配置改变。普通“确认”仍只批准本次。多项时先 `/ability pending` 核对固定清单。
+Owner 在完整调用申请通知下回复“允许12小时”，或使用 `/ability approve <操作键> <确认指纹> 12h`，可允许所示 Peer 对此 Provider 的此项能力连续调用12小时，覆盖该契约的所有合法参数。另可回复“永久允许”或 `/ability approve <操作键> <确认指纹> permanent`，授权同一范围直到撤销或配置改变。普通“确认”仍只批准本次。多项时先 `/ability pending` 核对固定清单。通知里的完整授权标签也可直接回复；缺少完整清单时会重新展示，核对后再回复，不会将审批标签交给桌面执行。
 
 `/ability grants` 查看到期及撤销命令，`/ability revoke-grant <授权ID>` 随时撤销。重载不会续期，其他 Peer 或能力不能复用；取消发布、解绑或更换 Owner 会撤销。已过 TTL 的旧调用不会因授权恢复执行。详见本工程 `docs/aun-ability-call-flow.md`。

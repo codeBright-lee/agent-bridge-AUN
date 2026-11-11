@@ -8,7 +8,7 @@
 
 后台每 30 秒只读取已有 CDP 连接状态，不发送测试聊天、不探测页面、不启动或重启桌面。用户关闭千问后保持离线；收到 Peer AID 消息或其它真实请求时，才按需连接或启动桌面。ABWeb 中显式启动、重载和重启桌面仍可启动程序。AUN、飞书和 HTTP 共用请求队列，恢复不修改 AID 或 owner 配置。`autoStart: false` 禁止请求自动启动桌面。
 
-原生历史读取目前明确不支持：已核验的 CDP/tRPC 客户端只有任务提交等操作，没有只读会话枚举或历史读取接口。插件不会猜测 RPC、把配置中的 `chatId`/`subChatId` 当作当前身份，也不会为读取历史而点击、切换或发送内容；`sessionHistory` 的 scope 固定为本插件配置的 CDP 端口。中继、忙碌、恢复中、离线或未就绪时会返回对应拒绝原因。
+原生 CDP 历史读取使用桌面端只读 tRPC 接口列出任务及其 sub-chat，并分页读取用户和助手正文；读取不会点击、切换或发送消息，也不会把配置中的 `chatId`/`subChatId` 当作当前身份。目录和正文受读取上限及客户端返回范围限制，完整性以 `complete` 和 `missingReasons` 为准；`sessionHistory` 的 scope 绑定本插件配置的 CDP 端口。中继、忙碌、恢复中、离线或未就绪时会返回对应拒绝原因。
 
 请求超时或明确返回“API不可用”时只结束本次请求，已经发送的任务不自动重发，避免重复执行。健康接口 `/api/plugins/qwenwork/health` 返回连接状态、`restarts` 和 `recovering`；`lastHeartbeat` 为旧接口兼容字段，当前不会产生心跳。日志可搜索“千问 CDP 自动重连开始”和“千问 CDP 自动重连成功”。daemon 应在已登录的 Windows 用户桌面会话运行。
 
@@ -22,4 +22,10 @@
 
 ## 远端任务 Ability
 
-声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。
+当前源码声明 `agent/task/run`、`agent/task/recent`、`agent/task/read`、`agent/task/switch` 和 `agent/task/new`。原生 CDP 的 `run` 接受 `{"task":"需要执行的自然语言任务"}`，未选择任务时独立新建；`switch` 或 `new` 成功后，同一 Provider 与已认证 Peer 的后续 `run` 续聊并返回 `text`、`sessionId`，重载清除选择。切换前后核对真实活动 ID，目标不存在时不新建替代任务。
+
+任务身份来自唯一可见编辑器的原生 `chatId`、`subChatId`，并经当前账号 scope 查询验证；URL 和“新任务”外观不能证明身份。切换到其他任务需要该任务已加载的唯一原生侧栏入口；入口缺失或不唯一时明确拒绝，不改写 URL 或猜测目标。
+
+尚未分配原生 ID 的空白页返回 `qwenwork-pending:` 临时句柄，首轮 `run` 后更新为原生 ID；页面状态变化后失效，`read` 不接受临时句柄。relay 中继及仅有 direct 接口的 CLI 客户端明确不支持四项管理能力，`run` 保留原文字契约，不声称返回本地原生会话 ID。
+
+需在 AUN 中验证 Provider 的 Owner、选择发布并逐次确认执行；升级不会自动公开。任务按目标 Agent 的权限执行，Ability 仅交付文字，附件会明确提示尚未交付。参数和契约见仓库[桌面 Agent Ability 使用说明](../../docs/desktop-agent-ability.md)。

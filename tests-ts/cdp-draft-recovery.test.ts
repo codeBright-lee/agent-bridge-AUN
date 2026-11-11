@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 import { QwenCdpClient } from "../src-ts/plugins/qwenwork/cdp-client";
 import { ChatgptCdpClient } from "../src-ts/plugins/chatgpt/cdp-client";
 import { recoverCdpDraft } from "../src-ts/plugins/cdp-draft";
+import { qwenTestPage } from "./qwenwork-test-page";
 
 function desktop(text: string) {
   let active = false;
@@ -35,7 +36,7 @@ function desktop(text: string) {
   };
   const window = { getSelection: () => ({ removeAllRanges() {}, addRange() {} }), desktopApi: { async focusMainWindow() { restored++; hidden = false; } } };
   const context = { document, location: { get href() { return document.URL; } }, window };
-  return { editor, document, window, send, get sends() { return sends; }, get restored() { return restored; }, get hidden() { return hidden; }, set hidden(value: boolean) { hidden = value; }, get newChat() { return newChat; }, set generating(value: boolean) { generating = value; }, evaluate: async (expression: string) => runInNewContext(expression, context) };
+  return { editor, document, window, send, context, get sends() { return sends; }, get restored() { return restored; }, get hidden() { return hidden; }, set hidden(value: boolean) { hidden = value; }, get newChat() { return newChat; }, set generating(value: boolean) { generating = value; }, evaluate: async (expression: string) => runInNewContext(expression, context) };
 }
 
 for (const moment of ["插入后", "点击前复查"] as const) {
@@ -44,12 +45,13 @@ for (const moment of ["插入后", "点击前复查"] as const) {
     const client = new QwenCdpClient({ timeoutMs: 10 });
     let inserts = 0;
     let minimized = false;
+    const evaluate = qwenTestPage(client, page.context);
     (client as any).evaluate = async (expression: string) => {
       if (moment === "点击前复查" && !minimized && expression.includes('.click()')) {
         minimized = true;
         page.hidden = true;
       }
-      return page.evaluate(expression);
+      return evaluate(expression);
     };
     (client as any).cdp = async (_method: string, params: { text: string }) => {
       inserts++;
@@ -69,9 +71,10 @@ test("千问确认首次点击尚未发生时只再次检查提交，不重复�
   const client = new QwenCdpClient({ timeoutMs: 100 });
   let inserts = 0;
   let clickChecks = 0;
+  const evaluate = qwenTestPage(client, page.context);
   (client as any).evaluate = async (expression: string) => {
     if (expression.includes("document.querySelector('button[aria-label=\"发送消息\"]').click()") && ++clickChecks === 1) page.hidden = true;
-    return page.evaluate(expression);
+    return evaluate(expression);
   };
   (client as any).cdp = async (_method: string, params: { text: string }) => { inserts++; page.editor.innerText += params.text; };
   await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
@@ -88,7 +91,7 @@ test("千问点击后最小化且正在生成时恢复确认，不再次点击",
   page.send.click = () => { clicks++; page.hidden = true; page.generating = true; };
   const restore = page.window.desktopApi.focusMainWindow;
   page.window.desktopApi.focusMainWindow = async () => { await restore(); page.editor.innerText = ""; page.generating = false; };
-  (client as any).evaluate = page.evaluate;
+  (client as any).evaluate = qwenTestPage(client, page.context);
   (client as any).cdp = async (_method: string, params: { text: string }) => { page.editor.innerText += params.text; };
   await assert.rejects(client.complete("自动任务", 0), /QWEN_REPLY_TIMEOUT/);
   assert.equal(clicks, 1);
@@ -105,8 +108,9 @@ test("千问等待回复期间最小化，恢复渲染后取得本轮回复且�
   page.document.querySelectorAll = (() => page.sends && !page.hidden ? [reply] : []) as unknown as typeof page.document.querySelectorAll;
   const restore = page.window.desktopApi.focusMainWindow;
   page.window.desktopApi.focusMainWindow = async () => { await restore(); page.generating = false; };
+  const evaluate = qwenTestPage(client, page.context);
   (client as any).evaluate = async (expression: string) => {
-    const result = await page.evaluate(expression);
+    const result = await evaluate(expression);
     if (!minimized && page.sends && expression.includes('return Boolean(input && !input.innerText.trim())')) {
       minimized = true;
       page.hidden = true;
@@ -144,9 +148,10 @@ for (const mode of ["按钮未就绪", "点击前按钮失效", "用户修改文
       clicks++;
       if (mode === "点击结果未知") throw new Error("点击响应断线");
     };
+    const evaluate = qwenTestPage(client, page.context);
     (client as any).evaluate = async (expression: string) => {
       if (mode === "点击前按钮失效" && expression.includes('.click()')) page.send.disabled = true;
-      return page.evaluate(expression);
+      return evaluate(expression);
     };
     (client as any).cdp = async (method: string, params: { text: string }) => {
       assert.equal(method, "Input.insertText");
@@ -175,7 +180,7 @@ test("千问等待发送按钮延迟就绪后只提交一次", async () => {
   const page = desktop("");
   const client = new QwenCdpClient({ timeoutMs: 1000 });
   page.send.disabled = true;
-  (client as any).evaluate = page.evaluate;
+  (client as any).evaluate = qwenTestPage(client, page.context);
   let timer: ReturnType<typeof setTimeout> | undefined;
   (client as any).cdp = async (_method: string, params: { text: string }) => {
     page.editor.innerText += params.text;
@@ -195,7 +200,7 @@ for (const kind of ["qwenwork", "chatgpt"] as const) {
       const oldText = '旧请求残留："引号"\n第二行';
       const page = desktop(oldText);
       const client = kind === "qwenwork" ? new QwenCdpClient({ dataDir }) : new ChatgptCdpClient({ dataDir });
-      (client as any).evaluate = page.evaluate;
+      (client as any).evaluate = kind === "qwenwork" ? qwenTestPage(client, page.context) : page.evaluate;
       (client as any).cdp = async (method: string, params: { text?: string }) => {
         assert.equal(method, "Input.insertText");
         page.editor.innerText += params.text;
@@ -218,7 +223,7 @@ for (const kind of ["qwenwork", "chatgpt"] as const) {
     const page = desktop("任务期间的输入");
     page.generating = true;
     const client = kind === "qwenwork" ? new QwenCdpClient({ dataDir }) : new ChatgptCdpClient({ dataDir, timeoutMs: 50 });
-    (client as any).evaluate = page.evaluate;
+    (client as any).evaluate = kind === "qwenwork" ? qwenTestPage(client, page.context) : page.evaluate;
     try {
       await assert.rejects(client.direct("新请求", 0), /正在生成|等待超时/);
       await assert.rejects(client.createSession(), /正在生成|等待超时/);
@@ -277,7 +282,7 @@ test("优先调用 React 编辑器控制器清理内部草稿状态", async () =
 test("千问后台心跳跳过普通草稿，不消耗对话也不清理", async () => {
   const page = desktop("用户尚未发送的内容");
   const client = new QwenCdpClient();
-  (client as any).evaluate = page.evaluate;
+  (client as any).evaluate = qwenTestPage(client, page.context);
   await assert.rejects(client.direct("这是心跳", 0, undefined, "MAB_QWEN_ABC"), /跳过后台健康检测/);
   assert.equal(page.editor.innerText, "用户尚未发送的内容");
   assert.equal(page.sends, 0);
@@ -296,7 +301,7 @@ test("千问隐藏窗口发送和新建前恢复渲染，已有任务时不恢�
     querySelectorAll: () => [],
   };
   const window = { desktopApi: { async focusMainWindow() { restored++; hidden = false; } } };
-  (client as any).evaluate = async (expression: string) => runInNewContext(expression, { document, window, location: { href: "file:///index.html" } });
+  (client as any).evaluate = qwenTestPage(client, { document, window, location: { href: "file:///index.html" } });
   await client.createSession();
   assert.equal(restored, 1);
   hidden = true;

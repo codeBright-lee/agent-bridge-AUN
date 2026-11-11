@@ -4,6 +4,7 @@ import { QwenCdpClient } from "../src-ts/plugins/qwenwork/cdp-client";
 import { ChatgptCdpClient } from "../src-ts/plugins/chatgpt/cdp-client";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 import { DoubaoCdpClient } from "../src-ts/plugins/doubao/cdp-client";
+import { qwenTestPage } from "./qwenwork-test-page";
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -13,17 +14,21 @@ test("千问取消后保留生成中的任务，确认本轮空回复结束才�
   const controller = new AbortController();
   let submitted = false;
   let generating = false;
+  let sends = 0;
   let error: unknown;
-  client.ensureVisible = client.recoverDraft = client.waitFor = async () => undefined;
-  client.readArtifacts = async () => [];
-  client.cdp = async () => { submitted = true; };
-  client.close = () => assert.fail("取消不应关闭桌面连接");
-  client.evaluate = async (expression: string) => {
-    if (expression === "location.href") return "file:///index.html?chat=model-chat";
-    if (expression.startsWith("JSON.stringify([")) return JSON.stringify(submitted ? [{ id: "current", text: "" }] : []);
-    if (expression.startsWith("Boolean(document.querySelector('button")) return generating;
-    return true;
+  const editor = { innerText: "", focus() {} };
+  const send = { disabled: false, getAttribute: () => null, click() { sends++; submitted = true; editor.innerText = ""; } };
+  const reply = { innerText: "", getAttribute: () => "current" };
+  const document = {
+    hidden: false,
+    URL: "file:///index.html?chat=model-chat",
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor : selector.includes('aria-label="发送消息"') ? send : selector.includes('aria-label="停止"') && generating ? {} : null,
+    querySelectorAll: (selector: string) => selector.includes("data-message-id") && submitted ? [reply] : [],
   };
+  client.readArtifacts = async () => [];
+  client.cdp = async (method: string, params: { text: string }) => { assert.equal(method, "Input.insertText"); editor.innerText += params.text; };
+  client.close = () => assert.fail("取消不应关闭桌面连接");
+  client.evaluate = qwenTestPage(client, { document, window: {}, location: { href: document.URL } });
   const running = client.complete("模型提示", 10, controller.signal).catch((value: unknown) => { error = value; });
   await flush();
   controller.abort();
@@ -37,6 +42,7 @@ test("千问取消后保留生成中的任务，确认本轮空回复结束才�
   assert.equal(error, undefined, "单次未生成状态不能释放任务");
   t.mock.timers.tick(2000); await flush();
   assert.match(String(error), /QWEN_REQUEST_CANCELLED.*已取消.*本轮.*结束/);
+  assert.equal(sends, 1, "取消期间不能重复提交模型任务");
   await running;
 });
 

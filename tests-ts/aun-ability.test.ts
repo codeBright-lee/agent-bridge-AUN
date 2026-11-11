@@ -303,7 +303,7 @@ async function withAunAbilities(work: (state: { receive(value: unknown): Promise
   } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => { ingressCount++; } } });
   try {
-    await plugin.activate({ dataDir: root, config: { allow_from: allowFrom, bindings: { "local.agentid.cn": "workbuddy" }, ...configOverrides }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", pluginVersion: () => "1.2.3", managementActor: () => "local", listPluginAbilities: async () => [definition as unknown as PluginAbilityDefinition], http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
+    await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], allow_from: allowFrom, bindings: { "local.agentid.cn": "workbuddy" }, ...configOverrides }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", pluginVersion: () => "1.2.3", managementActor: () => "local", listPluginAbilities: async () => [definition as unknown as PluginAbilityDefinition], http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
     await work({ receive, sent, routes, root, storage, setStorageFailure(value) { storageFailure = value; }, setStorageWriteGate(gate) { storageWriteGate = gate; }, ingressCount: () => ingressCount });
   } finally { await plugin.deactivate("stop"); globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
 }

@@ -152,6 +152,7 @@ export class DshCdpClient implements DshDesktopClient {
       return entries;
     })()`);
     if (!Array.isArray(value) || value.length > 10_000 || value.some(item => !item || typeof item.id !== "string" || !item.id.trim() || item.id.length > 512 || /[\u0000-\u001f]/.test(item.id) || typeof item.title !== "string" || !item.title.trim() || item.title.length > 2_000 || item.updatedLabel !== undefined && (typeof item.updatedLabel !== "string" || item.updatedLabel.length > 512))) throw new Error("DSH 侧栏任务目录格式无效");
+    if (!value.length) throw new Error("DSH 侧栏没有可验证的任务条目，请展开工作区或等待列表加载后重试");
     const after = await this.state();
     if (after.sessionId !== before.sessionId) throw new Error("DSH 列表读取期间当前会话发生变化，请重新查询");
     return [...new Map(value.map(item => [item.id, { ...item, active: item.id === after.sessionId }])).values()];
@@ -263,15 +264,18 @@ export class DshCdpClient implements DshDesktopClient {
 
   async complete(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("DSH 消息内容不能为空");
+    request.signal?.throwIfAborted();
     validateAttachments(request.attachments);
     const before = await this.state();
     if (!before.sessionId) throw new Error("DSH 当前没有可用会话");
+    if (request.sessionId?.trim() && request.sessionId.trim() !== before.sessionId) throw new Error("DSH 目标任务与当前会话不一致，未发送消息");
     this.assertIdle(before, "发送消息");
     const taskBefore = await this.options.readTaskState?.(before.sessionId, -1, "");
     const deliveryBefore = request.attachmentOutput ? await this.readDeliveryState(before.sessionId) : undefined;
     const workDirectory = request.attachments?.length ? await mkdtemp(join(tmpdir(), "agent-bridge-dsh-cdp-")) : undefined;
     const inputPaths: string[] = [];
     try {
+      request.signal?.throwIfAborted();
       const task = request.task;
       const focused = await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
       if (focused !== true) throw new Error("DSH 输入框不可用或已有草稿，未发送消息");
@@ -299,9 +303,10 @@ export class DshCdpClient implements DshDesktopClient {
       }
 
       const entered = await this.state();
-      if (entered.sessionId !== before.sessionId) throw new Error("DSH 输入期间会话发生变化，未发送消息");
+      if (entered.sessionId !== before.sessionId || request.sessionId?.trim() && entered.sessionId !== request.sessionId.trim()) throw new Error("DSH 输入期间会话发生变化，未发送消息");
       if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
       if (!entered.sendEnabled) throw new Error("DSH 发送按钮尚未就绪，未发送消息");
+      request.signal?.throwIfAborted();
       const turnCount = entered.turnCount;
       await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });

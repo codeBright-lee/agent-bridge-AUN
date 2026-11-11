@@ -7,6 +7,39 @@ import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_A
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"]';
 
+const visibleEditorExpression = `(() => {
+  const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]'));
+  if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
+  return editors[0];
+})()`;
+
+// 新版千问的 URL 和输入框外观都不代表任务身份，只读取唯一可见编辑器的原生上下文。
+const taskStateExpression = `(() => {
+  const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]');
+  const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(visible);
+  if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
+  const editor = editors[0];
+  const registry = globalThis.__agentBridgeQwenEditors ??= { editors: new WeakMap(), sequence: 0 };
+  if (!registry.editors.has(editor)) registry.editors.set(editor, ++registry.sequence);
+  const chats = new Set(), subs = new Set();
+  const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
+  let fiber = key ? editor[key] : null;
+  // shortcut: 超过 256 层的 React 上下文拒绝使用，客户端结构更深时再提高上限。
+  for (let depth = 0; fiber && depth < 256; depth++, fiber = fiber.return) {
+    const props = fiber.memoizedProps ?? {};
+    for (const [name, values] of [['chatId', chats], ['subChatId', subs]]) {
+      const value = props[name];
+      if (value == null || value === '') continue;
+      if (typeof value !== 'string' || value.trim() !== value || value.length > 512 || /[\\u0000-\\u001f]/.test(value)) throw new Error('千问任务上下文标识无效');
+      values.add(value);
+    }
+  }
+  if (fiber || chats.size > 1 || subs.size > 1 || Boolean(chats.size) !== Boolean(subs.size)) throw new Error('千问任务上下文存在歧义，不能确认任务身份');
+  return { url: location.href, editor: registry.editors.get(editor), chatId: [...chats][0] ?? null, subChatId: [...subs][0] ?? null,
+    messages: document.querySelectorAll('[data-message-id]').length, input: editor.innerText,
+    generating: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) };
+})()`;
+
 export interface AssistantMessage {
   id: string | null;
   text: string;
@@ -74,6 +107,8 @@ export function parseQwenFinalFileDetails(value: string): Array<{ address: strin
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+type LocalIdentityScope = { identityKey: string; identityVersion: number; activationId: string };
+type TaskState = { url: string; editor: number; chatId: string | null; subChatId: string | null; messages: number; input: string; generating: boolean };
 
 export interface QwenCdpClientOptions {
   port?: number;
@@ -90,7 +125,7 @@ export interface QwenClient {
   connect(): Promise<void>;
   close(): void;
   direct(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string): Promise<string>;
-  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean): Promise<AgentResponse>;
+  complete?(text: string, timeoutMs?: number, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft?: boolean, expectedBlankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse>;
   send(text: string): Promise<unknown>;
   connected(): boolean;
   setPort?(port: number): void;
@@ -99,6 +134,7 @@ export interface QwenClient {
   createSession?(name?: string, forceNew?: boolean, preserveDraft?: boolean): Promise<void | string>;
   activateSession?(sessionId: string): Promise<void>;
   currentSessionId?(): Promise<string | undefined>;
+  blankTaskToken?(): Promise<string | undefined>;
   queryHistory?(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown>;
 }
 
@@ -119,6 +155,7 @@ export class QwenCdpClient implements QwenClient {
   private socket?: WebSocket;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
+  private historyIdentityScope?: Promise<LocalIdentityScope>;
   private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
@@ -139,7 +176,7 @@ export class QwenCdpClient implements QwenClient {
 
   async healthCheck(): Promise<void> {
     if (!this.socket) throw new Error("千问 CDP 尚未连接");
-    const result = await this.evaluate(`(() => Boolean(window.electronTRPC && document.querySelector(${JSON.stringify(inputSelector)})))()`);
+    const result = await this.evaluate(`(() => Boolean(window.electronTRPC && ${visibleEditorExpression}))()`);
     if (result !== true) throw new Error("千问主页面或输入框无响应");
   }
 
@@ -150,32 +187,121 @@ export class QwenCdpClient implements QwenClient {
     verifyQwenHeartbeatReply(token, reply);
   }
 
+  private taskGuard(state: TaskState): string {
+    return `(() => { const current = ${taskStateExpression}; return current.url === ${JSON.stringify(state.url)} && current.editor === ${state.editor} && current.chatId === ${JSON.stringify(state.chatId)} && current.subChatId === ${JSON.stringify(state.subChatId)}; })()`;
+  }
+
+  private async readTaskState(): Promise<TaskState> {
+    const state = await this.evaluate(taskStateExpression) as TaskState;
+    if (!state.chatId) {
+      if (state.messages) throw new Error("千问已有消息但原生任务上下文缺失，不能确认任务身份");
+      const scope = await (this.historyIdentityScope ??= this.readHistoryIdentityScope());
+      const checked = this.historyResult(await this.trpc("auth.checkLocalIdentityScope", "query", { scope }), "auth.checkLocalIdentityScope") as { valid?: unknown } | undefined;
+      if (checked?.valid !== true) throw new Error("千问空白任务身份上下文已变化，未发送消息");
+    } else {
+      const chat = await this.queryHistory("chats.get", { id: state.chatId }) as { id?: unknown; subChats?: Array<{ id?: unknown; chatId?: unknown }> } | undefined;
+      if (chat?.id !== state.chatId || !Array.isArray(chat.subChats)
+        || chat.subChats.filter(sub => sub.id === state.subChatId && sub.chatId === state.chatId).length !== 1) {
+        throw new Error("千问编辑器与原生任务或子会话关联不符，不能确认任务身份");
+      }
+    }
+    if (await this.evaluate(this.taskGuard(state)) !== true) throw new Error("千问原生任务查询期间编辑器或任务身份已切换");
+    return state;
+  }
+
+  private async waitForAssignedTask(previous: TaskState, reservationToken: string): Promise<TaskState> {
+    const deadline = Date.now() + Math.min(this.options.timeoutMs, 10_000);
+    while (Date.now() < deadline) {
+      const candidate = await this.evaluate(`(() => {
+        const state = ${taskStateExpression};
+        const reservation = globalThis.__agentBridgeQwenBlankTask;
+        if (state.url !== ${JSON.stringify(previous.url)} || state.editor !== ${previous.editor}
+          || reservation?.token !== ${JSON.stringify(reservationToken)} || reservation.editor !== [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor)) {
+          throw new Error('千问首轮原生任务页面、编辑器或空白绑定已失效，任务可能已提交，请勿重复发送');
+        }
+        return state;
+      })()`) as TaskState;
+      if (candidate.chatId && candidate.subChatId) {
+        const verified = await this.readTaskState();
+        if (verified.chatId !== candidate.chatId || verified.subChatId !== candidate.subChatId) throw new Error("千问首轮任务身份已切换，任务可能已提交，请勿重复发送");
+        return verified;
+      }
+      await wait(100);
+    }
+    throw new Error("千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送");
+  }
+
   async createSession(_name?: string, forceNew = false, preserveDraft = false): Promise<string | undefined> {
     await this.ensureVisible();
-    if (!preserveDraft) await this.recoverDraft();
-    const snapshot = `(() => ({ url: location.href, messages: document.querySelectorAll('[data-message-id]').length, input: document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? null, blank: Boolean(document.querySelector('.new-task-model-selector')) }))()`;
-    const before = await this.evaluate(snapshot) as { url: string; messages: number; input: string | null; blank: boolean };
-    if (before.input?.trim()) throw new Error("千问输入框含有未发送内容，不能新建会话");
-    if (!forceNew && before.input !== null && before.messages === 0 && before.blank) return this.currentSessionId();
-    const clicked = await this.evaluate(`(() => { if (document.querySelector(${JSON.stringify(inputSelector)})?.innerText.trim() || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问当前有未发送内容或正在生成回复，不能新建会话'); const button = document.querySelector('button[aria-label="新任务"]'); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+    let before = await this.readTaskState();
+    if (!preserveDraft) {
+      await this.recoverDraft(undefined, this.taskGuard(before));
+      if (await this.evaluate(this.taskGuard(before)) !== true) throw new Error("千问恢复草稿后任务身份已变化，不能新建会话");
+      before = await this.readTaskState();
+    }
+    if (before.input.trim()) throw new Error("千问输入框含有未发送内容，不能新建会话");
+    if (!forceNew && !before.chatId && before.messages === 0) return undefined;
+    const clicked = await this.evaluate(`(() => {
+      if (!${this.taskGuard(before)}) throw new Error('千问任务已切换，不能新建会话');
+      const state = ${taskStateExpression};
+      if (state.input.trim() || state.generating) throw new Error('千问当前有未发送内容或正在生成回复，不能新建会话');
+      const button = document.querySelector('button[aria-label="新任务"]');
+      if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
+      button.click(); return true;
+    })()`);
     if (clicked !== true) throw new Error("千问新任务入口未找到或不可用");
-    // 千问通过内部状态切换新任务页，URL 不一定变化。
-    await this.waitFor(`(() => { const state = ${snapshot}; return state.input !== null && state.input.trim() === '' && state.messages === 0 && state.blank; })()`, "千问新会话状态校验失败");
+    await this.waitFor(`(() => { const state = ${taskStateExpression}; return !state.chatId && !state.subChatId && !state.input.trim() && state.messages === 0 && !state.generating; })()`, "千问新会话状态校验失败");
     return this.currentSessionId();
   }
 
   async currentSessionId(): Promise<string | undefined> {
-    const href = String(await this.evaluate("location.href"));
-    try { return new URL(href).searchParams.get("chat") ?? undefined; } catch { return undefined; }
+    return (await this.readTaskState()).chatId ?? undefined;
+  }
+
+  async blankTaskToken(): Promise<string | undefined> {
+    const token = randomUUID();
+    return await this.evaluate(`(() => {
+      const state = ${taskStateExpression};
+      const editor = globalThis.__agentBridgeQwenEditors && [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(node => globalThis.__agentBridgeQwenEditors.editors.get(node) === state.editor);
+      const previous = globalThis.__agentBridgeQwenBlankTask;
+      if (!editor || state.input.trim() || state.chatId || state.subChatId || state.messages || state.generating) { previous?.clear(); return undefined; }
+      if (previous?.editor === editor && previous.url === location.href) return previous.token;
+      previous?.clear();
+      const reservation = { editor, url: location.href, token: ${JSON.stringify(token)}, submitting: false, invalidate: () => { if (!reservation.submitting) reservation.clear(); }, clear: () => {
+        if (globalThis.__agentBridgeQwenBlankTask === reservation) delete globalThis.__agentBridgeQwenBlankTask;
+        document.removeEventListener('click', reservation.invalidate, true);
+        document.removeEventListener('keydown', reservation.invalidate, true);
+      } };
+      globalThis.__agentBridgeQwenBlankTask = reservation;
+      document.addEventListener('click', reservation.invalidate, true);
+      document.addEventListener('keydown', reservation.invalidate, true);
+      return reservation.token;
+    })()`) as string | undefined;
   }
 
   async activateSession(sessionId: string): Promise<void> {
     if (!sessionId.trim() || sessionId.length > 512 || /[\u0000-\u001f]/.test(sessionId)) throw new Error("千问模型会话标识无效");
     await this.ensureVisible();
-    const target = new URL(String(await this.evaluate("location.href")));
-    target.searchParams.set("chat", sessionId);
-    if (target.href !== String(await this.evaluate("location.href"))) await this.evaluate(`(() => { if (document.querySelector(${JSON.stringify(inputSelector)})?.innerText.trim() || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问当前有未发送内容或正在生成回复，不能切换会话'); location.href = ${JSON.stringify(target.href)}; })()`);
-    await this.waitFor(`location.href === ${JSON.stringify(target.href)} && Boolean(document.querySelector(${JSON.stringify(inputSelector)}))`, "千问个人助理模型会话恢复失败");
+    const before = await this.readTaskState();
+    if (before.input.trim() || before.generating) throw new Error("千问当前有未发送内容或正在生成回复，不能切换会话");
+    if (before.chatId === sessionId) return;
+    const target = await this.queryHistory("chats.get", { id: sessionId }) as { id?: unknown } | undefined;
+    if (target?.id !== sessionId) throw new Error("千问切换目标与原生任务不符");
+    // 原生任务行的 list-action 调用自身导航，避免改写新版已不使用的 chat URL 参数。
+    const clicked = await this.evaluate(`(() => {
+      if (!${this.taskGuard(before)}) throw new Error('千问切换前任务身份已变化');
+      const state = ${taskStateExpression};
+      if (state.input.trim() || state.generating) throw new Error('千问当前有未发送内容或正在生成回复，不能切换会话');
+      const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]');
+      const rows = [...document.querySelectorAll('[data-chat-id]')].filter(row => row.getAttribute('data-chat-id') === ${JSON.stringify(sessionId)} && visible(row));
+      if (rows.length !== 1) return false;
+      const buttons = [...rows[0].querySelectorAll('button[data-slot="list-action"]')].filter(visible);
+      if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true') return false;
+      buttons[0].click(); return true;
+    })()`);
+    if (clicked !== true) throw new Error("千问精确任务切换入口未找到或不唯一，未切换会话");
+    await this.waitFor(`(() => { const state = ${taskStateExpression}; return state.chatId === ${JSON.stringify(sessionId)}; })()`, "千问原生任务切换状态校验失败");
+    if (await this.currentSessionId() !== sessionId) throw new Error("千问原生任务切换身份校验失败");
   }
 
   async connect(): Promise<void> {
@@ -217,6 +343,7 @@ export class QwenCdpClient implements QwenClient {
   close(): void {
     const socket = this.socket;
     this.socket = undefined;
+    this.historyIdentityScope = undefined;
     socket?.close();
     for (const pending of this.pending.values()) pending.reject(new Error("CDP 已关闭"));
     this.pending.clear();
@@ -235,72 +362,121 @@ export class QwenCdpClient implements QwenClient {
     return (await this.complete(text, timeoutMs, signal, expectedReply)).text;
   }
 
-  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false): Promise<AgentResponse> {
+  async complete(text: string, timeoutMs = 240_000, signal?: AbortSignal, expectedReply?: string, attachments?: readonly AgentAttachment[], onMessage?: AgentRequest["onMessage"], preserveDraft = false, expectedBlankTaskToken?: string, expectedSessionId?: string): Promise<AgentResponse> {
     let stage = "准备千问办公桌面任务";
     let code = "QWEN_TASK_FAILED";
     try {
       validateAttachments(attachments);
       if (expectedReply) {
-        const draft = await this.evaluate(`document.querySelector(${JSON.stringify(inputSelector)})?.innerText ?? ''`);
+        const draft = await this.evaluate(`${visibleEditorExpression}?.innerText ?? ''`);
         if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
       }
       await this.ensureVisible();
       // 冷启动的 CDP 可早于输入框就绪，只在真实请求中等待页面挂载。
       await this.waitForInputReady();
-      if (!preserveDraft) await this.recoverDraft();
-      const ready = await this.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
+      signal?.throwIfAborted();
+      if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
+      if (expectedSessionId && await this.currentSessionId() !== expectedSessionId) throw new Error("千问发送前任务身份不一致，未发送消息");
+      let task = await this.readTaskState();
+      if (!preserveDraft) {
+        await this.recoverDraft(undefined, this.taskGuard(task));
+        if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问恢复草稿后任务身份已变化，未发送消息");
+        task = await this.readTaskState();
+      }
+      if (expectedSessionId && task.chatId !== expectedSessionId) throw new Error("千问发送前任务身份不一致，未发送消息");
+      if (!task.chatId && !expectedBlankTaskToken) expectedBlankTaskToken = await this.blankTaskToken();
+      if (!task.chatId && !expectedBlankTaskToken) throw new Error("千问空白任务身份未确认，未发送消息");
+      const ready = await this.evaluate(`(() => { const input = ${visibleEditorExpression}; return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
-      const snapshot = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
+      const snapshot = await this.evaluate(`(() => {
+        if (!${this.taskGuard(task)}) throw new Error('千问读取消息前任务身份已变化');
+        return JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
+      })()`) as string;
       const before = JSON.parse(snapshot || "[]") as AssistantMessage[];
       const beforeIds = new Set(before.map((message) => message.id).filter((id): id is string => Boolean(id)));
       const focused = await this.evaluate(`(() => {
-        const element = document.querySelector(${JSON.stringify(inputSelector)});
+        const element = ${visibleEditorExpression};
         if (!element) return false;
         element.focus();
         return true;
       })()`);
       if (!focused) throw new Error("千问输入框未找到");
       stage = "向千问办公上传入站附件（任务尚未提交）";
-      const addedIds = attachments?.length ? await this.injectAttachments(attachments) : [];
+      const addedIds = attachments?.length ? await this.injectAttachments(attachments, this.taskGuard(task)) : [];
       stage = "向千问办公提交任务（尚未确认发送）";
       code = "QWEN_SUBMIT_FAILED";
       let submitUrl = "";
       let inserted = false;
       let submitAttempted = false;
       try {
+        signal?.throwIfAborted();
         submitUrl = String(await this.evaluate("location.href"));
+        await this.readTaskState();
+        if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交前任务身份不一致，未发送消息");
+        if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
         const readyToSubmit = `(() => {
-          const input = document.querySelector(${JSON.stringify(inputSelector)});
+          const input = ${visibleEditorExpression};
           const button = document.querySelector('button[aria-label="发送消息"]');
           const generating = document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
           return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
+            && ${this.taskGuard(task)}
+            && ${expectedBlankTaskToken ? `globalThis.__agentBridgeQwenBlankTask?.token === ${JSON.stringify(expectedBlankTaskToken)} && globalThis.__agentBridgeQwenBlankTask?.editor === input && document.querySelectorAll('[data-message-id]').length === 0` : "true"}
             && button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !generating);
         })()`;
+        signal?.throwIfAborted();
+        const refocused = await this.evaluate(`(() => {
+          if (!${this.taskGuard(task)}) return false;
+          const input = ${visibleEditorExpression};
+          if (input.innerText.trim()) return false;
+          input.focus();
+          return ${this.taskGuard(task)} && !input.innerText.trim();
+        })()`);
+        if (refocused !== true) throw new Error("千问插入前编辑器或任务身份已变化，未发送消息");
+        signal?.throwIfAborted();
         await this.cdp("Input.insertText", { text });
         inserted = true;
         // 只有复查确认尚未点击时才再试一次，不能重发提交结果未知的任务。
         for (let attempt = 0; attempt < 2; attempt++) {
           await this.waitFor(readyToSubmit, "千问发送按钮未就绪或输入校验失败，未发送消息");
+          await this.readTaskState();
+          if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交瞬间任务身份已变化，未发送消息");
+          signal?.throwIfAborted();
           submitAttempted = true;
           const sent = await this.evaluate(`(() => {
             if (!${readyToSubmit}) return false;
-            document.querySelector('button[aria-label="发送消息"]').click();
+            const reservation = ${expectedBlankTaskToken ? "globalThis.__agentBridgeQwenBlankTask" : "undefined"};
+            if (reservation) reservation.submitting = true;
+            try { document.querySelector('button[aria-label="发送消息"]').click(); }
+            finally { if (reservation) reservation.submitting = false; }
             return true;
           })()`);
           if (sent === true) break;
           submitAttempted = false;
           if (attempt === 1) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
         }
-        await this.waitFor(`(() => { const input = document.querySelector(${JSON.stringify(inputSelector)}); return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
+        await this.waitFor(`(() => { const input = ${visibleEditorExpression}; return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
       } catch (error) {
         // CDP 断开时清理也可能失败，保留最初的发送错误。
         if (inserted && !submitAttempted) {
-          try { await this.recoverDraft({ text, url: submitUrl }); } catch { /* 清理失败不能覆盖原错。 */ }
+          try { if (await this.evaluate(this.taskGuard(task)) === true) await this.recoverDraft({ text, url: submitUrl }, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
         }
-        try { await this.cleanupAttachments(addedIds); } catch { /* 清理失败不能覆盖原错。 */ }
+        try { await this.cleanupAttachments(addedIds, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
         throw error;
       }
-      const sessionUrl = String(await this.evaluate("location.href"));
+      const session = expectedBlankTaskToken ? await this.waitForAssignedTask(task, expectedBlankTaskToken) : await this.readTaskState();
+      const sessionUrl = session.url;
+      if (expectedBlankTaskToken) {
+        const bound = await this.evaluate(`(() => {
+          const reservation = globalThis.__agentBridgeQwenBlankTask;
+          if (reservation?.token !== ${JSON.stringify(expectedBlankTaskToken)} || !${this.taskGuard(session)} || ${session.editor} !== ${task.editor}) throw new Error('千问首轮空白页绑定已失效，任务可能已提交，请勿重复发送');
+          reservation.clear();
+          return ${JSON.stringify(session.chatId)};
+        })()`);
+        if (!bound || bound !== session.chatId) throw new Error("千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送");
+      } else if (session.chatId !== task.chatId || session.subChatId !== task.subChatId || session.editor !== task.editor || session.url !== task.url) {
+        throw new Error("千问提交后任务身份变化，任务可能已提交，请勿重复发送");
+      }
+      if (!session.chatId) throw new Error("千问首轮原生任务身份尚未确认，任务可能已提交，请勿重复发送");
       stage = "等待千问办公回复（任务已提交，桌面未被停止）";
       code = "QWEN_REPLY_FAILED";
       let previousReply = "";
@@ -308,12 +484,21 @@ export class QwenCdpClient implements QwenClient {
       let seenGenerating = false;
       let stoppedPolls = 0;
       const forwarded = new Set<string>();
+      const sessionGuard = this.taskGuard(session);
+      const verifySession = async () => {
+        await this.readTaskState();
+        if (await this.evaluate(sessionGuard) !== true) throw new Error("千问会话已切换，停止读取其他任务正文；原任务未被停止");
+      };
       let deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline || signal?.aborted) {
         // 上游取消不停止桌面生成；确认结束前保留插件队列。
         await wait(2_000);
         await this.restoreVisible();
-        const messagesJson = await this.evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })))`) as string;
+        await verifySession();
+        const messagesJson = await this.evaluate(`(() => {
+          if (!${sessionGuard}) throw new Error('千问会话已切换，停止读取其他任务正文');
+          return JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
+        })()`) as string;
         const messages = JSON.parse(messagesJson || "[]") as AssistantMessage[];
         const fresh = freshAssistantMessages(beforeIds, messages);
         const reply = fresh.at(-1)?.text.trim() ?? "";
@@ -322,19 +507,22 @@ export class QwenCdpClient implements QwenClient {
         previousReply = reply;
         if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("QWEN_REMOTE_ERROR：千问生成接口不可用；桌面仅返回通用错误，未提供服务端错误码；CDP 仍连接，未重启或重新提交任务");
         const generating = await this.evaluate(`Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]'))`);
+        await verifySession();
         seenGenerating ||= generating === true;
         stoppedPolls = seenGenerating && generating === false ? stoppedPolls + 1 : 0;
         if (signal?.aborted && !reply && stoppedPolls >= 2 && messages.some(message => message.id && !beforeIds.has(message.id))) {
-          const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl);
-          if (attachments.length) return { text: "", sessionId: new URL(sessionUrl).searchParams.get("chat") ?? undefined, attachments };
+          const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl, sessionGuard);
+          await verifySession();
+          if (attachments.length) return { text: "", sessionId: session.chatId, attachments };
           code = "QWEN_REQUEST_CANCELLED";
           throw new Error("请求已取消，已确认本轮桌面生成结束，未返回正文或附件");
         }
         if (!generating && (expectedReply ? isQwenHeartbeatReplyComplete(reply, expectedReply) && stablePolls >= 1 : reply && stablePolls >= 3)) {
           stage = "读取千问办公已完成任务的产物（尚未上传 AUN FS）";
           code = "QWEN_ARTIFACT_READ_FAILED";
-          const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl);
-          const sessionId = new URL(sessionUrl).searchParams.get("chat") ?? undefined;
+          const attachments = expectedReply ? [] : await this.readArtifacts(beforeIds, sessionUrl, sessionGuard);
+          await verifySession();
+          const sessionId = session.chatId;
           return { text: reply, ...(sessionId ? { sessionId } : {}), ...(attachments.length ? { attachments } : {}) };
         }
         if (onMessage && generating && reply && stablePolls >= 1 && !forwarded.has(reply) && !isQwenApiUnavailableReply(reply)) {
@@ -342,7 +530,7 @@ export class QwenCdpClient implements QwenClient {
           forwarded.add(reply);
         }
       }
-      const permission = await this.permissionStatus(sessionUrl);
+      const permission = await this.permissionStatus(sessionUrl, session.chatId);
       throw new Error(permission ?? `QWEN_REPLY_TIMEOUT：千问办公 UI 超时未返回回复（已等待 ${Math.round(timeoutMs / 1000)} 秒）；桌面任务未被停止`);
     } catch (error) {
       if (error instanceof AgentOperationError) throw error;
@@ -350,10 +538,10 @@ export class QwenCdpClient implements QwenClient {
     }
   }
 
-  private async permissionStatus(sessionUrl: string): Promise<string | undefined> {
+  private async permissionStatus(sessionUrl: string, verifiedSessionId?: string | null): Promise<string | undefined> {
     try {
       if (await this.evaluate("typeof window !== 'undefined' && Boolean(window.electronTRPC)") !== true) return;
-      const chatId = new URL(sessionUrl).searchParams.get("chat");
+      const chatId = verifiedSessionId || new URL(sessionUrl).searchParams.get("chat");
       if (!chatId) return;
       const response = await this.trpc("agent.getAllStreamingStates", "query", {}) as { result?: { data?: { json?: unknown } } };
       const states = response.result?.data?.json;
@@ -371,7 +559,7 @@ export class QwenCdpClient implements QwenClient {
     return;
   }
 
-  private async injectAttachments(items: readonly AgentAttachment[]): Promise<string[]> {
+  private async injectAttachments(items: readonly AgentAttachment[], taskGuard = "true"): Promise<string[]> {
     const files = items.map(item => {
       const original = attachmentFilename(item.filename);
       const dot = original.lastIndexOf(".");
@@ -380,7 +568,8 @@ export class QwenCdpClient implements QwenClient {
       return { filename, contentType: item.contentType, data: Buffer.from(item.data).toString("base64") };
     });
     const result = await this.evaluate(`(async () => {
-      const editor = document.querySelector(${JSON.stringify(inputSelector)});
+      if (!${taskGuard}) throw new Error('千问附件上传前任务身份已变化');
+      const editor = ${visibleEditorExpression};
       if (!editor) throw new Error('千问附件输入框未找到');
       const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
       let props;
@@ -391,7 +580,8 @@ export class QwenCdpClient implements QwenClient {
       const existing = [...(props.files ?? []), ...(props.images ?? []), ...(props.slashAddedFiles ?? [])];
       if (existing.length) throw new Error('千问输入框已有附件，未发送消息');
       const cleanupAdded = (ids, names = []) => {
-        const currentEditor = document.querySelector(${JSON.stringify(inputSelector)});
+        if (!${taskGuard}) return;
+        const currentEditor = ${visibleEditorExpression};
         const currentKey = Object.keys(currentEditor ?? {}).find(key => key.startsWith('__reactFiber'));
         let current;
         for (let fiber = currentKey && currentEditor ? currentEditor[currentKey] : null; fiber; fiber = fiber.return) {
@@ -412,6 +602,7 @@ export class QwenCdpClient implements QwenClient {
         try { cleanupAdded([], files.map(file => file.name)); } catch { /* 保留原生上传错误。 */ }
         throw error;
       }
+      if (!${taskGuard}) throw new Error('千问附件上传期间任务身份已变化');
       const added = [...(uploaded?.images ?? []), ...(uploaded?.files ?? [])];
       const ids = added.map(item => item.id).filter(id => typeof id === 'string');
       if (added.length !== files.length || ids.length !== files.length || added.some(item => item.isLoading)) {
@@ -424,10 +615,11 @@ export class QwenCdpClient implements QwenClient {
     return result as string[];
   }
 
-  private async cleanupAttachments(ids: readonly string[]): Promise<void> {
+  private async cleanupAttachments(ids: readonly string[], taskGuard = "true"): Promise<void> {
     if (!ids.length) return;
     await this.evaluate(`(() => {
-      const editor = document.querySelector(${JSON.stringify(inputSelector)}); if (!editor) return;
+      if (!${taskGuard}) return;
+      const editor = ${visibleEditorExpression}; if (!editor) return;
       const key = Object.keys(editor).find(key => key.startsWith('__reactFiber')); const ids = ${JSON.stringify(ids)};
       for (let fiber = editor[key]; fiber; fiber = fiber.return) {
         const props = fiber.memoizedProps; if (typeof props?.onAddAttachments !== 'function') continue;
@@ -438,9 +630,9 @@ export class QwenCdpClient implements QwenClient {
     })()`);
   }
 
-  private async readArtifacts(beforeIds: ReadonlySet<string>, sessionUrl: string): Promise<AgentAttachment[]> {
+  private async readArtifacts(beforeIds: ReadonlySet<string>, sessionUrl: string, taskGuard = "true"): Promise<AgentAttachment[]> {
     const collectArtifacts = `(() => {
-      if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+      if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])}); const files = [];
       for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
@@ -457,7 +649,7 @@ export class QwenCdpClient implements QwenClient {
     })()`;
     // 工具区域由 React 异步展开，点击和读取必须分开执行。
     await this.evaluate(`(() => {
-      if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+      if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])});
       for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
@@ -470,7 +662,7 @@ export class QwenCdpClient implements QwenClient {
     })()`);
     let encoded = "[]";
     for (let attempt = 0; attempt < 12; attempt++) {
-      encoded = String(await this.evaluateArtifactResult(collectArtifacts, sessionUrl) ?? "[]");
+      encoded = String(await this.evaluateArtifactResult(collectArtifacts, sessionUrl, taskGuard) ?? "[]");
       if (encoded !== "[]") break;
       await wait(250);
     }
@@ -482,7 +674,7 @@ export class QwenCdpClient implements QwenClient {
     const attachments: AgentAttachment[] = dataImages.map((item) => ({ kind: "image", data: item.image!.data, filename: attachmentFilename(item.filename || `qwen-${randomUUID()}.jpg`), contentType: item.image!.contentType }));
     if (!addresses.length) { validateAttachments(attachments); return attachments; }
     const downloaded = await this.evaluateArtifactResult(`(async () => {
-      if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+      if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
       const urls = ${JSON.stringify(addresses)}; const result = []; let total = 0;
       for (const url of urls) {
         const response = await fetch(url); if (!response.ok || !response.body) continue;
@@ -494,7 +686,7 @@ export class QwenCdpClient implements QwenClient {
         result.push({ url, data: btoa(binary), contentType: response.headers.get('content-type')?.split(';')[0] || '' });
       }
       return result;
-    })()`, sessionUrl) as Array<{ url: string; data: string; contentType: string }>;
+    })()`, sessionUrl, taskGuard) as Array<{ url: string; data: string; contentType: string }>;
     for (const item of downloaded) {
       const data = new Uint8Array(Buffer.from(item.data, "base64"));
       const contentType = detectImageContentType(data);
@@ -513,12 +705,12 @@ export class QwenCdpClient implements QwenClient {
   }
 
   /** 将页面结果留在本轮临时缓存，避免图片或视频超过 CDP 单条响应上限。 */
-  private async evaluateArtifactResult(expression: string, sessionUrl: string): Promise<unknown> {
+  private async evaluateArtifactResult(expression: string, sessionUrl: string, taskGuard = "true"): Promise<unknown> {
     const cacheKey = `__mab_qwen_artifacts_${randomUUID()}`;
     const maxLength = Math.ceil(MAX_TOTAL_ATTACHMENT_BYTES / 3) * 4 + 1_048_576;
     try {
       const length = await this.evaluate(`(async () => {
-        if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+        if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
         const encoded = JSON.stringify(await (${expression}));
         if (typeof encoded !== 'string' || encoded.length > ${maxLength}) throw new Error('千问附件结果过大或无效');
         window[${JSON.stringify(cacheKey)}] = encoded;
@@ -529,7 +721,7 @@ export class QwenCdpClient implements QwenClient {
       for (let offset = 0; offset < length; offset += 262_144) {
         const end = Math.min(offset + 262_144, length);
         const part = await this.evaluate(`(() => {
-          if (location.href !== ${JSON.stringify(sessionUrl)}) throw new Error('千问会话已切换，停止采集附件');
+          if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
           return window[${JSON.stringify(cacheKey)}]?.slice(${offset}, ${end});
         })()`);
         if (typeof part !== "string" || part.length !== end - offset) throw new Error("千问附件分块读取不完整");
@@ -570,8 +762,8 @@ export class QwenCdpClient implements QwenClient {
     })()`);
   }
 
-  private recoverDraft(expected?: { text: string; url: string }): Promise<void> {
-    return recoverCdpDraft(this.evaluate.bind(this), inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir, expected);
+  private recoverDraft(expected?: { text: string; url: string }, taskGuard = "true"): Promise<void> {
+    return recoverCdpDraft(expression => this.evaluate(`(() => { if (!${taskGuard}) throw new Error('千问草稿恢复期间任务身份已变化'); return (${expression}); })()`.replaceAll(`document.querySelector(${JSON.stringify(inputSelector)})`, visibleEditorExpression)), inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir, expected);
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {
@@ -619,17 +811,48 @@ export class QwenCdpClient implements QwenClient {
 
   /** 仅开放已核实的会话历史只读查询，不允许从历史 provider 调用 mutation。 */
   async queryHistory(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown> {
-    const result = await this.trpc(path, "query", input);
-    const envelope = result as { result?: { type?: string; data?: { json?: unknown }; error?: { json?: { message?: string } } } };
-    if (envelope?.result?.type === "data") return envelope.result.data?.json;
-    throw new Error(envelope?.result?.error?.json?.message ?? `千问历史查询 ${path} 失败`);
+    const scope = await (this.historyIdentityScope ??= this.readHistoryIdentityScope());
+    const result = this.historyResult(await this.trpc(path, "query", { ...input, expectedScope: scope }), path);
+    const checked = this.historyResult(await this.trpc("auth.checkLocalIdentityScope", "query", { scope }), "auth.checkLocalIdentityScope") as { valid?: unknown } | undefined;
+    if (checked?.valid !== true) throw new Error("千问历史查询后身份校验失败，未返回任务内容");
+    return result;
+  }
+
+  private async readHistoryIdentityScope(): Promise<LocalIdentityScope> {
+    const status = this.historyResult(await this.trpc("auth.getLocalIdentityStatus", "query", {}), "auth.getLocalIdentityStatus") as { state?: unknown; scope?: Partial<LocalIdentityScope>; validUntil?: unknown } | undefined;
+    const scope = status?.scope;
+    if (status?.state !== "active" || typeof status.validUntil !== "number" || !Number.isFinite(status.validUntil) || status.validUntil <= Date.now()
+      || !scope || typeof scope.identityKey !== "string" || !scope.identityKey || scope.identityKey.length > 4096
+      || !Number.isSafeInteger(scope.identityVersion) || scope.identityVersion! < 0
+      || typeof scope.activationId !== "string" || !scope.activationId || scope.activationId.length > 256) {
+      throw new Error("千问本地身份不可用或已过期，请在千问桌面确认登录和身份后重载插件重试");
+    }
+    // 与原生渲染器一致，绑定当前身份；身份切换后由主进程拒绝，不改用新身份重试。
+    return { identityKey: scope.identityKey, identityVersion: scope.identityVersion!, activationId: scope.activationId };
+  }
+
+  private historyResult(value: unknown, path: string): unknown {
+    const envelope = value as { error?: { json?: { message?: unknown } }; result?: { type?: string; data?: { json?: unknown }; error?: { json?: { message?: unknown } } } } | undefined;
+    const error = envelope?.error ?? envelope?.result?.error;
+    if (error) {
+      const reason = typeof error.json?.message === "string" ? error.json.message : "原生接口未提供具体原因";
+      if (reason === "IDENTITY_SCOPE_STALE") throw new Error("千问本地身份上下文已变化，请在千问桌面确认当前身份并重载插件后重试（IDENTITY_SCOPE_STALE）");
+      if (reason.startsWith("IDENTITY_")) throw new Error(`千问本地身份不可用，请在千问桌面确认登录和访问权限后重试（${reason}）`);
+      throw new Error(`千问历史只读查询 ${path} 失败：${reason}`);
+    }
+    if (envelope?.result?.type === "data" && envelope.result.data && Object.hasOwn(envelope.result.data, "json")) return envelope.result.data.json;
+    throw new Error(`千问历史只读查询 ${path} 未返回有效数据`);
   }
 
   private async waitFor(expression: string, message: string): Promise<void> {
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
-      await this.restoreVisible();
-      if (await this.evaluate(expression)) return;
+      try {
+        await this.restoreVisible();
+        if (await this.evaluate(expression)) return;
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes("千问可见编辑器不唯一")) throw error;
+      }
       await wait(200);
     }
     throw new Error(message);
@@ -639,7 +862,7 @@ export class QwenCdpClient implements QwenClient {
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
       await this.restoreVisible();
-      if (await this.evaluate(`Boolean(document.querySelector(${JSON.stringify(inputSelector)}))`)) return;
+      if (await this.evaluate(`(() => { try { return Boolean(${visibleEditorExpression}); } catch { return false; } })()`)) return;
       await wait(200);
     }
     throw new Error("千问办公等待输入框就绪超时（任务尚未提交）");

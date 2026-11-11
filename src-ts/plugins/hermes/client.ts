@@ -1,4 +1,5 @@
 import type { AgentAttachment } from "../../agent";
+import type { SessionHistoryPage, SessionHistoryReadPage, SessionHistoryReadQuery } from "../../session-history";
 import { attachmentFilename, validateAttachments } from "../../attachments";
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
@@ -12,9 +13,13 @@ export interface HermesCompletion { sessionId: string; text: string }
 export interface HermesTransport {
   connect(): Promise<void>;
   close(): void;
-  createSession(title: string): Promise<string>;
+  createSession(title: string, signal?: AbortSignal): Promise<string>;
   resumeSession(sessionId: string): Promise<void>;
   complete(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<HermesCompletion>;
+  listSessions?(limit: number, signal?: AbortSignal): Promise<SessionHistoryPage>;
+  readSession?(query: SessionHistoryReadQuery, signal?: AbortSignal): Promise<SessionHistoryReadPage>;
+  selectSession?(sessionId: string, signal?: AbortSignal): Promise<{ sessionId: string; title: string }>;
+  completeSelected?(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal): Promise<HermesCompletion>;
 }
 
 export interface HermesGatewayClientOptions {
@@ -67,9 +72,9 @@ class PythonHermesTransport implements HermesTransport {
 
   close(): void { this.connectedState = false; for (const cancel of this.pending) cancel(); }
 
-  async createSession(title: string): Promise<string> {
+  async createSession(title: string, signal?: AbortSignal): Promise<string> {
     this.requireConnected();
-    const value = await this.run({ op: "create", title });
+    const value = await this.run({ op: "create", title }, signal);
     if (!value || typeof value.sessionId !== "string" || !value.sessionId) throw new Error("Hermes Gateway 未返回会话 ID");
     return value.sessionId;
   }
@@ -77,6 +82,26 @@ class PythonHermesTransport implements HermesTransport {
   async resumeSession(sessionId: string): Promise<void> {
     this.requireConnected();
     await this.run({ op: "resume", sessionId });
+  }
+
+  async listSessions(limit: number, signal?: AbortSignal): Promise<SessionHistoryPage> {
+    return (await this.run({ op: "recent", limit }, signal)).page as unknown as SessionHistoryPage;
+  }
+
+  async readSession(query: SessionHistoryReadQuery, signal?: AbortSignal): Promise<SessionHistoryReadPage> {
+    return (await this.run({ op: "read", ...query }, signal)).page as unknown as SessionHistoryReadPage;
+  }
+
+  async selectSession(sessionId: string, signal?: AbortSignal): Promise<{ sessionId: string; title: string }> {
+    const value = await this.run({ op: "select", sessionId }, signal);
+    if (value.sessionId !== sessionId || typeof value.title !== "string") throw new Error("Hermes 精确会话身份不一致");
+    return { sessionId, title: value.title };
+  }
+
+  async completeSelected(task: string, sessionId: string, timeoutMs = this.timeoutMs, signal?: AbortSignal): Promise<HermesCompletion> {
+    const value = await this.run({ op: "completeSelected", task, sessionId, timeoutMs }, signal, timeoutMs + 15_000);
+    if (value.sessionId !== sessionId || typeof value.text !== "string" || !value.text.trim()) throw new Error("Hermes 精确会话回复无效");
+    return { sessionId, text: value.text };
   }
 
   async complete(task: string, sessionId: string, timeoutMs = this.timeoutMs, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<HermesCompletion> {
@@ -138,9 +163,25 @@ export class HermesGatewayClient implements HermesTransport {
   connected(): boolean { return this.isConnected; }
   async connect(): Promise<void> { await this.transport.connect(); this.isConnected = true; }
   close(): void { this.transport.close(); this.isConnected = false; }
-  createSession(title: string): Promise<string> { return this.transport.createSession(title); }
+  createSession(title: string, signal?: AbortSignal): Promise<string> { return this.transport.createSession(title, signal); }
   resumeSession(sessionId: string): Promise<void> { return this.transport.resumeSession(sessionId); }
   complete(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal, attachments?: AgentAttachment[]): Promise<HermesCompletion> { return this.transport.complete(task, sessionId, timeoutMs, signal, attachments); }
+  listSessions(limit: number, signal?: AbortSignal): Promise<SessionHistoryPage> {
+    if (!this.transport.listSessions) return Promise.reject(new Error("Hermes 当前传输不支持原生任务目录"));
+    return this.transport.listSessions(limit, signal);
+  }
+  readSession(query: SessionHistoryReadQuery, signal?: AbortSignal): Promise<SessionHistoryReadPage> {
+    if (!this.transport.readSession) return Promise.reject(new Error("Hermes 当前传输不支持原生任务正文"));
+    return this.transport.readSession(query, signal);
+  }
+  selectSession(sessionId: string, signal?: AbortSignal): Promise<{ sessionId: string; title: string }> {
+    if (!this.transport.selectSession) return Promise.reject(new Error("Hermes 当前传输不支持精确任务选择"));
+    return this.transport.selectSession(sessionId, signal);
+  }
+  completeSelected(task: string, sessionId: string, timeoutMs?: number, signal?: AbortSignal): Promise<HermesCompletion> {
+    if (!this.transport.completeSelected) return Promise.reject(new Error("Hermes 当前传输不支持精确任务续聊"));
+    return this.transport.completeSelected(task, sessionId, timeoutMs, signal);
+  }
 }
 
 export function sessionTitle(task: string): string {

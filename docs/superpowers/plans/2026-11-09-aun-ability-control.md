@@ -15,7 +15,7 @@
 文件：`src-ts/plugins/aun/index.ts`、`tests-ts/aun-ability-confirmation.test.ts`；若需要独立纯函数，新增 `src-ts/plugins/aun/ability-control.ts`。
 
 - [x] 在既有 fixture 增加 AUN Owner 命令入口；用 `setActor(false)` 证明新流程不依赖浏览器会话。
-- [x] 先写并运行失败用例：`/ability list`、发布、撤销、待审批、批准、拒绝；兼容字符串正文和信封 `from`，回执保持原线程。
+- [x] 先写并运行失败用例：`/ability list`、发布、撤销、待审批、批准、拒绝和固定清单编号选择；兼容字符串正文和信封 `from`，回执保持原线程。
 - [x] 增加信封校验和 Provider 范围回归：不一致的发送者、收件者、非私聊或非文本不能执行；缺少配置 Owner 不自动认领；完整指纹不匹配不能批准。只使用普通合成事件，不生成利用代码。
 - [x] 从 HTTP handler 提取 `setPublishedAbilities(aid, paths, authorized)` 与 `decideAbilityOperation(key, fingerprint, approved, authorized, providerAid?)`，保留原执行前复核；原 HTTP wrapper 保持状态码与鉴权。
 - [x] 在普通消息规范化之前识别 `/ability`，调用共享方法，明确回执，不投递给模型；通知中直接附逐次批准/拒绝命令和完整请求。

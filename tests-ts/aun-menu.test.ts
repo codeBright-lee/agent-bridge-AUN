@@ -45,7 +45,7 @@ async function fixture(allowFrom = "") {
     } as any,
   };
   const plugin = new AunPlugin({ sdk, ingress: { async publish() { chats++; await onChat(); } } });
-  const activate = () => plugin.activate({ dataDir: root, config: { bindings: { [self]: "workbuddy" }, allow_from: allowFrom },
+  const activate = () => plugin.activate({ dataDir: root, config: { created_aids: [self], bindings: { [self]: "workbuddy" }, allow_from: allowFrom },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "完成" }),
     http: { register() {}, unregister() {} } } as any);
   await activate();

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SessionHistoryActivationPage, SessionHistoryPage, SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadPage, SessionHistoryReadQuery, SessionHistoryTurn, SessionHistoryUnsupported } from "../../session-history";
 import type { WorkbuddyClient } from "./cdp-client";
 
@@ -20,11 +20,13 @@ interface HistorySnapshot {
   sessionId: string;
   turns: SessionHistoryTurn[];
   missingReasons: string[];
+  fingerprint: string;
   readAt: string;
   offset: number;
   cursor?: string;
 }
 const unsupported = (reason: string): SessionHistoryUnsupported => ({ supported: false, reason });
+const snapshotFingerprint = (snapshot: { turns: SessionHistoryTurn[]; missingReasons: string[] }): string => createHash("sha256").update(JSON.stringify([snapshot.turns, snapshot.missingReasons])).digest("hex");
 
 export class WorkbuddySessionHistoryProvider implements SessionHistoryProvider {
   readonly scope: string;
@@ -63,7 +65,8 @@ export class WorkbuddySessionHistoryProvider implements SessionHistoryProvider {
       }
       if (await client.conversationId!() !== before) { this.listedSessions.clear(); return unsupported("WorkBuddy 读取任务目录期间已切换会话"); }
       const reasons = [this.limitation, "目录只覆盖当前已渲染的任务项。"];
-      return { supported: true, sessions, complete: false, missingReasons: reasons, readAt: new Date().toISOString() };
+      if (sessions.length > query.limit) reasons.push("当前页仅返回 limit 范围内的可见任务，暂无后续页。");
+      return { supported: true, sessions: sessions.slice(0, query.limit), complete: false, missingReasons: reasons, readAt: new Date().toISOString() };
     });
   }
 
@@ -82,11 +85,15 @@ export class WorkbuddySessionHistoryProvider implements SessionHistoryProvider {
       let state = this.snapshot;
       if (query.cursor !== undefined) {
         if (!state || state.sessionId !== before || !state.cursor || query.cursor !== state.cursor) return unsupported("WorkBuddy 历史游标无效或已过期");
+        this.snapshot = undefined;
+        const loaded = await this.loadedTurns(client, before);
+        if (!loaded.supported) return loaded;
+        if (snapshotFingerprint(loaded) !== state.fingerprint) return unsupported("WorkBuddy 历史正文快照已变化，请重新读取第一页");
       } else {
         this.snapshot = undefined;
         const loaded = await this.loadedTurns(client, before);
         if (!loaded.supported) return loaded;
-        state = { sessionId: before, turns: loaded.turns, missingReasons: loaded.missingReasons, readAt: loaded.readAt, offset: 0 };
+        state = { sessionId: before, turns: loaded.turns, missingReasons: loaded.missingReasons, fingerprint: snapshotFingerprint(loaded), readAt: loaded.readAt, offset: 0 };
       }
       if (await client.conversationId!() !== before) { this.snapshot = undefined; return unsupported("WorkBuddy 读取前后任务身份发生变化"); }
       const turns = state!.turns.slice(state!.offset, state!.offset + query.limit);

@@ -13,7 +13,7 @@ import { executeLearningCommand, parseLearningCommand } from "./learning-command
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.18-test.20261110.1",
+  version: "1.0.20",
   type: "agent" as const,
   displayName: "桌面AI管理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -242,6 +242,18 @@ function errorCode(error: unknown): string | undefined {
 function safeFailureMessage(error: unknown): string | undefined {
   // 只回显宿主定义的诊断，插件任意异常可能含提示正文、凭据或本地路径。
   const message = error instanceof Error ? error.message : "";
+  const cli = /^(?:插件“(Claude Code|Codex) CLI”无法调用，插件未就绪：|(Claude Code|Codex) CLI：)/.exec(message);
+  if (cli) {
+    const name = (cli[1] ?? cli[2]) === "Claude Code" ? "Claude" : "Codex";
+    const timeout = /CLI 调用超时（(\d{1,10})ms）/.exec(message);
+    if (cli[1]) {
+      const stage = /启动失败（(配置检查|版本检查|功能检查|会话恢复)）/.exec(message)?.[1] ?? "启动自检";
+      return `${name} CLI 插件未就绪：${stage}${timeout ? `超时（${timeout[1]}ms）` : "失败"}，请在插件管理中查看并重试启动`;
+    }
+    if (message.includes("CLI 模型调用超时")) return `${name} CLI 模型调用超时，请检查 CLI 登录、网络或权限审批`;
+    const exit = /CLI 退出码 (\d{1,10}|[A-Z][A-Z0-9_]{0,31})\b/.exec(message);
+    if (exit) return `${name} CLI 模型调用失败：${exit[0]}，请检查 CLI 登录、权限和网络`;
+  }
   if (/^模型(?:服务请求失败：HTTP \d{3}|服务不允许重定向|响应超过大小限制|响应不是有效的工具决策 JSON|响应格式无效|未返回有效回复|返回了空回复|工具调用次数超过限制|返回的工具调用无效)$/.test(message)) return message;
   if (/^(?:插件 [a-z0-9-]+ 未声明模型来源能力|模型来源插件 [a-z0-9-]+ 未安装)$/.test(message)) return message;
   if (/^(?:Claude|Codex) CLI 模型请求(?:必须是包含 responseSchema 的 JSON 对象|缺少有效 responseSchema)$/.test(message)) return message;

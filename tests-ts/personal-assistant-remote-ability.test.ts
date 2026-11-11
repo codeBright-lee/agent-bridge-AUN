@@ -221,6 +221,7 @@ test("规范 L3 中要求认证或确认的能力交由 Provider 判断", async 
       assert.equal(pending.status, "pending");
       assert.equal(pending.result, undefined);
       assert.equal((await fixtureValue.args()).filter((args) => args[0] === "msg").length, 1);
+      assert.equal(fixtureValue.portRequests.find(input => input.payload.ability_path === "status/read")?.payload.ttl, remoteConfirm ? 3600 : 30, "需要Owner审批的调用应保留1小时启动窗口");
     } finally { await fixtureValue.cleanup(); }
   }
 });

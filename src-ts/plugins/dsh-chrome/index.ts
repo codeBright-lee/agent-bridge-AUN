@@ -1,4 +1,3 @@
-import { createTaskAbility } from "../agent-task-ability";
 import { DshPlugin, dshManifest, type DshPluginOptions } from "../dsh";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -10,14 +9,14 @@ const dshUrl = "http://100.103.16.41:64220/";
 export const dshChromeManifest = {
   ...dshManifest,
   id: "dsh-chrome",
-  version: "1.0.6",
+  version: "1.0.7-test.20261110.1",
   displayName: "DSH Chrome",
   entry: "dist/src-ts/plugins/dsh-chrome/index.js",
   capabilities: ["chat", "health"],
 };
 
 export class DshChromePlugin extends DshPlugin {
-  override readonly abilities = [...createDshChromeAbilities(() => this.health()), createTaskAbility(request => this.handle(request))];
+  override readonly abilities = [...createDshChromeAbilities(() => this.health()), ...this.taskAbilities.abilities];
 
   constructor(options: DshPluginOptions = {}) {
     super({ ...options, pluginId: "dsh-chrome", defaultPort: 9232, pageUrlPrefix: dshUrl, manifest: dshChromeManifest, modelProvider: false, sessionHistory: false, autoStart: options.autoStart ?? true });

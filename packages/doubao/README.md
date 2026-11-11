@@ -42,4 +42,8 @@
 
 ## 远端任务 Ability
 
-声明 `agent/task/run`，参数为 `{"task":"需要执行的自然语言任务"}`，在独立新会话中调用现有大模型并返回 `text`。需在 AUN 中验证 Provider 的 Owner、勾选发布此能力，并逐次确认执行；升级不会自动公开。任务可能读写文件、使用工具或访问网络，按目标 Agent 的权限执行。当前 Ability 仅交付文字，图片和文件仍使用原有聊天附件入口；后端返回附件时会明确提示尚未交付。
+当前源码声明 `agent/task/run`、`agent/task/recent`、`agent/task/read`、`agent/task/switch` 和 `agent/task/new`。`run` 接受 `{"task":"需要执行的自然语言任务"}`，未选择任务时独立新建；选择后，同一 Provider 与已认证 Peer 的后续 `run` 定向续聊并返回 `text`、真实服务端 `sessionId`，重载清除选择。
+
+`recent` 和 `read` 使用原生只读历史；`read` 需先从 `recent` 获取目标快照，快照有效 120 秒。`switch` 验证精确历史 ID 后选择后续 `run` 的原生 `conversationId`，不改变桌面当前显示。`new` 不发送消息，返回 `doubao-pending:` 临时句柄，首轮成功后更新为服务端 ID；空白页变化会使句柄失效，缺少空白页身份验证接口的客户端会明确拒绝新建。
+
+需在 AUN 中验证 Provider 的 Owner、选择发布并逐次确认执行；升级不会自动公开。任务按目标 Agent 的权限执行，Ability 仅交付文字，附件会明确提示尚未交付。参数和契约见仓库[桌面 Agent Ability 使用说明](../../docs/desktop-agent-ability.md)。

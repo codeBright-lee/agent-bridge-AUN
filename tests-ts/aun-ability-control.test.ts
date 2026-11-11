@@ -12,8 +12,8 @@ const event = (extra: Record<string, unknown> = {}) => ({
   payload: { type: "text", text: command, thread_id: "话题一" }, ...extra,
 });
 
-test("Ability 管理解析四种无参数命令", () => {
-  for (const action of ["help", "list", "revoke", "pending"]) {
+test("Ability 管理解析无参数命令", () => {
+  for (const action of ["help", "list", "revoke", "pending", "grants"]) {
     assert.deepEqual(parseAbilityControl(`/ability ${action}`), { action });
   }
 });
@@ -39,6 +39,15 @@ test("Owner 可用精确确认或拒绝命令处理当前审批视图", () => {
   assert.deepEqual(parseAbilityControl("拒绝"), { action: "reject-view" });
   assert.deepEqual(parseAbilityControlMessage(event({ payload: { type: "text", text: "确认" } }), providerAid, ownerAid)?.command, { action: "confirm-view" });
   assert.deepEqual(parseAbilityControlMessage(event({ payload: { type: "text", text: "拒绝" } }), providerAid, ownerAid)?.command, { action: "reject-view" });
+});
+
+test("Owner 可使用持续授权措辞并按编号选择已展示清单", () => {
+  assert.deepEqual(parseAbilityControl("永久允许该 Peer 使用此能力"), { action: "grant-view", grantDurationMs: null });
+  assert.deepEqual(parseAbilityControl("允许该 Peer 使用此能力12小时"), { action: "grant-view", grantDurationMs: 43_200_000 });
+  assert.deepEqual(parseAbilityControl("1,2,4"), { action: "select-view", indexes: [1, 2, 4] });
+  assert.deepEqual(parseAbilityControl("1 2 4"), { action: "select-view", indexes: [1, 2, 4] });
+  assert.throws(() => parseAbilityControl("0"), /编号|格式/);
+  assert.throws(() => parseAbilityControl("1,1"), /重复/);
 });
 
 test("Ability 管理只接受单条完整命令和规定参数数量", () => {

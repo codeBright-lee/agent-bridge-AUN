@@ -3,9 +3,12 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
+import type { PluginAbility } from "../src-ts/plugin";
 
 const ids = ["hermes", "abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "dsh-chrome", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
 const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "dsh-chrome", "chatgpt"];
+const taskAbilityIds = [...abilityIds, "hermes"];
+const sharedTaskAbilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "hermes"];
 
 function assertPublicAbilityDefinition(value: unknown, label: string): void {
   assert.ok(value && typeof value === "object" && !Array.isArray(value), `${label} 必须导出能力定义`);
@@ -74,6 +77,33 @@ test("桌面插件的 npm 包和内置包都带有无本机敏感信息的 Abili
       await access(join(directory, "dist", "src-ts", "plugins", id, "ability", "generated", "index.js"));
       const module = load(artifact) as { readinessDefinition?: unknown };
       assertPublicAbilityDefinition(module.readinessDefinition, `${root}/${id}`);
+    }
+  }
+});
+
+test("移植任务管理能力的独立包和内置包均包含可加载的共享模块", async () => {
+  const load = createRequire(__filename);
+  for (const id of sharedTaskAbilityIds) {
+    for (const root of ["packages", "plugins"]) {
+      const artifact = join(process.cwd(), root, id, "dist", "src-ts", "plugins", "agent-task-abilities.js");
+      await access(artifact);
+      assert.doesNotThrow(() => load(artifact), `${root}/${id} 的共享任务能力模块及运行时依赖必须完整`);
+    }
+  }
+});
+
+test("桌面插件的发布产物注册任务管理能力并保留真实会话结果契约", async () => {
+  const load = createRequire(__filename);
+  for (const id of taskAbilityIds) {
+    for (const root of ["packages", "plugins"]) {
+      const directory = join(process.cwd(), root, id);
+      const manifest = JSON.parse(await readFile(join(directory, "plugin.json"), "utf8")) as { entry: string };
+      const plugin = new (load(join(directory, manifest.entry)).default)() as { abilities: PluginAbility[] };
+      assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"], `${root}/${id} 必须包含完整任务能力`);
+      const definition = plugin.abilities.find(ability => ability.definition.path === "agent/task/run")!.definition;
+      assert.equal(definition.contract_revision, "2");
+      assert.deepEqual(definition.result_schema.required, ["text", "sessionId"]);
+      assertPublicAbilityDefinition(definition, `${root}/${id} 的任务定义`);
     }
   }
 });
