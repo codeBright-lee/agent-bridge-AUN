@@ -242,7 +242,7 @@ function errorCode(error: unknown): string | undefined {
 function safeFailureMessage(error: unknown): string | undefined {
   // 只回显宿主定义的诊断，插件任意异常可能含提示正文、凭据或本地路径。
   const message = error instanceof Error ? error.message : "";
-  if (/^模型(?:服务请求失败：HTTP \d{3}|服务不允许重定向|响应超过大小限制|响应不是有效的工具决策 JSON|响应格式无效|未返回有效回复|返回了空回复|工具调用次数超过限制|返回的工具调用无效)$/.test(message)) return message;
+  if (/^模型(?:服务请求失败：HTTP \d{3}|服务不允许重定向|响应超过大小限制|响应不是有效的工具决策 JSON|响应格式无效|未返回有效回复|返回了空回复|返回的工具调用无效)$/.test(message)) return message;
   if (/^(?:插件 [a-z0-9-]+ 未声明模型来源能力|模型来源插件 [a-z0-9-]+ 未安装)$/.test(message)) return message;
   if (/^(?:Claude|Codex) CLI 模型请求(?:必须是包含 responseSchema 的 JSON 对象|缺少有效 responseSchema)$/.test(message)) return message;
   const unavailable = /^模型来源插件“[^”\r\n]{1,64}”未就绪：([\s\S]+)$/.exec(message);

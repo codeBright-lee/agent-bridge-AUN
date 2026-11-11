@@ -415,14 +415,21 @@ test("未配置模型时仍可启动并执行显式管理转发", async () => {
   await plugin.deactivate("stop");
 });
 
-test("拒绝超过八次的模型工具调用且不执行其中的操作", async () => {
+test("允许模型累计执行超过八次工具调用", async () => {
   let executed = 0;
-  const tools = Array.from({ length: 9 }, (_, index) => ({ id: `call-${index}`, type: "function", function: { name: "agents_list", arguments: "{}" } }));
-  const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", tool_calls: tools } }] }), { status: 200 }) });
+  let round = 0;
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => {
+    round++;
+    const message = round <= 2
+      ? { role: "assistant", tool_calls: Array.from({ length: round === 1 ? 5 : 4 }, (_, index) => ({ id: `call-${round}-${index}`, type: "function", function: { name: "agents_list", arguments: "{}" } })) }
+      : { role: "assistant", content: "查询完成", tool_calls: [] };
+    return new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });
+  } });
   await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
   const result = await plugin.handle({ task: "查询能力", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
-  assert.match(result.text, /个人助理请求失败/);
-  assert.equal(executed, 0);
+  assert.equal(result.text, "查询完成");
+  assert.equal(executed, 9);
+  assert.equal(round, 3);
 });
 
 test("拒绝重复工具 ID 和无效工具参数", async () => {
@@ -478,16 +485,17 @@ test("隐藏 HTTP 错误和超过 1 MiB 的响应", async () => {
   }
 });
 
-test("工具调用循环最多请求六轮", async () => {
+test("模型工具调用超过六轮后仍继续直到返回最终文本", async () => {
   let calls = 0;
   const plugin = new PersonalAssistantPlugin({ fetch: async () => {
     calls++;
+    if (calls === 8) return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "查询完成", tool_calls: [] } }] }), { status: 200 });
     return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", tool_calls: [{ id: `call-${calls}`, type: "function", function: { name: "agents_list", arguments: "{}" } }] } }] }), { status: 200 });
   } });
   await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
   const result = await plugin.handle({ task: "列出 Agent", management } as never);
-  assert.match(result.text, /个人助理请求失败/);
-  assert.equal(calls, 6);
+  assert.equal(result.text, "查询完成");
+  assert.equal(calls, 8);
 });
 
 test("模型请求超时后不再继续", async () => {
