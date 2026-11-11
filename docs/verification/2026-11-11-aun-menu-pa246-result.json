@@ -1,0 +1,55 @@
+{
+  "sourceCommit": "2505f34163b8aeef7b900fd31477b6a7d8212659",
+  "installed": {
+    "version": "1.0.55-test.20261111.1",
+    "status": "ready",
+    "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+    "dependencies": {
+      "ajv": "8.20.0",
+      "yaml": "2.9.1",
+      "@agentunion/fastaun": "0.5.31"
+    },
+    "bindingsUnchanged": true,
+    "policyPresent": false,
+    "checkedAt": "2026-11-11T11:32:39.4385632Z"
+  },
+  "grantAttempt": {
+    "self": "pa246.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "sourceCommit": "2505f34163b8aeef7b900fd31477b6a7d8212659",
+    "startedAt": "2026-11-11T11:29:55.462Z",
+    "checks": [],
+    "requests": [],
+    "ok": false,
+    "error": {
+      "code": "ERR_ASSERTION",
+      "message": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'unbound'\n- 'consensus'\n"
+    },
+    "finishedAt": "2026-11-11T11:29:57.939Z"
+  },
+  "unboundReplies": {
+    "ok": true,
+    "reason": "pa246 未绑定 Owner，正确拒绝菜单授权",
+    "requests": [
+      {
+        "id": "pa246-unbound-0fd827d4-6235-4c42-982f-800d04a51148",
+        "sdkVersion": "0.5.31",
+        "from": "pa246.agentid.cn",
+        "encrypted": true,
+        "code": "NOT_ALLOWED",
+        "processing_ms": 273
+      },
+      {
+        "id": "pa246-unbound-a23da60f-ded8-45b7-aa19-ab5d330b47bf",
+        "sdkVersion": "0.5.16",
+        "from": "pa246.agentid.cn",
+        "encrypted": true,
+        "code": "NOT_ALLOWED",
+        "processing_ms": 134
+      }
+    ],
+    "finishedAt": "2026-11-11T11:32:15.294Z"
+  },
+  "completed": false,
+  "pending": "需要用户指定 pa246 应绑定的 Owner AID，再执行归属修复和成功授权闭环；手机 UI 未验收"
+}
