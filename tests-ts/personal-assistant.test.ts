@@ -521,6 +521,38 @@ test("插件模型的无效 JSON 决策在执行任一工具前被拒绝", async
   assert.equal(executed, 0);
 });
 
+test("插件模型重复误报宿主工具不存在时停止纠正并返回具体阶段", async () => {
+  let rounds = 0, executed = 0;
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "claude-cli", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => ({ text: JSON.stringify(++rounds === 1
+    ? { role: "assistant", content: null, tool_calls: [{ id: "list", type: "function", function: { name: "agents_list", arguments: "{}" } }] }
+    : { role: "assistant", content: "Error: No such tool available: ability_request_get", tool_calls: [] }) }) } as never);
+  try {
+    const result = await plugin.handle({ task: "查询", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
+    assert.match(result.text, /PA_MODEL_TOOL_ROUTING_FAILED/);
+    assert.match(result.text, /模型工具路由/);
+    assert.equal(rounds, 3);
+    assert.equal(executed, 1);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("插件模型纠正后更换调用 ID 也不能再次派发业务", async () => {
+  let rounds = 0, executed = 0;
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "claude-cli", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => {
+    rounds++;
+    return { text: JSON.stringify(rounds === 2 ? { role: "assistant", content: "Error: No such tool available: ability_request_get", tool_calls: [] }
+      : rounds <= 3 ? { role: "assistant", content: null, tool_calls: [{ id: `execute-${rounds}`, type: "function", function: { name: "agents_call", arguments: JSON.stringify({ id: "workbuddy", task: "生成文件" }) } }] }
+      : { role: "assistant", content: "完成", tool_calls: [] }) };
+  } } as never);
+  try {
+    const result = await plugin.handle({ task: "生成文件", management: { ...management, callAgent: async () => { executed++; return { text: "已发送" }; } } } as never);
+    assert.match(result.text, /PA_MODEL_TOOL_ROUTING_FAILED/);
+    assert.equal(rounds, 3);
+    assert.equal(executed, 1);
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("来源异常不能借任意错误文字回显用户正文，保留底层错误码", async () => {
   const logs: unknown[] = [];
   const plugin = new PersonalAssistantPlugin();

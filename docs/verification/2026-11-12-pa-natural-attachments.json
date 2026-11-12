@@ -48,5 +48,55 @@
     "readOnlyDiscoveryRequests": 1,
     "attachmentCollectedInPersistedToolHistory": true,
     "scope": "原图片任务已完成；通过自然语言查询原请求恢复附件，不重复生成图片。"
+  },
+  "documentRecovery": {
+    "ok": true,
+    "mocked": false,
+    "verifiedAt": "2026-11-12T12:17:33.369720+00:00",
+    "sourceCommit": "efaafbe1589e252ab614cbca7cf1f3e97470061a",
+    "versions": {
+      "aun": "1.0.63",
+      "personal-assistant": "1.0.28",
+      "claude-cli": "1.0.7"
+    },
+    "peer": "devproj.agentid.cn",
+    "pa": "pa246.agentid.cn",
+    "providerAid": "workbuddy246.agentid.cn",
+    "thread": "pa-natural-ability-026b97eb-65fd-4f4d-9b46-da02a74da6e5",
+    "originalRequestId": "c-ab9f35ef-dfc9-443b-bcf2-14758906a40c",
+    "originalOperationId": "op-629b5eff-8e2c-4146-afdf-e4a3dccc9794",
+    "abilityPath": "agent/document/generate",
+    "originalReference": {
+      "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "filename": "pa-natural-document.docx",
+      "object_key": "shared/09fbbe17-c4d3-4b58-ab49-c8d64a597b33/pa-natural-document.docx",
+      "owner_aid": "workbuddy246.agentid.cn",
+      "sha256": "3ad84d44f1d9996328012359bf01ced456efb873f63e1033ecd344420c5529ad",
+      "size_bytes": 2568
+    },
+    "finalReferences": [
+      {
+        "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "filename": "pa-natural-document.docx",
+        "object_key": "shared/53499c86-970b-408c-a3db-f957f87adf45/pa-natural-document.docx",
+        "owner_aid": "pa246.agentid.cn",
+        "sha256": "3ad84d44f1d9996328012359bf01ced456efb873f63e1033ecd344420c5529ad",
+        "size_bytes": 2568
+      }
+    ],
+    "downloads": [
+      {
+        "filename": "pa-natural-document.docx",
+        "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "sizeBytes": 2568,
+        "sha256": "3ad84d44f1d9996328012359bf01ced456efb873f63e1033ecd344420c5529ad"
+      }
+    ],
+    "allFinalRepliesEncrypted": true,
+    "newBusinessRequests": 0,
+    "attachmentCollectedInPersistedToolHistory": true,
+    "validDocx": true,
+    "documentText": "PA_NATURAL_DOCUMENT_1794484669136",
+    "scope": "原 Word 任务已完成；首次模型误用宿主工具未交付；自然语言查询原请求成功取回文件，没有重复生成。"
   }
 }

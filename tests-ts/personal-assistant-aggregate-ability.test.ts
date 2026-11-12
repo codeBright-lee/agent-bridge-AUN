@@ -115,6 +115,38 @@ test("附件读取失败保留原业务结果，查询原请求可重试而不�
   assert.equal(f.sent.filter(item => item.payload.ability_path === contract.path).length, 1);
 });
 
+test("插件模型误用宿主原生工具时纠正一次并查询原任务，不重复生成文件", async t => {
+  const f = await fixture(t);
+  const attachment = { kind: "file" as const, filename: "报告.txt", contentType: "text/plain", data: Buffer.from("已生成的文件") };
+  const query = f.peerMessaging.query;
+  f.peerMessaging.query = async input => ({ ...await query(input), ...(input.attachmentOutput ? { attachments: [attachment] } : {}) });
+  let round = 0, requestId = "", saved: any[] = [];
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ dataDir: f.options.dataDir, config: { modelProvider: "plugin", modelPlugin: "claude-cli", selfAid, allowedPeers: [], allowedAgents: [] }, readAunFile: f.readAunFile, aunPeerMessaging: f.peerMessaging, listAunBindings: f.options.listBindings, callModelProvider: async (_id: string, request: any) => {
+    const { messages } = JSON.parse(request.prompt); round++;
+    let message: any = { role: "assistant", content: "完成", tool_calls: [] };
+    if (round === 1) message.tool_calls = [{ id: "generate", type: "function", function: { name: "ability_call", arguments: JSON.stringify({ providerAid: localAid, path: contract.path, definition_id: contract.definition_id, params: { task: "生成文件" } }) } }];
+    if (round === 2) { requestId = JSON.parse(messages.at(-1).content).requestId; message.content = "Error: No such tool available: ability_request_get"; }
+    if (round === 3) {
+      assert.match(messages[0].content, /宿主.*tool_calls/);
+      assert.match(messages[0].content, /原请求.*不要重新/);
+      f.complete();
+      message.tool_calls = [{ id: "query-original", type: "function", function: { name: "ability_request_get", arguments: JSON.stringify({ providerAid: localAid, requestId }) } }];
+    }
+    assert.ok(round <= 4);
+    return { text: JSON.stringify(message) };
+  } } as never);
+  (plugin as any).client.config.sessionMemory = { load: async () => [], save: async (_id: string, messages: any[]) => { saved = messages; } };
+  t.after(() => plugin.deactivate("stop"));
+  const response = await plugin.handle({ task: "生成文件", sessionId: "correction-session", management: { getCaller: async () => ({ channel: "aun", peerId: invocation.callerAid! }) } } as never);
+  assert.equal(round, 4);
+  assert.deepEqual(response.attachments, [attachment]);
+  assert.equal(f.sent.filter(item => item.payload.ability_path === contract.path).length, 1);
+  assert.ok(saved.length > 0);
+  assert.equal(saved.some(message => message.role === "system"), false);
+  assert.ok(JSON.stringify(saved).includes(requestId));
+});
+
 test("聚合目录动态汇总本机与跨机 Provider，去重并隔离单个发现失败", async t => {
   const f = await fixture(t);
   const result = await f.call("agent/ability/list", {}) as any;
