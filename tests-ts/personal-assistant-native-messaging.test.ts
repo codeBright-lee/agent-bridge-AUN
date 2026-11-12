@@ -38,10 +38,47 @@ test("原生 Ability 先聚合 Discover 再定向唯一 device，兼容 succeede
   assert.deepEqual(result.result, { online: true });
   assert.equal(f.sends.length, 2);
   assert.equal(f.sends[0].payload.ability_path, "protocol/discover");
-  assert.deepEqual(f.sends[0].payload.params, { spec_version: "aid-ability/2", window_seconds: 5 });
+  assert.deepEqual(f.sends[0].payload.params, { spec_version: "aid-ability/2", window_seconds: 30 });
+  assert.equal(f.sends[0].payload.ttl, 30);
+  assert.equal(f.sends[0].waitMs, 30_000);
   assert.equal(f.sends[0].targetDeviceId, undefined);
   assert.equal(f.sends[1].targetDeviceId, "device-one");
   assert.ok(Number.isSafeInteger(f.sends[1].payload.sent_at));
+});
+
+test("只读发现发送失败后清除未落账请求，下次重新发现而不查询无效 ID", async () => {
+  const f = fixture();
+  const send = f.peerMessaging.send;
+  let first = true;
+  f.peerMessaging.send = async input => {
+    if (first) { first = false; throw new Error("AUN 请求已超过 TTL"); }
+    return send(input);
+  };
+  await assert.rejects(f.client.call("provider.agentid.cn", entry.path, {}), /TTL/);
+  assert.equal((await f.client.call("provider.agentid.cn", entry.path, {})).status, "completed");
+  assert.equal(f.sends.length, 2);
+});
+
+test("只读发现记录丢失时重新发现，业务调用只发送一次", async () => {
+  const f = fixture();
+  const send = f.peerMessaging.send;
+  let first = true;
+  f.peerMessaging.send = async input => {
+    const record = await send(input);
+    if (first) { first = false; record.status = "pending"; }
+    return record;
+  };
+  const pending = await f.client.call("provider.agentid.cn", entry.path, {});
+  assert.equal(pending.phase, "discover");
+  f.records.delete(pending.requestId!);
+  const query = f.peerMessaging.query;
+  f.peerMessaging.query = async input => {
+    if (!f.records.has(input.requestId)) throw new Error("本地 AUN 请求不存在或不属于该对端");
+    return query(input);
+  };
+  assert.equal((await f.client.call("provider.agentid.cn", entry.path, {})).status, "completed");
+  assert.equal(f.sends.filter(input => input.payload.ability_path === "protocol/discover").length, 2);
+  assert.equal(f.sends.filter(input => input.payload.ability_path === entry.path).length, 1);
 });
 
 test("多设备同契约不广播业务调用，无设备同样拒绝", async () => {

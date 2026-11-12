@@ -171,15 +171,29 @@ export class RemoteAbilityClient {
     const messaging = this.messaging();
     const existingId = this.deviceDiscoveries.get(providerAid);
     let requestId = existingId;
-    let record: AunPeerMessageRecord;
-    if (existingId) record = await abortable(messaging.query({ selfAid: this.selfAid, peerAid: providerAid, requestId: existingId }), signal);
-    else {
-      const callId = `c-${randomUUID()}`;
-      requestId = callId;
-      const payload = { type: "ability", role: "call", call_id: callId, operation_id: `op-${randomUUID()}`, ability_path: "protocol/discover", params: { spec_version: "aid-ability/2", window_seconds: 5 }, sent_at: Date.now(), ttl: 5, async: false };
-      this.deviceDiscoveries.set(providerAid, callId);
-      record = await abortable(messaging.send({ selfAid: this.selfAid, peerAid: providerAid, payload, waitMs: Math.min(this.timeoutMs, 5000) }), signal);
+    let record: AunPeerMessageRecord | undefined;
+    try {
+      if (existingId) {
+        try { record = await abortable(messaging.query({ selfAid: this.selfAid, peerAid: providerAid, requestId: existingId }), signal); }
+        catch (error) {
+          if (!(error instanceof Error) || error.message !== "本地 AUN 请求不存在或不属于该对端") throw error;
+          this.deviceDiscoveries.delete(providerAid);
+          requestId = undefined;
+        }
+      }
+      if (!requestId) {
+        const callId = `c-${randomUUID()}`;
+        requestId = callId;
+        const windowSeconds = Math.max(1, Math.min(30, Math.ceil(this.timeoutMs / 1000)));
+        const payload = { type: "ability", role: "call", call_id: callId, operation_id: `op-${randomUUID()}`, ability_path: "protocol/discover", params: { spec_version: "aid-ability/2", window_seconds: windowSeconds }, sent_at: Date.now(), ttl: windowSeconds, async: false };
+        this.deviceDiscoveries.set(providerAid, callId);
+        record = await abortable(messaging.send({ selfAid: this.selfAid, peerAid: providerAid, payload, waitMs: Math.min(this.timeoutMs, windowSeconds * 1000) }), signal);
+      }
+    } catch (error) {
+      if (this.deviceDiscoveries.get(providerAid) === requestId) this.deviceDiscoveries.delete(providerAid);
+      throw error;
     }
+    if (!record) throw new Error("在线能力发现没有返回请求记录");
     this.assertRecord(record, providerAid, requestId!);
     if (record.status !== "pending" && this.deviceDiscoveries.get(providerAid) === requestId) this.deviceDiscoveries.delete(providerAid);
     return record;
