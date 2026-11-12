@@ -384,6 +384,25 @@ test("AUN 撤销持续授权后已排队但未开始的handler不得执行", asy
   } finally { state.releaseHandlerStart(); await state.close(); }
 });
 
+test("AUN 聊天申请话题展示 Ability 清单后，拒绝优先处理该清单", async () => {
+  const state = await fixture();
+  try {
+    const menu = (state.plugin as any).menu;
+    menu.port.owner = async () => ownerAid;
+    const request = { id: "12345678-1234-4234-8234-123456789012", aid: providerAid, peer: callerAid, ownerAid,
+      target: menu.port.target(providerAid), createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+      state: "pending", nextNotifyAt: 0 };
+    menu.requests = [request];
+    const thread = `access-${request.id}`;
+    await state.call("话题内能力申请");
+    await state.ownerCommand("/ability pending", thread);
+    await state.ownerCommand("拒绝", thread);
+    assert.equal((await state.pending()).length, 0);
+    assert.equal(menu.requests[0].state, "pending", "Ability 拒绝不能处理聊天申请");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
 test("AUN 原生批量确认只批准已展示清单，未送达的新申请不会加入原清单", async () => {
   const state = await fixture();
   try {

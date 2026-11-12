@@ -62,7 +62,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.59-test.20261112.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.59-test.20261112.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -1729,6 +1729,11 @@ export class AunPlugin implements Plugin {
     if (!this.acceptingMessages) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
     if (await this.peerMessages?.accept(aid, payload)) return;
     const control = raw?.payload && typeof raw.payload === "object" ? raw.payload as Record<string, unknown> : undefined;
+    // 同话题已展示 Ability 清单时，“拒绝”归该清单；聊天申请仍可用完整 /access 指令处理。
+    const abilityRejection = (raw?.payload === "拒绝" || control?.text === "拒绝") && this.abilityApprovalViews.has(
+      this.abilityApprovalViewKey(aid, String(raw?.from ?? (raw?.envelope as Record<string, unknown> | undefined)?.from ?? ""),
+        typeof control?.thread_id === "string" ? control.thread_id : undefined));
+    if (raw && !abilityRejection && await this.menu?.acceptAccess(aid, raw)) return;
     if (typeof control?.type === "string" && control.type.startsWith("menu.")) {
       if (raw && await this.menu?.accept(aid, raw)) return;
       await this.onAgentMdMenu(payload, aid);
@@ -1798,6 +1803,7 @@ export class AunPlugin implements Plugin {
     if (await this.onFsMessage(raw!, message, aid)) return;
     if (this.menu && !await this.menu.allowsChat(aid, message.peerId)) {
       this.context?.logger.info("AUN 联系人准入策略已拒绝消息", { aid, peer: message.peerId });
+      await this.menu.requestChatAccess(aid, raw!);
       return;
     }
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);

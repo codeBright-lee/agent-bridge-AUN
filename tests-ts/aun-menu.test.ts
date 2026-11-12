@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
@@ -18,7 +18,7 @@ async function fixture(allowFrom = "") {
   const sent: Array<Record<string, any>> = [];
   const logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
   let receive!: (value: unknown) => Promise<void>;
-  let chats = 0, failSend = false, directoryAvailable = true, currentOwner = owner;
+  let chats = 0, failSend = false, directoryAvailable = true, currentOwner = owner, sendStatus = "delivered";
   let onChat = async () => {};
   const directory: any = { schema_version: 3, scope: "contacts", owner: { aid: owner }, personal_assistant: { aid: pa },
     entries: [{ aid: "internal.agentid.cn", owner_aid: owner }, { aid: "external.agentid.cn", owner_aid: "other.agentid.cn" }],
@@ -42,7 +42,7 @@ async function fixture(allowFrom = "") {
       async checkOwnershipConsensus() { return { status: "consensus", sub_aid: self, owner_aid: currentOwner, cached: false }; }
       on(event: string, listener: (value: unknown) => void | Promise<void>) { if (event === "message.received") receive = value => receiveAunMessage(plugin, listener, value); return { unsubscribe() {} }; }
       async connect() {} async close() {}
-      async call(_method: string, params: Record<string, any>) { sent.push(params); if (failSend) throw new Error("发送失败"); return { status: "delivered" }; }
+      async call(_method: string, params: Record<string, any>) { sent.push(params); if (failSend) throw new Error("发送失败"); return { status: sendStatus }; }
     } as any,
   };
   const plugin = new AunPlugin({ sdk, ingress: { async publish() { chats++; await onChat(); } } });
@@ -55,16 +55,253 @@ async function fixture(allowFrom = "") {
     await receive({ from: owner, to: self, encrypted: true, payload: { ...payload, id }, ...raw });
     return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
   };
-  return { root, plugin, sent, logs, request, directory, chats: () => chats,
+  return { root, plugin, sent, logs, request, directory, receive: (raw: unknown) => receive(raw), chats: () => chats,
     token: async () => { const reply = await request({ type: "menu.token.request" }); assert.ok(reply?.data?.menu_token, "应返回菜单 token"); return reply.data.menu_token as string; },
     chat: (from: string, text = "你好", threadId?: string) => receive({ from, to: self, encrypted: true, message_id: randomUUID(), payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) } }),
     setSendFailure(value: boolean) { failSend = value; }, setDirectoryAvailable(value: boolean) { directoryAvailable = value; }, setOwner(value: string) { currentOwner = value; },
+    setSendStatus(value: string) { sendStatus = value; },
     setChatHandler(handler: () => Promise<void>) { onChat = handler; },
     async restart() { await plugin.deactivate("reload"); await activate(); },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
 }
 const query = (token: string) => ({ type: "menu.query", name: "connect", menu_token: token, args: { self, view: "access" } });
 const update = (token: string, revision: string, resource: string, value: unknown, id = randomUUID()) => ({ type: "menu.update", id, name: "connect", menu_token: token, value: JSON.stringify(value), args: { self, resource, expectedAccessRevision: revision } });
+
+async function restrict(f: Awaited<ReturnType<typeof fixture>>) {
+  const token = await f.token(), state = (await f.request(query(token))).data;
+  await f.request(update(token, state.accessRevision, "allowAllContacts", false));
+  f.setDirectoryAvailable(false);
+}
+async function accessFile(f: Awaited<ReturnType<typeof fixture>>) {
+  return JSON.parse(await readFile(join(f.root, "access-policy.json"), "utf8"));
+}
+
+test("AUN 准入：名录不可读时显式允许名单生效，可读的全局屏蔽仍优先", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f);
+    const token = await f.token(), state = (await f.request(query(token))).data;
+    await f.request(update(token, state.accessRevision, "allowedAids", ["external.agentid.cn"]));
+    await f.chat("external.agentid.cn"); assert.equal(f.chats(), 1);
+    f.setDirectoryAvailable(true);
+    f.directory.entries = f.directory.entries.filter((entry: any) => entry.aid !== "external.agentid.cn");
+    f.directory.total = f.directory.entries.length;
+    f.directory.blocked_aids.push({ target_type: "aid", target_id: "external.agentid.cn" });
+    await f.chat("external.agentid.cn"); assert.equal(f.chats(), 1);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：申请加密通知、去重、重启及批准持久化，批准不重放任务", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f);
+    await f.chat("external.agentid.cn", "原任务不能自动执行");
+    const [request] = (await accessFile(f)).requests ?? [];
+    assert.ok(request?.id, "被阻止的 Peer 应创建申请");
+    const notifications = () => f.sent.filter(item => item.to === owner && item.payload?.text?.includes(`/access approve ${request.id}`));
+    assert.equal(notifications().length, 1);
+    assert.equal(notifications()[0].encrypt, true);
+    assert.equal(notifications()[0].payload.thread_id, `access-${request.id}`);
+    await f.chat("external.agentid.cn"); await f.restart(); await f.chat("external.agentid.cn");
+    assert.equal(notifications().length, 1);
+    await f.chat(owner, `/access approve ${request.id}`);
+    assert.equal(f.chats(), 0);
+    const file = await accessFile(f);
+    assert.deepEqual(file.records[self].policy.allowedAids, ["external.agentid.cn"]);
+    assert.equal(file.requests[0].state, "approved");
+    assert.ok(f.sent.some(item => item.to === "external.agentid.cn" && item.payload?.text?.includes("重发")));
+    await f.restart(); await f.chat("external.agentid.cn"); assert.equal(f.chats(), 1);
+    await f.chat(owner, `/access approve ${request.id}`); assert.equal(f.chats(), 1);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：申请话题的拒绝及 pending 不进入 Agent，菜单更新不丢申请", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests ?? []; assert.ok(request);
+    const token = await f.token(), state = (await f.request(query(token))).data;
+    await f.request(update(token, state.accessRevision, "allowInternalContacts", false));
+    await f.chat(owner, "/access pending");
+    assert.ok(f.sent.at(-1)?.payload.text.includes(request.id));
+    await f.chat(owner, "拒绝", `access-${request.id}`);
+    await f.restart(); const count = f.sent.length;
+    await f.chat("external.agentid.cn");
+    assert.equal(f.sent.length, count); assert.equal(f.chats(), 0);
+    assert.equal((await accessFile(f)).requests[0].state, "rejected");
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：带下划线的合法 Peer 申请和允许名单均可重启加载", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("dev_peer.agentid.cn");
+    const [request] = (await accessFile(f)).requests; assert.ok(request);
+    await f.restart();
+    await f.chat(owner, `/access approve ${request.id}`);
+    await f.restart(); await f.chat(request.peer);
+    assert.equal(f.chats(), 1);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：发给 Peer 的批准通知不会触发另一个 Agent 执行任务", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests;
+    await f.chat(owner, `/access approve ${request.id}`);
+    const notice = f.sent.find(item => item.to === request.peer);
+    assert.ok(notice);
+    await f.receive({ from: owner, to: self, encrypted: true, payload: notice.payload });
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：非 Owner、明文、附件或失效申请不能批准", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const file = await accessFile(f), [request] = file.requests ?? []; assert.ok(request);
+    const payload = { type: "text", text: `/access approve ${request.id}` };
+    await f.chat("external.agentid.cn", payload.text);
+    await f.receive({ from: owner, to: self, encrypted: false, payload });
+    await f.receive({ from: owner, to: self, encrypted: true, payload: { ...payload, attachments: [] } });
+    assert.deepEqual((await accessFile(f)).records[self].policy.allowedAids, []);
+    request.expiresAt = Date.now() - 1;
+    await writeFile(join(f.root, "access-policy.json"), JSON.stringify(file)); await f.restart();
+    await f.chat(owner, payload.text);
+    assert.deepEqual((await accessFile(f)).records[self].policy.allowedAids, []);
+    assert.ok(f.sent.at(-1)?.payload.text.includes("过期")); assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：显式禁止及 allow_from 不产生申请，批准时重新检查屏蔽", async () => {
+  const f = await fixture();
+  const restricted = await fixture(owner);
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests ?? []; assert.ok(request);
+    f.setDirectoryAvailable(true);
+    f.directory.entries = f.directory.entries.filter((entry: any) => entry.aid !== "external.agentid.cn");
+    f.directory.total = f.directory.entries.length;
+    f.directory.blocked_aids.push({ target_type: "aid", target_id: "external.agentid.cn" });
+    await f.chat(owner, `/access approve ${request.id}`);
+    assert.deepEqual((await accessFile(f)).records[self].policy.allowedAids, []);
+    const token = await f.token(), state = (await f.request(query(token))).data;
+    await f.request(update(token, state.accessRevision, "deniedAids", ["internal.agentid.cn"]));
+    await f.chat("internal.agentid.cn"); assert.equal((await accessFile(f)).requests.length, 1);
+    await restrict(restricted); await restricted.chat("external.agentid.cn");
+    assert.equal((await accessFile(restricted)).requests?.length ?? 0, 0);
+  } finally { await f.close(); await restricted.close(); }
+});
+
+test("AUN 准入：Owner 或绑定变化使旧申请失效", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests ?? []; assert.ok(request);
+    (f.plugin as any).bindingTimes[self] = "changed";
+    await f.chat(owner, `/access approve ${request.id}`);
+    assert.deepEqual((await accessFile(f)).records[self].policy.allowedAids, []);
+    f.setOwner("newowner.agentid.cn");
+    await f.chat("newowner.agentid.cn", `/access approve ${request.id}`);
+    assert.deepEqual((await accessFile(f)).records[self].policy.allowedAids, []);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：通知失败保留申请并冷却重试，不谎报已经投递", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); f.setSendFailure(true); await f.chat("external.agentid.cn");
+    const file = await accessFile(f), [request] = file.requests ?? []; assert.ok(request);
+    assert.equal(request.notifiedAt, undefined);
+    f.setSendFailure(false); const count = f.sent.length;
+    await f.chat("external.agentid.cn"); assert.equal(f.sent.length, count);
+    request.nextNotifyAt = 0;
+    await writeFile(join(f.root, "access-policy.json"), JSON.stringify(file)); await f.restart();
+    await f.chat("external.agentid.cn");
+    assert.ok((await accessFile(f)).requests[0].notifiedAt);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：并发申请只通知一次，过期后可以重新申请并批准", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f);
+    await Promise.all([f.chat("external.agentid.cn"), f.chat("external.agentid.cn")]);
+    const file = await accessFile(f); assert.equal(file.requests.length, 1);
+    assert.equal(f.sent.filter(item => item.payload?.text?.includes("普通聊天准入申请（")).length, 1);
+    const previousId = file.requests[0].id;
+    file.requests[0].expiresAt = Date.now() - 1;
+    await writeFile(join(f.root, "access-policy.json"), JSON.stringify(file)); await f.restart();
+    await f.chat("external.agentid.cn");
+    const requests = (await accessFile(f)).requests;
+    assert.equal(requests.length, 1); assert.notEqual(requests[0].id, previousId);
+    await f.chat(owner, "批准", `access-${requests[0].id}`);
+    await f.chat("external.agentid.cn"); assert.equal(f.chats(), 1);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：审批落盘失败不放行，策略版本冲突不会覆盖已批准名单", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const file = await accessFile(f), [request] = file.requests;
+    const token = await f.token(), state = (await f.request(query(token))).data;
+    await rm(join(f.root, "access-policy.json")); await mkdir(join(f.root, "access-policy.json"));
+    await f.chat(owner, `/access approve ${request.id}`);
+    assert.equal(await (f.plugin as any).menu.allowsChat(self, request.peer), false);
+    await rm(join(f.root, "access-policy.json"), { recursive: true });
+    await writeFile(join(f.root, "access-policy.json"), JSON.stringify(file));
+    await f.chat(owner, `/access approve ${request.id}`);
+    const reply = await f.request(update(token, state.accessRevision, "allowedAids", []));
+    assert.equal(reply.error.code, "CONFLICT");
+    assert.deepEqual((await accessFile(f)).records[self].policy.allowedAids, [request.peer]);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：非成功回执不标记已通知，pending 可以找回完整批准命令", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); f.setSendStatus("failed"); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests;
+    assert.equal(request.notifiedAt, undefined);
+    f.setSendStatus("delivered"); await f.chat(owner, "/access pending");
+    assert.ok(f.sent.at(-1)?.payload.text.includes(`/access approve ${request.id}`));
+    assert.ok((await accessFile(f)).requests[0].notifiedAt);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：已处理的申请话题不抢占 Ability 的拒绝回复", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests;
+    await f.chat(owner, `/access approve ${request.id}`);
+    const consumed = await (f.plugin as any).menu.acceptAccess(self, { from: owner, to: self, encrypted: true,
+      payload: { type: "text", text: "拒绝", thread_id: `access-${request.id}` } });
+    assert.equal(consumed, false);
+  } finally { await f.close(); }
+});
+
+test("AUN 准入：批准已保存但 Owner 回执失败时仍通知 Peer", async () => {
+  const f = await fixture();
+  try {
+    await restrict(f); await f.chat("external.agentid.cn");
+    const [request] = (await accessFile(f)).requests;
+    const menu = (f.plugin as any).menu, send = menu.port.send;
+    menu.port.send = (aid: string, params: any) => {
+      if (params.to === owner) throw new Error("Owner 回执暂不可达");
+      return send(aid, params);
+    };
+    await f.chat(owner, `/access approve ${request.id}`);
+    assert.equal((await accessFile(f)).requests[0].state, "approved");
+    assert.ok(f.sent.some(item => item.to === request.peer && item.payload?.text?.includes("重发")));
+  } finally { await f.close(); }
+});
 
 test("AUN Menu：App 的模型、强度、对话模式与关系策略可以读取，修改明确不支持", async () => {
   const f = await fixture();
