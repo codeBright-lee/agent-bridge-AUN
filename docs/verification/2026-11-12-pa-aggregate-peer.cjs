@@ -65,7 +65,7 @@ async function main() {
   const root=resolve(aunRoot);
   const sdkRoot=[join(root,'node_modules/@agentunion/fastaun'),join(dirname(root),'@agentunion/fastaun')].find(p=>existsSync(join(p,'package.json')));
   const sdk=await require(join(root,'dist/src-ts/plugins/aun/sdk-loader.js')).loadAunSdkPackage(sdkRoot);
-  const aunPath=join(homedir(),'.evolcore');
+  const aunPath=process.env.PA_AUN_PATH ? resolve(process.env.PA_AUN_PATH) : join(homedir(),'.evolcore');
   store=new sdk.AIDStore({aunPath,encryptionSeed:'evol',verifySsl:true,rootCaPath:join(aunPath,'CA/root/root.crt'),slotId:'pa-aggregate-'+randomUUID()});
   const loaded=store.load(peer);assert.ok(loaded.ok && loaded.data.aid.isPrivateKeyValid(),'devproj 身份不可用');
   client=new sdk.AUNClient(loaded.data.aid);
