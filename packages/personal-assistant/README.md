@@ -89,7 +89,7 @@ Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContext
 
 可通过原插件配置接口保存这几项，保留其余配置后重载；`abilityProviders` 是访问限制，不能作为登记清单。升级核心后才有只读绑定查询，旧核心会明确提示升级。模型使用 `ability_list` 了解目录中的用途及契约，不能只从“豆包”等显示名猜测功能；调用携带最新 `definition_id`，发现和查询均不算任务已经完成。
 
-外部 Peer 通过 list 获取下游真实 Provider AID、能力名称、参数和结果 schema，再按精确契约调用 call。pending 后用 request 查询，不重复提交。原请求归属按外部 Peer 保存，重载后可以继续查询。下游以 PA 为认证调用者，PA 与下游的 Owner 授权分别检查；目录登记不会自动授予权限。图片、视频和文档以实际结果中的原 Provider AUN FS 引用交付，上传失败不能返回成功。
+外部 Peer 通过 list 获取下游真实 Provider AID、能力名称、参数和结果 schema，再按精确契约调用 call。模型内部先用 ability_list 读取所有 Provider 的能力用途与权限摘要，选定后复用 ability_discover 获取完整 schema，避免整个目录被工具长度限制截断。pending 后用 request 查询，不重复提交。原请求归属按外部 Peer 保存，重载后可以继续查询。下游以 PA 为认证调用者，PA 与下游的 Owner 授权分别检查；目录登记不会自动授予权限。图片、视频和文档以实际结果中的原 Provider AUN FS 引用交付，上传失败不能返回成功。
 
 完整调用图与权限关系见[聚合调用说明](../../docs/aun-ability-call-flow.md)。
 

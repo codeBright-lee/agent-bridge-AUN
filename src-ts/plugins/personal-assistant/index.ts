@@ -14,7 +14,7 @@ import { AggregateAbilityCatalog } from "./aggregate-ability";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.26",
+  version: "1.0.27",
   type: "agent" as const,
   displayName: "桌面AI管理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",

@@ -47,7 +47,7 @@ export class PersonalAssistantModelClient {
         const sharedCalls = new Set(history.flatMap(message => (message.tool_calls ?? []).filter(call => sharedTools.includes(call.function.name)).map(call => call.id)));
         history = history.map(message => message.role === "tool" && (sharedTools.includes(message.name ?? "") || sharedCalls.has(message.tool_call_id ?? "")) ? { ...message, content: "共享或全局资料已省略，不用于个人技能学习。" } : message);
       }
-      const messages: ModelMessage[] = [{ role: "system", content: SYSTEM_PROMPT + "远端 AID 不要求绑定到本机。需要选择执行方时先用 ability_list 汇总本机和已登记跨机 Provider 的用途与契约；访问目录外已知 AID 时用 ability_discover 查真实能力与权限，调用携带发现的 definition_id，再按精确契约调用；本机身份列表不是远端能力目录。没有对应能力时明确说明，不把普通聊天或派活当作 Ability 执行。对端要求确认时报告真实申请状态，不能代替 Owner 批准。" + contextNote + learningNote }, ...history, { role: "user", content: task }];
+      const messages: ModelMessage[] = [{ role: "system", content: SYSTEM_PROMPT + "远端 AID 不要求绑定到本机。需要选择执行方时先用 ability_list 汇总本机和已登记跨机 Provider 的用途，选定后用 ability_discover 获取完整参数与结果契约；访问目录外已知 AID 时也用 ability_discover 查真实能力与权限，调用携带发现的 definition_id，再按精确契约调用；本机身份列表不是远端能力目录。没有对应能力时明确说明，不把普通聊天或派活当作 Ability 执行。对端要求确认时报告真实申请状态，不能代替 Owner 批准。" + contextNote + learningNote }, ...history, { role: "user", content: task }];
       for (;;) {
         controller.signal.throwIfAborted();
         stage = "模型调用";

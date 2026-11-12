@@ -26,3 +26,7 @@
 ## 边界
 
 不修改 EvolCore，不新增本机二进制传输协议，不把普通聊天当作 Ability，不自动绕过 Provider Owner 授权，也不将未发现或未授权的 Provider 宣称为可用。
+
+## 自然语言调用验收补充
+
+完整公开目录包含 7 个 Provider 时约 8 万字符，模型工具原有 6.4 万字符限制会截断 JSON 并漏掉末尾 Provider。对外 list 继续保留完整契约；仅将模型内部 ability_list 改为返回全部 Provider 的能力名称、用途、路径、精确契约标识及权限。模型选定后复用 ability_discover 获取完整 schema，再执行调用。新增大目录回归，确认公开目录不受影响，并在 .246 使用真实 devproj 的自然语言消息核对工具执行和回包。

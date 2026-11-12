@@ -7,7 +7,7 @@ import Ajv from "ajv/dist/2020";
 import { AggregateAbilityCatalog } from "../src-ts/plugins/personal-assistant/aggregate-ability";
 import { RemoteAbilityClient } from "../src-ts/plugins/personal-assistant/remote-ability";
 import { PersonalAssistantPlugin } from "../src-ts/plugins/personal-assistant";
-import { executeTool } from "../src-ts/plugins/personal-assistant/tools";
+import { executeTool, stringifyToolResult } from "../src-ts/plugins/personal-assistant/tools";
 import type { PluginAbilityInvocation } from "../src-ts/plugin";
 import type { AunPeerMessageRecord, AunPeerMessagingPort } from "../src-ts/plugins/aun/peer-messaging";
 
@@ -154,6 +154,34 @@ test("PA 没有配置模型仍公开聚合能力，模型工具复用目录且�
   await plugin.deactivate("reload");
   assert.equal(plugin.abilities.length, 0);
   await assert.rejects(list.handler({}, invocation), /abort|停止|失效/i);
-  assert.deepEqual(await executeTool("ability_list", {}, {} as never, [], { abilityCatalog: f.catalog }), await f.catalog.list());
+  const modelList = await executeTool("ability_list", {}, {} as never, [], { abilityCatalog: f.catalog }) as any;
+  assert.deepEqual(modelList.providers.map((item: any) => item.providerAid), (await f.catalog.list()).providers.map(item => item.providerAid));
   await assert.rejects(executeTool("ability_list", {}, {} as never), /聚合|selfAid/);
+});
+
+test("模型聚合目录先返回全部能力用途，再按 Provider 获取完整契约，避免大目录截断丢失目标", async () => {
+  const providers = Array.from({ length: 7 }, (_, index) => ({
+    providerAid: `desktop-${index}.agentid.cn`, pluginId: `desktop-${index}`,
+    abilities: Array.from({ length: 10 }, (_, ability) => ({ ...contract, path: `agent/action-${ability}/run`,
+      params_schema: { type: "object", description: "完整参数契约".repeat(200) }, result_schema: { type: "object", description: "完整结果契约".repeat(200) } })),
+  }));
+  const catalog = { list: async () => ({ providers }) };
+  assert.ok(JSON.stringify(providers).length > 64_000);
+  const result = await executeTool("ability_list", {}, {} as never, [], { abilityCatalog: catalog as never }) as any;
+  const parsed = JSON.parse(stringifyToolResult(result));
+  assert.equal(parsed.providers.length, 7);
+  for (const [index, provider] of parsed.providers.entries()) {
+    assert.equal(provider.providerAid, providers[index].providerAid);
+    assert.equal(provider.abilities.length, 10);
+    for (const entry of provider.abilities) {
+      assert.equal(entry.name, contract.name);
+      assert.equal(entry.summary, contract.summary);
+      assert.equal(entry.definition_id, contract.definition_id);
+      assert.equal(entry.require_confirm, true);
+      assert.equal(entry.params_schema, undefined);
+      assert.equal(entry.result_schema, undefined);
+    }
+  }
+  assert.match(parsed.next, /ability_discover/);
+  assert.ok(providers[0].abilities[0].params_schema.description, "模型摘要不能修改公开目录中的原始契约");
 });

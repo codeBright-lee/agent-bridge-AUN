@@ -41,7 +41,7 @@ const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
   sessions_command: { name: "sessions_command", description: "执行只读的 /sessions 管理命令。", parameters: { type: "object", additionalProperties: false, required: ["command"], properties: { command: { type: "string", minLength: 1, maxLength: 512 } } } },
   sessions_today: { name: "sessions_today", description: "生成今天工作的小结。", parameters: { type: "object", additionalProperties: false, properties: {} } },
   self_status: { name: "self_status", description: "报告个人助理自身状态。", parameters: { type: "object", additionalProperties: false, properties: {} } },
-  ability_list: { name: "ability_list", description: "汇总本机绑定及登记的跨机 Provider 的真实能力目录、用途、参数与结果契约，保留原 Provider AID；按此目录选择能力，不凭 Agent 名称猜测支持范围。", parameters: { type: "object", additionalProperties: false, properties: {} } },
+  ability_list: { name: "ability_list", description: "汇总本机绑定及登记的跨机 Provider 的真实能力名称、用途、路径和权限；先按用途选择，再用 ability_discover 获取该 Provider 的完整参数与结果契约，不凭 Agent 名称猜测。", parameters: { type: "object", additionalProperties: false, properties: {} } },
   ability_discover: { name: "ability_discover", description: "按 Provider AID 发现远端公开或在线声明的 Ability、参数和权限；无需在本机创建或绑定该身份。", parameters: { type: "object", additionalProperties: false, required: ["providerAid"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 } } } },
   ability_call: { name: "ability_call", description: "按发现的精确契约执行用户明确要求的远端能力；携带目录中的 definition_id，契约变化时重新发现。认证和确认由 Provider 执行；pending_confirmation 表示已提交申请，不能声称完成或代替 Owner 批准。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, definition_id: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } } },
   ability_request_get: { name: "ability_request_get", description: "查询已发送 AUN Ability 的请求状态，不重新发送。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "requestId"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, requestId: { type: "string", minLength: 1, maxLength: 256 } } } },
@@ -104,7 +104,11 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
     case "self_status": return { status: "ready", capabilities: TOOL_NAMES };
     case "ability_list": {
       if (!runtime.abilityCatalog) throw new Error("聚合能力目录未启用，请配置 selfAid 并升级核心");
-      return runtime.abilityCatalog.list(runtime.signal);
+      const { providers } = await runtime.abilityCatalog.list(runtime.signal);
+      return {
+        providers: providers.map(provider => ({ ...provider, abilities: provider.abilities.map(({ params_schema, result_schema, ...entry }) => entry) })),
+        next: "按用途选定 Provider 后，用 ability_discover 获取其完整参数与结果契约，再携带 definition_id 调用；此处省略 schema 以保留全部 Provider 的能力摘要。",
+      };
     }
     case "ability_discover":
     case "ability_call":
