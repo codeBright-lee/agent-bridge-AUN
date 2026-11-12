@@ -26,6 +26,7 @@ async function main() {
     throw Error('等待超时：'+label);
   }
   try {
+    await fs.mkdir(path.join(__dirname,'same-session-queue-state'),{recursive:true});
     await plugin.activate({config:{cdpPort:9226,autoStart:false},dataDir:path.join(__dirname,'same-session-queue-state')});
     assert.equal(plugin.manifest.version,'1.0.39');
     client=plugin.client;
