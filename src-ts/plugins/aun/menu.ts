@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { runtimeMenuQuery, type RuntimeMenuSnapshot } from "./runtime-menu";
 
 const requestTypes = new Set(["menu.token.request", "menu.list", "menu.query", "menu.options", "menu.update", "menu.action"]);
 const booleanResources = ["allowInternalContacts", "allowExternalContacts", "allowAllContacts"] as const;
@@ -24,6 +25,7 @@ interface MenuPort {
   allowFrom(): string | undefined;
   log(message: string, fields: Record<string, unknown>): void;
   agentmd?(aid: string, raw: Record<string, any>): Promise<Record<string, any>>;
+  runtime?(aid: string): Promise<RuntimeMenuSnapshot>;
 }
 class MenuError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -168,10 +170,26 @@ export class AunMenu {
         { cmd: "/baseagent", label: "关联 Agent", desc: "读取当前关联的本地 Agent" },
         { cmd: "/connect", label: "通信准入", desc: "读取及更新联系人准入策略" },
         ...(this.port.agentmd ? [{ cmd: "/aid", label: "能力介绍与名片", desc: "读取及发布当前身份的能力介绍" }] : []),
+        ...(this.port.runtime ? [
+          { cmd: "/model", label: "模型", desc: "读取当前关联 Agent 的模型信息" },
+          { cmd: "/effort", label: "推理强度", desc: "读取当前关联 Agent 的推理强度" },
+          { cmd: "/chatmode", label: "对话模式", desc: "读取当前私聊对话模式" },
+        ] : []),
       ] }];
     }
     const name = req.name ?? (typeof req.cmd === "string" ? req.cmd.replace(/^\//, "") : undefined);
     if (req.name !== undefined && req.cmd !== undefined && req.cmd !== `/${req.name}`) throw new MenuError("INVALID_ARGUMENT", "菜单名称与命令不一致");
+    if (this.port.runtime && ["agent", "model", "effort", "chatmode", "role"].includes(name)) {
+      if (req.args?.aid !== undefined && req.args.aid !== aid) throw new MenuError("NOT_ALLOWED", "只能查询当前身份");
+      if (req.type === "menu.options" && ["model", "effort", "chatmode"].includes(name)) return [];
+      if (req.type !== "menu.query") throw new MenuError("NOT_SUPPORTED", "运行信息仅支持读取，请在关联客户端修改设置");
+      const baseagent = this.port.baseagent(aid);
+      if (!baseagent) throw new MenuError("AGENT_UNAVAILABLE", "关联 Agent 不可用");
+      const snapshot = await this.port.runtime(aid);
+      if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取期间身份归属或关联发生变化");
+      try { return runtimeMenuQuery(name, req.args ?? {}, aid, ownerAid, baseagent, snapshot); }
+      catch (error) { throw new MenuError((error as { code?: string }).code ?? "INTERNAL_ERROR", "运行信息请求参数不受支持"); }
+    }
     if (req.type === "menu.query" && (name === "baseagent" || name === "agent")) {
       if (req.args?.aid !== undefined && req.args.aid !== aid) throw new MenuError("NOT_ALLOWED", "只能查询当前身份");
       if (name === "agent" && req.args?.aid !== aid) throw new MenuError("INVALID_ARGUMENT", "agent 菜单需要当前 aid");
