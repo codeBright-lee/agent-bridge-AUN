@@ -1,6 +1,58 @@
 # 个人助理通过 AUN 发现、申请和调用远端能力
 
-本文以 `pa-7d10fu.agentid.cn`（外部个人助理）、`pa246.agentid.cn`（MAB 桌面 AI 管家）调用 `dsh-linux.agentid.cn` 为例。目标 AID 绑定 `.239` 的 DSH Chrome；寻址使用 AID，调用方无需知道主机地址，也无需把远端 Agent 绑定到本机。
+本文以 `pa246.agentid.cn`（个人助理）同时调用本机桌面 Agent 和 `dsh-linux.agentid.cn` 为例。PA 的 AID 是逻辑身份，不表示它一定运行在当前电脑；`dsh-linux.agentid.cn` 也可以运行在另一台电脑。AUN 按 Provider AID 路由，调用方不需要知道远端主机地址，也不需要把远端 Agent 绑定到 PA 所在机器。
+
+## 本机与远端 Provider 汇总
+
+“PA246 汇总能力”应理解为 PA 在一次任务中知道可查询的 Provider AID，并分别向每个 Provider 做 Ability 发现，再将实际调用直接发给能力所属方。远端 DSH 不复制到 `.246`，也不借用 `.246` 的插件执行；DSH 能力、Owner 审批和执行都仍由 `dsh-linux.agentid.cn` 对应的远端实例负责。
+
+```mermaid
+flowchart LR
+    U[用户请求] --> PA[PA 个人助理<br/>AID: pa246]
+    PA --> C[Provider 候选来源<br/>本机 AUN 绑定 + 明确配置的远端 AID]
+    C -->|本机 Provider AID| A1[AUN 路由]
+    C -->|dsh-linux.agentid.cn| A2[AUN 路由]
+    A1 --> P1[本机 Provider 插件<br/>豆包 / WorkBuddy / 其他桌面 Agent]
+    A2 --> P2[另一台电脑上的 DSH Provider]
+    P1 -->|Ability 契约与结果| PA
+    P2 -->|Ability 契约与结果| PA
+    PA --> U
+```
+
+PA 现在提供三个公开 Ability：
+
+| 路径 | 参数 | 返回 |
+| --- | --- | --- |
+| `agent/ability/list` | `{}` | Provider AID、本机插件 ID、真实能力名称/用途、path、definition_id、参数与结果 schema；单个发现失败单独报告 |
+| `agent/ability/call` | `{providerAid,path,definition_id,params}` | 已提交请求的 status、requestId 和实际结果；不自动重复业务调用 |
+| `agent/ability/request` | `{providerAid,requestId}` | 原调用最新状态，只允许原认证 Peer 查询，插件重载后仍保留归属 |
+
+本机来源由宿主只读读取 AUN 当前绑定，过滤管理型插件及 PA 自身。跨机来源在 PA 配置的 `abilityProviderAids` 登记，例如 `["dsh-linux.agentid.cn"]`；原 `abilityProviders` 继续作为额外访问白名单，留空不限制。登记只是发现入口，不表示已发布或已获授权。本机 `allowedAgents`、`allowedPeers` 也继续生效。
+
+PA 模型先调用 `ability_list` 取得聚合目录，或对已知 AID 调用 `ability_discover`。调用必须使用目录返回的真实 Provider AID 与精确契约，契约变更时重新发现。外部 Peer 只发现 PA 时，会看到上面三个入口；再调用 list 取得下游契约，而非把下游能力伪装成 PA 的同名能力。
+
+```mermaid
+sequenceDiagram
+    participant P as 外部 Peer（devproj）
+    participant PA as pa246
+    participant D as 下游 Provider（本机或跨机）
+    P->>PA: discover / agent/ability/list
+    PA->>D: 读取公开契约 / 在线发现
+    D-->>PA: 真实能力与参数/结果 schema
+    PA-->>P: 带原 Provider AID 的聚合目录
+    P->>PA: agent/ability/call（精确 definition_id）
+    Note over P,PA: PA Owner 对 devproj 的调用授权
+    PA->>D: 以 PA 自身 AID 提交下游调用
+    Note over PA,D: 下游 Owner 对 PA 的调用授权
+    PA-->>P: pending + requestId
+    P->>PA: agent/ability/request（原 requestId）
+    D-->>PA: 实际结果 + AUN FS 附件引用
+    PA-->>P: 验证后的结果（不重发任务）
+```
+
+两端授权独立：下游看到的认证调用者是 PA，自身已有的 devproj 授权不能借给 PA。聚合目录不会绕过 Owner 验证、发布选择或持续授权。请求归属按外部 Peer 隔离保存在 PA 原数据目录，查不到归属时拒绝查询，不向其他 Peer 泄露结果。
+
+新增聊天、图片、视频和文档的具体入口复用桌面原任务执行与会话隔离，范围见[桌面 Agent Ability](desktop-agent-ability.md)。任务实际产生的附件在 Provider 侧上传 AUN FS；返回 `owner_aid`、`object_key`、`filename`、`content_type`、`size_bytes`、`sha256`，不把本机路径或附件二进制当作已交付结果。上传失败明确失败，聚合层保留原 Provider 的文件归属。
 
 ## 三类权限分别解决什么问题
 

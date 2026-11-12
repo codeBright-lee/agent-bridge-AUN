@@ -14,6 +14,7 @@
     "ecPath": { "type": "string", "minLength": 1, "maxLength": 2048, "deprecated": true, "description": "已弃用，仅兼容读取旧配置；原生 AUN 文件和消息服务不使用此路径" },
     "selfAid": { "type": "string", "maxLength": 256, "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]+)?$", "description": "个人助理自身的 AUN AID；未配置时关闭 Ability 和协调能力" },
     "abilityProviders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$" }, "default": [], "description": "远端 Ability Provider AID 名单；留空不额外限制，非空仅允许名单中的 Provider，认证与确认由对端执行" },
+    "abilityProviderAids": { "type": "array", "uniqueItems": true, "maxItems": 64, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$" }, "default": [], "description": "额外登记的跨机能力 Provider AID，例如 dsh-linux.agentid.cn；本机普通 Agent 的 AUN 绑定自动汇总。登记不代表已获 Owner 授权" },
     "ownerAid": { "type": "string", "maxLength": 256, "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]+)?$", "description": "Owner 共享上下文的固定来源 AID" },
     "ownerContextPath": { "type": "string", "maxLength": 2048, "pattern": "^/[^\\\\]*$", "description": "Owner AUN FS 中固定的规范绝对路径" },
     "ownerContextTtlMs": { "type": "integer", "minimum": 1000, "maximum": 300000, "default": 60000, "description": "Owner 共享上下文缓存有效期（毫秒）" },

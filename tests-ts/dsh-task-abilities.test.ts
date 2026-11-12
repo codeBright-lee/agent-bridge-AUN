@@ -12,7 +12,7 @@ async function fixture(desktop = false) {
   let active = "session-user", created = 0;
   const sessions = [{ id: active, title: "原通道任务", active: true }, { id: "session-old", title: "已有任务", active: false }];
   const blank = new Set<string>();
-  const sent: Array<{ id: string; task: string }> = [];
+  const sent: Array<{ id: string; task: string; attachmentOutput?: boolean }> = [];
   let gate: Promise<void> | undefined;
   const dataDir = await mkdtemp(join(tmpdir(), "dsh-task-ability-"));
   const client = {
@@ -25,16 +25,16 @@ async function fixture(desktop = false) {
     activateSession: async (id: string) => { if (!sessions.some(s => s.id === id)) throw new Error("任务不存在，未发送消息"); active = id; },
     listSessions: async () => sessions.map(s => ({ ...s, active: s.id === active })),
     readSessionHistory: async (id: string) => { if (id !== active) throw new Error("网页只读当前任务"); return [{ role: "user" as const, text: "历史问题" }, { role: "assistant" as const, text: "历史回复" }]; },
-    complete: async (request: { task: string }) => { blank.delete(active); sent.push({ id: active, task: request.task }); await gate; return { text: "实际回复", sessionId: active }; },
+    complete: async (request: { task: string; attachmentOutput?: boolean }) => { blank.delete(active); sent.push({ id: active, task: request.task, attachmentOutput: request.attachmentOutput }); await gate; return { text: "实际回复", sessionId: active }; },
   };
   const plugin = desktop ? new DshPlugin({ client }) : new DshChromePlugin({ client });
   await plugin.activate({ config: {}, dataDir });
   return {
     plugin, client, sessions, sent, active: () => active, block: (value: Promise<void> | undefined) => { gate = value; },
-    call: async (path: string, params: unknown = {}, callerAid: string | null = "peer.agentid.cn", providerAid = "dsh.agentid.cn", signal = new AbortController().signal) => {
+    call: async (path: string, params: unknown = {}, callerAid: string | null = "peer.agentid.cn", providerAid = "dsh.agentid.cn", signal = new AbortController().signal, uploadAttachments?: PluginAbilityInvocation["uploadAttachments"]) => {
       const ability = plugin.abilities.find(a => a.definition.path === `agent/task/${path}`);
       assert.ok(ability, `缺少 ${path} 能力`);
-      const context = { providerAid, callerAid: callerAid ?? undefined, path: ability.definition.path, signal } as PluginAbilityInvocation;
+      const context = { providerAid, callerAid: callerAid ?? undefined, path: ability.definition.path, signal, uploadAttachments } as PluginAbilityInvocation;
       const result = await ability.handler(params, context);
       const ajv = new Ajv({ strict: false });
       assert.equal(ajv.validate(ability.definition.result_schema, result), true, ajv.errorsText());
@@ -48,7 +48,7 @@ test("DSH 两种插件注册任务管理契约，最近任务和正文查询不�
   for (const desktop of [false, true]) {
     const f = await fixture(desktop);
     try {
-      assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"]);
+      assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", ...(desktop ? ["agent/document/generate"] : [])]);
       const recent = await f.call("recent", { limit: 1 });
       assert.equal(recent.sessions.length, 1);
       assert.equal(recent.sessions[0].title, "原通道任务");
@@ -148,18 +148,29 @@ test("任务能力拒绝未知字段和越界，旧宿主只能运行独立任�
   } finally { await f.close(); }
 });
 
-test("DSH 未选择任务时仍逐次隔离，任务文本校验和附件说明继续生效", async () => {
+test("DSH 未选择任务时仍逐次隔离，任务文本校验和附件上传继续生效", async () => {
   const f = await fixture();
   try {
     await f.call("run", { task: "最近任务" });
     await f.call("run", { task: "切换会话：不能作为快捷命令" });
     assert.notEqual(f.sent[0].id, f.sent[1].id);
     for (const value of [{}, { task: " " }, { task: "任务", sessionId: "session-user" }, { task: "x".repeat(20_001) }]) await assert.rejects(f.call("run", value), /任务参数/);
-    f.client.complete = async () => ({ text: "实际附件", images: [{ data: Buffer.from("a"), filename: "图.png", contentType: "image/png" }] } as any);
-    const result = await f.call("run", { task: "产生附件" });
-    assert.equal(result.attachments_omitted, 1);
-    assert.match(result.text, /附件尚未通过本次 Ability 交付/);
+    f.client.complete = async () => ({ text: "实际附件", attachments: [{ kind: "file", data: Buffer.from("a"), filename: "报告.txt", contentType: "text/plain" }] } as any);
+    await assert.rejects(f.call("run", { task: "产生附件" }), /附件上传/);
+    const reference = { owner_aid: "dsh.agentid.cn", object_key: "shared/report.txt", filename: "报告.txt", content_type: "text/plain", size_bytes: 1, sha256: "a".repeat(64) };
+    const result = await f.call("run", { task: "产生附件" }, "peer.agentid.cn", "dsh.agentid.cn", new AbortController().signal, async items => { assert.equal(items[0].filename, "报告.txt"); return [reference]; });
+    assert.deepEqual(result.attachments, [reference]);
   } finally { await f.close(); }
+});
+
+test("DSH 桌面任务启用持久化附件读取，网页任务保留现有文本传输", async () => {
+  for (const desktop of [false, true]) {
+    const f = await fixture(desktop);
+    try {
+      await f.call("run", { task: "查询天气" });
+      assert.equal(f.sent[0].attachmentOutput, desktop);
+    } finally { await f.close(); }
+  }
 });
 
 test("DSH 插件重载后清除远程选择", async () => {

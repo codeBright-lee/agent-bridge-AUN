@@ -182,7 +182,7 @@ export class DoubaoPlugin {
       if (pending) this.pendingAbilityTask = undefined;
       return { ...response, sessionId: response.sessionId };
     },
-  });
+  }, ["image", "video", "document"]);
   readonly abilities = [...createDoubaoAbilities(() => this.health()), ...this.taskAbilities.abilities.map(ability => ability.definition.path === "agent/task/switch" ? {
     ...ability, definition: { ...ability.definition, name: "选择历史任务", summary: "验证并选择精确原生历史任务供本 Provider 与 Peer 后续 run 定向续聊，不改变桌面当前显示，不发送消息。" },
   } : ability)];

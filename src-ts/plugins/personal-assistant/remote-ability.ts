@@ -1,6 +1,7 @@
 import Ajv from "ajv";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { abortable } from "../../agent";
 import type { AunFsReader } from "../../plugin";
 import type { AunPeerMessagingPort, AunPeerMessageRecord } from "../aun/peer-messaging";
 
@@ -13,6 +14,8 @@ export const ABILITY_FS_ACCESS_ERROR = "能力资料读取未获授权（AUN FS�
 type JsonObject = Record<string, unknown>;
 export type AbilityEntry = {
   path: string;
+  name?: string;
+  summary?: string;
   definition_id: string;
   detail_ref?: string;
   params_schema: JsonObject;
@@ -57,16 +60,18 @@ export class RemoteAbilityClient {
     this.peerMessaging = options.peerMessaging;
   }
 
-  async discover(providerAid: string): Promise<AbilityEntry[]> {
+  async discover(providerAid: string, signal?: AbortSignal): Promise<AbilityEntry[]> {
+    signal?.throwIfAborted();
     validProvider(providerAid);
     this.cache.delete(providerAid);
     this.onlineDiscoveries.delete(providerAid);
     const refreshed = new Map<string, { entry: AbilityEntry; detail: AbilityEntry }>();
     let index: Awaited<ReturnType<RemoteAbilityClient["readIndex"]>>;
-    try { index = await this.readIndex(providerAid); }
+    try { index = await this.readIndex(providerAid, signal); }
     catch (error) {
+      signal?.throwIfAborted();
       if (!isNotFound(error) && (error as { code?: unknown })?.code !== "UNKNOWN_BACKEND") throw error;
-      const record = await this.discoverDevices(providerAid);
+      const record = await this.discoverDevices(providerAid, signal);
       if (record.status === "pending") throw new Error("在线能力发现尚未完成，请稍后重试");
       const entries: AbilityEntry[] = [];
       for (const value of this.discoveryReplies(record).flatMap(reply => reply.capabilities)) {
@@ -75,7 +80,7 @@ export class RemoteAbilityClient {
         let entry = validateEntry(item, false);
         if (!entry) {
           if (!validateIndexEntry(item, providerAid, true)) throw new Error("在线发现的能力缺少有效契约");
-          const detail = await this.readCat(providerAid, detailPathFor(providerAid, String(item.detail_ref)), "在线能力契约");
+          const detail = await this.readCat(providerAid, detailPathFor(providerAid, String(item.detail_ref)), "在线能力契约", signal);
           entry = mergeProtocolEntry(item, detail);
           if (!entry || !sameContract(entry, detail)) throw new Error("在线摘要与 L3 能力契约不一致");
         }
@@ -93,7 +98,7 @@ export class RemoteAbilityClient {
       const item = validateIndexEntry(value, providerAid, index.protocol);
       if (!item) continue;
       const detailPath = detailPathFor(providerAid, String(item.detail_ref));
-      const detail = await this.readCat(providerAid, detailPath, "能力契约");
+      const detail = await this.readCat(providerAid, detailPath, "能力契约", signal);
       const entry = index.protocol ? mergeProtocolEntry(item, detail) : validateEntry({ ...item, params_schema: item.params_schema, result_schema: item.result_schema });
       if (!entry || !sameContract(entry, detail)) continue;
       refreshed.set(cacheKey(providerAid, entry), { entry, detail: detail as unknown as AbilityEntry });
@@ -103,43 +108,50 @@ export class RemoteAbilityClient {
     return valid;
   }
 
-  async call(providerAid: string, path: string, params: unknown): Promise<RemoteAbilityResult> {
+  async call(providerAid: string, path: string, params: unknown, definitionId?: string, signal?: AbortSignal, onPrepared?: (requestId: string) => Promise<void>): Promise<RemoteAbilityResult> {
+    signal?.throwIfAborted();
     validProvider(providerAid);
     if (!validPath(path)) throw new Error("能力路径无效");
-    await this.discover(providerAid);
-    const contracts = this.findContracts(providerAid, path);
+    if (definitionId !== undefined && !validId(definitionId)) throw new Error("definition_id 无效");
+    const contracts = [...new Map((await this.discover(providerAid, signal)).filter(item => item.path === path && (definitionId === undefined || item.definition_id === definitionId)).map(item => [item.definition_id, item])).values()];
     if (contracts.length > 1) throw new Error("能力路径对应多个 definition_id，无法安全选择契约");
     const contract = contracts[0];
-    if (!contract) throw new Error("能力索引或 L3 契约中不存在该精确路径");
-    const { entry, detail } = contract;
-    if (!sameContract(entry, detail)) throw new Error("L1 与 L3 能力契约不一致");
+    if (!contract) throw new Error(definitionId ? "能力契约已变更或 definition_id 不存在，请重新发现" : "能力索引或 L3 契约中不存在该精确路径");
+    const entry = contract;
     if (entry.allowed_modes && !entry.allowed_modes.includes("explicit")) throw new Error("能力契约不允许显式调用");
     const validateParams = ajv.compile(entry.params_schema);
     if (!validateParams(params)) throw new Error(`参数不符合 schema：${ajv.errorsText(validateParams.errors)}`);
 
-    const targetDevice = await this.providerDevice(providerAid, entry);
-    if (typeof targetDevice !== "string") return targetDevice;
+    const targetDevice = await this.providerDevice(providerAid, entry, signal);
+    signal?.throwIfAborted();
+    if (typeof targetDevice !== "string") {
+      if (targetDevice.requestId) await onPrepared?.(targetDevice.requestId);
+      return targetDevice;
+    }
     const callId = `c-${randomUUID()}`;
     const operationId = `op-${randomUUID()}`;
     const payload = {
       type: "ability", role: "call", call_id: callId, operation_id: operationId,
       ability_path: entry.path, definition_id: entry.definition_id, params, sent_at: Date.now(), ttl: entry.require_confirm ? 3600 : 30, async: false,
     };
-    const receipt = await this.messaging().send({ selfAid: this.selfAid, peerAid: providerAid, payload, targetDeviceId: targetDevice, waitMs: this.timeoutMs });
+    // 先保存认证 Peer 的归属；发送后取消或重载仍可查询原任务，避免重复执行。
+    await onPrepared?.(callId);
+    signal?.throwIfAborted();
+    const receipt = await abortable(this.messaging().send({ selfAid: this.selfAid, peerAid: providerAid, payload, targetDeviceId: targetDevice, waitMs: this.timeoutMs }), signal);
     this.assertRecord(receipt, providerAid, callId);
     return this.readReceipt(receipt, entry, callId, operationId);
   }
 
-  async getRequest(providerAid: string, requestId: string): Promise<RemoteAbilityResult> {
+  async getRequest(providerAid: string, requestId: string, signal?: AbortSignal): Promise<RemoteAbilityResult> {
+    signal?.throwIfAborted();
     validProvider(providerAid);
     if (!validId(requestId)) throw new Error("request_id 无效");
-    const record = await this.messaging().query({ selfAid: this.selfAid, peerAid: providerAid, requestId });
+    const record = await abortable(this.messaging().query({ selfAid: this.selfAid, peerAid: providerAid, requestId }), signal);
     this.assertRecord(record, providerAid, requestId);
     if (record.payload.type !== "ability" || record.payload.role !== "call") throw new Error("该请求不是本地 Ability 调用");
     if (record.payload.ability_path === "protocol/discover") return { status: record.status, requestId, phase: "discover", ...(record.status === "completed" ? { result: { devices: record.replies?.map(reply => reply.senderDeviceId) ?? [], next: "发现窗口已结束，请再次调用原能力；不会自动派发业务调用" } } : {}) };
     if (record.status !== "completed" && record.status !== "failed" && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(record.response?.execution_state))) return { status: record.status, requestId, phase: "call" };
-    await this.discover(providerAid);
-    const entry = this.findContracts(providerAid, String(record.payload.ability_path)).find(item => item.entry.definition_id === record.payload.definition_id)?.entry;
+    const entry = (await this.discover(providerAid, signal)).find(item => item.path === record.payload.ability_path && item.definition_id === record.payload.definition_id);
     if (!entry) throw new Error("本地请求的 Ability 契约已撤销或变更；拒绝解释响应");
     if (!record.response) throw new Error("请求没有可验证的 Ability 响应");
     return this.validateResponse(record.response, entry, requestId, String(record.payload.call_id), String(record.payload.operation_id));
@@ -154,18 +166,19 @@ export class RemoteAbilityClient {
     if (record.selfAid !== this.selfAid || record.peerAid !== providerAid || record.requestId !== requestId) throw new Error("AUN 请求身份或关联字段不匹配");
   }
 
-  private async discoverDevices(providerAid: string): Promise<AunPeerMessageRecord> {
+  private async discoverDevices(providerAid: string, signal?: AbortSignal): Promise<AunPeerMessageRecord> {
+    signal?.throwIfAborted();
     const messaging = this.messaging();
     const existingId = this.deviceDiscoveries.get(providerAid);
     let requestId = existingId;
     let record: AunPeerMessageRecord;
-    if (existingId) record = await messaging.query({ selfAid: this.selfAid, peerAid: providerAid, requestId: existingId });
+    if (existingId) record = await abortable(messaging.query({ selfAid: this.selfAid, peerAid: providerAid, requestId: existingId }), signal);
     else {
       const callId = `c-${randomUUID()}`;
       requestId = callId;
       const payload = { type: "ability", role: "call", call_id: callId, operation_id: `op-${randomUUID()}`, ability_path: "protocol/discover", params: { spec_version: "aid-ability/2", window_seconds: 5 }, sent_at: Date.now(), ttl: 5, async: false };
       this.deviceDiscoveries.set(providerAid, callId);
-      record = await messaging.send({ selfAid: this.selfAid, peerAid: providerAid, payload, waitMs: Math.min(this.timeoutMs, 5000) });
+      record = await abortable(messaging.send({ selfAid: this.selfAid, peerAid: providerAid, payload, waitMs: Math.min(this.timeoutMs, 5000) }), signal);
     }
     this.assertRecord(record, providerAid, requestId!);
     if (record.status !== "pending" && this.deviceDiscoveries.get(providerAid) === requestId) this.deviceDiscoveries.delete(providerAid);
@@ -193,8 +206,8 @@ export class RemoteAbilityClient {
     return valid;
   }
 
-  private async providerDevice(providerAid: string, entry: AbilityEntry): Promise<string | RemoteAbilityResult> {
-    const record = this.onlineDiscoveries.get(providerAid) ?? await this.discoverDevices(providerAid);
+  private async providerDevice(providerAid: string, entry: AbilityEntry, signal?: AbortSignal): Promise<string | RemoteAbilityResult> {
+    const record = this.onlineDiscoveries.get(providerAid) ?? await this.discoverDevices(providerAid, signal);
     this.onlineDiscoveries.delete(providerAid);
     if (record.status !== "completed") return { status: record.status, requestId: record.requestId, phase: "discover" };
     const devices = new Set<string>();
@@ -205,10 +218,11 @@ export class RemoteAbilityClient {
     return [...devices][0];
   }
 
-  private async readCat(providerAid: string, path: string, label: string): Promise<JsonObject> {
+  private async readCat(providerAid: string, path: string, label: string, signal?: AbortSignal): Promise<JsonObject> {
+    signal?.throwIfAborted();
     if (!this.readAunFile) throw new Error("AUN 文件读取服务不可用，请升级核心和 AUN 插件");
     let text: string;
-    try { text = await this.readAunFile(providerAid, path, { maxBytes: maxAbilityReadBytes, timeoutMs: this.timeoutMs, sourceAid: this.selfAid }); }
+    try { text = await abortable(this.readAunFile(providerAid, path, { maxBytes: maxAbilityReadBytes, timeoutMs: this.timeoutMs, sourceAid: this.selfAid }), signal); }
     catch (cause) {
       const detail = cause && typeof cause === "object" ? cause as { code?: unknown; status?: unknown; message?: unknown } : {};
       if (["EACCES", "EPERM", "ACCESS_DENIED", "PERMISSION_DENIED", "FORBIDDEN", "UNAUTHORIZED"].includes(String(detail.code).toUpperCase()) || [401, 403].includes(Number(detail.status))) {
@@ -221,16 +235,16 @@ export class RemoteAbilityClient {
     try { return object(JSON.parse(text), label); } catch { throw new Error(`${label}不是有效 JSON`); }
   }
 
-  private async readIndex(providerAid: string): Promise<{ value: JsonObject; protocol: boolean }> {
+  private async readIndex(providerAid: string, signal?: AbortSignal): Promise<{ value: JsonObject; protocol: boolean }> {
     let index: JsonObject;
     try {
-      index = await this.readCat(providerAid, "/.well-known/ability/index.json", "规范能力索引");
+      index = await this.readCat(providerAid, "/.well-known/ability/index.json", "规范能力索引", signal);
       if (isNotFound(index)) throw Object.assign(new Error("规范能力索引不存在"), { code: "FS_NOT_FOUND" });
     } catch (error) {
       if (!isNotFound(error)) throw error;
-      index = await this.readCat(providerAid, "/ability/index.json", "旧能力索引");
+      index = await this.readCat(providerAid, "/ability/index.json", "兼容能力索引", signal);
       if (isNotFound(index)) throw Object.assign(new Error("规范和旧能力索引均不存在"), { code: "FS_NOT_FOUND" });
-      return { value: index, protocol: false };
+      if (index.schema === undefined) return { value: index, protocol: false };
     }
     if (index.schema !== "aun.ability.index.v1") throw new Error("规范能力索引 schema 无效");
     if (index.publisher !== providerAid) throw new Error("规范能力索引 publisher 与 Provider AID 不匹配");

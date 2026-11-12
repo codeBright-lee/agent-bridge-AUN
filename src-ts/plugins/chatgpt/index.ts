@@ -42,7 +42,7 @@ export class ChatgptPlugin {
     read: query => this.sessionHistory.readSession(query),
     select: (sessionId, context) => this.selectAbilityTask(sessionId, context),
     run: (request, selectedId, context) => this.runAbilityTask(request, selectedId, context),
-  });
+  }, ["image", "document"]);
   readonly abilities = [...createChatgptAbilities(() => this.health()), ...this.taskAbilities.abilities];
   get modelProvider() {
     if (!this.client?.createSession || !this.client.listSessions || !this.client.activeSession || !this.client.switchSession || !this.store) return undefined;

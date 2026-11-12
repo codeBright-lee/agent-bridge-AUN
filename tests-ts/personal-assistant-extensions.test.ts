@@ -6,6 +6,7 @@ import type { RequestManagement } from "../src-ts/plugin";
 import { executeTool, toolDefinitions } from "../src-ts/plugins/personal-assistant/tools";
 
 const management = {
+  getCaller: async () => ({ channel: "aun" as const, peerId: "devproj.agentid.cn" }),
   listAgents: async () => [{ id: "worker", displayName: "工作 Agent", status: "ready", available: true, reason: "", capabilities: ["chat"], aids: ["worker.agentid.cn"], callable: true }],
   callAgent: async () => ({ text: "" }), listAunIdentities: async () => ({}), createAunIdentity: async () => ({}), bindAunIdentity: async () => ({}),
   runSessionCommand: async () => "", summarizeToday: async () => ({ supported: false, text: "", sources: [], complete: false }),
@@ -36,7 +37,7 @@ test("派活和只读查询不计入技能执行验证", async () => {
   // 成功执行依据仅限 agents_call 真实调用白名单 Agent；只读查询与派活（异步发起，返回 pending 不代表完成）均不计入。
   const executionVerified = { value: false };
   const remoteAbility = { discover: async () => [], call: async () => ({ status: "completed" }), getRequest: async () => ({ status: "pending" }) };
-  await executeTool("ability_call", { providerAid: "provider.agentid.cn", path: "query", params: {} }, management, [], { allowedProviders: ["provider.agentid.cn"], remoteAbility: remoteAbility as never, executionVerified });
+  await executeTool("ability_call", { providerAid: "provider.agentid.cn", path: "query", params: {} }, management, [], { allowedProviders: ["provider.agentid.cn"], remoteAbility: remoteAbility as never, abilityCatalog: remoteAbility as never, executionVerified });
   assert.equal(executionVerified.value, false);
   const names = toolDefinitions().map((tool) => tool.function.name);
   assert.ok(names.includes("coordination_dispatch" as never));

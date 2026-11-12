@@ -16,7 +16,7 @@ export const dshChromeManifest = {
 };
 
 export class DshChromePlugin extends DshPlugin {
-  override readonly abilities = [...createDshChromeAbilities(() => this.health()), ...this.taskAbilities.abilities];
+  override readonly abilities = [...createDshChromeAbilities(() => this.health()), ...this.taskAbilities.abilities.filter(ability => ability.definition.path !== "agent/document/generate")];
 
   constructor(options: DshPluginOptions = {}) {
     super({ ...options, pluginId: "dsh-chrome", defaultPort: 9232, pageUrlPrefix: dshUrl, manifest: dshChromeManifest, modelProvider: false, sessionHistory: false, autoStart: options.autoStart ?? true });

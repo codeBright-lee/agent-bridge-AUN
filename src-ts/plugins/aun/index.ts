@@ -163,6 +163,15 @@ export class AunPlugin implements Plugin {
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
+  readonly uploadAbilityAttachments: NonNullable<Plugin["uploadAbilityAttachments"]> = async (providerAid, callerAid, items) => {
+    const connection = this.clients.get(providerAid);
+    const binding = this.bindings[providerAid];
+    if (!aidPattern.test(providerAid) || !aidPattern.test(callerAid) || !this.acceptingMessages || !connection?.client.storage || !binding) throw new Error("AUN Ability 附件上传身份或连接不可用");
+    const refs = await uploadAunAttachments({ storage: connection.client.storage }, providerAid, callerAid, items);
+    if (!this.acceptingMessages || this.clients.get(providerAid) !== connection || this.bindings[providerAid] !== binding) throw new Error("AUN Ability 身份或绑定已改变，附件交付未确认");
+    return refs;
+  };
+
   readonly readAunFile: AunFsReader = async (providerAid, path, options = {}) => {
     const maxBytes = options.maxBytes ?? 256 * 1024;
     const timeoutMs = options.timeoutMs ?? 30_000;

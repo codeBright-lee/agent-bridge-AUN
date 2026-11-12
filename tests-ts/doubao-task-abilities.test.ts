@@ -42,7 +42,7 @@ async function fixture() {
 test("豆包 recent/read 读取原生历史且不切换或发送", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`)]);
+    assert.deepEqual(f.plugin.abilities.map(ability => ability.definition.path), ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`), "agent/chat/run", "agent/image/generate", "agent/video/generate", "agent/document/generate"]);
     assert.equal((await f.call("recent", { limit: 1 })).sessions[0].id, "101");
     const body = await f.call("read", { sessionId: "101" });
     assert.equal(body.turns[0].text, "真实正文");

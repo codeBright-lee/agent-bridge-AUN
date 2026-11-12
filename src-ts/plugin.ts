@@ -1,4 +1,4 @@
-import { AgentRequest, AgentResponse, SessionControlRequest } from "./agent";
+import { AgentAttachment, AgentRequest, AgentResponse, SessionControlRequest } from "./agent";
 import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
@@ -54,7 +54,11 @@ export interface PluginAbilityDefinition {
   aggregation: "none";
   dedupe_retention_seconds: number;
 }
-export interface PluginAbilityInvocation { providerAid: string; callerAid?: string; path: string; signal: AbortSignal; }
+export interface PluginAbilityInvocation {
+  providerAid: string; callerAid?: string; path: string; signal: AbortSignal;
+  /** 宿主固定认证 Provider 与 Peer，仅在当前调用内上传回传附件。 */
+  uploadAttachments?: (items: readonly AgentAttachment[]) => Promise<Array<Record<string, unknown>>>;
+}
 export interface PluginAbility { definition: PluginAbilityDefinition; handler(params: unknown, context: PluginAbilityInvocation): Promise<unknown>; }
 export interface PluginLogger { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void; error(message: string, fields?: Record<string, unknown>): void; }
 export interface ModelProviderRequest { prompt: string; sessionId: string; timeoutMs: number; signal: AbortSignal; }
@@ -81,6 +85,8 @@ export interface PluginContext {
   readonly callPlugin: (id: string, request: AgentRequest) => Promise<AgentResponse>;
   readonly callModelProvider?: (id: string, request: ModelProviderRequest) => Promise<ModelProviderResponse>;
   readonly readAunFile?: AunFsReader;
+  /** 个人助理专用：动态读取普通 Agent 的 AUN 绑定，不开放身份管理。 */
+  readonly listAunBindings?: () => Promise<Array<{ aid: string; pluginId: string }>>;
   /** 只发送加密私聊并查询宿主本地请求账本，不暴露 SDK client。 */
   readonly aunPeerMessaging?: AunPeerMessagingPort;
   /** 核心会拒绝将模型请求交给不支持专用模型输入的插件。 */
@@ -121,6 +127,8 @@ export interface Plugin {
   readonly identity?: ChannelIdentity;
   readonly aunManagement?: AunManagement;
   readonly readAunFile?: AunFsReader;
+  /** 供宿主绑定认证调用身份后使用，不直接注入其他插件上下文。 */
+  readonly uploadAbilityAttachments?: (providerAid: string, callerAid: string, items: readonly AgentAttachment[]) => Promise<Array<Record<string, unknown>>>;
   readonly aunPeerMessaging?: AunPeerMessagingPort;
   readonly sessionOperations?: readonly string[];
   readonly attachmentInput?: boolean;

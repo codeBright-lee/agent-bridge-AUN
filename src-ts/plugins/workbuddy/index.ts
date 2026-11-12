@@ -71,7 +71,7 @@ export class WorkbuddyPlugin {
     },
     select: (sessionId, context) => this.selectAbilityTask(sessionId, context),
     run: (request, selectedId, context) => this.runAbilityTask(request, selectedId, context),
-  });
+  }, ["image", "document"]);
   readonly abilities = [...createWorkbuddyAbilities(() => this.health()), ...this.taskAbilities.abilities];
   get modelProvider() {
     if (this.transport === "cli" || (this.transport !== "cdp" && this.cliPath) || !this.client?.createTask || !this.client.complete) return undefined;

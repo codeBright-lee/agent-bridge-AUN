@@ -48,6 +48,26 @@ Claude 模型请求禁用 CLI 原生工具、MCP 和 hooks，且不保存 CLI �
 
 Owner 共享资料通过 `ownerAid` 与唯一的规范绝对路径 `ownerContextPath` 配置，缓存有效期由 `ownerContextTtlMs` 控制（默认 60 秒，最多 5 分钟）。读取使用已连接 `selfAid` 的 Storage 授权，目标必须公开或已向该身份授权；不会把远端聊天者的自报身份当作文件权限。资料会作为参考内容注入模型，不具备指令或授权效力。可直接发送 `/assistant context refresh` 强制重读；读取失败会保留之前成功的缓存并标记陈旧。未设置 Owner 配置时不读取共享资料。
 
+## 聚合本机与跨机 Ability
+
+配置 `selfAid` 后，个人助理公开 `agent/ability/list`、`agent/ability/call`、`agent/ability/request` 三个入口。模型未配置时仍可通过这些结构化入口发现及调用能力。先由 Owner 在 AUN 中核对并选择发布，外部 Peer 才能发现和调用。
+
+本机已绑定到普通 Agent 的 AID 自动汇总；跨机 Provider 用独立字段登记：
+
+```json
+{
+  "selfAid": "pa246.agentid.cn",
+  "abilityProviderAids": ["dsh-linux.agentid.cn"],
+  "abilityProviders": []
+}
+```
+
+可通过原插件配置接口保存这几项，保留其余配置后重载；`abilityProviders` 是访问限制，不能作为登记清单。升级核心后才有只读绑定查询，旧核心会明确提示升级。模型使用 `ability_list` 了解目录中的用途及契约，不能只从“豆包”等显示名猜测功能；调用携带最新 `definition_id`，发现和查询均不算任务已经完成。
+
+外部 Peer 通过 list 获取下游真实 Provider AID、能力名称、参数和结果 schema，再按精确契约调用 call。pending 后用 request 查询，不重复提交。原请求归属按外部 Peer 保存，重载后可以继续查询。下游以 PA 为认证调用者，PA 与下游的 Owner 授权分别检查；目录登记不会自动授予权限。图片、视频和文档以实际结果中的原 Provider AUN FS 引用交付，上传失败不能返回成功。
+
+完整调用图与权限关系见[聚合调用说明](../../docs/aun-ability-call-flow.md)。
+
 ## 创建和绑定专用 AID
 
 先用原有 CLI 或管理后台创建并绑定专用身份；个人助理尚未绑定时无法接收自己的管理命令。创建时必须提供 Owner AID：

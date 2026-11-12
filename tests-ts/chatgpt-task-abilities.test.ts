@@ -59,7 +59,7 @@ async function fixture(blank = false) {
 test("ChatGPT 任务管理列举和读取保留主机身份，不切换也不发送", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(item => item.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"]);
+    assert.deepEqual(f.plugin.abilities.map(item => item.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"]);
     const recent = await f.call("recent", { limit: 2 });
     assert.deepEqual(recent.sessions.map((item: { id: string }) => item.id), [sourceId("h1", "same"), sourceId("h2", "same")]);
     assert.equal(recent.scope, "sidebar");
@@ -92,7 +92,7 @@ test("ChatGPT 选择按 Provider 和 Peer 隔离，目标消失不新建兜底",
   } finally { await f.close(); }
 });
 
-test("ChatGPT 未选择时逐次新建，保留任务校验和附件文字说明", async () => {
+test("ChatGPT 未选择时逐次新建，附件缺少宿主上传入口时明确失败", async () => {
   const f = await fixture();
   try {
     await f.call("run", { task: "最近任务" });
@@ -101,9 +101,7 @@ test("ChatGPT 未选择时逐次新建，保留任务校验和附件文字说明
     assert.deepEqual(f.sent.map(item => item.task), ["最近任务", "切换会话：不能作为快捷命令"]);
     for (const params of [{}, { task: " " }, { task: "任务", sessionId: "伪造" }, { task: "x".repeat(20_001) }]) await assert.rejects(f.call("run", params), /任务参数/);
     f.client.direct = async () => ({ text: "真实附件", attachments: [{ kind: "file", filename: "结果.txt", contentType: "text/plain", data: Buffer.from("结果") }] });
-    const result = await f.call("run", { task: "产生附件" });
-    assert.equal(result.attachments_omitted, 1);
-    assert.match(result.text, /附件尚未通过本次 Ability 交付/);
+    await assert.rejects(f.call("run", { task: "产生附件" }), /附件上传/);
   } finally { await f.close(); }
 });
 

@@ -1,4 +1,4 @@
-import { createTaskAbility } from "../agent-task-ability";
+import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -97,11 +97,12 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     },
     select: (sessionId, context) => this.selectTask(sessionId, context),
     run: (request, selectedId, context) => this.runTask(request, selectedId, context),
-  });
+  }, ["image", "document"]);
   get abilities() {
     const client = this.client ?? this.injectedClient;
     const legacy = Boolean(this.relayTarget || client && (!client.complete || !client.createSession || !client.activateSession || !client.currentSessionId || !client.queryHistory));
-    return [...createQwenworkAbilities(() => this.health()), ...(legacy ? [createTaskAbility(request => this.handle(request)), ...this.taskAbilities.abilities.slice(1)] : this.taskAbilities.abilities)];
+    const task = legacy ? createTaskAbility(request => this.handle(request)) : undefined;
+    return [...createQwenworkAbilities(() => this.health()), ...(task ? [task, ...this.taskAbilities.abilities.filter(ability => ability.definition.path.startsWith("agent/task/") && ability.definition.path !== task.definition.path), ...createTaskAliases(task)] : this.taskAbilities.abilities)];
   }
   get modelProvider() {
     if (this.relayTarget || !this.client?.complete || !this.client.createSession || !this.client.activateSession) return undefined;

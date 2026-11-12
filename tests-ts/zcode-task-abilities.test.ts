@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 const context = { config: {}, logger: { info() {}, warn() {}, error() {} } } as any;
 const invocation = { providerAid: "zcode.agentid.cn", callerAid: "peer.agentid.cn", path: "agent/task/recent", signal: new AbortController().signal } as PluginAbilityInvocation;
 const client = () => ({ connect: async () => undefined, close() {}, connected: () => true, direct: async () => "回复" });
-const paths = ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`)];
+const paths = ["agent/status/readiness", ...["run", "recent", "read", "switch", "new"].map(action => `agent/task/${action}`), "agent/chat/run", "agent/image/generate", "agent/document/generate"];
 
 test("ZCode 激活后动态透传委托任务能力并保留自身就绪入口", async () => {
   const plugin = new ZcodePlugin({ client: client() });

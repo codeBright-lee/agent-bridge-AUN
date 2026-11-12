@@ -2,11 +2,12 @@ import Ajv, { type ValidateFunction } from "ajv";
 import type { RequestManagement } from "../../plugin";
 import { createCoordinator } from "./coordination";
 import type { RemoteAbilityClient } from "./remote-ability";
+import type { AggregateAbilityCatalog } from "./aggregate-ability";
 import type { OwnerContextStore } from "./owner-context";
 import type { LearningRuntime } from "./learning-runtime";
 import type { AunPeerMessagingPort } from "../aun/peer-messaging";
 
-export const TOOL_NAMES = ["agents_list", "agents_call", "aun_identity_list", "sessions_command", "sessions_today", "self_status", "ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read", "skills_list", "skill_read", "skill_save", "memory_read", "memory_write"] as const;
+export const TOOL_NAMES = ["agents_list", "agents_call", "aun_identity_list", "sessions_command", "sessions_today", "self_status", "ability_list", "ability_discover", "ability_call", "ability_request_get", "coordination_dispatch", "coordination_status", "owner_context_read", "skills_list", "skill_read", "skill_save", "memory_read", "memory_write"] as const;
 export type ToolName = typeof TOOL_NAMES[number];
 
 interface ToolSpec { type: "function"; function: { name: ToolName; description: string; parameters: Record<string, unknown> } }
@@ -19,8 +20,9 @@ const schemas: Record<ToolName, ValidateFunction> = {
   sessions_command: ajv.compile({ type: "object", additionalProperties: false, required: ["command"], properties: { command: { type: "string", minLength: 1, maxLength: 512 } } }),
   sessions_today: ajv.compile({ type: "object", additionalProperties: false, properties: {} }),
   self_status: ajv.compile({ type: "object", additionalProperties: false, properties: {} }),
+  ability_list: ajv.compile({ type: "object", additionalProperties: false, properties: {} }),
   ability_discover: ajv.compile({ type: "object", additionalProperties: false, required: ["providerAid"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 } } }),
-  ability_call: ajv.compile({ type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } }),
+  ability_call: ajv.compile({ type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, definition_id: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } }),
   ability_request_get: ajv.compile({ type: "object", additionalProperties: false, required: ["providerAid", "requestId"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, requestId: { type: "string", minLength: 1, maxLength: 256 } } }),
   coordination_dispatch: ajv.compile({ type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } }),
   coordination_status: ajv.compile({ type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } }),
@@ -39,8 +41,9 @@ const toolDescriptions: Record<ToolName, ToolSpec["function"]> = {
   sessions_command: { name: "sessions_command", description: "执行只读的 /sessions 管理命令。", parameters: { type: "object", additionalProperties: false, required: ["command"], properties: { command: { type: "string", minLength: 1, maxLength: 512 } } } },
   sessions_today: { name: "sessions_today", description: "生成今天工作的小结。", parameters: { type: "object", additionalProperties: false, properties: {} } },
   self_status: { name: "self_status", description: "报告个人助理自身状态。", parameters: { type: "object", additionalProperties: false, properties: {} } },
+  ability_list: { name: "ability_list", description: "汇总本机绑定及登记的跨机 Provider 的真实能力目录、用途、参数与结果契约，保留原 Provider AID；按此目录选择能力，不凭 Agent 名称猜测支持范围。", parameters: { type: "object", additionalProperties: false, properties: {} } },
   ability_discover: { name: "ability_discover", description: "按 Provider AID 发现远端公开或在线声明的 Ability、参数和权限；无需在本机创建或绑定该身份。", parameters: { type: "object", additionalProperties: false, required: ["providerAid"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 } } } },
-  ability_call: { name: "ability_call", description: "按发现的精确契约执行用户明确要求的远端能力。认证和确认由 Provider 执行；pending_confirmation 表示已提交申请，不能声称完成或代替 Owner 批准。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } } },
+  ability_call: { name: "ability_call", description: "按发现的精确契约执行用户明确要求的远端能力；携带目录中的 definition_id，契约变化时重新发现。认证和确认由 Provider 执行；pending_confirmation 表示已提交申请，不能声称完成或代替 Owner 批准。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "path", "params"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, path: { type: "string", minLength: 1, maxLength: 256 }, definition_id: { type: "string", minLength: 1, maxLength: 256 }, params: { type: "object" } } } },
   ability_request_get: { name: "ability_request_get", description: "查询已发送 AUN Ability 的请求状态，不重新发送。", parameters: { type: "object", additionalProperties: false, required: ["providerAid", "requestId"], properties: { providerAid: { type: "string", minLength: 3, maxLength: 256 }, requestId: { type: "string", minLength: 1, maxLength: 256 } } } },
   coordination_dispatch: { name: "coordination_dispatch", description: "显式向白名单 Agent 发送 AUN 任务并保存本地 thread 关联；pending 仅表示已发送，不表示完成。", parameters: { type: "object", additionalProperties: false, required: ["agentId", "aid", "task"], properties: { agentId: { type: "string", minLength: 1, maxLength: 64 }, aid: { type: "string", minLength: 3, maxLength: 256 }, task: { type: "string", minLength: 1, maxLength: 20000 } } } },
   coordination_status: { name: "coordination_status", description: "读取已派发任务的本地关联和已收到回复；不提供远端 thread/history，也不从普通文字推断任务完成。", parameters: { type: "object", additionalProperties: false, required: ["aid", "threadId"], properties: { aid: { type: "string", minLength: 3, maxLength: 256 }, threadId: { type: "string", minLength: 1, maxLength: 256 } } } },
@@ -65,7 +68,7 @@ export function parseToolArguments(name: string, raw: string): Record<string, un
   return value as Record<string, unknown>;
 }
 
-export interface ToolRuntime { allowedProviders?: readonly string[]; selfAid?: string; peerMessaging?: AunPeerMessagingPort; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; learning?: LearningRuntime; executionVerified?: { value: boolean }; }
+export interface ToolRuntime { abilityCatalog?: Pick<AggregateAbilityCatalog, "list" | "call" | "getRequest">; signal?: AbortSignal; allowedProviders?: readonly string[]; selfAid?: string; peerMessaging?: AunPeerMessagingPort; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; learning?: LearningRuntime; executionVerified?: { value: boolean }; }
 
 export async function executeTool(name: string, args: Record<string, unknown>, management: RequestManagement, allowedAgents?: readonly string[], runtime: ToolRuntime = {}): Promise<unknown> {
   if (!TOOL_NAMES.includes(name as ToolName)) throw new Error("未知的管理工具");
@@ -99,15 +102,21 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       return result;
     }
     case "self_status": return { status: "ready", capabilities: TOOL_NAMES };
+    case "ability_list": {
+      if (!runtime.abilityCatalog) throw new Error("聚合能力目录未启用，请配置 selfAid 并升级核心");
+      return runtime.abilityCatalog.list(runtime.signal);
+    }
     case "ability_discover":
     case "ability_call":
     case "ability_request_get": {
       const providerAid = String(args.providerAid);
       if (runtime.allowedProviders?.length && !runtime.allowedProviders.includes(providerAid)) throw new Error("Provider 未加入远程 Ability 白名单");
       if (!runtime.remoteAbility) throw new Error("远程 Ability 服务未启用，请配置个人助理 selfAid 并启动 AUN");
-      if (name === "ability_discover") return runtime.remoteAbility.discover(providerAid);
-      if (name === "ability_call") return runtime.remoteAbility.call(providerAid, String(args.path), args.params);
-      return runtime.remoteAbility.getRequest(providerAid, String(args.requestId));
+      if (name === "ability_discover") return runtime.remoteAbility.discover(providerAid, runtime.signal);
+      if (!runtime.abilityCatalog || !management.getCaller) throw new Error("远程 Ability 缺少持久请求关联或认证调用者身份，请升级核心");
+      const caller = await management.getCaller();
+      if (name === "ability_call") return runtime.abilityCatalog.call(providerAid, String(args.path), args.params, caller, args.definition_id === undefined ? undefined : String(args.definition_id), runtime.signal);
+      return runtime.abilityCatalog.getRequest(providerAid, String(args.requestId), caller, runtime.signal);
     }
     case "coordination_dispatch": {
       if (!allowedAgents || (allowedAgents.length > 0 && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.agentId))) || !runtime.selfAid) throw new Error("目标 Agent 未加入个人助理白名单");

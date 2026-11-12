@@ -1,7 +1,7 @@
 import type { AgentRequest, AgentResponse } from "../agent";
 import type { PluginAbility, PluginAbilityDefinition, PluginAbilityInvocation } from "../plugin";
 import type { SessionHistoryPage, SessionHistoryReadPage, SessionHistoryReadQuery, SessionHistoryUnsupported } from "../session-history";
-import { createTaskAbility } from "./agent-task-ability";
+import { createTaskAbility, createTaskAliases } from "./agent-task-ability";
 
 export type TaskAbilityAction = "run" | "recent" | "read" | "switch" | "new";
 export interface TaskAbilityAdapter {
@@ -36,10 +36,10 @@ export class AgentTaskAbilities {
   private generation = 0;
   readonly abilities: PluginAbility[];
 
-  constructor(private readonly adapter: TaskAbilityAdapter) {
+  constructor(private readonly adapter: TaskAbilityAdapter, outputs: readonly ("image" | "video" | "document")[] = []) {
     const task = createTaskAbility(async () => { throw new Error("任务入口未绑定"); });
     this.abilities = [{
-      definition: { ...task.definition, contract_revision: "2", summary: "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。仅交付文字，逐次确认；具体传输不支持时明确报错。", result_schema: { ...task.definition.result_schema, required: ["text", "sessionId"], properties: { ...(task.definition.result_schema.properties as object), sessionId: idSchema } } },
+      definition: { ...task.definition, contract_revision: "3", summary: "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。", result_schema: { ...task.definition.result_schema, required: ["text", "sessionId"], properties: { ...(task.definition.result_schema.properties as object), sessionId: idSchema } } },
       handler: async (value, context) => {
         const generation = this.generation;
         let sessionId = "";
@@ -77,6 +77,7 @@ export class AgentTaskAbilities {
       });
     }), this.ability("switch", "切换任务", "只选择精确 ID 的已有任务，不发送消息；之后仅此 Provider 与认证 Peer 的 run 续聊。具体客户端不支持安全切换时明确报错。", { sessionId: idSchema }, ["sessionId"], this.selectionSchema(), ["state.read", "state.write", "system.interact"], (value, context) => this.select(value, context, false)),
     this.ability("new", "新建任务", "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。", {}, [], this.selectionSchema(), ["state.read", "state.write", "system.interact"], (value, context) => this.select(value, context, true))];
+    this.abilities.push(...createTaskAliases(this.abilities[0], outputs));
   }
 
   reset(): void { this.generation++; this.selected.clear(); }

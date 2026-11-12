@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgentRequest } from "../../agent";
 import type { PluginAbility, PluginAbilityDefinition, PluginAbilityInvocation } from "../../plugin";
 import type { SessionHistoryProvider, SessionHistoryTurn } from "../../session-history";
-import { createTaskAbility } from "../agent-task-ability";
+import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import type { DshDesktopClient } from "./cdp-client";
 import type { DshDesktopSelection } from "./desktop-selection";
 
@@ -33,7 +33,7 @@ export class DshTaskAbilities {
   constructor(private readonly execute: Execute) {
     const task = createTaskAbility(async () => { throw new Error("任务入口未绑定"); });
     this.abilities = [{
-      definition: { ...task.definition, contract_revision: "2", summary: "执行自然语言任务；本 Peer 经 agent/task/switch 或 agent/task/new 选择任务后继续该任务，否则在独立新会话执行。选择在插件重载后清除。仅交付文字，逐次确认。", result_schema: { ...task.definition.result_schema, required: ["text", "sessionId"], properties: { ...(task.definition.result_schema.properties as object), sessionId: idSchema } } },
+      definition: { ...task.definition, contract_revision: "3", summary: "执行自然语言任务；本 Peer 经 agent/task/switch 或 agent/task/new 选择任务后继续该任务，否则在独立新会话执行。重载清除选择。桌面传输返回文字及本轮明确交付附件的 AUN FS 引用，上传失败则调用失败；网页传输不支持附件读取。逐次确认。", result_schema: { ...task.definition.result_schema, required: ["text", "sessionId"], properties: { ...(task.definition.result_schema.properties as object), sessionId: idSchema } } },
       handler: async (value, context) => {
         let sessionId = "";
         const ability = createTaskAbility(async request => {
@@ -54,6 +54,7 @@ export class DshTaskAbilities {
     }), this.ability("read", "读取任务正文", "仅读取指定任务可验证的用户和助理文字，不返回推理或工具记录；网页要求先切换到该任务，本接口不会切换。", { sessionId: idSchema, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, ["sessionId"], { type: "object", required: ["session", "turns", "scope", "complete", "missingReasons", "readAt"], properties: { session: sessionSchema, turns: { type: "array", maxItems: 100, items: { type: "object", required: ["role", "text"], properties: { id: { type: "string" }, role: { type: "string", enum: ["user", "assistant"] }, text: { type: "string", maxLength: 60_000 }, time: { type: "string" } }, additionalProperties: false } }, nextCursor: { type: "string" }, ...pageProperties }, additionalProperties: false }, ["state.read", "data.egress"], (value, context) => this.read(value, context)),
     this.ability("switch", "切换任务", "切换到精确 ID 的已有任务，不发送消息。成功后本 Provider 与 Peer 的 agent/task/run 继续该任务；重载清除选择。", { sessionId: idSchema }, ["sessionId"], { type: "object", required: ["sessionId", "title"], properties: { sessionId: idSchema, title: { type: "string" } }, additionalProperties: false }, ["state.read", "state.write", "system.interact"], (value, context) => this.select(value, context, false)),
     this.ability("new", "新建任务", "新建空白任务并选择它，不发送消息；本 Provider 与 Peer 后续 agent/task/run 继续该任务。重载清除选择。", {}, [], { type: "object", required: ["sessionId", "title"], properties: { sessionId: idSchema, title: { type: "string" } }, additionalProperties: false }, ["state.read", "state.write", "system.interact"], (value, context) => this.select(value, context, true))];
+    this.abilities.push(...createTaskAliases(this.abilities[0], ["document"]));
   }
 
   reset(): void { this.selected.clear(); }
@@ -100,7 +101,7 @@ export class DshTaskAbilities {
   }
 
   private async run(request: AgentRequest, context: PluginAbilityInvocation) {
-    return this.execute(context.signal, async (client, _history, selection) => {
+    return this.execute(context.signal, async (client, history, selection) => {
       await this.beforeSwitch(client, selection);
       context.signal.throwIfAborted();
       const target = context.callerAid ? this.selected.get(this.key(context)) : undefined;
@@ -110,7 +111,7 @@ export class DshTaskAbilities {
       context.signal.throwIfAborted();
       if (await client.activeSession() !== sessionId) throw new Error("DSH 执行前任务身份不一致，未发送消息");
       context.signal.throwIfAborted();
-      const response = await client.complete({ ...request, sessionId, newSession: false, attachmentOutput: false });
+      const response = await client.complete({ ...request, sessionId, newSession: false, attachmentOutput: Boolean(history) && request.attachmentOutput });
       if (await client.activeSession() !== sessionId || response.sessionId && response.sessionId !== sessionId) throw new Error("DSH 执行期间任务身份改变，未返回其他任务的结果");
       return { ...response, sessionId };
     }, true);

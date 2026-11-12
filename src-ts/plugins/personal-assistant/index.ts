@@ -1,7 +1,7 @@
 import { asAttachments, validateAttachments } from "../../attachments";
 import { AgentOperationError, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash, randomUUID } from "node:crypto";
-import type { PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
+import type { PluginAbility, PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
 import { PersonalAssistantModelClient } from "./model-client";
 import { parseExplicitCommand } from "./tools";
 import { createRemoteAbilityClient } from "./remote-ability";
@@ -10,6 +10,7 @@ import { cliModelCompletion, modelDecisionPrompt } from "./claude-cli-model";
 import { PersonalAssistantSessionMemory } from "./session-memory";
 import { LearningRuntime, learningOptions } from "./learning-runtime";
 import { executeLearningCommand, parseLearningCommand } from "./learning-commands";
+import { AggregateAbilityCatalog } from "./aggregate-ability";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
@@ -35,6 +36,7 @@ interface Config {
   ecPath?: string;
   selfAid?: string;
   abilityProviders?: string[];
+  abilityProviderAids?: string[];
   ownerAid?: string;
   ownerContextPath?: string;
   ownerContextTtlMs?: number;
@@ -57,10 +59,16 @@ export class PersonalAssistantPlugin {
   private stateMessage = "插件尚未启动";
   private readonly fetcher?: typeof fetch;
   private ownerContext?: OwnerContextStore;
+  private abilityCatalog?: AggregateAbilityCatalog;
+  private lifetime = new AbortController();
+  get abilities(): readonly PluginAbility[] { return this.abilityCatalog?.abilities ?? []; }
 
   constructor(options: { fetch?: typeof fetch } = {}) { this.fetcher = options.fetch; }
 
   async activate(context: PluginContext): Promise<void> {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    this.abilityCatalog = undefined;
     this.context = context;
     const config = context.config as Config;
     try {
@@ -78,11 +86,14 @@ export class PersonalAssistantPlugin {
       if (!cliMode && !pluginMode && modelConfigured && (!endpoint || !config.model?.trim())) throw new Error("请配置有效的模型 endpoint 和 model");
       const selfAid = isAid(config.selfAid) ? config.selfAid : undefined;
       if (config.abilityProviders !== undefined && (!Array.isArray(config.abilityProviders) || !config.abilityProviders.every(isAid))) throw new Error("abilityProviders 配置无效");
+      if (config.abilityProviderAids !== undefined && (!Array.isArray(config.abilityProviderAids) || config.abilityProviderAids.length > 64 || !config.abilityProviderAids.every(isAid))) throw new Error("abilityProviderAids 配置无效");
       const abilityProviders = Array.isArray(config.abilityProviders) && config.abilityProviders.every(isAid) ? config.abilityProviders : [];
       const readAunFile = context.readAunFile;
       if (config.ecPath) context.logger?.warn("ecPath 已弃用，个人助理的文件、Ability 与派活均使用原生 AUN 端口");
       const peerMessaging = context.aunPeerMessaging;
       const remoteAbility = selfAid ? createRemoteAbilityClient({ selfAid, readAunFile, peerMessaging }) : undefined;
+      this.abilityCatalog = selfAid && remoteAbility && context.dataDir ? new AggregateAbilityCatalog({ selfAid, dataDir: context.dataDir, client: remoteAbility, listBindings: context.listAunBindings, providerAids: config.abilityProviderAids ?? [], allowedPeers: config.allowedPeers, allowedAgents: config.allowedAgents, allowedProviders: abilityProviders, signal: this.lifetime.signal }) : undefined;
+      const abilityCatalog = this.abilityCatalog;
       this.ownerContext = isAid(config.ownerAid) && typeof config.ownerContextPath === "string"
         ? createOwnerContextStore({ ownerAid: config.ownerAid, path: config.ownerContextPath, ttlMs: validContextTtl(config.ownerContextTtlMs), readAunFile, sourceAid: selfAid })
         : undefined;
@@ -96,7 +107,7 @@ export class PersonalAssistantPlugin {
       const sessionMemory = modelConfigured && typeof context.dataDir === "string" && context.dataDir
         ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
         : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext } }) : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ...(abilityCatalog ? { abilityCatalog } : {}), ownerContext: this.ownerContext } }) : undefined;
       this.context = { config: context.config, dataDir: context.dataDir, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
@@ -108,6 +119,8 @@ export class PersonalAssistantPlugin {
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
+    this.lifetime.abort();
+    this.abilityCatalog = undefined;
     this.client?.close();
     this.client = undefined;
     this.ownerContext = undefined;

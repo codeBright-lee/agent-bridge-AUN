@@ -36,7 +36,7 @@ async function fixture() {
 test("Hermes 任务能力直接查询原生目录和正文，不恢复会话或提交提示", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(item => item.definition.path).sort(), ["agent/status/readiness", ...["new", "read", "recent", "run", "switch"].map(action => `agent/task/${action}`)].sort());
+    assert.deepEqual(f.plugin.abilities.map(item => item.definition.path).sort(), ["agent/status/readiness", ...["new", "read", "recent", "run", "switch"].map(action => `agent/task/${action}`), "agent/chat/run"].sort());
     assert.equal((await f.call("recent", { limit: 1 })).sessions[0].id, "old");
     assert.equal((await f.call("read", { sessionId: "old", limit: 2 })).turns[0].text, "正文");
     assert.deepEqual(f.calls, ["list:1", "read:old:2"]);

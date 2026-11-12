@@ -20,7 +20,7 @@ export interface ZcodePluginOptions { client?: WorkbuddyClient; cdpPort?: number
 export class ZcodePlugin {
   readonly manifest = zcodeManifest;
   get abilities(): PluginAbility[] {
-    const taskAbilities = this.delegate.abilities.filter(ability => ability.definition.path.startsWith("agent/task/"));
+    const taskAbilities = this.delegate.abilities.filter(ability => ability.definition.path.startsWith("agent/task/") || ["agent/chat/run", "agent/image/generate", "agent/document/generate"].includes(ability.definition.path));
     return [...createZcodeAbilities(() => this.health()), ...taskAbilities.map(ability => ({
       ...ability,
       handler: async (params: unknown, context: import("../../plugin").PluginAbilityInvocation) => {

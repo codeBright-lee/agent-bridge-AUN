@@ -90,6 +90,24 @@ function protocolIndex(overrides: Record<string, unknown> = {}) {
 
 function cat(text: unknown) { return { command: "cat", binary: false, text: JSON.stringify(text) }; }
 
+test("聚合调用保留名称说明并拒绝过时 definition_id 和取消后的派发", async () => {
+  const f = await fixture(args => args[0] === "fs" ? (args[2].endsWith("index.json") ? protocolIndex({ capabilities: [{ ...index().abilities[0], name: "文档操作", summary: "处理文档" }] }) : index().abilities[0]) : { request_state: "pending" });
+  try {
+    const found = await f.client.discover("provider.agentid.cn");
+    assert.equal(found[0].name, "文档操作");
+    assert.equal(found[0].summary, "处理文档");
+    await assert.rejects(f.client.call("provider.agentid.cn", "status/read", { device: "desktop" }, "old-v0"), /definition_id|契约.*变更/);
+    const controller = new AbortController(); controller.abort();
+    await assert.rejects(f.client.call("provider.agentid.cn", "status/read", { device: "desktop" }, "status-v1", controller.signal), /abort/i);
+    assert.equal(f.portRequests.length, 0);
+  } finally { await f.cleanup(); }
+});
+
+test("回退的 ability/index.json 同样识别规范索引并校验 publisher", async () => {
+  const f = await fixture(args => args[2].includes(".well-known") ? { ok: false, code: "NOT_FOUND" } : args[2].endsWith("index.json") ? protocolIndex() : index().abilities[0]);
+  try { assert.equal((await f.client.discover("provider.agentid.cn")).length, 1); } finally { await f.cleanup(); }
+});
+
 test("能力索引和 detail_ref 共用注入 reader，ec 不存在时仍可读取", async () => {
   const reads: unknown[] = [];
   const readAunFile = async (aid: string, path: string, options?: unknown) => {

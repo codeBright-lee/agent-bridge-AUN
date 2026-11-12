@@ -56,8 +56,8 @@ async function fixture(blankCreation = false) {
 test("千问原生任务能力注册完整，历史读取保持只读并复用正文游标", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new"]);
-    assert.equal(f.plugin.abilities[1].definition.contract_revision, "2");
+    assert.deepEqual(f.plugin.abilities.map(a => a.definition.path), ["agent/status/readiness", "agent/task/run", "agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/new", "agent/chat/run", "agent/image/generate", "agent/document/generate"]);
+    assert.equal(f.plugin.abilities[1].definition.contract_revision, "3");
     const recent = await f.call("recent", { limit: 1 });
     assert.equal(recent.sessions.length, 1); assert.ok(recent.nextCursor); assert.equal(recent.scope, "persisted");
     const first = await f.call("read", { sessionId: "old-chat", limit: 1 });
@@ -252,7 +252,7 @@ test("千问 relay 和 CLI 明确不提供本地任务管理，保留原 run 文
         await assert.rejects(ability.handler(path === "read" || path === "switch" ? { sessionId: "remote-chat" } : {}, context), relay ? /中继.*不支持/ : /CLI.*不支持|不支持.*任务管理/);
       }
       const run = plugin.abilities.find(a => a.definition.path === "agent/task/run")!;
-      assert.equal(run.definition.contract_revision, "1");
+      assert.equal(run.definition.contract_revision, "2");
       assert.deepEqual(await run.handler({ task: "独立任务" }, context), { text: relay ? "中继回复" : "实际回复" }); assert.equal(localQueries, 0);
     } finally { await plugin.deactivate("stop"); }
   }

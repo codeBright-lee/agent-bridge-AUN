@@ -365,6 +365,25 @@ export class PluginManager {
           if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧调用已失效");
           return text;
         },
+        ...(id === "personal-assistant" ? { listAunBindings: async () => {
+          const checkActive = () => {
+            cancellation.signal.throwIfAborted();
+            if (loaded.cancellation !== cancellation || loaded.instance !== instance || loaded.record.status !== "ready") throw new AgentError("插件实例已停止，旧绑定查询已失效");
+          };
+          checkActive();
+          const aun = this.plugins.get("aun");
+          const aunInstance = aun?.instance;
+          if (!aunInstance?.aunManagement || aun?.record.status !== "ready") throw new AgentError("AUN 身份绑定查询不可用");
+          const result = await this.runPluginTask(aun, cancellation.signal, () => aunInstance.aunManagement!.list());
+          checkActive();
+          if (aun.instance !== aunInstance || aun.record.status !== "ready") throw new AgentError("AUN 插件实例已改变，旧绑定查询已失效");
+          const bindings = (result as { bindings?: unknown } | null)?.bindings;
+          if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)) throw new AgentError("AUN 身份绑定数据无效");
+          return Object.entries(bindings).filter(([aid, pluginId]) => {
+            const record = typeof pluginId === "string" ? this.plugins.get(pluginId)?.record : undefined;
+            return /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(aid) && record?.type === "agent" && record.id !== id && !record.capabilities.includes("management");
+          }).sort(([left], [right]) => left.localeCompare(right)).map(([aid, pluginId]) => ({ aid, pluginId: pluginId as string }));
+        } } : {}),
         aunPeerMessaging: {
           send: request => withAunPeer(request.selfAid, port => port.send(request)),
           query: request => withAunPeer(request.selfAid, port => port.query(request)),
@@ -802,10 +821,31 @@ export class PluginManager {
     const validateParams = ajv.compile(definition.params_schema);
     if (!params || typeof params !== "object" || Array.isArray(params) || !validateParams(params)) throw new AgentError(`Ability ${path} 参数无效：${ajv.errorsText(validateParams.errors)}`);
     const validateResult = ajv.compile(definition.result_schema);
-    const result = await this.runPluginTask(target, abilitySignal, taskSignal => {
+    if (callerAid !== undefined && !/^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(callerAid)) throw new AgentError("Ability 调用者 AID 无效");
+    const aun = this.plugins.get(callerId)!;
+    const aunInstance = aun.instance!;
+    const targetInstance = target.instance;
+    const result = await this.runPluginTask(target, abilitySignal, async taskSignal => {
       if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) throw Object.assign(new AgentError("Ability 消息已过期，未执行能力"), { code: "message_expired" });
       beforeStart?.();
-      return ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal });
+      let active = true;
+      const checkActive = () => {
+        taskSignal.throwIfAborted();
+        if (!active || aun.instance !== aunInstance || aun.record.status !== "ready" || target.instance !== targetInstance || target.record.status !== "ready") throw new AgentError("Ability 调用已结束或实例已失效，不能上传附件");
+      };
+      const uploadAttachments = callerAid && aunInstance.uploadAbilityAttachments ? async (items: readonly import("./agent").AgentAttachment[]) => {
+        checkActive();
+        validateAttachments(items);
+        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+        checkActive();
+        const refs = await abortable(aunInstance.uploadAbilityAttachments!(providerAid!, callerAid, items), taskSignal);
+        checkActive();
+        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+        checkActive();
+        return refs;
+      } : undefined;
+      try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(uploadAttachments ? { uploadAttachments } : {}) }); }
+      finally { active = false; }
     });
     if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);
     return structuredClone(result);

@@ -58,7 +58,18 @@ Owner 可在对应 Provider 的加密私聊中执行 `/ability list`，核对能
 
 发布命令替换完整选择；如已发布自定义能力，也应保留其路径。DSH 新建要求新的 ID；若只能复用当前空白任务会明确拒绝，可先切换到有内容的任务后重试。未选择的首次 `run` 仍可使用无人绑定的默认空白页。依赖选择的能力需要透传认证调用者的新宿主与 AUN，旧组合会提示升级。
 
-**本期 Ability 只交付文字**，不接受或传输图片、文件等二进制附件。若后端仍返回附件，结果含 `attachments_omitted` 数量，文字明确提示“附件尚未通过本次 Ability 交付”；不会返回本地路径或声称附件已送达。原有普通聊天的图文附件入口继续可用，本机调用也仍可用 `agents_call`。扩展专用图文接口须另行验证桌面执行和附件交付。
+任务 Ability 现在启用实际附件读取，并通过当前认证 Provider 的 AUN FS 上传，结果可含 `attachments` 数组，每项带 `owner_aid`、`object_key`、`filename`、`content_type`、`size_bytes`、`sha256`。上传入口缺失、上传失败或元数据不完整时明确失败，不再用 `attachments_omitted` 省略后宣称成功。CLI 或网页传输仍只交付自身实际支持的内容。
+
+新增具体入口均复用 `agent/task/run` 的处理、会话隔离及参数/结果契约，参数仍为 `{"task":"自然语言要求"}`：
+
+| 路径 | 声明的桌面插件 |
+| --- | --- |
+| `agent/chat/run` | WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ZCode、ChatGPT、Hermes |
+| `agent/image/generate` | 豆包、WorkBuddy、千问办公、ZCode、ChatGPT |
+| `agent/video/generate` | 豆包 |
+| `agent/document/generate` | 豆包、WorkBuddy、千问办公、ZCode、ChatGPT、DSH 桌面 |
+
+具体入口说明任务用途，不能增加桌面模型或当前账号未具备的生成能力；是否生成成功仍以真实回复与附件为准。DSH Chrome、Hermes 没有附件生成入口。每条路径需 Owner 独立选择发布与授权，旧 task/run 授权不自动扩展到新路径。PA 通过 `ability_list` 自动汇总本机绑定 AID，并通过 `abilityProviderAids` 登记跨机 Provider，详见[聚合调用说明](aun-ability-call-flow.md)。
 
 ## 为各插件增加能力
 
