@@ -24,6 +24,7 @@ test("ZCode 从当前助手行读取完整 Markdown，保留代码块和表格�
 function fixture(timeoutMs = 50) {
   type Permission = { prompt: string; labels: string[]; disabled?: boolean };
   const assistant = { assistantSource: undefined as { rowId: number; kind: string; text: string } | undefined };
+  let workspaceHidden = false;
   const page = { ...assistant, renderedUser: undefined as string | undefined, draft: "", editable: true, sessionId: "session_test", running: false, hostState: "false", completed: true, sent: 0, inserted: 0, errors: "", quotaError: "", chatError: "", rows: [{ id: "1", role: "assistant", text: "旧回复" }], reply: "本轮回复", images: {} as Record<string, Array<{ src: string; title?: string }>>, files: {} as Record<string, Array<{ path: string; remote?: string; plain?: boolean }>>, permission: undefined as Permission | undefined, clicked: [] as string[], nextPermission: undefined as Permission | undefined, taskPages: [["session_test"]], expanded: 0 };
   const lists = new WeakMap<Permission, any>();
   const uploads: Array<{ id: string; filename: string; status: string; kind?: "image" }> = [];
@@ -76,7 +77,7 @@ function fixture(timeoutMs = 50) {
     uploads.length = 0;
   } };
   const root = {
-    closest: () => ({ getAttribute: () => page.running ? "true" : page.hostState }),
+    closest: (selector: string) => selector.includes('[inert]') ? (workspaceHidden ? {} : null) : ({ getAttribute: () => page.running ? "true" : page.hostState }),
     querySelector(selector: string): any {
       if (selector.includes('[data-task-list-show-more="true"]')) return page.expanded + 1 < page.taskPages.length ? { getAttribute: () => null, click() { page.expanded++; } } : null;
       if (selector.startsWith('[data-testid="task-item-')) {
@@ -126,8 +127,25 @@ function fixture(timeoutMs = 50) {
     }
     assert.equal(method, "Input.insertText"); page.inserted++; page.draft += params.text;
   };
-  return { page, client, document, internal, errorNodes, uploads, delivered, disableFileInput() { fileInputAvailable = false; } };
+  return { page, client, document, internal, errorNodes, uploads, delivered, hideWorkspace() { workspaceHidden = true; }, disableFileInput() { fileInputAvailable = false; } };
 }
+
+test("ZCode 设置页的隐藏工作区不暴露旧错误、草稿或回复，也不输入和提交", async () => {
+  const { page, client, internal, hideWorkspace } = fixture();
+  page.quotaError = "旧的模型不可用提示";
+  page.draft = "原草稿";
+  hideWorkspace();
+  const snapshot = await internal.evaluate(zcodeSnapshotScript);
+  assert.equal(snapshot.unavailable, true);
+  assert.equal(snapshot.editor, false);
+  assert.equal(snapshot.error, "");
+  assert.equal(snapshot.draft, "");
+  assert.deepEqual(snapshot.rows, []);
+  await assert.rejects(() => client.direct("测试消息"), /返回工作区/);
+  assert.equal(page.draft, "原草稿");
+  assert.equal(page.inserted, 0);
+  assert.equal(page.sent, 0);
+});
 
 test("ZCode 入站文件通过原生控件保留中文文件名、重复文件名及完整字节", async () => {
   const { page, client, delivered } = fixture();

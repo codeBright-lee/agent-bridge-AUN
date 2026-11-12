@@ -17,6 +17,7 @@ const permissionSelector = 'button[data-permission-option-kind]';
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 type Snapshot = {
+  unavailable?: boolean;
   sessionId?: string; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
   attachments: Array<{ id: string | null; filename: string | null; status: string | null }>;
   completed: boolean;
@@ -30,7 +31,10 @@ type ReplyArtifacts = { images: ReplyImage[]; files: string[] };
 
 // shortcut: 依据 ZCode v4 的可测试 DOM 适配，桌面改版时需重新完成真机验收。
 export const zcodeSnapshotScript = `(() => {
-  const root = document.querySelector(${JSON.stringify(paneSelector)});
+  const pane = document.querySelector(${JSON.stringify(paneSelector)});
+  // 设置页面保留了不可交互的旧工作区，不能读取其模型提示或操作输入框。
+  const unavailable = Boolean(pane?.closest('[inert],[aria-hidden="true"]'));
+  const root = unavailable ? null : pane;
   const editor = root?.querySelector(${JSON.stringify(editorSelector)});
   const running = root?.closest('[data-testid="side-pane-full-view-host"]')?.getAttribute('data-running');
   const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
@@ -61,7 +65,7 @@ export const zcodeSnapshotScript = `(() => {
       ...(assistant ? { finished: Boolean(root.querySelector('[data-testid="v4-feedback-like-' + id + '"]')) } : {}) }] : [];
   });
   return {
-    sessionId: id && id !== 'draft' ? id : undefined,
+    unavailable, sessionId: id && id !== 'draft' ? id : undefined,
     editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
     attachments: [...(root?.querySelectorAll('[data-composer-attachment-kind]') || [])].map(node => ({
       id: node.getAttribute('data-testid'), filename: node.querySelector('[title]')?.getAttribute('title') || node.querySelector('img[alt]')?.getAttribute('alt') || null, status: node.getAttribute('data-upload-status'),
@@ -266,6 +270,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
         return await this.continueInteraction(request, expectedConversationId);
       }
       let before = await this.snapshot();
+      if (before.unavailable) throw new Error("ZCode 当前处于设置或隐藏工作区，请先返回工作区再发送消息");
       if (!before.editor) await this.waitFor(async () => { before = await this.snapshot(); return before.editor; }, "ZCode 输入框未就绪，请等待任务加载或先登录", request.signal);
       if (newTask) { await this.createTask(); before = await this.snapshot(); }
       this.assertIdle(before);
@@ -281,7 +286,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
           const editor = root?.querySelector(${JSON.stringify(editorSelector)});
           const id = root?.querySelector(${JSON.stringify(sessionSelector)})?.getAttribute('data-session-id');
           const text = editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '';
-          if (!root || !editor || text || (id && id !== 'draft' ? id : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && (globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeZcodeBlankTask?.editor !== editor)) return false;
+          if (!root || root.closest('[inert],[aria-hidden="true"]') || !editor || text || (id && id !== 'draft' ? id : undefined) !== ${JSON.stringify(before.sessionId)} || ${JSON.stringify(expectedBlankTaskToken ?? "")} && (globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)} || globalThis.__agentBridgeZcodeBlankTask?.editor !== editor)) return false;
           editor.focus();
           const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(editor); range.collapse(false);
           selection?.removeAllRanges(); selection?.addRange(range);
@@ -292,7 +297,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
         })()`);
         if (!inserted) throw new Error("ZCode 输入框未就绪、任务变化或出现用户草稿，未输入消息");
       } else {
-        await this.evaluate(`(() => { if (${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) throw Error('ZCode 空白任务绑定失效，未输入消息'); document.querySelector(${JSON.stringify(paneSelector)}).querySelector(${JSON.stringify(editorSelector)}).focus(); })()`);
+        await this.evaluate(`(() => { if (${JSON.stringify(expectedBlankTaskToken ?? "")} && globalThis.__agentBridgeZcodeBlankTask?.token !== ${JSON.stringify(expectedBlankTaskToken)}) throw Error('ZCode 空白任务绑定失效，未输入消息'); const root = document.querySelector(${JSON.stringify(paneSelector)}); if (!root || root.closest('[inert],[aria-hidden="true"]')) throw Error('ZCode 工作区已隐藏，未输入消息'); root.querySelector(${JSON.stringify(editorSelector)}).focus(); })()`);
         await this.cdp("Input.insertText", { text: request.task });
       }
       const filled = await this.snapshot();
@@ -303,6 +308,7 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       request.signal?.throwIfAborted();
       const sent = await this.evaluate(`(async () => {
         const state = ${zcodeSnapshotScript};
+        if (!state.editor) return false;
         if (JSON.stringify(state.attachments) !== ${JSON.stringify(JSON.stringify(attachments))}) return false;
         const root = document.querySelector(${JSON.stringify(paneSelector)});
         const editor = root?.querySelector(${JSON.stringify(editorSelector)});
