@@ -156,7 +156,7 @@ export class AunThreadService {
     return { deleted: true };
   }
   async options(context: ThreadContext, args: Record<string, any>): Promise<unknown[]> {
-    const bindings = await this.refresh(context.self);
+    await this.refresh(context.self);
     const file = await this.store.read();
     if (args.mode === "fork-turns") {
       this.find(file, context, String(args.sourceThreadId || (context.peer ? mainTopicId(context.self, context.peer) : "current")));
@@ -173,21 +173,19 @@ export class AunThreadService {
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     // 已提交标题的通知可在下一次授权目录读取时续投，始终复用同一版本。
     await Promise.allSettled(records.filter(r => r.renamePending).map(r => this.flushRename(r)));
-    return records.map(r => { const binding = this.binding(r, bindings); return { value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
-      topicLabel: r.label, topicStatus: r.topicStatus, lastActive: r.lastActiveAt, ...(binding ? { agentSessionId: binding.sessionId } : {}) }; });
-  }
-  private binding(record: ThreadRecord, bindings: ThreadBinding[]): ThreadBinding | undefined {
-    const source = JSON.stringify(["aun", record.self, "", record.peer, record.runtimeThreadId ?? (isTopicId(record.threadId) ? record.threadId : "")]);
-    return bindings.filter(b => b.agentPlugin === this.port.plugin(record.self) && b.source === source).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    return records.map(r => ({ value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
+      topicLabel: r.label, topicStatus: r.topicStatus, lastActive: r.lastActiveAt }));
   }
   async query(context: ThreadContext, ref: string, view?: string): Promise<Record<string, unknown>> {
-    const bindings = await this.refresh(context.self), record = this.find(await this.store.read(), context, ref);
+    await this.refresh(context.self);
+    const record = this.find(await this.store.read(), context, ref);
     if (view === "fork-history") throw new AunThreadError("NOT_SUPPORTED", "当前话题没有分叉历史");
     if (view === "subtasks") throw new AunThreadError("NOT_SUPPORTED", "现有后端没有保留子任务历史接口");
     if (view !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题详情视图");
     const count = this.runtime.count(record);
     return { threadId: record.threadId, name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
-      topicStatus: record.topicStatus, agentSessionId: this.binding(record, bindings)?.sessionId ?? null,
+      // 宿主 sessionId 是后端绑定句柄，现有公共接口不能证明它就是原生 ID。
+      topicStatus: record.topicStatus, agentSessionId: null,
       status: count ? "processing" : "idle", createdAt: record.createdAt, updatedAt: record.lastActiveAt,
       ...(count > 1 ? { queueLength: count - 1 } : {}) };
   }

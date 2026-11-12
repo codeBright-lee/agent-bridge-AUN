@@ -82,7 +82,7 @@ test("AUN Android 合同：草稿、首条消息、独立续聊、标题事件�
     await f.raw({ type: "text", text: "继续甲", thread_id: thread, topicName: "过期标题" });
     assert.equal(f.calls[0].sessionId, f.calls[2].sessionId); assert.notEqual(f.calls[0].sessionId, f.calls[1].sessionId);
     const detail = (await f.request(query(token))).data;
-    assert.equal(detail.name, "任务甲"); assert.equal(detail.agentSessionId, f.calls[0].sessionId); assert.equal(detail.status, "idle");
+    assert.equal(detail.name, "任务甲"); assert.equal(detail.agentSessionId, null); assert.equal(detail.status, "idle");
     const rename = await f.request(action(token, "rename", { name: "新任务名" }, "rename-request"));
     assert.equal(rename.data.topic.threadId, thread); assert.equal(rename.data.success, true);
     const event = f.sent.find(s => s.payload?.event === "topic.renamed")!;
@@ -135,7 +135,7 @@ test("AUN Android 合同：运行中删除、排队取消、迟到回复和跨�
     await f.restart(); const nextToken = await f.token();
     await f.request(action(nextToken, "delete", {}, "delete-request"));
     assert.equal((await f.request(options(nextToken))).data.length, 1, "重放删除不得删除重建话题");
-    assert.equal((await f.request(query(nextToken))).data.agentSessionId, newCall.sessionId);
+    assert.equal((await f.request(query(nextToken))).data.agentSessionId, null);
   } finally { release(); await f.close(); }
 });
 

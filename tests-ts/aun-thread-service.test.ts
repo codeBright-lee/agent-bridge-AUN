@@ -80,7 +80,7 @@ test("AUN 话题：首条登记、完整目录、过滤、重启及真实绑定�
     await f.service.register(context, { name: "首条标题", message: message("m1", 10) });
     await f.service.register(context, { name: "旧消息标题", status: "archived", message: message("m1", 10) });
     assert.equal((await f.service.options(context, {})).length, 1);
-    assert.equal((await f.service.query(context, thread)).agentSessionId, "native-1");
+    assert.equal((await f.service.query(context, thread)).agentSessionId, null, "宿主绑定 ID 不能冒充原生 ID");
     await f.service.setField(context, thread, "topicStatus", "archived");
     assert.equal((await f.service.options(context, {})).length, 0);
     assert.equal((await f.service.options(context, { archived: "all" })).length, 1);

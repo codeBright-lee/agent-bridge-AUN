@@ -10,15 +10,17 @@
 | --- | --- | --- |
 | 1–3 协议、解析、存储 | 新增类型、受限 argv、原子快照、摘要 CAS/clear、持久幂等；service 与 contract 回归 | 扩充完整对照矩阵及写盘异常覆盖 |
 | 4–5 绑定与消息 | 只读 `/api/sessions`、精确来源匹配、首条登记、可靠改名事件、运行租约、退役后内部来源轮换 | 真机确认后端续聊及底层停止能力 |
-| 6–7 Menu 与删除 | Android DTO、Owner/token 复核、全量目录、归档分类、CLI 忙时拒绝、Menu 代次退役、删除重放隔离 | Android 实际显示及所有后端行为对照 |
+| 6–7 Menu 与删除 | Android DTO、Owner/token 复核、全量目录、归档分类、CLI 忙时拒绝、Menu 代次退役、删除重放隔离 | Android 实际显示、原生 ID 公共查询及所有后端行为对照 |
 | 8–9 历史与命令 | 真实通信记录、摘要四操作、动态 CLI、Owner 聊天命令、索引检查/预览/重建 | 旧版本通信历史没有自动补造；损坏存储须恢复备份 |
 | 10 后端、群与角色 | 已核查现有端口；无 fork 能力的空态/错误分支 | 真正 fork/锚点及历史、subtasks、renew、群及非 Owner 权限仍未实现 |
-| 11 本地验证 | 首轮完整 `npm test`：1844 通过、7 跳过、0 失败；构建成功 | 最终变更后的回归、候选包预检与隔离加载 |
+| 11 本地验证 | 最终完整 `npm test`：1845 通过、7 跳过、0 失败；构建、AUN 包预检、隔离安装/加载通过 | 扩展未实现能力后重新验证 |
 | 12 真机 | `.246` 只读连接成功，已确认在线版本与路径；本机和远端 PATH 均无 adb | 候选真实 AUN/后端验证、现有 Android UI 对照 |
 
 实现提交 `8ba7c32` 提供基础服务；后续接入提交记录见本分支 Git。测试使用真实动态 CLI 和宿主 `ChannelSessions`，AUN 传输使用桩，不能作为 SDK 真机或 Android UI 证据。完整测试的 7 个跳过项为既有平台限制，部署前另记最终输出。
 
 当前共享 `PluginContext` 没有原生 fork/renew/unbind 调用端口，宿主会话目录只读；现有历史 API 的归档删除不能代替活动绑定解绑。实现使用 AUN 自有代次映射完成输出和续聊隔离，不修改宿主私有文件。`fork-turns=[]`、`fork-history/subtasks=NOT_SUPPORTED` 仅说明当前缺少成功路径，不表示任务 10 已完成。
+
+源码复核确认，CLI 与 WorkBuddy 的 `AgentResponse.sessionId` 可返回宿主逻辑绑定句柄，`/api/sessions.sessionId` 不能证明为真实原生 ID。因此当前详情返回 `agentSessionId=null`、目录省略此字段；原生 ID 展示保留未完成，不能用逻辑 UUID 冒充。真机脚本只读取自身创建的隔离 CLI 映射验证实际原生会话，不读取在线 daemon 私有文件。
 
 ## 目标与不可变约束
 
