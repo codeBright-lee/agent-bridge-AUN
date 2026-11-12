@@ -7,6 +7,9 @@ export interface AunOwnershipSnapshot {
   owner_aid: string | null;
   checked_at?: number;
   cached?: boolean;
+  relation_version?: number;
+  lock?: string;
+  agent_md_etag?: string;
   code?: string;
   reason?: string;
 }

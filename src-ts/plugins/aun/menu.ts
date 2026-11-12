@@ -23,6 +23,7 @@ interface MenuPort {
   send(aid: string, params: Record<string, unknown>): Promise<unknown>;
   allowFrom(): string | undefined;
   log(message: string, fields: Record<string, unknown>): void;
+  agentmd?(aid: string, raw: Record<string, any>): Promise<Record<string, any>>;
 }
 class MenuError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -129,6 +130,8 @@ export class AunMenu {
             while (this.responses.size > 1000) this.responses.delete(this.responses.keys().next().value!);
             try { response = await pending; } catch (error) { this.responses.delete(key); throw error; }
           }
+        } else if (this.port.agentmd && (req.name === "aid" || req.cmd === "/aid" || req.type === "menu.list" && req.args?.view === "catalog")) {
+          response = await this.port.agentmd(aid, raw);
         } else response = { ...header, data: await this.execute(req, aid, ownerAid, target) };
       }
     } catch (error) {
@@ -164,6 +167,7 @@ export class AunMenu {
         { cmd: "/agent", label: "身份归属", desc: "读取当前身份及已确认的 Owner" },
         { cmd: "/baseagent", label: "关联 Agent", desc: "读取当前关联的本地 Agent" },
         { cmd: "/connect", label: "通信准入", desc: "读取及更新联系人准入策略" },
+        ...(this.port.agentmd ? [{ cmd: "/aid", label: "能力介绍与名片", desc: "读取及发布当前身份的能力介绍" }] : []),
       ] }];
     }
     const name = req.name ?? (typeof req.cmd === "string" ? req.cmd.replace(/^\//, "") : undefined);
