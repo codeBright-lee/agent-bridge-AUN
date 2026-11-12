@@ -1,0 +1,68 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { AunThreadError, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile } from "./thread-types";
+
+const locks = new Map<string, Promise<unknown>>();
+const maxBytes = 64 * 1024 * 1024;
+const number = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
+const object = (value: any): boolean => !!value && typeof value === "object" && !Array.isArray(value);
+function validate(value: any): value is ThreadFile {
+  return object(value) && value.schemaVersion === 1 && Array.isArray(value.records) && Array.isArray(value.receipts)
+    && value.records.every((r: any) => object(r) && isTopicAid(r.self) && isTopicAid(r.peer)
+      && (isTopicId(r.threadId) || r.threadId === mainTopicId(r.self, r.peer)) && typeof r.sessionId === "string" && !!r.sessionId
+      && typeof r.name === "string" && !!r.name && number(r.nameUpdatedAt) && (r.label === null || typeof r.label === "string")
+      && topicStatuses.includes(r.topicStatus) && [r.createdAt, r.lastActiveAt, r.generation].every(number)
+      && typeof r.deleted === "boolean" && (r.runtimeThreadId === undefined || typeof r.runtimeThreadId === "string")
+      && (r.renamePending === undefined || typeof r.renamePending === "boolean")
+      && Array.isArray(r.summaries) && r.summaries.every((s: any, i: number) => object(s) && s.rev === i + 1
+        && (typeof s.content === "string" || s.content === null) && number(s.updatedAt)
+        && (s.coveredThroughTs === undefined || number(s.coveredThroughTs)))
+      && Array.isArray(r.messages) && r.messages.every((m: any) => object(m) && typeof m.msgId === "string" && !!m.msgId
+        && ["in", "out"].includes(m.dir) && [m.from, m.to, m.time, m.msgType, m.content].every(v => typeof v === "string") && number(m.timestamp)))
+    && new Set(value.records.map((r: any) => JSON.stringify([r.self, r.peer, r.threadId]))).size === value.records.length
+    && value.receipts.every((r: any) => object(r) && typeof r.key === "string" && typeof r.hash === "string" && Object.hasOwn(r, "result"))
+    && new Set(value.receipts.map((r: any) => r.key)).size === value.receipts.length;
+}
+
+/** 每次读取磁盘快照；同进程多实例共用写锁，失败后保留上一次完整提交。 */
+export class AunThreadStore {
+  readonly path: string;
+  constructor(path: string) { this.path = resolve(path); }
+  async read(): Promise<ThreadFile> {
+    try {
+      if ((await stat(this.path)).size > maxBytes) throw new AunThreadError("THREAD_STORE_LIMIT", "话题存储超过读取上限");
+      const file: unknown = JSON.parse(await readFile(this.path, "utf8"));
+      if (!validate(file)) throw new Error("话题存储结构无效");
+      return file;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, records: [], receipts: [] };
+      if (error instanceof AunThreadError) throw error;
+      throw new AunThreadError("THREAD_STORE_CORRUPT", "话题存储不可读，未使用空目录覆盖，请恢复备份");
+    }
+  }
+  async transaction<T>(operation: (file: ThreadFile) => T | Promise<T>, guard?: () => void | Promise<void>): Promise<T> {
+    const previous = locks.get(this.path) ?? Promise.resolve();
+    const task = previous.catch(() => undefined).then(async () => {
+      await guard?.();
+      const file = await this.read();
+      const result = await operation(file);
+      if (!validate(file)) throw new AunThreadError("THREAD_STORE_INVALID", "拒绝提交无效的话题存储");
+      const bytes = Buffer.from(`${JSON.stringify(file)}\n`);
+      if (bytes.length > maxBytes) throw new AunThreadError("THREAD_STORE_LIMIT", "话题存储超过容量上限，原数据保持不变");
+      await mkdir(dirname(this.path), { recursive: true });
+      // 临时字节统一写到当前进程的临时工作区；跨文件系统时明确失败，不降级为非原子覆盖。
+      const temporary = join(tmpdir(), `aun-thread-${randomUUID()}`);
+      try {
+        const handle = await open(temporary, "wx", 0o600);
+        try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+        await guard?.();
+        await rename(temporary, this.path);
+      } finally { await rm(temporary, { force: true }); }
+      return structuredClone(result);
+    });
+    locks.set(this.path, task);
+    try { return await task; } finally { if (locks.get(this.path) === task) locks.delete(this.path); }
+  }
+}

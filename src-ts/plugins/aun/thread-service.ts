@@ -1,0 +1,260 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { AunThreadStore } from "./thread-store";
+import { AunThreadRuntime } from "./thread-runtime";
+import { AunThreadError, isTopicId, mainTopicId, topicLabel, topicPeer, topicStatus, topicTitle, wireThread,
+  type ThreadBinding, type ThreadContext, type ThreadFile, type ThreadHistoryMessage, type ThreadOperation, type ThreadRecord } from "./thread-types";
+import { commandContext, parseThreadCommand } from "./thread-commands";
+
+export interface ThreadPort {
+  bindings?(): Promise<ThreadBinding[]>;
+  plugin(self: string): string | undefined;
+  send(self: string, peer: string, payload: Record<string, unknown>): Promise<void>;
+  retired?(record: ThreadRecord): void;
+}
+const key = (r: Pick<ThreadRecord, "self" | "peer" | "threadId">) => JSON.stringify([r.self, r.peer, r.threadId]);
+const latest = (record: ThreadRecord) => { const summary = record.summaries.at(-1); return summary?.content === null ? null : summary ?? null; };
+const publicThread = (record: ThreadRecord) => ({ threadId: record.threadId, peer: record.peer, sessionId: record.sessionId,
+  channelType: "aun", peerKind: "private", name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
+  ...(isTopicId(record.threadId) ? { topicStatus: record.topicStatus } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
+
+export class AunThreadService {
+  readonly runtime = new AunThreadRuntime();
+  constructor(readonly store: AunThreadStore, private readonly port: ThreadPort) {}
+  private async mutate<T>(params: unknown, op: ThreadOperation | undefined, fn: (file: ThreadFile) => T): Promise<T> {
+    const hash = createHash("sha256").update(JSON.stringify(params)).digest("hex");
+    return this.store.transaction(file => {
+      const cached = op?.key ? file.receipts.find(item => item.key === op.key) : undefined;
+      if (cached) {
+        if (cached.hash !== hash) throw new AunThreadError("INVALID_ARGUMENT", "同一请求 ID 不能用于不同操作");
+        return cached.result as T;
+      }
+      if (op?.key && file.receipts.length >= 10000) throw new AunThreadError("THREAD_STORE_LIMIT", "话题幂等账本已达上限");
+      const result = fn(file);
+      if (op?.key) file.receipts.push({ key: op.key, hash, result });
+      return result;
+    }, op?.guard);
+  }
+  private make(self: string, peer: string, threadId: string, name: string, now = Date.now()): ThreadRecord {
+    return { self, peer, threadId, sessionId: randomUUID(), name: topicTitle(name), nameUpdatedAt: now,
+      label: null, topicStatus: "pending", createdAt: now, lastActiveAt: now, generation: 0, deleted: false, summaries: [], messages: [] };
+  }
+  private find(file: ThreadFile, context: ThreadContext, ref: string, deleted = false): ThreadRecord {
+    let peer: string | undefined, id: string;
+    if (ref === "current") {
+      if (!context.peer) throw new AunThreadError("INVALID_ARGUMENT", "current 需要可信的当前会话");
+      peer = context.peer; id = wireThread(context.self, peer, context.threadId) ?? mainTopicId(context.self, peer);
+    } else if (ref.startsWith("main:")) {
+      const parts = ref.slice(5).split(":");
+      peer = parts.length === 2 ? parts.find(part => part !== context.self) : undefined;
+      if (!peer) throw new AunThreadError("INVALID_ARGUMENT", "主话题不属于当前身份");
+      wireThread(context.self, peer, ref); id = mainTopicId(context.self, peer);
+    } else if (ref.includes("/")) {
+      const slash = ref.lastIndexOf("/"); peer = topicPeer(ref.slice(0, slash)); id = ref.slice(slash + 1);
+      if (!isTopicId(id)) throw new AunThreadError("INVALID_THREAD_REF", "peer/thread 需要独立话题 ID");
+    } else if (isTopicId(ref)) id = ref;
+    else { peer = topicPeer(ref); id = mainTopicId(context.self, peer); }
+    const matches = file.records.filter(r => r.self === context.self && r.threadId === id && (!peer || r.peer === peer) && (deleted || !r.deleted));
+    if (matches.length !== 1) throw new AunThreadError(matches.length ? "CONFLICT" : "TOPIC_NOT_FOUND", matches.length ? "话题存在多个对端，请明确 peer/thread" : "话题不存在");
+    if (context.peer && matches[0].peer !== context.peer) throw new AunThreadError("NOT_ALLOWED", "不能访问其它对端的话题");
+    return matches[0];
+  }
+  private unique(file: ThreadFile, record: ThreadRecord, name: string): void {
+    if (file.records.some(r => !r.deleted && key(r) !== key(record) && r.self === record.self && r.peer === record.peer && r.name === name)) throw new AunThreadError("CONFLICT", "同名话题已存在");
+  }
+  async refresh(self: string): Promise<ThreadBinding[]> {
+    const bindings = this.port.bindings ? await this.port.bindings() : [];
+    const filtered: Array<{ peer: string; id: string; binding: ThreadBinding }> = [];
+    for (const binding of bindings) {
+      if (binding.agentPlugin !== this.port.plugin(self)) continue;
+      let source: unknown;
+      try { source = JSON.parse(binding.source); } catch { continue; }
+      if (!Array.isArray(source) || source.length !== 5 || source[0] !== "aun" || source[1] !== self || source[2] !== "") continue;
+      try {
+        const peer = topicPeer(source[3]);
+        if (source[4] && !isTopicId(source[4])) continue;
+        filtered.push({ peer, id: source[4] || mainTopicId(self, peer), binding });
+      } catch { /* 其它内部控制来源不进入普通话题目录。 */ }
+    }
+    if (filtered.length) await this.store.transaction(file => {
+      for (const item of filtered.sort((a, b) => b.binding.updatedAt.localeCompare(a.binding.updatedAt))) {
+        if (file.records.some(r => r.self === self && r.peer === item.peer && r.threadId === item.id)) continue;
+        const timestamp = Date.parse(item.binding.updatedAt);
+        file.records.push(this.make(self, item.peer, item.id, item.binding.name || (isTopicId(item.id) ? "未命名话题" : item.peer), Number.isFinite(timestamp) ? timestamp : Date.now()));
+      }
+    });
+    return bindings;
+  }
+  async register(context: Required<Pick<ThreadContext, "self" | "peer">> & Pick<ThreadContext, "threadId">,
+    input: { name?: string; status?: unknown; message?: ThreadHistoryMessage }, op?: ThreadOperation): Promise<ThreadRecord> {
+    const id = wireThread(context.self, context.peer, context.threadId) ?? mainTopicId(context.self, context.peer);
+    return this.mutate(["register", context, input.message?.msgId], op, file => {
+      let record = file.records.find(r => r.self === context.self && r.peer === context.peer && r.threadId === id);
+      if (!record) {
+        record = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
+        if (input.status !== undefined && isTopicId(id)) record.topicStatus = topicStatus(input.status);
+        file.records.push(record);
+      } else if (record.deleted) {
+        if (input.message && record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) return record;
+        const replacement = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
+        Object.assign(record, replacement, { generation: record.generation, runtimeThreadId: record.runtimeThreadId, messages: record.messages });
+        if (input.status !== undefined) record.topicStatus = topicStatus(input.status);
+      }
+      if (input.message && !record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) {
+        record.messages.push(input.message); record.lastActiveAt = Math.max(record.lastActiveAt, input.message.timestamp);
+      }
+      return record;
+    });
+  }
+  async append(record: ThreadRecord, message: ThreadHistoryMessage): Promise<void> {
+    await this.store.transaction(file => {
+      const current = file.records.find(r => key(r) === key(record));
+      if (!current || current.deleted || current.sessionId !== record.sessionId) return;
+      if (!current.messages.some(m => m.msgId === message.msgId && m.dir === message.dir)) current.messages.push(message);
+      current.lastActiveAt = Math.max(current.lastActiveAt, message.timestamp);
+    });
+  }
+  async rename(context: ThreadContext, ref: string, name: string, op?: ThreadOperation): Promise<ThreadRecord> {
+    const normalized = topicTitle(name, true);
+    const record = await this.mutate(["rename", context, ref, normalized], op, file => {
+      const record = this.find(file, context, ref); this.unique(file, record, normalized);
+      if (record.name !== normalized) { record.name = normalized; record.nameUpdatedAt = Math.max(Date.now(), record.nameUpdatedAt + 1); record.renamePending = true; }
+      return record;
+    });
+    await this.flushRename(record);
+    return record;
+  }
+  private async flushRename(record: ThreadRecord): Promise<void> {
+    const actual = (await this.store.read()).records.find(r => key(r) === key(record));
+    if (!actual || actual.deleted || actual.sessionId !== record.sessionId || !actual.renamePending) return;
+    await this.port.send(record.self, record.peer, { type: "event", event: "topic.renamed", thread_id: actual.threadId,
+      data: { schema_version: 1, name: actual.name, name_updated_at: actual.nameUpdatedAt } });
+    await this.store.transaction(file => {
+      const current = file.records.find(r => key(r) === key(record));
+      if (current?.sessionId === actual.sessionId && current.nameUpdatedAt === actual.nameUpdatedAt) current.renamePending = false;
+    });
+  }
+  async inboundRename(context: ThreadContext, ref: string, name: string, version: number): Promise<void> {
+    if (!Number.isSafeInteger(version) || version <= 0) throw new AunThreadError("INVALID_ARGS", "话题名称版本无效");
+    await this.store.transaction(file => {
+      const record = this.find(file, context, ref);
+      if (version > record.nameUpdatedAt) { record.name = topicTitle(name); record.nameUpdatedAt = version; record.renamePending = false; }
+    });
+  }
+  async remove(context: ThreadContext, ref: string, cli: boolean, op?: ThreadOperation): Promise<{ deleted: true }> {
+    const outcome = await this.mutate(["delete", context, ref, cli], op, file => {
+      const record = this.find(file, context, ref);
+      if (!isTopicId(record.threadId)) throw new AunThreadError(cli ? "NOT_A_TOPIC" : "NOT_SUPPORTED", "主话题不支持删除");
+      if (cli && this.runtime.count(record)) throw new AunThreadError("TOPIC_BUSY", "话题正在处理中，无法删除");
+      const previous = structuredClone(record);
+      record.deleted = true; record.generation++; record.runtimeThreadId = `aun-runtime-${randomUUID()}`; record.renamePending = false;
+      return { deleted: true as const, previous };
+    });
+    this.runtime.retire(outcome.previous); this.port.retired?.(outcome.previous);
+    return { deleted: true };
+  }
+  async options(context: ThreadContext, args: Record<string, any>): Promise<unknown[]> {
+    await this.refresh(context.self);
+    const file = await this.store.read();
+    if (args.mode === "fork-turns") {
+      this.find(file, context, String(args.sourceThreadId || "current"));
+      return []; // 现有插件端口没有原生历史分叉能力，空目录与参考的无能力分支一致。
+    }
+    if (args.mode !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题目录模式");
+    const archived = args.archived === undefined && args.topicStatus === "archived" ? true : args.archived ?? false;
+    if (![false, true, "all"].includes(archived)) throw new AunThreadError("INVALID_ARGS", "archived 必须是布尔值或 all");
+    const status = args.topicStatus === undefined ? undefined : topicStatus(args.topicStatus);
+    const hasLabel = Object.hasOwn(args, "label") || Object.hasOwn(args, "lable");
+    const label = hasLabel ? topicLabel(Object.hasOwn(args, "label") ? args.label : args.lable) : undefined;
+    const bindings = this.port.bindings ? await this.port.bindings() : [];
+    const records = file.records.filter(r => !r.deleted && r.self === context.self && (!context.peer || r.peer === context.peer) && isTopicId(r.threadId)
+      && (archived === "all" || (r.topicStatus === "archived") === archived) && (!status || r.topicStatus === status) && (!hasLabel || r.label === label))
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+    return records.map(r => { const binding = this.binding(r, bindings); return { value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
+      topicLabel: r.label, topicStatus: r.topicStatus, lastActive: r.lastActiveAt, ...(binding ? { agentSessionId: binding.sessionId } : {}) }; });
+  }
+  private binding(record: ThreadRecord, bindings: ThreadBinding[]): ThreadBinding | undefined {
+    const source = JSON.stringify(["aun", record.self, "", record.peer, record.runtimeThreadId ?? (isTopicId(record.threadId) ? record.threadId : "")]);
+    return bindings.filter(b => b.agentPlugin === this.port.plugin(record.self) && b.source === source).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  }
+  async query(context: ThreadContext, ref: string, view?: string): Promise<Record<string, unknown>> {
+    const bindings = await this.refresh(context.self), record = this.find(await this.store.read(), context, ref);
+    if (view === "fork-history") throw new AunThreadError("NOT_SUPPORTED", "当前话题没有分叉历史");
+    if (view === "subtasks") throw new AunThreadError("NOT_SUPPORTED", "现有后端没有保留子任务历史接口");
+    if (view !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题详情视图");
+    const count = this.runtime.count(record);
+    return { threadId: record.threadId, name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
+      topicStatus: record.topicStatus, agentSessionId: this.binding(record, bindings)?.sessionId ?? null,
+      status: count ? "processing" : "idle", createdAt: record.createdAt, updatedAt: record.lastActiveAt,
+      ...(count > 1 ? { queueLength: count - 1 } : {}) };
+  }
+  async setField(context: ThreadContext, ref: string, field: "label" | "topicStatus", value: unknown, op?: ThreadOperation): Promise<ThreadRecord> {
+    const normalized = field === "label" ? topicLabel(value) : topicStatus(value);
+    return this.mutate([field, context, ref, normalized], op, file => {
+      const record = this.find(file, context, ref);
+      if (!isTopicId(record.threadId)) throw new AunThreadError("NOT_SUPPORTED", "主话题不支持分类或业务状态");
+      Object.assign(record, { [field]: normalized }); return record;
+    });
+  }
+  async execute(argv: string[], context: ThreadContext, remote = false, op?: ThreadOperation): Promise<unknown> {
+    const parsed = parseThreadCommand(argv, remote); commandContext(parsed, context);
+    const { command, values, options } = parsed;
+    await this.refresh(context.self);
+    const file = await this.store.read();
+    const ref = values[0];
+    if (command === "peers") return [...new Set(file.records.filter(r => r.self === context.self && !r.deleted && (!context.peer || r.peer === context.peer)).map(r => r.peer))];
+    if (command === "check-index" || command === "rebuild-index") return { total: file.records.filter(r => r.self === context.self && !r.deleted && isTopicId(r.threadId)).length,
+      ...(command === "check-index" ? { missing: 0, missingIds: [], stale: 0, staleIds: [] } : { rebuilt: file.records.filter(r => r.self === context.self && !r.deleted && isTopicId(r.threadId)).length }) };
+    if (command === "list") {
+      const peer = topicPeer(ref);
+      if (context.peer && context.peer !== peer) throw new AunThreadError("NOT_ALLOWED", "不能列出其它对端话题");
+      const all = file.records.filter(r => r.self === context.self && r.peer === peer && !r.deleted);
+      const filtered = all.filter(r => isTopicId(r.threadId) && (!options.status || r.topicStatus === options.status)
+        && (options.label === undefined || r.label === options.label) && (!options.unlabeled || !r.label))
+        .sort((a, b) => options.sort === "created" ? b.createdAt - a.createdAt : b.lastActiveAt - a.lastActiveAt);
+      const page = Number(options.page ?? 1), limit = Number(options.limit ?? 10), start = (page - 1) * limit;
+      return { threads: filtered.slice(start, start + limit).map(r => ({ ...publicThread(r), msgCount: r.messages.length, summary: latest(r) })),
+        total: filtered.length, page, limit, hasMore: start + limit < filtered.length, peer, selfAid: context.self,
+        peerKnown: !!all.length, peerTopicCount: all.filter(r => isTopicId(r.threadId)).length, hasMainChat: all.some(r => !isTopicId(r.threadId)), indexState: "ok" };
+    }
+    if (command === "create") {
+      const peer = topicPeer(ref);
+      if (context.peer && context.peer !== peer) throw new AunThreadError("NOT_ALLOWED", "不能创建其它对端话题");
+      return this.mutate(["create", context, parsed], op, file => {
+        const record = this.make(context.self, peer, `thread-${Date.now()}-${randomBytes(2).toString("hex")}-${randomBytes(2).toString("hex")}`, topicTitle(String(options.name || "新话题"), true));
+        record.label = topicLabel(options.label); if (options.status) record.topicStatus = topicStatus(options.status);
+        this.unique(file, record, record.name); file.records.push(record); return publicThread(record);
+      });
+    }
+    if (command === "rename") return publicThread(await this.rename(context, ref, values[1], op));
+    if (command === "label" || command === "status") return publicThread(await this.setField(context, ref, command === "label" ? "label" : "topicStatus", options.clear ? null : values[1], op));
+    if (command === "delete") return this.remove(context, ref, true, op);
+    const record = this.find(file, context, ref, command === "history" || command.startsWith("summary "));
+    if (command === "show") return { ...publicThread(record), running: !!this.runtime.count(record) };
+    if (command === "history") {
+      const matches = record.messages.filter(m => (options.before === undefined || m.timestamp < Number(options.before))
+        && (options.after === undefined || m.timestamp > Number(options.after)) && (!options.direction || options.direction === "all" || m.dir === options.direction))
+        .sort((a, b) => a.timestamp - b.timestamp);
+      const messages = matches.slice(-Number(options.limit ?? 20));
+      return { count: messages.length, total: matches.length, messages, peer: record.peer, threadId: isTopicId(record.threadId) ? record.threadId : "" };
+    }
+    if (command === "summary show" || command === "summary log") return { thread: publicThread(record), currentSummary: latest(record),
+      ...(command === "summary log" ? { summaries: record.summaries.filter(s => s.content !== null) } : {}) };
+    if (command === "summary set" || command === "summary clear") {
+      const result = await this.mutate([command, context, parsed], op, file => {
+        const current = this.find(file, context, ref, true);
+        if (options["if-rev"] !== undefined && Number(options["if-rev"]) !== current.summaries.length) throw new AunThreadError("SUMMARY_CAS_CONFLICT", `摘要版本冲突，当前为 ${current.summaries.length}`);
+        if (command === "summary clear" && !current.summaries.length) return { rev: 0 };
+        const timestamp = current.messages.length ? Math.max(...current.messages.map(m => m.timestamp)) : undefined;
+        const entry = { rev: current.summaries.length + 1, content: command === "summary clear" ? null : values[1], updatedAt: Date.now(),
+          ...(command === "summary set" && timestamp !== undefined ? { coveredThroughTs: timestamp } : {}) };
+        current.summaries.push(entry); return { rev: entry.rev, ...(entry.coveredThroughTs === undefined ? {} : { coveredThroughTs: entry.coveredThroughTs }) };
+      });
+      if (command === "summary set" && options.name !== "-") {
+        try { const renamed = await this.rename(context, ref, String(options.name), { guard: op?.guard }); return { ...result, renamedTo: renamed.name }; }
+        catch (error) { return { ...result, renameError: error instanceof Error ? error.message : String(error) }; }
+      }
+      return result;
+    }
+    throw new AunThreadError("NOT_SUPPORTED", "尚未支持此话题操作");
+  }
+}
