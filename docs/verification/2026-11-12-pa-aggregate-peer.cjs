@@ -70,7 +70,7 @@ async function main() {
   const loaded=store.load(peer);assert.ok(loaded.ok && loaded.data.aid.isPrivateKeyValid(),'devproj 身份不可用');
   client=new sdk.AUNClient(loaded.data.aid);
   subscription=client.on('message.received',raw=>{if((raw.from??raw.envelope?.from)===pa && raw.encrypted===true && raw.payload?.type==='ability') received.push(raw);});
-  await client.connect({background_sync:false,auto_reconnect:false});
+  await client.connect({background_sync:true,auto_reconnect:false});
   const definitions=await discover();report.paDefinitions=definitions;
   const find=path=>definitions.find(d=>d.path===path);
   const listed=await callPa(find('agent/ability/list'),{});report.discoveries=listed.providers;await save();
@@ -103,8 +103,10 @@ async function main() {
    assert.equal(receipt.status,'completed',JSON.stringify(receipt));entry.result=receipt.result;
    if(c.marker)assert.ok(receipt.result.text.includes(c.marker),'正文缺少标记');
    if(c.attachment) {
-    assert.ok(receipt.result.attachments?.some(a=>a.content_type.startsWith(c.attachment)),'没有实际附件：'+JSON.stringify(receipt.result));
+    const matches=a=>a.content_type.startsWith(c.attachment)||(c.attachment==='video/'&&a.content_type==='application/octet-stream'&&/\.mp4$/i.test(a.filename));
+    assert.ok(receipt.result.attachments?.some(matches),'没有实际附件：'+JSON.stringify(receipt.result));
     const refs=receipt.result.attachments.map(parseAunAttachment),downloaded=await downloadAunAttachments(client,refs);
+    if(c.attachment==='video/')assert.ok(downloaded.some((a,i)=>matches(receipt.result.attachments[i])&&a.data.length>=12&&Buffer.from(a.data).subarray(4,8).toString()==='ftyp'),'下载内容缺少 MP4 文件头');
     entry.downloads=downloaded.map((a,i)=>{assert.equal(refs[i].ownerAid,c.providerAid);assert.equal(a.data.length,refs[i].sizeBytes);const hash=createHash('sha256').update(a.data).digest('hex');assert.equal(hash,refs[i].sha256);return{filename:a.filename,size:a.data.length,contentType:a.contentType,sha256:hash,providerAid:refs[i].ownerAid};});
    }
    entry.ok=true;entry.finishedAt=new Date().toISOString();await save();console.log(JSON.stringify({stage:'能力调用完成',aid:c.providerAid,path:c.path,requestId:entry.requestId,downloads:entry.downloads}));
