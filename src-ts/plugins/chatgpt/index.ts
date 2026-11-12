@@ -12,7 +12,7 @@ import { createChatgptAbilities } from "./ability";
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.17",
+  version: "1.0.18",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",

@@ -1,6 +1,6 @@
 {
   "id": "dsh-chrome",
-  "version": "1.0.7-test.20261110.1",
+  "version": "1.0.7",
   "type": "agent",
   "displayName": "DSH Chrome",
   "entry": "dist/src-ts/plugins/dsh-chrome/index.js",
