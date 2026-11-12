@@ -110,7 +110,7 @@ test("ZCode 原生空白令牌在用户操作后失效并在发送前复核", as
   const handlers = new Map<string, () => void>();
   const editor = { innerText: "", getAttribute: () => "true" };
   const root = {
-    closest: () => ({ getAttribute: () => "false" }),
+    closest: (selector: string) => selector.includes('[inert]') ? null : ({ getAttribute: () => "false" }),
     querySelector: (selector: string) => selector.includes("v4-composer-input") ? editor : selector.includes("v4-session-pane") ? { getAttribute: () => "draft" } : null,
     querySelectorAll: () => [],
   };
@@ -149,7 +149,7 @@ function firstTurnFixture(timeoutMs = 1000) {
     querySelector: (selector: string) => selector.includes("data-v4-user-input") === (row.role === "user") ? { innerText: row.text, querySelectorAll: () => [] } : null,
   }));
   const root: any = {
-    closest: () => ({ getAttribute: () => "false" }),
+    closest: (selector: string) => selector.includes('[inert]') ? null : ({ getAttribute: () => "false" }),
     querySelector: (selector: string) => {
       if (selector.includes("v4-composer-input")) return editor;
       if (selector.includes("v4-session-pane")) return { getAttribute: () => state.id };
