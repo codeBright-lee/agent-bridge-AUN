@@ -105,3 +105,13 @@ Provider 原文件与 PA 转交文件均为 1514437 字节，SHA-256 都是 `022
 AUN `1.0.63` 随后已通过更新接口安装，运行包 35 文件、PA `1.0.28` 的 22 文件逐项摘要匹配。自然语言查询 WorkBuddy 原请求 `c-ab9f35ef-dfc9-443b-bcf2-14758906a40c` 后，devproj 收到 PA 的加密 file 消息，实际下载 `pa-natural-document.docx`，2568 字节，SHA-256 为 `3ad84d44f1d9996328012359bf01ced456efb873f63e1033ecd344420c5529ad`。ZIP 无坏块、XML 可解析，Word 正文唯一文本为 `PA_NATURAL_DOCUMENT_1794484669136`，没有重复生成业务请求。见同一附件证据文件的 `documentRecovery`。
 
 首次 Word 自然语言任务实际已由 WorkBuddy 生成，但 Claude 原生流误调用 `ability_request_get`，最终把工具不存在当作正常文字回复，未交付文件。PA `1.0.29` 对这一已复现故障增加一次受限纠正；只允许查询，阻止重新派发，纠正提示不写入历史。独立复核实际会话历史可以保存原请求号，新调用 ID 也不能重复派发。专项 75 项通过；完整测试 1850 项中 1843 通过、7 个 Windows 专属项跳过、0 失败；发布预检、构建及 `git diff --check` 通过。该 PA 候选仍须完成提交后的真机复验。
+
+## 最终 PA 自然语言文档闭环
+
+PA `1.0.29`（源码 `ab81a13929c9ff673c5ced79fe8e2d21e875afc7`）、AUN `1.0.63`、Claude CLI 插件 `1.0.7` 在 `.246` 逐项文件摘要核对一致。真实 devproj 发送自然语言后，PA 发现并调用 WorkBuddy 的 `agent/document/generate`，业务请求仅一条 `c-1181e5ae-f775-45b1-8c97-2fb297924235`。Owner 确认后执行，PA 查询同一请求并取回附件，devproj 收到加密 file 消息和文字链接。
+
+最终下载 Word 2579 字节，SHA-256 为 `123e8d6d95de67ffa63d89afaf1ff7f2c0adf812028afddb63cd1d45e40eea71`，与 Provider 原文件完全一致；ZIP 无坏块，各 XML 可解析，Word 正文只有 `PA_NATURAL_DOCUMENT_1794486055251`。持久模型历史与精确 call_id、operation_id、definition_id 及 ability_path 均已核对，见附件证据的 `naturalDocumentFinal`。没有通过第二次用户催促取回文档，也没有重复派发业务。
+
+同一最终版本查询既有图片时，已收集并转交图片，但随后 Claude CLI 结构化输出失败，最终文字为 `PA_REQUEST_FAILED`；本次不算自然语言图片链路完全通过，不发布 PA。独立只读模型复现随后返回了有效结构化结果，尚不能据此断定原失败原因；正在使用同一原图片请求复验，不重新生成。
+
+人工测试可参考 `2026-11-12-pa-aggregate-manual.md`。千问、ZCode 仍按用户要求暂缓；本轮未操作 `.225` 或重启后台和桌面。

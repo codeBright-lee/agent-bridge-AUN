@@ -98,5 +98,54 @@
     "validDocx": true,
     "documentText": "PA_NATURAL_DOCUMENT_1794484669136",
     "scope": "原 Word 任务已完成；首次模型误用宿主工具未交付；自然语言查询原请求成功取回文件，没有重复生成。"
+  },
+  "naturalDocumentFinal": {
+    "ok": true,
+    "mocked": false,
+    "verifiedAt": "2026-11-12T12:27:31.084051+00:00",
+    "sourceCommit": "ab81a13929c9ff673c5ced79fe8e2d21e875afc7",
+    "versions": {
+      "aun": "1.0.63",
+      "personal-assistant": "1.0.29",
+      "claude-cli": "1.0.7"
+    },
+    "peer": "devproj.agentid.cn",
+    "pa": "pa246.agentid.cn",
+    "providerAid": "workbuddy246.agentid.cn",
+    "thread": "pa-natural-ability-5b69656e-7b50-43d8-94f1-42e9f827c972",
+    "requestId": "c-1181e5ae-f775-45b1-8c97-2fb297924235",
+    "operationId": "op-5654ac33-9e46-422a-aa68-ba3500bed837",
+    "abilityPath": "agent/document/generate",
+    "businessRequestCount": 1,
+    "originalReference": {
+      "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "filename": "pa-natural-document.docx",
+      "object_key": "shared/9701ffbc-aee0-4abc-b377-ee23920184a0/pa-natural-document.docx",
+      "owner_aid": "workbuddy246.agentid.cn",
+      "sha256": "123e8d6d95de67ffa63d89afaf1ff7f2c0adf812028afddb63cd1d45e40eea71",
+      "size_bytes": 2579
+    },
+    "finalReferences": [
+      {
+        "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "filename": "pa-natural-document.docx",
+        "object_key": "shared/1c5a8162-707f-4509-9f98-92964b83b0b8/pa-natural-document.docx",
+        "owner_aid": "pa246.agentid.cn",
+        "sha256": "123e8d6d95de67ffa63d89afaf1ff7f2c0adf812028afddb63cd1d45e40eea71",
+        "size_bytes": 2579
+      }
+    ],
+    "downloads": [
+      {
+        "filename": "pa-natural-document.docx",
+        "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "sizeBytes": 2579,
+        "sha256": "123e8d6d95de67ffa63d89afaf1ff7f2c0adf812028afddb63cd1d45e40eea71"
+      }
+    ],
+    "allRepliesEncrypted": true,
+    "persistedToolHistoryVerified": true,
+    "validDocx": true,
+    "documentText": "PA_NATURAL_DOCUMENT_1794486055251"
   }
 }
