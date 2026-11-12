@@ -63,7 +63,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.62", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.63", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -262,7 +262,7 @@ export class AunPlugin implements Plugin {
         try {
           const response = record.response;
           if (record.selfAid !== input.selfAid || record.peerAid !== input.peerAid || record.payload.type !== "ability" || record.payload.role !== "call" || record.payload.call_id !== input.requestId
-            || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true || response.execution_state !== "completed") throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
+            || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true || !["completed", "succeeded"].includes(String(response.execution_state))) throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
           for (const field of ["call_id", "operation_id", "ability_path", "definition_id"]) if (typeof record.payload[field] !== "string" || response[field] !== record.payload[field]) throw new Error("Ability 结果与原请求不匹配，不能读取附件");
           const refs = (response.result as { attachments?: unknown } | undefined)?.attachments ?? [];
           if (!Array.isArray(refs)) throw new Error("Ability 结果附件列表无效");

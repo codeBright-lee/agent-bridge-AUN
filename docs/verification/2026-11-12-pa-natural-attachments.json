@@ -1,0 +1,52 @@
+{
+  "imageRecovery": {
+    "mocked": false,
+    "ok": true,
+    "verifiedAt": "2026-11-12T12:04:09.630353+00:00",
+    "sourceCommit": "fcb942d3c6de4d80c1c5093f7130783c5d7f5d72",
+    "versions": {
+      "aun": "1.0.62",
+      "personal-assistant": "1.0.28",
+      "claude-cli": "1.0.7"
+    },
+    "peer": "devproj.agentid.cn",
+    "pa": "pa246.agentid.cn",
+    "providerAid": "doubao246.agentid.cn",
+    "thread": "pa-natural-ability-6833d8ba-8888-4505-b082-33fc5ce901f2",
+    "originalRequestId": "c-eda5c86e-6861-4407-8af3-3039279db8c7",
+    "originalOperationId": "op-51a11d96-0073-4e6c-b46a-c86a7284793f",
+    "abilityPath": "agent/image/generate",
+    "recoveryMarker": "PA_NATURAL_RECOVER_1794484534308",
+    "originalReference": {
+      "content_type": "image/png",
+      "filename": "doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+      "object_key": "shared/cf0cba6b-547a-4062-81c0-af5703f4692e/doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+      "owner_aid": "doubao246.agentid.cn",
+      "sha256": "022b38df8b445039a5f2816993e4002c02b5dd6be3bcc9c39cda117974736075",
+      "size_bytes": 1514437
+    },
+    "finalReferences": [
+      {
+        "content_type": "image/png",
+        "filename": "doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+        "object_key": "shared/3bf4c09d-0f50-479f-aecd-7eca067f833e/doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+        "owner_aid": "pa246.agentid.cn",
+        "sha256": "022b38df8b445039a5f2816993e4002c02b5dd6be3bcc9c39cda117974736075",
+        "size_bytes": 1514437
+      }
+    ],
+    "downloads": [
+      {
+        "filename": "doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+        "contentType": "image/png",
+        "sizeBytes": 1514437,
+        "sha256": "022b38df8b445039a5f2816993e4002c02b5dd6be3bcc9c39cda117974736075"
+      }
+    ],
+    "allFinalRepliesEncrypted": true,
+    "newBusinessRequests": 0,
+    "readOnlyDiscoveryRequests": 1,
+    "attachmentCollectedInPersistedToolHistory": true,
+    "scope": "原图片任务已完成；通过自然语言查询原请求恢复附件，不重复生成图片。"
+  }
+}

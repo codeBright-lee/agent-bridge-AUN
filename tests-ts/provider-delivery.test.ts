@@ -34,11 +34,13 @@ test("AUN 只读取原已完成 Ability 的 Provider 附件并校验实际字节
   (plugin as any).peerMessages.query = async (input: any) => { assert.deepEqual(input, { selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true }); return record; };
   const port = plugin.aunPeerMessaging as any;
   assert.deepEqual((await port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true })).attachments, [attachment]);
+  record = { ...record, response: { ...record.response, execution_state: "succeeded" } };
+  assert.deepEqual((await port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true })).attachments, [attachment]);
   record = { ...record, status: "pending" };
   await assert.rejects(port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true }), /完成/);
   record = { ...record, status: "completed", response: { ...record.response, operation_id: "op-other" } };
   await assert.rejects(port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true }), /匹配|一致/);
-  assert.equal(reads, 1);
+  assert.equal(reads, 2);
 });
 
 test("任务 Ability 通过宿主上传附件并只返回 AUN FS 引用", async () => {
