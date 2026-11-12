@@ -1,0 +1,46 @@
+{
+  "sourceCommit": "b56a4c78e2a6e1637d2dfc7c8b1b489d31eea174",
+  "package": "agent-bridge-dsh",
+  "version": "1.0.39",
+  "sha256": "a5ee2ba8b92e9e0f362fa8640079a3b31b44418d752af55b2e764b1adcbd0cad",
+  "integrity": "sha512-1kWc5kD0DWPfhuIOSxQzfmABPPF52NODjDniFiYWYVR0ZX0QOzXySZ1rSMs60ZwvCMbLbEfabSP4+3HBg5K27g==",
+  "tests": { "total": 1834, "passed": 1827, "skipped": 7, "failed": 0, "dshSpecialPassed": 75 },
+  "host": "192.168.31.246",
+  "desktopTasks": {
+    "startedAt": "2026-11-12T08:19:07.459Z",
+    "finishedAt": "2026-11-12T08:19:17.093Z",
+    "recentReadonly": true,
+    "new": true,
+    "run": true,
+    "read": true,
+    "switchAndContinue": true,
+    "peerIsolation": true,
+    "originalRestored": true
+  },
+  "desktopBusy": {
+    "startedAt": "2026-11-12T08:19:52.147Z",
+    "finishedAt": "2026-11-12T08:20:01.079Z",
+    "switch": true,
+    "switchWaitMs": 3108,
+    "new": true,
+    "newWaitMs": 4869,
+    "originalRestored": true
+  },
+  "deployment": {
+    "version": "1.0.39",
+    "status": "ready",
+    "cdpPort": 9226,
+    "connected": true,
+    "filesVerified": 20,
+    "configUnchanged": true,
+    "backup": "C:\\Users\\molian\\mab-dsh-release-20261112\\backup-1.0.38"
+  },
+  "registry": {
+    "latest": "1.0.39",
+    "integrityMatched": true,
+    "tarballSha256Matched": true,
+    "isolatedEntryLoaded": true,
+    "filesMatched": 20
+  },
+  "passed": true
+}
