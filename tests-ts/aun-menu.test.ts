@@ -497,7 +497,7 @@ test("AUN Menu：目录只声明已实现菜单，其余操作结构化返回不
   try {
     const token = await f.token();
     const list = await f.request({ type: "menu.list", menu_token: token });
-    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect", "/aid", "/model", "/effort", "/chatmode"]);
+    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect", "/ability", "/aid", "/model", "/effort", "/chatmode"]);
     for (const type of ["menu.options", "menu.action", "menu.query"]) {
       const reply = await f.request({ type, name: "session", action: "new", menu_token: token });
       assert.equal(reply.error.code, "NOT_SUPPORTED");

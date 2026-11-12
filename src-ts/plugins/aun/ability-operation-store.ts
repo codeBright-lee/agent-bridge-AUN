@@ -235,19 +235,20 @@ export class AbilityOperationStore {
     });
   }
 
-  approve(key: string, fingerprint: string, options: { grantDurationMs?: number | null; grantId?: string } = {}): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
-    return this.confirm(key, fingerprint, true, options.grantDurationMs, options.grantId);
+  approve(key: string, fingerprint: string, options: { grantDurationMs?: number | null; grantId?: string; authorized?: () => boolean } = {}): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
+    return this.confirm(key, fingerprint, true, options.grantDurationMs, options.grantId, options.authorized);
   }
 
-  reject(key: string, fingerprint: string): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
-    return this.confirm(key, fingerprint, false);
+  reject(key: string, fingerprint: string, authorized?: () => boolean): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
+    return this.confirm(key, fingerprint, false, undefined, undefined, authorized);
   }
 
-  private confirm(key: string, fingerprint: string, approve: boolean, grantDurationMs?: number | null, grantId?: string): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
+  private confirm(key: string, fingerprint: string, approve: boolean, grantDurationMs?: number | null, grantId?: string, authorized: () => boolean = () => true): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
     return this.serial(async () => {
       if (grantDurationMs !== undefined && (!approve || grantDurationMs !== null && grantDurationMs !== 43_200_000)) throw failure("grant_invalid", "持续授权只支持批准 12 小时或永久");
       const expired = this.expirePending(this.entries, this.now());
       if (expired.changed) await this.persist(expired.entries);
+      if (!authorized()) throw failure("permission_denied", "能力审批管理会话已失效");
       const existing = this.entries.get(key);
       if (!existing) throw failure("operation_not_found", "操作记录不存在");
       if (existing.confirmationFingerprint !== fingerprint) throw failure("confirmation_mismatch", "确认内容与原请求不一致");
@@ -298,8 +299,9 @@ export class AbilityOperationStore {
       .map(grant => structuredClone(grant)));
   }
 
-  revokeGrant(providerAid: string, grantId: string): Promise<AbilityGrant> {
+  revokeGrant(providerAid: string, grantId: string, authorized: () => boolean = () => true): Promise<AbilityGrant> {
     return this.serial(async () => {
+      if (!authorized()) throw failure("permission_denied", "持续授权管理会话已失效");
       const grant = this.grants.get(grantId);
       if (!grant || grant.providerAid !== providerAid) throw failure("grant_not_found", "授权不存在");
       if (grant.revokedAt === undefined) {

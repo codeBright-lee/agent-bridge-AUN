@@ -141,6 +141,8 @@ ABWeb 的 AUN 设置展示插件当前保持连接的全部 AID，归入“本�
 关联时优先使用 EvolCore 的官方命令。`ec` 不存在或命令失败时，仅将本次选择的 AID 配置以临时文件加重命名的方式更新为 `enabled=false`、`active_baseagent=ecagent` 和相应的本地路由，保留其它字段。EvolCore 未运行时，下次启动直接使用新配置；仍有运行实例时必须重载成功，否则关联报告失败，避免原 Agent 继续回复。
 ## Ability Owner 确认
 
+Owner 也可通过受保护的 `ability` Menu 查询待办、按操作键读取状态、单次批准/拒绝、授予12小时/永久授权及撤销持续授权。该入口复用现有操作账本和 Owner 验证；不会把 Menu 请求送给桌面模型。App 目前尚无专用通知审批界面，聊天申请仍保留。接口约定、原因及 App 待改清单见 [App 通知中心接入 Ability 审批](APP-ABILITY-APPROVAL.md)。
+
 Provider 的能力发布和远程调用审批由配置的 `ability_owners[providerAid]` 对应 Owner 在 AUN 加密私聊中管理。发送 `/ability help` 查看命令；`/ability list` 查看能力，`/ability publish <路径...>` 发布，`/ability revoke` 撤销，`/ability pending` 查看待审批清单。逐项处理使用通知中的 `/ability approve <操作键> <确认指纹>` 或 `/ability reject <操作键> <确认指纹>`。只有一项已送达申请时可直接回复“确认”或“拒绝”；多项需先发送 `/ability pending`，再回复编号（例如 `1,2,4`）只批准选中项，也可用“确认”或“拒绝”处理整张固定清单。新申请不会加入已展示清单，插件重载后需重新发送 `/ability pending`。Owner 首次发送有效管理命令时，AUN 验证其已配置 AID 并持久保存验证记录；远端消息不能设置或认领 Owner。
 
 能力的网页发布、Owner 验证和待审批区域已从 ABWeb 移除；已认证的本机管理 API 保留用于兼容旧管理客户端。

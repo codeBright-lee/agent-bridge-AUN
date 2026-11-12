@@ -32,6 +32,7 @@ import { AunMenu } from "./menu";
 import { AgentMdMenu, type AgentMdMenuPort } from "./agentmd-menu";
 import { parseAgentMdCommand } from "./agentmd-command";
 import { parseNaturalProfileCommand } from "./agentmd-natural";
+import { abilityApprovalMenu, AbilityApprovalMenuError } from "./ability-approval-menu";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -62,7 +63,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.60", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.61-test.20261112.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -613,6 +614,7 @@ export class AunPlugin implements Plugin {
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
       baseagent: aid => this.bindings[aid],
       runtime: aid => this.runtimeMenuSnapshot(aid),
+      ability: (aid, ownerAid, request, authorized) => this.handleAbilityApprovalMenu(aid, ownerAid, request, authorized),
       log: (message, fields) => context.logger.info(message, fields),
       owner: async aid => {
         try {
@@ -998,6 +1000,40 @@ export class AunPlugin implements Plugin {
     catch (error) { this.json(response, 503, { error: safeError(error) }); }
   };
 
+  private async handleAbilityApprovalMenu(aid: string, ownerAid: string, request: Record<string, any>, menuAuthorized: () => boolean): Promise<unknown> {
+    const context = this.context, store = this.abilityOperations;
+    if (!context || !store || this.abilityAuditUnavailable) throw new AbilityApprovalMenuError("UNAVAILABLE", "持久操作账本不可用");
+    const revision = this.abilityRevisions.get(aid) ?? 0;
+    const pluginId = this.bindings[aid], pluginVersion = context.pluginVersion?.(pluginId);
+    const authorized = () => menuAuthorized() && this.context === context && this.abilityOperations === store
+      && !this.abilityAuditUnavailable && this.acceptingMessages && !this.revokingAbilityAids.has(aid)
+      && this.clients.has(aid) && this.bindings[aid] === pluginId && this.abilityOwners[aid] === ownerAid
+      && (this.abilityRevisions.get(aid) ?? 0) === revision && context.pluginVersion?.(pluginId) === pluginVersion;
+    try {
+      return await abilityApprovalMenu(request, aid, ownerAid, {
+        store, authorized,
+        verifyOwner: async () => {
+          const client = this.clients.get(aid)?.client;
+          if (!client || !this.store) throw new AbilityApprovalMenuError("NOT_ALLOWED", "Owner 验证通道不可用");
+          const snapshot = await readAunOwnership(this.store, client, aid);
+          if (snapshot.ownership.status !== "consensus" || snapshot.ownership.owner_aid !== ownerAid || !authorized()) {
+            throw new AbilityApprovalMenuError("NOT_ALLOWED", "当前身份的 Owner 共识或菜单授权已变化");
+          }
+          await this.saveAbilityOwnerVerification(aid, ownerAid);
+        },
+        decide: (key, fingerprint, approved, grantDurationMs) => this.decideAbilityOperation(key, fingerprint, approved, authorized, aid, { grantDurationMs }),
+      });
+    } catch (error) {
+      if (error instanceof AbilityApprovalMenuError) throw error;
+      if (error instanceof AunCommandError) {
+        const code = error.statusCode === 404 ? "NOT_FOUND" : error.statusCode === 403 ? "NOT_ALLOWED" : error.statusCode === 400 ? "INVALID_ARGUMENT" : "CONFLICT";
+        throw new AbilityApprovalMenuError(code, error.message);
+      }
+      if ((error as { code?: string }).code === "permission_denied") throw new AbilityApprovalMenuError("NOT_ALLOWED", "持续授权管理会话已失效");
+      throw error;
+    }
+  }
+
   private confirmAbilityOperation: PluginHttpHandler = async (request, response) => {
     const session = this.context?.managementSession?.(request);
     if (!this.context?.managementActor?.(request) || !session) return this.json(response, 403, { error: "逐次 Owner 确认需本机已认证管理会话" });
@@ -1048,7 +1084,7 @@ export class AunPlugin implements Plugin {
       if (failure || (this.abilityRevisions.get(original.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(original.providerAid) || original.executionTarget.pluginId !== pluginId || original.executionTarget.ownerAid !== ownerAid || original.executionTarget.pluginVersion !== (this.context?.pluginVersion?.(pluginId) ?? "")) throw new AunCommandError(failure?.message ?? "能力执行目标或 Owner 配置已改变，请重新发起调用", 409);
     }
     if (!authorized() || !this.acceptingMessages || !this.isAbilityOwnerVerified(original.providerAid, ownerAid)) throw new AunCommandError("通道或 Owner 管理会话已失效", 403);
-    const confirmation = approved ? await store.approve(original.key, fingerprint, options) : await store.reject(original.key, fingerprint);
+    const confirmation = approved ? await store.approve(original.key, fingerprint, { ...options, authorized }) : await store.reject(original.key, fingerprint, authorized);
     let entry = confirmation.entry;
     const grantId = options.grantId ?? confirmation.grant?.id;
     if (options.grantDurationMs !== undefined && confirmation.grant) this.context?.logger.info("AUN Ability 持续授权已保存", { aid: entry.providerAid, callerAid: entry.authenticatedCaller, path: entry.path, grantId, expiresAt: confirmation.grant.expiresAt, ownerAid });

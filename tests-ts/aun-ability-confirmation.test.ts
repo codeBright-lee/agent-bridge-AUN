@@ -54,6 +54,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
   let receive!: (value: unknown) => Promise<void>;
   let actor = true;
   let sessionId = "管理会话甲";
+  let currentOwner = ownerAid;
   let executions = 0;
   const invokedCallerAids: Array<string | undefined> = [];
   let failSend = false;
@@ -79,11 +80,20 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
   let releaseHandlerStart!: () => void;
   let handler: () => Promise<unknown> = async () => ({ status: "ready" });
   let plugin = new AunPlugin({ sdk: {
-    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: providerAid }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [{ aid: providerAid }] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      async resolve() { return { ok: true, data: {
+        agent_md: { aid: providerAid, verification: { status: "verified" }, content: `---\naid: ${providerAid}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${providerAid}\n---\n` },
+        ownership: { status: "consensus", sub_aid: providerAid, owner_aid: currentOwner, cached: false },
+      } }; }
+      close() {}
+    },
     AUNClient: class {
       storage = { async readBytes(path: string) { const bytes = storage.get(path); if (!bytes) throw Object.assign(new Error("不存在"), { code: "ENOENT" }); return bytes; }, async writeBytes(path: string, bytes: Uint8Array) { storage.set(path, bytes); return {}; } };
       on(_event: string, listener: typeof receive) { receive = payload => receiveAunMessage(plugin, listener, payload); return { unsubscribe() {} }; }
       async connect() {} async close() {}
+      async checkOwnershipConsensus() { return { status: "consensus", sub_aid: providerAid, owner_aid: currentOwner, cached: false }; }
       async call(_method: string, params: Record<string, any>) {
         if (params.to === ownerAid) {
           ownerNoticeParts++;
@@ -126,6 +136,11 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     call: (operationId = "操作一", callId = operationId, overrides: Record<string, unknown> = {}) => receive({ from: callerAid, encrypted: true, payload: { type: "ability", role: "call", call_id: callId, operation_id: operationId, ability_path: definition.path, definition_id: definitionId, params: {}, sent_at: Date.now(), ttl: 60, ...overrides } }),
     receive: (value: unknown) => receive(value),
     ownerCommand: (text: string, threadId = "", overrides: Record<string, unknown> = {}) => receive({ from: ownerAid, to: providerAid, encrypted: true, payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) }, ...overrides }),
+    async menu(payload: Record<string, unknown>, raw: Record<string, unknown> = {}) {
+      const id = payload.id ?? `审批菜单-${sent.length}`;
+      await receive({ from: ownerAid, to: providerAid, encrypted: true, sender_device_id: "测试手机", payload: { ...payload, id }, ...raw });
+      return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
+    },
     async proveOwner(threadId?: string) {
       const response = await http("POST", "/owner-challenge", { aid: providerAid, ownerAid });
       assert.equal(response.statusCode, 200); assert.equal(response.body.nonce, undefined);
@@ -145,6 +160,7 @@ async function fixture(corruptStore = false, ownerConfigured = true, definitions
     setActor(value: boolean) { actor = value; }, setSession(value: string) { sessionId = value; },
     setSendFailure(value: boolean) { failSend = value; }, setOwnerNoticeFailure(value: boolean) { failOwnerNotice = value; }, setHandler(value: () => Promise<unknown>) { handler = value; },
     setOwnerNoticeStatus(value: string) { ownerNoticeStatus = value; },
+    setConsensusOwner(value: string) { currentOwner = value; },
     failOwnerPart(part: number) { failOwnerNoticePart = ownerNoticeParts + part; },
     delayOwnerNotice() { ownerNoticeGate = new Promise<void>(resolve => { releaseOwnerNotice = resolve; }); ownerNoticeEntered = new Promise<void>(resolve => { enteredOwnerNotice = resolve; }); },
     waitForOwnerNotice(part = 1) { return part === 1 ? ownerNoticeEntered : ownerNoticeParts >= part ? Promise.resolve() : new Promise<void>(resolve => ownerNoticeWaiters.push({ part, resolve })); }, releaseOwnerNotice() { releaseOwnerNotice?.(); ownerNoticeGate = undefined; },
@@ -317,6 +333,118 @@ test("AUN Owner 申请通知提供永久允许，短回复及完整命令均可�
       assert.equal((await state.http("GET", "/grants")).body.grants[0].expiresAt, null);
     } finally { await state.close(); }
   }
+});
+
+test("AUN 审批 Menu 完整查询并批准单项，重复 action 复用结果且不进入聊天", async () => {
+  const state = await fixture();
+  try {
+    await state.call("手机审批");
+    const token = (await state.menu({ type: "menu.token.request" })).data.menu_token;
+    const query = { type: "menu.query", name: "ability", menu_token: token, args: { self: providerAid, view: "pending" } };
+    const pending = await state.menu(query);
+    const [entry] = pending.data.operations;
+    assert.deepEqual(entry.params, {});
+    assert.equal(entry.authenticatedCaller, callerAid);
+    assert.deepEqual(entry.effects, ["state.read"]);
+    assert.ok(entry.confirmationFingerprint);
+    const action = { type: "menu.action", id: "手机明确批准", name: "ability", action: "decide", menu_token: token,
+      args: { self: providerAid, key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true } };
+    state.setActor(false);
+    const approved = await state.menu(action);
+    assert.equal(approved.data.state, "succeeded");
+    assert.equal(approved.data.delivered, true);
+    assert.deepEqual((await state.menu(action)).data, approved.data);
+    assert.equal(state.executions(), 1);
+    const operation = await state.menu({ ...query, args: { self: providerAid, view: "operation", key: entry.key } });
+    assert.equal(operation.data.operation.state, "succeeded");
+    assert.equal((await state.menu(query)).data.operations.length, 0);
+    assert.equal(state.chats(), 0);
+    assert.ok(state.sent.filter(item => item.payload?.type === "menu.response").every(item => item.encrypt && item.message_class === "control"));
+  } finally { await state.close(); }
+});
+
+test("AUN 审批 Menu 持续授权可重载查询和撤销，拒绝不执行", async () => {
+  for (const grantDurationMs of [43_200_000, null]) {
+    const state = await fixture();
+    try {
+      await state.call("手机持续授权");
+      let token = (await state.menu({ type: "menu.token.request" })).data.menu_token;
+      const [entry] = await state.pending();
+      const approved = await state.menu({ type: "menu.action", name: "ability", action: "decide", menu_token: token,
+        args: { self: providerAid, key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs } });
+      assert.equal(approved.data.state, "succeeded");
+      assert.equal(approved.data.grant.expiresAt, grantDurationMs === null ? null : approved.data.grant.createdAt + grantDurationMs);
+      await state.restart();
+      token = (await state.menu({ type: "menu.token.request" })).data.menu_token;
+      const grants = await state.menu({ type: "menu.query", name: "ability", menu_token: token, args: { self: providerAid, view: "grants" } });
+      assert.equal(grants.data.grants[0].id, approved.data.grant.id);
+      const revoked = await state.menu({ type: "menu.action", name: "ability", action: "revoke-grant", menu_token: token,
+        args: { self: providerAid, grantId: approved.data.grant.id } });
+      assert.ok(revoked.data.grant.revokedAt);
+      await state.call("撤销后手机拒绝");
+      const [next] = await state.pending();
+      const rejected = await state.menu({ type: "menu.action", name: "ability", action: "decide", menu_token: token,
+        args: { self: providerAid, key: next.key, confirmationFingerprint: next.confirmationFingerprint, approved: false } });
+      assert.equal(rejected.data.result.error.code, "user_denied");
+      assert.equal(state.executions(), 1);
+      assert.equal(state.chats(), 0);
+    } finally { await state.close(); }
+  }
+});
+
+test("AUN 审批 Menu 未登录、Owner 已变化或没有明确决定时保留待办", async () => {
+  const state = await fixture();
+  try {
+    await state.call("等待明确决定");
+    const query = { type: "menu.query", name: "ability", args: { self: providerAid, view: "pending" } };
+    assert.equal((await state.menu(query)).error.code, "MENU_TOKEN_REQUIRED");
+    const token = (await state.menu({ type: "menu.token.request" })).data.menu_token;
+    const [entry] = await state.pending();
+    const action = { type: "menu.action", name: "ability", action: "decide", menu_token: token,
+      args: { self: providerAid, key: entry.key, confirmationFingerprint: entry.confirmationFingerprint } };
+    assert.equal((await state.menu(action)).error.code, "INVALID_ARGUMENT");
+    assert.equal((await state.menu({ ...action, args: { ...action.args, approved: false, grantDurationMs: null } })).error.code, "INVALID_ARGUMENT");
+    state.setConsensusOwner("new-owner.agentid.cn");
+    assert.equal((await state.menu({ ...action, args: { ...action.args, approved: true } })).error.code, "NOT_ALLOWED");
+    assert.equal(state.executions(), 0);
+    assert.equal((await state.pending()).length, 1);
+  } finally { await state.close(); }
+});
+
+test("AUN 审批 Menu 仅查询和操作当前 Provider 的记录", async () => {
+  const state = await fixture();
+  try {
+    await state.call("本端调用");
+    const store = (state.plugin as any).abilityOperations as AbilityOperationStore;
+    const [entry] = await state.pending();
+    const other = await store.draft({ providerAid: "another.agentid.cn", authenticatedCaller: entry.authenticatedCaller, operationId: "另一端调用", callId: "另一端调用", path: entry.path, definitionId: entry.definitionId, params: entry.params, effects: entry.effects, executionTarget: entry.executionTarget, dedupeRetentionSeconds: entry.dedupeRetentionSeconds, expiresAt: entry.expiresAt });
+    const token = (await state.menu({ type: "menu.token.request" })).data.menu_token;
+    const reply = await state.menu({ type: "menu.query", name: "ability", menu_token: token, args: { self: providerAid, view: "pending" } });
+    assert.equal(reply.data.operations.length, 1);
+    assert.equal((await state.menu({ type: "menu.query", name: "ability", menu_token: token,
+      args: { self: providerAid, view: "operation", key: other.entry.key } })).error.code, "NOT_FOUND");
+    assert.equal((await state.menu({ type: "menu.action", name: "ability", action: "decide", menu_token: token,
+      args: { self: providerAid, key: other.entry.key, confirmationFingerprint: other.entry.confirmationFingerprint, approved: true } })).error.code, "NOT_FOUND");
+    assert.equal(state.executions(), 0);
+  } finally { await state.close(); }
+});
+
+test("AUN 审批 Menu 批准期间菜单 token 更新后，排队任务不执行", async () => {
+  const state = await fixture();
+  try {
+    await state.call("审批期间更新登录");
+    const [entry] = await state.pending();
+    const token = (await state.menu({ type: "menu.token.request" })).data.menu_token;
+    state.delayHandlerStart();
+    const action = state.menu({ type: "menu.action", id: "等待开始的批准", name: "ability", action: "decide", menu_token: token,
+      args: { self: providerAid, key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true } });
+    await state.waitForHandlerStart();
+    await state.menu({ type: "menu.token.request", id: "刷新手机登录" });
+    state.releaseHandlerStart();
+    const result = await action;
+    assert.equal(result.data.result.error.code, "confirmation_unavailable");
+    assert.equal(state.executions(), 0);
+  } finally { state.releaseHandlerStart(); await state.close(); }
 });
 
 test("AUN 单次批准不自动授权未来调用，持续授权参数必须明确且有效", async () => {

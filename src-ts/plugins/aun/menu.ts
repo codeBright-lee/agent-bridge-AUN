@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runtimeMenuQuery, type RuntimeMenuSnapshot } from "./runtime-menu";
+import { AbilityApprovalMenuError } from "./ability-approval-menu";
 import { parseAbilityControlMessage } from "./ability-control";
 
 const requestTypes = new Set(["menu.token.request", "menu.list", "menu.query", "menu.options", "menu.update", "menu.action"]);
@@ -34,6 +35,7 @@ interface MenuPort {
   log(message: string, fields: Record<string, unknown>): void;
   agentmd?(aid: string, raw: Record<string, any>): Promise<Record<string, any>>;
   runtime?(aid: string): Promise<RuntimeMenuSnapshot>;
+  ability?(aid: string, ownerAid: string, request: Record<string, any>, authorized: () => boolean): Promise<unknown>;
 }
 class MenuError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -271,24 +273,26 @@ export class AunMenu {
         const token = this.tokens.get(subject);
         if (!token || typeof req.menu_token !== "string" || req.menu_token.length > 256 || token.hash !== hash(req.menu_token)) throw new MenuError("MENU_TOKEN_REQUIRED", "请重新申请菜单授权");
         token.lastUsed = now;
-        if (req.type === "menu.update") {
+        const authorized = () => this.tokens.get(subject) === token && this.port.target(aid) === target
+          && Date.now() - token.lastUsed < this.idleSeconds * 1000;
+        if (req.type === "menu.update" || req.type === "menu.action" && (req.name === "ability" || req.cmd === "/ability")) {
           const key = JSON.stringify([subject, req.id]), requestHash = hash(JSON.stringify({ ...req, menu_token: undefined }));
           for (const [key, item] of this.responses) if (now - item.at > 10 * 60_000) this.responses.delete(key);
           const cached = this.responses.get(key);
           if (cached && cached.hash !== requestHash) throw new MenuError("INVALID_ARGUMENT", "同一请求 ID 不能用于不同更新");
           if (cached) response = await cached.response;
           else {
-            const pending = this.execute(req, aid, ownerAid, target).then(data => ({ ...header, data }));
+            const pending = this.execute(req, aid, ownerAid, target, authorized).then(data => ({ ...header, data }));
             this.responses.set(key, { hash: requestHash, at: now, response: pending });
             while (this.responses.size > 1000) this.responses.delete(this.responses.keys().next().value!);
             try { response = await pending; } catch (error) { this.responses.delete(key); throw error; }
           }
         } else if (this.port.agentmd && (req.name === "aid" || req.cmd === "/aid" || req.type === "menu.list" && req.args?.view === "catalog")) {
           response = await this.port.agentmd(aid, raw);
-        } else response = { ...header, data: await this.execute(req, aid, ownerAid, target) };
+        } else response = { ...header, data: await this.execute(req, aid, ownerAid, target, authorized) };
       }
     } catch (error) {
-      response = { ...header, error: error instanceof MenuError ? { code: error.code, message: error.message }
+      response = { ...header, error: error instanceof MenuError || error instanceof AbilityApprovalMenuError ? { code: error.code, message: error.message }
         : { code: "INTERNAL_ERROR", message: "菜单处理失败，请稍后重试" } };
     }
     response.processing_ms ??= Date.now() - started;
@@ -313,13 +317,14 @@ export class AunMenu {
     return true;
   }
 
-  private async execute(req: Record<string, any>, aid: string, ownerAid: string, target: string): Promise<unknown> {
+  private async execute(req: Record<string, any>, aid: string, ownerAid: string, target: string, authorized: () => boolean): Promise<unknown> {
     if (req.type === "menu.list") {
       if (req.args?.view !== undefined) throw new MenuError("NOT_SUPPORTED", "当前不支持此菜单目录视图");
       return [{ group: "权限管理", commands: [
         { cmd: "/agent", label: "身份归属", desc: "读取当前身份及已确认的 Owner" },
         { cmd: "/baseagent", label: "关联 Agent", desc: "读取当前关联的本地 Agent" },
         { cmd: "/connect", label: "通信准入", desc: "读取及更新联系人准入策略" },
+        ...(this.port.ability ? [{ cmd: "/ability", label: "能力审批", desc: "查询调用申请、批准、拒绝及管理持续授权" }] : []),
         ...(this.port.agentmd ? [{ cmd: "/aid", label: "能力介绍与名片", desc: "读取及发布当前身份的能力介绍" }] : []),
         ...(this.port.runtime ? [
           { cmd: "/model", label: "模型", desc: "读取当前关联 Agent 的模型信息" },
@@ -330,6 +335,7 @@ export class AunMenu {
     }
     const name = req.name ?? (typeof req.cmd === "string" ? req.cmd.replace(/^\//, "") : undefined);
     if (req.name !== undefined && req.cmd !== undefined && req.cmd !== `/${req.name}`) throw new MenuError("INVALID_ARGUMENT", "菜单名称与命令不一致");
+    if (name === "ability" && this.port.ability) return this.port.ability(aid, ownerAid, req, authorized);
     if (this.port.runtime && ["agent", "model", "effort", "chatmode", "role"].includes(name)) {
       if (req.args?.aid !== undefined && req.args.aid !== aid) throw new MenuError("NOT_ALLOWED", "只能查询当前身份");
       if (req.type === "menu.options" && ["model", "effort", "chatmode"].includes(name)) return [];
