@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runtimeMenuQuery, type RuntimeMenuSnapshot } from "./runtime-menu";
+import { parseAbilityControlMessage } from "./ability-control";
 
 const requestTypes = new Set(["menu.token.request", "menu.list", "menu.query", "menu.options", "menu.update", "menu.action"]);
 const booleanResources = ["allowInternalContacts", "allowExternalContacts", "allowAllContacts"] as const;
@@ -16,6 +17,13 @@ interface AccessPolicy {
   deniedAids: string[];
 }
 interface AccessRecord { ownerAid: string; accessRevision: string; policy: AccessPolicy; }
+interface ChatAccessRequest {
+  id: string; aid: string; peer: string; ownerAid: string; target: string;
+  createdAt: number; expiresAt: number; state: "pending" | "approved" | "rejected";
+  nextNotifyAt: number; notifiedAt?: number;
+}
+const requestLifetime = 24 * 60 * 60_000;
+const maxAccessRequests = 256;
 interface MenuPort {
   target(aid: string): string | undefined;
   baseagent(aid: string): string | undefined;
@@ -39,7 +47,8 @@ function allowedFrom(peer: string, allowFrom?: string): boolean {
 function resourceValid(resource: Resource, value: unknown): boolean {
   if (resource === "allowedAids" || resource === "deniedAids") return Array.isArray(value)
     && value.every(item => typeof item === "string" && item.split(".").length >= 3
-      && item.split(".").every(label => /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label))) && new Set(value).size === value.length;
+      && item.split(".").every((label, index) => index === 0 ? /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(label)
+        : /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label))) && new Set(value).size === value.length;
   if (resource === "requestLimit") return object(value) && Object.keys(value).every(key => key === "maxTimes" || key === "coolDown")
     && Number.isSafeInteger(value.maxTimes) && value.maxTimes >= 1 && value.maxTimes <= 100_000
     && Number.isSafeInteger(value.coolDown) && value.coolDown >= 1 && value.coolDown <= 86_400;
@@ -56,6 +65,7 @@ function logField(value: unknown): string {
 
 export class AunMenu {
   private records: Record<string, AccessRecord> = {};
+  private requests: ChatAccessRequest[] = [];
   private writes: Promise<unknown> = Promise.resolve();
   private readonly tokens = new Map<string, { hash: string; lastUsed: number }>();
   private readonly responses = new Map<string, { hash: string; at: number; response: Promise<Record<string, unknown>> }>();
@@ -71,7 +81,148 @@ export class AunMenu {
       || Object.values(file.records).some(entry => !object(entry) || typeof entry.ownerAid !== "string"
         || typeof entry.accessRevision !== "string" || !entry.accessRevision || !object(entry.policy)
         || resources.some(key => !resourceValid(key, entry.policy[key])))) throw new Error("AUN 访问策略文件无效，未启用通道");
+    if (file.requests !== undefined && (!Array.isArray(file.requests) || file.requests.length > maxAccessRequests
+      || file.requests.some((entry: unknown) => !object(entry) || !/^[0-9a-f-]{36}$/.test(entry.id)
+        || ![entry.aid, entry.peer, entry.ownerAid].every(value => resourceValid("allowedAids", [value]))
+        || typeof entry.target !== "string" || !entry.target || entry.target.length > 4096
+        || ![entry.createdAt, entry.expiresAt, entry.nextNotifyAt].every(value => Number.isSafeInteger(value) && value >= 0)
+        || entry.expiresAt <= entry.createdAt || !["pending", "approved", "rejected"].includes(entry.state)
+        || entry.notifiedAt !== undefined && (!Number.isSafeInteger(entry.notifiedAt) || entry.notifiedAt < 0))
+      || new Set(file.requests.map((entry: ChatAccessRequest) => entry.id)).size !== file.requests.length)) throw new Error("AUN 聊天申请文件无效，未启用通道");
     this.records = file.records;
+    this.requests = file.requests ?? [];
+  }
+
+  private mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const mutation = this.writes.then(operation);
+    this.writes = mutation.catch(() => undefined);
+    return mutation;
+  }
+
+  private async save(aid: string, ownerAid: string, target: string, records = this.records, requests = this.requests): Promise<void> {
+    const temporary = join(this.dataDir, `access-policy-${randomUUID()}.tmp`);
+    try {
+      await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, records, requests }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+      if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联已变更，本次更新未保存");
+      await rename(temporary, join(this.dataDir, "access-policy.json"));
+      this.records = records;
+      this.requests = requests;
+    } finally { await rm(temporary, { force: true }); }
+  }
+
+  private directText(aid: string, raw: Record<string, any>, peer: string): boolean {
+    // 复用已验证的纯文本私聊信封规则；这里不执行 Ability 命令。
+    try {
+      return Boolean(parseAbilityControlMessage({ ...raw, payload: {
+        ...(object(raw.payload) ? raw.payload : {}), text: "/ability help",
+      } }, aid, peer));
+    } catch { return false; }
+  }
+
+  private async accessText(aid: string, peer: string, text: string, threadId?: string, type = "text"): Promise<void> {
+    const sent = await this.port.send(aid, { to: peer, encrypt: true, payload: { type, text,
+      ...(threadId ? { thread_id: threadId } : {}) } }) as { status?: string } | undefined;
+    if (!sent?.status || !["accepted", "sent", "delivered", "duplicate"].includes(sent.status)) throw new Error("聊天授权通知未取得成功投递状态");
+  }
+
+  private async notifyAccess(request: ChatAccessRequest): Promise<void> {
+    if (request.notifiedAt !== undefined || request.nextNotifyAt > Date.now()) return;
+    const attempt = { ...request, nextNotifyAt: Date.now() + 60_000 };
+    await this.save(request.aid, request.ownerAid, request.target, this.records, this.requests.map(item => item.id === request.id ? attempt : item));
+    try {
+      await this.accessText(request.aid, request.ownerAid,
+        `普通聊天准入申请（不是 Ability 调用审批）\n申请 ID：${request.id}\nPeer：${request.peer}\n目标：${request.aid}（${this.port.baseagent(request.aid) ?? ""}）\n有效至：${new Date(request.expiresAt).toISOString()}\n批准将允许该 Peer 持续聊天，直到从联系人允许名单移除。原消息不会自动执行，请对方批准后重发。\n批准：/access approve ${request.id}\n拒绝：/access reject ${request.id}\n查看申请：/access pending\n也可在本申请话题直接回复“批准”或“拒绝”。`, `access-${request.id}`);
+      await this.save(request.aid, request.ownerAid, request.target, this.records,
+        this.requests.map(item => item.id === request.id ? { ...item, notifiedAt: Date.now() } : item));
+      this.port.log("AUN 聊天准入申请已通知 Owner", { aid: request.aid, peer: request.peer, requestId: request.id });
+    } catch {
+      this.port.log("AUN 聊天准入申请通知失败，等待冷却后重试", { aid: request.aid, requestId: request.id });
+    }
+  }
+
+  private async isBlocked(aid: string, ownerAid: string, peer: string): Promise<boolean> {
+    if (!allowedFrom(peer, this.port.allowFrom()) || this.records[aid]?.policy.deniedAids.includes(peer)) return true;
+    try {
+      const directory = await this.port.directory(aid, ownerAid);
+      return directory.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer);
+    } catch { return false; }
+  }
+
+  async requestChatAccess(aid: string, raw: Record<string, any>): Promise<void> {
+    const peer = raw.from ?? raw.envelope?.from;
+    if (typeof peer !== "string" || !this.directText(aid, raw, peer)) return;
+    try {
+      await this.mutate(async () => {
+        const target = this.port.target(aid), ownerAid = await this.port.owner(aid);
+        if (!target || !ownerAid || peer === ownerAid || this.records[aid]?.ownerAid !== ownerAid
+          || await this.isBlocked(aid, ownerAid, peer) || await this.allowsChat(aid, peer)) return;
+        let request = this.requests.find(item => item.aid === aid && item.peer === peer && item.ownerAid === ownerAid
+          && item.target === target && item.expiresAt > Date.now());
+        if (!request) {
+          const remaining = this.requests.filter(item => item.expiresAt > Date.now());
+          if (remaining.length >= maxAccessRequests) { this.port.log("AUN 聊天准入申请数量已达上限", { aid, peer }); return; }
+          request = { id: randomUUID(), aid, peer, ownerAid, target, createdAt: Date.now(),
+            expiresAt: Date.now() + requestLifetime, state: "pending", nextNotifyAt: 0 };
+          await this.save(aid, ownerAid, target, this.records, [...remaining, request]);
+        }
+        if (request.state === "pending") await this.notifyAccess(request);
+      });
+    } catch (error) {
+      this.port.log("AUN 聊天准入申请未能保存", { aid, peer, reason: error instanceof MenuError ? error.message : "请检查策略目录写入权限" });
+    }
+  }
+
+  async acceptAccess(aid: string, raw: Record<string, any>): Promise<boolean> {
+    const body = object(raw.payload) ? raw.payload : undefined;
+    const text = typeof raw.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
+    const thread = typeof body?.thread_id === "string" ? body.thread_id : undefined;
+    const reply = ["批准", "拒绝"].includes(text) && this.requests.some(item => `access-${item.id}` === thread
+      && item.aid === aid && item.target === this.port.target(aid) && item.state === "pending" && item.expiresAt > Date.now());
+    if (!/^\s*\/access(?:\s|$)/.test(text) && !reply) return false;
+    const peer = raw.from ?? raw.envelope?.from;
+    if (typeof peer !== "string" || !allowedFrom(peer, this.port.allowFrom()) || !this.directText(aid, raw, peer)) return true;
+    const target = this.port.target(aid), ownerAid = await this.port.owner(aid);
+    if (!target || ownerAid !== peer) return true;
+    try {
+      const command = reply ? { action: text === "批准" ? "approve" : "reject", id: thread!.slice(7) }
+        : (() => { const match = text.match(/^\/access (pending|approve|reject)(?: ([0-9a-f-]{36}))?$/);
+          return match ? { action: match[1], id: match[2] } : undefined; })();
+      if (!command || (command.action === "pending" ? command.id !== undefined : !command.id)) throw new MenuError("INVALID_ARGUMENT", "用法：/access pending、/access approve <申请ID>、/access reject <申请ID>");
+      await this.mutate(async () => {
+        if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联已变更");
+        if (command.action === "pending") {
+          const pending = this.requests.filter(item => item.aid === aid && item.ownerAid === ownerAid && item.target === target
+            && item.expiresAt > Date.now() && item.state === "pending");
+          if (!pending.length) await this.accessText(aid, peer, "当前没有待处理的普通聊天准入申请。", thread);
+          for (const item of pending) {
+            await this.accessText(aid, peer, `待处理申请：${item.id}\nPeer：${item.peer}\n目标：${aid}\n到期：${new Date(item.expiresAt).toISOString()}\n/access approve ${item.id}\n/access reject ${item.id}`, `access-${item.id}`);
+            await this.save(aid, ownerAid, target, this.records,
+              this.requests.map(request => request.id === item.id ? { ...request, notifiedAt: Date.now() } : request));
+          }
+          return;
+        }
+        const request = this.requests.find(item => item.id === command.id && item.aid === aid && item.ownerAid === ownerAid && item.target === target);
+        if (!request || request.expiresAt <= Date.now()) throw new MenuError("NOT_ALLOWED", "申请已过期、关联已变化或不存在，请让 Peer 重新发送消息申请");
+        if (request.state !== "pending") { await this.accessText(aid, peer, `申请已处理：${request.state === "approved" ? "已批准" : "已拒绝"}。`, thread); return; }
+        const approve = command.action === "approve";
+        if (approve && await this.isBlocked(aid, ownerAid, request.peer)) throw new MenuError("NOT_ALLOWED", "Peer 仍被 allow_from 或屏蔽名单禁止，请先在原设置中解除限制");
+        const current = this.snapshot(aid, ownerAid);
+        const records = approve ? { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+          policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, request.peer])] } } } : this.records;
+        await this.save(aid, ownerAid, target, records, this.requests.map(item => item.id === request.id
+          ? { ...item, state: approve ? "approved" : "rejected" } : item));
+        try { await this.accessText(aid, peer, `普通聊天准入申请已${approve ? "批准" : "拒绝"}：${request.peer}。${approve ? "已保存允许名单，请 Peer 重发原消息。" : "本申请到期前不会重复通知。"}`, thread); }
+        catch { this.port.log("AUN 聊天准入审批已保存，但 Owner 回执失败", { aid, peer, requestId: request.id }); }
+        if (approve) {
+          try { await this.accessText(aid, request.peer, `Owner 已批准你与 ${aid} 的普通聊天，请重发原消息。原任务尚未执行。`, undefined, "notice"); }
+          catch { this.port.log("AUN 聊天准入已批准，但 Peer 通知失败", { aid, peer: request.peer, requestId: request.id }); }
+        }
+      });
+    } catch (error) {
+      try { await this.accessText(aid, peer, `聊天授权操作未完成：${error instanceof MenuError ? error.message : "保存或回复失败，请用 /access pending 核对状态后重试"}`, thread); }
+      catch { this.port.log("AUN 聊天授权管理回复失败", { aid, peer }); }
+    }
+    return true;
   }
 
   private snapshot(aid: string, ownerAid: string): AccessRecord {
@@ -213,7 +364,7 @@ export class AunMenu {
     let value: unknown;
     try { value = JSON.parse(req.value); } catch { throw new MenuError("INVALID_ARGUMENT", "访问策略值必须是有效 JSON 字符串"); }
     if (!resourceValid(resource, value)) throw new MenuError("INVALID_ARGUMENT", "访问策略值的类型或范围无效");
-    const mutation = this.writes.then(async () => {
+    return this.mutate(async () => {
       const current = this.snapshot(aid, ownerAid);
       if (current.accessRevision !== req.args.expectedAccessRevision) throw new MenuError("CONFLICT", "访问策略已变更，请重新读取后操作");
       const changed = resource === "requestLimit"
@@ -224,17 +375,9 @@ export class AunMenu {
       if (!changed && saved?.ownerAid === ownerAid) return { $schema_version: 1, self: aid, resource, policy: current.policy, accessRevision: current.accessRevision, changed };
       const next: AccessRecord = { ownerAid, policy: { ...current.policy, [resource]: value }, accessRevision: randomUUID() };
       const records = { ...this.records, [aid]: next };
-      const temporary = join(this.dataDir, `access-policy-${randomUUID()}.tmp`);
-      try {
-        await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, records }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-        if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联已变更，本次更新未保存");
-        await rename(temporary, join(this.dataDir, "access-policy.json"));
-        this.records = records;
-      } finally { await rm(temporary, { force: true }); }
+      await this.save(aid, ownerAid, target, records);
       return { $schema_version: 1, self: aid, resource, policy: next.policy, accessRevision: next.accessRevision, changed };
     });
-    this.writes = mutation.catch(() => undefined);
-    return mutation;
   }
 
   async allowsChat(aid: string, peer: string): Promise<boolean> {
@@ -246,10 +389,10 @@ export class AunMenu {
       if (saved.ownerAid !== ownerAid || saved.policy.deniedAids.includes(peer)) return false;
       let directory: Record<string, any> | undefined;
       try { directory = await this.port.directory(aid, ownerAid); }
-      catch { /* 名录不可确认时，仅保留实时 Owner 的修复通道。 */ }
+      catch { /* 名录不可读时，仍尊重 Owner 已保存的显式允许名单。 */ }
       if (this.records[aid] !== saved || this.port.target(aid) !== target) return false;
       if (await this.port.owner(aid) !== ownerAid || this.records[aid] !== saved || this.port.target(aid) !== target) return false;
-      if (!directory) return peer === ownerAid;
+      if (!directory) return peer === ownerAid || saved.policy.allowedAids.includes(peer);
       if (directory.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer)) return false;
       if (peer === ownerAid || peer === directory.personal_assistant?.aid) return true;
       if (saved.policy.allowAllContacts || saved.policy.allowedAids.includes(peer)) return true;
