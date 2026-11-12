@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fsSync from "node:fs";
 import fs, { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,13 +79,335 @@ test("current 创建稳定身份而不调用 Agent，来源所有维度与插件
     for (const extra of [{ peerId: "other.agentid.cn" }, { recipientId: "other-local.agentid.cn" }, { threadId: "topic" }, { channel: "feishu" }, { channel: "feishu", chatId: "group" }, { channel: "feishu", peerId: "other-user" }]) {
       entries.push(await restarted.current(message("消息", extra), "agent"));
     }
-    assert.deepEqual(await restarted.current(base, "other-agent"), first);
+    const otherPlugin = await restarted.current(base, "other-agent");
+    assert.notEqual(otherPlugin.logicalSessionId, first.logicalSessionId);
+    assert.equal(otherPlugin.agentPlugin, "other-agent");
     await restarted.run(base, "other-agent", async () => ({ text: "其他插件回复" }));
     entries.push(await restarted.current(base, "other-agent"));
     assert.equal(new Set(entries.map(entry => entry.logicalSessionId)).size, entries.length);
     assert.equal(new Set(entries.map(entry => entry.sessionId)).size, entries.length);
     assert.equal((await restarted.list()).length, entries.length);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("个人助理目录按来源和插件隔离，名称与切换结果跨重启保留", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-commands-"));
+  try {
+    let sessions = new ChannelSessions(root);
+    const create = async (name: string, id: string, extra = {}) => {
+      await sessions.run(message(`/new ${name}`, extra), "personal-assistant", async () => { throw new Error("不应调用模型"); }, async () => ({ text: "已新建", sessionId: id }));
+      return sessions.current(message("", extra), "personal-assistant");
+    };
+    const first = await create("第一个", "backend-one");
+    const second = await create("第二个", "backend-two");
+    const other = await create("其他来源", "backend-other", { peerId: "other" });
+    await sessions.run(message("其他插件"), "other-plugin", async () => ({ text: "完成", sessionId: "backend-plugin" }));
+    await (sessions as any).command(message(`/switch ${second.logicalSessionId}`), "personal-assistant");
+    const listed = await (sessions as any).command(message("/list"), "personal-assistant");
+    assert.match(listed.text, /\d+[.)].*第二个.*当前/);
+    assert.match(listed.text, new RegExp(first.logicalSessionId));
+    assert.match(listed.text, new RegExp(second.logicalSessionId));
+    assert.match(listed.text, /当前/);
+    assert.doesNotMatch(listed.text, /其他来源|backend-plugin|other-plugin/);
+    for (const id of [other.logicalSessionId, (await sessions.list()).find(entry => entry.agentPlugin === "other-plugin")!.logicalSessionId]) {
+      assert.match((await (sessions as any).command(message(`/switch ${id}`), "personal-assistant")).text, /不属于|不存在/);
+    }
+    const firstNumber = listed.text.split("\n").find((line: string) => line.includes(first.logicalSessionId))!.match(/^(\d+)\./)![1];
+    assert.match((await (sessions as any).command(message(`/switch ${firstNumber}`), "personal-assistant")).text, /已切换/);
+    assert.equal((await sessions.current(message(""), "personal-assistant")).logicalSessionId, first.logicalSessionId);
+    assert.match((await (sessions as any).command(message("/rename 改后的名字"), "personal-assistant")).text, /改后的名字/);
+    await sessions.run(message("继续"), "personal-assistant", async id => {
+      assert.equal(id, "backend-one");
+      return { text: "完成" };
+    });
+    sessions = new ChannelSessions(root);
+    assert.match((await (sessions as any).command(message("/current"), "personal-assistant")).text, /改后的名字/);
+    assert.equal((await sessions.current(message(""), "personal-assistant") as any).name, "改后的名字");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("编号必须来自同来源最近列表，五分钟过期或目录变化后要求重新列举", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-command-snapshot-"));
+  let clock: ReturnType<typeof mock.method> | undefined;
+  try {
+    const sessions = new ChannelSessions(root);
+    await sessions.current(message(""), "personal-assistant");
+    const command = (text: string, extra = {}) => (sessions as any).command(message(text, extra), "personal-assistant");
+    assert.match((await command("/switch 1")).text, /先.*\/list/);
+    await command("/list");
+    assert.match((await command("/switch 0")).text, /编号|用法/);
+    assert.match((await command("/switch 99")).text, /编号.*无效|超出/);
+    assert.match((await command("/switch 1", { peerId: "other" })).text, /先.*\/list/);
+    const now = Date.now();
+    clock = mock.method(Date, "now", () => now + 300_001);
+    assert.match((await command("/switch 1")).text, /过期/);
+    clock.mock.restore();
+    await command("/list");
+    await command("/name 目录变更");
+    assert.match((await command("/switch 1")).text, /目录.*变化|重新.*\/list/);
+    await command("/list");
+    await sessions.current(message("", { peerId: "other" }), "personal-assistant");
+    assert.match((await command("/switch 1")).text, /已切换/);
+  } finally { clock?.mock.restore(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("目录命令校验名称、参数与话题限制，普通文本和附件不触发命令", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-command-validation-"));
+  try {
+    const sessions = new ChannelSessions(root);
+    const command = (text: string, extra = {}) => (sessions as any).command(message(text, extra), "personal-assistant");
+    for (const text of ["/name", "/rename", `/name ${"字".repeat(81)}`, "/name 控制\u0001字符"]) {
+      assert.match((await command(text)).text, /名称|用法/);
+    }
+    for (const text of ["/list extra", "/switch", "/delete", "/current extra", "/status extra", "/history 0", "/history 51", "/history x", "/help extra"]) {
+      assert.match((await command(text)).text, /用法|1.*50/);
+    }
+    for (const text of ["/list", "/switch 1", "/name 新名称", "/rename 新名称", "/delete 1"]) {
+      assert.match((await command(text, { threadId: "topic" })).text, /话题.*不支持|仅支持普通私聊/);
+    }
+    for (const text of ["/current", "/status", "/history", "/help"]) {
+      assert.doesNotMatch((await command(text, { threadId: "topic" })).text, /话题.*不支持/);
+    }
+    for (const text of ["普通文字", "/listening", "正文 /list", "/new", "/stop", "/cancel", "/list\n正文", "/name 两行\n名称"]) {
+      assert.equal(await command(text), undefined);
+    }
+    assert.equal(await command("/list", { attachments: [{ kind: "file", data: new Uint8Array(), contentType: "text/plain", filename: "文件.txt" }] }), undefined);
+    const help = await command("/help");
+    for (const name of ["stop", "cancel", "new", "list", "switch", "name", "rename", "current", "status", "history", "delete", "help"]) assert.ok(help.text.includes(`/${name}`));
+    assert.match(help.text, /来源|Peer/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("新建名称校验失败不调用控制接口，合法名称续聊后仍持久化", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-new-name-"));
+  try {
+    const sessions = new ChannelSessions(root);
+    const control = async () => { throw new Error("非法名称不应创建会话"); };
+    for (const name of ["字".repeat(81), "控制\u0001字符"]) {
+      assert.match((await sessions.run(message(`/new ${name}`), "personal-assistant", async () => { throw new Error("不应调用模型"); }, control)).text, /名称/);
+    }
+    await sessions.run(message("/new 合法名称"), "personal-assistant", async () => { throw new Error("不应调用模型"); }, async () => ({ text: "已新建", sessionId: "backend" }));
+    await sessions.run(message("继续"), "personal-assistant", async () => ({ text: "完成" }));
+    assert.equal((await new ChannelSessions(root).current(message(""), "personal-assistant") as any).name, "合法名称");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("状态附加模型信息，历史控制仅接收当前后端会话与合法条数", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-command-control-"));
+  try {
+    const sessions = new ChannelSessions(root);
+    const initial = await sessions.command(message("/status"), "personal-assistant", async () => ({ text: "模型来源：openai" }));
+    assert.match(initial!.text, /当前没有个人助理会话/);
+    assert.match(initial!.text, /模型来源：openai/);
+    await sessions.run(message("普通任务"), "personal-assistant", async () => ({ text: "完成", sessionId: "backend-current" }));
+    const current = await sessions.current(message(""), "personal-assistant");
+    const requests: SessionControlRequest[] = [];
+    const control = async (request: SessionControlRequest) => { requests.push(request); return { text: "模型信息与保留历史" }; };
+    const status = await (sessions as any).command(message("/status"), "personal-assistant", control, { busy: true });
+    assert.match(status.text, new RegExp(current.logicalSessionId));
+    assert.match(status.text, /执行中|正在执行/);
+    assert.match(status.text, /模型信息/);
+    await (sessions as any).command(message("/history"), "personal-assistant", control);
+    await (sessions as any).command(message("/history 50"), "personal-assistant", control);
+    assert.deepEqual(requests, [
+      { operation: "status", sessionId: "backend-current" },
+      { operation: "history", sessionId: "backend-current", limit: 10 },
+      { operation: "history", sessionId: "backend-current", limit: 50 },
+    ]);
+    const failed = await (sessions as any).command(message("/history"), "personal-assistant", async () => { throw new Error("本地历史读取失败"); });
+    assert.match(failed.text, /本地历史读取失败/);
+    assert.match((await (sessions as any).command(message("/history"), "personal-assistant")).text, /不支持|尚未|不可用/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("删除仅允许非当前同来源会话，历史或落盘失败时绑定保留以便重试", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-command-delete-"));
+  let failure: ReturnType<typeof mock.method> | undefined;
+  try {
+    const sessions = new ChannelSessions(root);
+    const first = await sessions.current(message(""), "personal-assistant");
+    await sessions.run(message("/new"), "personal-assistant", async () => { throw new Error("不应调用模型"); }, async () => ({ text: "已创建", sessionId: "current" }));
+    const current = await sessions.current(message(""), "personal-assistant");
+    const calls: string[] = [];
+    const options = { deleteSession: async (entry: { logicalSessionId: string }) => { calls.push(entry.logicalSessionId); } };
+    assert.match((await (sessions as any).command(message(`/delete ${current.logicalSessionId}`), "personal-assistant", undefined, options)).text, /当前.*先.*\/new|先.*\/switch/);
+    assert.deepEqual(calls, []);
+    const failed = await (sessions as any).command(message(`/delete ${first.logicalSessionId}`), "personal-assistant", undefined, { deleteSession: async () => { throw new Error("历史删除失败"); } });
+    assert.match(failed.text, /历史删除失败/);
+    assert.match(failed.text, /保留|重试/);
+    assert.equal((await sessions.list()).length, 2);
+    failure = mock.method(fsSync, "renameSync", () => { throw new Error("绑定保存失败"); });
+    const writeFailed = await (sessions as any).command(message(`/delete ${first.logicalSessionId}`), "personal-assistant", undefined, options);
+    assert.match(writeFailed.text, /绑定保存失败/);
+    assert.equal((await sessions.list()).length, 2);
+    failure.mock.restore();
+    const deleted = await (sessions as any).command(message(`/delete ${first.logicalSessionId}`), "personal-assistant", undefined, options);
+    assert.match(deleted.text, /已删除/);
+    assert.deepEqual(calls, [first.logicalSessionId, first.logicalSessionId]);
+    assert.deepEqual((await new ChannelSessions(root).list()).map(entry => entry.logicalSessionId), [current.logicalSessionId]);
+    assert.match((await (sessions as any).command(message(`/switch ${first.logicalSessionId}`), "personal-assistant")).text, /不存在|不属于/);
+  } finally { failure?.mock.restore(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("忙时目录变更明确要求先停止，查询仍可立即完成", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-command-busy-"));
+  try {
+    const sessions = new ChannelSessions(root);
+    for (const text of ["/switch 1", "/name 名称", "/delete 1"]) {
+      assert.match((await (sessions as any).command(message(text), "personal-assistant", undefined, { busy: true })).text, /\/stop/);
+    }
+    assert.match((await (sessions as any).command(message("/status"), "personal-assistant", undefined, { busy: true })).text, /执行中|正在执行/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("取消立即释放执行状态，旧结果迟到也不能覆盖新任务绑定", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-abort-late-"));
+  let release!: () => void;
+  try {
+    const sessions = new ChannelSessions(root);
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const old = new Promise<{ text: string; sessionId: string }>(resolve => { release = () => resolve({ text: "旧结果", sessionId: "old-backend" }); });
+    const cancellation = new AbortController();
+    const running = (sessions.run as any)(message("旧任务"), "personal-assistant", async () => { entered(); return old; }, undefined, cancellation.signal);
+    await started;
+    cancellation.abort(new Error("已取消旧任务"));
+    const rejected = assert.rejects(running, /已取消旧任务/);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(sessions.isBusy(channelSourceKey(message(""))), false);
+    await rejected;
+    assert.equal(sessions.isBusy(channelSourceKey(message(""))), false);
+    await sessions.run(message("新任务"), "personal-assistant", async () => ({ text: "新结果", sessionId: "new-backend" }));
+    release();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal((await sessions.current(message(""), "personal-assistant")).sessionId, "new-backend");
+    assert.equal((await sessions.list()).length, 1);
+  } finally { release?.(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("排队或调用前取消不会调用 Agent，也不会写入绑定", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-abort-queued-"));
+  let release!: () => void;
+  try {
+    const sessions = new ChannelSessions(root);
+    const cancellation = new AbortController();
+    cancellation.abort(new Error("预取消"));
+    await assert.rejects((sessions.run as any)(message("不执行"), "personal-assistant", async () => { throw new Error("不应调用"); }, undefined, cancellation.signal), /预取消/);
+    assert.deepEqual(await sessions.list(), []);
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const first = sessions.run(message("正在运行"), "personal-assistant", async () => { await gate; return { text: "已完成", sessionId: "first" }; });
+    const queuedCancellation = new AbortController();
+    let called = false;
+    const queued = (sessions.run as any)(message("队列任务"), "personal-assistant", async () => { called = true; return { text: "不应执行" }; }, undefined, queuedCancellation.signal);
+    queuedCancellation.abort(new Error("取消队列任务"));
+    await assert.rejects(queued, /取消队列任务/);
+    release(); await first;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(called, false);
+    assert.equal((await sessions.list()).length, 1);
+  } finally { release?.(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("current 创建绑定期间取消会立即返回且不能提交迟到绑定", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-current-abort-"));
+  let release!: () => void;
+  let pending: Promise<string> | undefined;
+  let failure: ReturnType<typeof mock.method> | undefined;
+  try {
+    const sessions = new ChannelSessions(root);
+    await sessions.list();
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const original = fs.writeFile;
+    failure = mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      await original(...args);
+      entered();
+      await gate;
+    });
+    const cancellation = new AbortController();
+    pending = (sessions.current as any)(message("创建身份"), "personal-assistant", cancellation.signal).then(() => "创建完成", (error: Error) => error.message);
+    await started;
+    cancellation.abort(new Error("取消创建身份"));
+    assert.equal(await Promise.race([pending, new Promise<string>(resolve => setImmediate(() => resolve("仍在等待")))]), "取消创建身份");
+    release();
+    await pending;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(await sessions.list(), []);
+    assert.deepEqual(await new ChannelSessions(root).list(), []);
+  } finally { release?.(); await pending; failure?.mock.restore(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("切换正在提交时新任务等待目录落盘后使用目标会话", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-switch-submit-"));
+  let release!: () => void;
+  let switching: Promise<unknown> | undefined;
+  let running: Promise<unknown> | undefined;
+  let failure: ReturnType<typeof mock.method> | undefined;
+  try {
+    const sessions = new ChannelSessions(root);
+    await sessions.run(message("旧任务"), "personal-assistant", async () => ({ text: "完成", sessionId: "target-backend" }));
+    const target = await sessions.current(message(""), "personal-assistant");
+    await sessions.run(message("/new"), "personal-assistant", async () => { throw new Error("不应调用"); }, async () => ({ text: "已新建", sessionId: "old-backend" }));
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const original = fs.writeFile;
+    failure = mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      await original(...args);
+      entered();
+      await gate;
+    });
+    switching = sessions.command(message(`/switch ${target.logicalSessionId}`), "personal-assistant");
+    await started;
+    let routed = "";
+    running = sessions.run(message("新任务"), "personal-assistant", async id => { routed = id; return { text: "完成" }; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(routed, "");
+    release();
+    await switching;
+    await running;
+    assert.equal(routed, "target-backend");
+    assert.equal((await sessions.current(message(""), "personal-assistant")).logicalSessionId, target.logicalSessionId);
+  } finally { release?.(); await switching; await running; failure?.mock.restore(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("取消排队的 current 不会让后续写入越过仍在提交的目录", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-session-current-queued-abort-"));
+  let release!: () => void;
+  let first: Promise<unknown> | undefined;
+  let last: Promise<unknown> | undefined;
+  let failure: ReturnType<typeof mock.method> | undefined;
+  try {
+    const sessions = new ChannelSessions(root);
+    await sessions.list();
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const original = fs.writeFile;
+    let writes = 0;
+    failure = mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      writes++;
+      await original(...args);
+      entered();
+      await gate;
+    });
+    first = sessions.current(message("首个"), "personal-assistant");
+    await started;
+    const cancellation = new AbortController();
+    const cancelled = sessions.current(message("取消", { peerId: "cancelled" }), "personal-assistant", cancellation.signal);
+    const rejected = assert.rejects(cancelled, /取消排队身份/);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    cancellation.abort(new Error("取消排队身份"));
+    await rejected;
+    last = sessions.current(message("最后", { peerId: "last" }), "personal-assistant");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(writes, 1);
+    release();
+    await first;
+    await last;
+    assert.equal((await sessions.list()).length, 2);
+  } finally { release?.(); await first; await last; failure?.mock.restore(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("并发 current 只创建一个身份，写入失败可重试且不发布未落盘绑定", async () => {
@@ -173,7 +496,7 @@ test("旧文件迁移失败后同实例可在磁盘恢复后重试", async () =>
   try {
     const source = channelSourceKey(message("继续"));
     await writeFile(join(root, "channel-sessions.json"), JSON.stringify({ [source]: { source, agentPlugin: "agent", sessionId: "backend-old", updatedAt: "2026-10-20T00:00:00.000Z" } }));
-    failure = mock.method(fs, "rename", async () => { throw Object.assign(new Error("迁移写入失败"), { code: "EACCES" }); });
+    failure = mock.method(fsSync, "renameSync", () => { throw Object.assign(new Error("迁移写入失败"), { code: "EACCES" }); });
     const sessions = new ChannelSessions(root);
     await assert.rejects(sessions.current(message("继续"), "agent"), /迁移写入失败/);
     failure.mock.restore();

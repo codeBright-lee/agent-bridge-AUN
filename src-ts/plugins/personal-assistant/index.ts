@@ -50,18 +50,22 @@ interface MinimalContext {
 
 export class PersonalAssistantPlugin {
   readonly manifest = personalAssistantManifest;
-  readonly sessionOperations = ["new"] as const;
+  readonly sessionOperations = ["new", "history", "delete", "status"] as const;
   private context?: MinimalContext;
   private client?: PersonalAssistantModelClient;
   private state: PluginHealth["status"] = "failed";
   private stateMessage = "插件尚未启动";
   private readonly fetcher?: typeof fetch;
   private ownerContext?: OwnerContextStore;
+  private sessionMemory?: PersonalAssistantSessionMemory;
 
   constructor(options: { fetch?: typeof fetch } = {}) { this.fetcher = options.fetch; }
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
+    this.sessionMemory = typeof context.dataDir === "string" && context.dataDir
+      ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
+      : undefined;
     const config = context.config as Config;
     try {
       learningOptions(context.config, context.dataDir);
@@ -93,10 +97,7 @@ export class PersonalAssistantPlugin {
         timeoutMs: validTimeout(config.timeoutMs),
         signal,
       })).text : undefined;
-      const sessionMemory = modelConfigured && typeof context.dataDir === "string" && context.dataDir
-        ? new PersonalAssistantSessionMemory(context.dataDir, context.logger?.warn?.bind(context.logger))
-        : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext } }) : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory: this.sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ownerContext: this.ownerContext } }) : undefined;
       this.context = { config: context.config, dataDir: context.dataDir, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
@@ -111,6 +112,7 @@ export class PersonalAssistantPlugin {
     this.client?.close();
     this.client = undefined;
     this.ownerContext = undefined;
+    this.sessionMemory = undefined;
     this.context = undefined;
     this.state = "failed";
     this.stateMessage = "插件已停止";
@@ -121,8 +123,43 @@ export class PersonalAssistantPlugin {
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {
-    if (request.operation !== "new") throw new Error("个人助理只支持新建会话");
-    return { text: "个人助理已创建新会话", sessionId: randomUUID() };
+    request.signal?.throwIfAborted();
+    if (request.operation === "new") {
+      const sessionId = randomUUID();
+      await this.sessionMemory?.markComplete(this.sessionOwner(sessionId), request.signal);
+      return { text: "个人助理已创建新会话", sessionId };
+    }
+    if (request.operation === "status") {
+      const model = this.context?.config.model;
+      return { text: `模型来源：${this.modelProvider()}\n模型配置：${this.client ? "已配置" : "未配置"}${typeof model === "string" && model.trim() ? `\n模型：${model.trim()}` : ""}` };
+    }
+    const sessionKey = this.modelSessionKey(request.sessionId);
+    if (request.operation === "delete") {
+      if (!this.sessionMemory) throw new Error("个人助理本地历史存储尚未就绪，无法确认删除");
+      await this.sessionMemory.delete(sessionKey, request.signal, this.sessionOwner(request.sessionId));
+      return { text: "个人助理本地会话历史已删除" };
+    }
+    if (request.operation === "history") {
+      const limit = Number.isSafeInteger(request.limit) && request.limit! > 0 ? Math.min(request.limit!, 50) : 10;
+      const messages = (await this.sessionMemory?.load(sessionKey) ?? []).filter(message => (message.role === "user" || message.role === "assistant" && !message.tool_calls?.length) && typeof message.content === "string" && message.content.trim());
+      request.signal?.throwIfAborted();
+      return { text: `仅显示本地保留的已完成用户与助理记录（最近 ${limit} 条）。\n${messages.length ? messages.slice(-limit).map(message => `${message.role === "user" ? "用户" : "助理"}：${message.content}`).join("\n\n") : "当前会话没有保留的历史记录。"}` };
+    }
+    throw new Error("不支持该个人助理会话操作");
+  }
+
+  private modelProvider(): string {
+    return this.context?.config.modelProvider === "plugin"
+      ? String(this.context.config.modelPlugin ?? "未指定插件")
+      : String(this.context?.config.modelProvider ?? "openai");
+  }
+
+  private modelSessionKey(sessionId: string): string {
+    return createHash("sha256").update(`${this.manifest.id}\0${this.modelProvider()}\0${sessionId}`).digest("hex");
+  }
+
+  private sessionOwner(sessionId: string): string {
+    return createHash("sha256").update(`${this.manifest.id}\0${sessionId}`).digest("hex");
   }
 
   async handle(request: AgentRequest): Promise<AgentResponse> {
@@ -180,10 +217,9 @@ export class PersonalAssistantPlugin {
     } };
     const requestId = randomUUID();
     const startedAt = Date.now();
-    const provider = this.context?.config.modelProvider === "plugin"
-      ? String(this.context.config.modelPlugin ?? "未指定插件")
-      : String(this.context?.config.modelProvider ?? "openai");
-    const sessionKey = createHash("sha256").update(`${this.manifest.id}\0${provider}\0${request.sessionId ?? randomUUID()}`).digest("hex");
+    const provider = this.modelProvider();
+    const sessionId = request.sessionId ?? randomUUID();
+    const sessionKey = this.modelSessionKey(sessionId);
     try {
       let context: string | undefined;
       try {
@@ -191,7 +227,7 @@ export class PersonalAssistantPlugin {
         if (ownerContext) context = `读取状态：${ownerContext.status}；缓存年龄：${ownerContext.ageMs} 毫秒。\n${ownerContext.content}`;
       } catch { /* 共享资料不可用时保留常规助理能力 */ }
       const modelSessionId = sessionKey;
-      const result = await this.client.complete(modelTask, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId, { system: skillContext, runtime: learning });
+      const result = await this.client.complete(modelTask, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId, { system: skillContext, runtime: learning }, this.sessionOwner(sessionId));
       this.context?.logger?.info("个人助理请求完成", { requestId, provider, durationMs: Date.now() - startedAt });
       return { text: result, ...(attachments.length ? { attachments } : {}) };
     }

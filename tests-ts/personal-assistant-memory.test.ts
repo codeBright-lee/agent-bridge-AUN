@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fs from "node:fs/promises";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,4 +97,108 @@ test("格式错误的新历史不会删除先前可用的内存记录", async ()
     assert.deepEqual(await memory.load("thread"), turn("先前回复"));
     assert.ok(JSON.stringify(warnings).includes("格式无效"));
   } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("删除只移除目标会话且重载后保持删除", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-memory-delete-"));
+  try {
+    const memory = new PersonalAssistantSessionMemory(dataDir);
+    await memory.save("target", turn("待删除"));
+    await memory.save("other", turn("保留"));
+    await memory.delete("target");
+    assert.deepEqual(await memory.load("target"), []);
+    const restored = new PersonalAssistantSessionMemory(dataDir);
+    assert.deepEqual(await restored.load("target"), []);
+    assert.deepEqual(await restored.load("other"), turn("保留"));
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("删除写盘失败明确报错并保留内存与磁盘记录", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-memory-delete-failure-"));
+  try {
+    const memory = new PersonalAssistantSessionMemory(dataDir);
+    await memory.save("target", turn("保留原记录"));
+    const before = await readFile(join(dataDir, "model-sessions.json"), "utf8");
+    t.mock.method(fs, "writeFile", async () => { throw new Error("写盘不可用"); });
+    await assert.rejects(() => memory.delete("target"), /删除失败/);
+    assert.deepEqual(await memory.load("target"), turn("保留原记录"));
+    assert.equal(await readFile(join(dataDir, "model-sessions.json"), "utf8"), before);
+  } finally { t.mock.restoreAll(); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("历史文件读取失败时删除拒绝覆盖原文件", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-memory-delete-load-failure-"));
+  try {
+    const file = join(dataDir, "model-sessions.json");
+    const raw = "无效的历史文件";
+    await writeFile(file, raw);
+    const memory = new PersonalAssistantSessionMemory(dataDir);
+    await assert.rejects(() => memory.delete("target"), /删除失败/);
+    assert.equal(await readFile(file, "utf8"), raw);
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("预取消的保存不会更新内存或磁盘", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-memory-aborted-"));
+  try {
+    const memory = new PersonalAssistantSessionMemory(dataDir);
+    await memory.save("target", turn("原记录"));
+    const before = await readFile(join(dataDir, "model-sessions.json"), "utf8");
+    const controller = new AbortController();
+    const reason = new Error("请求已停止");
+    controller.abort(reason);
+    await assert.rejects(memory.save("target", turn("取消记录"), controller.signal), error => error === reason);
+    assert.deepEqual(await memory.load("target"), turn("原记录"));
+    assert.equal(await readFile(join(dataDir, "model-sessions.json"), "utf8"), before);
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("保存仍在写队列中时取消不会影响其它会话", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-memory-queued-abort-"));
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const writing = new Promise<void>(resolve => { started = resolve; });
+  try {
+    const memory = new PersonalAssistantSessionMemory(dataDir);
+    await memory.save("target", turn("原记录"));
+    const original = fs.writeFile;
+    t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      if (String(args[1]).includes("等待写入")) { started(); await blocked; }
+      return original(...args);
+    });
+    const first = memory.save("other", turn("等待写入"));
+    await writing;
+    const controller = new AbortController();
+    const reason = new Error("排队请求已停止");
+    const pending = memory.save("target", turn("取消记录"), controller.signal);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    controller.abort(reason);
+    release();
+    await first;
+    await assert.rejects(pending, error => error === reason);
+    const restored = new PersonalAssistantSessionMemory(dataDir);
+    assert.deepEqual(await memory.load("target"), turn("原记录"));
+    assert.deepEqual(await restored.load("target"), turn("原记录"));
+    assert.deepEqual(await restored.load("other"), turn("等待写入"));
+  } finally { release(); t.mock.restoreAll(); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("临时文件写入期间取消不会提交内存或替换原历史", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-memory-writing-abort-"));
+  try {
+    const memory = new PersonalAssistantSessionMemory(dataDir);
+    await memory.save("target", turn("原记录"));
+    const before = await readFile(join(dataDir, "model-sessions.json"), "utf8");
+    const controller = new AbortController();
+    const reason = new Error("写入请求已停止");
+    const original = fs.writeFile;
+    t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      await original(...args);
+      controller.abort(reason);
+    });
+    await assert.rejects(memory.save("target", turn("取消记录"), controller.signal), error => error === reason);
+    assert.deepEqual(await memory.load("target"), turn("原记录"));
+    assert.equal(await readFile(join(dataDir, "model-sessions.json"), "utf8"), before);
+  } finally { t.mock.restoreAll(); await rm(dataDir, { recursive: true, force: true }); }
 });

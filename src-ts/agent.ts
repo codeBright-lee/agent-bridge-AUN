@@ -42,9 +42,11 @@ export interface AgentResponse {
 }
 
 export interface SessionControlRequest {
-  operation: "new";
+  operation: "new" | "history" | "delete" | "status";
   sessionId: string;
   name?: string;
+  limit?: number;
+  signal?: AbortSignal;
 }
 
 export interface Agent {

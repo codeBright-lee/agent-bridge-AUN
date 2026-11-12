@@ -21,7 +21,7 @@ export class PersonalAssistantModelClient {
 
   close(): void { for (const controller of this.active) controller.abort(); }
 
-  async complete(task: string, management: RequestManagement, signal?: AbortSignal, timeoutMs = this.config.timeoutMs, ownerContext?: string, modelSessionId = "", learning?: LearningContext): Promise<string> {
+  async complete(task: string, management: RequestManagement, signal?: AbortSignal, timeoutMs = this.config.timeoutMs, ownerContext?: string, modelSessionId = "", learning?: LearningContext, sessionOwner?: string): Promise<string> {
     const controller = new AbortController();
     this.active.add(controller);
     const abort = () => controller.abort(signal?.reason);
@@ -61,7 +61,8 @@ export class PersonalAssistantModelClient {
         if (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0) {
           if (typeof message.content !== "string" || !message.content.trim()) throw new Error("模型返回了空回复");
           messages.push({ role: "assistant", content: message.content, tool_calls: [] });
-          if (modelSessionId && this.config.sessionMemory) await this.config.sessionMemory.save(modelSessionId, messages.slice(1));
+          if (modelSessionId && this.config.sessionMemory) await this.config.sessionMemory.save(modelSessionId, messages.slice(1), controller.signal, sessionOwner);
+          controller.signal.throwIfAborted();
           return message.content.slice(0, 32_000);
         }
         messages.push(message);
