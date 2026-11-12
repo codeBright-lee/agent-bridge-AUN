@@ -13,6 +13,7 @@ type Provider = "codex" | "claude";
 type Command = { command: string; args: string[] };
 const nativeId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const maximumOutput = 4 * 1024 * 1024;
+const startupTimeoutMs = 60_000;
 function diagnostic(value: string): string {
   return value.replace(/\b(?:Bearer\s+)[^\s"']+/gi, "Bearer [已隐藏]")
     .replace(/((?:[\w-]*(?:token|secret|password|api[_-]?key)[\w-]*)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, "$1[已隐藏]")
@@ -86,6 +87,7 @@ export class LocalCliAgent implements Plugin {
   async activate(context: PluginContext): Promise<void> {
     this.context = context;
     this.ready = false;
+    let stage = "配置检查";
     try {
       const cwd = context.config.cwd;
       if (typeof cwd !== "string" || !cwd.trim() || !isAbsolute(cwd)) throw new Error("请配置已存在的绝对工作目录 cwd");
@@ -99,13 +101,16 @@ export class LocalCliAgent implements Plugin {
       const configured = context.config.executablePath;
       if (configured !== undefined && typeof configured !== "string") throw new Error("executablePath 必须是路径字符串");
       this.command = await executable(this.provider, typeof configured === "string" && configured.trim() ? configured : undefined);
-      this.version = (await this.run(["--version"], "", 10000)).stdout.trim();
+      stage = "版本检查";
+      this.version = (await this.run(["--version"], "", startupTimeoutMs)).stdout.trim();
       if (!/\d+\.\d+\.\d+/.test(this.version)) throw new Error("无法识别 CLI 版本");
-      const help = (await this.run(this.provider === "codex" ? ["exec", "--help"] : ["--help"], "", 10000)).stdout;
+      stage = "功能检查";
+      const help = (await this.run(this.provider === "codex" ? ["exec", "--help"] : ["--help"], "", startupTimeoutMs)).stdout;
       if (this.provider === "codex" ? !help.includes("--json") || !help.includes("resume") : !help.includes("--output-format") || !help.includes("--resume")) throw new Error("CLI 版本不支持所需的结构化输出和会话恢复，请升级 CLI");
       this.modelModeSupported = this.provider === "claude"
         ? ["--json-schema", "--tools", "--strict-mcp-config", "--mcp-config", "--no-session-persistence", "--settings", "--setting-sources"].every(flag => help.includes(flag))
         : ["--output-schema", "--ephemeral", "--sandbox", "--disable", "--config", "--ignore-rules"].every(flag => help.includes(flag));
+      stage = "会话恢复";
       this.sessions = new Map();
       try {
         const data = JSON.parse(await readFile(join(context.dataDir, "cli-sessions.json"), "utf8"));
@@ -113,8 +118,8 @@ export class LocalCliAgent implements Plugin {
         this.sessions = new Map(data.sessions);
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       this.ready = true; this.message = "";
-      context.logger.info("本地 CLI 插件已就绪", { plugin: this.manifest.id, version: diagnostic(this.version) });
-    } catch (error) { this.message = diagnostic(String(error)); throw new Error(this.message); }
+      context.logger.info("本地 CLI 插件已就绪", { plugin: this.manifest.id, version: diagnostic(this.version), startupTimeoutMs });
+    } catch (error) { this.message = this.manifest.displayName + " 启动失败（" + stage + "）：" + diagnostic(String(error)); throw new Error(this.message); }
   }
 
   private run(args: string[], input: string, timeout: number, signal?: AbortSignal, resetTimeoutOnOutput = false): Promise<{ stdout: string; stderr: string }> {

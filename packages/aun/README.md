@@ -72,3 +72,10 @@ AUN 独立包支持核心后台每五分钟检测更新；可信提供者在自�
 ## Ability Owner 确认
 
 能力发布和远程调用审批由配置的 `ability_owners[providerAid]` 对应 Owner 在 AUN 加密私聊中管理。发送 `/ability help` 查看命令；`/ability list` 查看能力，`/ability publish <路径...>` 发布，`/ability revoke` 撤销，`/ability pending` 查看待审批清单。逐项处理使用通知中的 `/ability approve <操作键> <确认指纹>` 或 `/ability reject <操作键> <确认指纹>`。只有一项已送达申请时可直接回复“确认”或“拒绝”；多项需先送达固定清单，再用这两个词批量处理。新申请不会加入已展示清单，插件重载后需重新发送 `/ability pending`。Owner 首次发送有效管理命令时，AUN 验证其已配置 AID 并持久保存验证记录；远端消息不能设置或认领 Owner。能力的网页发布、Owner 验证和待审批区域已从 ABWeb 移除；已认证的本机管理 API 保留用于兼容旧管理客户端。
+
+
+### 按 Peer 持续授权
+
+Owner 在完整调用申请通知下回复“允许12小时”，或使用 `/ability approve <操作键> <确认指纹> 12h`，可允许所示 Peer 对此 Provider 的此项能力连续调用12小时，覆盖该契约的所有合法参数。另可回复“永久允许”或 `/ability approve <操作键> <确认指纹> permanent`，授权同一范围直到撤销或配置改变。普通“确认”仍只批准本次。多项时先 `/ability pending` 核对固定清单。通知里的完整授权标签也可直接回复；缺少完整清单时会重新展示，核对后再回复，不会将审批标签交给桌面执行。
+
+`/ability grants` 查看到期及撤销命令，`/ability revoke-grant <授权ID>` 随时撤销。重载不会续期，其他 Peer 或能力不能复用；取消发布、解绑或更换 Owner 会撤销。已过 TTL 的旧调用不会因授权恢复执行。详见本工程 `docs/aun-ability-call-flow.md`。

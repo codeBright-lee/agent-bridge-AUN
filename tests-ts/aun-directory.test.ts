@@ -69,7 +69,7 @@ async function fixture(options: { localOwner?: boolean; publicOwner?: boolean; m
   } as unknown as AunSdk;
   const bindings = { [self]: "workbuddy", ...(options.multiple ? { "second.agentid.cn": "dsh" } : {}) };
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
-  await plugin.activate({ dataDir: root, config: { bindings, owner_aid: "untrusted-config.agentid.cn" },
+  await plugin.activate({ dataDir: root, config: { created_aids: Object.keys(bindings), bindings, owner_aid: "untrusted-config.agentid.cn" },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), ...(options.legacyCore ? {} : { managementActor: () => options.authenticated === false ? undefined : ("local" as const) }),
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => undefined; }, unregister() {} } });
   calls.length = 0;

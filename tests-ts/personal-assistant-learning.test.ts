@@ -250,22 +250,27 @@ test("三个模型来源共用偏好工具与单条系统上下文，并支持�
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
-test("共享目录仅注入 active 技能摘要且大小受限，新工具同样占用八次预算", async () => {
+test("共享目录技能摘要大小受限，偏好工具累计超过八次仍可完成", async () => {
   const shared = await mkdtemp(join(tmpdir(), "pa-shared-summary-"));
   for (let i = 0; i < 80; i++) {
     await mkdir(join(shared, `skill-${i}`));
     await writeFile(join(shared, `skill-${i}`, "SKILL.md"), `---\nname: skill-${i}\ndescription: ${"中文技能说明".repeat(20)}\n---\n正文不会自动注入。\n`);
   }
-  const f = await fixture({ skills: { enabled: true, learnMode: "draft", readDirs: [shared] } }, messages => messages.at(-1)?.role === "tool" ? reply() : reply(Array.from({ length: 9 }, (_, index) => call("memory_read", {}, `read-${index}`))));
+  let round = 0;
+  const f = await fixture({ skills: { enabled: true, learnMode: "draft", readDirs: [shared] } }, () => {
+    round++;
+    return round > 2 ? reply() : reply(Array.from({ length: round === 1 ? 5 : 4 }, (_, index) => call("memory_read", {}, `read-${round}-${index}`)));
+  });
   try {
     const result = await f.send("测试预算");
-    assert.match(result.text, /限制|失败/);
+    assert.equal(result.text, "已处理");
     const system = String(f.prompts[0][0].content);
     const snapshot = system.match(/<learning-reference>\n([\s\S]*)\n<\/learning-reference>/)![1];
     assert.ok(Buffer.byteLength(snapshot) <= 8192);
     assert.match(snapshot, /目录摘要已截断/);
     assert.doesNotMatch(snapshot, /正文不会自动注入/);
-    assert.equal(f.prompts.length, 1);
+    assert.equal(f.prompts.length, 3);
+    assert.equal(f.prompts[2].filter(message => message.role === "tool").length, 9);
   } finally { await f.close(); await rm(shared, { recursive: true, force: true }); }
 });
 

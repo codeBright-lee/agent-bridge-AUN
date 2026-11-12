@@ -33,6 +33,20 @@ export interface AbilityOperationEntry extends AbilityOperationInput {
   result?: Record<string, unknown>;
 }
 
+export interface AbilityGrant {
+  id: string;
+  providerAid: string;
+  authenticatedCaller: string;
+  path: string;
+  definitionId: string;
+  effects: string[];
+  executionTarget: Record<string, unknown>;
+  issuedByAid: string;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt?: number;
+}
+
 function failure(code: string, message: string): Error {
   return Object.assign(new Error(`${code}: ${message}`), { code });
 }
@@ -108,8 +122,20 @@ function validEntry(value: unknown): value is AbilityOperationEntry {
   } catch { return false; }
 }
 
+function validGrant(value: unknown): value is AbilityGrant {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const grant = value as AbilityGrant;
+  return [grant.id, grant.providerAid, grant.authenticatedCaller, grant.path, grant.definitionId, grant.issuedByAid].every(value => typeof value === "string" && value.length > 0 && value.length <= 512)
+    && Array.isArray(grant.effects) && grant.effects.length > 0 && grant.effects.every(value => typeof value === "string")
+    && !!grant.executionTarget && typeof grant.executionTarget === "object" && !Array.isArray(grant.executionTarget) && grant.executionTarget.ownerAid === grant.issuedByAid
+    && Number.isSafeInteger(grant.createdAt) && grant.createdAt >= 0
+    && (grant.expiresAt === null || Number.isSafeInteger(grant.expiresAt) && grant.expiresAt - grant.createdAt === 43_200_000)
+    && (grant.revokedAt === undefined || Number.isSafeInteger(grant.revokedAt) && grant.revokedAt >= grant.createdAt);
+}
+
 export class AbilityOperationStore {
   private entries = new Map<string, AbilityOperationEntry>();
+  private grants = new Map<string, AbilityGrant>();
   private writes: Promise<unknown> = Promise.resolve();
   private constructor(private readonly file: string, private readonly now: () => number) {}
 
@@ -118,10 +144,12 @@ export class AbilityOperationStore {
     let raw: string;
     try { raw = await readFile(file, "utf8"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return store; throw error; }
-    let snapshot: { version?: unknown; entries?: unknown };
+    let snapshot: { version?: unknown; entries?: unknown; grants?: unknown };
     try { snapshot = JSON.parse(raw); }
     catch { throw failure("operation_store_corrupt", "操作账本损坏，已停止新的执行"); }
-    if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.entries) || !snapshot.entries.every(validEntry)) throw failure("operation_store_corrupt", "操作账本格式无效，已停止新的执行");
+    if (!snapshot || ![1, 2].includes(snapshot.version as number) || !Array.isArray(snapshot.entries) || !snapshot.entries.every(validEntry)
+      || (snapshot.version === 2 && !Array.isArray(snapshot.grants))
+      || (snapshot.grants !== undefined && (!Array.isArray(snapshot.grants) || !snapshot.grants.every(validGrant)))) throw failure("operation_store_corrupt", "操作账本格式无效，已停止新的执行");
     let migrated = false;
     for (const saved of snapshot.entries) {
       const legacy = saved.confirmationExpiresAt === undefined;
@@ -137,6 +165,11 @@ export class AbilityOperationStore {
       } else store.entries.set(entry.key, entry);
       migrated ||= legacy;
     }
+    for (const saved of (snapshot.grants ?? []) as AbilityGrant[]) {
+      if (store.grants.has(saved.id)) throw failure("operation_store_corrupt", "授权账本含重复授权 ID");
+      store.grants.set(saved.id, saved);
+    }
+    migrated ||= snapshot.version === 1;
     if (migrated) await store.persist(new Map(store.entries));
     await store.interruptExecuting();
     return store;
@@ -148,17 +181,18 @@ export class AbilityOperationStore {
     return next;
   }
 
-  private async persist(next: Map<string, AbilityOperationEntry>): Promise<void> {
+  private async persist(next: Map<string, AbilityOperationEntry>, grants = this.grants): Promise<void> {
     const directory = dirname(this.file);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const temp = `${this.file}.${randomUUID()}.tmp`;
-    const data = `${JSON.stringify({ version: 1, entries: [...next.values()] })}\n`;
+    const data = `${JSON.stringify({ version: 2, entries: [...next.values()], grants: [...grants.values()] })}\n`;
     try {
       const handle = await open(temp, "wx", 0o600);
       try { await handle.writeFile(data, "utf8"); await handle.sync(); }
       finally { await handle.close(); }
       await rename(temp, this.file);
       this.entries = next;
+      this.grants = grants;
     } finally { await rm(temp, { force: true }); }
   }
 
@@ -201,22 +235,24 @@ export class AbilityOperationStore {
     });
   }
 
-  approve(key: string, fingerprint: string): Promise<{ started: boolean; entry: AbilityOperationEntry }> {
-    return this.confirm(key, fingerprint, true);
+  approve(key: string, fingerprint: string, options: { grantDurationMs?: number | null; grantId?: string } = {}): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
+    return this.confirm(key, fingerprint, true, options.grantDurationMs, options.grantId);
   }
 
-  reject(key: string, fingerprint: string): Promise<{ started: boolean; entry: AbilityOperationEntry }> {
+  reject(key: string, fingerprint: string): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
     return this.confirm(key, fingerprint, false);
   }
 
-  private confirm(key: string, fingerprint: string, approve: boolean): Promise<{ started: boolean; entry: AbilityOperationEntry }> {
+  private confirm(key: string, fingerprint: string, approve: boolean, grantDurationMs?: number | null, grantId?: string): Promise<{ started: boolean; entry: AbilityOperationEntry; grant?: AbilityGrant }> {
     return this.serial(async () => {
+      if (grantDurationMs !== undefined && (!approve || grantDurationMs !== null && grantDurationMs !== 43_200_000)) throw failure("grant_invalid", "持续授权只支持批准 12 小时或永久");
       const expired = this.expirePending(this.entries, this.now());
       if (expired.changed) await this.persist(expired.entries);
       const existing = this.entries.get(key);
       if (!existing) throw failure("operation_not_found", "操作记录不存在");
       if (existing.confirmationFingerprint !== fingerprint) throw failure("confirmation_mismatch", "确认内容与原请求不一致");
       if (existing.state !== "pending_confirmation") return { started: false, entry: structuredClone(existing) };
+      if (grantId && !this.grantActive(grantId, existing)) throw failure("grant_unavailable", "持续授权已到期、撤销或范围不匹配");
       const now = this.now();
       const confirmationExpired = now >= existing.confirmationExpiresAt;
       const messageExpired = now >= existing.expiresAt;
@@ -225,8 +261,52 @@ export class AbilityOperationStore {
         retainUntil: Math.max(existing.retainUntil, now + existing.dedupeRetentionSeconds * 1000),
         ...(!started ? { result: confirmationExpired ? response(existing, "confirmation_expired", "Owner 确认申请已过期，不会执行") : approve && messageExpired ? response(existing, "message_expired", "调用已超过最晚启动时间") : response(existing, "user_denied", "Owner 已拒绝本次调用") } : {}) };
       const next = new Map(this.entries); next.set(key, entry);
-      await this.persist(next);
-      return { started, entry: structuredClone(entry) };
+      let grant = grantId ? this.grants.get(grantId) : undefined;
+      const ownerAid = typeof existing.executionTarget.ownerAid === "string" ? existing.executionTarget.ownerAid : "";
+      if (grantDurationMs !== undefined && !ownerAid) throw failure("grant_invalid", "持续授权缺少明确 Owner");
+      if (grantDurationMs !== undefined && ownerAid && !existing.result) {
+        grant = { id: randomUUID(), providerAid: existing.providerAid, authenticatedCaller: existing.authenticatedCaller,
+          path: existing.path, definitionId: existing.definitionId, effects: [...existing.effects], executionTarget: structuredClone(existing.executionTarget),
+          issuedByAid: ownerAid, createdAt: now, expiresAt: grantDurationMs === null ? null : now + grantDurationMs };
+        const grants = new Map(this.grants); grants.set(grant.id, grant);
+        await this.persist(next, grants);
+      } else await this.persist(next);
+      return { started, entry: structuredClone(entry), ...(grant ? { grant: structuredClone(grant) } : {}) };
+    });
+  }
+
+  grantActive(id: string, input: Pick<AbilityOperationInput, "providerAid" | "authenticatedCaller" | "path" | "definitionId" | "executionTarget">): boolean {
+    const grant = this.grants.get(id);
+    return Boolean(grant && grant.revokedAt === undefined && (grant.expiresAt === null || grant.expiresAt > this.now())
+      && grant.providerAid === input.providerAid && grant.authenticatedCaller === input.authenticatedCaller
+      && grant.path === input.path && grant.definitionId === input.definitionId
+      && grant.executionTarget.pluginId === input.executionTarget.pluginId
+      && grant.executionTarget.pluginVersion === input.executionTarget.pluginVersion
+      && grant.executionTarget.ownerAid === input.executionTarget.ownerAid);
+  }
+
+  activeGrant(input: Pick<AbilityOperationInput, "providerAid" | "authenticatedCaller" | "path" | "definitionId" | "executionTarget">): Promise<AbilityGrant | undefined> {
+    return this.serial(async () => {
+      const grant = [...this.grants.values()].find(item => this.grantActive(item.id, input));
+      return grant ? structuredClone(grant) : undefined;
+    });
+  }
+
+  listGrants(providerAid?: string): Promise<AbilityGrant[]> {
+    return this.serial(async () => [...this.grants.values()]
+      .filter(grant => providerAid === undefined || grant.providerAid === providerAid)
+      .map(grant => structuredClone(grant)));
+  }
+
+  revokeGrant(providerAid: string, grantId: string): Promise<AbilityGrant> {
+    return this.serial(async () => {
+      const grant = this.grants.get(grantId);
+      if (!grant || grant.providerAid !== providerAid) throw failure("grant_not_found", "授权不存在");
+      if (grant.revokedAt === undefined) {
+        const next = new Map(this.grants); const revoked = { ...grant, revokedAt: this.now() }; next.set(grantId, revoked);
+        await this.persist(this.entries, next); return structuredClone(revoked);
+      }
+      return structuredClone(grant);
     });
   }
 
@@ -294,6 +374,9 @@ export class AbilityOperationStore {
       const now = this.now();
       const expired = this.expirePending(this.entries, now);
       const next = expired.entries;
+      const grants = new Map(this.grants);
+      let grantsChanged = false;
+      for (const [id, grant] of grants) if (grant.providerAid === providerAid && grant.revokedAt === undefined) { grants.set(id, { ...grant, revokedAt: now }); grantsChanged = true; }
       let invalidated = 0;
       for (const entry of next.values()) {
         if (entry.providerAid !== providerAid || entry.state !== "pending_confirmation") continue;
@@ -302,7 +385,7 @@ export class AbilityOperationStore {
           result: response(entry, code, message) });
         invalidated++;
       }
-      if (invalidated || expired.changed) await this.persist(next);
+      if (invalidated || expired.changed || grantsChanged) await this.persist(next, grants);
       return invalidated;
     });
   }

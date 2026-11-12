@@ -1,0 +1,324 @@
+{
+  "sourceCommit": "2505f34163b8aeef7b900fd31477b6a7d8212659",
+  "installed": {
+    "version": "1.0.55-test.20261111.1",
+    "status": "ready",
+    "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+    "dependencies": {
+      "ajv": "8.20.0",
+      "yaml": "2.9.1",
+      "@agentunion/fastaun": "0.5.31"
+    },
+    "bindingsUnchanged": true,
+    "policyPresent": false,
+    "checkedAt": "2026-11-11T11:32:39.4385632Z"
+  },
+  "grantAttempt": {
+    "self": "pa246.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "sourceCommit": "2505f34163b8aeef7b900fd31477b6a7d8212659",
+    "startedAt": "2026-11-11T11:29:55.462Z",
+    "checks": [],
+    "requests": [],
+    "ok": false,
+    "error": {
+      "code": "ERR_ASSERTION",
+      "message": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'unbound'\n- 'consensus'\n"
+    },
+    "finishedAt": "2026-11-11T11:29:57.939Z",
+    "note": "归属修复前的历史前置检查；测试身份未被绑定为 pa246 Owner，未发送菜单或修改策略"
+  },
+  "unboundReplies": {
+    "ok": true,
+    "reason": "pa246 未绑定 Owner，正确拒绝菜单授权",
+    "requests": [
+      {
+        "id": "pa246-unbound-0fd827d4-6235-4c42-982f-800d04a51148",
+        "sdkVersion": "0.5.31",
+        "from": "pa246.agentid.cn",
+        "encrypted": true,
+        "code": "NOT_ALLOWED",
+        "processing_ms": 273
+      },
+      {
+        "id": "pa246-unbound-a23da60f-ded8-45b7-aa19-ab5d330b47bf",
+        "sdkVersion": "0.5.16",
+        "from": "pa246.agentid.cn",
+        "encrypted": true,
+        "code": "NOT_ALLOWED",
+        "processing_ms": 134
+      }
+    ],
+    "finishedAt": "2026-11-11T11:32:15.294Z"
+  },
+  "completed": false,
+  "pending": "pa246 的服务端 connect/access 查询、策略更新及回读日志未出现；用户已确认界面切换恢复正常。",
+  "ownerBinding": {
+    "requestedOwner": "lihui7.agentid.cn",
+    "authorization": "用户明确要求将 .246 相关身份绑定到 lihui7",
+    "checkedAt": "2026-11-11T12:02:10.8292521Z",
+    "requests": [
+      {
+        "aid": "pa246.agentid.cn",
+        "operationId": "7362c5cd-6659-4495-982b-bd7e62c5b8a0"
+      },
+      {
+        "aid": "dshfor246.agentid.cn",
+        "operationId": "b3b4b222-c606-42de-8c99-d504b26b8d73"
+      },
+      {
+        "aid": "qw246.agentid.cn",
+        "operationId": "fd7f45a4-98b4-4f5a-a349-6527d1db33ab"
+      },
+      {
+        "aid": "doubao246.agentid.cn",
+        "operationId": "33505b88-7018-43f7-9a23-ed4972bccb4c"
+      },
+      {
+        "aid": "zcode246.agentid.cn",
+        "operationId": "f65a2723-907b-489a-b658-b05bd356c052"
+      }
+    ],
+    "identities": [
+      {
+        "aid": "dshfor246.agentid.cn",
+        "type": "agent",
+        "declaredOwner": "lihui7.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "dshfor246.agentid.cn",
+          "owner_aid": "lihui7.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"a5b5272fc986df32684c263b3165f0087f108c6219842bc2e7e081757917dc09\"",
+          "agent_md_sha256": "a5b5272fc986df32684c263b3165f0087f108c6219842bc2e7e081757917dc09",
+          "checked_at": 1794398528539,
+          "cached": false
+        }
+      },
+      {
+        "aid": "pa246.agentid.cn",
+        "type": "agent",
+        "declaredOwner": "lihui7.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "pa246.agentid.cn",
+          "owner_aid": "lihui7.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"c411a06804e77d11c3b4573dafc3fbdc13d14717374a2a81d057b533a42b2a6b\"",
+          "agent_md_sha256": "c411a06804e77d11c3b4573dafc3fbdc13d14717374a2a81d057b533a42b2a6b",
+          "checked_at": 1794398528715,
+          "cached": false
+        }
+      },
+      {
+        "aid": "qw246.agentid.cn",
+        "type": "agent",
+        "declaredOwner": "lihui7.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "qw246.agentid.cn",
+          "owner_aid": "lihui7.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"4efa47bcf3e8727ed7cf5990aa859f0ed81ba50307506195906562e30aad029b\"",
+          "agent_md_sha256": "4efa47bcf3e8727ed7cf5990aa859f0ed81ba50307506195906562e30aad029b",
+          "checked_at": 1794398528931,
+          "cached": false
+        }
+      },
+      {
+        "aid": "doubao246.agentid.cn",
+        "type": "agent",
+        "declaredOwner": "lihui7.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "doubao246.agentid.cn",
+          "owner_aid": "lihui7.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"872613b895900a8b8ac05bb67fc4f122483d22e72bc8a978fe2176cffa868628\"",
+          "agent_md_sha256": "872613b895900a8b8ac05bb67fc4f122483d22e72bc8a978fe2176cffa868628",
+          "checked_at": 1794398529176,
+          "cached": false
+        }
+      },
+      {
+        "aid": "zcode246.agentid.cn",
+        "type": "agent",
+        "declaredOwner": "lihui7.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "zcode246.agentid.cn",
+          "owner_aid": "lihui7.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"8dc21676a6b3d627bdfa98924287803b9ea3309092522c288595ccc4dd7e7d8c\"",
+          "agent_md_sha256": "8dc21676a6b3d627bdfa98924287803b9ea3309092522c288595ccc4dd7e7d8c",
+          "checked_at": 1794398529378,
+          "cached": false
+        }
+      },
+      {
+        "aid": "hms246.agentid.cn",
+        "type": "agent",
+        "declaredOwner": "lihui7.agentid.cn",
+        "ownership": {
+          "status": "consensus",
+          "sub_aid": "hms246.agentid.cn",
+          "owner_aid": "lihui7.agentid.cn",
+          "relation_version": 1,
+          "lock": "locked",
+          "agent_md_etag": "\"8f7f88abc16cd79fa1893657988506f604e0353606d4f22e44fb272b28dcf4d1\"",
+          "agent_md_sha256": "8f7f88abc16cd79fa1893657988506f604e0353606d4f22e44fb272b28dcf4d1",
+          "checked_at": 1794398529556,
+          "cached": false
+        }
+      }
+    ],
+    "ownerCanSignLocally": false,
+    "ownerCanSignOn246": false,
+    "directorySync": {
+      "status": "not_synced",
+      "reason": "本机没有 Owner 的有效私钥；不影响已确认的协议归属"
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 14
+    },
+    "policyPresent": false,
+    "unanimous": true
+  },
+  "phoneMenu": {
+    "peer": "lihui7.agentid.cn",
+    "checkedAt": "2026-11-11T12:02:10.8292521Z",
+    "userReported": "手机显示三个开关；已切换「所有人」后恢复原值并重开，界面正常",
+    "requests": [
+      {
+        "aid": "pa246.agentid.cn",
+        "id": "control-1794397564781549-484",
+        "type": "menu.token.request",
+        "name": "",
+        "receivedAt": "2026-11-11T11:46:03.549Z",
+        "processedAt": "2026-11-11T11:46:03.715Z",
+        "code": "OK",
+        "processing_ms": 166,
+        "sentAt": "2026-11-11T11:46:03.736Z"
+      },
+      {
+        "aid": "pa246.agentid.cn",
+        "id": "aun-menu-1794397561179341-7116",
+        "type": "menu.query",
+        "name": "baseagent",
+        "receivedAt": "2026-11-11T11:46:04.308Z",
+        "processedAt": "2026-11-11T11:46:04.459Z",
+        "code": "OK",
+        "processing_ms": 151,
+        "sentAt": "2026-11-11T11:46:04.476Z"
+      },
+      {
+        "aid": "pa246.agentid.cn",
+        "id": "aun-menu-1794397594261215-7150",
+        "type": "menu.query",
+        "name": "agent",
+        "receivedAt": "2026-11-11T11:46:33.362Z",
+        "processedAt": "2026-11-11T11:46:33.751Z",
+        "code": "OK",
+        "processing_ms": 389,
+        "sentAt": "2026-11-11T11:46:33.770Z"
+      },
+      {
+        "aid": "pa246.agentid.cn",
+        "id": "aun-menu-1794397866224617-7302",
+        "type": "menu.query",
+        "name": "baseagent",
+        "receivedAt": "2026-11-11T11:51:05.104Z",
+        "processedAt": "2026-11-11T11:51:05.438Z",
+        "code": "OK",
+        "processing_ms": 334,
+        "sentAt": "2026-11-11T11:51:05.460Z"
+      },
+      {
+        "aid": "pa246.agentid.cn",
+        "id": "aun-menu-1794398167305380-7510",
+        "type": "menu.query",
+        "name": "baseagent",
+        "receivedAt": "2026-11-11T11:56:06.205Z",
+        "processedAt": "2026-11-11T11:56:10.227Z",
+        "code": "OK",
+        "processing_ms": 4022,
+        "sentAt": "2026-11-11T11:56:10.248Z"
+      },
+      {
+        "aid": "pa246.agentid.cn",
+        "id": "aun-menu-1794398471919556-7674",
+        "type": "menu.query",
+        "name": "baseagent",
+        "receivedAt": "2026-11-11T12:01:10.844Z",
+        "processedAt": "2026-11-11T12:01:11.263Z",
+        "code": "OK",
+        "processing_ms": 419,
+        "sentAt": "2026-11-11T12:01:11.286Z"
+      },
+      {
+        "aid": "qw246.agentid.cn",
+        "id": "connect-query-access-1794397814264212-8",
+        "type": "menu.query",
+        "name": "connect",
+        "receivedAt": "2026-11-11T11:50:14.724Z",
+        "processedAt": "2026-11-11T11:50:15.220Z",
+        "code": "OK",
+        "processing_ms": 496,
+        "sentAt": "2026-11-11T11:50:15.239Z"
+      },
+      {
+        "aid": "zcode246.agentid.cn",
+        "id": "connect-query-access-1794397867678974-13",
+        "type": "menu.query",
+        "name": "connect",
+        "receivedAt": "2026-11-11T11:51:08.118Z",
+        "processedAt": "2026-11-11T11:51:08.270Z",
+        "code": "OK",
+        "processing_ms": 152,
+        "sentAt": "2026-11-11T11:51:08.289Z"
+      },
+      {
+        "aid": "hms246.agentid.cn",
+        "id": "connect-query-access-1794397908263781-16",
+        "type": "menu.query",
+        "name": "connect",
+        "receivedAt": "2026-11-11T11:51:48.545Z",
+        "processedAt": "2026-11-11T11:51:48.651Z",
+        "code": "OK",
+        "processing_ms": 106,
+        "sentAt": "2026-11-11T11:51:48.669Z"
+      },
+      {
+        "aid": "doubao246.agentid.cn",
+        "id": "connect-query-access-1794397961056710-17",
+        "type": "menu.query",
+        "name": "connect",
+        "receivedAt": "2026-11-11T11:53:02.277Z",
+        "processedAt": "2026-11-11T11:53:02.616Z",
+        "code": "OK",
+        "processing_ms": 339,
+        "sentAt": "2026-11-11T11:53:02.635Z"
+      }
+    ],
+    "allRecordedRequestsHaveFullLifecycle": true,
+    "pa246ConnectQueryObserved": false,
+    "pa246UpdateObserved": false,
+    "policyPresent": false,
+    "remoteRawEvidence": "%APPDATA%\\agent-bridge\\state\\verification\\aun-pa246-2505f34\\final-acceptance.json",
+    "note": "UI 切换由用户实测确认；日志中没有 pa246 的 connect/access 查询或 menu.update，因此不据此声称服务端策略已写入。"
+  },
+  "directoryRead": {
+    "readOnly": true,
+    "code": "DIRECTORY_READ_FAILED",
+    "sdkCode": "EACCES",
+    "checkedAt": "2026-11-11T11:52:54.9983706Z",
+    "aclChanged": false,
+    "outcome": "Owner 名录读取被拒绝，联系人分类内容未验证；没有修改 ACL"
+  }
+}

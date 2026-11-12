@@ -1,0 +1,120 @@
+{
+  "date": "2026-11-11",
+  "host": "molian@192.168.31.246",
+  "sourceCommit": "03d00e7",
+  "npmPublished": false,
+  "packages": [
+    {
+      "name": "agent-bridge-claude-cli",
+      "version": "1.0.5",
+      "integrity": "sha512-Cr3qwaYV/aTNO0Fe7EWPUazY828tNsCsq5X6zJNSR9Tu2dF3MGbKY4N2Azqpd8Qr5zf5Jmfko4gcz4ls2rr/6g==",
+      "sha256": "25a7a66dbde677a50783a252577fb9faf527f4132a55b5beda38605643860bdc"
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.20",
+      "integrity": "sha512-C9HfOVZ9Wc7pVp0PvsvInhTGUXRc8MITw9uLno/06fJeazMYBIJyd0TAlRQ3mtmSVJGae2EJ9lg1OiXJYnTYVA==",
+      "sha256": "21c62011ba16ad9cdade88067c0d970cdbc5c80363d78e77af4411defe63c763"
+    }
+  ],
+  "isolatedModelTest": {
+    "ok": true,
+    "cliVersion": "1.0.5",
+    "paVersion": "1.0.20",
+    "elapsedMs": 5702,
+    "marker": "PA_CLAUDE_CANDIDATE_2E1ED92CD17E",
+    "startupTimeoutMs": 60000
+  },
+  "deployment": {
+    "result": "{\"id\":\"claude-cli\",\"version\":\"1.0.5\",\"status\":\"ready\"}\r\n{\"id\":\"personal-assistant\",\"version\":\"1.0.20\",\"status\":\"ready\"}\r\n{\"configUnchanged\":true,\"backupRoot\":\"C:\\\\Users\\\\molian\\\\mab-pa-cli-b4f78104e8\\\\backup\"}\r\n",
+    "livePlugins": [
+      {
+        "id": "claude-cli",
+        "version": "1.0.5",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.20",
+        "status": "ready"
+      }
+    ],
+    "configUnchanged": true,
+    "runtimeFileHashes": [
+      {
+        "plugin": "claude-cli",
+        "file": "package.json",
+        "sha256": "ee5751cdf726026a2a9254142b17d52f570dce8a6b72f073b96ddbd5af36b3d9"
+      },
+      {
+        "plugin": "claude-cli",
+        "file": "plugin.json",
+        "sha256": "94ddafe0390679976fdf26918b6c936aeba0e3ffba09f5cd09830f4774b47013"
+      },
+      {
+        "plugin": "claude-cli",
+        "file": "config.schema.json",
+        "sha256": "f621e6fd5cfb1c565bb9cb03987c565eb83716e1e96f8ad672138bf947c4a10f"
+      },
+      {
+        "plugin": "claude-cli",
+        "file": "dist\\src-ts\\plugins\\claude-cli\\index.js",
+        "sha256": "d7599d098431411d1537a64cd268e2958bc853c6b1c483ef23dbcfa4f34d0d98"
+      },
+      {
+        "plugin": "claude-cli",
+        "file": "dist\\src-ts\\plugins\\local-cli\\agent.js",
+        "sha256": "34c82c78a8967be837065f093e1d1022d6231f8bfd496b7fbff1dd21a8130cba"
+      },
+      {
+        "plugin": "personal-assistant",
+        "file": "package.json",
+        "sha256": "a5db7af8cd6a7d8600d91f2ce068bc093bb4031de47d6855c0417e3d4a8a35a2"
+      },
+      {
+        "plugin": "personal-assistant",
+        "file": "plugin.json",
+        "sha256": "5824689145a4b34a3ffeeb7611f246ce16b757283fbc024ffdc7a96b6efcc443"
+      },
+      {
+        "plugin": "personal-assistant",
+        "file": "config.schema.json",
+        "sha256": "b204d601fc22c28653d95b4dbb49b5eec9d5092a5222226e9a8560ca84e8ab4b"
+      },
+      {
+        "plugin": "personal-assistant",
+        "file": "dist\\src-ts\\plugins\\personal-assistant\\index.js",
+        "sha256": "b288c9e70eb443e3f9f6673aa2151a936293d6e41648471443a43bed2b3ef4a2"
+      }
+    ]
+  },
+  "peerTests": [
+    {
+      "direction": "devproj.agentid.cn → pa246.agentid.cn",
+      "phase": "首次修复启动插件后",
+      "thread": "mab-release-20261104-personal-assistant-353435be-b608-41b7-a621-3c3436c16094",
+      "reply": "MAB_PERSONAL_ASSISTANT_1794375494020",
+      "encrypted": true
+    },
+    {
+      "direction": "devproj.agentid.cn → pa246.agentid.cn",
+      "phase": "同一话题连续对话",
+      "thread": "mab-release-20261104-personal-assistant-98e41419-838d-4e71-a973-98ec2e764ce0",
+      "reply": "MAB_PERSONAL_ASSISTANT_1794375907392",
+      "followup": "MAB_PERSONAL_ASSISTANT_1794375907392",
+      "encrypted": true
+    },
+    {
+      "direction": "devproj.agentid.cn → pa246.agentid.cn",
+      "phase": "升级前原话题续聊",
+      "thread": "mab-release-20261104-personal-assistant-353435be-b608-41b7-a621-3c3436c16094",
+      "reply": "PA_CONTINUE_FBFC3C2F87BE4B",
+      "encrypted": true
+    }
+  ],
+  "notes": [
+    "升级前原插件为 claude-cli@1.0.4 failed，版本自检超时错误保留在运行记录；PA 旧版本未显示真实原因。",
+    "启动接口只恢复了旧插件实例；随后同源插件包升级为新候选版，日志记录 60000ms 自检上限。",
+    "未重启 daemon。豆包在一次补充链路测试中通过插件启动接口被启动；真实 PA 路由调用没有成功，不能声称豆包已恢复。"
+  ]
+}

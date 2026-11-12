@@ -1,8 +1,10 @@
 export type AbilityControlCommand =
-  | { action: "help" | "list" | "revoke" | "pending" | "confirm-view" | "reject-view" }
+  | { action: "help" | "list" | "revoke" | "pending" | "grants" | "confirm-view" | "reject-view" }
+  | { action: "grant-view"; grantDurationMs: number | null }
   | { action: "select-view"; indexes: number[] }
   | { action: "publish"; paths: string[] }
-  | { action: "approve" | "reject"; key: string; confirmationFingerprint: string };
+  | { action: "approve" | "reject"; key: string; confirmationFingerprint: string; grantDurationMs?: number | null }
+  | { action: "revoke-grant"; grantId: string };
 
 export interface AbilityControlMessage {
   command: AbilityControlCommand;
@@ -24,6 +26,8 @@ export function isAbilitySelectionText(text: string): boolean {
 export function parseAbilityControl(text: string): AbilityControlCommand | undefined {
   if (text === "确认") return { action: "confirm-view" };
   if (text === "拒绝") return { action: "reject-view" };
+  if (text === "允许12小时" || text === "允许该 Peer 使用此能力12小时") return { action: "grant-view", grantDurationMs: 43_200_000 };
+  if (text === "永久允许" || text === "永久允许该 Peer 使用此能力") return { action: "grant-view", grantDurationMs: null };
   const trimmed = text.replace(/^ +| +$/g, "");
   if (isAbilitySelectionText(trimmed)) {
     const indexes = trimmed.replace(/,/g, " ").split(/\s+/).map(value => Number(value));
@@ -35,16 +39,20 @@ export function parseAbilityControl(text: string): AbilityControlCommand | undef
   if (text.length > maxControlTextLength) throw new Error("Ability 管理命令过长，最多允许 4096 个字符");
   if (!/^[a-z0-9./ _-]+$/.test(trimmed)) throw new Error("Ability 管理命令格式无效：请发送单行完整命令，仅使用空格分隔参数");
   const [, action, ...args] = trimmed.split(/ +/);
-  if (["help", "list", "revoke", "pending"].includes(action) && args.length === 0) return { action: action as "help" | "list" | "revoke" | "pending" };
+  if (["help", "list", "revoke", "pending", "grants"].includes(action) && args.length === 0) return { action: action as "help" | "list" | "revoke" | "pending" | "grants" };
   if (action === "publish") {
     if (!args.length) throw new Error("Ability 发布命令缺少路径参数");
     if (args.some(path => path.length > 512 || !pathPattern.test(path))) throw new Error("Ability 路径格式无效：必须符合插件 Ability path 规则且不能使用协议保留命名空间");
     if (new Set(args).size !== args.length) throw new Error("Ability 发布路径不能重复");
     return { action, paths: args };
   }
-  if ((action === "approve" || action === "reject") && args.length === 2) {
-    if (!args.every(value => fingerprintPattern.test(value))) throw new Error("Ability 操作键与确认指纹格式无效：必须是完整的 64 位小写十六进制摘要");
-    return { action, key: args[0], confirmationFingerprint: args[1] };
+  if ((action === "approve" || action === "reject") && (args.length === 2 || args.length === 3)) {
+    if (!args.slice(0, 2).every(value => fingerprintPattern.test(value))) throw new Error("Ability 操作键与确认指纹格式无效：必须是完整的 64 位小写十六进制摘要");
+    if (args.length === 3 && (action !== "approve" || !["12h", "permanent"].includes(args[2]))) throw new Error("持续授权只支持批准命令的 12h 或 permanent 选项");
+    return { action, key: args[0], confirmationFingerprint: args[1], ...(args.length === 3 ? { grantDurationMs: args[2] === "permanent" ? null : 43_200_000 } : {}) };
+  }
+  if (action === "revoke-grant" && args.length === 1 && /^[0-9a-f-]{16,128}$/.test(args[0])) {
+    return { action, grantId: args[0] };
   }
   throw new Error("Ability 管理命令或参数数量不正确，请发送 /ability help 查看用法");
 }

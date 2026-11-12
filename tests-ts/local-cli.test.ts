@@ -51,6 +51,31 @@ async function setup(t: { after(fn: () => Promise<void>): void }) {
   const context = { config: { executablePath, cwd: root, timeoutMs: 2000 }, dataDir: join(root, "state"), logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext;
   return { root, context };
 }
+test("Claude 冷启动超过十秒仍可就绪，短任务仍按请求超时", async t => {
+  const { context } = await setup(t);
+  await writeFile(context.config.executablePath as string, fixture.replace(
+    "if(args.includes('--version')) { console.log('1.0.0'); process.exit(0); }",
+    "if(args.includes('--version')) { setTimeout(() => { console.log('1.0.0'); process.exit(0); }, 11_000); return; }",
+  ));
+  const plugin = new ClaudeCliPlugin();
+  try {
+    await plugin.activate(context);
+    assert.equal((await plugin.health()).status, "ready");
+    await assert.rejects(plugin.handle({ task: "hang", timeoutMs: 100 }), /超时/);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("Claude 启动失败明确指出功能检查阶段", async t => {
+  const { context } = await setup(t);
+  await writeFile(context.config.executablePath as string, fixture.replace(
+    "if(args.includes('--help'))",
+    "if(args.includes('--help')) { console.error('功能检查进程失败'); process.exit(7); }\nif(args.includes('--help'))",
+  ));
+  const plugin = new ClaudeCliPlugin();
+  await assert.rejects(plugin.activate(context), /启动失败（功能检查）.*CLI 退出码 7/);
+  assert.equal((await plugin.health()).status, "failed");
+});
+
 for (const [name, Constructor] of [["Codex", CodexCliPlugin], ["Claude", ClaudeCliPlugin]] as const) {
   test(`个人助理通过 ${name} 真实插件入口完成模型决策和工具回合`, async t => {
     const { root, context } = await setup(t);

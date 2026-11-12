@@ -29,7 +29,7 @@ const unboundAid = "unbound.agentid.cn";
 const ownerAid = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }) {
+async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }, externalAids: string[] = []) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const name of ["aid", "ownerAid"]) elements.get("#create-form")!.elements[name] = new Element("input");
@@ -47,7 +47,7 @@ async function ui(created = { status: "已创建", connection: "ready", director
     setInterval(callback: () => unknown, delay: number) { assert.equal(delay, 10_000); timers.push(callback); },
     fetch: async (path: string, init: any) => {
       requests.push({ path, method: init.method, body: init.body && JSON.parse(init.body), headers: init.headers });
-      const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid] }, bindings: { [providerAid]: "dsh" } }
+      const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid], evolcore: externalAids }, bindings: { [providerAid]: "dsh" } }
         : path === "/api/plugins" ? { plugins: [{ id: "dsh", displayName: "桌面助手", type: "agent" }, { id: "aun", type: "channel" }] }
         : path.endsWith("/config") ? { owner_aid: ownerAid, allow_from: "peer.agentid.cn", aun_path: "/data/aun" }
         : path.endsWith("/aid") ? created
@@ -148,4 +148,15 @@ test("AUN 页面保留通道设置与重载，轮询保留输入且手动刷新�
   assert.equal(app.requests.every(item => item.headers.authorization === "Bearer paired-token"), true);
   assert.equal(app.storage.get("mab-login-token"), "paired-token");
   assert.deepEqual(app.requests.filter(item => item.path.includes("/abilities")), []);
+});
+
+
+test("AUN 页面保留 EvolCore 身份展示但不提供关联入口", async () => {
+  const aid = "external.agentid.cn";
+  const app = await ui(undefined, [aid]);
+  const row = app.elements.get("#identities")!.children.find(row => row.textContent.includes(aid))!;
+  assert.ok(row);
+  assert.equal(row.querySelectorAll("select").length, 0);
+  assert.match(row.textContent, /EvolCore.*不能关联/);
+  assert.equal(app.elements.get("#identities")!.querySelectorAll("select").length, 2);
 });
