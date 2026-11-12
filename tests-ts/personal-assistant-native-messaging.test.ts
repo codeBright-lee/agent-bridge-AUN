@@ -81,6 +81,29 @@ test("只读发现记录丢失时重新发现，业务调用只发送一次", as
   assert.equal(f.sends.filter(input => input.payload.ability_path === entry.path).length, 1);
 });
 
+test("在线索引回退会等待已有发现窗口结束，不将收集中状态当成调用失败", async () => {
+  const f = fixture();
+  const send = f.peerMessaging.send;
+  const query = f.peerMessaging.query;
+  let queries = 0;
+  f.peerMessaging.send = async input => {
+    const record = await send(input);
+    return input.payload.ability_path === "protocol/discover" ? { ...record, status: "pending" } : record;
+  };
+  f.peerMessaging.query = async input => {
+    queries++;
+    return query(input);
+  };
+  const client = new RemoteAbilityClient({ selfAid: "self.agentid.cn", peerMessaging: f.peerMessaging,
+    readAunFile: async () => { throw Object.assign(new Error("没有文件后端"), { code: "UNKNOWN_BACKEND" }); } });
+  await assert.rejects(client.call("provider.agentid.cn", entry.path, {}), /在线能力发现尚未完成/);
+  const result = await client.call("provider.agentid.cn", entry.path, {});
+  assert.equal(result.status, "completed");
+  assert.equal(queries, 1);
+  assert.equal(f.sends.filter(input => input.payload.ability_path === "protocol/discover").length, 1);
+  assert.equal(f.sends.filter(input => input.payload.ability_path === entry.path).length, 1);
+});
+
 test("多设备同契约不广播业务调用，无设备同样拒绝", async () => {
   for (const devices of [[], ["device-one", "device-two"]]) {
     const f = fixture({ devices });

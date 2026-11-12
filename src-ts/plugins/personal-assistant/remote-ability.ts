@@ -170,6 +170,7 @@ export class RemoteAbilityClient {
     signal?.throwIfAborted();
     const messaging = this.messaging();
     const existingId = this.deviceDiscoveries.get(providerAid);
+    const reusedExisting = existingId !== undefined;
     let requestId = existingId;
     let record: AunPeerMessageRecord | undefined;
     try {
@@ -195,6 +196,13 @@ export class RemoteAbilityClient {
     }
     if (!record) throw new Error("在线能力发现没有返回请求记录");
     this.assertRecord(record, providerAid, requestId!);
+    while (reusedExisting && record.status === "pending") {
+      const waitMs = Math.min(record.expiresAt - Date.now(), this.timeoutMs);
+      if (waitMs <= 0) break;
+      await abortable(new Promise<void>(resolve => setTimeout(resolve, Math.min(250, waitMs))), signal);
+      record = await abortable(messaging.query({ selfAid: this.selfAid, peerAid: providerAid, requestId: requestId! }), signal);
+      this.assertRecord(record, providerAid, requestId!);
+    }
     if (record.status !== "pending" && this.deviceDiscoveries.get(providerAid) === requestId) this.deviceDiscoveries.delete(providerAid);
     return record;
   }
