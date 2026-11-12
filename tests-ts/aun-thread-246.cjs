@@ -15,6 +15,7 @@ const self = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
 const topic = `thread-${randomUUID()}`, other = `thread-${randomUUID()}`;
 const report = { sourceCommit, self, owner, startedAt: new Date().toISOString(), checks: [], native: [] };
 const pending = new Map(), received = [], events = [], routes = new Map(), warnings = [];
+const controlIds = new Set();
 let plugin, backend, store, client, subscription, server, host, token;
 const logger = { info() {}, warn(message) { warnings.push(message); }, error(message) { warnings.push(message); } };
 function waitFor(predicate, label, timeout = 120000) {
@@ -30,6 +31,7 @@ async function send(payload, control = false) {
 }
 async function request(payload) {
   const id = payload.id || randomUUID();
+  controlIds.add(id);
   const start = received.length;
   const response = waitFor(raw => received.indexOf(raw) >= start && raw.payload?.type === "menu.response" && raw.payload.id === id, payload.type, 30000);
   await send({ ...payload, id, ...(payload.type === "menu.token.request" ? {} : { menu_token: token }) }, true);
@@ -52,7 +54,17 @@ async function chat(thread, text, expected) {
 async function activateAun(sdk, aunPath) {
   const { AunPlugin } = require(join(candidate, "dist/src-ts/plugins/aun/index.js"));
   const IsolatedStore = class extends sdk.AIDStore { constructor(settings) { super({ ...settings, slotId: `thread-provider-${sourceCommit.slice(0, 8)}` }); } };
-  plugin = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore }, ingress: { async publish(message) {
+  // 新 SDK slot 可能补投旧验收消息，只把本次随机话题/请求交给全新隔离实例。
+  const IsolatedClient = class extends sdk.AUNClient {
+    on(event, handler) {
+      return super.on(event, event === "message.received" ? raw => {
+        if (raw.from !== owner) return;
+        const body = raw.payload;
+        if (controlIds.has(body?.id) || [topic, other].includes(body?.thread_id)) return handler(raw);
+      } : handler);
+    }
+  };
+  plugin = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore, AUNClient: IsolatedClient }, ingress: { async publish(message) {
     const reply = await sessions.run(message, "claude-cli", async (sessionId, newSession) => {
       const response = await backend.handle({ task: message.text, sessionId, newSession, signal: message.signal, timeoutMs: 90000 });
       assert.ok(response.sessionId);
