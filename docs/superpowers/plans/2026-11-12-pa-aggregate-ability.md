@@ -30,3 +30,5 @@
 ## 自然语言调用验收补充
 
 完整公开目录包含 7 个 Provider 时约 8 万字符，模型工具原有 6.4 万字符限制会截断 JSON 并漏掉末尾 Provider。对外 list 继续保留完整契约；仅将模型内部 ability_list 改为返回全部 Provider 的能力名称、用途、路径、精确契约标识及权限。模型选定后复用 ability_discover 获取完整 schema，再执行调用。新增大目录回归，确认公开目录不受影响，并在 .246 使用真实 devproj 的自然语言消息核对工具执行和回包。
+
+真机自然语言复测发现 Claude CLI 的编码助手系统提示仍将宿主工具声明误当作原生工具，直接调用 ability_discover 后返回 No such tool available；只在请求正文中说明边界不充分。Claude 模型模式改用专用系统提示，普通 CLI 聊天保留原行为，继续关闭原生工具、MCP、hooks 和 CLI 会话持久化。新增参数及普通聊天回归；最终须同时核对 PA 的真实工具历史、精确 Ability 请求和 Provider 完成结果，回复包含测试标记本身不能证明执行成功。

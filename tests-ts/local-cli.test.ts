@@ -14,7 +14,7 @@ const fixture = String.raw`
 const fs = require('node:fs'); const {randomUUID}=require('node:crypto');
 const args=process.argv.slice(2);
 if(args.includes('--version')) { console.log('1.0.0'); process.exit(0); }
-if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume --json-schema --tools --strict-mcp-config --mcp-config --no-session-persistence --settings --setting-sources --output-schema --ephemeral --sandbox --disable --config --ignore-rules'); process.exit(0); }
+if(args.includes('--help')) { console.log('exec resume --json --print --output-format --resume --json-schema --tools --strict-mcp-config --mcp-config --no-session-persistence --settings --setting-sources --system-prompt --output-schema --ephemeral --sandbox --disable --config --ignore-rules'); process.exit(0); }
 let input=''; process.stdin.setEncoding('utf8'); process.stdin.on('data',x=>input+=x);
 process.stdin.on('end',()=>{
  fs.appendFileSync('calls.jsonl',JSON.stringify({args,input})+'\n');
@@ -164,6 +164,9 @@ test("Claude 无工具模型请求使用默认模型及结构化输出，不保�
     assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--mcp-config") + 1]), { mcpServers: {} });
     assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--settings") + 1]), { disableAllHooks: true });
     assert.ok(call.args.includes("--no-session-persistence"));
+    assert.ok(call.args.includes("--system-prompt"), "模型推理入口必须替换 CLI 编码助手的原生系统提示");
+    assert.match(call.args[call.args.indexOf("--system-prompt") + 1], /宿主工具.*数据声明/);
+    assert.match(call.args[call.args.indexOf("--system-prompt") + 1], /tool_calls/);
     assert.ok(!call.args.includes("--model"));
     assert.deepEqual(JSON.parse(call.args[call.args.indexOf("--json-schema") + 1]), modelResponseSchema);
     await assert.rejects(readFile(join(context.dataDir, "cli-sessions.json")), /ENOENT/);
@@ -172,6 +175,9 @@ test("Claude 无工具模型请求使用默认模型及结构化输出，不保�
     const pending = assert.rejects(plugin.handle({ task: "hang", modelResponseSchema, signal: controller.signal } as never), /取消/);
     setTimeout(() => controller.abort(), 100);
     await pending;
+    await plugin.handle({ task: "普通聊天" });
+    const ordinary = JSON.parse((await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n").at(-1)!);
+    assert.ok(!ordinary.args.includes("--system-prompt"), "普通聊天沿用 CLI 自己的系统提示");
   } finally { await plugin.deactivate("stop"); }
 });
 

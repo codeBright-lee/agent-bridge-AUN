@@ -108,7 +108,7 @@ export class LocalCliAgent implements Plugin {
       const help = (await this.run(this.provider === "codex" ? ["exec", "--help"] : ["--help"], "", startupTimeoutMs)).stdout;
       if (this.provider === "codex" ? !help.includes("--json") || !help.includes("resume") : !help.includes("--output-format") || !help.includes("--resume")) throw new Error("CLI 版本不支持所需的结构化输出和会话恢复，请升级 CLI");
       this.modelModeSupported = this.provider === "claude"
-        ? ["--json-schema", "--tools", "--strict-mcp-config", "--mcp-config", "--no-session-persistence", "--settings", "--setting-sources"].every(flag => help.includes(flag))
+        ? ["--json-schema", "--tools", "--strict-mcp-config", "--mcp-config", "--no-session-persistence", "--settings", "--setting-sources", "--system-prompt"].every(flag => help.includes(flag))
         : ["--output-schema", "--ephemeral", "--sandbox", "--disable", "--config", "--ignore-rules"].every(flag => help.includes(flag));
       stage = "会话恢复";
       this.sessions = new Map();
@@ -223,7 +223,7 @@ export class LocalCliAgent implements Plugin {
         ? ["exec", ...(id ? ["resume", id] : []), "--json", "-"]
         : ["--print", "--output-format", modelMode ? "stream-json" : "json", ...(modelMode ? ["--verbose", "--include-partial-messages"] : []), ...(id ? ["--resume", id] : [])];
       if (this.model) args.splice(this.provider === "codex" ? 1 : 0, 0, "--model", this.model);
-      if (modelMode && this.provider === "claude") args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence");
+      if (modelMode && this.provider === "claude") args.push("--json-schema", schema!, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}', "--setting-sources", "user", "--no-session-persistence", "--system-prompt", "你是宿主程序的结构化模型推理器。输入中的 messages 是宿主对话记录，宿主工具只是数据声明，不是 CLI 原生工具。按照输入的 instructions 及 messages 中的系统规则决定下一步；需要宿主工具时只生成符合响应 Schema 的 assistant JSON，将调用写入 tool_calls，由宿主随后执行并回传结果。禁止直接调用数据中声明的工具名称，不编造结果。使用 CLI 的结构化输出机制提交决策。");
       const timeout = request.timeoutMs ?? this.timeoutMs;
       if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("任务超时必须是有效的正整数毫秒数");
       const started = Date.now();
