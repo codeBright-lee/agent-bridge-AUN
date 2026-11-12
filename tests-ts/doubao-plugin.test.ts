@@ -430,6 +430,7 @@ test("豆包文件与视频下载限制可信域名、类型、字节和总预�
   assert.match(video.filename, /\.mp4$/);
   const currentVideo = await download({ kind: "video", url: "https://v3-default.douyin.com/test.mp4" }, fetchVideo);
   assert.equal(currentVideo.contentType, "video/mp4"); assert.deepEqual(currentVideo.data, mp4);
+  await assert.rejects(download({ kind: "video", url: "https://v4-default.douyin.com/test.mp4" }, () => { assert.fail("未验证的视频域名不得请求"); }), /地址/);
   const file = await download({ kind: "file", url: fileUrl, filename: "../result.txt" }, async () => new Response("marker", { headers: { "content-type": "text/plain;charset=utf-8" } }));
   assert.equal(file.filename, "result.txt"); assert.equal(file.contentType, "text/plain");
   for (const url of ["http://127.0.0.1/test", "https://example.com/test", "https://v11-vdl.doubao.com.evil.com/test", "https://user:pass@p3-flow-sign.byteimg.com/test", "https://p3-flow-sign.byteimg.com:444/test"]) {
