@@ -13,7 +13,7 @@ import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth,
 import type { PluginManifest } from "../../plugin-manifest";
 import type { runEc } from "./evolcore";
 import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
-import { AunDownloadUrlError, downloadAunAttachments, uploadAunAttachments, type AunStorage } from "./attachments";
+import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
 import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry } from "./ability-operation-store";
@@ -63,7 +63,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.61-test.20261112.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.62", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -257,10 +257,28 @@ export class AunPlugin implements Plugin {
     },
     query: async input => {
       const { client, store } = this.peerConnection(input.selfAid);
-      const result = await store.query(input);
+      const record = await store.query(input);
+      if (input.attachmentOutput === true) {
+        try {
+          const response = record.response;
+          if (record.selfAid !== input.selfAid || record.peerAid !== input.peerAid || record.payload.type !== "ability" || record.payload.role !== "call" || record.payload.call_id !== input.requestId
+            || record.status !== "completed" || response?.type !== "ability" || response.role !== "result" || response.ok !== true || response.execution_state !== "completed") throw new Error("原 Ability 请求尚未成功完成，不能读取附件");
+          for (const field of ["call_id", "operation_id", "ability_path", "definition_id"]) if (typeof record.payload[field] !== "string" || response[field] !== record.payload[field]) throw new Error("Ability 结果与原请求不匹配，不能读取附件");
+          const refs = (response.result as { attachments?: unknown } | undefined)?.attachments ?? [];
+          if (!Array.isArray(refs)) throw new Error("Ability 结果附件列表无效");
+          const parsed = refs.map(parseAunAttachment);
+          if (parsed.some(ref => ref.ownerAid !== input.peerAid)) throw new Error("Ability 附件必须属于实际 Provider");
+          if (!client.storage) throw new Error("AUN SDK 不支持附件读取");
+          record.attachments = await downloadAunAttachments({ storage: client.storage }, parsed);
+        } catch (error) {
+          const reason = safeError(errorDetails(error));
+          this.context?.logger.warn("AUN Ability 结果附件读取失败", { selfAid: input.selfAid, peerAid: input.peerAid, requestId: input.requestId, stage: "读取并校验 AUN FS 附件", error: reason });
+          throw new AgentOperationError("AUN_ABILITY_ATTACHMENT_READ_FAILED", "读取并校验 AUN FS 附件", new Error(reason));
+        }
+      }
       const current = this.peerConnection(input.selfAid);
       if (current.client !== client || current.store !== store) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
-      return result;
+      return record;
     },
   };
 

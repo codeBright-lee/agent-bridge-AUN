@@ -38,6 +38,22 @@ test("消息端口仅限个人助理配置的selfAid，其他插件不能代发"
   } finally { await f.cleanup(); }
 });
 
+test("附件端口沿用 PA 身份和实例边界，不向其他插件开放", async () => {
+  const f = await fixture();
+  try {
+    let reads = 0;
+    f.global.peerPortAction = async input => { reads++; return input; };
+    const request = { selfAid: "self.agentid.cn", peerAid: "peer.agentid.cn", requestId: "c-file", attachmentOutput: true };
+    const port = f.contexts.get("personal-assistant")!.aunPeerMessaging as any;
+    assert.deepEqual(await port.query(request), request);
+    await assert.rejects(port.query({ ...request, selfAid: "other.agentid.cn" }), /selfAid/);
+    await assert.rejects((f.contexts.get("probe")!.aunPeerMessaging as any).query(request), /仅个人助理/);
+    await f.manager.reload("personal-assistant");
+    await assert.rejects(port.query(request), /停止|失效/);
+    assert.equal(reads, 1);
+  } finally { await f.cleanup(); }
+});
+
 test("PA与AUN任一实例重载后旧消息端口失效，在途旧响应不能返回", async () => {
   for (const target of ["personal-assistant", "aun"]) {
     const f = await fixture();

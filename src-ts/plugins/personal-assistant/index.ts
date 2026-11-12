@@ -14,7 +14,7 @@ import { AggregateAbilityCatalog } from "./aggregate-ability";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.27",
+  version: "1.0.28",
   type: "agent" as const,
   displayName: "桌面AI管理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -221,11 +221,14 @@ export class PersonalAssistantPlugin {
     }
     if (!this.client || this.state !== "ready") return { text: "个人助理模型尚未配置，暂时无法处理请求。" };
     const attachments: AgentAttachment[] = [];
+    const collectAttachments = (items: readonly AgentAttachment[]) => {
+      validateAttachments([...attachments, ...items]);
+      attachments.push(...items);
+    };
     const scopedManagement: RequestManagement = { ...management, callAgent: async (id, task) => {
       const result = await management.callAgent(id, task);
       const items = result.attachments?.length ? result.attachments : asAttachments(result.images);
-      validateAttachments([...attachments, ...items]);
-      attachments.push(...items);
+      collectAttachments(items);
       return result;
     } };
     const requestId = randomUUID();
@@ -240,7 +243,7 @@ export class PersonalAssistantPlugin {
         if (ownerContext) context = `读取状态：${ownerContext.status}；缓存年龄：${ownerContext.ageMs} 毫秒。\n${ownerContext.content}`;
       } catch { /* 共享资料不可用时保留常规助理能力 */ }
       const modelSessionId = sessionKey;
-      const result = await this.client.complete(modelTask, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId, { system: skillContext, runtime: learning }, this.sessionOwner(sessionId));
+      const result = await this.client.complete(modelTask, scopedManagement, request.signal, requestTimeout(request.timeoutMs), context, modelSessionId, { system: skillContext, runtime: learning }, this.sessionOwner(sessionId), collectAttachments);
       this.context?.logger?.info("个人助理请求完成", { requestId, provider, durationMs: Date.now() - startedAt });
       return { text: result, ...(attachments.length ? { attachments } : {}) };
     }

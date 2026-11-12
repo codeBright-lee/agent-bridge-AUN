@@ -68,7 +68,7 @@ export function parseToolArguments(name: string, raw: string): Record<string, un
   return value as Record<string, unknown>;
 }
 
-export interface ToolRuntime { abilityCatalog?: Pick<AggregateAbilityCatalog, "list" | "call" | "getRequest">; signal?: AbortSignal; allowedProviders?: readonly string[]; selfAid?: string; peerMessaging?: AunPeerMessagingPort; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; learning?: LearningRuntime; executionVerified?: { value: boolean }; }
+export interface ToolRuntime { abilityCatalog?: Pick<AggregateAbilityCatalog, "list" | "call" | "getRequest">; signal?: AbortSignal; allowedProviders?: readonly string[]; selfAid?: string; peerMessaging?: AunPeerMessagingPort; remoteAbility?: RemoteAbilityClient; ownerContext?: OwnerContextStore; learning?: LearningRuntime; executionVerified?: { value: boolean }; onAttachments?: (items: readonly import("../../agent").AgentAttachment[]) => void; deliveredAttachmentRequests?: Set<string>; }
 
 export async function executeTool(name: string, args: Record<string, unknown>, management: RequestManagement, allowedAgents?: readonly string[], runtime: ToolRuntime = {}): Promise<unknown> {
   if (!TOOL_NAMES.includes(name as ToolName)) throw new Error("未知的管理工具");
@@ -119,8 +119,30 @@ export async function executeTool(name: string, args: Record<string, unknown>, m
       if (name === "ability_discover") return runtime.remoteAbility.discover(providerAid, runtime.signal);
       if (!runtime.abilityCatalog || !management.getCaller) throw new Error("远程 Ability 缺少持久请求关联或认证调用者身份，请升级核心");
       const caller = await management.getCaller();
-      if (name === "ability_call") return runtime.abilityCatalog.call(providerAid, String(args.path), args.params, caller, args.definition_id === undefined ? undefined : String(args.definition_id), runtime.signal);
-      return runtime.abilityCatalog.getRequest(providerAid, String(args.requestId), caller, runtime.signal);
+      const receipt = name === "ability_call"
+        ? await runtime.abilityCatalog.call(providerAid, String(args.path), args.params, caller, args.definition_id === undefined ? undefined : String(args.definition_id), runtime.signal)
+        : await runtime.abilityCatalog.getRequest(providerAid, String(args.requestId), caller, runtime.signal);
+      const result = receipt.result as { attachments?: unknown } | undefined;
+      if (receipt.status !== "completed" || !Array.isArray(result?.attachments) || !result.attachments.length) return receipt;
+      const key = `${providerAid}\0${receipt.requestId}`;
+      try {
+        if (!runtime.deliveredAttachmentRequests?.has(key)) {
+          if (!runtime.selfAid || !receipt.requestId || !runtime.peerMessaging || !runtime.onAttachments) throw new Error("附件读取入口未就绪");
+          const record = await runtime.peerMessaging.query({ selfAid: runtime.selfAid, peerAid: providerAid, requestId: receipt.requestId, attachmentOutput: true });
+          runtime.signal?.throwIfAborted();
+          const items = record.attachments;
+          if (!Array.isArray(items)) throw new Error("请升级 AUN 插件以启用 Ability 附件回传");
+          if (items.length !== result.attachments.length) throw new Error("附件读取不完整");
+          runtime.onAttachments(items);
+          runtime.deliveredAttachmentRequests?.add(key);
+        }
+        return { ...receipt, attachmentDelivery: { status: "collected", message: "附件将随最终回复自动回传，由通道确认发送结果，无需模型另行读取或发送。" } };
+      } catch (error) {
+        runtime.signal?.throwIfAborted();
+        const failure = error as { code?: unknown; message?: unknown };
+        const reason = failure.code === "AUN_ABILITY_ATTACHMENT_READ_FAILED" && typeof failure.message === "string" ? failure.message : "AUN 附件查询入口未就绪或返回不完整，请检查 AUN 插件版本和附件大小限制";
+        return { ...receipt, attachmentDelivery: { status: "failed", code: "PA_ABILITY_ATTACHMENT_READ_FAILED", message: `${reason}；原任务已完成，请查询此原请求重试，不要重复执行任务。` } };
+      }
     }
     case "coordination_dispatch": {
       if (!allowedAgents || (allowedAgents.length > 0 && !allowedAgents.includes("*") && !allowedAgents.includes(String(args.agentId))) || !runtime.selfAid) throw new Error("目标 Agent 未加入个人助理白名单");

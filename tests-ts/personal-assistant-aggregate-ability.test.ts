@@ -48,8 +48,72 @@ async function fixture(t: test.TestContext) {
   const options = { selfAid, dataDir, client, listBindings: async () => bindings, providerAids: [remoteAid, localAid, "offline.agentid.cn"] };
   const catalog = new AggregateAbilityCatalog(options);
   const call = (path: string, params: unknown, context = invocation, target = catalog) => target.abilities.find(item => item.definition.path === path)!.handler(params, { ...context, path });
-  return { catalog, options, call, sent, bindings, peerMessaging, complete: () => { completed = true; } };
+  return { catalog, options, call, sent, bindings, peerMessaging, readAunFile, complete: () => { completed = true; } };
 }
+
+test("自然语言 Ability 结果附件随最终回复交付，重复查询去重且后续聊天不重发", async t => {
+  const f = await fixture(t);
+  f.complete();
+  const attachment = { kind: "file" as const, filename: "报告.docx", contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data: Buffer.from("只交给通道的文件正文") };
+  let reads = 0, round = 0;
+  const inputs: any[] = [];
+  const query = f.peerMessaging.query;
+  f.peerMessaging.query = async (input: any) => {
+    const record = await query(input);
+    if (!input.attachmentOutput) return record;
+    reads++;
+    assert.equal(input.selfAid, selfAid);
+    assert.equal(input.peerAid, localAid);
+    assert.ok(f.sent.some(item => item.payload.call_id === input.requestId));
+    return { ...record, attachments: [attachment] };
+  };
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    const input = JSON.parse(String(init?.body)); inputs.push(input); round++;
+    let message: any = { role: "assistant", content: "完成", tool_calls: [] };
+    if (round === 1) message = { role: "assistant", tool_calls: [{ id: "call-1", type: "function", function: { name: "ability_call", arguments: JSON.stringify({ providerAid: localAid, path: contract.path, definition_id: contract.definition_id, params: { task: "生成文档" } }) } }] };
+    if (round === 2 || round === 3) {
+      const receipt = JSON.parse(input.messages.at(-1).content);
+      message = { role: "assistant", tool_calls: [{ id: `query-${round}`, type: "function", function: { name: "ability_request_get", arguments: JSON.stringify({ providerAid: localAid, requestId: receipt.requestId }) } }] };
+    }
+    return new Response(JSON.stringify({ choices: [{ message }] }));
+  } });
+  await plugin.activate({ dataDir: f.options.dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", selfAid, allowedPeers: [], allowedAgents: [] }, readAunFile: f.readAunFile, aunPeerMessaging: f.peerMessaging, listAunBindings: f.options.listBindings } as never);
+  t.after(() => plugin.deactivate("stop"));
+  const management = { getCaller: async () => ({ channel: "aun", peerId: invocation.callerAid! }) };
+  const response = await plugin.handle({ task: "生成文档", sessionId: "file-session", management } as never);
+  assert.deepEqual(response.attachments, [attachment]);
+  assert.equal(reads, 1);
+  assert.equal(f.sent.filter(item => item.payload.ability_path === contract.path).length, 1);
+  assert.match(inputs.at(-1).messages.at(-1).content, /附件.*最终回复/);
+  assert.doesNotMatch(JSON.stringify(inputs), /只交给通道的文件正文/);
+  assert.equal((await plugin.handle({ task: "谢谢", sessionId: "file-session", management } as never)).attachments, undefined);
+});
+
+test("附件读取失败保留原业务结果，查询原请求可重试而不重发任务", async t => {
+  const f = await fixture(t); f.complete();
+  const caller = { channel: "aun" as const, peerId: invocation.callerAid! };
+  const pending = await f.catalog.call(localAid, contract.path, { task: "生成文件" }, caller, contract.definition_id);
+  let reads = 0, collected = 0;
+  const readQuery = f.peerMessaging.query;
+  f.peerMessaging.query = async (input: any) => {
+    const record = await readQuery(input);
+    if (!input.attachmentOutput) return record;
+    if (++reads === 1) throw new Error("文件下载连接中断");
+    return { ...record, attachments: [{ kind: "file", filename: "报告.txt", contentType: "text/plain", data: Buffer.from("正文") }] };
+  };
+  const runtime = { selfAid, abilityCatalog: f.catalog, remoteAbility: f.options.client, peerMessaging: f.peerMessaging, onAttachments: () => { collected++; }, deliveredAttachmentRequests: new Set<string>() };
+  const query = () => executeTool("ability_request_get", { providerAid: localAid, requestId: pending.requestId }, { getCaller: async () => caller } as never, [], runtime) as Promise<any>;
+  const failed = await query();
+  assert.equal(failed.status, "completed");
+  assert.equal(failed.requestId, pending.requestId);
+  assert.equal(failed.attachmentDelivery.status, "failed");
+  assert.equal(failed.attachmentDelivery.code, "PA_ABILITY_ATTACHMENT_READ_FAILED");
+  const succeeded = await query();
+  assert.equal(succeeded.attachmentDelivery.status, "collected");
+  assert.equal(collected, 1);
+  assert.equal(reads, 2);
+  assert.equal(f.sent.filter(item => item.payload.ability_path === contract.path).length, 1);
+});
 
 test("聚合目录动态汇总本机与跨机 Provider，去重并隔离单个发现失败", async t => {
   const f = await fixture(t);

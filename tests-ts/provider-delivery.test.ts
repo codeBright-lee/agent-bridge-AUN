@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import Ajv from "ajv/dist/2020";
+import { createHash } from "node:crypto";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { createTaskAbility } from "../src-ts/plugins/agent-task-ability";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
@@ -13,6 +14,32 @@ import type { PluginAbilityInvocation, PluginContext } from "../src-ts/plugin";
 const attachment: AgentAttachment = { kind: "file", filename: "报告.txt", contentType: "text/plain", data: Buffer.from("实际内容") };
 const reference = { owner_aid: "provider.agentid.cn", object_key: "shared/result/report.txt", filename: attachment.filename, content_type: attachment.contentType, size_bytes: attachment.data.length, sha256: "a".repeat(64) };
 const invocation: PluginAbilityInvocation = { providerAid: reference.owner_aid, callerAid: "peer.agentid.cn", path: "agent/task/run", signal: new AbortController().signal };
+
+test("AUN 只读取原已完成 Ability 的 Provider 附件并校验实际字节", async t => {
+  const root = await mkdtemp(join(tmpdir(), "aun-result-files-"));
+  const selfAid = "paa.agentid.cn";
+  const ref = { ...reference, sha256: createHash("sha256").update(attachment.data).digest("hex") };
+  let record: any = { selfAid, peerAid: reference.owner_aid, status: "completed", payload: { type: "ability", role: "call", call_id: "c-file", operation_id: "op-file", ability_path: "agent/task/run", definition_id: "task-v1" }, response: { type: "ability", role: "result", ok: true, execution_state: "completed", call_id: "c-file", operation_id: "op-file", ability_path: "agent/task/run", definition_id: "task-v1", result: { attachments: [ref] } } };
+  let reads = 0;
+  const sdk = {
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: selfAid }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class {
+      storage = { stat: async () => ({ type: "file", size: attachment.data.length, content_type: attachment.contentType }), readBytes: async () => { reads++; return attachment.data; } };
+      on() { return { unsubscribe() {} }; } async connect() {} async close() {}
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  t.after(async () => { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); });
+  await plugin.activate({ dataDir: root, config: { aun_path: join(root, "aun"), created_aids: [selfAid], bindings: { [selfAid]: "personal-assistant" } }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+  (plugin as any).peerMessages.query = async (input: any) => { assert.deepEqual(input, { selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true }); return record; };
+  const port = plugin.aunPeerMessaging as any;
+  assert.deepEqual((await port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true })).attachments, [attachment]);
+  record = { ...record, status: "pending" };
+  await assert.rejects(port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true }), /完成/);
+  record = { ...record, status: "completed", response: { ...record.response, operation_id: "op-other" } };
+  await assert.rejects(port.query({ selfAid, peerAid: reference.owner_aid, requestId: "c-file", attachmentOutput: true }), /匹配|一致/);
+  assert.equal(reads, 1);
+});
 
 test("任务 Ability 通过宿主上传附件并只返回 AUN FS 引用", async () => {
   let request: AgentRequest | undefined;

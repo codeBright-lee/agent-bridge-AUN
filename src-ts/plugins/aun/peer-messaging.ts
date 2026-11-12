@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { AgentAttachment } from "../../agent";
 
 type JsonObject = Record<string, unknown>;
 export interface AunPeerMessageRequest {
@@ -24,10 +25,13 @@ export interface AunPeerMessageRecord {
   expiresAt: number;
   response?: JsonObject;
   replies?: AunPeerMessageReply[];
+  /** 仅按需查询返回实际附件，不写入消息账本。 */
+  attachments?: AgentAttachment[];
 }
 export interface AunPeerMessagingPort {
   send(request: AunPeerMessageRequest): Promise<AunPeerMessageRecord>;
-  query(request: { selfAid: string; peerAid: string; requestId: string }): Promise<AunPeerMessageRecord>;
+  /** attachmentOutput 只读取该已认证完成请求的附件，不接受任意文件引用。 */
+  query(request: { selfAid: string; peerAid: string; requestId: string; attachmentOutput?: boolean }): Promise<AunPeerMessageRecord>;
 }
 const isObject = (value: unknown): value is JsonObject => !!value && typeof value === "object" && !Array.isArray(value);
 const isAid = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/.test(value);
