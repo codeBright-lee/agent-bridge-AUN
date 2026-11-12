@@ -6,7 +6,7 @@ export class AunThreadError extends Error {
 }
 export const isTopicAid = (value: unknown): value is string => typeof value === "string"
   && value.split(".").length >= 2 && value.split(".").every(label => /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?$/.test(label));
-export const isTopicId = (value: unknown): value is string => typeof value === "string"
+export const isTopicId = (value: unknown): boolean => typeof value === "string"
   && /^thread-(?:[0-9]+-[0-9a-f]{4}-[0-9a-f]{4}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value);
 export function topicPeer(value: string): string {
   const peer = value.startsWith("aun#") ? decodeURIComponent(value.slice(4)) : value.replace(/^@/, "");
@@ -56,6 +56,7 @@ export interface ThreadRecord {
   createdAt: number; lastActiveAt: number; generation: number; runtimeThreadId?: string;
   deleted: boolean; summaries: ThreadSummary[]; messages: ThreadHistoryMessage[];
   renamePending?: boolean;
+  retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[] }>;
 }
 export interface ThreadFile {
   schemaVersion: 1; records: ThreadRecord[];

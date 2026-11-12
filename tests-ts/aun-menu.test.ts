@@ -497,7 +497,7 @@ test("AUN Menu：目录只声明已实现菜单，其余操作结构化返回不
   try {
     const token = await f.token();
     const list = await f.request({ type: "menu.list", menu_token: token });
-    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect", "/ability", "/aid", "/model", "/effort", "/chatmode"]);
+    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect", "/topic", "/ability", "/aid", "/model", "/effort", "/chatmode"]);
     for (const type of ["menu.options", "menu.action", "menu.query"]) {
       const reply = await f.request({ type, name: "session", action: "new", menu_token: token });
       assert.equal(reply.error.code, "NOT_SUPPORTED");
@@ -614,7 +614,9 @@ test("AUN Menu：同会话排队期间被关闭的联系人不再进入 Agent", 
     const gate = new Promise<void>(resolve => { release = resolve; });
     f.setChatHandler(async () => { entered(); await gate; });
     const first = f.chat("internal.agentid.cn"); await waiting;
-    const second = f.chat("internal.agentid.cn"); await new Promise(setImmediate);
+    const second = f.chat("internal.agentid.cn");
+    // 等待真实排队通知；话题登记现在会在入队前原子持久化，不能假定一次微任务已完成。
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.subtype === "task.queued"); i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(f.sent.some(item => item.payload?.subtype === "task.queued"));
     await f.request(update(token, state.accessRevision, "allowInternalContacts", false));
     release(); await Promise.all([first, second]);

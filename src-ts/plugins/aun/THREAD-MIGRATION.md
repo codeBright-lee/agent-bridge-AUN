@@ -1,6 +1,6 @@
 # AUN 插件话题管理迁移调研与实施方案
 
-日期：2026-11-12。状态：调研完成；已按 17:19 的用户要求收敛为本工程内实现、外部两个仓库全程只读、可观察行为对齐 EvolCore。本次只修改文档，具体任务见 [实施计划](../../../docs/superpowers/plans/2026-11-12-aun-thread-evolcore-parity.md)。
+日期：2026-11-12。状态：私聊话题基础实现已接入，完整一致性尚未验收；外部两个仓库全程只读。以下协议调研保留为目标合同，实际进度及缺口以 [实施计划](../../../docs/superpowers/plans/2026-11-12-aun-thread-evolcore-parity.md) 的实施状态为准。
 
 ## 1. 结论与范围
 
@@ -17,10 +17,10 @@ Android 有两条必须同时兼容的链路：
 
 - `~/dev-lih/evolcore` 只读参考，不修改、不导入其源码，不依赖其 daemon、IPC、数据目录或 `ec` 可执行程序。
 - `~/dev-lih/ACP-APP` 全程只读，不修改代码、文档、协议或 UI；实现后使用现有 Android 安装包进行联调。
-- 本工程实现限制在 `src-ts/plugins/aun/` 和对应 `tests-ts/aun-*.test.ts`。共享核心、其他插件、包版本本阶段均不修改。
+- 本工程实现限制在 `src-ts/plugins/aun/` 和对应 AUN 回归测试；候选打包仅同步 AUN 自身版本清单。共享核心和其他插件不修改。
 - 按阶段实现，以现有 App 协议及 EvolCore 在相同场景、权限和后端能力下的实际行为为最终验收标准。尚未完成的能力保留为差异项，不能以基础子集通过代替整体一致。
 - 每轮代码或文档改动完成、验证后必须提交到 Git；只提交本轮相关文件，不遗留未提交文档。
-- 本文没有执行迁移、部署、npm 发布或 Android 真机验收。
+- 已实现私聊元数据、Menu、CLI、摘要与通信历史；部署和 Android 真机证据单独记录，不以本地测试代替。
 
 ## 2. 核查基线
 
@@ -293,7 +293,7 @@ App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_servi
 
 ## 10. 文件级实施清单
 
-以下均为建议新增或修改，尚未实施。
+以下为设计时的文件拆分；当前实现将历史、CLI 与回填语义集中到 `thread-service.ts`，将解析/持久化/运行代次/Menu 独立为对应模块，测试集中到 `aun-thread-service.test.ts` 和 `aun-thread-contract.test.ts`。未完成的后端和群能力仍为建议项。
 
 | 文件 | 改动 |
 | --- | --- |

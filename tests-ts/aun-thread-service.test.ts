@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { AunThreadStore } from "../src-ts/plugins/aun/thread-store";
 import { AunThreadService, type ThreadPort } from "../src-ts/plugins/aun/thread-service";
 import { mainTopicId, type ThreadHistoryMessage } from "../src-ts/plugins/aun/thread-types";
-import { parseThreadCommand, threadTextArgv } from "../src-ts/plugins/aun/thread-commands";
+import { parseThreadCommand, threadTextArgv, threadTime } from "../src-ts/plugins/aun/thread-commands";
 
 const self = "local.agentid.cn", peer = "owner.agentid.cn", thread = "thread-1794473502577-6332-0e1d";
 const context = { self, peer, threadId: thread };
@@ -30,6 +30,45 @@ test("AUN 话题：参数、字面文本、主话题身份与远端白名单", (
   assert.throws(() => parseThreadCommand(["delete", thread], true));
   assert.throws(() => parseThreadCommand(["summary", "log", thread, "--format", "text"], true));
   assert.equal(parseThreadCommand(["summary", "log", `${peer}/${thread}`, "--self", self, "--format", "json"], true).command, "summary log");
+  assert.throws(() => parseThreadCommand(["create", peer]));
+  assert.equal(threadTime("2026-11-12 17:00:00 +08:00"), Date.parse("2026-11-12T09:00:00Z"));
+  assert.equal(threadTime("5m", 600000), 300000);
+  assert.equal(threadTime("1794473502"), 1794473502000);
+  assert.throws(() => threadTime("2026-02-30"));
+});
+
+test("AUN 话题：索引检查与预览不落盘，重建保留墓碑和摘要", async () => {
+  const f = await fixture({ bindings: async () => [{ source: JSON.stringify(["aun", self, "", peer, thread]), agentPlugin: "workbuddy", sessionId: "native", updatedAt: new Date().toISOString() }] });
+  try {
+    const before = await f.service.store.read();
+    const checked: any = await f.service.execute(["check-index"], { self });
+    assert.equal(checked.missing, 1);
+    const preview: any = await f.service.execute(["rebuild-index", "--check"], { self });
+    assert.equal(preview.rebuilt, 1); assert.deepEqual(await f.service.store.read(), before);
+    const rebuilt: any = await f.service.execute(["rebuild-index"], { self });
+    assert.equal(rebuilt.added, 1);
+    await f.service.execute(["summary", "set", thread, "保留摘要", "--name", "-"], context);
+    await f.service.remove(context, thread, false);
+    await f.service.execute(["rebuild-index"], { self });
+    assert.equal((await f.service.options(context, { archived: "all" })).length, 0);
+    const log: any = await f.service.execute(["summary", "log", thread], context);
+    assert.equal(log.summaries[0].content, "保留摘要");
+  } finally { await f.close(); }
+});
+
+test("AUN 话题：摘要连带改名的重放不覆盖后续标题，冲突只返回部分失败", async () => {
+  const f = await fixture();
+  try {
+    await f.service.register(context, { name: "原名" });
+    const argv = ["summary", "set", thread, "已完成摘要", "--name", "摘要标题"];
+    const result: any = await f.service.execute(argv, context, false, { key: "summary-1" });
+    assert.equal(result.renamedTo, "摘要标题");
+    await f.service.rename(context, thread, "之后改名");
+    await f.service.execute(argv, context, false, { key: "summary-1" });
+    assert.equal((await f.service.query(context, thread)).name, "之后改名");
+    const failed: any = await f.service.execute(["summary", "set", thread, "摘要成功", "--name", "字".repeat(34)], context);
+    assert.equal(failed.rev, 2); assert.ok(failed.renameError);
+  } finally { await f.close(); }
 });
 
 test("AUN 话题：首条登记、完整目录、过滤、重启及真实绑定隔离", async () => {
@@ -91,6 +130,32 @@ test("AUN 话题：CLI 忙时拒绝，Menu 删除取消旧代次并隔离重建"
     const history: any = await f.service.execute(["history", thread], context);
     assert.deepEqual(history.messages.map((m: any) => m.msgId), ["m1", "m2"]);
     await assert.rejects(f.service.execute(["status", mainTopicId(self, peer), "completed"], context), { code: "TOPIC_NOT_FOUND" });
+  } finally { await f.close(); }
+});
+
+test("AUN 话题：删除提交后立即重建仍取消旧执行，重放不取消新执行", async () => {
+  const f = await fixture();
+  try {
+    const old = await f.service.register(context, { message: message("旧消息", 10) });
+    const active = f.service.runtime.begin(old);
+    const transaction = f.service.store.transaction.bind(f.service.store);
+    let next: Awaited<ReturnType<AunThreadService["register"]>> | undefined;
+    let newLease: ReturnType<AunThreadService["runtime"]["begin"]> | undefined;
+    f.service.store.transaction = async (operation, guard) => {
+      const result = await transaction(operation, guard);
+      if (!next && (result as any)?.previous) {
+        next = await f.make().register(context, { message: message("新消息", 20) });
+        newLease = f.service.runtime.begin(next);
+      }
+      return result;
+    };
+    await f.service.remove(context, thread, false, { key: "并发删除" });
+    assert.equal(active.signal.aborted, true);
+    assert.equal(newLease!.signal.aborted, false);
+    await f.service.remove(context, thread, false, { key: "并发删除" });
+    assert.equal(newLease!.signal.aborted, false);
+    assert.equal((await f.service.query(context, thread)).status, "processing");
+    newLease!.finish();
   } finally { await f.close(); }
 });
 

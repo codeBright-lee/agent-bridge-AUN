@@ -33,6 +33,11 @@ import { AgentMdMenu, type AgentMdMenuPort } from "./agentmd-menu";
 import { parseAgentMdCommand } from "./agentmd-command";
 import { parseNaturalProfileCommand } from "./agentmd-natural";
 import { abilityApprovalMenu, AbilityApprovalMenuError } from "./ability-approval-menu";
+import { AunThreadStore } from "./thread-store";
+import { AunThreadService } from "./thread-service";
+import { threadMenu } from "./thread-menu";
+import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv } from "./thread-commands";
+import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -99,6 +104,7 @@ async function loadSdk(): Promise<AunSdk> {
 const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 const cliCommands = [
+  { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
   { name: "agentmd", summary: "读取或发布能力介绍与名片", usage: "mab aun agentmd get <aid> | set <aid> <name|description|version|tags|exttype|body> <值> | put <aid> <完整Markdown> [--json]" },
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
   { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "mab aun list" },
@@ -118,6 +124,7 @@ class AunCommandError extends Error {
 }
 
 export class AunPlugin implements Plugin {
+  private threads?: AunThreadService;
   readonly manifest = manifest;
   private context?: PluginContext;
   private sdk?: AunSdk;
@@ -156,6 +163,7 @@ export class AunPlugin implements Plugin {
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
   private readonly pendingMessages = new Map<string, Promise<void>>();
+  private readonly pendingThreadSessions = new Map<string, string>();
   private readonly queueCancellations = new Map<string, AbortController>();
   private readonly activeRuntimeSources = new Set<string>();
   private readonly inboundMessages = new Set<Promise<void>>();
@@ -551,6 +559,26 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
     }
     this.store = this.newStore();
+    this.threads = new AunThreadService(new AunThreadStore(join(context.dataDir, "threads.json")), {
+      plugin: aid => this.bindings[aid],
+      ...(context.runtime?.controlUrl ? { bindings: async () => {
+        const result = await this.controlPayload("/api/sessions", "GET", undefined, 16 * 1024 * 1024);
+        if (!Array.isArray(result.sessions) || result.sessions.some((r: any) => !r || [r.source, r.agentPlugin, r.sessionId, r.updatedAt].some(v => typeof v !== "string"))) throw new AunThreadError("INVALID_STATE", "本机会话目录结构无效");
+        return result.sessions as ThreadBinding[];
+      } } : {}),
+      send: async (aid, peer, payload) => {
+        const sent = await this.callAunWithRecovery(aid, { to: peer, payload, encrypt: true }) as { status?: string } | undefined;
+        if (!sent?.status || !successfulSendStatuses.has(sent.status)) throw new AunThreadError("SEND_FAILED", "话题事件尚未取得投递确认");
+      },
+      retired: record => {
+        const source = JSON.stringify([record.self, record.peer, isTopicId(record.threadId) ? record.threadId : ""]);
+        if (this.pendingThreadSessions.get(source) !== record.sessionId) return;
+        this.pendingMessages.delete(source);
+        this.pendingThreadSessions.delete(source);
+        this.queueCancellations.get(source)?.abort(new Error("话题已删除"));
+        this.queueCancellations.delete(source);
+      },
+    });
     try { this.ownedProfiles = await OwnedProfileSync.open(join(context.dataDir, "owned-profiles.json"), (ownerAid, event) => this.refreshOwnedProfile(ownerAid, event)); }
     catch (error) { context.logger.error("Owner 资料同步账本不可读，已停用资料同步；普通聊天仍可用", { error: safeError(error) }); }
     for (const [method, path, handler] of [
@@ -615,6 +643,17 @@ export class AunPlugin implements Plugin {
       baseagent: aid => this.bindings[aid],
       runtime: aid => this.runtimeMenuSnapshot(aid),
       ability: (aid, ownerAid, request, authorized) => this.handleAbilityApprovalMenu(aid, ownerAid, request, authorized),
+      thread: async (aid, ownerAid, request, operationKey, authorized) => {
+        const target = this.bindings[aid], bindingTime = this.bindingTimes[aid];
+        const guard = async () => {
+          if (!authorized() || !this.acceptingMessages || this.bindings[aid] !== target || this.bindingTimes[aid] !== bindingTime
+            || await this.threadOwner(aid) !== ownerAid) throw new AunThreadError("NOT_ALLOWED", "话题操作期间身份归属或关联发生变化");
+        };
+        await guard();
+        const result = await threadMenu(this.threads!, request, { self: aid, peer: ownerAid,
+          ...(typeof request.thread_id === "string" ? { threadId: request.thread_id } : {}) }, { key: operationKey || undefined, guard });
+        await guard(); return result;
+      },
       log: (message, fields) => context.logger.info(message, fields),
       owner: async aid => {
         try {
@@ -786,6 +825,8 @@ export class AunPlugin implements Plugin {
     await Promise.allSettled(this.inboundMessages);
     await Promise.allSettled(this.pendingMessages.values());
     this.menu = undefined;
+    this.threads?.runtime.close();
+    this.threads = undefined;
     for (const { client } of this.clients.values()) await client.close();
     this.clients.clear();
     await this.store?.close();
@@ -1389,18 +1430,30 @@ export class AunPlugin implements Plugin {
       }
       const command = input.argv[0];
       const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
-      if (["fs", "directory", "repair-owner", "repair-old-aids", "agentmd"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 文件、名片、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      if (["fs", "directory", "repair-owner", "repair-old-aids", "agentmd", "thread"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 文件、话题、名片、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = await this.executeCommand(input.argv, controller.signal);
       const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
       this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
     } catch (error) {
-      const failure = error instanceof AunCommandError ? error : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code, ...(error.sdkCode === undefined ? {} : { sdkCode: error.sdkCode }) }) : new AunCommandError(safeError(error), 502);
+      const failure = error instanceof AunCommandError ? error : error instanceof AunThreadError ? new AunCommandError(error.message, 400, { code: error.code }) : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code, ...(error.sdkCode === undefined ? {} : { sdkCode: error.sdkCode }) }) : new AunCommandError(safeError(error), 502);
       this.commandResult(response, failure.statusCode, false, failure.message, failure.data);
     } finally { if (typeof response.off === "function") response.off("close", onClose); }
   };
 
   private async executeCommand(argv: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
     const [command, ...args] = argv;
+    if (command === "thread") {
+      if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_THREAD_USAGE };
+      const parsed = parseThreadCommand(args);
+      const self = String(parsed.options.self || (this.clients.size === 1 ? [...this.clients.keys()][0] : ""));
+      const target = this.bindings[self], bindingTime = this.bindingTimes[self];
+      if (!this.threads || !target || !this.clients.has(self)) throw new AunThreadError("INVALID_ARGUMENT", "需要 --self 指定当前已连接且关联的本端 AID");
+      const data = await this.threads.execute(args, { self }, false, { guard: () => {
+        signal?.throwIfAborted();
+        if (!this.acceptingMessages || this.bindings[self] !== target || this.bindingTimes[self] !== bindingTime) throw new AunThreadError("NOT_ALLOWED", "AUN 身份关联已变更");
+      } });
+      return { message: JSON.stringify(data, null, 2), data };
+    }
     if (command === "agentmd") {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: cliCommands.find(item => item.name === "agentmd")!.usage };
       const [verb, aid, ...values] = args;
@@ -1701,7 +1754,7 @@ export class AunPlugin implements Plugin {
       model, effort: "由客户端管理（未上报推理强度）", source: configured ? "agent" : "client" };
   }
 
-  private async controlPayload(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown): Promise<Record<string, unknown>> {
+  private async controlPayload(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown, maxBytes = 65536): Promise<Record<string, unknown>> {
     const base = this.controlUrl();
     let response: Response;
     try {
@@ -1714,7 +1767,7 @@ export class AunPlugin implements Plugin {
       });
     } catch (error) { throw new AunCommandError(`本机控制 API 请求失败：${safeError(error)}`, 502); }
     let raw: string;
-    try { raw = await readResponse(response, 65536); }
+    try { raw = await readResponse(response, maxBytes); }
     catch (error) {
       if (error instanceof AunCommandError) throw error;
       throw new AunCommandError(`本机控制 API 响应读取失败：${safeError(error)}`, 502);
@@ -1842,6 +1895,19 @@ export class AunPlugin implements Plugin {
       if (this.revokingAbilityAids.has(aid)) { this.context?.logger.warn("AUN 身份正在撤销能力索引，能力调用已阻止", { aid, traceId: inboundId, stage: "撤销保护" }); return; }
       await this.onAbilityMessage(payload, aid); return;
     }
+    if (raw && this.threads && (body?.type === "topic-renamed" || body?.type === "event" && body.event === "topic.renamed")) {
+      try {
+        if (!sender || !this.directThreadMessage(raw, aid, sender) || !await this.menu?.allowsChat(aid, sender)) return;
+        const data = body.type === "topic-renamed" ? body : body.data as Record<string, unknown> | undefined;
+        const ref = body.thread_id ?? body.threadId;
+        const name = body.type === "topic-renamed" ? data?.topicName : data?.name;
+        const version = body.type === "topic-renamed" ? data?.nameUpdatedAt : data?.name_updated_at;
+        if (typeof ref !== "string" || typeof name !== "string" || typeof version !== "number"
+          || body.threadId !== undefined && body.threadId !== ref || body.type === "event" && data?.schema_version !== 1) return;
+        await this.threads.inboundRename({ self: aid, peer: sender }, ref, name, version);
+      } catch (error) { this.context?.logger.warn("AUN 话题改名事件未应用", { aid, code: error instanceof AunThreadError ? error.code : "INTERNAL_ERROR" }); }
+      return;
+    }
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
     if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
@@ -1851,8 +1917,12 @@ export class AunPlugin implements Plugin {
       await this.menu.requestChatAccess(aid, raw!);
       return;
     }
+    if (raw && await this.onThreadText(raw, message, aid)) return;
+    if (message.threadId?.startsWith("main:") && raw && this.directThreadMessage(raw, aid, message.peerId)) {
+      try { message.threadId = wireThread(aid, message.peerId, message.threadId); }
+      catch { await this.sendText(aid, message.peerId, "INVALID_THREAD_REF：主话题与当前关系不匹配", undefined, true); return; }
+    }
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
-    const pending = this.pendingMessages.get(sourceKey);
     const personal = agentPlugin === "personal-assistant";
     const cancelPending = personal ? () => {
       const controller = this.queueCancellations.get(sourceKey);
@@ -1860,9 +1930,10 @@ export class AunPlugin implements Plugin {
       controller?.abort(new Error("个人助理请求已停止"));
       if (this.queueCancellations.get(sourceKey) === controller) this.queueCancellations.delete(sourceKey);
       this.pendingMessages.delete(sourceKey);
+      this.pendingThreadSessions.delete(sourceKey);
       return busy;
     } : undefined;
-    if (!personal && pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
+    if (!personal && this.pendingMessages.has(sourceKey) && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
       try { await this.sendText(aid, message.peerId, "新建会话失败：当前会话正在执行任务，请等待完成后再新建会话", message.threadId); }
       catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
       return;
@@ -1871,13 +1942,35 @@ export class AunPlugin implements Plugin {
       await this.processMessage(message, aid, agentPlugin, inboundId, undefined, cancelPending);
       return;
     }
+    let topic: ThreadRecord | undefined;
+    let lease: import("./thread-runtime").ThreadLease | undefined;
+    if (raw && this.threads && this.directThreadMessage(raw, aid, message.peerId)
+      && (!message.threadId || isTopicId(message.threadId) || message.threadId.startsWith("main:"))) {
+      try {
+        message.threadId = wireThread(aid, message.peerId, message.threadId);
+        topic = await this.threads.register({ self: aid, peer: message.peerId, threadId: message.threadId }, {
+          name: message.topicName, status: message.topicStatus,
+          message: { msgId: message.messageId || inboundId, dir: "in", from: message.peerId, to: aid,
+            timestamp: Date.now(), time: new Date().toISOString(), msgType: message.attachments?.length ? "attachment" : "text", content: message.text },
+        }, { guard: () => {
+          if (!this.acceptingMessages || this.bindings[aid] !== agentPlugin) throw new AunThreadError("NOT_ALLOWED", "接收期间 AUN 身份关联已变更");
+        } });
+        if (topic.deleted) return;
+        lease = this.threads.runtime.begin(topic);
+      } catch (error) {
+        await this.sendText(aid, message.peerId, `话题接收失败：${error instanceof AunThreadError ? `${error.code}：${error.message}` : "无法保存话题"}`, message.threadId, true);
+        return;
+      }
+    }
+    const pending = this.pendingMessages.get(sourceKey);
     const cancellation = personal ? this.queueCancellations.get(sourceKey) ?? new AbortController() : undefined;
     if (cancellation) this.queueCancellations.set(sourceKey, cancellation);
+    const executionSignal = lease ? AbortSignal.any([lease.signal, ...(cancellation ? [cancellation.signal] : [])]) : cancellation?.signal;
     const queuedAt = Date.now();
     const notices = new Set<Promise<void>>();
     let queueTimer: ReturnType<typeof setInterval> | undefined;
     const reportQueue = (started = false) => {
-      if (cancellation?.signal.aborted) return;
+      if (executionSignal?.aborted) return;
       if (!started && notices.size) return;
       const elapsedSeconds = Math.floor((Date.now() - queuedAt) / 1000);
       const stage = started ? "结束会话排队" : "等待同会话前序任务";
@@ -1898,33 +1991,71 @@ export class AunPlugin implements Plugin {
         .finally(() => { notices.delete(notice); });
       notices.add(notice);
     };
-    const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), cancellation?.signal).then(async () => {
+    const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal).then(async () => {
       clearInterval(queueTimer);
-      cancellation?.signal.throwIfAborted();
+      executionSignal?.throwIfAborted();
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
-      cancellation?.signal.throwIfAborted();
+      executionSignal?.throwIfAborted();
       if (pending) reportQueue(true);
       const isPrivate = !raw?.group_id && !raw?.group_aid && raw?.chat_type !== "group" && !envelope?.group_id && !envelope?.group_aid && envelope?.chat_type !== "group" && aidPattern.test(message.peerId);
-      if (isPrivate) this.activeRuntimeSources.add(sourceKey);
-      try { return await this.processMessage(message, aid, agentPlugin, inboundId, cancellation?.signal, cancelPending); }
-      finally { if (isPrivate) this.activeRuntimeSources.delete(sourceKey); }
+      const activeSourceKey = topic ? JSON.stringify([aid, message.peerId, topic.sessionId]) : sourceKey;
+      if (isPrivate) this.activeRuntimeSources.add(activeSourceKey);
+      try { return await this.processMessage(message, aid, agentPlugin, inboundId, executionSignal, cancelPending, topic); }
+      finally { if (isPrivate) this.activeRuntimeSources.delete(activeSourceKey); }
     });
     this.pendingMessages.set(sourceKey, current);
+    if (topic) this.pendingThreadSessions.set(sourceKey, topic.sessionId);
     if (pending) {
       reportQueue();
       queueTimer = setInterval(reportQueue, 60_000);
       queueTimer.unref();
     }
     try { await current; }
-    catch (error) { if (!cancellation?.signal.aborted) throw error; }
+    catch (error) { if (!executionSignal?.aborted) throw error; }
     finally {
+      lease?.finish();
       clearInterval(queueTimer);
       if (this.pendingMessages.get(sourceKey) === current) {
         this.pendingMessages.delete(sourceKey);
+        this.pendingThreadSessions.delete(sourceKey);
         if (this.queueCancellations.get(sourceKey) === cancellation) this.queueCancellations.delete(sourceKey);
       }
       await Promise.allSettled(notices);
     }
+  }
+
+  private directThreadMessage(raw: Record<string, any>, aid: string, peer: string): boolean {
+    return raw.encrypted === true && raw.from === peer && raw.to === aid && isTopicAid(peer)
+      && [raw, raw.payload, raw.envelope].every(value => !value || typeof value !== "object"
+        || !value.group_id && !value.group_aid && (!value.chat_type || ["private", "direct", "p2p", "dm"].includes(value.chat_type)))
+      && (!raw.envelope?.from || raw.envelope.from === peer) && (!raw.envelope?.to || raw.envelope.to === aid);
+  }
+
+  private async threadOwner(aid: string): Promise<string> {
+    const client = this.clients.get(aid)?.client;
+    if (!client || !this.store) return "";
+    const snapshot = await readAunOwnership(this.store, client, aid);
+    return snapshot.ownership.status === "consensus" ? snapshot.ownership.owner_aid ?? "" : "";
+  }
+
+  private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
+    if (!/^(?:\/thread|ec[ \t]+thread|mab[ \t]+aun[ \t]+thread)(?:\s|$)/.test(message.text.trim())) return false;
+    try {
+      if (!this.threads || !this.directThreadMessage(raw, aid, message.peerId) || message.attachments?.length || message.attachmentError) throw new AunThreadError("NOT_ALLOWED", "话题命令需要直接加密文本私信");
+      const owner = await this.threadOwner(aid), target = this.bindings[aid], bindingTime = this.bindingTimes[aid];
+      if (owner !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "当前话题管理命令需要已确认 Owner");
+      const data = await this.threads.execute(threadTextArgv(message.text)!, { self: aid, peer: message.peerId, threadId: message.threadId }, false, {
+        key: message.messageId ? JSON.stringify([aid, owner, target, bindingTime, "thread-text", message.messageId]) : undefined,
+        guard: async () => {
+          if (!this.acceptingMessages || this.bindings[aid] !== target || this.bindingTimes[aid] !== bindingTime || await this.threadOwner(aid) !== owner) throw new AunThreadError("NOT_ALLOWED", "话题命令期间身份归属或关联发生变化");
+        },
+      });
+      await this.sendText(aid, message.peerId, JSON.stringify(data, null, 2), message.threadId, true);
+    } catch (error) {
+      if (this.directThreadMessage(raw, aid, message.peerId)) await this.sendText(aid, message.peerId,
+        `话题命令失败：${error instanceof AunThreadError ? `${error.code}：${error.message}` : "请检查后重试"}`, message.threadId, true);
+    }
+    return true;
   }
 
   private async onFsMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {
@@ -2201,7 +2332,7 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, signal?: AbortSignal, cancelPending?: () => boolean): Promise<void> {
+  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, signal?: AbortSignal, cancelPending?: () => boolean, topic?: ThreadRecord): Promise<void> {
     if (signal?.aborted) return;
     let deliveryFailed = false;
     let failureText: string | undefined;
@@ -2229,15 +2360,17 @@ export class AunPlugin implements Plugin {
       try { await this.sendText(aid, message.peerId, `附件接收失败：下载入站附件失败：${safeError(errorDetails(error))}`, message.threadId); } catch { /* 尽力反馈 */ }
       return;
     }
+    const messageSignal = signal;
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: message.text, threadId: message.threadId,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: message.text, threadId: topic?.runtimeThreadId ?? message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {
+        messageSignal?.throwIfAborted();
         signal?.throwIfAborted();
         if (!text.trim()) return;
         try {
-          await this.sendText(aid, message.peerId, text, message.threadId, false, "markdown");
+          await this.sendText(aid, message.peerId, text, message.threadId, false, "markdown", topic);
           this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
         } catch (error) {
           deliveryFailed = true;
@@ -2247,6 +2380,8 @@ export class AunPlugin implements Plugin {
         }
       },
       replyAttachments: async (items, text, signal) => {
+        messageSignal?.throwIfAborted();
+        signal = messageSignal ? AbortSignal.any([messageSignal, ...(signal ? [signal] : [])]) : signal;
         signal?.throwIfAborted();
         if (!items.length) return;
         let sent = 0;
@@ -2282,6 +2417,7 @@ export class AunPlugin implements Plugin {
             // message.send 失败时可能已送达，不自动重试或降级明文，避免重复发送和泄露引用。
             const sendResult = await this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true }) as { status?: unknown } | undefined;
             if (typeof sendResult?.status !== "string" || !successfulSendStatuses.has(sendResult.status)) throw new Error(`AUN 附件发送状态未确认：${sendResult?.status === undefined ? "未返回状态" : String(sendResult.status)}`);
+            if (topic) await this.recordThreadSend(topic, sendResult, kind, items.filter(item => item.kind === kind).map(item => item.filename).join("、"));
             this.context?.logger.info("AUN 附件消息已发送", { ...trace, stage: "发送附件消息", kind, count: group.length });
             sending = false;
             sent++;
@@ -2291,6 +2427,7 @@ export class AunPlugin implements Plugin {
                 const { attachments: _attachments, ...caption } = payload;
                 const result = await this.callAunWithRecovery(aid, { to: message.peerId, payload: { ...caption, type: "text", text: payloadText, format: "markdown" }, encrypt: true }) as { status?: unknown } | undefined;
                 if (typeof result?.status !== "string" || !successfulSendStatuses.has(result.status)) throw new Error(`AUN 附件正文发送状态未确认：${result?.status === undefined ? "未返回状态" : String(result.status)}`);
+                if (topic) await this.recordThreadSend(topic, result, "text", payloadText);
                 this.context?.logger.info("AUN 附件正文已发送", { ...trace, stage: "发送附件正文" });
               } catch (error) {
                 throw new AgentOperationError("AUN_ATTACHMENT_CAPTION_SEND_FAILED", "附件已发送，发送 AUN 附件正文（结果未确认，不自动重发）", error);
@@ -2311,6 +2448,7 @@ export class AunPlugin implements Plugin {
     };
     const taskId = message.messageId || inboundId;
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string) => {
+      if (messageSignal?.aborted && topic) return;
       if (!client?.notify) return;
       const params = {
         type: "task.status", status, task_id: taskId, session_id: taskId,
@@ -2352,15 +2490,24 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown"): Promise<void> {
+  private async recordThreadSend(topic: ThreadRecord, receipt: unknown, type: string, content: string): Promise<void> {
+    const result = receipt as { status?: string; message_id?: string } | undefined;
+    if (!result?.status || !successfulSendStatuses.has(result.status)) throw new AunThreadError("SEND_FAILED", "话题回复投递状态未确认");
+    await this.threads?.append(topic, { msgId: result.message_id || `local-${randomUUID()}`, dir: "out", from: topic.self, to: topic.peer,
+      timestamp: Date.now(), time: new Date().toISOString(), msgType: type, content });
+  }
+
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown", topic?: ThreadRecord): Promise<void> {
     const payload: Record<string, unknown> = { type: "text", text, ...(format ? { format } : {}) };
     if (threadId) payload.thread_id = threadId;
     const params = { to: peerId, payload, encrypt: true };
-    try { await this.callAunWithRecovery(aid, params); }
+    let result: unknown;
+    try { result = await this.callAunWithRecovery(aid, params); }
     catch (error) {
       if (encryptedOnly || !this.isE2eeError(error)) throw error;
-      await this.callAunWithRecovery(aid, { ...params, encrypt: false });
+      result = await this.callAunWithRecovery(aid, { ...params, encrypt: false });
     }
+    if (topic) await this.recordThreadSend(topic, result, "text", text);
   }
 
   private async callAunWithRecovery(aid: string, params: Record<string, unknown>): Promise<unknown> {
