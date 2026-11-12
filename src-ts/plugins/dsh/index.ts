@@ -16,7 +16,7 @@ import { DshTaskAbilities } from "./task-abilities";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.38",
+  version: "1.0.39",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",

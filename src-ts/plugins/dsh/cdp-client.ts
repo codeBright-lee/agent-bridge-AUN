@@ -45,7 +45,14 @@ const stateExpression = `JSON.stringify((() => {
   const transcript = [...(content?.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])') || [])].map(node => node.getAttribute('data-chat-flow-kind') === 'user' ? node.querySelector('[data-slot="conversation.user.text.node"]')?.innerText.trim() || '' : node.innerText.trim()).filter(Boolean).join('\\n\\n');
   const progress = [...(content?.querySelectorAll('[data-chat-flow-kind="assistant-step"]') || [])].map(node => node.innerText.trim()).filter(Boolean).join('\\n\\n');
   const labels = button => [button.getAttribute('aria-label'), button.title, button.innerText].filter(Boolean).join(' ').trim();
-  const busy = [...document.querySelectorAll('button,[role="button"]')].some(button => /停止|stop|interrupt/i.test(labels(button)) && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
+  // 历史中的“已停止”和隐藏按钮不是当前任务的停止入口。
+  const busy = [...document.querySelectorAll('button,[role="button"]')].some(button => {
+    const names = [button.getAttribute('aria-label'), button.title, button.innerText].filter(Boolean).map(text => text.trim());
+    const visible = button.getClientRects().length > 0 && !button.closest('[hidden],[inert],[aria-hidden="true"]')
+      && getComputedStyle(button).visibility !== 'hidden' && getComputedStyle(button).visibility !== 'collapse';
+    return visible && names.some(text => /^(?:停止(?:生成|回复|响应|任务|执行)?|中断(?:生成|回复|任务|执行)?|stop(?: generating| generation| response| task)?|interrupt)$/i.test(text))
+      && !button.disabled && button.getAttribute('aria-disabled') !== 'true';
+  });
   const pending = document.querySelector('[data-composer-seat] [role="group"][aria-label*="Pending attachments"], [data-composer-seat] [role="group"][aria-label*="待发送附件"]');
   const pendingAttachments = [...(pending?.querySelectorAll('[title],[alt]') || []), ...(editor?.querySelectorAll('[data-composer-chip="reference"] [title]') || [])].flatMap(item => [item.getAttribute('title'), item.getAttribute('alt')]).filter(Boolean);
   const send = [...document.querySelectorAll('[data-composer-seat] button')].find(button => /^(发送消息|Send message)$/i.test(labels(button)));
@@ -180,31 +187,7 @@ export class DshCdpClient implements DshDesktopClient {
 
   async createSession(forceNew = false): Promise<string> {
     const current = await this.state();
-    // 本轮回复未结束时先等它自然收尾，而不是直接拒绝：用户此时要求新建会话，
-    // 意图是「等这条回复完再开新会话」，直接报错会让请求无从完成。
-    let before = current;
-    if (current.busy) {
-      const previous = current;
-      let stableSamples = 0;
-      let previousSignature = "";
-      before = await this.waitForState(
-        state => {
-          // 仍在生成，或会话与轮次都没有前进，都视为还没结束。
-
-          if (state.busy || (state.sessionId === previous.sessionId && state.turnCount <= previous.turnCount)) {
-            stableSamples = 0;
-            return false;
-          }
-          // 轮次结束后再要求连续多次采样一致，避免把收尾动画当成最终状态。
-          const signature = `${state.sessionId}:${state.turnCount}:${state.conversationText}:${state.progressText}`;
-          stableSamples = signature === previousSignature ? stableSamples + 1 : 1;
-          previousSignature = signature;
-          return stableSamples >= 5;
-        },
-        "DSH 当前回复未完成，等待超时，未新建会话",
-        this.timeoutMs,
-      );
-    }
+    const before = await this.waitUntilIdle(current, "新建会话");
     this.assertIdle(before, "新建会话");
     if (!forceNew && before.blank && before.turnCount === 0 && !before.editorText && !before.pendingAttachments.length) return before.sessionId;
     // DSH 的新建入口会复用同工作区的空白页，不能借此接管其他通道。
@@ -228,11 +211,11 @@ export class DshCdpClient implements DshDesktopClient {
     if (!sessionId.trim()) throw new Error("DSH 会话标识不能为空");
     const before = await this.state();
     if (before.sessionId === sessionId) return;
-    this.assertIdle(before, "切换会话");
+    await this.waitUntilIdle(before, "切换会话", sessionId);
     const deadline = Date.now() + this.connectionTimeoutMs;
     let expanded = false;
     while (Date.now() < deadline) {
-      const state = await this.state();
+      const state = await this.waitUntilIdle(await this.state(), "切换会话", sessionId);
       if (state.sessionId === sessionId) return;
       this.assertIdle(state, "切换会话");
       const clicked = await this.evaluate(`(() => {
@@ -387,6 +370,30 @@ export class DshCdpClient implements DshDesktopClient {
   private assertIdle(state: PageState, action: string): void {
     if (state.busy) throw new Error(`DSH 正在生成回复，不能${action}`);
     if (state.editorText || state.pendingAttachments.length) throw new Error(`DSH 输入框有未发送内容或附件，不能${action}`);
+  }
+
+  private async waitUntilIdle(initial: PageState, action: string, target?: string): Promise<PageState> {
+    if (initial.editorText || initial.pendingAttachments.length) this.assertIdle({ ...initial, busy: false }, action);
+    if (!initial.busy) return initial;
+    let stable = 0;
+    let signature = "";
+    let latest = initial;
+    try {
+      return await this.waitForState(state => {
+        latest = state;
+        if (state.editorText || state.pendingAttachments.length) this.assertIdle({ ...state, busy: false }, action);
+        if (state.busy) { stable = 0; signature = ""; return false; }
+        // 轮次可能在生成开始时已计数；结束以停止入口消失且内容连续稳定为准。
+        const next = JSON.stringify([state.sessionId, state.turnCount, state.conversationText, state.progressText]);
+        stable = next === signature ? stable + 1 : 1;
+        signature = next;
+        return stable >= 5;
+      }, `DSH 当前回复未完成，等待超时，未${action}`, this.timeoutMs);
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("等待超时")) throw error;
+      // 只输出状态及 ID，不把会话正文或草稿写入错误日志。
+      throw new Error(`${error.message}（当前会话 ${latest.sessionId}；目标 ${target ?? "新会话"}；busy=${latest.busy}；turnCount=${latest.turnCount}）`, { cause: error });
+    }
   }
 
   private async state(): Promise<PageState> {

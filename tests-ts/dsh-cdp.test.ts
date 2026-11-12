@@ -527,11 +527,82 @@ test("DSH CDP 点击侧栏 treeitem 恢复已有会话，并保护当前草稿�
     assert.equal(await client.activeSession(), "dsh-session-1");
     socket!.state.editorText = "";
     socket!.state.busy = true;
-    await assert.rejects(client.activateSession("dsh-session-2"), /正在生成回复/);
+    await assert.rejects(client.activateSession("dsh-session-2"), /等待超时.*未切换会话.*busy=true/);
     socket!.state.busy = false;
     await client.activateSession("dsh-session-2");
     assert.equal(await client.activeSession(), "dsh-session-2");
     await assert.rejects(client.activateSession("不存在的会话"), /未找到可切换的会话/);
+  } finally { client.close(); }
+});
+
+test("DSH 切换等待生成结束，轮数已计入时仍可恢复目标会话且不发送消息", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 3_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  await client.connect();
+  socket.state.busy = true;
+  const switching = client.activateSession("dsh-session-2");
+  const timer = setTimeout(() => { socket.state.busy = false; }, 100);
+  try {
+    await switching;
+    assert.equal(await client.activeSession(), "dsh-session-2");
+    assert.equal(socket.state.turnCount, 1);
+    assert.equal(socket.sent.some(item => item.method.startsWith("Input.")), false);
+  } finally { clearTimeout(timer); client.close(); }
+});
+
+test("DSH 新建等待结束不要求轮数再次增加，等待中出现草稿时不点击", async () => {
+  for (const draft of [false, true]) {
+    let socket!: FakeWebSocket;
+    const client = new DshCdpClient({
+      timeoutMs: 3_000,
+      fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+      webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+    });
+    await client.connect();
+    socket.state.busy = true;
+    const created = client.createSession();
+    const timer = setTimeout(() => { socket.state.busy = false; if (draft) socket.state.editorText = "用户草稿"; }, 100);
+    try {
+      if (draft) {
+        await assert.rejects(created, /未发送内容或附件/);
+        assert.equal(await client.activeSession(), "dsh-session-1");
+        assert.equal(socket.state.editorText, "用户草稿");
+      } else assert.equal(await created, "dsh-session-2");
+    } finally { clearTimeout(timer); client.close(); }
+  }
+});
+
+test("DSH 实际页面状态表达式排除已停止、隐藏及禁用按钮，识别有效停止入口", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket,
+  });
+  await client.connect();
+  const expression = String(socket.sent.find(item => item.method === "Runtime.evaluate")!.params.expression);
+  const button = (label: string, options: { hidden?: boolean; ancestorHidden?: boolean; disabled?: boolean; ariaDisabled?: boolean; visibility?: string } = {}) => ({
+    title: "", innerText: label, disabled: Boolean(options.disabled),
+    getAttribute: (key: string) => key === "aria-label" ? label : key === "aria-disabled" ? String(Boolean(options.ariaDisabled)) : null,
+    getClientRects: () => options.hidden ? [] : [{}],
+    closest: () => options.ancestorHidden ? {} : null,
+    visibility: options.visibility ?? "visible",
+  });
+  function busy(buttons: ReturnType<typeof button>[]) {
+    const document = {
+      querySelector: () => null,
+      querySelectorAll: (selector: string) => selector === 'button,[role="button"]' ? buttons : [],
+    };
+    return JSON.parse(Function("document", "getComputedStyle", `return ${expression}`)(document, (node: ReturnType<typeof button>) => ({ visibility: node.visibility }))).busy;
+  }
+  try {
+    assert.equal(busy([button("已停止"), button("停止", { hidden: true }), button("Stop", { ancestorHidden: true }), button("停止", { disabled: true }), button("停止", { ariaDisabled: true }), button("停止", { visibility: "hidden" })]), false);
+    assert.equal(busy([button("停止生成")]), true);
+    assert.equal(busy([button("Stop generating")]), true);
+    assert.equal(busy([button("Interrupt")]), true);
   } finally { client.close(); }
 });
 
