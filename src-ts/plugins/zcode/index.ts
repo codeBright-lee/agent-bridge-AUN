@@ -77,7 +77,8 @@ export class ZcodePlugin {
       };
     }
     this.delegate = new WorkbuddyPlugin({ client, expertSelection: false, replyTimeoutLimitMs: Infinity });
-    await this.delegate.activate({ ...context, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
+    // 内部复用 WorkBuddy 适配器时，不能继承宿主注入的 WorkBuddy 端口。
+    await this.delegate.activate({ ...context, runtime: { ...context.runtime, ports: { ...context.runtime?.ports, workbuddy: activePort } }, config: { ...context.config, transport: "cdp", cdpPort: activePort, autoStart: false, dailyPoints: false } });
     this.active = true;
   }
 
