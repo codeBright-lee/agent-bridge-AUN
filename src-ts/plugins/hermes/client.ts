@@ -66,7 +66,8 @@ class PythonHermesTransport implements HermesTransport {
   }
 
   async connect(): Promise<void> {
-    await this.run({ op: "health" });
+    // 官方冷启动预算为 60 秒，另留依赖加载、鉴权和首次 RPC 的时间。
+    await this.run({ op: "health" }, undefined, 120_000);
     this.connectedState = true;
   }
 
@@ -129,7 +130,11 @@ class PythonHermesTransport implements HermesTransport {
         const cancel = () => { child.kill(); finish(new Error("Hermes 已停止等待，桌面任务可能仍在运行，请在桌面检查")); };
         const abort = cancel;
         this.pending.add(cancel);
-        const timer = setTimeout(() => { child.kill(); finish(new Error("Hermes Gateway 等待超时，桌面任务可能仍在运行，请在桌面检查")); }, Math.max(1_000, timeoutMs));
+        const timer = setTimeout(() => {
+          child.kill();
+          const submitted = payload.op === "complete" || payload.op === "completeSelected";
+          finish(new Error(submitted ? "Hermes Gateway 等待超时，桌面任务可能仍在运行，请在桌面检查" : "Hermes Gateway 连接或会话操作等待超时，未提交任务；请检查官方 Gateway 状态"));
+        }, Math.max(1_000, timeoutMs));
         signal?.addEventListener("abort", abort, { once: true });
         child.stdout.setEncoding("utf8");
         child.stdout.on("data", chunk => { stdout += String(chunk); if (stdout.length > 8 * 1024 * 1024) cancel(); });

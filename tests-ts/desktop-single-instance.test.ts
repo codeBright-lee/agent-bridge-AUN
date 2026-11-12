@@ -24,16 +24,17 @@ const cases = [
 ];
 
 for (const entry of cases) {
-  for (const mode of ["connected", "restart", "occupied", "unknown-owner", "disabled", "cleanup-failed"] as const) {
-    const labels = { connected: "保留已连接实例并清理重复桌面", restart: "先清理旧实例再使用新端口启动", occupied: "端口返回无关服务错误时清理旧实例并换端口启动", "unknown-owner": "端口归属不明时不重启有效桌面", disabled: "禁用自动启动时不清理桌面", "cleanup-failed": "旧实例清理失败时不再启动第二个桌面" };
+  for (const mode of ["connected", "restart", "nested", "occupied", "unknown-owner", "disabled", "cleanup-failed"] as const) {
+    const labels = { connected: "保留已连接实例并清理重复桌面", restart: "先清理旧实例再使用新端口启动", nested: "识别三层拒绝连接并使用实际分配端口启动", occupied: "端口返回无关服务错误时清理旧实例并换端口启动", "unknown-owner": "端口归属不明时不重启有效桌面", disabled: "禁用自动启动时不清理桌面", "cleanup-failed": "旧实例清理失败时不再启动第二个桌面" };
     test(`${entry.name}${labels[mode]}`, async t => {
       const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
       const dataDir = await mkdtemp(join(tmpdir(), "desktop-single-instance-"));
       await mkdir(join(dataDir, "desktop-profile"));
       await writeFile(join(dataDir, "desktop-profile", "Local State"), "保留原有登录状态");
       const calls: unknown[][] = [];
-      let connected = mode !== "restart" && mode !== "occupied" && mode !== "cleanup-failed";
+      let connected = mode !== "restart" && mode !== "nested" && mode !== "occupied" && mode !== "cleanup-failed";
       t.mock.method(entry.client, "connect", async () => {
+        if (!connected && mode === "nested") throw new Error("CDP 连接失败", { cause: new TypeError("fetch failed", { cause: Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" }) }) });
         if (!connected && mode === "occupied") throw new Error(`${entry.name === "豆包" ? "豆包" : entry.name === "ZCode" ? "ZCode" : entry.name} CDP /json HTTP 404`);
         if (!connected) throw Object.assign(new Error("端口拒绝连接"), { code: "ECONNREFUSED" });
       });
@@ -66,7 +67,7 @@ for (const entry of cases) {
         const activation = plugin.activate({ config: { executablePath: process.execPath, cdpPort: 19398, localCdpPort: 19398, dailyPoints: false, transport: "cdp", autoStart: mode !== "disabled" }, dataDir, logger: { info() {}, warn() {}, error() {} } } as any);
         if (mode === "unknown-owner" || mode === "cleanup-failed") await assert.rejects(activation, mode === "unknown-owner" ? /无法确认有效 CDP/ : /旧桌面无法退出/);
         else await activation;
-        if (mode === "restart" || mode === "occupied") {
+        if (mode === "restart" || mode === "nested" || mode === "occupied") {
           assert.deepEqual(calls.map(call => call[0]), ["prepare", "launch", "cleanup"]);
           assert.equal(calls[1][1], process.execPath);
           assert.ok((calls[1][2] as string[]).includes("--remote-debugging-port=19399"));

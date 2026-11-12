@@ -18,7 +18,7 @@
 
 ## 桌面升级后的连接恢复
 
-已在 WorkBuddy 5.9.3 验证现有 CDP 启动方式：保留显式 `--remote-debugging-port` 参数、`WORKBUDDY_REMOTE_DEBUGGING_PORT` 与插件独立用户目录。升级器重启的实例可能不再监听 CDP；安装路径未变也会断线。此时先确认桌面没有执行中的任务，再在后台使用 WorkBuddy 的“重启桌面”操作（控制接口 `POST /api/plugins/workbuddy/restart-desktop`），由插件重新带参数启动。操作会关闭同一用户、同一安装路径的 WorkBuddy 进程；普通连接失败不会自动关闭桌面或切换 CLI。
+已在 WorkBuddy 5.9.3 验证现有 CDP 启动方式：保留显式 `--remote-debugging-port` 参数、`WORKBUDDY_REMOTE_DEBUGGING_PORT` 与插件独立用户目录。收到新请求时若完整错误链确认 CDP 拒绝连接，Windows 插件重新启动桥接桌面，分配不同于失效端口的空闲端口，并同步启动参数、客户端和健康状态。实际端口保存在插件数据目录，插件重载后继续使用；修改首选端口后忽略旧记录。页面、协议错误和禁用自动启动时不执行该恢复。任务已提交后的结果读取仍遵守原有三次重连和不重发约束。后台“重启桌面”（`POST /api/plugins/workbuddy/restart-desktop`）仍可用于显式恢复，操作前需确认桌面无执行中任务。
 
 ## 远端任务 Ability
 
