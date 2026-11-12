@@ -1,0 +1,76 @@
+{
+  "sourceCommit": "4121e5ac9758cb0f2f24808bb4f5923818b8dd50",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-11T06:09:06.958Z",
+  "finishedAt": "2026-11-11T06:09:15.540Z",
+  "checks": [
+    "真实加密 token 签发",
+    "allowAllContacts 更新/查询/重复/冲突/恢复",
+    "allowInternalContacts 更新/查询/重复/冲突/恢复",
+    "allowExternalContacts 更新/查询/重复/冲突/恢复",
+    "不支持菜单隔离且未进入桌面任务"
+  ],
+  "ownership": {
+    "status": "consensus",
+    "owner_aid": "209530905.agentid.cn",
+    "cached": false
+  },
+  "initial": {
+    "$schema_version": 1,
+    "accessRevision": "legacy-dd6854fb781ede0db2327eb4d84666096d69fe5e1812d4e7985aa6c547130be3",
+    "policy": {
+      "allowAllContacts": true,
+      "allowExternalContacts": true,
+      "allowInternalContacts": true,
+      "allowedAids": [],
+      "deniedAids": [],
+      "requestLimit": {
+        "coolDown": 3600,
+        "maxTimes": 600
+      }
+    },
+    "self": "sdk31-246-100932.agentid.cn",
+    "view": "access"
+  },
+  "restored": {
+    "$schema_version": 1,
+    "accessRevision": "11c33023-5dc0-4c29-bf11-50fd2f95e92b",
+    "changed": true,
+    "policy": {
+      "allowAllContacts": true,
+      "allowExternalContacts": true,
+      "allowInternalContacts": true,
+      "allowedAids": [],
+      "deniedAids": [],
+      "requestLimit": {
+        "coolDown": 3600,
+        "maxTimes": 600
+      }
+    },
+    "resource": "allowExternalContacts",
+    "self": "sdk31-246-100932.agentid.cn"
+  },
+  "ok": true,
+  "inboundCount": 18,
+  "warningCount": 0,
+  "cleanupHealth": {
+    "status": "degraded",
+    "message": "已连接",
+    "details": {
+      "connected": false,
+      "aids": [],
+      "identities": [],
+      "bindings": {
+        "sdk31-246-100932.agentid.cn": "workbuddy"
+      },
+      "ownerWatchAids": [],
+      "ownedProfileSync": "unavailable"
+    }
+  },
+  "integrity": "sha512-PPP6Be/mZlhcWNRTWq9Jgu8WuWWhIstO3pKDcD98QP+Vf5oNHuIYndHeVhRmAzPiXbBQpV/9gogqqM2PCb0sqQ==",
+  "candidateFileSha256": {
+    "index.js": "201ec4d49c6bf6807f98228c6826949a5456a159a6fedd8b8f652c225fff316e",
+    "menu.js": "d1bd7f4f6b9cc22605ccd00a3c4a49345d7066f199bd6c9f6e4810e2c0c767ae"
+  }
+}

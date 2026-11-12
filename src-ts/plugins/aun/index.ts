@@ -28,6 +28,7 @@ import { AUN_DIRECTORY_USAGE, parseDirectoryCommand, queryOwnerDirectory } from 
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
+import { AunMenu } from "./menu";
 
 export interface AunSdk {
   AIDStore: new (options: Record<string, unknown>) => {
@@ -56,7 +57,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.54-test.20261110.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.55-test.20261111.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -150,6 +151,7 @@ export class AunPlugin implements Plugin {
   private readonly pendingMessages = new Map<string, Promise<void>>();
   private readonly inboundMessages = new Set<Promise<void>>();
   private acceptingMessages = false;
+  private menu?: AunMenu;
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
@@ -588,6 +590,28 @@ export class AunPlugin implements Plugin {
       context.logger.info("AUN 已自动解除 EvolCore 来源身份的旧关联，不再连接或接管该身份", { aid });
     }
     if (staleOwnerVerification || removedExternalIdentity) await this.persist();
+    this.menu = new AunMenu(context.dataDir, {
+      target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
+        ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
+      baseagent: aid => this.bindings[aid],
+      log: (message, fields) => context.logger.info(message, fields),
+      owner: async aid => {
+        try {
+          const client = this.clients.get(aid)?.client;
+          if (!client || !this.store) return "";
+          const snapshot = await readAunOwnership(this.store, client, aid);
+          return snapshot.ownership.status === "consensus" ? snapshot.ownership.owner_aid ?? "" : "";
+        } catch { return ""; }
+      },
+      directory: async (aid, ownerAid) => {
+        const client = this.ownerClients.get(ownerAid)?.client ?? this.clients.get(ownerAid)?.client ?? this.clients.get(aid)?.client;
+        if (!client?.storage) throw new Error("Owner 名录读取不可用");
+        return readOwnerDirectory(client.storage, ownerAid);
+      },
+      send: (aid, params) => this.callAunWithRecovery(aid, params),
+      allowFrom: () => typeof this.config.allow_from === "string" ? this.config.allow_from : undefined,
+    });
+    await this.menu.load();
     this.acceptingMessages = true;
     // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
     for (const aid of Object.keys(this.bindings)) {
@@ -734,6 +758,7 @@ export class AunPlugin implements Plugin {
     await this.abilityOperations?.interruptExecuting();
     await Promise.allSettled(this.inboundMessages);
     await Promise.allSettled(this.pendingMessages.values());
+    this.menu = undefined;
     for (const { client } of this.clients.values()) await client.close();
     this.clients.clear();
     await this.store?.close();
@@ -1665,6 +1690,7 @@ export class AunPlugin implements Plugin {
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
     const sender = typeof raw?.from === "string" ? raw.from : typeof envelope?.from === "string" ? envelope.from : undefined;
     const inboundText = typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
+    if (raw && await this.menu?.accept(aid, raw)) return;
     const inboundThreadId = typeof body?.thread_id === "string" ? body.thread_id : undefined;
     if (inboundText === "确认" && this.ownerProof.hasPendingConfirmation(aid)) {
       const ownerAid = this.abilityOwners[aid];
@@ -1719,6 +1745,10 @@ export class AunPlugin implements Plugin {
     if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
     if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
     if (await this.onFsMessage(raw!, message, aid)) return;
+    if (this.menu && !await this.menu.allowsChat(aid, message.peerId)) {
+      this.context?.logger.info("AUN 联系人准入策略已拒绝消息", { aid, peer: message.peerId });
+      return;
+    }
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
     const pending = this.pendingMessages.get(sourceKey);
     if (pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
@@ -1750,8 +1780,9 @@ export class AunPlugin implements Plugin {
         .finally(() => { notices.delete(notice); });
       notices.add(notice);
     };
-    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(() => {
+    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(async () => {
       clearInterval(queueTimer);
+      if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       if (pending) reportQueue(true);
       return this.processMessage(message, aid, agentPlugin, inboundId);
     });
