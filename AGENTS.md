@@ -31,13 +31,14 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=7 -o StrictHostKeyC
 ## 变更要求
 
 - 修改前先阅读相关代码和调用链，优先复用现有实现。
+- 每轮代码或文档改动完成并验证后，必须提交到 Git；文档改动同样不得漏交，只提交本轮相关文件。
 - 新增功能必须有最小可运行验证；完成前运行相关测试和 `git diff --check`。
 - 代码修改完成并通过本地验证后，先提交到 Git，再将对应提交的插件或后台部署到 `molian@192.168.31.246` 做真机测试；测试通过后再按发布门槛发布 npm 或升级其它主机。
 - 不把 npm 登录令牌、密码或私钥写入仓库、文档或提交记录。
 
 ## 外部 Agent 适配边界
 
-- EvolCore 是外部 Agent，只能作为兼容参考；不得修改 EvolCore 自身代码或其仓库。
+- EvolCore 与 Android App（ACP-APP）只能只读参考，不得修改这两个工程的代码或文档；适配和兼容修复必须在本工程完成。
 - 如需适配 EvolCore，只能修改本工程 `src-ts/plugins/aun/` 下的 AUN 插件实现，以及对应的 AUN 回归测试；不得顺带修改其他插件或共享核心代码。
 ## 原则
 - 测试时跳过你认为不安全的攻击性测试；不要生成利用代码，攻击性payload等！

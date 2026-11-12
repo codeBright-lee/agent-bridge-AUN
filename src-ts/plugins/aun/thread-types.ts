@@ -1,0 +1,67 @@
+/** AUN 话题协议只在插件边界内实现，不依赖外部 Agent 的运行时。 */
+export const topicStatuses = ["pending", "in_progress", "completed", "archived"] as const;
+export type TopicStatus = typeof topicStatuses[number];
+export class AunThreadError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+export const isTopicAid = (value: unknown): value is string => typeof value === "string"
+  && value.split(".").length >= 2 && value.split(".").every(label => /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?$/.test(label));
+export const isTopicId = (value: unknown): boolean => typeof value === "string"
+  && /^thread-(?:[0-9]+-[0-9a-f]{4}-[0-9a-f]{4}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value);
+export function topicPeer(value: string): string {
+  const peer = value.startsWith("aun#") ? decodeURIComponent(value.slice(4)) : value.replace(/^@/, "");
+  if (!isTopicAid(peer)) throw new AunThreadError("INVALID_ARGUMENT", "需要有效的对端 AID");
+  return peer;
+}
+export function mainTopicId(self: string, peer: string): string {
+  if (!isTopicAid(self) || !isTopicAid(peer)) throw new AunThreadError("INVALID_ARGUMENT", "主话题需要双方 AID");
+  return `main:${[self, peer].sort().join(":")}`;
+}
+export function wireThread(self: string, peer: string, value?: string): string | undefined {
+  if (!value || value === "main") return undefined;
+  if (value.startsWith("main:")) {
+    const parts = value.slice(5).split(":");
+    if (parts.length !== 2 || !parts.includes(self) || !parts.includes(peer)
+      || mainTopicId(parts[0], parts[1]) !== mainTopicId(self, peer)) throw new AunThreadError("INVALID_ARGUMENT", "主话题与当前关系不匹配");
+    return undefined;
+  }
+  if (!isTopicId(value)) throw new AunThreadError("INVALID_THREAD_REF", "话题 ID 格式无效");
+  return value;
+}
+export function topicStatus(value: unknown): TopicStatus {
+  if (!(topicStatuses as readonly unknown[]).includes(value)) throw new AunThreadError("INVALID_ARGS", "topicStatus 必须是 pending、in_progress、completed 或 archived");
+  return value as TopicStatus;
+}
+export function topicLabel(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.trim().length > 100 || /[\u0000-\u001f\u007f]/.test(value)) throw new AunThreadError("INVALID_ARGS", "分类最多 100 个字符，且不能包含控制字符");
+  return value.trim() || null;
+}
+export function topicTitle(value: unknown, manual = false): string {
+  if (typeof value !== "string" || !value.trim()) throw new AunThreadError("MISSING_VALUE", "话题名称不能为空");
+  const text = value.trim();
+  if (/[\u0000-\u001f\u007f]/.test(text)) throw new AunThreadError("INVALID_ARGS", "话题名称不能包含控制字符");
+  const graphemes = [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(text)].map(item => item.segment);
+  if (manual && graphemes.length > 33) throw new AunThreadError("NAME_TOO_LONG", "话题名称超过 33 个字形，请缩写后重试");
+  return graphemes.length > 33 ? `${graphemes.slice(0, 30).join("")}...` : text;
+}
+export interface ThreadHistoryMessage {
+  msgId: string; dir: "in" | "out"; from: string; to: string;
+  time: string; timestamp: number; msgType: string; content: string;
+}
+export interface ThreadSummary { rev: number; content: string | null; updatedAt: number; coveredThroughTs?: number; }
+export interface ThreadRecord {
+  self: string; peer: string; threadId: string; sessionId: string;
+  name: string; nameUpdatedAt: number; label: string | null; topicStatus: TopicStatus;
+  createdAt: number; lastActiveAt: number; generation: number; runtimeThreadId?: string;
+  deleted: boolean; summaries: ThreadSummary[]; messages: ThreadHistoryMessage[];
+  renamePending?: boolean;
+  retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[] }>;
+}
+export interface ThreadFile {
+  schemaVersion: 1; records: ThreadRecord[];
+  receipts: Array<{ key: string; hash: string; result: unknown }>;
+}
+export interface ThreadBinding { source: string; agentPlugin: string; sessionId: string; updatedAt: string; name?: string; }
+export interface ThreadContext { self: string; peer?: string; threadId?: string; }
+export interface ThreadOperation { key?: string; guard?: () => void | Promise<void>; }

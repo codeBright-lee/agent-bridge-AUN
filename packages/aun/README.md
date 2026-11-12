@@ -1,5 +1,9 @@
 # AUN 通道插件
 
+## 私聊话题候选
+
+本候选支持话题目录、详情、名称/分类/业务状态、软删除、通信历史与摘要版本；CLI 使用 `mab aun thread --help`，Android 使用现有 topic Menu 和受限摘要 cli.exec。管理入口目前要求共识 Owner。真实历史分叉、retained subtasks、renew、群与其他角色仍待实现，Android UI 尚未验收；本候选不代表完整 EvolCore 行为一致。
+
 ## 名录与旧身份修复
 
 ```bash

@@ -1,5 +1,28 @@
 # AUN 通道插件
 
+话题（thread）管理迁移的源码调研与 Android 调用合同见 [话题管理迁移方案](THREAD-MIGRATION.md)，具体实施与验收任务见 [实施计划](../../../docs/superpowers/plans/2026-11-12-aun-thread-evolcore-parity.md)。Android App 与 EvolCore 全程只读，适配在本工程完成，并以相同条件下的参考行为为验收标准。当前分支已实现私聊话题基础管理；完整行为一致和 Android 真机验收仍未完成。
+
+## 话题管理
+
+已通过准入的加密私聊首条消息登记话题，App 未发送的草稿不登记。话题名称、分类、四种业务状态、摘要版本、通信历史和删除墓碑保存在插件数据目录的 `threads.json`。沿用宿主的来源会话隔离；宿主公共目录只提供不透明绑定 ID，当前详情的 `agentSessionId` 返回 `null`，不将其冒充原生 ID。读取目录不会创建模型会话。
+
+现有 Android 的 `topic` Menu 支持目录、详情、改名、分类、状态和软删除；摘要面板使用受限的 `cli.exec`，仅接受 `thread summary show/log`，不执行 shell。Menu 和聊天管理命令目前要求新鲜共识确认的 Owner，复用现有加密、token 和设备定向检查。
+
+```sh
+mab aun thread list owner.agentid.cn --self agent.agentid.cn --json
+mab aun thread create owner.agentid.cn --name '实现话题管理' --self agent.agentid.cn
+mab aun thread summary set owner.agentid.cn/thread-1794473502577-6332-0e1d '已完成基础实现，待真机验收' --name - --self agent.agentid.cn
+mab aun thread check-index --self agent.agentid.cn
+```
+
+`mab aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。Owner 可在当前加密私聊直接发送 `/thread …`、字面文本 `ec thread …` 或 `mab aun thread …`，此时 `current` 指当前话题；宿主终端没有可信的当前话题，必须明确目标。这些入口不依赖 EvolCore 可执行程序。
+
+CLI 删除忙时返回 `TOPIC_BUSY`；Menu 删除退役旧执行代次，隔离旧排队及迟到输出。后续合法消息建立新上下文，旧摘要和通信记录仍保留。取消信号和输出隔离已测试，不能据此认定每种桌面后端都已停止底层计算。
+
+当前缺口：真实历史分叉、fork-history 成功路径、retained subtasks、`/renew` 上下文续接、群话题、非 Owner 角色对照，以及 Android UI 实机验收。无分叉端口时返回空目录/明确错误，不将这些分支计为完整迁移完成。损坏存储明确失败，需要恢复备份；不会以空索引覆盖原数据。存储上限 64 MiB，本机会话目录读取上限 16 MiB，超限明确报错。
+
+基础候选已通过 `.246` 隔离真实 AUN 加密通信和 Claude CLI 的双话题切回、AUN 重载续聊、摘要两版回读、删除后新上下文及删除请求重放验证；完整本地回归 1845 通过、0 失败、7 项既有平台跳过。详情与原始结果见 [验收记录](../../../docs/verification/2026-11-12-aun-thread-246.md)。候选尚未替换在线版本或发布 npm，此证据不包含 Android UI。
+
 `agent-bridge-aun` 为 mu-agent-bridge 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
 安装后在 ABWeb 的插件管理中启动 AUN 通道。收到的 AID 消息仅投递给用户在 AUN 身份页中明确关联的 Agent；未关联的 AID 消息会被忽略。旧配置中的 `agent_plugin` 字段不再作为默认路由。配置字段 `owner_aid` 是可选字符串，用作默认 Owner。AID 创建接口为 `POST /api/plugins/aun/aid`，请求内容为 `{"aid":"新AID.agentid.cn","owner_aid":"所有者AID.agentid.cn"}`。创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`，由 SDK 发起 Owner 关系声明，不伪造或跳过 Owner 签名。

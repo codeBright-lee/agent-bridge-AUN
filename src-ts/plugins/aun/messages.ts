@@ -6,6 +6,8 @@ export interface NormalizedAunMessage {
   messageId?: string;
   text: string;
   threadId?: string;
+  topicName?: string;
+  topicStatus?: unknown;
   attachments?: AunAttachmentReference[];
   attachmentError?: string;
 }
@@ -18,7 +20,7 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
   if (!peerId || peerId === selfAid || (rules.length > 0 && !rules.includes("*") && !rules.includes(peerId))) return undefined;
   const body = data.payload && typeof data.payload === "object" ? data.payload as Record<string, unknown> : {};
   // 对端的系统事件只作通知，转为任务回复会导致两个 Agent 循环互答。
-  if (body.type === "error" || body.type === "notice") return undefined;
+  if (["error", "notice", "event", "topic-renamed"].includes(String(body.type))) return undefined;
   const text = typeof data.payload === "string" ? data.payload : typeof body.text === "string" ? body.text : "";
   let attachments: AunAttachmentReference[] = [];
   let attachmentError: string | undefined;
@@ -39,6 +41,8 @@ export function normalizeAunMessage(payload: unknown, selfAid: string, allowFrom
     ...(typeof data.message_id === "string" ? { messageId: data.message_id } : {}),
     text,
     ...(typeof body.thread_id === "string" ? { threadId: body.thread_id } : {}),
+    ...(typeof body.topicName === "string" ? { topicName: body.topicName } : {}),
+    ...(body.topicStatus !== undefined ? { topicStatus: body.topicStatus } : {}),
     ...(attachments.length ? { attachments } : {}),
     ...(attachmentError ? { attachmentError } : {}),
   };
