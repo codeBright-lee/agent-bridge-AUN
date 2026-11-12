@@ -241,4 +241,12 @@ try:
 except SystemExit:
     raise
 except Exception as exc:
-    fail("Hermes Gateway 通信失败，请在桌面检查连接与任务状态")
+    # 只暴露异常类型和官方枚举状态，不能把含凭据的异常正文回传。
+    kind = type(exc).__name__
+    state = getattr(exc, "state", None)
+    reason = getattr(exc, "reason_code", None)
+    details = [kind]
+    for value in (state, reason):
+        if isinstance(value, str) and value and all(c.isascii() and (c.isalnum() or c in "_-") for c in value):
+            details.append(value)
+    fail("Hermes Gateway 通信失败（" + "/".join(details) + "），请在桌面检查连接与任务状态")

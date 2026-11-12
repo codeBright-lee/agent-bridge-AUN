@@ -62,7 +62,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.56-test.20261112.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.58", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -156,6 +156,7 @@ export class AunPlugin implements Plugin {
   private readonly seen = new DuplicateTracker();
   private readonly pendingMessages = new Map<string, Promise<void>>();
   private readonly queueCancellations = new Map<string, AbortController>();
+  private readonly activeRuntimeSources = new Set<string>();
   private readonly inboundMessages = new Set<Promise<void>>();
   private acceptingMessages = false;
   private menu?: AunMenu;
@@ -602,6 +603,7 @@ export class AunPlugin implements Plugin {
       target: aid => this.acceptingMessages && this.bindings[aid] && this.clients.has(aid)
         ? JSON.stringify([this.bindings[aid], this.bindingTimes[aid] ?? ""]) : undefined,
       baseagent: aid => this.bindings[aid],
+      runtime: aid => this.runtimeMenuSnapshot(aid),
       log: (message, fields) => context.logger.info(message, fields),
       owner: async aid => {
         try {
@@ -1637,6 +1639,23 @@ export class AunPlugin implements Plugin {
     return result;
   }
 
+  private async runtimeMenuSnapshot(aid: string): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
+    const pluginId = this.bindings[aid];
+    if (!pluginId) throw new Error("当前身份未关联 Agent");
+    const keys = [...this.activeRuntimeSources].map(key => JSON.parse(key) as string[]).filter(key => key[0] === aid);
+    let config: Record<string, unknown> = {};
+    try { config = await this.controlPayload(`/api/plugins/${encodeURIComponent(pluginId)}/config`); }
+    catch { /* 无法读取配置时明确展示客户端管理，不猜测模型。 */ }
+    const text = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 256 && !value.includes("******") ? value.trim() : undefined;
+    const desktop = !["personal-assistant", "claude-cli", "codex-cli"].includes(pluginId);
+    const delegated = pluginId === "personal-assistant" && config.modelProvider !== "openai" && config.modelProvider !== undefined;
+    const configured = !desktop && !delegated ? text(config.model) : undefined;
+    const model = configured ?? (delegated ? `由 ${text(config.modelPlugin) ?? text(config.modelProvider) ?? "模型来源"} 管理` : desktop ? "由桌面客户端管理（未上报具体模型）" : pluginId === "personal-assistant" ? "模型配置未上报" : "使用 CLI 默认模型（未上报具体模型）");
+    return { status: this.context?.pluginStatus(pluginId) === "ready" ? "running" : this.context?.pluginStatus(pluginId) ?? "unknown",
+      connected: this.clients.has(aid), activePeers: new Set(keys.map(key => key[1])).size, activeSessions: keys.length,
+      model, effort: "由客户端管理（未上报推理强度）", source: configured ? "agent" : "client" };
+  }
+
   private async controlPayload(path: string, method: "GET" | "PATCH" | "POST" = "GET", body?: unknown): Promise<Record<string, unknown>> {
     const base = this.controlUrl();
     let response: Response;
@@ -1834,7 +1853,10 @@ export class AunPlugin implements Plugin {
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       cancellation?.signal.throwIfAborted();
       if (pending) reportQueue(true);
-      return this.processMessage(message, aid, agentPlugin, inboundId, cancellation?.signal, cancelPending);
+      const isPrivate = !raw?.group_id && !raw?.group_aid && raw?.chat_type !== "group" && !envelope?.group_id && !envelope?.group_aid && envelope?.chat_type !== "group" && aidPattern.test(message.peerId);
+      if (isPrivate) this.activeRuntimeSources.add(sourceKey);
+      try { return await this.processMessage(message, aid, agentPlugin, inboundId, cancellation?.signal, cancelPending); }
+      finally { if (isPrivate) this.activeRuntimeSources.delete(sourceKey); }
     });
     this.pendingMessages.set(sourceKey, current);
     if (pending) {

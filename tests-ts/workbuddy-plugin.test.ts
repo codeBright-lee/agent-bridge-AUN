@@ -1922,7 +1922,7 @@ test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接�
   let pageError = false;
   const plugin = new WorkbuddyPlugin();
   (plugin as any).client = {
-    connect: async () => { if (!connected) throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9229"), { code: "ECONNREFUSED" }); },
+    connect: async () => { if (!connected) throw new Error("WorkBuddy CDP 连接失败", { cause: new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9229"), { code: "ECONNREFUSED" }) }) }); },
     close() {}, connected: () => connected,
     direct: async () => { if (pageError) throw new Error("页面入口不可用"); return "恢复成功"; },
   };

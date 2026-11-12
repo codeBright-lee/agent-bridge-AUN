@@ -12,12 +12,12 @@ import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from 
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
-import { launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { errorHasCode, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.43", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.44", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
@@ -105,6 +105,7 @@ export class WorkbuddyPlugin {
   private dailyPointsDataDir?: string;
   private dailyPointsLogger?: PluginContext["logger"];
   private failure?: string;
+  private activeCdpPort?: number;
   private expertSession = false;
   private activeExpert?: string | null;
   sessionOperations: readonly string[] = [];
@@ -165,9 +166,19 @@ export class WorkbuddyPlugin {
       if (!this.cliPath) throw new Error("未找到 CodeBuddy CLI，请配置 cliPath");
       return;
     }
-    const port = resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", this.options.cdpPort ?? 9229);
+    const preferredPort = resolveRuntimePort(config, context.runtime, "workbuddy", "WORKBUDDY_CDP_PORT", this.options.cdpPort ?? 9229);
+    let port = preferredPort;
+    if (context.dataDir && !this.options.client) {
+      try {
+        const saved = JSON.parse(await readFile(join(context.dataDir, "desktop-cdp.json"), "utf8"));
+        if (saved?.preferredPort === preferredPort && Number.isInteger(saved.port) && saved.port > 0 && saved.port <= 65535) port = saved.port;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") context.logger.warn("WorkBuddy 已保存端口读取失败，使用配置端口");
+      }
+    }
+    this.activeCdpPort = port;
     this.client = this.options.client ?? new WorkbuddyCdpClient({ port });
-    try { await this.connectOrStart(config, context.logger, port, context.dataDir); }
+    try { await this.connectOrStart(config, context.logger, port, context.dataDir, preferredPort); }
     catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
       this.client.close(); this.client = undefined;
@@ -250,7 +261,7 @@ export class WorkbuddyPlugin {
   }
 
   async health(): Promise<PluginHealth> {
-    if (this.client?.connected()) return { status: "ready", details: { transport: "cdp" } };
+    if (this.client?.connected()) return { status: "ready", details: { transport: "cdp", ...(this.activeCdpPort ? { port: this.activeCdpPort } : {}) } };
     if (this.transport !== "cdp" && this.cliPath && existsSync(this.cliPath)) return { status: "ready", details: { transport: "cli" } };
     return { status: "failed", message: this.failure ?? "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接", details: { transport: this.transport } };
   }
@@ -614,20 +625,27 @@ export class WorkbuddyPlugin {
     return run;
   }
 
-  private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string): Promise<void> {
+  private async connectOrStart(config: Readonly<Record<string, unknown>>, logger: PluginContext["logger"], port: number, dataDir?: string, preferredPort = port): Promise<void> {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
     const profile = join(dataDir ?? join(homedir(), ".agent-bridge", "workbuddy"), "desktop");
     let activePort = port;
     const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, activePort);
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
-    const connectOrLaunch = async () => {
+    const connectOrLaunch = async (forceNewPort = false) => {
       try { await this.client!.connect(); }
       catch (first) {
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
         if (process.platform === "win32") {
-          activePort = await prepareDesktopPort(executable, activePort);
+          activePort = await prepareDesktopPort(executable, activePort, process.platform, terminateWindowsDesktop, forceNewPort);
+          this.activeCdpPort = activePort;
           (this.client as WorkbuddyCdpClient).setPort(activePort);
+          if (dataDir) {
+            await mkdir(dataDir, { recursive: true });
+            const path = join(dataDir, "desktop-cdp.json");
+            await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port: activePort }), { mode: 0o600 });
+            await rename(`${path}.tmp`, path);
+          }
         }
         logger.info(`WorkBuddy CDP ${activePort} 不可用，启动唯一桥接实例`);
         await launchManagedAndWait(executable, [`--remote-debugging-port=${activePort}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
@@ -637,10 +655,9 @@ export class WorkbuddyPlugin {
     this.reconnect = async () => {
       try { await this.client!.connect(); }
       catch (error) {
-        const failure = error as { code?: string; cause?: { code?: string } };
         // 只有调试端口拒绝连接才重新启动；页面或协议错误不得触碰桌面进程。
-        if (failure.code !== "ECONNREFUSED" && failure.cause?.code !== "ECONNREFUSED") throw error;
-        await connectOrLaunch();
+        if (!errorHasCode(error, "ECONNREFUSED")) throw error;
+        await connectOrLaunch(process.platform === "win32");
       }
     };
     await connectOrLaunch();

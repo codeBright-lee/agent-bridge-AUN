@@ -5,7 +5,7 @@
     "autoStart": { "type": "boolean", "default": true, "description": "CDP 端口拒绝连接时自动发现并启动 ZCode" },
     "executablePath": { "type": "string", "description": "可选的 ZCode.exe 路径，留空时从注册表、开始菜单和安装目录自动发现" },
     "startupArgs": { "type": "array", "items": { "type": "string" }, "default": [], "description": "附加启动参数；CDP 地址和端口由插件自动传入" },
-    "startupTimeoutMs": { "type": "integer", "minimum": 1, "default": 30000, "description": "启动后等待 CDP 就绪的时间（毫秒）" },
+    "startupTimeoutMs": { "type": "integer", "minimum": 1, "default": 60000, "description": "启动后等待 CDP 就绪的时间（毫秒），兼容升级后的冷启动" },
     "cdpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 9231, "description": "ZCode CDP 端口" },
     "timeoutMs": { "type": "integer", "minimum": 1, "default": 3600000, "description": "连续无新输出时等待回复的毫秒数；有流式输出会重新计时" }
   },

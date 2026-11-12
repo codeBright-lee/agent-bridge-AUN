@@ -57,7 +57,7 @@ async function fixture(allowFrom = "") {
   };
   return { root, plugin, sent, logs, request, directory, chats: () => chats,
     token: async () => { const reply = await request({ type: "menu.token.request" }); assert.ok(reply?.data?.menu_token, "应返回菜单 token"); return reply.data.menu_token as string; },
-    chat: (from: string, text = "你好") => receive({ from, to: self, encrypted: true, message_id: randomUUID(), payload: { type: "text", text } }),
+    chat: (from: string, text = "你好", threadId?: string) => receive({ from, to: self, encrypted: true, message_id: randomUUID(), payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) } }),
     setSendFailure(value: boolean) { failSend = value; }, setDirectoryAvailable(value: boolean) { directoryAvailable = value; }, setOwner(value: string) { currentOwner = value; },
     setChatHandler(handler: () => Promise<void>) { onChat = handler; },
     async restart() { await plugin.deactivate("reload"); await activate(); },
@@ -65,6 +65,46 @@ async function fixture(allowFrom = "") {
 }
 const query = (token: string) => ({ type: "menu.query", name: "connect", menu_token: token, args: { self, view: "access" } });
 const update = (token: string, revision: string, resource: string, value: unknown, id = randomUUID()) => ({ type: "menu.update", id, name: "connect", menu_token: token, value: JSON.stringify(value), args: { self, resource, expectedAccessRevision: revision } });
+
+test("AUN Menu：App 的模型、强度、对话模式与关系策略可以读取，修改明确不支持", async () => {
+  const f = await fixture();
+  try {
+    const token = await f.token();
+    for (const name of ["model", "effort"]) {
+      const data = (await f.request({ type: "menu.query", name, menu_token: token, args: { scope: "agent", self, baseagent: "workbuddy" } })).data;
+      assert.match(data[name], /客户端管理/);
+      assert.equal(data.writable, false);
+      assert.equal((await f.request({ type: "menu.update", name, value: "other", menu_token: token, args: { scope: "agent", self } })).error.code, "NOT_SUPPORTED");
+    }
+    const mode = await f.request({ type: "menu.query", name: "chatmode", menu_token: token, args: { scope: "relation", self, field: "private", peerKey: `aun#${owner}` } });
+    assert.equal(mode.data.mode, "interactive");
+    const relation = await f.request({ type: "menu.query", name: "role", menu_token: token, args: { view: "target", target: { kind: "private", peerAid: owner } } });
+    assert.equal(relation.data.effectiveRole.roleId, "owner");
+    assert.equal(relation.data.relationConfig.fields[0].effectiveValue, "interactive");
+    assert.ok(relation.data.relationConfig.fields.every((field: any) => field.readable && !field.writable));
+    const definition = await f.request({ type: "menu.query", name: "role", menu_token: token, args: { view: "role", roleId: "owner" } });
+    assert.equal(definition.data.meta.editable, false);
+    assert.equal(f.chats(), 0);
+  } finally { await f.close(); }
+});
+
+test("AUN Menu：活跃对端跨话题按 AID 去重，任务结束后归零", async () => {
+  const f = await fixture();
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  f.setChatHandler(() => gate);
+  const tasks = [f.chat(owner, "任务一", "topic-one"), f.chat(owner, "任务二", "topic-two"), f.chat("internal.agentid.cn")];
+  try {
+    while (f.chats() < 3) await new Promise(resolve => setTimeout(resolve, 1));
+    const token = await f.token();
+    const read = () => f.request({ type: "menu.query", name: "agent", menu_token: token, args: { aid: self } });
+    const active = (await read()).data.sessions;
+    assert.equal(active.active_peers, 2);
+    assert.equal(active.active, 3);
+    finish(); await Promise.all(tasks);
+    assert.equal((await read()).data.sessions.active_peers, 0);
+  } finally { finish(); await Promise.allSettled(tasks); await f.close(); }
+});
 
 test("AUN Menu：手机 Owner 前置查询和初始化白名单形成完整链路", async () => {
   const f = await fixture();
@@ -74,7 +114,12 @@ test("AUN Menu：手机 Owner 前置查询和初始化白名单形成完整链�
     assert.deepEqual(base.data, { baseagent: "workbuddy", scope: "agent", override: null, source: "agent" });
     const agent = await f.request({ type: "menu.query", name: "agent", menu_token: token, args: { aid: self } });
     assert.equal(agent.data.aid, self);
-    assert.deepEqual(agent.data.config, { owner, owners: [owner], active_baseagent: "workbuddy" });
+    assert.equal(agent.data.config.owner, owner);
+    assert.deepEqual(agent.data.config.owners, [owner]);
+    assert.equal(agent.data.config.active_baseagent, "workbuddy");
+    assert.equal(agent.data.status, "running");
+    assert.equal(agent.data.sessions.active_peers, 0);
+    assert.match(agent.data.config.baseagents.workbuddy.model, /由桌面客户端管理/);
     assert.deepEqual(agent.data.safeConfig, agent.data.config);
     assert.equal((await f.request({ type: "menu.query", name: "agent", menu_token: token, args: { aid: pa } })).error.code, "NOT_ALLOWED");
     let state = (await f.request(query(token))).data;
@@ -215,7 +260,7 @@ test("AUN Menu：目录只声明已实现菜单，其余操作结构化返回不
   try {
     const token = await f.token();
     const list = await f.request({ type: "menu.list", menu_token: token });
-    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect", "/aid"]);
+    assert.deepEqual(list.data.flatMap((group: any) => group.commands.map((command: any) => command.cmd)), ["/agent", "/baseagent", "/connect", "/aid", "/model", "/effort", "/chatmode"]);
     for (const type of ["menu.options", "menu.action", "menu.query"]) {
       const reply = await f.request({ type, name: "session", action: "new", menu_token: token });
       assert.equal(reply.error.code, "NOT_SUPPORTED");

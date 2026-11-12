@@ -22,6 +22,14 @@ Owner 没有关联 Agent 时，可在 AUN 插件配置增加 `"owner_watch_aids"
 
 ## App 中编辑能力介绍与名片
 
+### App 聊天详情中的运行信息
+
+Owner 的加密私聊 Menu 支持读取 `agent`、`model`、`effort`、`chatmode`，并提供当前 Owner 的 `role/target`、`role/role` 只读投影，兼容 App 的关系策略展示。`agent` 返回关联插件状态、AUN 连接状态及本身份正在处理任务的私聊对端数；对端跨话题按 AID 去重，任务完成即移除，不返回其他对端的身份。模型查询同时支持 Agent 和当前 Owner 私聊关系作用域。
+
+CLI 或个人助理已明确配置的模型可以显示配置值；桌面客户端和委托模型来源未提供实际模型时，明确显示“由客户端管理”及未上报原因，不猜测模型名称或推理强度。私聊使用现有 `interactive` 行为。上述运行信息均为只读，选择列表为空，更新明确返回 `NOT_SUPPORTED`；不会将手机上的设置请求误交给聊天模型，也不会伪造全访问或内置 Skills 开关支持。App 不支持的批量查询仍降级为独立查询。
+
+当前参考 App 的 `agent_relation_config_batch.dart` 仍将基座限制为 `claude/codex/gemini/ecagent/dsh`，`agent_session_settings_sheet.dart` 会在模型查询前拒绝其它基座；`agent_model_cache_service.dart` 也不将 `source=client` 当作具体模型。因而 WorkBuddy 等桌面插件虽可通过 Menu 返回信息，现有 App 模型行仍可能显示未获取；需要 App 支持扩展基座及未上报模型的展示，或桌面插件真正提供模型遥测。AUN 插件保留真实关联名，不通过伪装基座或默认模型规避此限制。状态、活跃对端及 Owner 的只读对话模式不受此基座白名单影响。
+
 本机 CLI 同样支持名片更新，走现有 `mab` 动态插件命令通道，不调用 `ec`，也不需要改共享 CLI。目标必须是本工程当前已连接的 AID；调用需要宿主认可的本机或已认证管理身份。CLI 与 App 共用写锁、身份字段保护、上传前版本核验和远端读回确认。
 
 ```bash

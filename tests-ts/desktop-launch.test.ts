@@ -5,7 +5,23 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+
+test("桌面恢复识别多层连接错误且循环 cause 不会阻塞", () => {
+  const refused = Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" });
+  assert.equal(errorHasCode(new Error("CDP 失败", { cause: new TypeError("fetch failed", { cause: refused }) }), "ECONNREFUSED"), true);
+  const cyclic = new Error("页面错误") as Error & { cause?: unknown };
+  cyclic.cause = cyclic;
+  assert.equal(errorHasCode(cyclic, "ECONNREFUSED"), false);
+});
+
+test("桌面明确重新分配端口时跳过仍然空闲的旧端口", async () => {
+  const original = await selectDesktopPort(19329);
+  const selected = await selectDesktopPort(original, true);
+  assert.notEqual(selected, original);
+  assert.ok(selected > 0 && selected <= 65535);
+  assert.equal(await selectDesktopPort(selected), selected);
+});
 
 test("按可执行文件完整路径检查 Windows 桌面进程", async () => {
   let command = "";

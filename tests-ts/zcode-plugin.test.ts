@@ -24,7 +24,7 @@ function startupFixture(error = new TypeError("fetch failed", { cause: Object.as
   return { launches, discovery, cleanup, connections: () => connections, online(value: boolean) { online = value; }, restore() { mock.restoreAll(); Object.defineProperty(process, "platform", platform); } };
 }
 
-const startupContext = (config: Record<string, unknown> = {}) => ({ config, logger: { info() {}, warn() {}, error() {} } }) as any;
+const startupContext = (config: Record<string, unknown> = {}) => ({ config, runtime: { ports: { workbuddy: 9229 } }, logger: { info() {}, warn() {}, error() {} } }) as any;
 
 test("ZCode 插件向路由声明实际客户端的附件输入能力并传递附件", async () => {
   const attachment = { kind: "file" as const, filename: "测试.txt", contentType: "text/plain", data: Buffer.from("附件内容") };
@@ -45,6 +45,7 @@ test("ZCode 后台激活自动发现程序并带 CDP 和附加参数启动，重
     const context = startupContext({ cdpPort: 19321, startupArgs: ["--lang=zh-CN", "--test-value=含 空格"] });
     await plugin.activate(context);
     assert.equal((await plugin.health()).status, "ready");
+    assert.equal((await plugin.health()).details?.port, 19321, "ZCode 健康端口不能继承宿主的 WorkBuddy 端口");
     assert.equal(fixture.discovery.mock.calls[0].arguments[0], "ZCode.exe");
     assert.equal(fixture.launches[0].file, "D:\\自定义安装\\ZCode\\ZCode.exe");
     assert.deepEqual(fixture.launches[0].args, ["--lang=zh-CN", "--test-value=含 空格", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=19321"]);

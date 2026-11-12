@@ -179,27 +179,43 @@ export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | unde
   return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess);
 }
 
-export async function selectDesktopPort(preferred: number): Promise<number> {
+export async function selectDesktopPort(preferred: number, forceNew = false): Promise<number> {
   const available = (port: number) => new Promise<boolean>(resolve => {
     const server = createServer();
     server.once("error", () => resolve(false));
     server.listen(port, "127.0.0.1", () => server.close(error => resolve(!error)));
   });
-  if (await available(preferred)) return preferred;
-  return new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(error => error ? reject(error) : address && typeof address !== "string" ? resolve(address.port) : reject(new Error("无法分配桌面 CDP 端口")));
+  if (!forceNew && await available(preferred)) return preferred;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const port = await new Promise<number>((resolve, reject) => {
+      const server = createServer();
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        server.close(error => error ? reject(error) : address && typeof address !== "string" ? resolve(address.port) : reject(new Error("无法分配桌面 CDP 端口")));
+      });
     });
-  });
+    if (!forceNew || port !== preferred) return port;
+  }
+  throw new Error(`无法为桌面分配不同于 ${preferred} 的 CDP 端口`);
 }
 
 /** 启动桥接桌面前清理同一安装路径的旧实例，再选择可用 CDP 端口。 */
-export async function prepareDesktopPort(executable: string, preferred: number, platform = process.platform, terminate: (path: string) => Promise<number[]> = terminateWindowsDesktop): Promise<number> {
+export async function prepareDesktopPort(executable: string, preferred: number, platform = process.platform, terminate: (path: string) => Promise<number[]> = terminateWindowsDesktop, forceNew = false): Promise<number> {
   if (platform === "win32") await terminate(executable);
-  return selectDesktopPort(preferred);
+  return selectDesktopPort(preferred, forceNew);
+}
+
+export function errorHasCode(error: unknown, code: string): boolean {
+  const seen = new Set<object>();
+  let current = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const candidate = current as { code?: unknown; cause?: unknown };
+    if (candidate.code === code) return true;
+    current = candidate.cause;
+  }
+  return false;
 }
 
 /** 清理同一用户、同一安装路径的桌面进程；千问还需接管无参数的单实例主进程。 */
