@@ -1,6 +1,6 @@
 # AUN 插件话题管理迁移调研与实施方案
 
-日期：2026-11-12。状态：调研完成，本文描述待实现方案；本次只修改文档。
+日期：2026-11-12。状态：调研完成；已按 17:19 的用户要求收敛为本工程内实现、外部两个仓库全程只读、可观察行为对齐 EvolCore。本次只修改文档，具体任务见 [实施计划](../../../docs/superpowers/plans/2026-11-12-aun-thread-evolcore-parity.md)。
 
 ## 1. 结论与范围
 
@@ -16,9 +16,10 @@ Android 有两条必须同时兼容的链路：
 边界如下：
 
 - `~/dev-lih/evolcore` 只读参考，不修改、不导入其源码，不依赖其 daemon、IPC、数据目录或 `ec` 可执行程序。
-- `~/dev-lih/ACP-APP` 本阶段只读核对。基础目录与摘要读取优先兼容现有 App 协议；后文列出的客户端改进是后续建议。
+- `~/dev-lih/ACP-APP` 全程只读，不修改代码、文档、协议或 UI；实现后使用现有 Android 安装包进行联调。
 - 本工程实现限制在 `src-ts/plugins/aun/` 和对应 `tests-ts/aun-*.test.ts`。共享核心、其他插件、包版本本阶段均不修改。
-- 先完成私聊基础闭环。群话题、原生历史分叉、会话轮换和真正的原生会话删除不能视为已具备能力。
+- 按阶段实现，以现有 App 协议及 EvolCore 在相同场景、权限和后端能力下的实际行为为最终验收标准。尚未完成的能力保留为差异项，不能以基础子集通过代替整体一致。
+- 每轮代码或文档改动完成、验证后必须提交到 Git；只提交本轮相关文件，不遗留未提交文档。
 - 本文没有执行迁移、部署、npm 发布或 Android 真机验收。
 
 ## 2. 核查基线
@@ -111,7 +112,7 @@ P2PTopicSummarySheet
 | `rename <ref> <名称>` | 持久化标题和版本，发送既有改名事件 | 第一阶段；不承诺重命名桌面客户端原生会话 |
 | `label <ref> <标签/--clear>` | 元数据分类 | 第二阶段；不要把 `label` 标题与 `topicLabel` 分类混淆 |
 | `status <ref> <状态>` | `pending/in_progress/completed/archived` | 第一阶段；状态与任务是否正在执行分开 |
-| `delete <ref>` | 停止该话题接收新任务、墓碑隐藏目录，保留可恢复记录 | 第一阶段可实现逻辑删除；不等价于原生会话物理删除，见第 8 节 |
+| `delete <ref>` | 对齐 ThreadService 的话题软删除、解绑与索引清理；忙时返回 `TOPIC_BUSY` | CLI 与 Menu 分别按参考入口验收；不能只隐藏 App 列表，见第 8 节 |
 | `summary show/log` | 读取当前摘要与历史 | 第一阶段增加版本存储及 Android 受限兼容入口；历史摘要不存在时返回空历史 |
 | `summary set … --name … [--if-rev …]` | 写版本、CAS、覆盖游标；可同步改标题 | 第二阶段；第一阶段不自动调用模型生成摘要 |
 | `summary clear` | 追加空内容墓碑，保留旧版本 | 第二阶段；CAS 版本必须包含墓碑 |
@@ -129,18 +130,19 @@ P2PTopicSummarySheet
 | `menu.options, name=topic` | `archived=false/true/"all"`、可选 `topicStatus`、`metadataOnly=true` | 话题项数组 | 当前 App 不消费 topic 分页游标，不能只返回第一页却当作全量快照 |
 | `menu.query, name=topic` | `target=threadId` | `{threadId,name,nameUpdatedAt,topicStatus,status,agentSessionId}` | App 详情严格接受 `status=idle/processing`；原生 ID 未知可为 null，不能填逻辑 ID |
 | `menu.action, name=topic, action=rename` | `{target,name}` | `{action:"rename",success:true,topic:{threadId,name,nameUpdatedAt,…}}` | 更新后复用同一版本发事件；不存在返回 `NOT_FOUND`，App 对尚未发首条消息的草稿允许本地改名 |
+| `menu.action, name=topic, action=label` | `{target,label}`，兼容参考的 `lable` 字段 | `{action:"label",success:true,topic:{threadId,label,…}}` | 分类独立于标题，按参考入口保留参数与错误码 |
 | `menu.action, name=topic, action=status` | `{target,topicStatus}` | `{action:"status",success:true,topic:{threadId,name,topicStatus,…}}` | App 校验返回 thread 和状态，不能只回 `{ok:true}` |
-| `menu.action, name=topic, action=delete` | `{target}` | `{deleted:true}` | 表示协议话题逻辑删除；正在执行时先返回 `CONFLICT`，不得留下继续执行的隐藏任务 |
+| `menu.action, name=topic, action=delete` | `{target}` | `{deleted:true}` | 对齐 Menu 的 `unbindSession` 软删除与可选 close 行为；运行中语义独立于 CLI 核对，不自行统一成 `CONFLICT` |
 | `menu.action, name=cli, action=exec` | 仅白名单摘要 show/log `argv` | `{exitCode,stdout,stderr,durationMs}` | 见下方精确合同，禁止通用 shell 转发 |
-| `menu.options, name=topic, mode=fork-turns` | 可选 `sourceThreadId` | 第一阶段返回 `NOT_SUPPORTED` | 不伪造回合、消息锚点或支持标记 |
-| `menu.action, name=topic, action=fork` | 目标 ID、来源回合及消息锚点 | 第一阶段返回 `NOT_SUPPORTED` | 完整能力需要原生分叉和持久历史，不能创建空会话后返回成功 |
-| `menu.query, name=topic, view=fork-history/subtasks` | `target` 与视图参数 | 第一阶段返回 `NOT_SUPPORTED` | 未实现视图须显式拒绝，不能退回普通详情 |
+| `menu.options, name=topic, mode=fork-turns` | 可选 `sourceThreadId` | 来源存在但无原生历史或后端不支持时返回 `[]`；来源不存在返回 `NOT_FOUND` | 对齐 EvolCore 的条件分支，不把空列表改成统一报错 |
+| `menu.action, name=topic, action=fork` | 目标 ID、来源回合及消息锚点 | 按相同后端能力返回真实分叉结果或参考错误 | 完整能力需要原生分叉和持久历史，不能创建空会话后返回成功 |
+| `menu.query, name=topic, view=fork-history/subtasks` | `target` 与视图参数 | 对齐对应参考分支；尚未实现时列入差异清单 | 无分叉来源时 fork-history 返回 `NOT_SUPPORTED`；不能将所有视图统一拒绝后宣称一致 |
 
 标准目录项应至少包含 `value=threadId`、`label=标题`、`topicStatus`；可附带 `nameUpdatedAt`、`topicLabel`、`lastActive` 和真实 `agentSessionId`。`metadataOnly=true` 不遍历桌面历史计算 `turns/preview`，App 使用自身消息投影展示预览和未读。
 
-当前 `menu.list` 的 catalog 分支会转交 `AgentMdMenu`，后者只返回 `aid.agentmd`。实现时应在 AUN 的 Menu 层聚合已验证的现有 catalog 与话题能力，保留名片条目；不能让新增 topic 目录覆盖或绕开名片处理器。旧式无 view 的菜单目录也只列出实际实现项。Android 当前基础话题入口没有依赖这个 catalog，因此目录聚合与 App 后续能力发现应分别验收。
+当前 `menu.list` 的 catalog 分支会转交 `AgentMdMenu`，后者只返回 `aid.agentmd`。实现时应在 AUN 的 Menu 层聚合已验证的现有 catalog 与话题能力，保留名片条目；不能让新增 topic 目录覆盖或绕开名片处理器。旧式无 view 的菜单目录也只列出实际实现项。Android 当前基础话题入口没有依赖这个 catalog，不能要求 App 增加能力发现才能使用本工程的话题功能。
 
-删除还需注意现有客户端降级行为：`TopicMenuService` 在网络类错误时允许仅清理本地，`NOT_FOUND` 也会清理本地；`CONFLICT` 不在降级清单中。因此忙时明确返回 `CONFLICT`，不能用 `TIMEOUT` 表示“任务正在执行”，否则 App 可能隐藏仍运行的话题。
+删除还需注意现有客户端降级行为：`TopicMenuService` 在网络类错误时允许仅清理本地，`NOT_FOUND` 也会清理本地。不能用 `TIMEOUT` 代替业务错误。只读复核确认 `ThreadService.deleteThread()` 会返回 `TOPIC_BUSY`，而 Menu delete 直接调用 `unbindSession()`，没有同一 busy 前置判断；两条入口必须分别建测试，不能凭设计偏好统一错误码。
 
 ### 5.1 摘要兼容入口必须单独实现
 
@@ -219,7 +221,7 @@ P2PTopicSummarySheet
 2. 标题缺失时使用规范化的首条文本或“新话题”；首条消息的状态合法则采用，否则拒绝无效元数据，不能把非法状态静默标成成功。
 3. 后续普通消息不以反复携带的旧 `topicName/topicStatus` 覆盖用户已经修改的元数据。仅首次登记或明确的有版本改名事件可更新。
 4. 从 `/api/sessions` 只读回填已有 thread 来源的最小记录；没有标题时可用既有会话名称或“未命名话题”。没有日志时不伪造旧摘要、消息数和覆盖游标。
-5. 带删除墓碑的旧绑定不能因重启、回填或迟到消息重新出现在全量目录；是否恢复需明确动作。运行失败时保留与真实消息相符的记录并展示状态，不能将登记成功等同于模型执行成功。
+5. 带删除墓碑的旧绑定不能因重启、回填或迟到消息重新出现在全量目录；删除后新的合法首条消息是否重新建立话题，须与 EvolCore 同形流程对照，不能额外引入 App 不会发送的恢复命令。运行失败时保留与真实消息相符的记录并展示状态，不能将登记成功等同于模型执行成功。
 
 ### 6.4 标题与跨端同步
 
@@ -258,36 +260,36 @@ P2PTopicSummarySheet
 - topic 动作纳入现有请求 ID 去重，并绑定规范化请求内容；重复成功请求返回同一结果。删除墓碑、标题版本和后续 fork 的创建记录还必须提供重启后的业务幂等，不能仅依赖十分钟内存缓存。
 - 每次提交前复核 Owner、当前插件实例、关联目标、token 和对象版本。菜单写操作不能越过正在执行任务的队列边界。
 - 运行态来自该 thread 的真实排队和执行计数；业务状态不随 processing/idle 自动改动。目录查询不创建原生会话、不进入模型任务队列。
-- 未知 view/action/args 明确返回 `NOT_SUPPORTED/INVALID_ARGUMENT`。日志沿用现有 type、id、name、耗时和错误码，不记录 token 或摘要全文。
+- 未知 view/action/args 按对应参考入口返回 `NOT_SUPPORTED/INVALID_ARGS/INVALID_ARGUMENT` 等准确错误，不统一改写。日志沿用现有 type、id、name、耗时和错误码，不记录 token 或摘要全文。
 - 保持现有控制回复的加密、设备定向及 SDK 版本兼容；不能为目录查询失败降级成普通聊天任务。
-- 当前 App 把 options 当完整快照；服务端若达到响应上限，应报错并让 App 使用旧缓存。需要分页时必须同时制定 App 协议升级，不能静默截断。
+- 当前 App 把 options 当完整快照；本工程负责完整目录和受限读取，不能要求 App 升级分页协议。达到明确容量边界时显式报错，不静默截断或用部分结果覆盖完整快照。
 
-## 8. 当前边界内不能直接完成的能力
+## 8. 本工程内待解决的兼容差异
 
 | 能力 | 缺少的接口或语义 | 本阶段处理 |
 | --- | --- | --- |
-| 原生会话物理删除、解绑 | `PluginContext` 未向 AUN 暴露通用 `controlSession/delete`；归档删除接口也不代表删除活动原生绑定 | 仅实现协议话题逻辑删除；App 原有“不可撤销”的提示需要在后续产品验收时核对 |
-| 话题 `/renew` | 核心没有可供 AUN 使用的话题绑定轮换端口 | 返回不支持，不发送假 `/new` 或私改宿主绑定文件 |
-| 原生历史分叉 | 共享控制请求只有 new/history/delete/status，没有 fork 和精确消息锚点端口 | `NOT_SUPPORTED`；不能用新建话题替代原生分叉 |
-| 取消桌面话题任务 | 个人助理有专用取消链路，但不存在面向全部桌面插件的统一停止端口 | 第一阶段忙时拒绝删除；普通停止能力不宣告可用 |
+| 话题软删除与解绑 | `PluginContext` 未向 AUN 暴露通用解绑端口；EvolCore 实际为软删除，不要求销毁原生历史 | 在 AUN 内评估绑定代次与退役路由，隔离旧执行及回填；验证重新创建话题不会续到已退役上下文，不改核心绑定文件 |
+| 话题 `/renew` | 核心没有可供 AUN 使用的话题绑定轮换端口；参考实现还包含上下文 capsule 语义 | 在 AUN 内评估代次切换与上下文续接；此项是相邻会话能力，不能因入口不在 ec thread 子命令中就声称已完成 |
+| 原生历史分叉 | 共享控制请求只有 new/history/delete/status，没有 fork 和精确消息锚点端口 | 按真实后端能力对照：无能力分支准确返回空目录/不支持；参考支持的后端仍需实现真实分叉，未完成时标为差异 |
+| 取消桌面话题任务 | 个人助理有专用取消链路，没有面向全部桌面插件的统一停止端口 | 复用已有 `ChannelMessage.signal` 并核对各后端取消效果；任务输出和绑定提交必须有代次保护；不能把屏蔽回复等同于确认原生进程停止 |
 | 跨话题委托与复查 | EvolCore 的 ECK、inbox、Trigger 注入属于外部运行时 | 单独设计，不并入目录兼容承诺 |
-| AUN 群话题 | 当前菜单仅接受 Owner 的直接加密私信，普通归一消息也未建立群来源模型 | 群场景保持不支持；需单独核对群身份、成员权限与发送协议 |
+| AUN 群话题 | 当前菜单仅接受 Owner 的直接加密私信，普通归一消息也未建立群来源模型 | 在本工程内核对并接入群身份、成员权限与发送协议；接入前保持差异未完成 |
 
-若目标变成与 EvolCore 完全一致，需要另行明确扩大共享核心或对应 Agent 插件的修改范围。当前可以先交付“话题隔离聊天 + 元数据管理 + 摘要读取”的闭环。
+最终目标是现有 Android App 中的表现及对应命令行为与 EvolCore 一致。以上缺口应继续在本工程 AUN 插件允许范围内寻找实现，不转交 App 或 EvolCore 修改；无法复现的路径在差异矩阵中保持未完成，不能宣告全量一致。范围仍遵守本工程 AGENTS.md，不擅自改共享核心或其它插件。
 
-## 9. Android 是否需要修改
+## 9. Android 只读联调约束
 
-基础目录、详情、改名、状态和摘要读取可直接兼容现有协议，本阶段不要求修改 App。验收必须使用当前真实 AID、名片类型和 Owner，不把桌面插件伪装成 Claude/Codex。
+Android App 全程不能修改。本工程须消费现有请求、返回现有 DTO 和事件，以现有安装包完成联调。验收使用当前真实 AID、名片类型和 Owner，不把桌面插件伪装成 Claude/Codex。
 
-以下建议单独列为 App 后续任务：
+相应兼容责任全部由本工程承担：
 
-1. 用能力发现决定是否显示原生 fork、轮换、停止等入口；当前 `_topicFeatureEnabled` 主要依据是否为 Agent，不能证明后端具有全部话题能力。
-2. 区分话题逻辑删除、本地隐藏和原生数据物理删除。当前 `TopicDeleteResult.remoteConfirmed/localOnly` 仅区分远端确认与本地清理，不能表达物理删除范围。
-3. 大目录如需分页，扩展 `TopicMenuService` 的全量快照/分页合同，再修改缓存合并策略；不能先改服务端为分页后让 App 缺页。
-4. 若未来推出原生 `thread.summary` Menu，可让摘要面板优先使用该接口；保留现有受限 CLI 合同以兼容旧 App。本阶段不增加这一非必需接口。
-5. 群话题使用 `group_topic_api_service.dart/group_topic_store.dart` 等独立链路，不能套用本私聊方案直接开放。
+1. App 的既有入口不等同于后端能力；在相同后端能力下，准确复现 EvolCore 的成功、空态和错误分支，不依赖 App 新增开关或隐藏入口。
+2. 删除按 EvolCore 实际软删除、解绑及后续消息行为实现，继续返回现有 `deleted` 合同；不要求 App 新增“物理删除”字段或修改提示。
+3. App 将 options 视为完整快照，本工程应提供完整结果并处理自身目录读取上限，不引入 App 无法消费的分页协议。
+4. 摘要继续兼容 `cli.exec` 的现有受限 argv 和输出封装，不要求 App 改成新的 summary Menu。
+5. 群话题通过现有群协议核对和联调；接入前保留明确差异，不能要求 Android 调整群传输来适配本工程。
 
-App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_service}_test.dart`、`evol/test/widgets/p2p_topic_summary_status_test.dart`、`evol/test/pages/topic_management_test.dart`、`evol_aun_flutter/test/topic_metadata_test.dart`。这些是后续客户端修改的验证位置，本次未运行或修改。
+App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_service}_test.dart`、`evol/test/widgets/p2p_topic_summary_status_test.dart`、`evol/test/pages/topic_management_test.dart`、`evol_aun_flutter/test/topic_metadata_test.dart`。这些只读用于提取正常请求和校验规则，回归测试新增在本工程；本次未运行或修改 App 测试。
 
 ## 10. 文件级实施清单
 
@@ -298,7 +300,8 @@ App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_servi
 | `src-ts/plugins/aun/thread-types.ts` | 协议话题、目录、摘要版本、主话题引用和错误类型 |
 | `src-ts/plugins/aun/thread-commands.ts` | 受限 argv 解析、引用解析、状态/参数校验；区分本机与远端命令集合 |
 | `src-ts/plugins/aun/thread-store.ts` | 版本化存储、作用域锁、原子提交、墓碑、恢复和摘要 CAS |
-| `src-ts/plugins/aun/thread-service.ts` | 列表、回填、登记、改名、状态、逻辑删除、摘要；与宿主绑定只读对接 |
+| `src-ts/plugins/aun/thread-service.ts` | 列表、回填、登记、改名、状态、软删除、摘要；与宿主绑定只读对接 |
+| `src-ts/plugins/aun/thread-runtime.ts` | 本工程内评估并实现协议话题与宿主来源的代次映射、执行取消、退役隔离及能力探测 |
 | `src-ts/plugins/aun/thread-menu.ts` | Android topic DTO 和受限摘要 CLI 的命令结果封装 |
 | `src-ts/plugins/aun/thread-history.ts` | 第二阶段增加通信历史、分页、覆盖范围 |
 | `src-ts/plugins/aun/menu.ts` | 注入 thread port、路由 topic/cli，扩展去重和错误映射、菜单发现 |
@@ -331,7 +334,7 @@ App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_servi
 | 协议与显示 | 按当前 Android DTO 校验目录、详情和摘要 stdout；区分 label/topicLabel，归档过滤、空摘要、名称版本一致 |
 | 身份隔离 | 两个接收 AID、两个 Peer、多个 thread 的正常隔离；Owner/关联变更后的旧请求失效；使用正常合成数据，不生成攻击性载荷 |
 | 路由 | 主话题普通消息省略 thread、两个话题独立续聊、附件回复保留 thread、改名事件不触发任务、审批路由保持可用 |
-| 一致性 | 同请求重放、重复入站、跨重启恢复、标题旧版本不覆盖、忙时删除拒绝、墓碑不会被回填复活 |
+| 一致性 | 同请求重放、重复入站、跨重启恢复、标题旧版本不覆盖、CLI/Menu 各自忙时删除行为、墓碑不会被旧快照回填复活 |
 | 历史与摘要 | 历史来源和保留边界明确、时间分页和去重、CAS、clear 后历史仍在、未读增量不越过摘要游标 |
 | 回归 | 现有 Menu、聊天准入、Ability、FS、Owner 和接收队列专项测试 |
 
@@ -339,6 +342,6 @@ App 参考测试：`evol/test/services/{topic_menu_service,remote_cli_exec_servi
 
 实现后按项目规则执行：专项测试及相关测试、`git diff --check` → 提交对应代码 → 将该提交部署到 `molian@192.168.31.246` → 完成 AUN 请求响应与 Android 实际界面闭环。远端必须显式使用 `~/.ssh/id_ed25519_19216831_246_restore_20261023` 和 `IdentitiesOnly=yes`；连接先仅执行 `hostname`。
 
-真机验收至少包括：新话题首条消息后可发现、切换后独立续聊、已有绑定回填、改名多端刷新、四种状态及归档恢复、删除后重启不复活、忙时删除被拒绝、未支持 fork 的明确反馈，以及普通聊天/Ability/FS 的正常回归。第一阶段验收摘要读取与空态，第二阶段补充至少一个经正式写入口保存的真实版本及清空后的历史。SDK 脚本验证记录与 Android UI 观察记录分别留证，不能互相替代。
+真机验收至少包括：新话题首条消息后可发现、切换后独立续聊、已有绑定回填、改名多端刷新、四种状态及归档恢复、软删除后的刷新/重启/新消息行为、CLI 与 Menu 各自的忙时删除结果、同能力下 fork 的成功或空态/错误，以及普通聊天/Ability/FS 的正常回归。第一阶段验收摘要读取与空态，第二阶段补充至少一个经正式写入口保存的真实版本及清空后的历史。SDK 脚本验证记录与 Android UI 观察记录分别留证，不能互相替代。
 
 需要 npm 发布时，另行执行完整 `npm test`、`npm run build:packages`、包预检、隔离安装、版本高水位检查、registry 完整性复核、真机验证及正式源码标签流程；必要验证不通过则不发布。

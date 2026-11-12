@@ -1,6 +1,6 @@
 # AUN 通道插件
 
-话题（thread）管理迁移的源码调研、Android 调用合同和待实施清单见 [话题管理迁移方案](THREAD-MIGRATION.md)。该文档描述待实现功能，不代表当前版本已经支持。
+话题（thread）管理迁移的源码调研与 Android 调用合同见 [话题管理迁移方案](THREAD-MIGRATION.md)，具体实施与验收任务见 [实施计划](../../../docs/superpowers/plans/2026-11-12-aun-thread-evolcore-parity.md)。Android App 与 EvolCore 全程只读，适配在本工程完成，并以相同条件下的参考行为为验收标准。这些文档描述待实现功能，不代表当前版本已经支持。
 
 `agent-bridge-aun` 为 mu-agent-bridge 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
