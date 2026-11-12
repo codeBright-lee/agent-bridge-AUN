@@ -16,6 +16,7 @@ import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion
 import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
+import type { ChannelMessage } from "./channel";
 import { isDailySummaryRequest, SessionManagement } from "./session-management";
 import type { AgentAttachment } from "./agent";
 import Ajv2020 from "ajv/dist/2020";
@@ -48,6 +49,7 @@ export class PluginManager {
   private readonly root: string;
   private readonly messages: MessageRecord[] = [];
   private readonly activeIngress = new Map<string, number>();
+  private readonly ingressCancellations = new Map<string, Set<{ controller: AbortController; done: Promise<void> }>>();
   private readonly issuedManagement = new WeakMap<RequestManagement, IssuedManagement>();
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
@@ -395,7 +397,7 @@ export class PluginManager {
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
         callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid),
         ingress: {
-          publish: message => this.runPluginTask(loaded, undefined, async signal => {
+          publish: message => this.runPluginTask(loaded, message.signal, async signal => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
             if (loaded.record.status !== "ready") throw new AgentError("通道插件正在停止或尚未就绪，不再接收新任务");
             if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
@@ -403,6 +405,11 @@ export class PluginManager {
             if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
             if (id === "aun" && !message.agentPlugin) throw new AgentError("AUN 消息必须明确关联 Agent");
             const target = message.agentPlugin || "qwenwork";
+            if (target === "personal-assistant" && await this.personalSessionCommand(message, trustedChannel && id === "aun", signal)) return;
+            const source = channelSourceKey(message);
+            const requestCancellation = target === "personal-assistant" ? this.personalRequest(source, signal) : undefined;
+            if (requestCancellation) signal = requestCancellation.signal;
+            try {
             const sessionCommand = message.text.trim().match(/^\/session(?:[ \t]|$)/);
             if (sessionCommand) {
               if (!trustedChannel) { await abortable(message.reply("当前通道不支持历史会话切换", signal), signal); return; }
@@ -410,12 +417,12 @@ export class PluginManager {
               if (!switchCommand) { await abortable(message.reply("用法：先运行 /sessions native-list <插件ID>，再运行 /session switch <number>", signal), signal); return; }
               if (message.threadId) { await abortable(message.reply("话题中暂不支持历史会话切换", signal), signal); return; }
               try {
-                const current = await this.sessions.current(message, target);
+                const current = await this.sessions.current(message, target, signal);
                 const result = await this.sessions.switchTo(message, target, async bindingId => {
                   const activation = await this.sessionManagement.switchNativeSession(switchCommand[1], { source: current.source, sessionId: current.logicalSessionId }, bindingId, target);
                   if (!activation.supported) throw new Error(`SESSION_SWITCH_REJECTED:${activation.reason}`);
                   return { text: activation.text, sessionId: activation.sessionId };
-                });
+                }, signal);
                 signal.throwIfAborted();
                 await abortable(message.reply(result.text, signal), signal);
               } catch (error) {
@@ -429,16 +436,15 @@ export class PluginManager {
             const traceId = message.traceId || message.messageId || randomUUID();
             if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
-              const current = await this.sessions.current(message, target);
-              const result = await this.sessionManagement.command(message.text, { source: current.source, sessionId: current.logicalSessionId });
+              const current = await this.sessions.current(message, target, signal);
+              const result = await abortable(this.sessionManagement.command(message.text, { source: current.source, sessionId: current.logicalSessionId }), signal);
               signal.throwIfAborted();
               await abortable(message.reply(result!, signal), signal);
               return;
             }
-            if (trustedChannel) await this.sessionManagement.ready();
+            if (trustedChannel) await abortable(this.sessionManagement.ready(), signal);
             const archiveToken = trustedChannel ? this.sessionManagement.archiveWriteToken(channelSourceKey(message)) : undefined;
             this.recordMessage(target, "request", message.text, message.peerId);
-            const source = channelSourceKey(message);
             if (trustedChannel) this.activeIngress.set(source, (this.activeIngress.get(source) ?? 0) + 1);
             try {
               const agentInstance = this.plugins.get(target)?.instance;
@@ -461,6 +467,8 @@ export class PluginManager {
               this.log("info", "Agent 调用开始", { traceId, messageId: message.messageId ?? "", channel: message.channel, agentPlugin: target, peer: message.peerId, stage: "调用 Agent" }, "消息链路");
               let response: import("./channel-sessions").ChannelRunResult;
               try {
+                if (target === "personal-assistant") await this.sessions.current(message, target, signal);
+                signal.throwIfAborted();
                 response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
@@ -472,7 +480,7 @@ export class PluginManager {
                 if (issued) issued.active = true;
                 try { return await this.handle(target, request); }
                 finally { if (issued) issued.active = false; }
-                }, control);
+                }, control, signal);
                 this.log("info", "Agent 调用完成", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 返回", durationMs: Date.now() - startedAt, responseLength: response.text.length, attachmentCount: response.attachments?.length ?? response.images?.length ?? 0 }, "消息链路");
               } catch (error) {
                 this.log("error", "Agent 调用失败", { traceId, messageId: message.messageId ?? "", agentPlugin: target, stage: "Agent 错误", durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) }, "消息链路");
@@ -493,10 +501,10 @@ export class PluginManager {
                 const requestId = message.messageId || randomUUID();
                 const metadata = (items?: AgentAttachment[]) => items?.map(item => ({ filename: item.filename, contentType: item.contentType, sizeBytes: item.data.byteLength }));
                 try {
-                  await this.sessionManagement.recordIngressTurns(source, archiveToken!, [
+                  await abortable(this.sessionManagement.recordIngressTurns(source, archiveToken!, [
                     { ...identity, role: "user", text: message.text, requestId, messageId: message.messageId ? `${message.messageId}:user` : undefined, attachments: metadata(message.attachments) },
                     ...sent.map((item, index) => ({ ...identity, role: "assistant" as const, text: item.text, requestId, messageId: message.messageId ? `${message.messageId}:assistant:${index}` : undefined, attachments: metadata(item.attachments) })),
-                  ]);
+                  ]), signal);
                 } catch {
                   this.log("warn", "会话归档失败", { sessionId: identity.sessionId, status: "failed" }, "会话管理");
                 }
@@ -508,6 +516,9 @@ export class PluginManager {
               const remaining = (this.activeIngress.get(source) ?? 1) - 1;
               if (remaining) this.activeIngress.set(source, remaining);
               else this.activeIngress.delete(source);
+            }
+            } finally {
+              requestCancellation?.finish();
             }
           }),
         },
@@ -740,6 +751,70 @@ export class PluginManager {
     return management;
   }
   async health(id: string) { const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`); if (!loaded.instance) return { status: loaded.record.status }; return loaded.instance.health(); }
+  private personalRequest(source: string, signal: AbortSignal): { signal: AbortSignal; finish: () => void } {
+    let done!: () => void;
+    const request = { controller: new AbortController(), done: new Promise<void>(resolve => { done = resolve; }) };
+    const requests = this.ingressCancellations.get(source) ?? new Set();
+    requests.add(request);
+    this.ingressCancellations.set(source, requests);
+    return { signal: AbortSignal.any([signal, request.controller.signal]), finish: () => {
+      requests.delete(request);
+      if (!requests.size && this.ingressCancellations.get(source) === requests) this.ingressCancellations.delete(source);
+      done();
+    } };
+  }
+  private async personalSessionCommand(message: ChannelMessage, trusted: boolean, signal: AbortSignal): Promise<boolean> {
+    const command = !message.attachments?.length && message.text.trim().match(/^\/(stop|cancel|new|list|switch|name|rename|current|status|history|delete|help)(?:[ \t]+([^\r\n]*))?$/);
+    if (!command) return false;
+    const reply = async (text: string) => { signal.throwIfAborted(); await abortable(message.reply(text, signal), signal); };
+    const config = trusted ? await this.config("personal-assistant") : undefined;
+    signal.throwIfAborted();
+    if (!trusted || !Array.isArray(config?.allowedPeers) || !(config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))) {
+      await reply("请通过已授权的 AUN 身份使用个人助理会话命令。");
+      return true;
+    }
+    const source = channelSourceKey(message);
+    const control = (request: import("./agent").SessionControlRequest) => this.controlSession("personal-assistant", request, signal);
+    if (command[1] === "stop" || command[1] === "cancel") {
+      if (command[2]?.trim()) { await reply(`用法：/${command[1]}`); return true; }
+      if (command[1] === "cancel" && message.threadId) { await reply("话题中不支持 /cancel，请在普通私聊使用；仅停止请发送 /stop。"); return true; }
+      const requests = [...(this.ingressCancellations.get(source) ?? [])];
+      for (const request of requests) request.controller.abort(new AgentError("个人助理请求已停止"));
+      const queued = message.cancelPending?.();
+      await Promise.allSettled(requests.map(request => request.done));
+      if (command[1] === "stop") {
+        await reply(requests.length || queued
+          ? "当前个人助理请求已停止，旧排队消息已清理；保留当前会话。已发往远端的任务可能仍在执行，不会自动回滚。"
+          : "当前没有执行中的个人助理任务。");
+        return true;
+      }
+    }
+    if (command[1] === "new" || command[1] === "cancel") {
+      if (this.ingressCancellations.get(source)?.size || this.sessions.isBusy(source)) {
+        await reply("当前会话正在执行任务，请先 /stop，或使用 /cancel 停止后新建会话。");
+        return true;
+      }
+      const request = this.personalRequest(source, signal);
+      try {
+        const result = await this.sessions.run({ ...message, text: command[1] === "cancel" ? "/new" : message.text }, "personal-assistant", async () => { throw new AgentError("新建命令未正确解析"); }, next => this.controlSession("personal-assistant", next, request.signal), request.signal);
+        request.signal.throwIfAborted();
+        await abortable(message.reply(result.text, request.signal), request.signal);
+      } catch (error) { if (!request.signal.aborted) throw error; }
+      finally { request.finish(); }
+      return true;
+    }
+    const result = await this.sessions.command(message, "personal-assistant", control, {
+      busy: Boolean(this.ingressCancellations.get(source)?.size),
+      deleteSession: async entry => {
+        await control({ operation: "delete", sessionId: entry.sessionId });
+        signal.throwIfAborted();
+        await this.sessionManagement.deleteSession(entry.logicalSessionId, source, source);
+        signal.throwIfAborted();
+      },
+    });
+    if (result) await reply(result.text);
+    return result !== undefined;
+  }
   private async runPluginTask<T>(loaded: Loaded, upstream: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const local = loaded.cancellation!.signal;
     const signal = upstream ? AbortSignal.any([upstream, local]) : local;
@@ -875,12 +950,12 @@ export class PluginManager {
   async controlSession(id: string, request: import("./agent").SessionControlRequest, signal?: AbortSignal) {
     const loaded = this.plugins.get(id);
     if (!loaded?.instance || loaded.record.status !== "ready") throw new AgentError(`插件 ${id} 未就绪，无法控制会话`);
-    if (!loaded.instance.sessionOperations?.includes(request.operation)) throw new AgentError(`插件 ${id} 不支持新建会话`);
+    if (!loaded.instance.sessionOperations?.includes(request.operation)) throw new AgentError(request.operation === "new" ? `插件 ${id} 不支持新建会话` : `插件 ${id} 不支持会话操作：${request.operation}`);
     const instance = loaded.instance;
-    const response = await this.runPluginTask(loaded, signal, async () => instance.controlSession
-      ? instance.controlSession(request)
+    const response = await this.runPluginTask(loaded, signal, async taskSignal => instance.controlSession
+      ? instance.controlSession({ ...request, signal: taskSignal })
       : { text: `${loaded.record.displayName} 已创建新会话`, sessionId: request.sessionId });
-    if (typeof response.sessionId !== "string" || !response.sessionId.trim()) throw new AgentError("插件未返回有效的新会话标识，原会话绑定保持不变");
+    if (request.operation === "new" && (typeof response.sessionId !== "string" || !response.sessionId.trim())) throw new AgentError("插件未返回有效的新会话标识，原会话绑定保持不变");
     return response;
   }
   async dispatchHttp(request: IncomingMessage, response: ServerResponse): Promise<boolean> {

@@ -6,6 +6,55 @@ import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import { normalizeAunMessage } from "../src-ts/plugins/aun/messages";
 
+test("个人助理停止命令越过队列，仅取消同来源旧批次，停止后的消息可以执行", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-pa-stop-"));
+  let receive!: (payload: unknown) => void;
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const events: string[] = [];
+  const statuses: Array<{ status: string; ref_message_id?: string; text?: string }> = [];
+  const sdk = {
+    AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "local.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} },
+    AUNClient: class {
+      on(event: string, handler: typeof receive) { if (event === "message.received") receive = handler; return { unsubscribe() {} }; }
+      async connect() {} async close() {} async call() { return { status: "delivered" }; }
+      async notify(_method: string, params: typeof statuses[number]) { statuses.push(params); }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {
+    const m = message as any;
+    events.push(`${message.peerId}:${message.text}`);
+    if (message.text === "长任务") await blocked;
+    if (message.text === "/stop") m.cancelPending?.();
+  } } });
+  try {
+    await plugin.activate({ dataDir: root, config: { created_aids: ["local.agentid.cn"], bindings: { "local.agentid.cn": "personal-assistant" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: { register() {}, unregister() {} } });
+    const send = (text: string, id: string, peer = "peer.agentid.cn", thread?: string) => receive({ from: peer, message_id: id, payload: { text, ...(thread ? { thread_id: thread } : {}) } });
+    send("长任务", "first");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    send("旧排队", "queued");
+    send("/status", "status");
+    send("/new", "busy-new");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.ok(events.includes("peer.agentid.cn:/status"), "状态命令无需等长任务");
+    assert.ok(events.includes("peer.agentid.cn:/new"), "个人助理新建命令由核心准入并提示停止方式");
+    send("/stop", "other-stop", "other.agentid.cn");
+    send("独立任务", "other-task", "other.agentid.cn");
+    send("/stop", "stop");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.ok(events.includes("peer.agentid.cn:/stop"), "停止必须立即到达核心");
+    send("新任务", "new");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.ok(events.includes("peer.agentid.cn:新任务"));
+    release();
+    await plugin.deactivate("stop");
+    assert.equal(events.includes("peer.agentid.cn:旧排队"), false);
+    assert.ok(events.includes("other.agentid.cn:独立任务"));
+    assert.equal(statuses.some(item => item.ref_message_id === "first" && item.status === "completed"), false, "停止不能报告原任务成功完成");
+    assert.ok(statuses.some(item => item.ref_message_id === "first" && item.status === "error" && /已停止/.test(item.text ?? "")));
+  } finally { release(); await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN SDK 回调立即返回，不让一个 Peer 的长任务阻塞其他 Peer，仍保持同会话顺序", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-receive-queue-"));
   let receive!: (payload: unknown) => void | Promise<void>;

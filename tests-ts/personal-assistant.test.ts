@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChannelSessions } from "../src-ts/channel-sessions";
@@ -18,6 +20,214 @@ const management = {
   runSessionCommand: async (command: string) => `执行：${command}`,
   summarizeToday: async () => ({ supported: true, text: "今天完成了任务。", sources: [], complete: true }),
 };
+
+test("个人助理历史只展示已完成用户与助理正文，默认十条并限制最多五十条", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-session-history-"));
+  const plugin = new PersonalAssistantPlugin();
+  const key = createHash("sha256").update("personal-assistant\0openai\0one").digest("hex");
+  const history = Array.from({ length: 15 }, (_, i) => [
+    { role: "user", content: `用户消息-${i}` },
+    { role: "assistant", content: "中间步骤不展示", tool_calls: [{ id: `call-${i}`, type: "function", function: { name: "agents_list", arguments: '{"内部参数":"不展示"}' } }] },
+    { role: "tool", tool_call_id: `call-${i}`, name: "agents_list", content: "内部工具结果不展示" },
+    { role: "assistant", content: `最终回复-${i}` },
+  ]).flat();
+  try {
+    await writeFile(join(dataDir, "model-sessions.json"), JSON.stringify({ [key]: history }));
+    await plugin.activate({ dataDir, config: { allowedPeers: ["*"], allowedAgents: [] } } as never);
+    assert.deepEqual(plugin.sessionOperations, ["new", "history", "delete", "status"]);
+    const recent = await plugin.controlSession({ operation: "history", sessionId: "one" });
+    assert.match(recent.text, /仅.*本地.*保留.*已完成/);
+    assert.match(recent.text, /用户消息-14/);
+    assert.doesNotMatch(recent.text, /用户消息-9\b|最终回复-9\b|中间步骤|内部参数|内部工具结果|tool_calls|system/);
+    assert.equal((recent.text.match(/(?:用户消息|最终回复)-\d+/g) ?? []).length, 10);
+    const one = await plugin.controlSession({ operation: "history", sessionId: "one", limit: 1 });
+    assert.match(one.text, /最终回复-14/);
+    assert.doesNotMatch(one.text, /用户消息-/);
+    const all = await plugin.controlSession({ operation: "history", sessionId: "one", limit: 999 });
+    assert.equal((all.text.match(/(?:用户消息|最终回复)-\d+/g) ?? []).length, 20);
+    assert.match(all.text, /最近 50 条/);
+    assert.match((await plugin.controlSession({ operation: "history", sessionId: "other" })).text, /没有.*历史/);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("个人助理控制接口删除与模型调用使用相同会话键，重载后不再带入旧上下文", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-session-delete-"));
+  const prompts: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    prompts.push(JSON.parse(String(init?.body)).messages);
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] }));
+  } });
+  const context = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: [] } };
+  try {
+    await plugin.activate(context as never);
+    await plugin.handle({ task: "待删记号", sessionId: "one", management } as never);
+    await plugin.handle({ task: "保留记号", sessionId: "two", management } as never);
+    assert.match((await plugin.controlSession({ operation: "history", sessionId: "one" })).text, /待删记号/);
+    await plugin.controlSession({ operation: "delete", sessionId: "one" });
+    await plugin.deactivate("reload");
+    await plugin.activate(context as never);
+    await plugin.handle({ task: "删除后继续", sessionId: "one", management } as never);
+    assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /待删记号/);
+    assert.match((await plugin.controlSession({ operation: "history", sessionId: "two" })).text, /保留记号/);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("切换模型来源并重载后删除同会话全部本地历史且保留其它会话", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-delete-all-providers-"));
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] })) });
+  const providers = [
+    { modelProvider: "openai", endpoint: "https://example.test/v1/chat/completions", model: "test" },
+    { modelProvider: "codex-cli" },
+    { modelProvider: "plugin", modelPlugin: "arbitrary-model-one" },
+    { modelProvider: "plugin", modelPlugin: "arbitrary-model-two" },
+  ];
+  const activate = (config: typeof providers[number]) => plugin.activate({
+    dataDir, config: { ...config, allowedPeers: ["*"], allowedAgents: [] }, modelInputGuard: true,
+    callPlugin: async () => ({ text: JSON.stringify({ role: "assistant", content: "已处理", tool_calls: [] }) }),
+    callModelProvider: async () => ({ text: "已处理" }),
+  } as never);
+  try {
+    for (const [index, provider] of providers.entries()) {
+      await activate(provider);
+      await plugin.handle({ task: `待删除来源-${index}`, sessionId: "one", management } as never);
+      await plugin.handle({ task: `保留来源-${index}`, sessionId: "two", management } as never);
+      const history = await plugin.controlSession({ operation: "history", sessionId: "one" });
+      assert.equal((history.text.match(/待删除来源-\d/g) ?? []).length, 1, "各模型来源历史仍独立");
+      await plugin.deactivate("reload");
+    }
+    await activate(providers.at(-1)!);
+    await plugin.controlSession({ operation: "delete", sessionId: "one" });
+    await plugin.deactivate("reload");
+    const persisted = await readFile(join(dataDir, "model-sessions.json"), "utf8");
+    assert.doesNotMatch(persisted, /待删除来源-/);
+    for (const [index, provider] of providers.entries()) {
+      await activate(provider);
+      assert.match((await plugin.controlSession({ operation: "history", sessionId: "one" })).text, /没有.*历史/);
+      assert.match((await plugin.controlSession({ operation: "history", sessionId: "two" })).text, new RegExp(`保留来源-${index}`));
+      await plugin.deactivate("reload");
+    }
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("旧版不可归属历史仍可读取，无法确认全删时保留原文件并明确报错", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-delete-legacy-owner-"));
+  const plugin = new PersonalAssistantPlugin();
+  const key = (provider: string, sessionId: string) => createHash("sha256").update(`personal-assistant\0${provider}\0${sessionId}`).digest("hex");
+  const turn = (content: string) => [{ role: "user", content }, { role: "assistant", content: "旧回复" }];
+  const raw = JSON.stringify({ [key("openai", "one")]: turn("当前旧记录"), [key("unknown-plugin", "one")]: turn("旧来源记录"), [key("unknown-plugin", "two")]: turn("别人旧记录") });
+  try {
+    const file = join(dataDir, "model-sessions.json");
+    await writeFile(file, raw);
+    await plugin.activate({ dataDir, config: { allowedPeers: ["*"], allowedAgents: [] } } as never);
+    assert.match((await plugin.controlSession({ operation: "history", sessionId: "one" })).text, /当前旧记录/);
+    await assert.rejects(() => plugin.controlSession({ operation: "delete", sessionId: "one" }), /旧版.*归属.*未删除/);
+    assert.equal(await readFile(file, "utf8"), raw);
+    assert.match((await plugin.controlSession({ operation: "history", sessionId: "one" })).text, /当前旧记录/);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("旧版当前来源历史在成功续聊后迁移归属，随后换来源也能全删", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-migrate-legacy-owner-"));
+  const prompts: any[] = [];
+  const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
+    prompts.push(JSON.parse(String(init?.body)).messages);
+    return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] }));
+  } });
+  const key = createHash("sha256").update("personal-assistant\0openai\0one").digest("hex");
+  try {
+    const file = join(dataDir, "model-sessions.json");
+    await writeFile(file, JSON.stringify({ [key]: [{ role: "user", content: "迁移前旧记录" }, { role: "assistant", content: "旧回复" }] }));
+    await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: [] } } as never);
+    await plugin.handle({ task: "继续旧会话", sessionId: "one", management } as never);
+    assert.match(JSON.stringify(prompts[0]), /迁移前旧记录/);
+    await plugin.deactivate("reload");
+    await plugin.activate({ dataDir, config: { modelProvider: "plugin", modelPlugin: "new-arbitrary-provider", allowedPeers: ["*"], allowedAgents: [] }, callModelProvider: async () => ({ text: "已处理" }) } as never);
+    await plugin.handle({ task: "新来源记录", sessionId: "one", management } as never);
+    await plugin.controlSession({ operation: "delete", sessionId: "one" });
+    assert.doesNotMatch(await readFile(file, "utf8"), /迁移前旧记录|继续旧会话|新来源记录/);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("存在不相关旧历史时新建会话仍能跨来源全删并保留旧文件记录", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-new-delete-with-legacy-"));
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] })) });
+  const oldKey = createHash("sha256").update("personal-assistant\0old-unknown-provider\0old-session").digest("hex");
+  const oldHistory = [{ role: "user", content: "无关旧会话记录" }, { role: "assistant", content: "旧回复" }];
+  const openai = { dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: [] } };
+  const custom = { dataDir, config: { modelProvider: "plugin", modelPlugin: "another-custom-provider", allowedPeers: ["*"], allowedAgents: [] }, callModelProvider: async () => ({ text: "已处理" }) };
+  try {
+    const file = join(dataDir, "model-sessions.json");
+    await writeFile(file, JSON.stringify({ [oldKey]: oldHistory }));
+    await plugin.activate(openai as never);
+    const created = await plugin.controlSession({ operation: "new", sessionId: "unused" });
+    assert.ok(created.sessionId);
+    await plugin.handle({ task: "新建来源一", sessionId: created.sessionId, newSession: true, management } as never);
+    await plugin.deactivate("reload");
+    await plugin.activate(custom as never);
+    await plugin.handle({ task: "新建来源二", sessionId: created.sessionId, management } as never);
+    await plugin.deactivate("reload");
+    await plugin.activate(openai as never);
+    await plugin.controlSession({ operation: "delete", sessionId: created.sessionId! });
+    const persisted = await readFile(file, "utf8");
+    assert.doesNotMatch(persisted, /新建来源[一二]/);
+    assert.deepEqual(JSON.parse(persisted)[oldKey], oldHistory);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("旧绑定的newSession标记不能把未知来源旧历史误认为完整归属", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-legacy-new-flag-"));
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] })) });
+  const key = (provider: string) => createHash("sha256").update(`personal-assistant\0${provider}\0one`).digest("hex");
+  try {
+    const file = join(dataDir, "model-sessions.json");
+    await writeFile(file, JSON.stringify({ [key("openai")]: [{ role: "user", content: "旧记录" }, { role: "assistant", content: "旧答复" }], [key("unknown-provider")]: [{ role: "user", content: "未知来源旧记录" }, { role: "assistant", content: "旧答复" }] }));
+    await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: [] } } as never);
+    await plugin.handle({ task: "继续旧绑定", sessionId: "one", newSession: true, management } as never);
+    const before = await readFile(file, "utf8");
+    await assert.rejects(() => plugin.controlSession({ operation: "delete", sessionId: "one" }), /旧版.*归属.*未删除/);
+    assert.equal(await readFile(file, "utf8"), before);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("个人助理状态只显示模型配置白名单，历史和删除无需已配置模型", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-session-status-"));
+  const plugin = new PersonalAssistantPlugin();
+  try {
+    await plugin.activate({ dataDir, config: { allowedPeers: ["*"], allowedAgents: [] } } as never);
+    const unconfigured = await plugin.controlSession({ operation: "status", sessionId: "one" });
+    assert.match(unconfigured.text, /模型.*未配置/);
+    await plugin.controlSession({ operation: "delete", sessionId: "one" });
+    await plugin.deactivate("reload");
+    await plugin.activate({ dataDir, config: { modelProvider: "plugin", modelPlugin: "custom-model", model: "example-model", endpoint: "https://example.test/secret-path/chat/completions", apiKey: "private-key-never-show", allowedPeers: ["*"], allowedAgents: [] }, callModelProvider: async () => ({ text: "已处理" }) } as never);
+    const configured = await plugin.controlSession({ operation: "status", sessionId: "one" });
+    assert.match(configured.text, /custom-model/);
+    assert.match(configured.text, /已配置/);
+    assert.doesNotMatch(configured.text, /private-key-never-show|secret-path|https:\/\//);
+  } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("模型完成后写历史期间取消不会留下本轮记录", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pa-model-save-cancel-"));
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "已处理" } }] })) });
+  try {
+    await plugin.activate({ dataDir, config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: ["*"], allowedAgents: [] } } as never);
+    await plugin.handle({ task: "已完成记号", sessionId: "one", management } as never);
+    const file = join(dataDir, "model-sessions.json");
+    const before = await readFile(file, "utf8");
+    const controller = new AbortController();
+    const original = fs.writeFile;
+    t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+      await original(...args);
+      if (String(args[0]).includes("model-sessions.json") && String(args[1]).includes("取消记号")) controller.abort(new Error("请求已停止"));
+    });
+    const result = await plugin.handle({ task: "取消记号", sessionId: "one", management, signal: controller.signal } as never);
+    assert.match(result.text, /已取消/);
+    assert.equal(await readFile(file, "utf8"), before);
+    const history = await plugin.controlSession({ operation: "history", sessionId: "one" });
+    assert.match(history.text, /已完成记号/);
+    assert.doesNotMatch(history.text, /取消记号/);
+  } finally { t.mock.restoreAll(); await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+});
 
 test("个人助理 Agent 通配符贯通模型工具，不把全部允许误判为名单外", async () => {
   let round = 0;

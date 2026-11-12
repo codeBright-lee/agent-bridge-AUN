@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse } from "../../agent";
-import { AgentOperationError, errorDetails } from "../../agent";
+import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
@@ -62,7 +62,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.58", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.59-test.20261112.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -155,6 +155,7 @@ export class AunPlugin implements Plugin {
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
   private readonly pendingMessages = new Map<string, Promise<void>>();
+  private readonly queueCancellations = new Map<string, AbortController>();
   private readonly activeRuntimeSources = new Set<string>();
   private readonly inboundMessages = new Set<Promise<void>>();
   private acceptingMessages = false;
@@ -1810,15 +1811,31 @@ export class AunPlugin implements Plugin {
     }
     const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
     const pending = this.pendingMessages.get(sourceKey);
-    if (pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
+    const personal = agentPlugin === "personal-assistant";
+    const cancelPending = personal ? () => {
+      const controller = this.queueCancellations.get(sourceKey);
+      const busy = this.pendingMessages.has(sourceKey);
+      controller?.abort(new Error("个人助理请求已停止"));
+      if (this.queueCancellations.get(sourceKey) === controller) this.queueCancellations.delete(sourceKey);
+      this.pendingMessages.delete(sourceKey);
+      return busy;
+    } : undefined;
+    if (!personal && pending && !message.attachments?.length && !message.attachmentError && newSessionCommand.test(message.text.trim())) {
       try { await this.sendText(aid, message.peerId, "新建会话失败：当前会话正在执行任务，请等待完成后再新建会话", message.threadId); }
       catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
       return;
     }
+    if (personal && !message.attachments?.length && !message.attachmentError && /^\/(?:stop|cancel|list|switch|name|rename|current|status|history|delete|help|new)(?:[ \t]+[^\r\n]*)?$/.test(message.text.trim())) {
+      await this.processMessage(message, aid, agentPlugin, inboundId, undefined, cancelPending);
+      return;
+    }
+    const cancellation = personal ? this.queueCancellations.get(sourceKey) ?? new AbortController() : undefined;
+    if (cancellation) this.queueCancellations.set(sourceKey, cancellation);
     const queuedAt = Date.now();
     const notices = new Set<Promise<void>>();
     let queueTimer: ReturnType<typeof setInterval> | undefined;
     const reportQueue = (started = false) => {
+      if (cancellation?.signal.aborted) return;
       if (!started && notices.size) return;
       const elapsedSeconds = Math.floor((Date.now() - queuedAt) / 1000);
       const stage = started ? "结束会话排队" : "等待同会话前序任务";
@@ -1839,13 +1856,15 @@ export class AunPlugin implements Plugin {
         .finally(() => { notices.delete(notice); });
       notices.add(notice);
     };
-    const current = (pending ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), cancellation?.signal).then(async () => {
       clearInterval(queueTimer);
+      cancellation?.signal.throwIfAborted();
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
+      cancellation?.signal.throwIfAborted();
       if (pending) reportQueue(true);
       const isPrivate = !raw?.group_id && !raw?.group_aid && raw?.chat_type !== "group" && !envelope?.group_id && !envelope?.group_aid && envelope?.chat_type !== "group" && aidPattern.test(message.peerId);
       if (isPrivate) this.activeRuntimeSources.add(sourceKey);
-      try { return await this.processMessage(message, aid, agentPlugin, inboundId); }
+      try { return await this.processMessage(message, aid, agentPlugin, inboundId, cancellation?.signal, cancelPending); }
       finally { if (isPrivate) this.activeRuntimeSources.delete(sourceKey); }
     });
     this.pendingMessages.set(sourceKey, current);
@@ -1855,9 +1874,13 @@ export class AunPlugin implements Plugin {
       queueTimer.unref();
     }
     try { await current; }
+    catch (error) { if (!cancellation?.signal.aborted) throw error; }
     finally {
       clearInterval(queueTimer);
-      if (this.pendingMessages.get(sourceKey) === current) this.pendingMessages.delete(sourceKey);
+      if (this.pendingMessages.get(sourceKey) === current) {
+        this.pendingMessages.delete(sourceKey);
+        if (this.queueCancellations.get(sourceKey) === cancellation) this.queueCancellations.delete(sourceKey);
+      }
       await Promise.allSettled(notices);
     }
   }
@@ -2136,7 +2159,8 @@ export class AunPlugin implements Plugin {
     }
   }
 
-  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string): Promise<void> {
+  private async processMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, signal?: AbortSignal, cancelPending?: () => boolean): Promise<void> {
+    if (signal?.aborted) return;
     let deliveryFailed = false;
     let failureText: string | undefined;
     const trace = { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", messageId: message.messageId ?? "", agentPlugin };
@@ -2155,9 +2179,10 @@ export class AunPlugin implements Plugin {
       if (message.attachmentError) throw new Error(message.attachmentError);
       if (message.attachments?.length) {
         if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
-        attachments = await downloadAunAttachments({ storage: client.storage }, message.attachments);
+        attachments = await abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
       }
     } catch (error) {
+      if (signal?.aborted) return;
       this.context?.logger.warn("AUN 附件下载失败", { ...trace, stage: "下载入站附件", error: safeError(errorDetails(error)), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
       try { await this.sendText(aid, message.peerId, `附件接收失败：下载入站附件失败：${safeError(errorDetails(error))}`, message.threadId); } catch { /* 尽力反馈 */ }
       return;
@@ -2165,7 +2190,7 @@ export class AunPlugin implements Plugin {
     const channelMessage: ChannelMessage = {
       channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: message.text, threadId: message.threadId,
       ...(attachments.length ? { attachments } : {}),
-      agentPlugin,
+      agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {
         signal?.throwIfAborted();
         if (!text.trim()) return;
@@ -2266,10 +2291,11 @@ export class AunPlugin implements Plugin {
     let failed = false;
     try {
       this.context?.logger.info("AUN 开始调用 Agent", { ...trace, stage: "调用 Agent" });
-      await this.ingress!.publish(channelMessage);
+      await abortable(this.ingress!.publish(channelMessage), signal);
       this.context?.logger.info("AUN 任务处理完成", { ...trace, stage: "回复已发送" });
     }
     catch (error) {
+      if (signal?.aborted) { failed = true; failureText = "个人助理请求已停止"; return; }
       failed = true;
       this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
       const action = deliveryFailed ? "回复回传失败" : attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";

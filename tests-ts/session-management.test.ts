@@ -8,6 +8,21 @@ import { SessionManagement } from "../src-ts/session-management";
 
 const source = (peer: string) => JSON.stringify(["aun", "local", "", peer, ""]);
 
+test("按来源删除旧会话不会使其他来源在途成功轮次丢失归档", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-management-delete-isolation-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [] });
+    const first = service.archiveWriteToken(source("first"));
+    const other = service.archiveWriteToken(source("other"));
+    await (service.deleteSession as any)("old-first", source("first"), source("first"));
+    assert.equal(await service.recordIngressTurns(source("first"), first, []), false);
+    const turn = { sessionId: "other-running", agentPlugin: "personal-assistant", channel: "aun", source: source("other"), principal: source("other"), role: "user" as const, text: "其他来源成功轮次", time: new Date().toISOString(), completed: true };
+    assert.equal(await service.recordIngressTurns(source("other"), other, [turn]), true);
+    assert.equal((await service.archive.readSession("other-running")).turns[0].text, turn.text);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 function localDate(year: number, month: number, day: number, hour = 12): Date {
   return new Date(year, month - 1, day, hour, 0, 0, 0);
 }

@@ -78,10 +78,13 @@ export class SessionManagement {
     if (token.epoch !== this.archiveEpoch || token.sourceEpoch !== (this.sourceEpochs.get(source) ?? 0)) return Promise.resolve(false);
     return this.archive.recordTurns(turns).then(() => true);
   }
-  async deleteSession(sessionId: string, actor = "local"): Promise<void> {
+  async deleteSession(sessionId: string, actor = "local", source?: string): Promise<void> {
     if (typeof sessionId !== "string" || !sessionId || sessionId.length > 256) throw new ManagementError("会话标识无效");
     // 删除时让已接收的请求失效，避免完成后重建归档。
-    this.archiveEpoch++;
+    if (source !== undefined) {
+      validateSource(source);
+      this.sourceEpochs.set(source, (this.sourceEpochs.get(source) ?? 0) + 1);
+    } else this.archiveEpoch++;
     this.invalidate();
     await this.archive.deleteSession(sessionId);
     this.audit("会话删除", { actor, count: 1, status: "ok" });
