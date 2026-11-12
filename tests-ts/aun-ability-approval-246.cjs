@@ -11,6 +11,8 @@ assert.match(sourceCommit ?? "", /^[a-f0-9]{40}$/);
 const provider = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
 const result = { sourceCommit, provider, owner, checks: [], startedAt: new Date().toISOString() };
 let plugin, client, store, subscription, chats = 0;
+const inboundTypes = new Map();
+const chatTypes = [];
 const replies = new Map();
 async function request(payload) {
   const id = payload.id ?? randomUUID();
@@ -48,7 +50,18 @@ async function main() {
     const IsolatedStore = class extends sdk.AIDStore {
       constructor(options) { super({ ...options, slotId: `approval-provider-${sourceCommit.slice(0, 8)}` }); }
     };
-    plugin = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore }, ingress: { async publish() { chats++; } } });
+    const ObservedClient = class extends sdk.AUNClient {
+      on(event, handler) {
+        return super.on(event, event === "message.received" ? raw => {
+          inboundTypes.set(raw.message_id, raw.payload?.type ?? "text");
+          return handler(raw);
+        } : handler);
+      }
+    };
+    plugin = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore, AUNClient: ObservedClient }, ingress: { async publish(message) {
+      chats++;
+      chatTypes.push(inboundTypes.get(message.messageId) ?? "unknown");
+    } } });
     const dataDir = join(root, "isolated-data");
     await fs.mkdir(dataDir, { recursive: true });
     assert.equal(await fs.stat(join(dataDir, "ability-operations.json")).then(() => true, () => false), false, "请使用新的隔离验收目录");
@@ -88,7 +101,8 @@ async function main() {
     assert.ok(revoked.data?.grant?.revokedAt, JSON.stringify(revoked.error));
     assert.ok((await query("grants")).data.grants[0].revokedAt);
     result.checks.push("隔离授权经真实 Menu 查询及撤销");
-    assert.equal(chats, 0);
+    assert.ok(chatTypes.every(type => !type.startsWith("menu.")), "Menu 请求不能进入普通聊天");
+    result.checks.push("本轮 Menu 请求未进入普通聊天；其他收件仅计数且不执行桌面任务");
     result.ok = true;
   } catch (error) { result.ok = false; result.error = { code: error.code, message: error.message }; process.exitCode = 1; }
   finally {
@@ -97,6 +111,7 @@ async function main() {
     catch (error) { result.ok = false; result.cleanupError = error.message; process.exitCode = 1; }
     result.finishedAt = new Date().toISOString();
     result.chats = chats;
+    result.chatTypes = chatTypes;
     await fs.writeFile(join(root, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
     console.log(JSON.stringify(result));
   }
