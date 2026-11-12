@@ -14,6 +14,8 @@ async function main() {
   let client;
   let sequence = 0;
   let completed = 0;
+  let firstError;
+  const calls=[];
   async function screenshot(name) {
     const image = await client.cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     await fs.writeFile(path.join(__dirname,name),Buffer.from(image.data,'base64'));
@@ -36,7 +38,6 @@ async function main() {
     result.sessionId=sessionId;
     const firstMarker='DSH_QUEUE_FIRST_'+randomUUID().replaceAll('-','');
     const secondMarker='DSH_QUEUE_SECOND_'+randomUUID().replaceAll('-','');
-    const calls=[];
     const realComplete=client.complete.bind(client);
     client.complete=async request=>{
       const index=++sequence;
@@ -46,8 +47,8 @@ async function main() {
       finally {completed++;record.finishedAt=new Date().toISOString();}
     };
     const first=plugin.handle({sessionId,task:'这是同会话排队验收第一条。请每行输出一个整数，从1写到800，不省略，最后单独写出 '+firstMarker+'。不要调用任何工具，不要读写文件，不要提问。',timeoutMs:180000});
-    pending.push(first);first.catch(()=>undefined);
-    await waitFor(async()=> (await client.state()).busy,'第一条进入真实生成',20000);
+    pending.push(first);first.catch(error=>{firstError=error;});
+    await waitFor(async()=> {if(firstError)throw firstError;return (await client.state()).busy;},'第一条进入真实生成',20000);
     result.firstBusyObservedAt=new Date().toISOString();
     result.secondRequestedAt=new Date().toISOString();
     const second=plugin.handle({sessionId,task:'这是同会话排队验收第二条。只输出上一条消息中 DSH_QUEUE_FIRST_ 开头的完整校验码，然后换行输出 '+secondMarker+'。不要调用工具，不要读写文件。',timeoutMs:180000});
@@ -83,9 +84,13 @@ async function main() {
     result.markers={first:firstMarker,second:secondMarker};
     result.desktopTurns=turns.map(t=>({role:t.role,characters:t.text.length,hasFirstMarker:t.text.includes(firstMarker),hasSecondMarker:t.text.includes(secondMarker)}));
     await screenshot('same-session-queue-finished.png');
-  } catch(error) {result.error=error.stack||String(error);process.exitCode=1;}
+  } catch(error) {
+    result.error=error.stack||String(error);process.exitCode=1;
+    if(client)try{const s=await client.state();result.failureState={sessionId:s.sessionId,busy:s.busy,turnCount:s.turnCount,editorEmpty:!s.editorText,sendEnabled:s.sendEnabled};await screenshot('same-session-queue-failure.png');}catch(e){result.snapshotError=String(e);}
+  }
   finally {
     await Promise.allSettled(pending);
+    result.calls=calls;
     if(original && client)try{await client.activateSession(original);result.checks.originalRestored=(await client.activeSession())===original;}catch(error){result.cleanupError=String(error);process.exitCode=1;}
     await plugin.deactivate('stop',{preserveDesktop:true});
     result.finishedAt=new Date().toISOString();
