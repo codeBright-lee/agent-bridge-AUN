@@ -28,13 +28,17 @@ import { AUN_DIRECTORY_USAGE, parseDirectoryCommand, queryOwnerDirectory } from 
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
+import { AgentMdMenu, type AgentMdMenuPort } from "./agentmd-menu";
+import { parseAgentMdCommand } from "./agentmd-command";
 
 export interface AunSdk {
+  validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
   AIDStore: new (options: Record<string, unknown>) => {
     register(aid: string, options: { type: "agent"; owner: string }): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
     resolve?: AunOwnershipStore["resolve"];
+    uploadAgentMd?(aid: string, content: string, options?: { sourceGuard?: () => void }): Promise<{ ok: boolean; error?: { code?: string; message?: string } }>;
     close(): void | Promise<void>;
   };
   AUNClient: new (aid: unknown) => AunOwnershipClient & {
@@ -92,6 +96,7 @@ async function loadSdk(): Promise<AunSdk> {
 const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 const cliCommands = [
+  { name: "agentmd", summary: "读取或发布能力介绍与名片", usage: "mab aun agentmd get <aid> | set <aid> <name|description|version|tags|exttype|body> <值> | put <aid> <完整Markdown> [--json]" },
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
   { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "mab aun list" },
   { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "mab aun agents" },
@@ -150,6 +155,7 @@ export class AunPlugin implements Plugin {
   private readonly pendingMessages = new Map<string, Promise<void>>();
   private readonly inboundMessages = new Set<Promise<void>>();
   private acceptingMessages = false;
+  private readonly agentMdMenu = new AgentMdMenu();
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
@@ -681,6 +687,7 @@ export class AunPlugin implements Plugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
     this.acceptingMessages = false;
+    this.agentMdMenu.clear();
     if (this.ownedProfileTimer) clearInterval(this.ownedProfileTimer);
     this.ownedProfileTimer = undefined;
     this.ownerProof.clear();
@@ -1207,7 +1214,7 @@ export class AunPlugin implements Plugin {
       }
       const command = input.argv[0];
       const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
-      if (["fs", "directory", "repair-owner", "repair-old-aids"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 文件、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      if (["fs", "directory", "repair-owner", "repair-old-aids", "agentmd"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 文件、名片、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = await this.executeCommand(input.argv, controller.signal);
       const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
       this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
@@ -1219,6 +1226,16 @@ export class AunPlugin implements Plugin {
 
   private async executeCommand(argv: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
     const [command, ...args] = argv;
+    if (command === "agentmd") {
+      if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: cliCommands.find(item => item.name === "agentmd")!.usage };
+      const [verb, aid, ...values] = args;
+      if (!aidPattern.test(aid ?? "")) throw new AunCommandError("需要有效的目标 AID");
+      const port = this.agentMdPort(aid);
+      let data: unknown;
+      try { data = await this.agentMdMenu.local(aid, verb, values, { ...port, current: () => !signal?.aborted && port.current() }); }
+      catch (error) { throw new AunCommandError(safeError(error), 409, { code: typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "REQUEST_FAILED" }); }
+      return { message: verb === "get" ? String((data as { content: string }).content) : "名片已发布并通过远端读回确认", data };
+    }
     if (command === "directory") return this.directoryCommand(args);
     if (command === "repair-owner") return this.repairOwnerCommand(args);
     if (command === "repair-old-aids") return this.repairOldAidsCommand(args, signal);
@@ -1562,6 +1579,12 @@ export class AunPlugin implements Plugin {
     const agentPlugin = this.bindings[aid];
     if (!this.acceptingMessages) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "通道未接收", reason: "通道未就绪" }); return; }
     if (await this.peerMessages?.accept(aid, payload)) return;
+    const control = raw?.payload && typeof raw.payload === "object" ? raw.payload as Record<string, unknown> : undefined;
+    if (typeof control?.type === "string" && control.type.startsWith("menu.")) {
+      await this.onAgentMdMenu(payload, aid);
+      return;
+    }
+    if (await this.onAgentMdText(raw, aid)) return;
     if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
@@ -1708,6 +1731,66 @@ export class AunPlugin implements Plugin {
     } catch (error) { text = `FS 指令执行失败：${safeError(error)}`; }
     try { await this.sendText(aid, message.peerId, text, message.threadId, true); }
     catch (error) { this.context?.logger.warn("AUN FS 结果回复失败", { aid, peer: message.peerId, error: safeError(error) }); }
+    return true;
+  }
+
+  private agentMdPort(aid: string): AgentMdMenuPort {
+    const connection = this.clients.get(aid);
+    const store = this.store;
+    if (!connection || !store) throw new AunCommandError("目标 AID 当前未连接");
+    const context = this.context;
+    const binding = this.bindings[aid];
+    const current = () => this.acceptingMessages && this.context === context && this.clients.get(aid) === connection && this.store === store && this.bindings[aid] === binding;
+    return {
+      current,
+      read: async () => {
+        const result = await readAunOwnership(store, connection.client, aid);
+        return { content: result.agentMd.content!, etag: result.agentMd.etag ?? "", ownership: result.ownership };
+      },
+      parse: content => {
+        if (!this.sdk?.validateAgentMdDocument) throw Object.assign(new Error("SDK 不支持名片校验"), { code: "NOT_SUPPORTED" });
+        return this.sdk.validateAgentMdDocument(content, { expectedAid: aid, validateOwnership: false });
+      },
+      upload: async (content, sourceGuard) => {
+        if (!store.uploadAgentMd) throw Object.assign(new Error("SDK 不支持名片上传"), { code: "NOT_SUPPORTED" });
+        const result = await store.uploadAgentMd(aid, content, { sourceGuard });
+        if (!result.ok) throw Object.assign(new Error("SDK 名片上传未完成"), { code: result.error?.code === "conflict" ? "REMOTE_VERSION_CONFLICT" : "PUBLISH_NOT_CONFIRMED" });
+      },
+    };
+  }
+
+  private async onAgentMdMenu(value: unknown, aid: string): Promise<void> {
+    const port = this.agentMdPort(aid);
+    const response = await this.agentMdMenu.handle(value, aid, port);
+    if (!response || !port.current()) return;
+    const event = value as Record<string, unknown>;
+    const envelope = event.envelope && typeof event.envelope === "object" ? event.envelope as Record<string, unknown> : undefined;
+    const peer = typeof event.from === "string" ? event.from : envelope?.from;
+    if (typeof peer !== "string" || !aidPattern.test(peer) || event.encrypted !== true || (envelope?.from !== undefined && envelope.from !== peer)) return;
+    try {
+      await this.callAunWithRecovery(aid, { to: peer, encrypt: true, payload: response, ...(typeof event.sender_device_id === "string" ? { to_device_id: event.sender_device_id } : {}) });
+    } catch (error) { this.context?.logger.warn("AUN 名片 Menu 响应未确认，请刷新远端状态", { aid, peer, error: safeError(error) }); }
+  }
+
+  private async onAgentMdText(event: Record<string, unknown> | undefined, aid: string): Promise<boolean> {
+    if (!event) return false;
+    const body = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload) ? event.payload as Record<string, unknown> : undefined;
+    if (body?.type !== undefined && body.type !== "text") return false;
+    const text = typeof event.payload === "string" ? event.payload : typeof body?.text === "string" ? body.text : "";
+    if (!/^(?:ec[ \t]+aid|mab[ \t]+aun)[ \t]+agentmd(?:[ \t]+|$)/.test(text)) return false;
+    const envelope = event.envelope && typeof event.envelope === "object" ? event.envelope as Record<string, unknown> : undefined;
+    const peer = typeof event.from === "string" ? event.from : envelope?.from;
+    if (typeof peer !== "string" || !aidPattern.test(peer) || event.encrypted !== true || (envelope?.from !== undefined && envelope.from !== peer) || event.group_id || envelope?.group_id || event.chat_type === "group" || envelope?.chat_type === "group") return true;
+    let response: string;
+    try {
+      if (Buffer.byteLength(text) > 16 * 1024 || body?.attachments !== undefined) throw new Error("名片命令不接受附件，且不能超过 16 KiB");
+      const command = parseAgentMdCommand(text)!;
+      if (command.aid !== aid) throw new Error("名片命令只能操作当前聊天的 Agent AID");
+      const data = await this.agentMdMenu.text(event, aid, command.verb, command.values, this.agentMdPort(aid));
+      response = command.json ? JSON.stringify({ ok: true, data }, null, 2) : command.verb === "get" ? String((data as { content: string }).content) : "能力介绍与名片已发布，并通过远端读回确认。App 刷新资料后可查看。";
+    } catch (error) { response = `名片命令未完成：${safeError(error)}。请先读取当前名片核对状态。`; }
+    try { await this.sendText(aid, peer, response, typeof body?.thread_id === "string" ? body.thread_id : undefined, true); }
+    catch (error) { this.context?.logger.warn("AUN 名片文本命令回复未确认，请核对远端状态", { aid, peer, error: safeError(error) }); }
     return true;
   }
 

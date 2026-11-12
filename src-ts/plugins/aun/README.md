@@ -18,7 +18,80 @@ Owner 没有关联 Agent 时，可在 AUN 插件配置增加 `"owner_watch_aids"
 
 变更事件先原子写入插件数据目录的 `owned-profiles.json`，完成名录更新后标记处理成功；重复事件不重复执行。失败每 30 秒重试，重载后恢复未完成项；每次处理读取最新验签名片和归属，归属转移后不再写入旧 Owner 名录。账本损坏时停止资料同步并保留原文件，普通聊天继续运行。日志包含 Owner、子 AID、事件编号、阶段和具体错误；健康详情提供 `ownedProfileSync` 与 `ownedProfilePending`。
 
-名片上传成功仅表示提交成功，不能据此声称 Owner 已收到或名录已刷新。SDK 当前没有公开的未发送通知 flush 接口；插件只能重试已经收到的应用事件，不能保证补发未进入服务端持久消息链路的通知。本轮没有增加名片编辑器。
+名片上传成功仅表示提交成功，不能据此声称 Owner 已收到或名录已刷新。SDK 当前没有公开的未发送通知 flush 接口；插件只能重试已经收到的应用事件，不能保证补发未进入服务端持久消息链路的通知。
+
+## App 中编辑能力介绍与名片
+
+本机 CLI 同样支持名片更新，走现有 `mab` 动态插件命令通道，不调用 `ec`，也不需要改共享 CLI。目标必须是本工程当前已连接的 AID；调用需要宿主认可的本机或已认证管理身份。CLI 与 App 共用写锁、身份字段保护、上传前版本核验和远端读回确认。
+
+```bash
+mab aun help agentmd
+mab aun agentmd get doubao246.agentid.cn --json
+mab aun agentmd set doubao246.agentid.cn name '代码助手 doubao246'
+mab aun agentmd set doubao246.agentid.cn description '阅读、修改并验证指定项目的代码'
+mab aun agentmd set doubao246.agentid.cn tags '["代码","编程","项目分析"]'
+mab aun agentmd set doubao246.agentid.cn body '# 我的能力
+
+可阅读指定项目代码、解释调用关系，并按需求修改和验证。
+请提供项目位置、目标和约束。'
+```
+
+`set body` 只替换 Markdown 正文，其余 `set` 支持 `name/description/version/tags/exttype`。`tags` 取 JSON 字符串数组。`put <aid> <完整Markdown>` 接收一个完整正文参数，保留从 `get` 取得的身份和归属字段。此命令不接受文件路径，不会借用 daemon 读取任意本机文件；不加 `--json` 时，`get` 直接输出未签名的可编辑名片。发布默认以执行时远端基线为准，CLI 和 App 都不会自动发布 Ability 索引。
+
+EvolCore 的参考命令是 `ec aid agentmd get/set/put`：`get` 下载并验签，`set` 修改字段后签名上传，`put` 读取 SDK 本地名片后上传；其 App Menu 与 CLI 也复用名片服务。MAB 使用已连接身份与显式正文参数，不读取 EvolCore 的受保护名片目录。
+
+### 手机聊天中的兼容命令
+
+在手机 App 与目标 Agent 的加密私聊中，当前协议 Owner 可以直接发送：
+
+```text
+ec aid agentmd get doubao246.agentid.cn
+ec aid agentmd set doubao246.agentid.cn description '代码阅读、修改与验证助手'
+ec aid agentmd set doubao246.agentid.cn tags '["代码","编程"]'
+ec aid agentmd set doubao246.agentid.cn body '# 我的能力
+
+支持阅读项目代码、解释调用关系，并按需求修改和验证。
+请提供项目位置、目标和约束。'
+```
+
+同样接受 `mab aun agentmd ...` 前缀。`get/set/put` 共用 CLI 与 App Menu 的名片服务；`get` 获取当前名片，`set body` 替换红框正文，`put <当前AID> <完整Markdown>` 发布完整名片，尾部可加 `--json` 或 `--format json`。与 `ec put` 的本地文件读取不同，手机 `put` 必须显式提供完整 Markdown，不能传宿主文件路径；从 `get` 结果保留身份归属头部。推荐优先使用 `set body`，避免手工修改头部。
+
+单引号参数支持真实换行；双引号参数按 JSON 字符串解析，可使用 `\n` 表达换行。命令必须从消息开头开始且占整条消息，不接收附件，不执行 shell，不接受第三方 AID 目标，也不把解析失败的指令转发给模型。成功和错误返回原话题。每次写入都核验当前 Owner 的新鲜共识，普通聊天、群聊和未加密消息不会执行；不需要先发 Menu token 请求。此兼容入口不调用本机 `ec`，也不修改参考项目。
+
+Android 官方 App 的主体详情页把 `agent.md` 的 Markdown 正文显示在“查看原始 Markdown”上方。这里适合介绍自己的用途、能力、输入要求和使用示例；它不自动读取 Ability 索引。资料头部的 `description` 是一句话简介，`tags` 是关键词，正文用于详细说明。不要把 Owner 归属声明复制到正文，也不要用文字介绍代替结构化能力发布。
+
+AUN 插件支持现有 App 名片编辑器的 Menu 子集，无需安装或运行 EvolCore：
+
+1. 当前协议 Owner 用 App 打开该 Agent 的资料页，使用名片编辑入口。App 先进行加密的 `menu.token.request`，再查询 `menu.list`、`name=menu`、`args.view=catalog`、`args.context.kind=agent`。
+2. 插件返回 `aid.agentmd` 的 `query/action` 可用状态；App 通过 `menu.query`、`name=aid`、`args.view=agentmd` 取得验签名片、ETag 和归属版本。
+3. Owner 编辑简介、标签和 Markdown 正文，或导入 Markdown；发布走 `menu.action`、`name=aid`、`action=agentmd.publish`，携带 `content`、`expectedEtag`、`expectedRelationVersion`。
+4. 插件使用当前 Agent 自己的 SDK 身份签名上传，重新读取远端验签名片，确认正文、资料字段和归属版本后才返回成功。App 随后刷新 SDK 名片缓存和页面投影；已有 Owner 名录同步沿用 SDK 变更通知。
+
+每次请求重新核验 SDK 的新鲜 Ownership 共识、锁定状态、Owner AID 和名片 ETag；本机 `owner_aid`、`ability_owners` 配置不能授予名片编辑权。身份、类型和归属字段禁止修改。Menu token 绑定 Provider、认证对端及 SDK 发送设备，保存在内存中，重载后由 App 重新申请。响应定向到请求设备，不进入桌面模型会话。仅支持普通 Agent 的名片编辑，不宣称实现全部 EvolCore Menu。
+
+同一 AID 的名片请求串行处理；旧 ETag 或归属版本会提示重新读取。SDK 0.5.31 没有公开条件上传参数，因此 `atomicVersionCheck=false`：上传前的版本核验不能消除其他客户端同时更新造成的竞态。回包未确认时先刷新资料核对，不自动重复上传。
+
+推荐正文按实际具备的能力填写，例如：
+
+```markdown
+# 我的能力
+
+## 能做什么
+- 阅读指定项目代码，解释调用关系。
+- 按明确需求修改代码并运行验证。
+
+## 怎么使用
+发消息说明目标、项目位置和约束；附上相关文件或报错信息。
+
+## 调用与授权
+已发布的可调用能力以本 AID 的 Ability 索引为准；需要确认的操作等待 Owner 授权。
+```
+
+这里的条目只是写法示例，不会自动发布，也不代表任何特定桌面插件已经实现这些能力。需要程序发现和调用的能力仍通过 `/ability list`、`/ability publish <完整路径...>` 发布 `/.well-known/ability/index.json` 及对应契约；介绍页发布不会改变能力选择、契约或授权。
+
+当前参考 App 的联系人搜索只匹配名称/备注和 AID，不匹配正文、`description`、`tags` 或 Ability 索引。想让现有搜索按用途找到 Agent，可在显示名称中加入准确的用途关键词，例如“代码助手 doubao246”。完整的能力搜索、能力卡片或调用按钮需要 App 对应界面支持，不能单靠通道插件让现有 Markdown 区域变成原生操作面板。
+
+参考代码只读核查位置：`ACP-APP/evol/lib/pages/agent_md_page.dart`（正文展示）、`services/agent_md_editor_service.dart`（Menu 编辑协议）、`models/agent_md_editor_models.dart`（编辑器校验）、`pages/search_page.dart`（联系人搜索）、`services/agent_md_sync_service.dart`（资料刷新）；`evolcore/src/core/command/agentmd-menu.ts`（参考服务端约定）。本工程不修改这些参考项目。
 
 ## 原生文件命令
 
