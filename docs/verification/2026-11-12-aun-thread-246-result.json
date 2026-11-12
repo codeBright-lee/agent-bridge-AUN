@@ -1,0 +1,57 @@
+{
+  "sourceCommit": "c14e065d31740287cb7f59212af3830bd0e8420c",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-12T10:21:38.563Z",
+  "checks": [
+    "真实加密 token、草稿空目录且不创建后端会话",
+    "真实 Claude 两条话题隔离、切回续聊；详情不冒充原生 ID",
+    "改名事件、分类、归档过滤及恢复",
+    "本机写入与 Android 摘要 argv/结果封装",
+    "AUN 重载后元数据和真实原生续聊恢复",
+    "无分叉能力空态、删除后真实新上下文及旧请求重放隔离"
+  ],
+  "native": [
+    {
+      "wireThread": "thread-9b0da74d-f2de-4ae3-b7eb-5975d160b4cd",
+      "bindingId": "cffafd5c-339f-4221-99f4-7b6848a1b7d3",
+      "sessionId": "03113c67-53b9-4b6b-9dd8-5c660b08b7c5"
+    },
+    {
+      "wireThread": "thread-ad81ba44-040c-4639-ae48-b3e6eff14c70",
+      "bindingId": "934e0c78-1b25-424a-8da0-a196835bbd4f",
+      "sessionId": "6aa305cc-994b-4d3f-be06-9c1b984d2881"
+    },
+    {
+      "wireThread": "thread-9b0da74d-f2de-4ae3-b7eb-5975d160b4cd",
+      "bindingId": "cffafd5c-339f-4221-99f4-7b6848a1b7d3",
+      "sessionId": "03113c67-53b9-4b6b-9dd8-5c660b08b7c5"
+    },
+    {
+      "wireThread": "thread-9b0da74d-f2de-4ae3-b7eb-5975d160b4cd",
+      "bindingId": "cffafd5c-339f-4221-99f4-7b6848a1b7d3",
+      "sessionId": "03113c67-53b9-4b6b-9dd8-5c660b08b7c5"
+    },
+    {
+      "wireThread": "aun-runtime-5bf7158e-5ca6-470b-8124-b66283ba4936",
+      "bindingId": "289c5fbe-0d3a-4b45-bd21-c191bc155930",
+      "sessionId": "13352db2-3006-4e36-9384-645395b992dc"
+    }
+  ],
+  "version": "1.0.62-thread.20261112.1",
+  "ok": true,
+  "events": [
+    {
+      "event": "topic.renamed",
+      "thread_id": "thread-232166c9-20d3-4db9-ac94-2bf8453038c3",
+      "version": 1794478816805
+    },
+    {
+      "event": "topic.renamed",
+      "thread_id": "thread-9b0da74d-f2de-4ae3-b7eb-5975d160b4cd",
+      "version": 1794478940907
+    }
+  ],
+  "warnings": [],
+  "finishedAt": "2026-11-12T10:22:53.605Z"
+}

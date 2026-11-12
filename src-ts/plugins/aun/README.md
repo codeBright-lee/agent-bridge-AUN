@@ -21,6 +21,8 @@ CLI 删除忙时返回 `TOPIC_BUSY`；Menu 删除退役旧执行代次，隔离�
 
 当前缺口：真实历史分叉、fork-history 成功路径、retained subtasks、`/renew` 上下文续接、群话题、非 Owner 角色对照，以及 Android UI 实机验收。无分叉端口时返回空目录/明确错误，不将这些分支计为完整迁移完成。损坏存储明确失败，需要恢复备份；不会以空索引覆盖原数据。存储上限 64 MiB，本机会话目录读取上限 16 MiB，超限明确报错。
 
+基础候选已通过 `.246` 隔离真实 AUN 加密通信和 Claude CLI 的双话题切回、AUN 重载续聊、摘要两版回读、删除后新上下文及删除请求重放验证；完整本地回归 1845 通过、0 失败、7 项既有平台跳过。详情与原始结果见 [验收记录](../../../docs/verification/2026-11-12-aun-thread-246.md)。候选尚未替换在线版本或发布 npm，此证据不包含 Android UI。
+
 `agent-bridge-aun` 为 mu-agent-bridge 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
 安装后在 ABWeb 的插件管理中启动 AUN 通道。收到的 AID 消息仅投递给用户在 AUN 身份页中明确关联的 Agent；未关联的 AID 消息会被忽略。旧配置中的 `agent_plugin` 字段不再作为默认路由。配置字段 `owner_aid` 是可选字符串，用作默认 Owner。AID 创建接口为 `POST /api/plugins/aun/aid`，请求内容为 `{"aid":"新AID.agentid.cn","owner_aid":"所有者AID.agentid.cn"}`。创建调用 SDK 0.5.31 的 `register(aid, { type: "agent", owner })`，由 SDK 发起 Owner 关系声明，不伪造或跳过 Owner 签名。
