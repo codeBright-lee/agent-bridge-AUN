@@ -14,7 +14,7 @@ import { AggregateAbilityCatalog } from "./aggregate-ability";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.29",
+  version: "1.0.30",
   type: "agent" as const,
   displayName: "桌面AI管理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -271,13 +271,21 @@ function requestTimeout(value: unknown): number { return typeof value === "numbe
 function validContextTtl(value: unknown): number { return typeof value === "number" && Number.isSafeInteger(value) && value >= 1_000 && value <= 300_000 ? value : 60_000; }
 function safeJson(value: unknown): string { try { return JSON.stringify(value); } catch { return "操作完成。"; } }
 
+const CLI_MODEL_FAILURES: Record<string, string> = {
+  CLI_MODEL_STRUCTURE_MISSING: "CLI 模型最终结果缺少结构化结果",
+  CLI_MODEL_SCHEMA_RETRIES: "CLI 模型结构化结果校验重试已耗尽",
+  CLI_MODEL_RESULT_MISSING: "CLI 模型输出缺少最终 result 事件",
+  CLI_MODEL_STREAM_INVALID: "CLI 模型输出含无效 JSON 事件",
+  CLI_MODEL_RESULT_FAILED: "CLI 模型最终 result 事件报告失败",
+};
+
 function modelFailure(error: unknown, provider: string): { text: string; stage: string; code: string; message?: string } {
   const operation = error instanceof AgentOperationError ? error : undefined;
-  const stage = operation?.stage ?? "模型调用";
-  const code = operation?.code ?? "PA_REQUEST_FAILED";
+  const code = errorCode(error) ?? operation?.code ?? "PA_REQUEST_FAILED";
+  const stage = CLI_MODEL_FAILURES[code] ? "读取 CLI 模型结果" : operation?.stage ?? "模型调用";
   if (code === "PA_REQUEST_CANCELLED") return { text: `个人助理请求已取消（来源 ${provider}，阶段：${stage}）。`, stage, code };
   if (code === "PA_REQUEST_TIMEOUT") return { text: `个人助理请求超时（来源 ${provider}，阶段：${stage}）。`, stage, code };
-  const message = safeFailureMessage(operation?.cause ?? error);
+  const message = CLI_MODEL_FAILURES[code] ?? safeFailureMessage(operation?.cause ?? error);
   return { text: `个人助理请求失败（来源 ${provider}，阶段：${stage}，错误码：${errorCode(error) ?? code}）${message ? `：${message}` : "。"}`, stage, code, ...(message ? { message } : {}) };
 }
 
@@ -294,6 +302,8 @@ function errorCode(error: unknown): string | undefined {
 function safeFailureMessage(error: unknown): string | undefined {
   // 只回显宿主定义的诊断，插件任意异常可能含提示正文、凭据或本地路径。
   const message = error instanceof Error ? error.message : "";
+  const modelCode = errorCode(error);
+  if (modelCode && CLI_MODEL_FAILURES[modelCode]) return CLI_MODEL_FAILURES[modelCode];
   const cli = /^(?:插件“(Claude Code|Codex) CLI”无法调用，插件未就绪：|(Claude Code|Codex) CLI：)/.exec(message);
   if (cli) {
     const name = (cli[1] ?? cli[2]) === "Claude Code" ? "Claude" : "Codex";

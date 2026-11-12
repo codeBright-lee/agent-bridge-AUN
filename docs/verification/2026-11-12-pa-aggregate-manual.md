@@ -34,6 +34,20 @@ flowchart LR
 
 若出现 Owner 审批，Owner 按实际范围选择单次、12 小时或永久批准；发现成功不代表已授权执行。返回 pending 时沿用原请求号查询，不重复发起生成任务。图片、Word、视频必须以收到附件并实际打开或下载为准；确认问题的文字回复不等于文件生成成功。
 
+## 按执行方人工复验
+
+以下消息发送给你的助理 AID，并明确要求通过 `pa246.agentid.cn` 聚合入口调用，便于复验“助理 → PA → 桌面 Provider”的完整路径：
+
+| 执行方 | 人工测试消息 | 已有机器验收证据 |
+| --- | --- | --- |
+| WorkBuddy | 请通过 pa246.agentid.cn 的 Ability 聚合入口，调用 workbuddy246.agentid.cn 生成一个 Word 文件，正文写“人工验收成功”，把实际文件返回当前对话。 | 聚合聊天、PNG、Word；自然语言完整 Word 链路；用户另行确认助理 → PA → WorkBuddy 成功 |
+| 豆包 | 请通过 pa246.agentid.cn 的 Ability 聚合入口，调用 doubao246.agentid.cn 生成一张白底蓝色圆形图片，把实际图片返回当前对话。 | 聚合聊天、PNG、Word、MP4；自然语言查询原图片并回传成功；Claude 曾发生一次结构化输出失败，尚未确定根因 |
+| 本机 DSH | 请通过 pa246.agentid.cn 的 Ability 聚合入口，调用 dshfor246.agentid.cn 生成一个 TXT 文件，正文只写“DSH 人工验收成功”，把实际文件返回当前对话。 | 聚合聊天、TXT 附件下载及正文、摘要核对 |
+| 跨机 DSH | 请通过 pa246.agentid.cn 的 Ability 聚合入口，发现并调用 dsh-linux.agentid.cn 的 task/run，让它只回复“跨机器人工验收成功”，返回真实执行结果。 | 跨机 task/run 完成；PA 升级后查询原任务成功 |
+| Hermes | 请通过 pa246.agentid.cn 的 Ability 聚合入口，调用 hms246.agentid.cn 的聊天能力，只回复“Hermes 人工验收成功”。 | 聚合真实聊天执行完成 |
+
+除 WorkBuddy 已有用户实际确认外，表中的其它消息是人工复验步骤，不表示相同自然语言链路已经逐项验收。千问、ZCode 仍暂缓；视频测试受桌面原生模型额度限制，已有证据只证明本地渲染视频文件交付和确认续聊。
+
 ## 验证范围
 
 已有真实证据：结构化聚合调用 WorkBuddy、DSH、豆包、Hermes 及跨机器 DSH；自然语言 WorkBuddy 聊天；豆包图片和 WorkBuddy Word 的原请求查询恢复、加密最终消息及真实下载。详见同目录 `2026-11-12-pa-aggregate-ability-real.md`。

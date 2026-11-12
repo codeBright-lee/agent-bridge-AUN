@@ -1,3 +1,4 @@
+import { AgentOperationError } from "../../agent";
 import { createTaskAbility } from "../agent-task-ability";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
@@ -23,6 +24,7 @@ function diagnostic(value: string): string {
 }
 
 function modelDiagnostic(error: unknown): string {
+  if (error instanceof AgentOperationError) return error.message;
   const message = String(error);
   const code = /CLI 退出码 (?:\d+|[A-Z][A-Z0-9_]+)/.exec(message)?.[0];
   if (code) return `${code}：请检查 CLI 登录、权限和网络`;
@@ -158,6 +160,14 @@ export class LocalCliAgent implements Plugin {
         cleanup();
         if (failure) { reject(new Error(failure)); return; }
         if (code !== 0) {
+          if (resetTimeoutOnOutput && this.provider === "claude") {
+            try {
+              const event = JSON.parse(stdout.trim().split(/\r?\n/).at(-1)!);
+              if (event?.type === "result" && event.is_error) { this.parse(stdout, true); }
+            } catch (error) {
+              if (error instanceof AgentOperationError) { reject(error); return; }
+            }
+          }
           const detail = diagnostic(stderr || stdout);
           const hint = /login|authenticat|not logged|unauthorized|401/i.test(detail) ? "请检查 daemon 运行用户的 CLI 登录状态" : /permission|approval|denied|EACCES/i.test(detail) ? "权限审批受阻，请在本机 CLI 确认目录和工具权限" : "请检查 CLI 配置及网络";
           reject(new Error(`${this.provider} CLI 退出码 ${code ?? signal}：${hint}；${detail}`));
@@ -244,6 +254,7 @@ export class LocalCliAgent implements Plugin {
       } catch (error) {
         const detail = modelMode ? modelDiagnostic(error) : diagnostic(String(error));
         this.context!.logger.error("本地 CLI 任务失败", { plugin: this.manifest.id, sessionId: logical, durationMs: Date.now() - started, error: detail });
+        if (error instanceof AgentOperationError) throw error;
         throw new Error(`${this.manifest.displayName}：${detail}`);
       } finally {
         if (schemaFile && schemaDirectory) await rm(schemaDirectory, { recursive: true, force: true });
@@ -269,19 +280,31 @@ export class LocalCliAgent implements Plugin {
         if (!completed) throw new Error(lastError || "缺少完成事件");
         text = messages.join("\n\n");
       } else {
-        const events = stdout.split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
+        let events: Array<Record<string, any>>;
+        try { events = stdout.split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line)); }
+        catch (error) {
+          if (modelMode) throw new AgentOperationError("CLI_MODEL_STREAM_INVALID", "读取 CLI 模型结果", new Error("CLI 模型输出含无效 JSON 事件"));
+          throw error;
+        }
         const event = events.at(-1);
+        if (modelMode) {
+          if (!event || event.type !== "result") throw new AgentOperationError("CLI_MODEL_RESULT_MISSING", "读取 CLI 模型结果", new Error("CLI 模型输出缺少最终 result 事件"));
+          if (event.is_error) throw new AgentOperationError(event.subtype === "error_max_structured_output_retries" ? "CLI_MODEL_SCHEMA_RETRIES" : "CLI_MODEL_RESULT_FAILED", "读取 CLI 模型结果", new Error(event.subtype === "error_max_structured_output_retries" ? "CLI 模型结构化结果校验重试已耗尽" : "CLI 模型最终 result 事件报告失败"));
+        }
         if (!event || event.is_error || event.type !== "result") throw new Error(JSON.stringify(event?.errors ?? event));
         id = event.session_id; text = event.result;
         if (modelMode) {
-          if (!event.structured_output || typeof event.structured_output !== "object" || Array.isArray(event.structured_output)) throw new Error("缺少有效结构化模型输出");
+          if (!event.structured_output || typeof event.structured_output !== "object" || Array.isArray(event.structured_output)) throw new AgentOperationError("CLI_MODEL_STRUCTURE_MISSING", "读取 CLI 模型结果", new Error("CLI 模型最终结果缺少结构化结果"));
           text = JSON.stringify(event.structured_output);
         }
       }
       if (typeof id !== "string" || !nativeId.test(id)) throw new Error("缺少有效原生会话 ID");
       if (typeof text !== "string" || !text.trim()) throw new Error("未返回有效回复文本");
       return { id, text };
-    } catch (error) { throw new Error(`CLI 输出或会话无效：${diagnostic(String(error))}`); }
+    } catch (error) {
+      if (error instanceof AgentOperationError) throw error;
+      throw new Error(`CLI 输出或会话无效：${diagnostic(String(error))}`);
+    }
   }
 
   async controlSession(request: SessionControlRequest): Promise<AgentResponse> {

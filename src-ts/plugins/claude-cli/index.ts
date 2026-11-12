@@ -3,7 +3,7 @@ import type { PluginManifest } from "../../plugin-manifest";
 import type { ModelProviderRequest } from "../../plugin";
 
 export const manifest: PluginManifest = {
-  id: "claude-cli", version: "1.0.7", displayName: "Claude Code CLI", type: "agent", executionMode: "cli",
+  id: "claude-cli", version: "1.0.8", displayName: "Claude Code CLI", type: "agent", executionMode: "cli",
   entry: "dist/src-ts/plugins/claude-cli/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };

@@ -603,6 +603,29 @@ test("CLI 插件自检失败和模型超时在助理回复中给出具体阶段"
   }
 });
 
+test("CLI 模型结果错误在助理回复中给出固定具体原因，不回显模型正文", async () => {
+  for (const native of [false, true]) for (const [code, expected] of [
+    ["CLI_MODEL_STRUCTURE_MISSING", /缺少结构化结果/],
+    ["CLI_MODEL_SCHEMA_RETRIES", /结构化结果校验重试已耗尽/],
+    ["CLI_MODEL_RESULT_MISSING", /缺少最终 result 事件/],
+    ["CLI_MODEL_STREAM_INVALID", /含无效 JSON 事件/],
+    ["CLI_MODEL_RESULT_FAILED", /最终 result 事件报告失败/],
+  ] as const) {
+    const plugin = new PersonalAssistantPlugin();
+    const logs: unknown[] = [];
+    await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "claude-cli", allowedPeers: [], allowedAgents: [] },
+      logger: { info() {}, warn: (_message: string, fields: unknown) => logs.push(fields), error() {} },
+      callModelProvider: async () => { throw native ? new AgentOperationError(code, "读取 CLI 模型结果", new Error("私密模型正文 token=private-model-secret C:/private/prompt")) : Object.assign(new Error("私密模型正文 token=private-model-secret C:/private/prompt"), { code }); },
+    } as never);
+    try {
+      const result = await plugin.handle({ task: "测试", management } as never);
+      assert.match(result.text, expected);
+      assert.ok(result.text.includes(code));
+      assert.doesNotMatch(JSON.stringify([result, logs]), /私密模型正文|private-model-secret|private\/prompt/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
 test("桌面模型提交失败显示固定按钮原因，不回显附加提示或路径", async () => {
   const plugin = new PersonalAssistantPlugin();
   await plugin.activate({ config: { modelProvider: "plugin", modelPlugin: "workbuddy", allowedPeers: [], allowedAgents: [] }, callModelProvider: async () => {

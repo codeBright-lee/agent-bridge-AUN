@@ -23,6 +23,9 @@ process.stdin.on('end',()=>{
  if(input==='permission') {console.error('permission denied EACCES'); process.exit(9);}
  if(input==='structured-error') { if(args[0]==='exec') console.log(JSON.stringify({type:'turn.failed',error:{message:'E_AUTH_42 登录失败'}})); else console.log(JSON.stringify({type:'result',is_error:true,errors:['E_AUTH_42 登录失败']})); return; }
  if(input==='malformed') {console.log('{}'); return;}
+ if(input==='structured-retries' || input==='structured-retries-exit') { console.log(JSON.stringify({type:'result',subtype:'error_max_structured_output_retries',session_id:randomUUID(),is_error:true,errors:['私密模型正文 token=private-model-secret C:/private/prompt']})); if(input==='structured-retries-exit')process.exitCode=1; return; }
+ if(input==='structured-incomplete') { console.log(JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'私密模型正文'}]}})); return; }
+ if(input==='structured-invalid-json') { console.log('私密模型正文 token=private-model-secret'); return; }
  let decision={text:'模型回复'};
  try { const prompt=JSON.parse(input); if(prompt.messages) decision=prompt.messages.at(-1).role==='tool' ? {role:'assistant',content:'已查询千问办公',tool_calls:[]} : {role:'assistant',content:null,tool_calls:[{id:'list-1',type:'function',function:{name:'agents_list',arguments:'{}'}}]}; } catch {}
  let streamTest=false; try { streamTest=JSON.parse(input).test==='slow-structured'; } catch {}
@@ -178,6 +181,35 @@ test("Claude 无工具模型请求使用默认模型及结构化输出，不保�
     await plugin.handle({ task: "普通聊天" });
     const ordinary = JSON.parse((await readFile(join(root, "calls.jsonl"), "utf8")).trim().split("\n").at(-1)!);
     assert.ok(!ordinary.args.includes("--system-prompt"), "普通聊天沿用 CLI 自己的系统提示");
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("Claude 模型输出失败保留具体阶段及错误码，不回显模型正文", async t => {
+  const { context } = await setup(t);
+  const logs: unknown[] = [];
+  context.logger.error = (_message, fields) => { logs.push(fields); };
+  const plugin = new ClaudeCliPlugin();
+  await plugin.activate(context);
+  const schema = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
+  try {
+    for (const [task, code, reason] of [
+      ["missing-structured", "CLI_MODEL_STRUCTURE_MISSING", /缺少结构化结果/],
+      ["structured-retries", "CLI_MODEL_SCHEMA_RETRIES", /结构化结果校验重试已耗尽/],
+      ["structured-retries-exit", "CLI_MODEL_SCHEMA_RETRIES", /结构化结果校验重试已耗尽/],
+      ["structured-incomplete", "CLI_MODEL_RESULT_MISSING", /缺少最终 result 事件/],
+      ["structured-invalid-json", "CLI_MODEL_STREAM_INVALID", /含无效 JSON 事件/],
+    ] as const) {
+      await assert.rejects(plugin.handle({ task, modelResponseSchema: schema } as never), error => {
+        assert.equal((error as { code?: string }).code, code);
+        assert.equal((error as { stage?: string }).stage, "读取 CLI 模型结果");
+        assert.match(String(error), reason);
+        assert.doesNotMatch(String(error), /私密模型正文|private-model-secret|private\/prompt/);
+        return true;
+      });
+    }
+    assert.equal(logs.length, 5);
+    assert.doesNotMatch(JSON.stringify(logs), /私密模型正文|private-model-secret|private\/prompt/);
+    assert.match(JSON.stringify(logs), /CLI_MODEL_SCHEMA_RETRIES/);
   } finally { await plugin.deactivate("stop"); }
 });
 
