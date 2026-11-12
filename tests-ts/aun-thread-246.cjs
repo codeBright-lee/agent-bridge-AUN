@@ -41,7 +41,7 @@ const directory = args => request({ type: "menu.options", name: "topic", args: {
 const detail = target => request({ type: "menu.query", name: "topic", args: { target } });
 const action = (verb, args, id) => request({ type: "menu.action", name: "topic", action: verb, args: { target: topic, ...args }, ...(id ? { id } : {}) });
 async function cli(argv) {
-  const response = await fetch(`${host}/api/plugins/aun/commands`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ argv: ["thread", ...argv, "--self", self] }) });
+  const response = await fetch(`${host}/api/plugins/aun/commands`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ protocolVersion: 1, argv: ["thread", ...argv, "--self", self] }) });
   const data = await response.json(); assert.equal(data.ok, true, JSON.stringify(data)); return data.data;
 }
 async function chat(thread, text, expected) {
