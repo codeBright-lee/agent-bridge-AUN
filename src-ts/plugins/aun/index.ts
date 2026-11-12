@@ -30,6 +30,7 @@ import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
 import { AgentMdMenu, type AgentMdMenuPort } from "./agentmd-menu";
 import { parseAgentMdCommand } from "./agentmd-command";
+import { parseNaturalProfileCommand } from "./agentmd-natural";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -1585,6 +1586,7 @@ export class AunPlugin implements Plugin {
       return;
     }
     if (await this.onAgentMdText(raw, aid)) return;
+    if (await this.onNaturalProfile(raw, aid)) return;
     if (!agentPlugin) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "绑定检查", reason: "未绑定 Agent" }); return; }
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
@@ -1770,6 +1772,34 @@ export class AunPlugin implements Plugin {
     try {
       await this.callAunWithRecovery(aid, { to: peer, encrypt: true, payload: response, ...(typeof event.sender_device_id === "string" ? { to_device_id: event.sender_device_id } : {}) });
     } catch (error) { this.context?.logger.warn("AUN 名片 Menu 响应未确认，请刷新远端状态", { aid, peer, error: safeError(error) }); }
+  }
+
+  private async onNaturalProfile(event: Record<string, unknown> | undefined, receiverAid: string): Promise<boolean> {
+    if (!event || this.bindings[receiverAid] !== "personal-assistant") return false;
+    const body = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload) ? event.payload as Record<string, unknown> : undefined;
+    if (body?.type !== undefined && body.type !== "text") return false;
+    const text = typeof event.payload === "string" ? event.payload : typeof body?.text === "string" ? body.text : "";
+    const command = parseNaturalProfileCommand(text);
+    if (!command) return false;
+    const envelope = event.envelope && typeof event.envelope === "object" ? event.envelope as Record<string, unknown> : undefined;
+    const peer = typeof event.from === "string" ? event.from : envelope?.from;
+    if (typeof peer !== "string" || !aidPattern.test(peer) || event.encrypted !== true || (envelope?.from !== undefined && envelope.from !== peer) || (event.to !== undefined && event.to !== receiverAid) || (envelope?.to !== undefined && envelope.to !== receiverAid) || event.group_id || envelope?.group_id || event.group_aid || envelope?.group_aid || event.chat_type === "group" || envelope?.chat_type === "group") return true;
+    let response: string;
+    try {
+      if (body?.attachments !== undefined || Buffer.byteLength(text) > 16 * 1024) throw new Error("名片设置请使用不带附件的简短文字");
+      // 先核验当前用户对个人助理的权限，不使用消息正文自报身份。
+      const receiver = this.agentMdPort(receiverAid);
+      await this.agentMdMenu.text(event, receiverAid, "get", [], receiver);
+      const matches = command.target.includes(".") ? [...this.clients.keys()].filter(aid => aid === command.target) : [...this.clients.keys()].filter(aid => aid.split(".")[0] === command.target);
+      if (matches.length !== 1) throw new Error(matches.length ? "目标名称有歧义，请提供完整 AID" : "目标未连接，请提供本机已连接 Agent 的准确 AID");
+      const target = matches[0];
+      const port = this.agentMdPort(target);
+      const data = await this.agentMdMenu.text(event, target, command.verb, command.values, { ...port, current: () => receiver.current() && port.current() }, receiverAid) as { content: string; etag: string };
+      response = command.verb === "get" ? `${target} 当前名片：\n${data.content}` : `已更新 ${target} 的${command.values[0] === "description" ? "描述" : command.values[0] === "name" ? "名称" : "能力介绍"}，并通过远端验签读回确认。\n\n${command.values[1]}\n\n请在 App 刷新该 Agent 的资料页查看。`;
+    } catch (error) { response = `名片设置未完成：${safeError(error)}。没有确认成功前，请先查看目标名片，不要重复提交。`; }
+    try { await this.sendText(receiverAid, peer, response, typeof body?.thread_id === "string" ? body.thread_id : undefined, true); }
+    catch (error) { this.context?.logger.warn("个人助理名片设置回复未确认", { receiverAid, peer, error: safeError(error) }); }
+    return true;
   }
 
   private async onAgentMdText(event: Record<string, unknown> | undefined, aid: string): Promise<boolean> {

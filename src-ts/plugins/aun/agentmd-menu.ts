@@ -27,14 +27,14 @@ export class AgentMdMenu {
   }
 
   /** 手机文本入口保留原始认证信封，不伪造本机调用者或 Menu token。 */
-  async text(event: Json, aid: string, verb: string, values: string[], port: AgentMdMenuPort): Promise<unknown> {
-    return this.command(aid, verb, values, port, event);
+  async text(event: Json, aid: string, verb: string, values: string[], port: AgentMdMenuPort, transportAid = aid): Promise<unknown> {
+    return this.command(aid, verb, values, port, event, transportAid);
   }
 
-  private async command(aid: string, verb: string, values: string[], port: AgentMdMenuPort, event?: Json): Promise<unknown> {
+  private async command(aid: string, verb: string, values: string[], port: AgentMdMenuPort, event?: Json, transportAid = aid): Promise<unknown> {
     const previous = this.queues.get(aid) ?? Promise.resolve();
     const pending = previous.catch(() => undefined).then(async () => {
-      const execute = (payload: Json) => this.execute({ ...event, payload }, aid, port, event ? "text" : "local");
+      const execute = (payload: Json) => this.execute({ ...event, payload }, aid, port, event ? "text" : "local", transportAid);
       if (verb === "get" && !values.length) return execute({ type: "menu.query", name: "aid", args: { view: "agentmd" } });
       // 先核验调用者，再读取用于字段更新的基线。
       await execute({ type: "menu.query", name: "aid", args: { view: "agentmd" } });
@@ -88,14 +88,14 @@ export class AgentMdMenu {
     finally { if (this.queues.get(aid) === pending) this.queues.delete(aid); }
   }
 
-  private async execute(event: Json, aid: string, port: AgentMdMenuPort, mode: "menu" | "local" | "text" = "menu"): Promise<unknown> {
+  private async execute(event: Json, aid: string, port: AgentMdMenuPort, mode: "menu" | "local" | "text" = "menu", transportAid = aid): Promise<unknown> {
     const local = mode === "local";
     const request = event.payload as Json;
     const envelope = object(event.envelope) ? event.envelope : {};
     const peer = local ? (await port.read()).ownership.owner_aid : typeof event.from === "string" ? event.from : envelope.from;
     if (!local && (typeof peer !== "string" || !peer || peer === aid || event.encrypted !== true
-      || (envelope.from !== undefined && envelope.from !== peer) || (envelope.to !== undefined && envelope.to !== aid)
-      || (event.to !== undefined && event.to !== aid) || event.group_id || envelope.group_id
+      || (envelope.from !== undefined && envelope.from !== peer) || (envelope.to !== undefined && envelope.to !== transportAid)
+      || (event.to !== undefined && event.to !== transportAid) || event.group_id || envelope.group_id
       || event.chat_type === "group" || envelope.chat_type === "group")) reject("FORBIDDEN", "名片管理仅支持经过认证的加密私聊");
     const device = typeof event.sender_device_id === "string" ? event.sender_device_id : "";
     const slot = typeof event.sender_slot_id === "string" ? event.sender_slot_id : "";

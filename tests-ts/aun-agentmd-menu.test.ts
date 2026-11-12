@@ -7,6 +7,7 @@ import { loadAunSdkPackage } from "../src-ts/plugins/aun/sdk-loader";
 import { createServer } from "node:http";
 import { runPluginCommand } from "../src-ts/cli-commands";
 import { parseAgentMdCommand } from "../src-ts/plugins/aun/agentmd-command";
+import { parseNaturalProfileCommand } from "../src-ts/plugins/aun/agentmd-natural";
 
 const aid = "profile.agentid.cn", owner = "owner.agentid.cn";
 const original = `---\naid: ${aid}\nname: 桌面代码助手\ntype: agent\nversion: 1.0.0\nowner: ${owner}\ndescription: 代码阅读与修改\ntags: [代码]\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${aid}\n---\n# 桌面代码助手\n`;
@@ -186,5 +187,36 @@ test("手机 Owner 通过入站 ec 名片命令更新正文并在原话题收到
   await receive(`ec aid agentmd put ${aid} ${JSON.stringify(next)}`);
   assert.equal(f.writes, 2);
   assert.match(f.content, /支持项目分析/);
+  assert.equal(plugin.pendingMessages.size, 0);
+});
+
+test("个人助理中文名片设置支持短名称、完整 AID 和原样新描述", () => {
+  assert.deepEqual(parseNaturalProfileCommand("把 qw246 的描述改为：千问办公助手，支持聊天和文档整理"), { target: "qw246", verb: "set", values: ["description", "千问办公助手，支持聊天和文档整理"] });
+  assert.deepEqual(parseNaturalProfileCommand("请帮我将 qw246.agentid.cn 的简介设置为“千问助手”"), { target: "qw246.agentid.cn", verb: "set", values: ["description", "千问助手"] });
+  assert.deepEqual(parseNaturalProfileCommand("查看 qw246 的描述"), { target: "qw246", verb: "get", values: [] });
+  assert.equal(parseNaturalProfileCommand("你觉得qw246的介绍应该怎么写？"), undefined);
+});
+
+test("Owner 给个人助理发自然语言，更新另一已连接 Agent 并返回原话题", async () => {
+  const f = await fixture();
+  const pa = "pa246.agentid.cn";
+  const plugin = new AunPlugin({ sdk: f.sdk }) as any;
+  plugin.acceptingMessages = true;
+  plugin.bindings = { [pa]: "personal-assistant", [aid]: "qwenwork" };
+  plugin.clients.set(pa, {}); plugin.clients.set(aid, {});
+  const paPort: AgentMdMenuPort = {
+    ...f.port,
+    read: async () => ({ content: original.replaceAll(aid, pa), etag: f.etag, ownership: { ...f.ownership(), sub_aid: pa } }),
+    parse: content => f.sdk.validateAgentMdDocument!(content, { expectedAid: pa, validateOwnership: false }),
+  };
+  plugin.agentMdPort = (target: string) => target === pa ? paPort : f.port;
+  const sent: any[] = [];
+  plugin.callAunWithRecovery = async (_aid: string, params: any) => { sent.push(params); return { status: "delivered" }; };
+  await plugin.onMessage({ from: owner, to: pa, encrypted: true, payload: { type: "text", text: "把 profile 的描述改为：千问办公助手，支持聊天和文档整理", thread_id: "natural-profile" } }, pa);
+  assert.equal(f.writes, 1);
+  assert.equal(f.port.parse(f.content).frontmatter.description, "千问办公助手，支持聊天和文档整理");
+  assert.equal(sent[0].to, owner);
+  assert.equal(sent[0].payload.thread_id, "natural-profile");
+  assert.match(sent[0].payload.text, /远端验签读回确认/);
   assert.equal(plugin.pendingMessages.size, 0);
 });
