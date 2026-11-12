@@ -77,3 +77,19 @@ PA_TEST_BASE=http://127.0.0.1:36107 node docs/verification/2026-11-12-pa-aggrega
 可用 `PA_AGGREGATE_CASES` 指定本轮案例，`PA_EXPECT_PROVIDERS` 指定必须完整发现的 AID 数组。`PA_RESUME=1` 查询结果文件中的既有请求，不重复提交业务。附件验收由真实 devproj 下载 Provider 的 AUN FS 引用，核对来源、大小和 SHA-256。
 
 WorkBuddy 请求号 `c-17768fd4-cf61-490e-8198-dc8542a5b7ec`，DSH 请求号 `c-b2e8f4bf-6b41-4a93-a04e-c32bf2060643`。两项均收到匹配 call_id、operation_id、definition_id 的加密最终 result。
+
+## 自然语言聚合调用补验
+
+北京时间 2026 年 11 月 12 日 19:28–19:31，在 `.246` 使用 PA `1.0.27`、Claude CLI 插件 `1.0.7` 完成真实自然语言链路：`devproj → pa246 → workbuddy246`。实际构建源码为 `d39fab1`；两个插件均经升级接口安装，运行包逐项摘要与本地已验收包一致，保留 daemon 和桌面进程。
+
+首次故障是模型目录超过 64000 字符后被截断；PA 改为模型目录保留全部 Provider 摘要、按需获取完整契约。随后发现 Claude 将宿主 Ability 工具误作 CLI 原生工具，返回 `No such tool available`；模型专用系统提示明确宿主执行工具调用，普通 CLI 聊天不变。
+
+最终模型持久历史包含一次 `ability_list` 和一次真实 `ability_call`，目标为 `workbuddy246.agentid.cn` 的 `agent/chat/run`。AUN 账本仅有一个对应业务请求 `c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91`；完成回包的 call_id、operation_id、definition_id 和 ability_path 均匹配，WorkBuddy 返回 `PA_NATURAL_WB_1794482886350`。devproj 随后收到 PA 的加密最终回复。判定同时核对工具历史、账本和实际回包，不以模型复述测试标记作为成功证据。
+
+补验前对应专项 76 项通过；完整测试 1843 项中 1836 通过、7 个 Windows 专属项跳过、0 失败，构建、包预检及隔离实际安装加载通过。证据见同目录 `2026-11-12-pa-natural-workbuddy.json`。当前只证明自然语言聊天调用；自然语言最终对话的附件自动转交和任意多轮交互仍待验收。PA `1.0.27`、Claude CLI 插件 `1.0.7` 尚未正式发布 npm，配套核心发布门槛仍保留。
+
+用户可在 `pa246.agentid.cn` 对话中发送：
+
+> 请通过 Ability 调用 WorkBuddy，让它只回复“人工验收成功”，把实际结果返回给我。
+
+PA 的聚合目录支持本机已绑定 AID 自动汇总，以及配置登记的跨机器 Provider；目录包含真实 Provider、能力用途和契约。每项任务仍由对应 Provider 执行，并保留其 Owner 授权要求。

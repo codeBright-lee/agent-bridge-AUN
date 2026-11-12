@@ -1,0 +1,163 @@
+{
+  "startedAt": "2026-11-12T11:28:06.350Z",
+  "peer": "devproj.agentid.cn",
+  "pa": "pa246.agentid.cn",
+  "marker": "PA_NATURAL_WB_1794482886350",
+  "thread": "pa-natural-ability-8800dcbe-19aa-4936-a984-50e60c10c25b",
+  "mocked": false,
+  "approvals": [
+    {
+      "key": "97f822bc2f2e8b58c687143f672ded82c61d86d3080ec7bbe4c2a9e025130620",
+      "providerAid": "workbuddy246.agentid.cn",
+      "path": "agent/chat/run",
+      "callId": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+      "operationId": "op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4",
+      "result": {
+        "ok": true,
+        "state": "succeeded",
+        "result": {
+          "execution_state": "completed",
+          "ok": true,
+          "result": {
+            "sessionId": "026aa27b-7b69-4171-a4ad-608f84c39bef",
+            "text": "PA_NATURAL_WB_1794482886350"
+          },
+          "role": "result",
+          "type": "ability",
+          "call_id": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+          "operation_id": "op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4",
+          "ability_path": "agent/chat/run",
+          "definition_id": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261"
+        },
+        "delivered": true
+      }
+    }
+  ],
+  "replies": [
+    {
+      "receivedAt": "2026-11-12T11:31:37.332Z",
+      "encrypted": true,
+      "payload": {
+        "format": "markdown",
+        "text": "已完成 WorkBuddy 的聊天能力调用，它实际回复的标记是：\n\n**PA_NATURAL_WB_1794482886350**\n\n调用使用了 `workbuddy246.agentid.cn` 的 `agent/chat/run` 能力（definition_id: 53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261），任务状态为 completed，WorkBuddy 按要求返回了该验收标记。",
+        "thread_id": "pa-natural-ability-8800dcbe-19aa-4936-a984-50e60c10c25b",
+        "type": "text"
+      }
+    }
+  ],
+  "ok": true,
+  "task": "请先查看你聚合的真实能力目录，找到 WorkBuddy 的聊天能力并按它的契约实际调用，任务是“仅回复 PA_NATURAL_WB_1794482886350，不要调用工具”。请使用 Ability 调用，不要用普通聊天、coordination_dispatch 或 agents_call。若返回 pending，请在原请求上查询结果，不要重复派发。最终把它实际回复的标记返回给我。",
+  "sentAt": "2026-11-12T11:28:07.369Z",
+  "replyObserved": true,
+  "verificationRequired": "需核对持久工具历史和精确 Ability 完成回包，不能只按回复标记判成功",
+  "finishedAt": "2026-11-12T11:31:37.849Z",
+  "verification": {
+    "sourceCommit": "d39fab1",
+    "paVersion": "1.0.27",
+    "claudeCliVersion": "1.0.7",
+    "checks": [
+      "持久工具历史包含实际 ability_call",
+      "仅发起一次 WorkBuddy 业务请求",
+      "精确 call_id、operation_id、definition_id 与结果匹配",
+      "WorkBuddy 返回正确标记",
+      "devproj 收到加密最终回复"
+    ],
+    "evidence": {
+      "marker": "PA_NATURAL_WB_1794482886350",
+      "sessions": [
+        {
+          "session": "ac5e4556c4e1b86eb48a97085d4173e1fc24511e0c1c5ffa3f416ccfa661c9ad",
+          "tools": [
+            {
+              "id": "call_1",
+              "name": "ability_list",
+              "arguments": "{}"
+            },
+            {
+              "id": "call_2",
+              "name": "ability_call",
+              "arguments": "{\"providerAid\":\"workbuddy246.agentid.cn\",\"path\":\"agent/chat/run\",\"definition_id\":\"53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261\",\"params\":{\"task\":\"仅回复 PA_NATURAL_WB_1794482886350，不要调用工具\"}}"
+            },
+            {
+              "id": "call_2",
+              "name": "ability_call",
+              "result": "{\"status\":\"completed\",\"requestId\":\"c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91\",\"response\":{\"ability_path\":\"agent/chat/run\",\"call_id\":\"c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91\",\"definition_id\":\"53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261\",\"execution_state\":\"completed\",\"ok\":true,\"operation_id\":\"op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4\",\"result\":{\"sessionId\":\"026aa27b-7b69-4171-a4ad-608f84c39bef\",\"text\":\"PA_NATURAL_WB_1794482886350\"},\"role\":\"result\",\"type\":\"ability\"},\"result\":{\"sessionId\":\"026aa27b-7b69-4171-a4ad-608f84c39bef\",\"text\":\"PA_NATURAL_WB_1794482886350\"}}"
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "requestId": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+          "selfAid": "pa246.agentid.cn",
+          "peerAid": "workbuddy246.agentid.cn",
+          "payload": {
+            "type": "ability",
+            "role": "call",
+            "call_id": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+            "operation_id": "op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4",
+            "ability_path": "agent/chat/run",
+            "definition_id": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+            "params": {
+              "task": "仅回复 PA_NATURAL_WB_1794482886350，不要调用工具"
+            },
+            "sent_at": 1794483068906,
+            "ttl": 3600,
+            "async": false
+          },
+          "targetDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+          "status": "completed",
+          "createdAt": 1794483068931,
+          "expiresAt": 1794486668906,
+          "response": {
+            "ability_path": "agent/chat/run",
+            "call_id": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+            "definition_id": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+            "execution_state": "completed",
+            "ok": true,
+            "operation_id": "op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4",
+            "result": {
+              "sessionId": "026aa27b-7b69-4171-a4ad-608f84c39bef",
+              "text": "PA_NATURAL_WB_1794482886350"
+            },
+            "role": "result",
+            "type": "ability"
+          },
+          "replies": [
+            {
+              "payload": {
+                "ability_path": "agent/chat/run",
+                "call_id": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+                "definition_id": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+                "execution_state": "pending",
+                "operation_id": "op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4",
+                "role": "ack",
+                "type": "ability"
+              },
+              "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+              "receivedAt": 1794483069157
+            },
+            {
+              "payload": {
+                "ability_path": "agent/chat/run",
+                "call_id": "c-b0e63ce3-37fe-4c5c-a647-9c88256e0a91",
+                "definition_id": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+                "execution_state": "completed",
+                "ok": true,
+                "operation_id": "op-74f31dd7-8b05-4182-970d-a5d1d0a0b6e4",
+                "result": {
+                  "sessionId": "026aa27b-7b69-4171-a4ad-608f84c39bef",
+                  "text": "PA_NATURAL_WB_1794482886350"
+                },
+                "role": "result",
+                "type": "ability"
+              },
+              "senderDeviceId": "6db109a8-ddf5-4e3a-a7a4-843d42414647",
+              "receivedAt": 1794483079136
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
