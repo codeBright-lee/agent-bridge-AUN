@@ -83,6 +83,6 @@
 
 合并后、功能修改前运行完整 `npm test`：1751 项，1744 通过、7 项跳过、0 失败，包含 `build:packages`。7 项均为当前 Linux 无法执行的 Windows 专项。此结果仅证明合并基线通过，不代表本设计的命令已实现或验证。
 
-按项目记录的密钥显式探测 `.246`，`hostname` 返回 `DESKTOP-HANKUMD`。尚未部署本次变更或做新命令真机验收。
+按项目记录的密钥显式探测 `.246`，`hostname` 返回 `DESKTOP-HANKUMD`；随后已部署提交 `1b3a7a0` 的候选，完成实际 pa246 的 32 次最终加密响应检查。运行版本、配置恢复和访问策略边界见[验收记录](../../verification/2026-11-12-pa-session-commands.md)。
 
 本次不合回 `main`，不发布 npm，不升级其他测试主机。设计已确认，[实施计划](../plans/2026-11-12-personal-assistant-session-commands.md)记录实现、审查与验收进度。
