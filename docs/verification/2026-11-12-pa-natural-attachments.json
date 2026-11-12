@@ -147,5 +147,51 @@
     "persistedToolHistoryVerified": true,
     "validDocx": true,
     "documentText": "PA_NATURAL_DOCUMENT_1794486055251"
+  },
+  "imageRecoveryFinal": {
+    "ok": true,
+    "mocked": false,
+    "verifiedAt": "2026-11-12T12:30:02.235333+00:00",
+    "sourceCommit": "ab81a13929c9ff673c5ced79fe8e2d21e875afc7",
+    "versions": {
+      "aun": "1.0.63",
+      "personal-assistant": "1.0.29",
+      "claude-cli": "1.0.7"
+    },
+    "peer": "devproj.agentid.cn",
+    "pa": "pa246.agentid.cn",
+    "providerAid": "doubao246.agentid.cn",
+    "requestId": "c-eda5c86e-6861-4407-8af3-3039279db8c7",
+    "thread": "pa-natural-ability-dc4a8dd2-b6ec-4158-93b4-19d7e4b492c7",
+    "originalReference": {
+      "content_type": "image/png",
+      "filename": "doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+      "object_key": "shared/cf0cba6b-547a-4062-81c0-af5703f4692e/doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+      "owner_aid": "doubao246.agentid.cn",
+      "sha256": "022b38df8b445039a5f2816993e4002c02b5dd6be3bcc9c39cda117974736075",
+      "size_bytes": 1514437
+    },
+    "finalReferences": [
+      {
+        "content_type": "image/png",
+        "filename": "doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+        "object_key": "shared/67b2903c-1145-4c56-af34-16d557adc2f6/doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+        "owner_aid": "pa246.agentid.cn",
+        "sha256": "022b38df8b445039a5f2816993e4002c02b5dd6be3bcc9c39cda117974736075",
+        "size_bytes": 1514437
+      }
+    ],
+    "downloads": [
+      {
+        "filename": "doubao-719256a5-497c-4e98-857d-7e3eb5c42cb0.png",
+        "contentType": "image/png",
+        "sizeBytes": 1514437,
+        "sha256": "022b38df8b445039a5f2816993e4002c02b5dd6be3bcc9c39cda117974736075"
+      }
+    ],
+    "allRepliesEncrypted": true,
+    "newBusinessRequests": 0,
+    "persistedToolHistoryVerified": true,
+    "scope": "同一原请求在新话题中复验查询附件，未重新生成图片；前一次结构化输出失败仍保留为未解决的间歇故障。"
   }
 }
