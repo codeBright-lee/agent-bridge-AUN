@@ -8,6 +8,32 @@ import { createServer } from "node:http";
 import { runPluginCommand } from "../src-ts/cli-commands";
 import { parseAgentMdCommand } from "../src-ts/plugins/aun/agentmd-command";
 import { parseNaturalProfileCommand } from "../src-ts/plugins/aun/agentmd-natural";
+import { AunMenu } from "../src-ts/plugins/aun/menu";
+
+test("主线权限菜单与名片编辑共用手机授权，未授权请求不能进入名片处理器", async () => {
+  const f = await fixture();
+  const sent: any[] = [];
+  let calls = 0;
+  const menu = new AunMenu(process.env.TMPDIR!, {
+    target: () => "qwenwork", baseagent: () => "qwenwork", owner: async () => owner,
+    directory: async () => ({}), allowFrom: () => undefined, log: () => {},
+    send: async (_aid, params) => { sent.push(params); },
+    agentmd: async (_aid, raw) => { calls++; return (await f.menu.handle(raw, aid, f.port, true))!; },
+  });
+  const request = async (payload: Record<string, unknown>) => {
+    await menu.accept(aid, { from: owner, to: aid, encrypted: true, payload: { id: `shared-${sent.length}`, ...payload } });
+    return sent.at(-1).payload;
+  };
+  assert.equal((await request({ type: "menu.query", name: "aid", args: { view: "agentmd" } })).error.code, "MENU_TOKEN_REQUIRED");
+  assert.equal(calls, 0);
+  const token = (await request({ type: "menu.token.request" })).data.menu_token;
+  assert.equal((await request({ type: "menu.query", name: "baseagent", menu_token: token })).data.baseagent, "qwenwork");
+  const card = await request({ type: "menu.query", name: "aid", menu_token: token, args: { view: "agentmd" } });
+  assert.equal(card.data.content, original);
+  const result = await request({ type: "menu.action", name: "aid", menu_token: token, action: "agentmd.publish", args: { content: original + "\n支持聊天与文档整理。\n", expectedEtag: card.data.etag, expectedRelationVersion: card.data.relationVersion } });
+  assert.equal(result.data.published, true);
+  assert.equal(f.writes, 1);
+});
 
 const aid = "profile.agentid.cn", owner = "owner.agentid.cn";
 const original = `---\naid: ${aid}\nname: 桌面代码助手\ntype: agent\nversion: 1.0.0\nowner: ${owner}\ndescription: 代码阅读与修改\ntags: [代码]\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${aid}\n---\n# 桌面代码助手\n`;
