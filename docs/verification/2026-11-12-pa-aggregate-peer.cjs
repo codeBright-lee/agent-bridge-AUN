@@ -94,7 +94,7 @@ async function main() {
    assert.ok(def?.definition_id,'缺少目标能力 '+c.providerAid+' '+c.path);entry.definitionId=def.definition_id;
    let receipt;
    if(entry.requestId){await approvePending();receipt=await callPa(find('agent/ability/request'),{providerAid:c.providerAid,requestId:entry.requestId});entry.latest=receipt;}
-   else{receipt=await callPa(find('agent/ability/call'),{providerAid:c.providerAid,path:c.path,definition_id:def.definition_id,params:{task:c.task}});entry.initial=receipt;entry.requestId=receipt.requestId;}await save();
+   else{receipt=await callPa(find('agent/ability/call'),{providerAid:c.providerAid,path:c.path,definition_id:def.definition_id,params:c.params??{task:c.task}});entry.initial=receipt;entry.requestId=receipt.requestId;}await save();
    for(let i=0;receipt.status==='pending'||receipt.status==='sent';i++) {
     assert.ok(i<600,'下游执行等待超时');assert.notEqual(receipt.phase,'discover','发现未完成，不自动重发业务调用');assert.ok(entry.requestId);
     await approvePending();await pause(1500);
