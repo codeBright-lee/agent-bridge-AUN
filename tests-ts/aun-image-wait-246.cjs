@@ -49,7 +49,7 @@ async function main() {
     report.file = { path: file, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
     report.checks.push("图片仅在正文提供绝对路径，落盘字节与原图一致");
 
-    const { WorkbuddyCdpClient } = require(join(candidate("workbuddy"), "dist/src-ts/plugins/workbuddy/cdp-client.js"));
+    const { WorkbuddyCdpClient, editorSelector } = require(join(candidate("workbuddy"), "dist/src-ts/plugins/workbuddy/cdp-client.js"));
     const healthResponse = await fetch("http://127.0.0.1:26107/api/plugins/workbuddy/health");
     assert.equal(healthResponse.ok, true);
     const health = await healthResponse.json();
@@ -58,7 +58,7 @@ async function main() {
     report.cdpPort = health.details.port;
     client = new WorkbuddyCdpClient({ port: report.cdpPort, timeoutMs: 30000 });
     await client.connect();
-    const snapshot = await client.evaluate(`(() => { const editor = document.querySelector('[contenteditable="true"]'); return { draft: editor?.innerText?.trim() || '', busy: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]')), pending: Boolean(document.querySelector('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval')) }; })()`);
+    const snapshot = await client.evaluate(`(() => { const editor = document.querySelector(${JSON.stringify(editorSelector)}); const text = editor?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return { draft: text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || '', busy: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]')), pending: Boolean(document.querySelector('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval')) }; })()`);
     assert.equal(snapshot.draft, "", "真实桌面有草稿时停止验收");
     assert.equal(snapshot.busy, false, "真实桌面仍在生成时停止验收");
     assert.equal(snapshot.pending, false, "真实桌面有待确认操作时停止验收");
