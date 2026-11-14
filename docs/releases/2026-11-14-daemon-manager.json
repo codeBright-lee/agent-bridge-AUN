@@ -1,0 +1,364 @@
+{
+  "sourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379",
+  "tag": "latest",
+  "localTests": {
+    "total": 1918,
+    "passed": 1910,
+    "failed": 0,
+    "skipped": 8
+  },
+  "focusedTests": {
+    "total": 170,
+    "passed": 165,
+    "skipped": 5,
+    "failed": 0
+  },
+  "windowsTests": [
+    "windows-installer-rollback.test.ps1",
+    "windows-installer.test.ps1",
+    "windows-installer-exit.test.ps1",
+    "windows-installer-detection.test.ps1"
+  ],
+  "artifacts": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.88",
+      "filename": "mu-agent-daemon-1.0.88.tgz",
+      "integrity": "sha512-Dyff6p12OeNup+nfbsFu1892kaYxnPbbx86Y2lAe20A/swYCaBWzWbSSlpMKpRLxSlmB4uifdfLiA2Gn9e9ykg==",
+      "shasum": "65ab4bd3b1639680694dc17939cab702e8d3be06",
+      "size": 1239257,
+      "unpackedSize": 6809396,
+      "files": 523,
+      "sourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.68",
+      "filename": "agent-bridge-aun-1.0.68.tgz",
+      "integrity": "sha512-TBmHICU0LqxM0CyFscNHOwQRBQE7zHXk5ShFPA7nVqJZISAGVT/k5bBBBqmppU8uXMBKkIk35/348DhPTz20bA==",
+      "shasum": "2079ebe13624352fc7374f0a1cc1054a3cdc6376",
+      "size": 126351,
+      "unpackedSize": 511826,
+      "files": 41,
+      "sourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379"
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.34",
+      "filename": "agent-bridge-pa-1.0.34.tgz",
+      "integrity": "sha512-U12JbR09K9s6JaFsHMFoFxPtoHWFhf6iFAN/1BcpYivdQvvyVGoUZTVAfyPikN0gyn+3NhNRFXe1jhSMx0hIIg==",
+      "shasum": "67b1097b5c9a84af1a614a61bf02597f8f81e2cc",
+      "size": 59569,
+      "unpackedSize": 222227,
+      "files": 23,
+      "sourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379"
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.0",
+      "filename": "agent-bridge-manager-1.0.0.tgz",
+      "integrity": "sha512-UgnqlVo9rk/NmIZjSDVDnvvREV9C+vX1YFHBPJ9lzn2JtmVhb+tn3j3buxZadjP0Qn+J6CM0D+LW1Dy3rC9pYg==",
+      "shasum": "48c1423e595126fee29a05765869337fe29e3b2b",
+      "size": 7001,
+      "unpackedSize": 17715,
+      "files": 9,
+      "sourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379"
+    }
+  ],
+  "runtimeFiles": [
+    {
+      "loadedPath": "C:\\Users\\molian\\mab-daemon-release-20261114\\runtime\\node_modules\\mu-agent-daemon",
+      "name": "mu-agent-daemon",
+      "consistent": true,
+      "verifiedFiles": 523
+    },
+    {
+      "loadedPath": "C:\\Users\\molian\\mab-daemon-release-20261114\\plugins\\aun",
+      "name": "agent-bridge-aun",
+      "consistent": true,
+      "verifiedFiles": 41
+    },
+    {
+      "loadedPath": "C:\\Users\\molian\\mab-daemon-release-20261114\\plugins\\personal-assistant",
+      "name": "agent-bridge-pa",
+      "consistent": true,
+      "verifiedFiles": 23
+    },
+    {
+      "loadedPath": "C:\\Users\\molian\\mab-daemon-release-20261114\\plugins\\manager",
+      "name": "agent-bridge-manager",
+      "consistent": true,
+      "verifiedFiles": 9
+    }
+  ],
+  "aun": [
+    {
+      "case": "aun",
+      "passed": true,
+      "target": "manager246-20261114-1820.agentid.cn",
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-bfb77b1f-c92b-49f7-8f1d-122bd66fc612",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-39906b57-8493-4513-b294-16de3024e1b1",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-d9c91fef-3076-44a5-8647-1bcf90e4a930",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-5f3cc228-61c1-4f28-8b04-9aea642eea58",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请原样回复下面一行，不要调用工具：\n管理透传_410dfe29-397f-4860-80e9-b75098b54d3a",
+          "thread": "manager-accept-f3f75a2c-ef83-4703-8d13-814e86e93ad9",
+          "passed": true,
+          "replyLengths": [
+            41
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请读取本次文本附件，只回复附件第一行的完整校验串。",
+          "thread": "manager-accept-9a90632d-86d5-44a5-8be6-22f59ac9d9d1",
+          "passed": true,
+          "replyLengths": [
+            49
+          ]
+        }
+      ]
+    },
+    {
+      "case": "image",
+      "passed": true,
+      "target": "manager246-20261114-1820.agentid.cn",
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-d58e94f2-1c47-4604-a8e2-3c9c30f700b1",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-a72c8b0f-edc7-4a5e-b5a4-201ffcbc239c",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-c6db96ac-bbc8-4f1c-8db7-ffa5401951c2",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-fc96aee2-332f-46a1-8ed1-48c4b87fb871",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请观察本次图片，仅用中文回复图片的主要颜色。",
+          "thread": "manager-accept-42a89458-018e-42bf-b3d2-3e6736f5343c",
+          "passed": true,
+          "replyLengths": [
+            43
+          ]
+        }
+      ]
+    },
+    {
+      "case": "pa",
+      "passed": true,
+      "target": "manager246-20261114-1820.agentid.cn",
+      "checks": [
+        {
+          "command": "/assistant agent call workbuddy 请原样回复这一行：AI管家验收_32cf8439-d21f-4695-bd47-17a89f958fa3",
+          "thread": "manager-accept-dae945eb-f709-4d5f-a453-3d2b054eabd4",
+          "passed": true,
+          "replyLengths": [
+            43
+          ]
+        }
+      ]
+    },
+    {
+      "case": "restart",
+      "passed": true,
+      "target": "manager246-20261114-1820.agentid.cn",
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-e5df2467-8f93-433b-9f00-ffd3a99f0d2f",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-21bf46cd-5ed3-44dd-baa1-9af97b5b8142",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-44c28595-823c-4e5e-ac20-edb07bdd83ff",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-b292a727-bfee-429f-8aff-3c8eecf3e331",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        }
+      ]
+    }
+  ],
+  "migration": {
+    "oldVersion": "1.0.86",
+    "candidateVersion": "1.0.88",
+    "restoredVersion": "1.0.86",
+    "healthBefore": true,
+    "healthAfter": true,
+    "rollbackHealth": true
+  },
+  "previousLatest": {
+    "mu-agent-daemon": null,
+    "agent-bridge-manager": null,
+    "agent-bridge-aun": "1.0.58",
+    "agent-bridge-pa": "1.0.21"
+  },
+  "previousPublishedMaximum": {
+    "mu-agent-bridge": "1.0.86",
+    "agent-bridge-aun": "1.0.67-test.20261114.2",
+    "agent-bridge-pa": "1.0.33-test.20261114.1"
+  },
+  "limits": [
+    "Linux 完整测试中的8项Windows专属跳过；在.246补跑4套安装脚本",
+    "未执行真实交互式UAC授权/拒绝",
+    "未逐一测试所有桌面、桌面生成文件的回传",
+    "AUN发送端关闭时仍有ownership recovery/stale transport worker警告，目标断言通过，无自动重发"
+  ],
+  "registry": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.88",
+      "latest": "1.0.88",
+      "integrity": "sha512-Dyff6p12OeNup+nfbsFu1892kaYxnPbbx86Y2lAe20A/swYCaBWzWbSSlpMKpRLxSlmB4uifdfLiA2Gn9e9ykg==",
+      "tarball": "https://registry.npmjs.org/mu-agent-daemon/-/mu-agent-daemon-1.0.88.tgz",
+      "ready": true,
+      "verifiedAt": "2026-11-14T11:27:41.245Z"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.68",
+      "latest": "1.0.68",
+      "integrity": "sha512-TBmHICU0LqxM0CyFscNHOwQRBQE7zHXk5ShFPA7nVqJZISAGVT/k5bBBBqmppU8uXMBKkIk35/348DhPTz20bA==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.68.tgz",
+      "ready": true,
+      "verifiedAt": "2026-11-14T11:27:37.407Z"
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.34",
+      "latest": "1.0.34",
+      "integrity": "sha512-U12JbR09K9s6JaFsHMFoFxPtoHWFhf6iFAN/1BcpYivdQvvyVGoUZTVAfyPikN0gyn+3NhNRFXe1jhSMx0hIIg==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-pa/-/agent-bridge-pa-1.0.34.tgz",
+      "ready": true,
+      "verifiedAt": "2026-11-14T11:27:36.395Z"
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.0",
+      "latest": "1.0.0",
+      "integrity": "sha512-UgnqlVo9rk/NmIZjSDVDnvvREV9C+vX1YFHBPJ9lzn2JtmVhb+tn3j3buxZadjP0Qn+J6CM0D+LW1Dy3rC9pYg==",
+      "tarball": "https://registry.npmjs.org/agent-bridge-manager/-/agent-bridge-manager-1.0.0.tgz",
+      "ready": true,
+      "verifiedAt": "2026-11-14T11:27:36.049Z"
+    }
+  ],
+  "registryAun": {
+    "target": "manager246-20261114-1820.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "results": [
+      {
+        "command": "/abhelp",
+        "thread": "manager-accept-25c731a2-54b3-41d0-a397-34215db0942e",
+        "replies": [
+          "{\"commands\":[{\"command\":\"/abhelp\",\"description\":\"查看全部管理命令\",\"category\":\"帮助\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/ablist\",\"description\":\"列出本机桌面 Agent ID、状态及绑定 AID\",\"category\":\"桌面管理\",\"roles\":[\"authorized-peer\"],\"common\":true},{\"command\":\"/abstatus\",\"description\":\"查看管理员与后台状态，不使用模型\",\"category\":\"桌面管理\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/abcall\",\"args\":\"<桌面ID> <消息正文>\",\"description\":\"向指定本机桌面透传消息及附件\",\"category\":\"桌面管理\",\"roles\":[\"authorized-peer\"],\"common\":true},{\"command\":\"/abaid list\",\"description\":\"查看本机身份与绑定\",\"category\":\"身份管理\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/abaid create\",\"args\":\"<AID> [--owner <OwnerAID>]\",\"description\":\"创建本机 AUN 身份\",\"category\":\"身份管理\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/abaid bind\",\"args\":\"<AID> <桌面ID> [--replace]\",\"description\":\"绑定本机桌面，不允许改绑管理员自身\",\"category\":\"身份管理\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/absessions list\",\"args\":\"[桌面ID] [--page 页码 --snapshot 编号]\",\"description\":\"列出有权访问的本机桌面归档\",\"category\":\"会话查询\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/absessions show\",\"args\":\"<编号>\",\"description\":\"读取有效快照中的归档\",\"category\":\"会话查询\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/absessions native-list\",\"args\":\"<桌面ID> [--page 页码]\",\"description\":\"列出已授权桌面的原生会话\",\"category\":\"会话查询\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/absessions native-show\",\"args\":\"<编号>\",\"description\":\"读取有效快照中的原生会话\",\"category\":\"会话查询\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/absessions today\",\"args\":\"[桌面ID]\",\"description\":\"只读今日记录，不进行模型总结\",\"category\":\"会话查询\",\"roles\":[\"authorized-peer\"]},{\"command\":\"/absessions last\",\"args\":\"<1-24>h [桌面ID]\",\"description\":\"只读最近记录，不进行模型总结\",\"category\":\"会话查询\",\"roles\":[\"authorized-peer\"]}],\"categories\":[\"常用\",\"帮助\",\"桌面管理\",\"身份管理\",\"会话查询\"],\"unsupported\":[{\"command\":\"/model /effort /baseagent\",\"reason\":\"管理层不配置或调用模型，使用 /abcall 显式选择桌面\"},{\"command\":\"/new /s /name /del /fork /rewind /compact /renew /pwd\",\"reason\":\"不提供通用桌面会话控制，仅透传目标已支持的消息；除 WorkBuddy 外不保证独立管理会话\"},{\"command\":\"/stop /pause /resume /ask\",\"reason\":\"未实现通用远程任务控制；不将管理取消信号等同于桌面任务已停止\"},{\"command\":\"/perm /fa /fullaccess /observable\",\"reason\":\"不提供 EvolCore 提权或权限模式\"},{\"command\":\"/restart /reload /upgrade /update /pair /diag\",\"reason\":\"后台生命周期使用现有本机管理入口\"},{\"command\":\"/loop /activity /chatmode /mention /file /memory /skill /thread\",\"reason\":\"不复制 EvolCore 调度、聊天设置、记忆、技能或话题功能；附件随 /abcall 透传\"},{\"command\":\"/sessions summary --summary /assistant context refresh\",\"reason\":\"不提供模型总结或学习\"}]}"
+        ],
+        "passed": true
+      },
+      {
+        "command": "/ablist",
+        "thread": "manager-accept-7331cc00-e3d4-47f2-b956-713f93b8405a",
+        "replies": [
+          "{\"agents\":[{\"id\":\"workbuddy\",\"displayName\":\"WorkBuddy\",\"status\":\"ready\",\"available\":true,\"reason\":\"\",\"capabilities\":[\"chat\",\"health\",\"model-provider\"],\"aids\":[],\"callable\":true}]}"
+        ],
+        "passed": true
+      },
+      {
+        "command": "/abstatus",
+        "thread": "manager-accept-1d793a8c-1f3c-4158-8158-59993184d0c4",
+        "replies": [
+          "桌面 Agent 管理员：就绪\n后台版本：1.0.88\n管理 AID：sdk31-246-100932.agentid.cn\n管理层不使用模型"
+        ],
+        "passed": true
+      },
+      {
+        "command": "/sessions summary",
+        "thread": "manager-accept-1790dfb7-aae2-42f0-8fb6-10126f5dfa8a",
+        "replies": [
+          "不支持该命令或参数。请使用 /abhelp 查看用法，使用 /abcall <桌面ID> <消息正文> 透传消息。"
+        ],
+        "passed": true
+      }
+    ],
+    "passed": true
+  },
+  "registryReinstall": {
+    "local": true,
+    "host246": true,
+    "files": [
+      523,
+      41,
+      23,
+      9
+    ]
+  }
+}
