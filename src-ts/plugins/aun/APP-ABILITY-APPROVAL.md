@@ -2,11 +2,13 @@
 
 ## 当前行为与范围
 
-本次仅实现 Agent Bridge 的 AUN 审批 Menu；ACP-APP 与 EvolCore 保持只读。现有 `notifyAbilityOwner()` 发送 `type: text` 的加密申请，因此仍出现在聊天中。不能根据 SDK 存在 `notify()` 方法判断手机已经支持审批通知，也不能用在线事件的发送成功代替持久通知及处理结果。
+Agent Bridge 已实现 AUN 审批 Menu；ACP-APP 与 EvolCore 保持只读。2026-11-14 的修复将 `notifyAbilityOwner()` 从加密 `type: text` 申请改为 `action_card`，附带 `attention: required`、`terminal: false` 和四个审批按钮。它仍属于会话消息，不会写入 App 的通知中心。不能根据 SDK 存在 `notify()` 方法判断手机已经支持审批通知，也不能用在线事件的发送成功代替持久通知及处理结果。
 
 参考 App 中，`services/team_notification_service.dart` 接受团队成员的 `team.notification/workspace.notification`，但固定跳转团队文件工作区；它不解析审批按钮。`models/notification_item.dart` 和 `pages/notification_list_page.dart` 尚无 Ability 审批类型和处理入口。`evol_aun_flutter/lib/src/message_admission.dart` 将 Menu、Ability 分流到控制面；普通团队通知仍走会话路由。仅把申请文本改成团队通知，会同时留下会话消息，且点击后不能审批。
 
-EvolCore 的 `src/ability/application-service.ts` 将待审批记录写入宿主账本，授权动作复用该账本；它不是 App 的通用通知发布接口。本工程同样复用 `ability-operations.json`，不修改 EvolCore，也不把这套扩展声明为 EvolCore 已支持的标准协议。
+EvolCore 的 `src/ability/application-service.ts` 将待审批记录写入宿主账本，授权动作复用该账本；它不是 App 的通用通知发布接口。工具权限请求经 `src/core/permission/approval-gateway.ts` 构造交互请求，再由 `src/channels/aun.ts` 转成 `action_card`，也不能作为通知中心审批已支持的证据。本工程同样复用 `ability-operations.json`，不修改 EvolCore，也不把这套扩展声明为 EvolCore 已支持的标准协议。
+
+2026-11-14 17:54 的 `.246` 在线实测已证实：`pa246.agentid.cn → workbuddy246.agentid.cn / agent/chat/run` 申请进入待审批，用户在手机会话中收到卡片，但明确确认没有进入“通知”。通知中心验收失败；不能将此前协议测试或卡片收到写成这项需求已完成。完整证据见 `docs/verification/2026-11-14-workbuddy-phone-notice.md`。
 
 ## 已实现的 Menu 接口
 
@@ -61,7 +63,7 @@ action 重试保留原 `id` 与完整请求内容，服务端缓存同一动作�
 3. 点击卡片后重新 `operation` 查询，展示 Caller、能力、参数、影响、执行目标、有效期和授权范围。四个按钮按上表提交结构化 action。批准前确认身份和有效期；操作完成后重新查询并更新卡片，不能只根据消息 ACK 标为已批准。
 4. `operation` 的 `state` 为 `succeeded/failed/unknown` 时显示实际结果；`unknown` 需先核对，不能自动重做。`pending` 不再包含某条记录时，对已缓存键分别查询终态，不能一律推断为批准。
 5. 增加持续授权列表及撤销按钮，撤销后查询 grant 确认。联系人准入、Ownership 绑定与 Ability 调用是三种不同授权，不复用联系人申请卡片或所有权按钮。
-6. 如需即时推送，再双方约定持久控制通知及消费回执；当前没有发布一个手机尚未消费的自定义 `event/app.ability.approval`。待 App 声明并实际验证通知处理能力后，才可对该客户端停发聊天申请。当前聊天命令保留，避免旧手机丢失审批入口。
+6. 如需即时推送，再双方约定持久控制通知及消费回执；当前没有发布一个手机尚未消费的自定义 `event/app.ability.approval`。待 App 声明并实际验证通知处理能力后，才可对该客户端停发会话审批卡片。当前聊天命令保留，避免旧手机丢失审批入口。
 
 手机验收应覆盖：通知中心出现并去重、四种决定、重启与帐号切换、授权撤销、过期显示、重复点击、结果回流。当前完成的是服务端接口和回归验证；不能称为手机通知审批已经可用。
 

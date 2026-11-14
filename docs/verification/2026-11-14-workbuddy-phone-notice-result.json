@@ -1,0 +1,165 @@
+{
+  "testScriptCommit": "4971c98",
+  "host": "192.168.31.246",
+  "mocked": false,
+  "notificationCenterAcceptancePassed": false,
+  "phoneObservation": {
+    "source": "用户真实手机反馈",
+    "conversationCardReceived": true,
+    "notificationCenterEntryReceived": false,
+    "quotes": [
+      "收到了 卡片",
+      "没有 通知",
+      "卡片 出现在 会话中, 没有在通知里"
+    ]
+  },
+  "runner": {
+    "completedSuccessfully": false,
+    "resultFileExists": false,
+    "reason": "SDK 关闭时 message.v2.pull 的 rpc cancelled 警告导致 PowerShell 外层失败；独立只读核对申请，未重复发送"
+  },
+  "snapshot": {
+    "checkedAt": "2026-11-14T10:00:12.4836601Z",
+    "request": {
+      "caller": "pa246.agentid.cn",
+      "provider": "workbuddy246.agentid.cn",
+      "abilityPath": "agent/chat/run",
+      "mocked": false,
+      "startedAt": "2026-11-14T09:54:00.271Z",
+      "revoked": [],
+      "phoneUiVerified": false,
+      "aunVersion": "1.0.66-test.20261114.1",
+      "owner": "lihui7.agentid.cn",
+      "installedEntrySha256": "4afe0a6660f53db039feadc85c23fc6b3d80724c48add24b76f46cf90358e0ce",
+      "previousGrants": [
+        {
+          "id": "a9ea14d4-c00a-42fc-872a-787e782a190d",
+          "createdAt": 1794625281858,
+          "expiresAt": null,
+          "revokedAt": 1794625511916,
+          "executionTarget": {
+            "ownerAid": "lihui7.agentid.cn",
+            "pluginId": "workbuddy",
+            "pluginVersion": "1.1.45"
+          }
+        }
+      ],
+      "operationId": "phone-notice-1dbbcf9a-6ebc-4fe3-bfce-6428d623ee2a",
+      "request": {
+        "type": "ability",
+        "role": "call",
+        "operation_id": "phone-notice-1dbbcf9a-6ebc-4fe3-bfce-6428d623ee2a",
+        "call_id": "6c520bae-b23e-4009-bd34-3ff30b5c10da",
+        "ability_path": "agent/chat/run",
+        "definition_id": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+        "params": {
+          "task": "这是权限通知真机测试。仅回复 WB_PERMISSION_NOTIFY_20261114_OK，不调用工具、不读写文件、不访问网络。"
+        },
+        "sent_at": 1794650041821,
+        "ttl": 3600
+      }
+    },
+    "operation": {
+      "authenticatedCaller": "pa246.agentid.cn",
+      "callId": "6c520bae-b23e-4009-bd34-3ff30b5c10da",
+      "dedupeRetentionSeconds": 3600,
+      "definitionId": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+      "effects": [
+        "state.read",
+        "state.write",
+        "data.egress",
+        "data.local_write",
+        "credential.access",
+        "code.execute",
+        "system.interact"
+      ],
+      "executionTarget": {
+        "ownerAid": "lihui7.agentid.cn",
+        "pluginId": "workbuddy",
+        "pluginVersion": "1.1.46-test.20261114.1"
+      },
+      "expiresAt": 1794653641821,
+      "operationId": "phone-notice-1dbbcf9a-6ebc-4fe3-bfce-6428d623ee2a",
+      "params": {
+        "task": "这是权限通知真机测试。仅回复 WB_PERMISSION_NOTIFY_20261114_OK，不调用工具、不读写文件、不访问网络。"
+      },
+      "path": "agent/chat/run",
+      "providerAid": "workbuddy246.agentid.cn",
+      "key": "63f9ea13a37a1d3f46f90f4d818a5b19214d92a0ebf3f4b54cf2169bbbff39a2",
+      "fingerprint": "00547135f0ac14fd3f6995eb6d4b3fd9a49375fca1bc33e4be8239b6a31afa90",
+      "confirmationExpiresAt": 1794693242114,
+      "confirmationFingerprint": "15df30726ab0554ea573d405626f149a639472471ccf3f918ef1df043f479418",
+      "state": "pending_confirmation",
+      "createdAt": 1794650042114,
+      "updatedAt": 1794650042114,
+      "retainUntil": 1794653642114
+    },
+    "grants": [
+      {
+        "id": "a9ea14d4-c00a-42fc-872a-787e782a190d",
+        "providerAid": "workbuddy246.agentid.cn",
+        "authenticatedCaller": "pa246.agentid.cn",
+        "path": "agent/chat/run",
+        "definitionId": "53dafa92f58931657cdae49ddd2bc1b3b162ae78e4c4219c2a8f1ff174539261",
+        "effects": [
+          "state.read",
+          "state.write",
+          "data.egress",
+          "data.local_write",
+          "credential.access",
+          "code.execute",
+          "system.interact"
+        ],
+        "executionTarget": {
+          "ownerAid": "lihui7.agentid.cn",
+          "pluginId": "workbuddy",
+          "pluginVersion": "1.1.45"
+        },
+        "issuedByAid": "lihui7.agentid.cn",
+        "createdAt": 1794625281858,
+        "expiresAt": null,
+        "revokedAt": 1794625511916
+      }
+    ],
+    "logs": [
+      {
+        "time": "2026-11-14T09:54:02.246Z",
+        "level": "info",
+        "source": "aun",
+        "message": "AUN Ability Owner 申请通知已投递",
+        "fields": {
+          "aid": "workbuddy246.agentid.cn",
+          "ownerAid": "lihui7.agentid.cn",
+          "callerAid": "pa246.agentid.cn",
+          "path": "agent/chat/run",
+          "operationId": "phone-notice-1dbbcf9a-6ebc-4fe3-bfce-6428d623ee2a",
+          "stage": "Owner 申请通知"
+        }
+      }
+    ],
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.66-test.20261114.1",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.31-recovery.20261114.1",
+        "status": "discovered"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.46-test.20261114.1",
+        "status": "discovered"
+      }
+    ],
+    "runnerResultExists": false
+  },
+  "remaining": [
+    "App 通知中心接入",
+    "手机审批决定与授权持久化验收",
+    "永久授权后后续真实调用免申请验收"
+  ],
+  "readOnlyProjectsModified": []
+}
