@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-dsh-chrome",
-  "version": "1.0.7",
+  "version": "1.0.8-test.20261114.1",
   "description": "agent-bridge 的 Linux Google Chrome DSH 网页插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

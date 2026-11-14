@@ -3,6 +3,7 @@ import test from "node:test";
 import { access, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import type { AgentRequest } from "../src-ts/agent";
 import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
 
@@ -53,7 +54,7 @@ class FakeWebSocket {
     }
     const expression = String(request.params.expression);
     const value = request.method === "Runtime.evaluate"
-      ? expression.includes("[data-conversation-content]")
+      ? expression.includes("mabDshQuestion") ? null : expression.includes("[data-conversation-content]")
         ? JSON.stringify({ ...this.state, conversationText: expression.includes('[data-chat-flow-kind="user"]')
           ? this.flowNodes.filter(node => (node.kind === "user" || node.kind === "assistant-step") && node.part !== "reasoning").map(node => node.kind === "user" && expression.includes("conversation.user.text.node") ? node.userText : node.text).join("\n\n")
           : this.flowNodes.map(node => node.text).join("\n\n"), progressText: this.flowNodes.filter(node => node.kind === "assistant-step").map(node => node.text).join("\n\n"), pendingAttachments: expression.includes(`aria-label*=\"${this.pendingAttachmentLabel}\"`) ? this.state.pendingAttachments : [] })
@@ -83,6 +84,109 @@ class FakeWebSocket {
   }
   close(): void { this.readyState = 3; this.onclose?.(); }
 }
+
+test("DSH 原生问题立即回传选项，保留原任务且不等待回复超时", async () => {
+  class QuestionWebSocket extends FakeWebSocket {
+    questionShown = false;
+    override send(raw: string): void {
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") {
+        super.send(raw);
+        this.questionShown = true;
+        this.state.busy = true;
+        return;
+      }
+      if (request.method === "Runtime.evaluate" && request.params.expression.includes("mabDshQuestion")) {
+        this.sent.push(request);
+        const value = this.questionShown ? { key: "question-1", text: "请选择颜色\n1. 红色\n2. 蓝色" } : null;
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value } } }) }));
+        return;
+      }
+      super.send(raw);
+    }
+  }
+  let socket!: QuestionWebSocket;
+  const client = new DshCdpClient({
+    timeoutMs: 50,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new QuestionWebSocket()) as unknown as WebSocket,
+  });
+  try {
+    await client.connect();
+    const response = await client.complete({ task: "请先让我选择颜色", sessionId: "dsh-session-1" });
+    assert.match(response.text, /请选择颜色[\s\S]*红色[\s\S]*蓝色/);
+    assert.equal(response.sessionId, "dsh-session-1");
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+    assert.equal(socket.state.busy, true, "原任务仍等待用户，不能取消或冒充完成");
+  } finally { client.close(); }
+});
+
+test("DSH 回答选择后续读原任务，不发送普通消息或增加用户轮次", async () => {
+  class AnswerWebSocket extends FakeWebSocket {
+    answered = false;
+    override send(raw: string): void {
+      const request = JSON.parse(raw);
+      if (request.method === "Runtime.evaluate" && request.params.expression.includes("mabDshQuestion")) {
+        this.sent.push(request);
+        const submitting = request.params.expression.includes(', "2",');
+        if (submitting) {
+          this.answered = true;
+          this.state.busy = false;
+          this.flowNodes.push({ kind: "assistant-step", part: "response", text: "已选蓝色，原任务继续完成" });
+        }
+        const value = submitting ? { key: "question-1", text: "请选择颜色", accepted: true }
+          : this.answered ? null : { key: "question-1", text: "请选择颜色" };
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: request.id, result: { result: { value } } }) }));
+        return;
+      }
+      super.send(raw);
+    }
+  }
+  let socket!: AnswerWebSocket;
+  const client = new DshCdpClient({ timeoutMs: 3_000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new AnswerWebSocket()) as unknown as WebSocket });
+  try {
+    await client.connect();
+    socket.state.busy = true;
+    const result = await client.complete({ task: "2", sessionId: "dsh-session-1" });
+    assert.equal(result.text, "已选蓝色，原任务继续完成");
+    assert.equal(socket.state.turnCount, 1);
+    assert.equal(socket.sent.some(item => item.method.startsWith("Input.")), false);
+  } finally { client.close(); }
+});
+
+test("DSH 工具进展排除旧轮次和计时器，真实输出才改变进度签名", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket });
+  try {
+    await client.connect();
+    const expression = String(socket.sent.find(item => String(item.params?.expression).startsWith("JSON.stringify"))!.params.expression);
+    let clock = "10 秒", output = "读取文件", old = "旧任务";
+    const tool = (turn: string, body: () => string) => ({ getAttribute: (key: string) => ({ "data-tool": "read_file", "data-state": "running" })[key],
+      closest: () => ({ getAttribute: () => turn }),
+      cloneNode: () => { let timer = true; return { get textContent() { return body() + (timer ? clock : ""); }, querySelectorAll: () => [{ remove: () => { timer = false; } }] }; } });
+    const tools = [tool("1", () => old), tool("2", () => output)];
+    const content = { getAttribute: (key: string) => key === "data-conversation-session" ? "session-1" : "active",
+      querySelectorAll: (selector: string) => selector.includes("data-tool") ? tools : [],
+      querySelector: () => null };
+    const document = { querySelector: (selector: string) => selector.includes("data-conversation-content") ? content : null,
+      querySelectorAll: () => [] };
+    // 当前轮次通过页面真实提供的 data-chat-turn 标识隔离。
+    content.querySelectorAll = (selector: string) => selector.includes("data-tool") ? tools as any
+      : selector.includes('user') && !selector.includes('assistant-step') ? [{ getAttribute: () => "2" }] as any : [];
+    const progress = () => JSON.parse(runInNewContext(expression, { document })).progressText;
+    const initial = progress();
+    assert.match(initial, /读取文件/);
+    assert.doesNotMatch(initial, /旧任务|10 秒/);
+    clock = "11 秒"; old = "展开旧历史";
+    assert.equal(progress(), initial);
+    output = "文件读取完成";
+    assert.notEqual(progress(), initial);
+  } finally { client.close(); }
+});
 
 test("DSH 不强制复用其他通道已绑定的空白页，也不等待生成超时", async () => {
   let socket!: FakeWebSocket;

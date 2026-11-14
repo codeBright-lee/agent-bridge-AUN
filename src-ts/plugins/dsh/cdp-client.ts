@@ -6,6 +6,7 @@ import { attachmentFilename, validateAttachments } from "../../attachments";
 import { readPresentedFiles } from "../../dsh-agent";
 import type { DshTaskState } from "./session-history";
 import type { SessionHistoryTurn } from "../../session-history";
+import { mabDshQuestion } from "./native-question";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve(value: any): void; reject(error: Error): void };
@@ -43,7 +44,14 @@ const stateExpression = `JSON.stringify((() => {
   plain?.querySelectorAll('br').forEach(node => node.replaceWith('\\n'));
   plain?.querySelectorAll('p').forEach(node => node.append('\\n'));
   const transcript = [...(content?.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])') || [])].map(node => node.getAttribute('data-chat-flow-kind') === 'user' ? node.querySelector('[data-slot="conversation.user.text.node"]')?.innerText.trim() || '' : node.innerText.trim()).filter(Boolean).join('\\n\\n');
-  const progress = [...(content?.querySelectorAll('[data-chat-flow-kind="assistant-step"]') || [])].map(node => node.innerText.trim()).filter(Boolean).join('\\n\\n');
+  const currentTurn = [...(content?.querySelectorAll('[data-chat-flow-kind="user"][data-chat-turn]') || [])].at(-1)?.getAttribute('data-chat-turn');
+  const inCurrentTurn = node => !currentTurn || node.closest('[data-chat-turn]')?.getAttribute('data-chat-turn') === currentTurn;
+  const progress = [...(content?.querySelectorAll('[data-chat-flow-kind="assistant-step"], [data-tool]') || [])].filter(inCurrentTurn).map(node => {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll('[data-clock], [role="timer"]').forEach(item => item.remove());
+    return [node.getAttribute('data-tool'), node.getAttribute('data-state'), copy.innerText || copy.textContent].filter(Boolean).join(':').trim();
+  }).filter(Boolean).join('\\n\\n');
+  const toolProgress = [...(content?.querySelectorAll('[data-turn-process]') || [])].filter(inCurrentTurn).map(node => ['data-turn-process', 'data-turn-process-messages', 'data-turn-process-tool-calls', 'data-turn-process-subagents'].map(key => node.getAttribute(key)).join(':')).join(';');
   const labels = button => [button.getAttribute('aria-label'), button.title, button.innerText].filter(Boolean).join(' ').trim();
   // 历史中的“已停止”和隐藏按钮不是当前任务的停止入口。
   const busy = [...document.querySelectorAll('button,[role="button"]')].some(button => {
@@ -61,7 +69,7 @@ const stateExpression = `JSON.stringify((() => {
     sessionId: content?.getAttribute('data-conversation-session') || '',
     editorText: (plain?.textContent || '').replace(/[\\u200b\\ufeff]/g, '').trim(),
     conversationText: transcript,
-    progressText: progress,
+    progressText: progress + toolProgress,
     busy,
     turnCount: content?.querySelectorAll('[data-turn-tail]').length || 0,
     blank: content?.getAttribute('data-content-phase') === 'hero',
@@ -252,7 +260,10 @@ export class DshCdpClient implements DshDesktopClient {
     const before = await this.state();
     if (!before.sessionId) throw new Error("DSH 当前没有可用会话");
     if (request.sessionId?.trim() && request.sessionId.trim() !== before.sessionId) throw new Error("DSH 目标任务与当前会话不一致，未发送消息");
-    this.assertIdle(before, "发送消息");
+    const pendingQuestion = await this.question(before.sessionId);
+    if (pendingQuestion && (request.newSession || request.sessionId !== before.sessionId)) throw new Error("DSH_QUESTION_OWNER_REQUIRED：原会话正在等待回答，请在发起问题的 AUN 对话回复，未提交其他会话的答案");
+    if (pendingQuestion && request.attachments?.length) return { text: `请以文字回答当前问题，尚未提交附件。\n\n${pendingQuestion.text}`, sessionId: before.sessionId };
+    if (!pendingQuestion) this.assertIdle(before, "发送消息");
     const taskBefore = await this.options.readTaskState?.(before.sessionId, -1, "");
     const deliveryBefore = request.attachmentOutput ? await this.readDeliveryState(before.sessionId) : undefined;
     const workDirectory = request.attachments?.length ? await mkdtemp(join(tmpdir(), "agent-bridge-dsh-cdp-")) : undefined;
@@ -260,49 +271,55 @@ export class DshCdpClient implements DshDesktopClient {
     try {
       request.signal?.throwIfAborted();
       const task = request.task;
-      const focused = await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
-      if (focused !== true) throw new Error("DSH 输入框不可用或已有草稿，未发送消息");
-      await this.cdp("Input.insertText", { text: task });
+      if (pendingQuestion) {
+        const result = await this.question(before.sessionId, task, pendingQuestion.key);
+        if (!result?.accepted) return { text: result?.text ?? "DSH 原问题已失效，未发送新任务", sessionId: before.sessionId };
+      } else {
+        const focused = await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
+        if (focused !== true) throw new Error("DSH 输入框不可用或已有草稿，未发送消息");
+        await this.cdp("Input.insertText", { text: task });
 
-      const filenames: string[] = [];
-      if (request.attachments?.length && workDirectory) {
-        const paths: string[] = [];
-        for (const [index, item] of request.attachments.entries()) {
-          const filename = attachmentFilename(item.filename);
-          filenames.push(filename);
-          const directory = join(workDirectory, String(index));
-          await mkdir(directory, { mode: 0o700 });
-          const path = join(directory, filename);
-          await writeFile(path, item.data, { mode: 0o600, flag: "wx" });
-          paths.push(path);
-          if (!item.contentType.startsWith("image/")) inputPaths.push(path);
+        const filenames: string[] = [];
+        if (request.attachments?.length && workDirectory) {
+          const paths: string[] = [];
+          for (const [index, item] of request.attachments.entries()) {
+            const filename = attachmentFilename(item.filename);
+            filenames.push(filename);
+            const directory = join(workDirectory, String(index));
+            await mkdir(directory, { mode: 0o700 });
+            const path = join(directory, filename);
+            await writeFile(path, item.data, { mode: 0o600, flag: "wx" });
+            paths.push(path);
+            if (!item.contentType.startsWith("image/")) inputPaths.push(path);
+          }
+          await this.setFiles(paths);
+          await this.waitForState(state => {
+            if (state.sessionId !== before.sessionId) throw new Error("DSH 附件上传期间会话发生变化，未发送消息");
+            if (state.attachmentError) throw new Error(`DSH 附件上传失败：${state.attachmentError}`);
+            return filenames.every(filename => state.pendingAttachments.includes(filename)) && state.sendEnabled;
+          }, "DSH 未确认收到上传附件");
         }
-        await this.setFiles(paths);
-        await this.waitForState(state => {
-          if (state.sessionId !== before.sessionId) throw new Error("DSH 附件上传期间会话发生变化，未发送消息");
-          if (state.attachmentError) throw new Error(`DSH 附件上传失败：${state.attachmentError}`);
-          return filenames.every(filename => state.pendingAttachments.includes(filename)) && state.sendEnabled;
-        }, "DSH 未确认收到上传附件");
+
+        const entered = await this.state();
+        if (entered.sessionId !== before.sessionId || request.sessionId?.trim() && entered.sessionId !== request.sessionId.trim()) throw new Error("DSH 输入期间会话发生变化，未发送消息");
+        if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
+        if (!entered.sendEnabled) throw new Error("DSH 发送按钮尚未就绪，未发送消息");
+        request.signal?.throwIfAborted();
+        await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+        await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       }
 
-      const entered = await this.state();
-      if (entered.sessionId !== before.sessionId || request.sessionId?.trim() && entered.sessionId !== request.sessionId.trim()) throw new Error("DSH 输入期间会话发生变化，未发送消息");
-      if (normalize(entered.editorText) !== normalize(task)) throw new Error("DSH 输入框内容校验失败，未发送消息");
-      if (!entered.sendEnabled) throw new Error("DSH 发送按钮尚未就绪，未发送消息");
-      request.signal?.throwIfAborted();
-      const turnCount = entered.turnCount;
-      await this.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-      await this.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-
+      const turnCount = before.turnCount;
       let deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs);
       let stable = 0;
       let previous = "";
       let observed = "";
-      let previousProgress = entered.progressText;
+      let previousProgress = before.progressText;
       let detached = false;
       let lastSequence = taskBefore?.sequence;
       let lastReadError = "";
       while (true) {
+        request.signal?.throwIfAborted();
         await sleep(600);
         const state = await this.state();
         detached ||= state.sessionId !== before.sessionId;
@@ -328,17 +345,19 @@ export class DshCdpClient implements DshDesktopClient {
           if (Date.now() >= deadline) break;
           continue;
         }
+        const question = await this.question(before.sessionId);
+        if (question && question.key !== pendingQuestion?.key) return { text: question.text, sessionId: before.sessionId };
         if (state.progressText !== previousProgress) {
           previousProgress = state.progressText;
           deadline = Date.now() + (request.timeoutMs ?? this.timeoutMs);
         }
-        if (state.conversationText.includes(task)) observed = state.conversationText;
+        if (pendingQuestion || state.conversationText.includes(task)) observed = state.conversationText;
         const signature = `${state.turnCount}:${state.busy}:${state.conversationText}`;
-        stable = !state.busy && state.turnCount > turnCount && signature === previous ? stable + 1 : 0;
+        stable = !state.busy && (pendingQuestion || state.turnCount > turnCount) && signature === previous ? stable + 1 : 0;
         previous = signature;
         if (stable >= 2 && observed) {
           const userIndex = observed.lastIndexOf(task);
-          const reply = userIndex >= 0 ? observed.slice(userIndex + task.length).trim() : "";
+          const reply = pendingQuestion ? observed.startsWith(before.conversationText) ? observed.slice(before.conversationText.length).trim() : "" : userIndex >= 0 ? observed.slice(userIndex + task.length).trim() : "";
           const delivery = request.attachmentOutput && deliveryBefore ? await this.readDeliveryState(before.sessionId) : undefined;
           const presented = delivery?.presented.filter(item => item.sequence > deliveryBefore!.sequence) ?? [];
           const attachments = delivery ? await this.readAttachments(delivery.cwd, presented, request.attachments) : [];
@@ -347,10 +366,17 @@ export class DshCdpClient implements DshDesktopClient {
         }
         if (Date.now() >= deadline) break;
       }
-      throw new Error(`DSH 桌面回复超时；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）${lastReadError ? `；${lastReadError}` : ""}`);
+      throw new Error(`DSH 桌面回复超时；连续 ${Math.round((request.timeoutMs ?? this.timeoutMs) / 1000)} 秒未检测到正文、思考或工具进展；任务已提交但未确认完成，未重发（会话 ${before.sessionId}）${lastReadError ? `；${lastReadError}` : ""}`);
     } finally {
       if (workDirectory) await rm(workDirectory, { recursive: true, force: true });
     }
+  }
+
+  private async question(sessionId: string, answer?: string, expectedKey?: string): ReturnType<typeof mabDshQuestion> {
+    const value = await this.evaluate(`(${mabDshQuestion.toString()})(${JSON.stringify(sessionId)}, ${JSON.stringify(answer) ?? "undefined"}, ${JSON.stringify(expectedKey) ?? "undefined"})`);
+    if (value === null) return null;
+    if (!value || typeof value !== "object" || typeof (value as any).key !== "string" || typeof (value as any).text !== "string") throw new Error("DSH_QUESTION_INVALID：原生交互状态无效");
+    return value as Awaited<ReturnType<typeof mabDshQuestion>>;
   }
 
   close(): void {
