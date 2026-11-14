@@ -2,6 +2,7 @@ import { asAttachments, validateAttachments } from "../../attachments";
 import { AgentOperationError, type AgentAttachment, type AgentRequest, type AgentResponse, type SessionControlRequest } from "../../agent";
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginAbility, PluginContext, PluginHealth, PluginLogger, RequestManagement } from "../../plugin";
+import { ModelDecisionError } from "./model-validation";
 import { PersonalAssistantModelClient } from "./model-client";
 import { parseExplicitCommand } from "./tools";
 import { createRemoteAbilityClient } from "./remote-ability";
@@ -14,7 +15,7 @@ import { AggregateAbilityCatalog } from "./aggregate-ability";
 
 export const personalAssistantManifest = {
   id: "personal-assistant",
-  version: "1.0.30",
+  version: "1.0.31-recovery.20261114.1",
   type: "agent" as const,
   displayName: "桌面AI管理",
   entry: "dist/src-ts/plugins/personal-assistant/index.js",
@@ -108,7 +109,7 @@ export class PersonalAssistantPlugin {
         timeoutMs: validTimeout(config.timeoutMs),
         signal,
       })).text : undefined;
-      this.client = modelConfigured ? new PersonalAssistantModelClient({ endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory: this.sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ...(abilityCatalog ? { abilityCatalog } : {}), ownerContext: this.ownerContext } }) : undefined;
+      this.client = modelConfigured ? new PersonalAssistantModelClient({ onDecisionCorrection: (error, sessionId) => context.logger?.warn("个人助理模型决策自动纠正", { provider: this.modelProvider(), session: sessionId, stage: error.stage, code: error.code, error: (error.cause as Error).message }), endpoint, model: config.model?.trim(), apiKey: config.apiKey, cliCompletion: cliMode ? cliModelCompletion(context.callPlugin, config.modelProvider as "claude-cli" | "codex-cli", validTimeout(config.timeoutMs)) : undefined, pluginCompletion, timeoutMs: validTimeout(config.timeoutMs), fetch: this.fetcher ?? fetch, allowedAgents: config.allowedAgents, sessionMemory: this.sessionMemory, toolRuntime: { selfAid, peerMessaging, allowedProviders: abilityProviders, remoteAbility, ...(abilityCatalog ? { abilityCatalog } : {}), ownerContext: this.ownerContext } }) : undefined;
       this.context = { config: context.config, dataDir: context.dataDir, logger: context.logger, callModelProvider };
       this.state = "ready";
       this.stateMessage = "";
@@ -285,7 +286,7 @@ function modelFailure(error: unknown, provider: string): { text: string; stage: 
   const stage = CLI_MODEL_FAILURES[code] ? "读取 CLI 模型结果" : operation?.stage ?? "模型调用";
   if (code === "PA_REQUEST_CANCELLED") return { text: `个人助理请求已取消（来源 ${provider}，阶段：${stage}）。`, stage, code };
   if (code === "PA_REQUEST_TIMEOUT") return { text: `个人助理请求超时（来源 ${provider}，阶段：${stage}）。`, stage, code };
-  const message = CLI_MODEL_FAILURES[code] ?? safeFailureMessage(operation?.cause ?? error);
+  const message = error instanceof ModelDecisionError ? (error.cause as Error).message : CLI_MODEL_FAILURES[code] ?? safeFailureMessage(operation?.cause ?? error);
   return { text: `个人助理请求失败（来源 ${provider}，阶段：${stage}，错误码：${errorCode(error) ?? code}）${message ? `：${message}` : "。"}`, stage, code, ...(message ? { message } : {}) };
 }
 

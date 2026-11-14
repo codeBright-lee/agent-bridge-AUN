@@ -515,7 +515,7 @@ test("插件模型的无效 JSON 决策在执行任一工具前被拒绝", async
     try {
       const result = await plugin.handle({ task: "查询", management: { ...management, listAgents: async () => { executed++; return []; } } } as never);
       assert.match(result.text, /doubao/);
-      assert.match(result.text, /结构化校验/);
+      assert.match(result.text, /决策结构校验|工具参数校验/);
     } finally { await plugin.deactivate("stop"); }
   }
   assert.equal(executed, 0);
@@ -736,7 +736,7 @@ test("拒绝重复工具 ID 和无效工具参数", async () => {
   assert.equal(executed, 0);
 });
 
-test("未知工具和坏 JSON 只能产生安全错误结果", async () => {
+test("未知工具和坏 JSON 在执行前拒绝并向模型说明纠正原因", async () => {
   for (const tool of [
     { name: "aun_identity_create", arguments: '{"aid":"bad.agentid.cn"}' },
     { name: "agents_list", arguments: "{bad" },
@@ -748,13 +748,13 @@ test("未知工具和坏 JSON 只能产生安全错误结果", async () => {
     const plugin = new PersonalAssistantPlugin({ fetch: async (_input, init) => {
       const payload = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content?: string }> };
       round++;
-      if (round === 2) toolOutput = payload.messages.at(-1)?.content ?? "";
+      if (round === 2) toolOutput = payload.messages[0]?.content ?? "";
       return new Response(JSON.stringify({ choices: [{ message: round === 1 ? { role: "assistant", tool_calls: [{ id: "bad", type: "function", function: tool }] } : { role: "assistant", content: "已拒绝" } }] }), { status: 200 });
     } });
     await plugin.activate({ dataDir: "/tmp", config: { endpoint: "https://example.test/v1/chat/completions", model: "test", apiKey: "secret", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn() {}, error() {} }, http: { register: () => undefined, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     const result = await plugin.handle({ task: "查询 Agent", management: { ...management, listAgents: async () => { executed++; return []; }, createAunIdentity: async () => { executed++; return {}; } } } as never);
     assert.equal(result.text, "已拒绝");
-    assert.match(toolOutput, /error/);
+    assert.match(toolOutput, /上一次决策校验失败/);
     assert.equal(executed, 0);
   }
 });
@@ -978,4 +978,179 @@ test("个人助理插件显示名改为桌面AI管理，插件 ID 保持不变",
   assert.equal(personalAssistantManifest.displayName, "桌面AI管理");
   assert.equal(personalAssistantManifest.id, "personal-assistant");
   assert.equal(new PersonalAssistantPlugin().manifest.displayName, "桌面AI管理");
+});
+
+test("模型决策结构错误只纠正一次并保留脱敏字段诊断", async () => {
+  const prompts: string[] = [], records: unknown[] = [];
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] },
+    logger: { info() {}, warn: (_message: string, fields: unknown) => records.push(fields), error() {} },
+    callPlugin: async (_id: string, request: any) => { prompts.push(request.task); return { text: JSON.stringify({ role: "assistant", content: { private: "私密正文" }, tool_calls: [] }) }; },
+  } as never);
+  try {
+    const result = await plugin.handle({ task: "查询", management } as never);
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], /纠正/);
+    assert.match(result.text, /PA_MODEL_DECISION_INVALID/);
+    assert.match(result.text, /content.*type/);
+    assert.doesNotMatch(JSON.stringify(records) + result.text, /私密正文/);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("工具参数错误在整批执行前纠正且返回具体字段规则", async () => {
+  let rounds = 0, executed = 0;
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async () => ({ text: JSON.stringify(++rounds === 1
+    ? { role: "assistant", content: null, tool_calls: [
+      { id: "good", type: "function", function: { name: "agents_list", arguments: "{}" } },
+      { id: "bad", type: "function", function: { name: "agents_call", arguments: '{"id":"qwenwork","task":42}' } },
+    ] }
+    : { role: "assistant", content: "已纠正", tool_calls: [] }) }) } as never);
+  try {
+    assert.equal((await plugin.handle({ task: "查询", management: { ...management, listAgents: async () => { executed++; return []; } } } as never)).text, "已纠正");
+    assert.equal(rounds, 2);
+    assert.equal(executed, 0);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("工具参数连续错误显示工具和字段且不泄露参数值", async () => {
+  let rounds = 0;
+  for (const args of ['{"id":"qwenwork","task":42}', '不是JSON的私密正文']) {
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async () => {
+      rounds++; return { text: JSON.stringify({ role: "assistant", content: null, tool_calls: [{ id: "bad", type: "function", function: { name: "agents_call", arguments: args } }] }) };
+    } } as never);
+    try {
+      const result = await plugin.handle({ task: "查询", management } as never);
+      assert.match(result.text, /PA_MODEL_TOOL_ARGS_INVALID/);
+      assert.match(result.text, /agents_call/);
+      assert.match(result.text, args.startsWith("{") ? /task.*type/ : /JSON/);
+      assert.doesNotMatch(result.text, /私密正文/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+  assert.equal(rounds, 4);
+});
+
+test("业务操作后纠正决策保留原结果并阻止换调用号重复派发", async () => {
+  for (const replay of [false, true]) {
+    let rounds = 0, executed = 0;
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async (_id: string, request: any) => {
+      rounds++;
+      if (rounds === 3) assert.match(request.task, /原任务结果/);
+      return { text: JSON.stringify(rounds === 2 ? { role: "assistant", content: {}, tool_calls: [] }
+        : rounds === 1 || replay ? { role: "assistant", content: null, tool_calls: [{ id: `call-${rounds}`, type: "function", function: { name: "agents_call", arguments: '{"id":"qwenwork","task":"执行"}' } }] }
+        : { role: "assistant", content: "原任务已完成", tool_calls: [] }) };
+    } } as never);
+    try {
+      const result = await plugin.handle({ task: "执行", management: { ...management, callAgent: async () => { executed++; return { text: "原任务结果" }; } } } as never);
+      assert.equal(executed, 1);
+      assert.equal(rounds, 3);
+      assert.match(result.text, replay ? /PA_MODEL_RECOVERY_READ_ONLY/ : /原任务已完成/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
+test("决策诊断区分缺少字段、额外字段和调用数超限且不回显额外字段名", async () => {
+  const call = { id: "list", type: "function", function: { name: "agents_list", arguments: "{}" } };
+  for (const [decision, expected] of [
+    [{ role: "assistant", tool_calls: [] }, /content.*缺少必填字段/],
+    [{ role: "assistant", content: "完成", tool_calls: [], "私密额外字段": "私密正文" }, /额外字段/],
+    [{ role: "assistant", content: null, tool_calls: Array(9).fill(call) }, /tool_calls.*不能超过 8/],
+  ] as const) {
+    const plugin = new PersonalAssistantPlugin();
+    await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async () => ({ text: JSON.stringify(decision) }) } as never);
+    try {
+      const result = await plugin.handle({ task: "查询", management } as never);
+      assert.match(result.text, expected);
+      assert.match(result.text, /已自动纠正一次/);
+      assert.doesNotMatch(result.text, /私密额外字段|私密正文/);
+    } finally { await plugin.deactivate("stop"); }
+  }
+});
+
+test("模型调用的网络错误不触发决策纠正", async () => {
+  let rounds = 0;
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async () => { rounds++; throw new Error("连接失败"); } } as never);
+  try {
+    await plugin.handle({ task: "查询", management } as never);
+    assert.equal(rounds, 1);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("插件任意异常不能冒充决策诊断回显私密正文", async () => {
+  const records: unknown[] = [];
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, logger: { info() {}, warn: (_message: string, fields: unknown) => records.push(fields), error() {} }, callPlugin: async () => { throw new Error("模型工具参数错误：私密正文"); } } as never);
+  try {
+    const result = await plugin.handle({ task: "查询", management } as never);
+    assert.doesNotMatch(result.text + JSON.stringify(records), /私密正文/);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("HTTP 模型同样在整批执行前纠正工具参数错误", async () => {
+  let rounds = 0, executed = 0;
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => new Response(JSON.stringify({ choices: [{ message: ++rounds === 1
+    ? { role: "assistant", content: null, tool_calls: [
+      { id: "good", type: "function", function: { name: "agents_call", arguments: '{"id":"qwenwork","task":"普通验收任务"}' } },
+      { id: "bad", type: "function", function: { name: "agents_call", arguments: '{"id":"qwenwork","task":42}' } },
+    ] }
+    : { role: "assistant", content: "已纠正" } }] })) });
+  await plugin.activate({ config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: [], allowedAgents: [] } } as never);
+  try {
+    const result = await plugin.handle({ task: "查询", management: { ...management, callAgent: async () => { executed++; return { text: "已执行" }; } } } as never);
+    assert.equal(result.text, "已纠正");
+    assert.equal(rounds, 2);
+    assert.equal(executed, 0);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("多字节技能参数超过字节限制时整批拒绝并给出明确大小规则", async () => {
+  let executed = 0, rounds = 0;
+  const plugin = new PersonalAssistantPlugin();
+  const args = JSON.stringify({ name: "普通技能", content: "文".repeat(16000), references: { notes: "注".repeat(6000) } });
+  assert.ok(args.length < 64000 && Buffer.byteLength(args) > 64000);
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async () => {
+    rounds++; return { text: JSON.stringify({ role: "assistant", content: null, tool_calls: [
+      { id: "good", type: "function", function: { name: "agents_call", arguments: '{"id":"qwenwork","task":"普通验收任务"}' } },
+      { id: "large", type: "function", function: { name: "skill_save", arguments: args } },
+    ] }) };
+  } } as never);
+  try {
+    const result = await plugin.handle({ task: "查询", management: { ...management, callAgent: async () => { executed++; return { text: "已执行" }; } } } as never);
+    assert.equal(executed, 0);
+    assert.equal(rounds, 2);
+    assert.match(result.text, /skill_save.*64000.*字节/);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("HTTP 模型响应无法解析时明确指出响应 JSON 错误且不回显正文", async () => {
+  let rounds = 0;
+  const plugin = new PersonalAssistantPlugin({ fetch: async () => { rounds++; return new Response("私密模型正文"); } });
+  await plugin.activate({ config: { endpoint: "https://example.test/v1/chat/completions", model: "test", allowedPeers: [], allowedAgents: [] } } as never);
+  try {
+    const result = await plugin.handle({ task: "查询", management } as never);
+    assert.equal(rounds, 2);
+    assert.match(result.text, /PA_MODEL_RESPONSE_JSON.*模型服务响应不是合法 JSON/);
+    assert.doesNotMatch(result.text, /私密模型正文/);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("纯查询后纠正决策仍可执行首个业务操作", async () => {
+  let rounds = 0, actions = 0;
+  const plugin = new PersonalAssistantPlugin();
+  await plugin.activate({ modelInputGuard: true, config: { modelProvider: "claude-cli", allowedPeers: [], allowedAgents: [] }, callPlugin: async () => {
+    rounds++;
+    return { text: JSON.stringify(rounds === 1 ? { role: "assistant", content: null, tool_calls: [{ id: "read", type: "function", function: { name: "aun_identity_list", arguments: "{}" } }] }
+      : rounds === 2 ? { role: "assistant", content: {}, tool_calls: [] }
+      : rounds === 3 ? { role: "assistant", content: null, tool_calls: [{ id: "action", type: "function", function: { name: "agents_call", arguments: '{"id":"qwenwork","task":"普通验收任务"}' } }] }
+      : { role: "assistant", content: "已完成", tool_calls: [] }) };
+  } } as never);
+  try {
+    const result = await plugin.handle({ task: "执行", management: { ...management, callAgent: async () => { actions++; return { text: "执行成功" }; } } } as never);
+    assert.equal(result.text, "已完成");
+    assert.equal(actions, 1);
+    assert.equal(rounds, 4);
+  } finally { await plugin.deactivate("stop"); }
 });

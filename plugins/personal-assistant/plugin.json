@@ -1,6 +1,6 @@
 {
   "id": "personal-assistant",
-  "version": "1.0.30",
+  "version": "1.0.31-recovery.20261114.1",
   "type": "agent",
   "displayName": "桌面AI管理",
   "entry": "dist/src-ts/plugins/personal-assistant/index.js",

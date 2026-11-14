@@ -64,7 +64,7 @@ export function parseToolArguments(name: string, raw: string): Record<string, un
   let value: unknown;
   try { value = JSON.parse(raw); } catch { throw new Error("管理工具参数不是有效 JSON"); }
   const validate = schemas[name as ToolName];
-  if (!validate(value)) throw new Error("管理工具参数不符合要求");
+  if (!validate(value)) throw new Error("管理工具参数不符合要求", { cause: validate.errors?.[0] });
   return value as Record<string, unknown>;
 }
 
