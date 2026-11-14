@@ -870,7 +870,7 @@ try {
     Write-SetupLog "npm 安装退出码：$npmExitCode。"
     if ($npmExitCode -ne 0) { throw "agent-bridge 安装失败，npm 退出码：$npmExitCode。" }
     # 此版本起支持 DSH executablePath 和关联时停用 EvolCore 原 Agent。
-    $minimumCoreVersion = [version]'1.0.87'
+    $minimumCoreVersion = [version]'1.0.88'
     $bridgePackageFile = Join-Path $modulesRoot 'mu-agent-daemon\package.json'
     $installedPackage = Read-SetupJsonFile $bridgePackageFile
     if ($installedPackage.name -ne 'mu-agent-daemon') { throw 'npm 安装结果包名不匹配。' }

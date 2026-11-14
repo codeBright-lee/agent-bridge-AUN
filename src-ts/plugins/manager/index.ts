@@ -4,7 +4,7 @@ import { isDesktopAgent, isDesktopSessionCommand } from "../../desktop-agents";
 import { managerHelp } from "./commands";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.0-test.20261114.1", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.0", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };

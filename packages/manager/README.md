@@ -1,6 +1,6 @@
 # 桌面 Agent 管理员
 
-`agent-bridge-manager` 是 `mu-agent-daemon >=1.0.87` 的无模型管理插件，插件 ID 为 `manager`。原 `agent-bridge-pa` 继续作为“AI管家”运行，互不替代。
+`agent-bridge-manager` 是 `mu-agent-daemon >=1.0.88` 的无模型管理插件，插件 ID 为 `manager`。原 `agent-bridge-pa` 继续作为“AI管家”运行，互不替代。
 
 在 ABWeb 安装管理员。首次配置在本机 PowerShell 调用已有管理 API（将示例 Peer 换成自己的具体 AID）：
 
