@@ -22,7 +22,7 @@
     "plugin": "./plugin.json",
     "type": "agent",
     "requires": {
-      "mu-agent-bridge": ">=1.0.35"
+      "mu-agent-daemon": ">=1.0.35"
     }
   },
   "publishConfig": {

@@ -63,8 +63,8 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
       throw new Error("已有核心升级检查正在运行，请等待完成后重试");
     }
     const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
-    if (metadata.name !== "mu-agent-bridge" || !metadata.version) throw new Error("当前核心包信息无效");
-    const rawVersion = await npm(["view", "mu-agent-bridge@latest", "version", "--json", "--registry=https://registry.npmjs.org"]);
+    if (!["mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name ?? "") || !metadata.version) throw new Error("当前核心包信息无效");
+    const rawVersion = await npm(["view", "mu-agent-daemon@latest", "version", "--json", "--registry=https://registry.npmjs.org"]);
     const latestVersion = (() => { try { return String(JSON.parse(rawVersion)); } catch { return rawVersion.replace(/^['\"]|['\"]$/g, ""); } })();
     if (compareVersions(latestVersion, metadata.version) <= 0) {
       options.log?.("info", "当前核心版本不低于 npmjs 最新版本，保留当前版本", { currentVersion: metadata.version, latestVersion });
@@ -74,11 +74,11 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     options.log?.("info", "发现 daemon 新版本，开始自动升级", { currentVersion: metadata.version, latestVersion });
     workRoot = await mkdtemp(join(options.stateDir, "mab-core-update-"));
     const staging = join(workRoot, "staging");
-    const candidate = join(staging, "node_modules", "mu-agent-bridge");
+    const candidate = join(staging, "node_modules", "mu-agent-daemon");
     const backup = join(workRoot, "backup");
-    await npm(["install", "--prefix", staging, "--install-strategy=nested", `mu-agent-bridge@${latestVersion}`, "--registry=https://registry.npmjs.org", "--no-fund", "--no-audit"]);
+    await npm(["install", "--prefix", staging, "--install-strategy=nested", `mu-agent-daemon@${latestVersion}`, "--registry=https://registry.npmjs.org", "--no-fund", "--no-audit"]);
     const downloaded = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string };
-    if (downloaded.name !== "mu-agent-bridge" || downloaded.version !== latestVersion) throw new Error(`核心包名称或版本不匹配：${downloaded.version ?? "未知版本"}`);
+    if (downloaded.name !== "mu-agent-daemon" || downloaded.version !== latestVersion) throw new Error(`核心包名称或版本不匹配：${downloaded.version ?? "未知版本"}`);
     await readFile(join(candidate, "dist", "src-ts", "cli.js"));
     const entries = (await readdir(candidate)).filter(entry => entry !== "plugins" && entry !== "node_modules");
     for (const entry of await readdir(join(candidate, "node_modules"), { withFileTypes: true }).catch(error => {
@@ -126,7 +126,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
         await cp(join(candidate, entry), join(packageRoot, entry), { recursive: true, verbatimSymlinks: true });
       }
       const installed = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as { name?: string; version?: string };
-      if (installed.name !== "mu-agent-bridge" || installed.version !== latestVersion) throw new Error(`核心安装结果不匹配：${installed.version ?? "未知版本"}`);
+      if (installed.name !== "mu-agent-daemon" || installed.version !== latestVersion) throw new Error(`核心安装结果不匹配：${installed.version ?? "未知版本"}`);
       startedPid = (await options.startDaemon())?.pid;
       if (!await options.waitForHealth()) throw new Error("新 daemon 健康检查失败");
       options.log?.("info", "daemon 自动升级成功", { version: latestVersion });

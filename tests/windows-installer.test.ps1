@@ -35,7 +35,7 @@ try {
 } finally { Remove-Item -LiteralPath $npmPathFixture -Recurse -Force }
 
 # 用真实 cmd 子进程验证 npm 标准错误流的警告不触发 PowerShell 提前中止。
-$installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-bridge@latest。'")
+$installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最新合并 npm 包 mu-agent-daemon@latest。'")
 $installEnd = $source.IndexOf("    Write-SetupLog 'npm 包安装完成。'", $installStart)
 if ($installStart -lt 0 -or $installEnd -lt 0) { throw '缺少 npm 安装流程。' }
 $installFlow = $source.Substring($installStart, $installEnd - $installStart)
@@ -44,10 +44,10 @@ New-Item -ItemType Directory $npmFixtureRoot | Out-Null
 try {
     $npmCommand = [pscustomobject]@{ Source = (Join-Path $npmFixtureRoot 'npm.cmd') }
     $modulesRoot = Join-Path $npmFixtureRoot 'node_modules'
-    $bridgeRoot = Join-Path $modulesRoot 'mu-agent-bridge'
+    $bridgeRoot = Join-Path $modulesRoot 'mu-agent-daemon'
     New-Item -ItemType Directory -Force $bridgeRoot | Out-Null
     $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'
-    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-bridge","version":"1.0.71"}')
+    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.87"}')
     foreach ($exitCode in @(0, 23)) {
         $script:setupMessages = @()
         [IO.File]::WriteAllText($npmCommand.Source, "@echo off`r`necho changed 92 packages`r`necho npm warn install-scripts test-warning 1>&2`r`necho warning-details 1>&2`r`nexit /b $exitCode`r`n", [Text.Encoding]::ASCII)
@@ -68,18 +68,18 @@ try {
     $fixture = @'
 @echo off
 echo %* >> "COMMAND_LOG"
-if "%3"=="mu-agent-bridge@1.0.71" (
-  echo {"name":"mu-agent-bridge","version":"1.0.71"} > "PACKAGE_JSON"
+if "%3"=="mu-agent-daemon@1.0.87" (
+  echo {"name":"mu-agent-daemon","version":"1.0.87"} > "PACKAGE_JSON"
 ) else (
-  echo {"name":"mu-agent-bridge","version":"1.0.70"} > "PACKAGE_JSON"
+  echo {"name":"mu-agent-daemon","version":"1.0.85"} > "PACKAGE_JSON"
 )
 exit /b 0
 '@
-    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-bridge\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
     Invoke-Expression $installFlow
-    if ((Read-SetupJsonFile $metadata).version -ne '1.0.71') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
-    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-bridge@1.0.71') { throw '没有请求安装最低修复版本。' }
-    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.71', '1.0.70').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-bridge\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    if ((Read-SetupJsonFile $metadata).version -ne '1.0.87') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
+    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-daemon@1.0.87') { throw '没有请求安装最低修复版本。' }
+    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.87', '1.0.85').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
     $failed = $false
     try { Invoke-Expression $installFlow } catch {
         $failed = $true
@@ -168,12 +168,12 @@ finally {
     Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$cli = 'C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js'
+$cli = 'C:\Users\molian\node_modules\mu-agent-daemon\dist\src-ts\cli.js'
 $doubled = $cli.Replace('\', '\\')
 $script:unpackedRoot = Join-Path $env:TEMP ('mab-unpacked-' + [guid]::NewGuid().ToString('N'))
 $script:unpackedCli = Join-Path $script:unpackedRoot 'package\dist\src-ts\cli.js'
 $script:unrelatedCli = Join-Path $script:unpackedRoot 'other\dist\src-ts\cli.js'
-foreach ($entry in @(@{ Cli = $script:unpackedCli; Name = 'mu-agent-bridge' }, @{ Cli = $script:unrelatedCli; Name = 'other-app' })) {
+foreach ($entry in @(@{ Cli = $script:unpackedCli; Name = 'mu-agent-daemon' }, @{ Cli = $script:unrelatedCli; Name = 'other-app' })) {
     New-Item -ItemType Directory -Force (Split-Path $entry.Cli) | Out-Null
     New-Item -ItemType File -Force $entry.Cli | Out-Null
     $packageRoot = Split-Path (Split-Path (Split-Path $entry.Cli -Parent) -Parent) -Parent
@@ -311,7 +311,7 @@ $end = $source.IndexOf('    $list = Invoke-AunCommand', $start)
 if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
 function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
 function Start-Process { [pscustomobject]@{ Id = 301 } }
-$bridgeCli = 'C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js'
+$bridgeCli = 'C:\Users\molian\node_modules\mu-agent-daemon\dist\src-ts\cli.js'
 $script:addressReads = 0
 function Read-SetupJsonFile {
     param([string]$Path)

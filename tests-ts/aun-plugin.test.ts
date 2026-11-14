@@ -1849,3 +1849,17 @@ test("ZCode 关联 AID 后接收 Peer 消息并把回复送回原话题", async 
     }, { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "zcode" } });
   } finally { await zcode.deactivate("stop"); }
 });
+
+test("AUN 管理员保留图片附件及原命令，不转换为模型路径", async () => {
+  const image = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const messages: ChannelMessage[] = [];
+  await withAunAttachmentPlugin(async (receive, _sent, storage) => {
+    storage.stat = async () => ({ size: image.length, content_type: "image/png" });
+    storage.readBytes = async () => image;
+    for (const [index, text] of ["/abcall workbuddy 请看图片\n原文  ", "/ablist"].entries()) {
+      await receive({ from: "peer.agentid.cn", message_id: `manager-picture-${index}`, payload: { type: "image", text, attachments: [{ owner_aid: "peer.agentid.cn", object_key: "shared/original.png", filename: "原图.png", content_type: "image/png" }] } });
+      assert.equal(messages[index]?.text, text);
+      assert.deepEqual(messages[index]?.attachments, [{ kind: "image", filename: "原图.png", contentType: "image/png", data: image }]);
+    }
+  }, async message => { messages.push(message); }, { allow_from: "peer.agentid.cn", bindings: { "local.agentid.cn": "manager" } });
+});

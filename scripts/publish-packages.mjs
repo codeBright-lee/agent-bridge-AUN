@@ -5,11 +5,11 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
-const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant"];
-const bundledPluginIds = ["hermes", "abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "claude-cli", "personal-assistant"];
+const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant", "packages/manager"];
+const bundledPluginIds = ["hermes", "abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "claude-cli", "personal-assistant", "manager"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
-const packageName = (root) => root === "." ? "mu-agent-bridge" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
+const packageName = (root) => JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
 const selectedRoots = only ? roots.filter((root) => only === packageName(root)) : roots;
 if (!selectedRoots.length) throw new Error(`未知发布包：${only}`);
 const envText = await readFile(".env", "utf8").catch(() => "");

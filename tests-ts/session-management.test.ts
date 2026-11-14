@@ -483,3 +483,21 @@ test("今日范围使用本地午夜并跨越夏令时回拨", async () => {
     else process.env.TZ = previousZone;
   }
 });
+
+test("受限桌面查询过滤归档及旧快照，不能触发总结", async () => {
+  const root = await mkdtemp(join(tmpdir(), "manager-history-scope-"));
+  try {
+    const service = new SessionManagement(root);
+    await service.saveConfig({ enabled: true, allowFrom: [], grants: [] });
+    for (const id of ["hermes", "personal-assistant", "codex-cli"]) await service.archive.recordTurn({ sessionId: `history-${id}`, agentPlugin: id, channel: "aun", source: source("admin"), principal: source("admin"), role: "user", text: `正文-${id}`, time: new Date().toISOString(), completed: true });
+    const base = { source: source("admin"), sessionId: "manager-session" };
+    const context = { ...base, allowedPlugins: ["hermes"] };
+    const oldList = (await service.command("/sessions list codex-cli", base))!;
+    const oldRef = oldList.match(/[a-f0-9]{12}\.1/)![0];
+    const list = (await service.command("/sessions list", context))!;
+    assert.match(list, /history-hermes/);
+    assert.doesNotMatch(list, /history-personal-assistant|history-codex-cli/);
+    assert.match((await service.command(`/sessions show ${oldRef}`, context))!, /无权|不支持/);
+    assert.match((await service.command("/sessions today --summary", context))!, /不支持|无模型/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

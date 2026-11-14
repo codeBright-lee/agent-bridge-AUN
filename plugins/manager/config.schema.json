@@ -1,0 +1,44 @@
+{
+  "type": "object",
+  "properties": {
+    "aid": {
+      "type": "string",
+      "maxLength": 256,
+      "description": "管理员独立 AID，由宿主绑定流程维护"
+    },
+    "allowedPeers": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$"
+      },
+      "description": "允许访问的具体 Peer AID，不能为空或通配符"
+    },
+    "allowedAgents": {
+      "type": "array",
+      "uniqueItems": true,
+      "default": [],
+      "items": {
+        "type": "string",
+        "enum": [
+          "workbuddy",
+          "qwenwork",
+          "doubao",
+          "chatgpt",
+          "dsh",
+          "dsh-chrome",
+          "zcode",
+          "hermes"
+        ]
+      },
+      "description": "允许操作的本机桌面 ID；空列表允许全部已支持桌面"
+    }
+  },
+  "required": [
+    "allowedPeers",
+    "allowedAgents"
+  ],
+  "additionalProperties": false
+}

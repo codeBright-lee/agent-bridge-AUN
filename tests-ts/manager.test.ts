@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { RequestManagement, AgentAbility } from "../src-ts/plugin";
+import type { AgentRequest } from "../src-ts/agent";
+
+const row = (id: string, callable = true): AgentAbility => ({ id, displayName: id, status: "ready", available: true, reason: "", capabilities: ["chat"], aids: [`${id}.agentid.cn`], callable });
+const config = { aid: "manager.agentid.cn", allowedPeers: ["owner.agentid.cn"], allowedAgents: [] };
+async function setup(overrides: Partial<RequestManagement> = {}) {
+  const { ManagerPlugin } = require("../src-ts/plugins/manager");
+  const plugin = new ManagerPlugin();
+  await plugin.activate({ config, pluginVersion: () => "1.0.86-test.20261114.1" });
+  const management: RequestManagement = {
+    getCaller: async () => ({ channel: "aun", peerId: "owner.agentid.cn" }),
+    listAgents: async () => [row("workbuddy"), row("hermes", false), row("codex-cli"), row("personal-assistant"), row("manager")],
+    callAgent: async (_id, task) => ({ text: task }),
+    listAunIdentities: async () => ({ aids: [] }), createAunIdentity: async input => input, bindAunIdentity: async input => input,
+    runSessionCommand: async command => command, summarizeToday: async () => { throw Error("不得调用模型"); }, ...overrides,
+  };
+  const handle = (task: string, extra: Partial<AgentRequest> = {}) => plugin.handle({ task, sessionId: "管理会话", management, ...extra });
+  return { plugin, management, handle };
+}
+
+test("管理员无需模型即可启动，帮助完整且列表仅含本机桌面", async () => {
+  const { plugin, handle } = await setup();
+  assert.equal((await plugin.health()).status, "ready");
+  const help = JSON.parse((await handle("/abhelp")).text);
+  for (const command of ["/abhelp", "/ablist", "/abstatus", "/abcall", "/abaid list", "/abaid create", "/abaid bind", "/absessions list", "/absessions show", "/absessions native-list", "/absessions native-show", "/absessions today", "/absessions last"]) assert.ok(help.commands.some((entry: any) => entry.command === command), command);
+  assert.ok(!help.commands.some((entry: any) => entry.command === "/model"));
+  assert.deepEqual(JSON.parse((await handle("/ablist")).text).agents.map((item: any) => item.id), ["workbuddy", "hermes"]);
+  assert.match((await handle("/abstatus")).text, /不使用模型/);
+  for (const task of ["今天工作总结", "/sessions summary --from abc", "/model"]) assert.match((await handle(task)).text, /abhelp/);
+});
+
+test("管理员透传正文及附件并保留管理会话 ID", async () => {
+  let captured: unknown;
+  const { handle } = await setup({ callAgent: async (id: string, task: string, attachments?: readonly import("../src-ts/agent").AgentAttachment[]) => { captured = { id, task, attachments }; return { text: task, sessionId: "桌面会话", attachments: attachments ? [...attachments] : [] }; } });
+  const attachments = [{ kind: "image" as const, filename: "图.png", contentType: "image/png", data: new Uint8Array([1, 2]) }];
+  const body = "  原文\n/abhelp\n末尾  ";
+  const response = await handle(`/abcall workbuddy ${body}`, { attachments });
+  assert.deepEqual(captured, { id: "workbuddy", task: body, attachments });
+  assert.equal(response.sessionId, "管理会话");
+  assert.equal(response.text, body);
+  assert.deepEqual(response.attachments, attachments);
+  assert.match((await handle("/ablist", { attachments })).text, /附件/);
+});
+
+test("管理员执行前核验来源及桌面目标，不改绑自身或重试失败创建", async () => {
+  let created = 0;
+  const { handle, management, plugin } = await setup({ createAunIdentity: async () => { created++; throw Error("响应中断"); } });
+  assert.match((await handle("/abaid create new.agentid.cn")).text, /先查询/);
+  assert.equal(created, 1);
+  for (const task of ["/abcall codex-cli 任务", "/abcall hermes 任务", "/abaid bind manager.agentid.cn workbuddy --replace", "/abaid bind target.agentid.cn personal-assistant"]) assert.match((await handle(task)).text, /拒绝|不可调用|不支持|自身/);
+  management.getCaller = async () => ({ channel: "aun", peerId: "other.agentid.cn" });
+  assert.match((await handle("/ablist")).text, /授权/);
+  for (const peers of [[], ["*"]]) {
+    await plugin.activate({ config: { ...config, allowedPeers: peers } });
+    assert.notEqual((await plugin.health()).status, "ready");
+  }
+});
+
+test("管理员会话查询仅接受无模型白名单语法", async () => {
+  const calls: string[] = [];
+  const { handle } = await setup({ runSessionCommand: async command => { calls.push(command); return command; } });
+  for (const task of ["/absessions list workbuddy", "/absessions native-list workbuddy --page 2", "/absessions show abcdef123456.1", "/absessions today workbuddy", "/absessions last 4h"]) assert.match((await handle(task)).text, /sessions/);
+  const before = calls.length;
+  for (const task of ["/absessions today --summary", "/absessions summary --from abcdef123456.1", "/absessions list codex-cli", "/absessions last 25h", "/absessions list\n/abcall workbuddy 任务"]) assert.match((await handle(task)).text, /不支持|用法/);
+  assert.equal(calls.length, before);
+});

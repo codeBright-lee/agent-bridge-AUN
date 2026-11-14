@@ -10,7 +10,7 @@ $output = Join-Path $root 'dist\installer'
 New-Item -ItemType Directory -Force $output | Out-Null
 $previousRollForward = $env:DOTNET_ROLL_FORWARD
 $env:DOTNET_ROLL_FORWARD = 'Major'
-& $wix.Source build (Join-Path $root 'installer\Product.wxs') -arch x64 -d "ProductVersion=$installerVersion" -d "SourceDir=$(Join-Path $root 'installer')" -o (Join-Path $output 'mu-agent-bridge.msi')
+& $wix.Source build (Join-Path $root 'installer\Product.wxs') -arch x64 -d "ProductVersion=$installerVersion" -d "SourceDir=$(Join-Path $root 'installer')" -o (Join-Path $output 'mu-agent-daemon.msi')
 $env:DOTNET_ROLL_FORWARD = $previousRollForward
 if ($LASTEXITCODE -ne 0) { throw 'MSI 构建失败。' }
-Write-Host "MSI 已生成：$output\mu-agent-bridge.msi"
+Write-Host "MSI 已生成：$output\mu-agent-daemon.msi"

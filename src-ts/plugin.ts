@@ -18,7 +18,7 @@ export interface AgentAbility {
 export interface RequestManagement {
   getCaller?(): Promise<{ channel: "aun"; peerId: string }>;
   listAgents(): Promise<AgentAbility[]>;
-  callAgent(id: string, task: string): Promise<AgentResponse>;
+  callAgent(id: string, task: string, attachments?: readonly AgentAttachment[]): Promise<AgentResponse>;
   listAunIdentities(): Promise<unknown>;
   createAunIdentity(input: { aid: string; ownerAid?: string }): Promise<unknown>;
   bindAunIdentity(input: { aid: string; agentId: string; replace: boolean }): Promise<unknown>;

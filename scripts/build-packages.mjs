@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
-const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant"];
+const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant", "manager"];
 
 for (const id of ids) {
   const target = join(root, "packages", id, "dist", "src-ts");
@@ -28,6 +28,7 @@ for (const id of ids) {
     await cp(join(compiled, "dsh-agent.js"), join(target, "dsh-agent.js"));
     await cp(join(compiled, "dsh-paths.js"), join(target, "dsh-paths.js"));
   }
+  if (id === "manager") await cp(join(compiled, "desktop-agents.js"), join(target, "desktop-agents.js"));
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
   if (id === "doubao") {
     const sharedSkillModule = join(target, "plugins", "personal-assistant");

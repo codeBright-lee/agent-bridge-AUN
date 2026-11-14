@@ -5,7 +5,7 @@ $setupPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\setup.ps1'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$definitions = foreach ($name in @('Write-SetupLog', 'Stop-SetupProcessTree', 'Stop-OldSetupProcesses', 'Initialize-WizardGui', 'Invoke-WizardNpmInstall')) {
+$definitions = foreach ($name in @('Write-SetupLog', 'Stop-SetupProcessTree', 'Stop-OldSetupProcesses', 'Initialize-WizardGui', 'Invoke-WizardNpmInstall', 'Restore-BridgeMigration')) {
     $node = $ast.Find({ param($item) $item -is [Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq $name }, $true)
     if (-not $node) { throw "缺少退出清理函数：$name" }
     $node.Extent.Text

@@ -1,7 +1,7 @@
 {
-  "name": "mu-agent-bridge",
-  "version": "1.0.86",
-  "description": "将 AUN Agent 连接到本地桌面 AI 客户端的插件平台。",
+  "name": "mu-agent-daemon",
+  "version": "1.0.87",
+  "description": "常驻后台：将 AUN Agent 连接到本机桌面 AI 客户端的插件平台。",
   "main": "dist/src-ts/cli.js",
   "bin": {
     "mab": "dist/src-ts/cli.js",
