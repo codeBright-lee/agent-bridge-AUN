@@ -16,9 +16,9 @@ import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from
 import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
-import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry } from "./ability-operation-store";
+import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry, type AbilityGrant } from "./ability-operation-store";
 import { OwnerProof } from "./ability-owner";
-import { isAbilitySelectionText, parseAbilityControl, parseAbilityControlMessage } from "./ability-control";
+import { abilityControlText, isAbilitySelectionText, parseAbilityControl, parseAbilityControlMessage } from "./ability-control";
 import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAccess, type AunFsBackend, type AunFsClient, type AunFsRequest, type AunFsResult } from "./fs";
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
@@ -68,7 +68,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.65-test.20261114.514df11", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.66-test.20261114.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -1137,13 +1137,17 @@ export class AunPlugin implements Plugin {
     if (!ownerAid || !this.isAbilityOwnerVerified(original.providerAid, ownerAid)) throw new AunCommandError("需完成该 Provider 的 Owner AID 验证", 403);
     if (original.confirmationFingerprint !== fingerprint) throw new AunCommandError("确认指纹与待确认请求不一致", 409);
     const revision = this.abilityRevisions.get(original.providerAid) ?? 0;
-    if (approved && original.state === "pending_confirmation") {
+    if (approved && (original.state === "pending_confirmation" || options.grantDurationMs !== undefined)) {
       const failure = await this.abilityInvocationFailure(original.providerAid, original.authenticatedCaller, original.path, original.definitionId, original.params);
       const pluginId = this.bindings[original.providerAid];
       if (failure || (this.abilityRevisions.get(original.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(original.providerAid) || original.executionTarget.pluginId !== pluginId || original.executionTarget.ownerAid !== ownerAid || original.executionTarget.pluginVersion !== (this.context?.pluginVersion?.(pluginId) ?? "")) throw new AunCommandError(failure?.message ?? "能力执行目标或 Owner 配置已改变，请重新发起调用", 409);
     }
     if (!authorized() || !this.acceptingMessages || !this.isAbilityOwnerVerified(original.providerAid, ownerAid)) throw new AunCommandError("通道或 Owner 管理会话已失效", 403);
-    const confirmation = approved ? await store.approve(original.key, fingerprint, { ...options, authorized }) : await store.reject(original.key, fingerprint, authorized);
+    const grantAuthorized = () => authorized() && this.acceptingMessages && this.isAbilityOwnerVerified(original.providerAid, ownerAid)
+      && !this.revokingAbilityAids.has(original.providerAid) && (this.abilityRevisions.get(original.providerAid) ?? 0) === revision
+      && this.abilityOwners[original.providerAid] === original.executionTarget.ownerAid && this.bindings[original.providerAid] === original.executionTarget.pluginId
+      && (this.context?.pluginVersion?.(String(original.executionTarget.pluginId)) ?? "") === original.executionTarget.pluginVersion;
+    const confirmation = approved ? await store.approve(original.key, fingerprint, { ...options, authorized: options.grantDurationMs !== undefined ? grantAuthorized : authorized }) : await store.reject(original.key, fingerprint, authorized);
     let entry = confirmation.entry;
     const grantId = options.grantId ?? confirmation.grant?.id;
     if (options.grantDurationMs !== undefined && confirmation.grant) this.context?.logger.info("AUN Ability 持续授权已保存", { aid: entry.providerAid, callerAid: entry.authenticatedCaller, path: entry.path, grantId, expiresAt: confirmation.grant.expiresAt, ownerAid });
@@ -1245,7 +1249,8 @@ export class AunPlugin implements Plugin {
   private async processAbilityControl(payload: unknown, aid: string): Promise<boolean> {
     const raw = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
     const body = raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? raw.payload as Record<string, unknown> : undefined;
-    const text = typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
+    const text = abilityControlText(raw);
+    const cardReply = body?.type === "action_card_reply";
     const isCommand = /^ *\/ability(?:\s|$)/.test(text);
     const ownerAid = this.abilityOwners[aid];
     const envelope = raw?.envelope && typeof raw.envelope === "object" ? raw.envelope as Record<string, unknown> : undefined;
@@ -1253,8 +1258,8 @@ export class AunPlugin implements Plugin {
     const threadId = typeof body?.thread_id === "string" ? body.thread_id : undefined;
     const isSelectionForView = Boolean(ownerAid && sender === ownerAid && isAbilitySelectionText(text)
       && this.abilityApprovalViews.has(this.abilityApprovalViewKey(aid, ownerAid, threadId)));
-    const isReply = !isCommand && !isAbilitySelectionText(text) && parseAbilityControl(text) !== undefined;
-    const isControlText = isCommand || isReply || isSelectionForView;
+    const isReply = !cardReply && !isCommand && !isAbilitySelectionText(text) && parseAbilityControl(text) !== undefined;
+    const isControlText = cardReply || isCommand || isReply || isSelectionForView;
     if (!isControlText) return false;
     if (ownerAid && sender !== ownerAid) return !isReply && !isSelectionForView;
     if (!ownerAid && (isReply || isSelectionForView)) return false;
@@ -1264,8 +1269,8 @@ export class AunPlugin implements Plugin {
     const revision = this.abilityRevisions.get(aid) ?? 0;
     const authorized = () => this.context === context && this.abilityOperations === store && this.acceptingMessages && !this.revokingAbilityAids.has(aid) && this.clients.has(aid) && Boolean(this.bindings[aid]) && (this.abilityRevisions.get(aid) ?? 0) === revision && this.abilityOwners[aid] === ownerAid && this.isAbilityOwnerVerified(aid, ownerAid!);
     try {
-      const authPayload = typeof raw?.payload === "string" ? "/ability help" : { ...body, text: "/ability help" };
-      parseAbilityControlMessage({ ...raw, payload: authPayload }, aid, ownerAid);
+      const authPayload = typeof raw?.payload === "string" ? "/ability help" : { ...body, ...(cardReply ? { type: "text" } : {}), text: "/ability help" };
+      parseAbilityControlMessage({ ...raw, ...(cardReply && raw?.type === "action_card_reply" ? { type: "message" } : {}), payload: authPayload }, aid, ownerAid);
       authenticated = true;
       const message = parseAbilityControlMessage(payload, aid, ownerAid);
       if (!message) return false;
@@ -1292,7 +1297,7 @@ export class AunPlugin implements Plugin {
         for (const entry of selected as Array<{ key: string; confirmationFingerprint: string }>) {
           try {
             const result = await this.decideAbilityOperation(entry.key, entry.confirmationFingerprint, approved, authorized, aid, command.action === "grant-view" ? { grantDurationMs: command.grantDurationMs } : {});
-            results.push(`${entry.key.slice(0, 12)}：${String(result.state)}${result.grant ? `；已${(result.grant as { expiresAt: number | null }).expiresAt === null ? "永久授权" : "授权12小时"}，发送 /ability grants 查看期限和撤销命令` : ""}`);
+            results.push(`${entry.key.slice(0, 12)}：${String(result.state)}${result.grant ? `；${this.abilityGrantSummary(result.grant as AbilityGrant)}` : command.action === "grant-view" ? "；未保存持续授权" : "；仅处理本次调用，未授予持续授权"}`);
           } catch (error) { results.push(`${entry.key.slice(0, 12)}：未处理（${safeError(error)}）`); }
         }
         const remaining = command.action === "select-view" ? view.entries.filter((entry, index) => !command.indexes.includes(index + 1)) : [];
@@ -1329,7 +1334,7 @@ export class AunPlugin implements Plugin {
       }
       else if (command.action === "approve" || command.action === "reject") {
         const result = await this.decideAbilityOperation(command.key, command.confirmationFingerprint, command.action === "approve", authorized, aid, { grantDurationMs: command.grantDurationMs });
-        await this.sendAbilityControlText(aid, peerId, `Ability 操作状态：${String(result.state)}；结果已${result.delivered ? "回传 Peer" : "保存，等待重投"}。${result.grant ? `已${(result.grant as { expiresAt: number | null }).expiresAt === null ? "永久授权" : "授权12小时"}，请发送 /ability grants 查看期限和撤销命令。` : ""}`, threadId);
+        await this.sendAbilityControlText(aid, peerId, `Ability 操作状态：${String(result.state)}；结果已${result.delivered ? "回传 Peer" : "保存，等待重投"}。${result.grant ? this.abilityGrantSummary(result.grant as AbilityGrant) : command.grantDurationMs !== undefined ? "未保存持续授权。" : "仅处理本次调用，未授予持续授权。"}`, threadId);
       }
     } catch (error) {
       const replyAid = authenticated ? ownerAid : (error as { code?: string }).code === "ability_owner_unconfigured" ? sender : undefined;
@@ -1339,6 +1344,10 @@ export class AunPlugin implements Plugin {
       }
     }
     return true;
+  }
+
+  private abilityGrantSummary(grant: AbilityGrant): string {
+    return `已${grant.expiresAt === null ? "永久授权" : "授权12小时"}：Peer ${grant.authenticatedCaller} → ${grant.providerAid} 的 ${grant.path}（所有合法参数）。其他能力仍需分别授权；发送 /ability grants 查看期限和撤销命令。`;
   }
 
   private async revokePublishedAbilities(aid: string): Promise<void> {
@@ -2260,15 +2269,27 @@ export class AunPlugin implements Plugin {
     const ownerAid = String(entry.executionTarget.ownerAid ?? "");
     const viewKey = this.abilityApprovalViewKey(entry.providerAid, ownerAid);
     const existingView = this.abilityApprovalViews.get(viewKey);
-    const view = existingView ?? {};
-    if (!existingView) this.abilityApprovalViews.set(viewKey, view);
+    const view = existingView?.explicit ? existingView : {};
+    if (!view.explicit) this.abilityApprovalViews.set(viewKey, view);
     const pending = (await this.abilityOperations?.pending() ?? []).filter(item => item.providerAid === entry.providerAid);
     if (pending.length !== 1 && !view.explicit) view.entries = undefined;
     const text = `有新的远程 Ability 调用申请\n${this.abilityEntrySummary(entry)}\n\n审批窗口最长 12 小时，不会延长调用最晚启动时间或协议 TTL。\n只有本话题中唯一、已完整投递的申请可直接回复“确认”或“拒绝”；也可回复“允许12小时”或“永久允许”明确授权该 Peer 对此能力的所有合法参数。多项、已处理或不确定时先发送 /ability pending 查看固定清单，再回复编号（如 1,2,4）处理选中项。`;
     try {
-      await this.sendAbilityControlText(entry.providerAid, ownerAid, text);
+      const approve = `/ability approve ${entry.key} ${entry.confirmationFingerprint}`;
+      const sent = await this.callAunWithRecovery(entry.providerAid, { to: ownerAid, encrypt: true, payload: {
+        type: "action_card", title: "远程能力调用授权申请", text, attention: "required", terminal: false,
+        expiresAt: entry.confirmationExpiresAt, initiator: ownerAid,
+        metadata: { requestId: entry.key, expiresAt: entry.confirmationExpiresAt },
+        actions: [
+          { label: "仅本次允许", value: approve, behavior: "reply", style: "default" },
+          { label: "允许12小时", value: `${approve} 12h`, behavior: "reply", style: "default" },
+          { label: "永久允许", value: `${approve} permanent`, behavior: "reply", style: "default" },
+          { label: "拒绝", value: `/ability reject ${entry.key} ${entry.confirmationFingerprint}`, behavior: "reply", style: "danger" },
+        ],
+      } }) as { status?: unknown } | undefined;
+      if (typeof sent?.status !== "string" || !successfulSendStatuses.has(sent.status)) throw new Error(`AUN 审批卡片投递状态未确认：${String(sent?.status ?? "未返回状态")}`);
       const current = (await this.abilityOperations?.pending() ?? []).filter(item => item.providerAid === entry.providerAid);
-      if (!existingView && this.abilityApprovalViews.get(viewKey) === view) view.entries = current.length === 1 && current[0].key === entry.key && this.abilityOwners[entry.providerAid] === ownerAid && this.acceptingMessages
+      if (!view.explicit && this.abilityApprovalViews.get(viewKey) === view) view.entries = current.length === 1 && current[0].key === entry.key && this.abilityOwners[entry.providerAid] === ownerAid && this.acceptingMessages
         ? [{ key: entry.key, confirmationFingerprint: entry.confirmationFingerprint }] : undefined;
       this.context?.logger.info("AUN Ability Owner 申请通知已投递", { aid: entry.providerAid, ownerAid, callerAid: entry.authenticatedCaller, path: entry.path, operationId: entry.operationId, stage: "Owner 申请通知" });
     } catch (error) {

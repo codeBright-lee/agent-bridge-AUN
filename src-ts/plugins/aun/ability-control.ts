@@ -61,12 +61,23 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
+export function abilityControlText(value: unknown): string {
+  const raw = record(value), body = record(raw?.payload);
+  if (body?.type === "action_card_reply") return typeof body.action_value === "string" ? body.action_value : typeof body.value === "string" ? body.value : "";
+  return typeof raw?.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
+}
+
 export function parseAbilityControlMessage(value: unknown, providerAid: string, ownerAid?: string): AbilityControlMessage | undefined {
   const raw = record(value);
   if (!raw) return undefined;
   const body = record(raw.payload);
-  const text = typeof raw.payload === "string" ? raw.payload : typeof body?.text === "string" ? body.text : "";
+  const text = abilityControlText(raw);
   const command = parseAbilityControl(text);
+  const cardReply = body?.type === "action_card_reply";
+  if (cardReply && ((body.behavior !== undefined && body.behavior !== "reply") || !command || !["approve", "reject"].includes(command.action)
+    || typeof body.card_message_id !== "string" || !body.card_message_id || body.card_message_id.length > 512
+    || (body.ref_message_id !== undefined && body.ref_message_id !== body.card_message_id)
+    || (body.action_value !== undefined && body.value !== undefined && body.action_value !== body.value))) throw new Error("Ability 审批卡片回复无效，需使用原申请卡片的明确批准或拒绝按钮");
   if (!command) return undefined;
   const envelope = record(raw.envelope);
   if (raw.envelope !== undefined && !envelope) throw new Error("Ability 管理消息的认证信封格式无效");
@@ -80,7 +91,7 @@ export function parseAbilityControlMessage(value: unknown, providerAid: string, 
   const privateMessage = [raw, body, envelope].every(fields => !fields || (fields.group_id === undefined && fields.group_aid === undefined
     && (fields.chat_type === undefined || ["private", "direct", "p2p", "dm"].includes(String(fields.chat_type)))));
   if (raw.encrypted !== true || !privateMessage) throw new Error("Ability 管理命令仅接受 Owner 的加密私聊消息");
-  if ((raw.type !== undefined && !["text", "message"].includes(String(raw.type))) || (body?.type !== undefined && body.type !== "text")
+  if ((raw.type !== undefined && !["text", "message", ...(cardReply ? ["action_card_reply"] : [])].includes(String(raw.type))) || (body?.type !== undefined && body.type !== "text" && !cardReply)
     || raw.attachments !== undefined || body?.attachments !== undefined) throw new Error("Ability 管理命令必须是无附件的纯文本消息，通知和错误不能作为命令");
   if (!ownerAid || !aidPattern.test(ownerAid)) throw Object.assign(new Error("尚未配置有效的 Ability Owner，请先在本机配置该 Provider 的 Owner AID"), { code: "ability_owner_unconfigured" });
   if (peerId !== ownerAid) throw new Error("Ability 管理消息来源必须是该 Provider 配置的 Owner 身份");

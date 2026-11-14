@@ -1296,3 +1296,125 @@ test("AUN 升级解除 EvolCore 旧绑定时同时作废持续授权与待确认
     assert.equal(state.executions(), 1);
   } finally { await state.close(); }
 });
+
+test("单次调用已完成后回复永久允许仍保存授权，后续调用不再通知Owner", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.call("先单次批准");
+    const [entry] = await state.pending();
+    await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true });
+    assert.equal(state.executions(), 1);
+    await state.ownerCommand("永久允许");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /已永久授权/);
+    assert.equal(state.executions(), 1);
+    const grants = (await state.http("GET", "/grants")).body.grants;
+    assert.equal(grants.length, 1);
+    assert.equal(grants[0].authenticatedCaller, callerAid);
+    const notices = state.sent.filter(item => item.to === ownerAid).length;
+    await state.call("补存授权后调用");
+    assert.equal(state.executions(), 2);
+    assert.equal(state.sent.filter(item => item.to === ownerAid).length, notices);
+  } finally { await state.close(); }
+});
+
+test("新申请通知替换已完成的自动视图，永久允许绑定最新投递申请", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner(); await state.call("旧申请");
+    const [old] = await state.pending();
+    await state.http("POST", "/confirm", { key: old.key, confirmationFingerprint: old.confirmationFingerprint, approved: true });
+    await state.call("新申请");
+    const [latest] = await state.pending();
+    await state.ownerCommand("永久允许");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", new RegExp(latest.key.slice(0, 12)));
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /已永久授权/);
+    assert.equal(state.executions(), 2);
+    assert.equal((await state.pending()).length, 0);
+    assert.equal((await state.http("GET", "/grants")).body.grants.length, 1);
+  } finally { await state.close(); }
+});
+
+
+test("已完成操作补授权前重新校验当前契约，变更后明确拒绝保存", async () => {
+  const current = { ...definition };
+  const state = await fixture(false, true, [current]);
+  try {
+    await state.proveOwner();
+    await state.call("契约变更前完成");
+    const [entry] = await state.pending();
+    await state.confirm(entry);
+    current.contract_revision = "2";
+    const response = await state.http("POST", "/confirm", { key: entry.key, confirmationFingerprint: entry.confirmationFingerprint, approved: true, grantDurationMs: null });
+    assert.equal(response.statusCode, 409);
+    assert.match(response.body.error, /契约已变更/);
+    assert.deepEqual((await state.http("GET", "/grants")).body.grants, []);
+    assert.equal(state.executions(), 1);
+  } finally { await state.close(); }
+});
+
+test("替换自动视图的通知投递失败时不再批准旧申请", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.call("已完成的旧申请");
+    await state.confirm((await state.pending())[0]);
+    state.setOwnerNoticeFailure(true);
+    await state.call("未投递的新申请");
+    state.setOwnerNoticeFailure(false);
+    await state.ownerCommand("永久允许");
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /待确认 Ability 调用清单/);
+    assert.equal(state.executions(), 1);
+    assert.deepEqual((await state.http("GET", "/grants")).body.grants, []);
+  } finally { await state.close(); }
+});
+
+test("Ability 申请使用 App 待处理卡片，永久允许按钮按原键审批且不进入模型", async () => {
+  const state = await fixture();
+  try {
+    await state.call("App通知申请");
+    const [entry] = await state.pending();
+    const notice = state.sent.find(item => item.to === ownerAid)!;
+    assert.equal(notice.payload.type, "action_card");
+    assert.equal(notice.payload.attention, "required");
+    assert.equal(notice.payload.terminal, false);
+    assert.equal(notice.payload.expiresAt, entry.confirmationExpiresAt);
+    assert.equal(state.sent.some(item => item.to === ownerAid && item.payload.type === "text"), false);
+    const button = notice.payload.actions.find((item: any) => item.label === "永久允许");
+    assert.equal(button.behavior, "reply");
+    assert.equal(button.value, `/ability approve ${entry.key} ${entry.confirmationFingerprint} permanent`);
+    await state.receive({ from: ownerAid, to: providerAid, encrypted: true, payload: {
+      type: "action_card_reply", card_message_id: "App审批卡片一", ref_message_id: "App审批卡片一",
+      action_value: button.value, value: button.value, action_label: button.label, label: button.label, behavior: "reply",
+    } });
+    assert.equal(state.executions(), 1);
+    assert.equal(state.chats(), 0);
+    assert.match(state.sent.at(-1)?.payload.text ?? "", /已永久授权.*Peer peer.agentid.cn/);
+    const grant = (await state.http("GET", "/grants")).body.grants[0];
+    assert.equal(grant.operationKey, entry.key);
+    await state.restart();
+    const notices = state.sent.filter(item => item.to === ownerAid).length;
+    await state.call("App授权后的新调用");
+    assert.equal(state.executions(), 2);
+    assert.equal(state.sent.filter(item => item.to === ownerAid).length, notices);
+  } finally { await state.close(); }
+});
+
+test("App 卡片点击不受随后新申请影响，重载后仍按原申请保存未来授权", async () => {
+  const state = await fixture();
+  try {
+    await state.proveOwner();
+    await state.call("原卡片申请");
+    const [old] = await state.pending();
+    await state.confirm(old);
+    await state.call("随后不同申请");
+    await state.restart();
+    await state.receive({ from: ownerAid, to: providerAid, encrypted: true, payload: {
+      type: "action_card_reply", card_message_id: "重载前的卡片", action_value: `/ability approve ${old.key} ${old.confirmationFingerprint} permanent`, behavior: "reply",
+    } });
+    assert.equal(state.executions(), 1);
+    assert.equal((await state.pending()).length, 1);
+    assert.equal((await state.http("GET", "/grants")).body.grants[0]?.operationKey, old.key);
+    assert.equal(state.chats(), 0);
+  } finally { await state.close(); }
+});

@@ -426,3 +426,73 @@ test("旧账本迁移保留原确认截止时间，不延长历史待确认请�
   assert.equal((await migrated.get(entry.key))?.confirmationExpiresAt, entry.expiresAt);
   assert.equal(((await migrated.get(entry.key))?.result?.error as Record<string, unknown>).code, "confirmation_expired");
 }));
+
+test("已单次批准完成的操作可补存永久授权且不会重跑，重载后沿用", () => temporary(async file => {
+  let clock = now;
+  const request = input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } });
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(request);
+  assert.equal((await store.approve(entry.key, entry.confirmationFingerprint)).started, true);
+  await store.finish(entry.key, "succeeded", { ok: true });
+  clock += 60_000;
+  const saved = await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: null });
+  assert.equal(saved.started, false);
+  assert.equal(saved.entry.state, "succeeded");
+  assert.equal(saved.grant?.expiresAt, null);
+  assert.equal((await (await AbilityOperationStore.open(file, { now: () => clock })).activeGrant(request))?.id, saved.grant?.id);
+  await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: null });
+  assert.equal((await store.listGrants()).length, 1);
+  await store.revokeGrant(request.providerAid, saved.grant!.id);
+  await assert.rejects(store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: null }), /grant_unavailable/);
+  assert.equal(await store.activeGrant(request), undefined);
+}));
+
+test("已完成操作超过审批窗口不能补存授权且不能伪报成功", () => temporary(async file => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const { entry } = await store.draft(input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } }));
+  await store.approve(entry.key, entry.confirmationFingerprint);
+  await store.finish(entry.key, "succeeded", { ok: true });
+  clock = entry.confirmationExpiresAt;
+  await assert.rejects(store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: null }), /confirmation_expired/);
+  assert.equal((await store.listGrants()).length, 0);
+}));
+
+
+test("已完成操作的12小时授权过期后不能用旧批准续期，失败操作不补授权", () => temporary(async file => {
+  let clock = now;
+  const store = await AbilityOperationStore.open(file, { now: () => clock });
+  const request = input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } });
+  const { entry } = await store.draft(request);
+  await store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: 43_200_000 });
+  await store.finish(entry.key, "succeeded", { ok: true });
+  clock = entry.confirmationExpiresAt;
+  await assert.rejects(store.approve(entry.key, entry.confirmationFingerprint, { grantDurationMs: null }), /confirmation_expired/);
+  assert.equal(await store.activeGrant(request), undefined);
+  assert.equal((await store.listGrants()).length, 1);
+  const denied = await store.draft({ ...request, operationId: "已拒绝", expiresAt: clock + 60_000 });
+  await store.reject(denied.entry.key, denied.entry.confirmationFingerprint);
+  await assert.rejects(store.approve(denied.entry.key, denied.entry.confirmationFingerprint, { grantDurationMs: null }), /grant_unavailable/);
+  assert.equal((await store.listGrants()).length, 1);
+}));
+
+
+test("撤销旧授权后新申请可单次批准再补授权，不能复活旧申请", () => temporary(async file => {
+  const store = await AbilityOperationStore.open(file, { now: () => now });
+  const request = input({ executionTarget: { pluginId: "workbuddy", pluginVersion: "1", ownerAid: "owner.agentid.cn" } });
+  const old = (await store.draft(request)).entry;
+  const approved = await store.approve(old.key, old.confirmationFingerprint, { grantDurationMs: null });
+  await store.finish(old.key, "succeeded", { ok: true });
+  await store.revokeGrant(request.providerAid, approved.grant!.id);
+  await assert.rejects(store.approve(old.key, old.confirmationFingerprint, { grantDurationMs: null }), /grant_unavailable/);
+  const latest = (await store.draft({ ...request, operationId: "撤销后的新申请" })).entry;
+  await store.approve(latest.key, latest.confirmationFingerprint);
+  await store.finish(latest.key, "succeeded", { ok: true });
+  const saved = await store.approve(latest.key, latest.confirmationFingerprint, { grantDurationMs: null });
+  assert.equal(saved.started, false);
+  assert.equal(saved.grant?.operationKey, latest.key);
+  assert.equal((await store.listGrants()).length, 2);
+  await store.revokeGrant(request.providerAid, saved.grant!.id);
+  const reloaded = await AbilityOperationStore.open(file, { now: () => now });
+  await assert.rejects(reloaded.approve(latest.key, latest.confirmationFingerprint, { grantDurationMs: null }), /grant_unavailable/);
+}));

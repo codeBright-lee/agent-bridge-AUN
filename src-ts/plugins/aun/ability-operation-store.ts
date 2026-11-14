@@ -35,6 +35,7 @@ export interface AbilityOperationEntry extends AbilityOperationInput {
 
 export interface AbilityGrant {
   id: string;
+  operationKey?: string;
   providerAid: string;
   authenticatedCaller: string;
   path: string;
@@ -126,6 +127,7 @@ function validGrant(value: unknown): value is AbilityGrant {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const grant = value as AbilityGrant;
   return [grant.id, grant.providerAid, grant.authenticatedCaller, grant.path, grant.definitionId, grant.issuedByAid].every(value => typeof value === "string" && value.length > 0 && value.length <= 512)
+    && (grant.operationKey === undefined || typeof grant.operationKey === "string" && /^[a-f0-9]{64}$/.test(grant.operationKey))
     && Array.isArray(grant.effects) && grant.effects.length > 0 && grant.effects.every(value => typeof value === "string")
     && !!grant.executionTarget && typeof grant.executionTarget === "object" && !Array.isArray(grant.executionTarget) && grant.executionTarget.ownerAid === grant.issuedByAid
     && Number.isSafeInteger(grant.createdAt) && grant.createdAt >= 0
@@ -252,21 +254,30 @@ export class AbilityOperationStore {
       const existing = this.entries.get(key);
       if (!existing) throw failure("operation_not_found", "操作记录不存在");
       if (existing.confirmationFingerprint !== fingerprint) throw failure("confirmation_mismatch", "确认内容与原请求不一致");
-      if (existing.state !== "pending_confirmation") return { started: false, entry: structuredClone(existing) };
+      const supplement = existing.state !== "pending_confirmation" && grantDurationMs !== undefined;
+      if (existing.state !== "pending_confirmation" && !supplement) return { started: false, entry: structuredClone(existing) };
       if (grantId && !this.grantActive(grantId, existing)) throw failure("grant_unavailable", "持续授权已到期、撤销或范围不匹配");
       const now = this.now();
       const confirmationExpired = now >= existing.confirmationExpiresAt;
+      let grant = grantId ? this.grants.get(grantId) : undefined;
+      if (supplement) {
+        if (confirmationExpired) throw failure("confirmation_expired", "审批窗口已过期，未保存持续授权，请让 Peer 重新申请");
+        const matching = [...this.grants.values()].filter(item => this.grantMatches(item, existing));
+        grant = matching.find(item => this.grantActive(item.id, existing));
+        if (grant) return { started: false, entry: structuredClone(existing), grant: structuredClone(grant) };
+        if (matching.some(item => item.operationKey === existing.key || item.operationKey === undefined && item.createdAt >= existing.createdAt)) throw failure("grant_unavailable", "原持续授权已到期或撤销，未重新授权，请让 Peer 重新申请");
+        if (existing.state !== "succeeded") throw failure("grant_unavailable", `操作状态为 ${existing.state}，未保存持续授权，请让 Peer 重新申请`);
+      }
       const messageExpired = now >= existing.expiresAt;
-      const started = approve && !confirmationExpired && !messageExpired;
-      const entry: AbilityOperationEntry = { ...existing, state: started ? "executing" : "failed", updatedAt: Math.max(existing.updatedAt, now),
+      const started = !supplement && approve && !confirmationExpired && !messageExpired;
+      const entry: AbilityOperationEntry = supplement ? existing : { ...existing, state: started ? "executing" : "failed", updatedAt: Math.max(existing.updatedAt, now),
         retainUntil: Math.max(existing.retainUntil, now + existing.dedupeRetentionSeconds * 1000),
         ...(!started ? { result: confirmationExpired ? response(existing, "confirmation_expired", "Owner 确认申请已过期，不会执行") : approve && messageExpired ? response(existing, "message_expired", "调用已超过最晚启动时间") : response(existing, "user_denied", "Owner 已拒绝本次调用") } : {}) };
       const next = new Map(this.entries); next.set(key, entry);
-      let grant = grantId ? this.grants.get(grantId) : undefined;
       const ownerAid = typeof existing.executionTarget.ownerAid === "string" ? existing.executionTarget.ownerAid : "";
       if (grantDurationMs !== undefined && !ownerAid) throw failure("grant_invalid", "持续授权缺少明确 Owner");
-      if (grantDurationMs !== undefined && ownerAid && !existing.result) {
-        grant = { id: randomUUID(), providerAid: existing.providerAid, authenticatedCaller: existing.authenticatedCaller,
+      if (grantDurationMs !== undefined && ownerAid && !confirmationExpired) {
+        grant = { id: randomUUID(), operationKey: existing.key, providerAid: existing.providerAid, authenticatedCaller: existing.authenticatedCaller,
           path: existing.path, definitionId: existing.definitionId, effects: [...existing.effects], executionTarget: structuredClone(existing.executionTarget),
           issuedByAid: ownerAid, createdAt: now, expiresAt: grantDurationMs === null ? null : now + grantDurationMs };
         const grants = new Map(this.grants); grants.set(grant.id, grant);
@@ -276,14 +287,17 @@ export class AbilityOperationStore {
     });
   }
 
-  grantActive(id: string, input: Pick<AbilityOperationInput, "providerAid" | "authenticatedCaller" | "path" | "definitionId" | "executionTarget">): boolean {
-    const grant = this.grants.get(id);
-    return Boolean(grant && grant.revokedAt === undefined && (grant.expiresAt === null || grant.expiresAt > this.now())
-      && grant.providerAid === input.providerAid && grant.authenticatedCaller === input.authenticatedCaller
+  private grantMatches(grant: AbilityGrant, input: Pick<AbilityOperationInput, "providerAid" | "authenticatedCaller" | "path" | "definitionId" | "executionTarget">): boolean {
+    return grant.providerAid === input.providerAid && grant.authenticatedCaller === input.authenticatedCaller
       && grant.path === input.path && grant.definitionId === input.definitionId
       && grant.executionTarget.pluginId === input.executionTarget.pluginId
       && grant.executionTarget.pluginVersion === input.executionTarget.pluginVersion
-      && grant.executionTarget.ownerAid === input.executionTarget.ownerAid);
+      && grant.executionTarget.ownerAid === input.executionTarget.ownerAid;
+  }
+
+  grantActive(id: string, input: Pick<AbilityOperationInput, "providerAid" | "authenticatedCaller" | "path" | "definitionId" | "executionTarget">): boolean {
+    const grant = this.grants.get(id);
+    return Boolean(grant && grant.revokedAt === undefined && (grant.expiresAt === null || grant.expiresAt > this.now()) && this.grantMatches(grant, input));
   }
 
   activeGrant(input: Pick<AbilityOperationInput, "providerAid" | "authenticatedCaller" | "path" | "definitionId" | "executionTarget">): Promise<AbilityGrant | undefined> {

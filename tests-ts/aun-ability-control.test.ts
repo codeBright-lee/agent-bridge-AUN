@@ -144,3 +144,14 @@ test("Ability 控制拒绝群消息、通知、错误及附件消息", () => {
     assert.throws(() => parseAbilityControlMessage(event(extra), providerAid, ownerAid), /私聊|文本|附件/);
   }
 });
+
+test("App 审批卡片按完整动作值解析，保留原申请键及线程", () => {
+  const payload = { type: "action_card_reply", card_message_id: "审批卡片一", ref_message_id: "审批卡片一",
+    action_value: `${command} permanent`, value: `${command} permanent`, action_label: "永久允许", behavior: "reply", thread_id: "话题一" };
+  const parsed = parseAbilityControlMessage(event({ payload }), providerAid, ownerAid)!;
+  assert.deepEqual(parsed.command, { action: "approve", key, confirmationFingerprint, grantDurationMs: null });
+  assert.equal(parsed.threadId, "话题一");
+  assert.throws(() => parseAbilityControlMessage(event({ payload: { ...payload, behavior: "compose" } }), providerAid, ownerAid), /卡片回复无效/);
+  assert.throws(() => parseAbilityControlMessage(event({ payload: { ...payload, value: "确认" } }), providerAid, ownerAid), /卡片回复无效/);
+  assert.throws(() => parseAbilityControlMessage(event({ payload, encrypted: false }), providerAid, ownerAid), /加密私聊/);
+});
