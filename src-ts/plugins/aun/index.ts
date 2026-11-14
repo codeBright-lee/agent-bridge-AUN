@@ -1956,10 +1956,6 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN 错误回复失败", { error: safeError(error) }); }
       return;
     }
-    if (personal && !message.attachments?.length && !message.attachmentError && /^\/(?:stop|cancel|list|switch|name|rename|current|status|history|delete|help|new)(?:[ \t]+[^\r\n]*)?$/.test(message.text.trim())) {
-      await this.processMessage(message, aid, agentPlugin, inboundId, undefined, cancelPending);
-      return;
-    }
     let topic: ThreadRecord | undefined;
     let lease: import("./thread-runtime").ThreadLease | undefined;
     if (raw && this.threads && this.directThreadMessage(raw, aid, message.peerId)
@@ -1979,6 +1975,10 @@ export class AunPlugin implements Plugin {
         await this.sendText(aid, message.peerId, `话题接收失败：${error instanceof AunThreadError ? `${error.code}：${error.message}` : "无法保存话题"}`, message.threadId, true);
         return;
       }
+    }
+    if (personal && !message.attachments?.length && !message.attachmentError && /^\/(?:stop|cancel|list|switch|name|rename|current|status|history|delete|help|new)(?:[ \t]+[^\r\n]*)?$/.test(message.text.trim())) {
+      await this.processMessage(message, aid, agentPlugin, inboundId, undefined, cancelPending, topic);
+      return;
     }
     const pending = this.pendingMessages.get(sourceKey);
     const cancellation = personal ? this.queueCancellations.get(sourceKey) ?? new AbortController() : undefined;

@@ -12,9 +12,10 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const thread = "thread-1794473502577-6332-0e1d", secondThread = "thread-1794473502578-6332-0e1d";
-async function fixture() {
+async function fixture(agentPlugin = "workbuddy") {
   const root = await mkdtemp(join(tmpdir(), "aun-thread-contract-")), sessions = new ChannelSessions(join(root, "host"));
   const sent: Array<Record<string, any>> = [], calls: Array<{ text: string; sessionId: string; threadId?: string }> = [];
+  const commands: Array<{ text: string; threadId?: string }> = [];
   const routes = new Map<string, any>();
   let receive!: (raw: unknown) => Promise<void>, currentOwner = owner;
   let execute = async (_text: string) => {};
@@ -33,7 +34,11 @@ async function fixture() {
     async call(_method: string, params: Record<string, any>) { sent.push(params); return { status: "delivered", message_id: randomUUID() }; }
   } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {
-    const result = await sessions.run(message, "workbuddy", async sessionId => {
+    if (agentPlugin === "personal-assistant") {
+      const command = await sessions.command(message, agentPlugin, async ({ sessionId }) => ({ text: `执行会话：${sessionId}` }));
+      if (command) { commands.push({ text: command.text ?? "", threadId: message.threadId }); if (command.text) await message.reply(command.text); return; }
+    }
+    const result = await sessions.run(message, agentPlugin, async sessionId => {
       calls.push({ text: message.text, sessionId, threadId: message.threadId }); await execute(message.text);
       return { text: `回复：${message.text}`, sessionId };
     }, undefined, message.signal);
@@ -49,7 +54,7 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
-  const activate = () => plugin.activate({ dataDir: join(root, "aun"), config: { created_aids: [self], bindings: { [self]: "workbuddy" } },
+  const activate = () => plugin.activate({ dataDir: join(root, "aun"), config: { created_aids: [self], bindings: { [self]: agentPlugin } },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
     managementActor: () => management ? "local" : undefined, runtime: { controlUrl: `http://127.0.0.1:${port}/` },
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } } as any);
@@ -59,7 +64,7 @@ async function fixture() {
     const id = payload.id || randomUUID(); await raw({ ...payload, id }, overrides);
     return sent.filter(s => s.payload?.id === id).at(-1)?.payload;
   };
-  return { root, sessions, calls, sent, plugin, raw, request,
+  return { root, sessions, calls, commands, sent, plugin, raw, request,
     token: async () => (await request({ type: "menu.token.request" })).data.menu_token as string,
     cli: (argv: string[]) => runPluginCommand("aun", ["thread", ...argv, "--json"], port),
     execute(fn: (text: string) => Promise<void>) { execute = fn; },
@@ -137,6 +142,25 @@ test("AUN Android 合同：运行中删除、排队取消、迟到回复和跨�
     assert.equal((await f.request(options(nextToken))).data.length, 1, "重放删除不得删除重建话题");
     assert.equal((await f.request(query(nextToken))).data.agentSessionId, null);
   } finally { release(); await f.close(); }
+});
+
+test("AUN 个人助理话题删除重建后会话命令使用新代次", async () => {
+  const f = await fixture("personal-assistant");
+  try {
+    const token = await f.token();
+    await f.raw({ text: "删除前的对话", thread_id: thread });
+    const previous = (await f.sessions.list())[0];
+    assert.equal((await f.request(action(token, "delete"))).data.deleted, true);
+    await f.raw({ text: "重建后的对话", thread_id: thread });
+    const current = (await f.sessions.list()).find(item => item.sessionId === f.calls.at(-1)!.sessionId)!;
+    assert.ok(current);
+    assert.notEqual(previous.logicalSessionId, current.logicalSessionId);
+
+    await f.raw({ text: "/current", thread_id: thread });
+    assert.ok(f.commands.at(-1)!.text.includes(current.logicalSessionId));
+    assert.ok(!f.commands.at(-1)!.text.includes(previous.logicalSessionId));
+    assert.ok(f.commands.at(-1)!.threadId?.startsWith("aun-runtime-"));
+  } finally { await f.close(); }
 });
 
 test("AUN Android 合同：主话题、归档、分类和现有权限边界", async () => {

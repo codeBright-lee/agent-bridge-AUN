@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AunThreadStore } from "../src-ts/plugins/aun/thread-store";
@@ -35,6 +35,23 @@ test("AUN 话题：参数、字面文本、主话题身份与远端白名单", (
   assert.equal(threadTime("5m", 600000), 300000);
   assert.equal(threadTime("1794473502"), 1794473502000);
   assert.throws(() => threadTime("2026-02-30"));
+});
+
+test("AUN 话题存储支持数据目录与系统临时目录位于不同文件系统", async t => {
+  const temporaryRoot = process.env.TMPDIR || tmpdir();
+  let destinationRoot: string;
+  try {
+    const candidate = await stat("/dev/shm");
+    if (candidate.dev === (await stat(temporaryRoot)).dev) return t.skip("当前系统没有可用的独立临时文件系统");
+    destinationRoot = await mkdtemp("/dev/shm/aun-thread-target-");
+  } catch {
+    return t.skip("当前系统没有可用的独立临时文件系统");
+  }
+  try {
+    const path = join(destinationRoot, "threads.json");
+    await new AunThreadStore(path).transaction(file => { file.records = []; });
+    assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, 1);
+  } finally { await rm(destinationRoot, { recursive: true, force: true }); }
 });
 
 test("AUN 话题：索引检查与预览不落盘，重建保留墓碑和摘要", async () => {

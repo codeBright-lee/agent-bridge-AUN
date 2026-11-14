@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { AunThreadError, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile } from "./thread-types";
 
 const locks = new Map<string, Promise<unknown>>();
@@ -57,10 +56,7 @@ export class AunThreadStore {
       const bytes = Buffer.from(`${JSON.stringify(file)}\n`);
       if (bytes.length > maxBytes) throw new AunThreadError("THREAD_STORE_LIMIT", "话题存储超过容量上限，原数据保持不变");
       await mkdir(dirname(this.path), { recursive: true });
-      // 临时字节统一写到当前进程的临时工作区；跨文件系统时明确失败，不降级为非原子覆盖。
-      const temporaryRoot = process.env.TMPDIR || tmpdir();
-      await mkdir(temporaryRoot, { recursive: true });
-      const temporary = join(temporaryRoot, `aun-thread-${randomUUID()}`);
+      const temporary = join(dirname(this.path), `.aun-thread-${randomUUID()}.tmp`);
       try {
         const handle = await open(temporary, "wx", 0o600);
         try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
