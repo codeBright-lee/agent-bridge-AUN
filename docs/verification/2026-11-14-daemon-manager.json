@@ -1,0 +1,263 @@
+{
+  "sourceCommit": "c541a2138b9a1f2f45a18e4d9213e89328448782",
+  "branch": "feat/daemon-manager",
+  "host": "molian@192.168.31.246",
+  "scope": "隔离候选目录、独立 state 与计划任务；未替换在线后台",
+  "aun": [
+    {
+      "source": "manager-aun-evidence.json",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-72286e38-463c-4682-b945-6301d7b0461b",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-3d60ac2e-0270-4ed6-87a2-1ac79451f860",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-9dda7d86-2b86-4d20-9dfd-6179c05b5941",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-8f494c6a-7c6e-4507-8128-16f9e71f8b6e",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请原样回复下面一行，不要调用工具：\n管理透传_154839b0-187e-4220-94e4-ebc5afbc8fb8",
+          "thread": "manager-accept-e082c282-3ca9-4391-acb7-cc4426412654",
+          "passed": true,
+          "replyLengths": [
+            41
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请读取本次文本附件，只回复附件第一行的完整校验串。",
+          "thread": "manager-accept-2134e3b7-2fa8-4a61-8762-5b3e23e526a4",
+          "passed": true,
+          "replyLengths": [
+            49
+          ]
+        }
+      ]
+    },
+    {
+      "source": "manager-image-evidence.json",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-00bc47d0-f06b-439e-a15d-01fdc2877cee",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-0aa4431f-d83a-4599-ad89-9d442b8d34d0",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-1069c7ae-58df-4bb6-9c84-08da4076d346",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-92e6dd5f-8a73-492c-b484-8a8724e7e5a2",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请观察本次图片，仅用中文回复图片的主要颜色。",
+          "thread": "manager-accept-42eea1a0-5957-4fa4-af09-a79c4f7afb2d",
+          "passed": true,
+          "replyLengths": [
+            26
+          ]
+        }
+      ]
+    },
+    {
+      "source": "manager-restart-evidence.json",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-215b7c7b-ed50-4f38-a2a9-ec89a244dd3c",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-807b99d9-6383-46a5-9179-de2839a0447e",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-7365f941-2a71-4206-8fe6-30b4445d274d",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-9432d696-d1e1-4622-8ab6-34cffbb4904e",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        }
+      ]
+    },
+    {
+      "source": "manager-scope-evidence.json",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-5338638b-39e5-4d4b-8710-fae2dc4505a5",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-1ed3d957-1a13-4e24-8301-000a89616fb8",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-f4a5ee87-127e-43ea-96ea-afe8dde59bc1",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-78696d9c-b277-494a-89fb-993718a8c432",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abaid list",
+          "thread": "manager-accept-9c9f873f-0153-4f48-bb70-81750dac1554",
+          "passed": true,
+          "replyLengths": [
+            469
+          ]
+        },
+        {
+          "command": "/absessions list",
+          "thread": "manager-accept-1235abab-e001-4b43-9c84-6a6a61bd924f",
+          "passed": true,
+          "replyLengths": [
+            43
+          ]
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.86",
+      "integrity": "sha512-Ba2QXAEnHed/JmrhKuAQbwGG/gtEzfK3KN0IEoKZlVgCTXfT8DW2m8ne/odHyP8mH8k75zsbb7v6pyH6ZQ4BHQ==",
+      "shasum": "5d7c6f37f5a60bf6e37487b198d5192df165b294",
+      "filename": "mu-agent-daemon-1.0.86.tgz"
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.0-test.20261114.1",
+      "integrity": "sha512-MWHcna/x56QHV2g0bpBnCxdZ66etvOOIrmAr+tbXSg5gtCPFQa0CcJT1MPyNzydiaMf+6ZkBgdWoInrEknQM1g==",
+      "shasum": "2a29f17a9da23603dfdda269c4902671a5957ca8",
+      "filename": "agent-bridge-manager-1.0.0-test.20261114.1.tgz"
+    }
+  ],
+  "migration": {
+    "oldVersion": "1.0.82",
+    "candidateVersion": "1.0.86",
+    "restoredVersion": "1.0.82",
+    "healthBefore": true,
+    "healthAfter": true,
+    "rollbackHealth": true,
+    "functions": [
+      "Remove-OldBridgeInstallations",
+      "Restore-BridgeMigration"
+    ]
+  },
+  "windowsTests": [
+    "windows-installer-rollback.test.ps1",
+    "windows-installer.test.ps1",
+    "windows-installer-exit.test.ps1",
+    "windows-installer-detection.test.ps1"
+  ],
+  "duplicateStart": {
+    "exitCode": 1,
+    "existingHealth": "ok",
+    "pid": 22064
+  },
+  "cleanup": {
+    "originalPid": 3664,
+    "originalHealth": "ok",
+    "personalAssistantStatus": "ready",
+    "personalAssistantVersion": "1.0.33-test.20261114.1",
+    "temporaryTasks": 0
+  },
+  "notVerified": [
+    "真实交互式 UAC 授权与拒绝",
+    "所有桌面客户端逐个闭环",
+    "桌面生成文件附件回传",
+    "正式 registry 发布与在线迁移"
+  ],
+  "localTests": {
+    "total": 1912,
+    "passed": 1904,
+    "skipped": 8,
+    "failed": 0,
+    "log": "/tmp/daemon-manager-complete-full.log"
+  }
+}
