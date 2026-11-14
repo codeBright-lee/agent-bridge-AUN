@@ -1,0 +1,196 @@
+{
+  "sourceCommit": "025b9c6",
+  "mainParent": "19a52f5",
+  "featureParent": "3d26cc9",
+  "branch": "main",
+  "localTests": {
+    "total": 1918,
+    "passed": 1910,
+    "failed": 0,
+    "skipped": 8
+  },
+  "preflight": "后台和15个插件仅预检通过",
+  "artifacts": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.87",
+      "integrity": "sha512-Npy5Dlxm6dGZAKB/jeMRdb17rLuswAke8ofrqxYPhWDhXomPRPyy4BTNRemxbg8PvqxI9zeOH5hEKopHWfmXgg==",
+      "shasum": "2f04b570681f90b22d85a11810481c593ad10a09",
+      "filename": "mu-agent-daemon-1.0.87.tgz"
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.0-test.20261114.1",
+      "integrity": "sha512-x4cl7qIJ6+5kvAmPfyqI/8FpZ7QRfH6AEVEybPuZc4KAErBsAUdlzyJawZoyFyFwA3BAeAEQbJZc+8cS5kpSPw==",
+      "shasum": "a5a55c297473501cb82072737375396dd04d72e5",
+      "filename": "agent-bridge-manager-1.0.0-test.20261114.1.tgz"
+    }
+  ],
+  "windowsTests": [
+    "windows-installer-rollback.test.ps1",
+    "windows-installer.test.ps1",
+    "windows-installer-exit.test.ps1",
+    "windows-installer-detection.test.ps1"
+  ],
+  "migration": {
+    "oldVersion": "1.0.86",
+    "candidateVersion": "1.0.87",
+    "restoredVersion": "1.0.86",
+    "healthBefore": true,
+    "healthAfter": true,
+    "rollbackHealth": true
+  },
+  "published": false,
+  "replacedOnline": false,
+  "aun": [
+    {
+      "case": "aun",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-6023715c-7e90-4ef6-a2aa-1461c1f37c9b",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-e3d7cfe9-1e23-4c3e-9207-d192d0b2d1f5",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-f773864f-c91b-499c-a962-b884ee6f35d0",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-d27e42c2-b5b5-4a42-9809-a325f11dbc7a",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请原样回复下面一行，不要调用工具：\n管理透传_22028589-3a13-475f-8d90-7d291db3b244",
+          "thread": "manager-accept-b18fd9d2-062e-4930-af88-8139379c122f",
+          "passed": true,
+          "replyLengths": [
+            41
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请读取本次文本附件，只回复附件第一行的完整校验串。",
+          "thread": "manager-accept-4196d409-eef4-4a86-8e43-2b9ba21ecd93",
+          "passed": true,
+          "replyLengths": [
+            49
+          ]
+        }
+      ]
+    },
+    {
+      "case": "image",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-1480a82f-a867-486a-9011-55eb5c564bcf",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-2374630d-e437-4587-b4e8-d64073bf3bfb",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-a7b70b34-de92-4139-af14-1d151fd2464b",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-d7cc3aa3-af2f-4395-bbd3-2133b3440dc0",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        },
+        {
+          "command": "/abcall workbuddy 请观察本次图片，仅用中文回复图片的主要颜色。",
+          "thread": "manager-accept-b22c79b1-1031-43a3-9e87-8a9bbb589fba",
+          "passed": true,
+          "replyLengths": [
+            27
+          ]
+        }
+      ]
+    },
+    {
+      "case": "restart",
+      "target": "manager246-20261114-1820.agentid.cn",
+      "passed": true,
+      "checks": [
+        {
+          "command": "/abhelp",
+          "thread": "manager-accept-6d0e62d6-04fb-44ae-8934-e4b86b4c5f93",
+          "passed": true,
+          "replyLengths": [
+            2382
+          ]
+        },
+        {
+          "command": "/ablist",
+          "thread": "manager-accept-cc70feb5-5908-402c-b4b7-23c5e89daa46",
+          "passed": true,
+          "replyLengths": [
+            179
+          ]
+        },
+        {
+          "command": "/abstatus",
+          "thread": "manager-accept-e8faea69-7f68-4d57-a376-9104a0012d0a",
+          "passed": true,
+          "replyLengths": [
+            71
+          ]
+        },
+        {
+          "command": "/sessions summary",
+          "thread": "manager-accept-d9ad7f0a-9b51-4022-b953-baf9113a462b",
+          "passed": true,
+          "replyLengths": [
+            57
+          ]
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "temporaryTasks": 0,
+    "originalPid": 3664,
+    "originalHealth": "ok",
+    "personalAssistantVersion": "1.0.33-test.20261114.1",
+    "personalAssistantStatus": "ready",
+    "candidateModelConfigured": false
+  }
+}

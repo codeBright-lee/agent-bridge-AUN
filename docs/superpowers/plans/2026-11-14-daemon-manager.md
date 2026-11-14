@@ -102,3 +102,5 @@ assert.ok(JSON.parse(result.text).commands.some((item: {command: string}) => ite
 - 解决包身份、包版本和个人助理运行时清单冲突，候选版本同步为后台 `1.0.87`、AUN `1.0.68-test.20261114.1`、AI管家 `1.0.34-test.20261114.1`；安装器最低版本及相关夹具同步，避免复用已发布的测试版本。
 - 合并后完整 `npm test`：1918 项，1910 通过、8 项 Windows 专属跳过、0 失败，包含全部包构建；日志 `/tmp/daemon-manager-main-merge-tests.log`。
 - 合并候选不发布 npm、不覆盖 `.246` 在线后台，提交后按项目规则进行隔离复测并单独记录结果。
+
+- 合并提交 `025b9c6` 已完成 `.246` 加密文本、TXT、PNG 和重启复测，以及 `1.0.86 → 1.0.87 → 1.0.86` 隔离迁移回滚；临时服务清理，原在线后台与个人助理健康。[合并验收](../../verification/2026-11-14-daemon-manager-main-merge.md)。
