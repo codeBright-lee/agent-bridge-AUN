@@ -5,7 +5,7 @@
 ## 已确认需求
 
 - 原后台 npm 包 `mu-agent-bridge` 更名为 `mu-agent-daemon`，表示常驻后台；英文使用标准拼写 `daemon`。
-- 新增 npm 插件 `agent-bridge-manager`，显示名为“桌面 Agent 管理”，插件 ID 为 `manager`。
+- 新增 npm 插件 `agent-bridge-manager`，显示名为“桌面 Agent 管理员”，插件 ID 为 `manager`。
 - `personal-assistant` 保留，显示名从当前“桌面AI管理”改为“AI管家”；不删除其命令、模型、技能、记忆或既有绑定，不强制迁移使用者。
 - 管理插件绑定独立 AID，仅管理当前 daemon 所在主机的桌面 Agent。
 - `/abhelp` 参考 EvolCore `/evolhelp` 的结构化帮助，完整列出本插件提供的管理命令；`/ablist` 查找本机桌面 Agent ID 及对应 AID。
