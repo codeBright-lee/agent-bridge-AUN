@@ -118,6 +118,22 @@ test("Ability ack 落账为待处理，最终 result 才能完成请求", async 
   } finally { await f.cleanup(); }
 });
 
+test("pending ack 到达后立即返回，不再耗尽同步等待窗口", async () => {
+  const f = await fixture();
+  try {
+    const ack = { type: "ability", role: "ack", call_id: call.call_id, operation_id: call.operation_id, ability_path: call.ability_path, definition_id: call.definition_id, execution_state: "pending_confirmation" };
+    const started = Date.now();
+    const pending = f.store.send({ ...input, waitMs: 200 }, async () => {
+      setTimeout(() => { void f.store.accept(input.selfAid, event(ack)); }, 5);
+      return { status: "sent" };
+    });
+    const result = await pending;
+    assert.ok(Date.now() - started < 100, "有效 pending ack 不应等待完整 waitMs");
+    assert.equal(result.status, "pending");
+    assert.equal(result.response?.execution_state, "pending_confirmation");
+  } finally { await f.cleanup(); }
+});
+
 test("账本总字节预算超限时拒绝新发送并保留已有记录", async () => {
   const f = await fixture();
   try {

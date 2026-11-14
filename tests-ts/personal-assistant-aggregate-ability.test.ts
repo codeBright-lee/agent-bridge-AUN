@@ -155,11 +155,30 @@ test("聚合目录动态汇总本机与跨机 Provider，去重并隔离单个�
   assert.equal(local.pluginId, "doubao");
   assert.equal(local.abilities[0].name, contract.name);
   assert.equal(local.abilities[0].summary, contract.summary);
-  assert.deepEqual(local.abilities[0].params_schema, contract.params_schema);
+  assert.equal(local.abilities[0].params_schema, undefined);
+  assert.equal(local.abilities[0].detail_ref, contract.detail_ref);
   assert.equal(result.providers.find((item: any) => item.providerAid === remoteAid).abilities[0].definition_id, contract.definition_id);
   assert.match(result.providers.find((item: any) => item.providerAid === "offline.agentid.cn").error.message, /超时/);
   f.bindings.push({ aid: "new.agentid.cn", pluginId: "workbuddy" });
   assert.equal((await f.catalog.list()).providers.length, 4);
+});
+
+test("聚合目录列表只读取轻量摘要，完整契约留给选中的 Provider", async t => {
+  const f = await fixture(t);
+  const client = f.options.client as any;
+  let summaries = 0, fullDiscoveries = 0;
+  client.summarize = async (aid: string) => {
+    summaries++;
+    if (aid === "offline.agentid.cn") throw new Error("连接超时");
+    return [{ path: contract.path, name: contract.name, summary: contract.summary, definition_id: contract.definition_id, effects: contract.effects, auth_required: true, require_confirm: true }];
+  };
+  const discover = client.discover.bind(client);
+  client.discover = async (...args: unknown[]) => { fullDiscoveries++; return discover(...args); };
+  const result = await f.catalog.list();
+  assert.equal(result.providers.length, 3);
+  assert.equal(summaries, 3);
+  assert.equal(fullDiscoveries, 0);
+  assert.equal(result.providers.find(item => item.providerAid === localAid)?.abilities[0].params_schema, undefined);
 });
 
 test("聚合调用使用真实 Provider 与精确契约，pending 查询不重发且只允许原 Peer", async t => {

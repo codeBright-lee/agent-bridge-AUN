@@ -137,6 +137,26 @@ test("规范 Ability 索引优先读取 capabilities/detail_ref，并校验 publ
   } finally { await fixtureValue.cleanup(); }
 });
 
+test("轻量能力摘要只读取 L1，不下载未选 Provider 的 L3 契约", async () => {
+  const paths: string[] = [];
+  const client = new RemoteAbilityClient({
+    selfAid: "self.agentid.cn",
+    readAunFile: async (_aid, path) => {
+      paths.push(path);
+      return JSON.stringify({ schema: "aun.ability.index.v1", publisher: "provider.agentid.cn", capabilities: [{
+        path: "image/generate", name: "生成图片", summary: "按文字描述生成图片。", definition_id: "image-v1",
+        detail_ref: "provider.agentid.cn:/ability/image.json", effects: ["system.interact"], auth_required: true, require_confirm: true,
+      }] });
+    },
+  });
+  const summaries = await (client as any).summarize("provider.agentid.cn");
+  assert.deepEqual(paths, ["/.well-known/ability/index.json"]);
+  assert.equal(summaries[0].name, "生成图片");
+  assert.equal(summaries[0].definition_id, "image-v1");
+  assert.equal("params_schema" in summaries[0], false);
+  assert.equal("result_schema" in summaries[0], false);
+});
+
 test("重复发现刷新 L1 索引，但复用未变化的不可变 L3 契约", async () => {
   const fixtureValue = await fixture((args) => {
     if (args[2] === "provider.agentid.cn:/.well-known/ability/index.json") return protocolIndex();

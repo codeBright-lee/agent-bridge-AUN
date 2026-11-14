@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { abortable } from "../../agent";
 import type { PluginAbility, PluginAbilityDefinition, PluginAbilityInvocation } from "../../plugin";
 import { PersonalStorage, type PersonalCaller } from "./personal-storage";
-import type { AbilityEntry, RemoteAbilityClient } from "./remote-ability";
+import type { AbilitySummary, RemoteAbilityClient } from "./remote-ability";
 
 interface Options {
   selfAid: string; dataDir: string; client: RemoteAbilityClient;
@@ -13,7 +13,7 @@ interface Options {
   signal?: AbortSignal;
 }
 interface Provider { providerAid: string; pluginId?: string }
-interface CatalogProvider extends Provider { abilities: AbilityEntry[]; error?: { message: string } }
+interface CatalogProvider extends Provider { abilities: AbilitySummary[]; error?: { message: string } }
 const aidSchema = { type: "string", minLength: 3, maxLength: 256, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$" };
 const idSchema = { type: "string", minLength: 1, maxLength: 256, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$" };
 const receiptSchema = { type: "object", required: ["providerAid", "status"], properties: { providerAid: aidSchema, status: { enum: ["completed", "pending", "sent", "failed", "unknown"] }, requestId: idSchema, phase: { enum: ["discover", "call"] }, result: {}, response: { type: "object" }, error: {} }, additionalProperties: false };
@@ -24,7 +24,7 @@ export class AggregateAbilityCatalog {
 
   constructor(private readonly options: Options) {
     const definitions = [
-      { path: "agent/ability/list", name: "列出聚合能力", summary: "发现本机已绑定及登记的跨机 Provider 的真实能力、用途和参数/结果契约；单个 Provider 失败不阻塞其余结果。", params_schema: { type: "object", properties: {}, additionalProperties: false }, result_schema: { type: "object", required: ["providers"], properties: { providers: { type: "array", items: { type: "object", required: ["providerAid", "abilities"], properties: { providerAid: aidSchema, pluginId: { type: "string" }, abilities: { type: "array", items: { type: "object" } }, error: { type: "object", required: ["message"], properties: { message: { type: "string" } }, additionalProperties: false } }, additionalProperties: false } } }, additionalProperties: false }, effects: ["state.read", "data.egress"] },
+      { path: "agent/ability/list", name: "列出聚合能力", summary: "读取本机已绑定及登记的跨机 Provider 的能力摘要、用途与契约引用；选定 Provider 后读取完整契约，调用前严格校验。单个 Provider 失败不阻塞其余结果。", params_schema: { type: "object", properties: {}, additionalProperties: false }, result_schema: { type: "object", required: ["providers"], properties: { providers: { type: "array", items: { type: "object", required: ["providerAid", "abilities"], properties: { providerAid: aidSchema, pluginId: { type: "string" }, abilities: { type: "array", items: { type: "object" } }, error: { type: "object", required: ["message"], properties: { message: { type: "string" } }, additionalProperties: false } }, additionalProperties: false } } }, additionalProperties: false }, effects: ["state.read", "data.egress"] },
       { path: "agent/ability/call", name: "提交聚合能力调用", summary: "按目录中真实 Provider AID、path 和精确 definition_id 提交一次调用；两端 Owner 授权均保留。pending 表示待审批或执行，不是完成；用查询能力继续读取，不重复提交。附件保留真实 Provider 的 AUN FS 引用。", params_schema: { type: "object", required: ["providerAid", "path", "definition_id", "params"], properties: { providerAid: aidSchema, path: { type: "string", minLength: 1, maxLength: 256 }, definition_id: idSchema, params: { type: "object" } }, additionalProperties: false }, result_schema: receiptSchema, effects: ["state.read", "state.write", "data.egress", "data.local_write", "credential.access", "code.execute", "system.interact"] },
       { path: "agent/ability/request", name: "查询聚合调用结果", summary: "查询当前认证 Peer 经本入口发起的请求；不重复发送任务。重载后仍可查询，不能查询其他 Peer 的请求。", params_schema: { type: "object", required: ["providerAid", "requestId"], properties: { providerAid: aidSchema, requestId: idSchema }, additionalProperties: false }, result_schema: receiptSchema, effects: ["state.read", "data.egress"] },
     ];
@@ -83,7 +83,7 @@ export class AggregateAbilityCatalog {
     const providers = await this.providers(signal), result: CatalogProvider[] = [];
     for (let offset = 0; offset < providers.length; offset += 4) {
       result.push(...await Promise.all(providers.slice(offset, offset + 4).map(async provider => {
-        try { return { ...provider, abilities: await this.options.client.discover(provider.providerAid, signal) }; }
+        try { return { ...provider, abilities: await this.options.client.summarize(provider.providerAid, signal) }; }
         catch (error) { signal?.throwIfAborted(); return { ...provider, abilities: [], error: { message: error instanceof Error ? error.message : "能力发现失败" } }; }
       })));
     }

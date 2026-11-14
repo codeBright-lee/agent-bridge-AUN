@@ -1,7 +1,7 @@
 import { agentAvailability } from "./agent-availability";
 import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
+import Module, { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -1022,7 +1022,11 @@ export class PluginManager {
     // 同时刷新插件内部依赖，避免升级后仍运行旧版 CDP 客户端。
     const req = createRequire(file); const resolved = req.resolve(file);
     const moduleRoot = existsSync(packagedFile) ? resolve(record.path) : dirname(file);
-    for (const cached of Object.keys(req.cache)) if (cached === resolved || cached.startsWith(`${moduleRoot}${sep}`)) delete req.cache[cached];
+    const dependencyRoot = this.packageInfo(record.id).managed ? resolve(record.path, "../..") : moduleRoot;
+    for (const cached of Object.keys(req.cache)) if (cached === resolved || cached.startsWith(`${dependencyRoot}${sep}`)) delete req.cache[cached];
+    // npm 升级可能改变依赖层级，模块缓存之外也要清除该插件独占目录的解析路径。
+    const pathCache = (Module as unknown as { _pathCache?: Record<string, string> })._pathCache;
+    if (pathCache) for (const [key, cached] of Object.entries(pathCache)) if (cached.startsWith(`${dependencyRoot}${sep}`)) delete pathCache[key];
     const mod = req(resolved); let value = mod.default ?? mod.plugin ?? mod;
     // Entries may export a ready instance, a factory, or a class. Supporting all
     // three keeps packaged plugins simple while still allowing config-free tests.

@@ -592,6 +592,42 @@ test("升级前预加载候选入口，缺少运行依赖时保留当前插件",
   }
 });
 
+for (const nested of [true, false]) test(`托管插件升级后清理旧依赖${nested ? "嵌套" : "平铺"}路径缓存`, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-upgrade-path-cache-"));
+  const stateDir = join(root, "state");
+  const pluginsDir = join(root, "plugins");
+  const name = "agent-bridge-demo";
+  const prefix = join(stateDir, "npm", name);
+  const oldPlugin = join(prefix, "node_modules", name);
+  const downloaded = join(root, "download");
+  const newPlugin = join(downloaded, "node_modules", name);
+  const writePlugin = async (directory: string, version: string, depPath: string) => {
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name, version, agentBridge: { plugin: "./plugin.json" } }));
+    await writeFile(join(directory, "plugin.json"), JSON.stringify({ id: "demo", version, entry: "index.js", apiVersion: "1", capabilities: [] }));
+    await writeFile(join(directory, "index.js"), `const dep=require(${JSON.stringify(depPath)});module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready',details:{dependency:dep.version}})};`);
+  };
+  try {
+    await writePlugin(oldPlugin, "1.0.0", "legacy-dependency");
+    const oldDependency = nested ? join(oldPlugin, "node_modules", "legacy-dependency") : join(prefix, "node_modules", "legacy-dependency");
+    await mkdir(oldDependency, { recursive: true });
+    await writeFile(join(oldDependency, "index.js"), "module.exports = {version:'旧版'};\n");
+    await writePlugin(newPlugin, "1.0.1", "legacy-dependency");
+    await mkdir(join(downloaded, "node_modules", "legacy-dependency"), { recursive: true });
+    await writeFile(join(downloaded, "node_modules", "legacy-dependency", "index.js"), "module.exports = {version:'新版'};\n");
+    const manager = new PluginManager({ pluginsDir, stateDir, publisherResolver: async () => undefined });
+    await manager.discover();
+    await manager.start("demo");
+    (manager as any).downloadPackage = async () => downloaded;
+    assert.equal((await manager.upgradePackage("demo", name, "1.0.1")).version, "1.0.1");
+    assert.equal(manager.get("demo")?.record.status, "ready");
+    const health = await manager.health("demo");
+    assert.equal("details" in health ? health.details?.dependency : undefined, "新版");
+    await manager.stop("demo");
+    await manager.logs.flush();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("通道会话隔离、续接和重启恢复", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-sessions-"));
   try {

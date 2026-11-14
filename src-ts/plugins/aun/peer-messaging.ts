@@ -158,6 +158,7 @@ export class AunPeerMessagingStore {
     const deadline = Date.now() + waitMs;
     let value = await query();
     while (waitMs && value.status === "pending" && Date.now() < deadline) {
+      if (value.response?.role === "ack") break;
       await new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); this.listeners.delete(done); resolve(); };
         const timer = setTimeout(done, Math.max(1, Math.min(deadline - Date.now(), value.expiresAt - this.now())));

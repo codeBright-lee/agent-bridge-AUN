@@ -42,12 +42,14 @@ async function waitFor(fn,label,timeout=180000,approve=false) {
 }
 function envelope(path,params,definition) {return {type:'ability',role:'call',call_id:'c-'+randomUUID(),operation_id:'op-'+randomUUID(),ability_path:path,...(definition?{definition_id:definition}:{}),params,sent_at:Date.now(),ttl:3600};}
 async function callPa(def,params,timeout=180000) {
+ const started=Date.now();
  const call=envelope(def.path,params,def.definition_id);outerOperations.add(call.operation_id);
  const sent=await client.call('message.send',{to:pa,encrypt:true,payload:call});assert.ok(['accepted','sent','delivered','duplicate'].includes(sent.status),'发送未确认');
  const raw=await waitFor(()=>received.find(r=>r.payload?.call_id===call.call_id && r.payload.role==='result'),def.path,timeout,true);
  assert.equal(raw.from??raw.envelope?.from,pa);assert.equal(raw.encrypted,true);
  for(const key of ['type','call_id','operation_id','ability_path','definition_id'])assert.equal(raw.payload[key],call[key],key);
  assert.equal(raw.payload.ok,true,JSON.stringify(raw.payload));assert.equal(raw.payload.execution_state,'completed',JSON.stringify(raw.payload));
+ report.timings??=[];report.timings.push({path:def.path,callId:call.call_id,startedAt:new Date(started).toISOString(),resultAt:new Date(raw.observedAt).toISOString(),elapsedMs:raw.observedAt-started});
  return raw.payload.result;
 }
 async function discover() {
@@ -69,14 +71,14 @@ async function main() {
   store=new sdk.AIDStore({aunPath,encryptionSeed:'evol',verifySsl:true,rootCaPath:join(aunPath,'CA/root/root.crt'),slotId:'pa-aggregate-'+randomUUID()});
   const loaded=store.load(peer);assert.ok(loaded.ok && loaded.data.aid.isPrivateKeyValid(),'devproj 身份不可用');
   client=new sdk.AUNClient(loaded.data.aid);
-  subscription=client.on('message.received',raw=>{if((raw.from??raw.envelope?.from)===pa && raw.encrypted===true && raw.payload?.type==='ability') received.push(raw);});
+  subscription=client.on('message.received',raw=>{if((raw.from??raw.envelope?.from)===pa && raw.encrypted===true && raw.payload?.type==='ability') received.push({...raw,observedAt:Date.now()});});
   await client.connect({background_sync:true,auto_reconnect:false});
   const definitions=await discover();report.paDefinitions=definitions;
   const find=path=>definitions.find(d=>d.path===path);
   const listed=await callPa(find('agent/ability/list'),{});report.discoveries=listed.providers;await save();
   for(const aid of casesForDiscovery()) {
    const p=listed.providers.find(p=>p.providerAid===aid);assert.ok(p,'缺少 Provider '+aid);assert.ok(!p.error,JSON.stringify(p));
-   assert.ok(p.abilities.some(a=>a.name && a.summary && a.params_schema && a.result_schema),'缺少真实业务契约 '+aid);
+   assert.ok(p.abilities.some(a=>a.name && a.summary && a.definition_id && a.detail_ref),'缺少真实能力摘要与契约引用 '+aid);
   }
   assert.ok(listed.providers.some(p=>p.providerAid==='dsh-linux.agentid.cn'),'缺少跨机 Provider');
   console.log(JSON.stringify({stage:'聚合发现完成',providers:listed.providers.map(p=>({aid:p.providerAid,abilities:p.abilities.map(a=>a.path),error:p.error}))}));

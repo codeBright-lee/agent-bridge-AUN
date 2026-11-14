@@ -27,6 +27,8 @@ export type AbilityEntry = {
   allowed_modes?: string[];
 };
 
+export type AbilitySummary = Omit<AbilityEntry, "params_schema" | "result_schema"> & Partial<Pick<AbilityEntry, "params_schema" | "result_schema">>;
+
 export interface RemoteAbilityOptions {
   selfAid: string;
   ecPath?: string;
@@ -59,6 +61,24 @@ export class RemoteAbilityClient {
     this.timeoutMs = options.timeoutMs && Number.isInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
     this.readAunFile = options.readAunFile;
     this.peerMessaging = options.peerMessaging;
+  }
+
+  async summarize(providerAid: string, signal?: AbortSignal): Promise<AbilitySummary[]> {
+    signal?.throwIfAborted();
+    validProvider(providerAid);
+    let index: Awaited<ReturnType<RemoteAbilityClient["readIndex"]>>;
+    try { index = await this.readIndex(providerAid, signal); }
+    catch (error) {
+      signal?.throwIfAborted();
+      if (!isNotFound(error) && (error as { code?: unknown })?.code !== "UNKNOWN_BACKEND") throw error;
+      const record = await this.discoverDevices(providerAid, signal);
+      if (record.status === "pending") throw new Error("在线能力发现尚未完成，请稍后重试");
+      return this.discoveryReplies(record).flatMap(reply => reply.capabilities
+        .map(value => summarizeEntry(value, providerAid, true)).filter((item): item is AbilitySummary => !!item));
+    }
+    const entries = index.protocol ? index.value.capabilities : index.value.abilities ?? index.value;
+    if (!Array.isArray(entries)) throw new Error(`能力索引缺少 ${index.protocol ? "capabilities" : "abilities"} 列表`);
+    return entries.map(value => summarizeEntry(value, providerAid, index.protocol)).filter((item): item is AbilitySummary => !!item);
   }
 
   async discover(providerAid: string, signal?: AbortSignal): Promise<AbilityEntry[]> {
@@ -341,6 +361,13 @@ function validateIndexEntry(value: unknown, providerAid: string, protocol: boole
   if (protocol && (typeof entry.auth_required !== "boolean" || typeof entry.require_confirm !== "boolean" || !Array.isArray(entry.effects))) return undefined;
   detailPathFor(providerAid, entry.detail_ref);
   return entry;
+}
+function summarizeEntry(value: unknown, providerAid: string, protocol: boolean): AbilitySummary | undefined {
+  const entry = validateEntry(value, false) as unknown as JsonObject | undefined ?? validateIndexEntry(value, providerAid, protocol);
+  if (!entry || !validateEntry({ ...entry, params_schema: {}, result_schema: {} }, false)) return undefined;
+  if (typeof entry.detail_ref === "string") detailPathFor(providerAid, entry.detail_ref);
+  const { params_schema, result_schema, ...summary } = entry;
+  return summary as AbilitySummary;
 }
 function mergeProtocolEntry(indexEntry: JsonObject, detail: JsonObject): AbilityEntry | undefined {
   const entry = validateEntry({
