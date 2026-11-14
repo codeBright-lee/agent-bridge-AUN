@@ -1,6 +1,6 @@
 {
   "id": "workbuddy",
-  "version": "1.1.45",
+  "version": "1.1.46-test.20261114.1",
   "type": "agent",
   "displayName": "WorkBuddy",
   "entry": "dist/src-ts/plugins/workbuddy/index.js",

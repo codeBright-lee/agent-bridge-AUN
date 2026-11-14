@@ -604,6 +604,57 @@ test("workbuddy CDP 页面已停止但没有完成标记时仍回传可见文本
   assert.ok(polls >= 2);
 });
 
+test("WorkBuddy 忽略水合骨架的忙碌标记并及时完成回复及会话恢复", async () => {
+  const skeleton = { closest: (selector: string) => selector === ".cr-message-list__hydration-skeleton-content" ? {} : null };
+  const editor = { cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  let clicks = 0;
+  const conversation = {
+    disabled: false,
+    className: "_selected_",
+    matches: () => true,
+    getAttribute: (name: string) => name === "data-conversation-id" ? "saved" : null,
+    click: () => { clicks++; },
+  };
+  const message = {
+    getAttribute: (name: string) => name === "data-message-id" ? "reply" : null,
+    querySelector: (selector: string) => selector === "[data-assistant-content]" ? { innerText: "图片已生成" } : null,
+    querySelectorAll: () => [],
+  };
+  const document = {
+    querySelectorAll: (selector: string) => selector === "[aria-busy=\"true\"]" ? [skeleton]
+      : selector === "[data-conversation-id]" ? [conversation]
+        : selector === ".cr-agent[data-message-id]" ? [message] : [],
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor
+      : selector.includes("[aria-busy=\"true\"]") ? skeleton : null,
+  };
+
+  const client = new WorkbuddyCdpClient() as any;
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document });
+  client.waitFor = async () => undefined;
+  assert.equal((await client.historyAvailability()).generating, false);
+  await client.activateConversation("saved", true);
+  assert.equal(clicks, 1);
+
+  client.readInteraction = async () => undefined;
+  client.readArtifacts = async () => [];
+  const reply = await client.waitForReply(new Set(), 3_000);
+  assert.deepEqual(reply, { text: "图片已生成" });
+});
+
+test("WorkBuddy 真实生成标记仍阻止会话恢复并等待回复", async () => {
+  const generating = { closest: () => null };
+  const editor = { cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }) };
+  const client = new WorkbuddyCdpClient() as any;
+  const document = {
+    querySelectorAll: (selector: string) => selector === "[aria-busy=\"true\"]" ? [generating] : [],
+    querySelector: (selector: string) => selector.includes("contenteditable") ? editor
+      : selector.includes("[aria-busy=\"true\"]") ? generating : null,
+  };
+  client.evaluate = async (expression: string) => runInNewContext(expression, { document });
+  assert.equal((await client.historyAvailability()).generating, true);
+  await assert.rejects(client.activateConversation("saved", true), /正在生成回复/);
+});
+
 test("WorkBuddy 隐藏正文回退读取 textContent 且排除隐藏思考区", async () => {
   const client = new WorkbuddyCdpClient() as any;
   const content = { innerText: "", textContent: "内部推理已完成 10s在线。有事直接说。", querySelectorAll: () => [{ innerText: "", textContent: "内部推理" }, { innerText: "", textContent: "已完成 10s" }] };

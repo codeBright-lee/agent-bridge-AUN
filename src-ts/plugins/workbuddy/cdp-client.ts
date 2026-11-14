@@ -44,6 +44,7 @@ export interface WorkbuddyClient {
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
+const generatingReplyScript = `Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]') || [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.closest?.('.cr-message-list__hydration-skeleton-content')))`;
 const conversationStateFunction = `(id => {
     const selectedElement = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
     const selected = selectedElement?.getAttribute('data-conversation-id') || null;
@@ -136,7 +137,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const id = conversationId.trim();
     if (!id) throw new Error("WorkBuddy 会话标识不能为空");
     const activateOrExpand = `(() => {
-      if (${preserveDraft}) { const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); editor?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]') || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话'); }
+      if (${preserveDraft}) { const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); editor?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || ${generatingReplyScript} || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话'); }
       const button = [...document.querySelectorAll('[data-conversation-id]')]
         .filter(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)})
         .map(item => item.matches('[role="button"],button') ? item : item.querySelector('[role="button"],button') || item.closest('[role="button"],button'))
@@ -185,7 +186,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     return await this.evaluate(`(() => ({
       conversationId: [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || undefined,
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
-      generating: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]')),
+      generating: ${generatingReplyScript},
       draft: (() => { const text = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return Boolean(text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim()); })(),
     }))()` ) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
   }
@@ -578,7 +579,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
             text = text.trim();
           }
           const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]'));
-          const stopped = Boolean(text) && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]');
+          const stopped = Boolean(text) && !(${generatingReplyScript});
           const reasoningLength = [...(element.querySelectorAll?.('.cr-reasoning') || [])].reduce((size, node) => size + (node.textContent || '').length, 0);
           return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId, reasoningLength };
         }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string; reasoningLength?: number }>;
