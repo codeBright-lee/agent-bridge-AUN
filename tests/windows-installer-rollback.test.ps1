@@ -6,6 +6,10 @@ $ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$toke
 if ($errors.Count) { throw ($errors | Out-String) }
 $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Restore-BridgeMigration' }, $true)
 Invoke-Expression $definition.Extent.Text
+foreach ($name in @('Read-SetupJsonFile', 'Remove-OldBridgeInstallations')) {
+    $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    Invoke-Expression $definition.Extent.Text
+}
 function Write-SetupLog { param($Message) }
 $root = Join-Path $env:TEMP ('mab-rollback-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $root | Out-Null
@@ -60,5 +64,23 @@ try {
     }
     Restore-BridgeMigration
     if ($script:elevations -ne 1 -or $script:started -ne 2) { throw '受保护任务没有提权恢复后启动。' }
-    'Windows 安装回滚重试验证通过。' 
+    # 运行真实 npm 本地安装，确认其清理额外包时不会删除回滚备份。
+    Remove-Item Function:Start-Process
+    $prefix = Join-Path $root 'npm-prefix'
+    $oldRoot = Join-Path $prefix 'node_modules\mu-agent-bridge'
+    $fixture = Join-Path $root 'candidate'
+    New-Item -ItemType Directory -Force $oldRoot, $fixture | Out-Null
+    [IO.File]::WriteAllText((Join-Path $oldRoot 'package.json'), '{"name":"mu-agent-bridge","version":"1.0.0"}')
+    [IO.File]::WriteAllText((Join-Path $fixture 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.1"}')
+    $script:OldBridgeRoots = @($oldRoot)
+    Remove-OldBridgeInstallations
+    & npm.cmd install --prefix $prefix --ignore-scripts --no-audit --no-fund --package-lock=false $fixture | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'npm 本地夹具安装失败。' }
+    if (-not (Test-Path -LiteralPath $script:BridgeMigrationBackups[0].Backup)) { throw 'npm 清理了迁移备份。' }
+    $script:BridgeMigrationNewRoot = Join-Path $prefix 'node_modules\mu-agent-daemon'
+    $script:BridgeMigrationInstalling = $true
+    $script:BridgeTask = $null
+    Restore-BridgeMigration
+    if (-not (Test-Path -LiteralPath (Join-Path $oldRoot 'package.json'))) { throw 'npm 安装后旧包不能恢复。' }
+    'Windows 安装回滚重试验证通过。'
 } finally { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $root -Recurse -Force }

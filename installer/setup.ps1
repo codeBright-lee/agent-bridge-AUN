@@ -591,14 +591,17 @@ function Remove-OldBridgeInstallations {
         if ($path -notmatch '[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)$' -or -not (Test-Path -LiteralPath $packageFile)) { throw "无法确认旧 mab 安装目录，停止清理：$path" }
         $package = Read-SetupJsonFile $packageFile
         if ($package.name -notin @('mu-agent-bridge', 'mu-agent-daemon')) { throw "旧 mab 目录包名不匹配，停止清理：$path" }
-        $backup = $path + '.migration-' + [guid]::NewGuid().ToString('N')
+        $prefix = Split-Path (Split-Path $path -Parent) -Parent
+        # npm 会清理 node_modules 内的额外目录，备份必须放在其外。
+        $backupRoot = Join-Path $prefix ('.mab-migration-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $backupRoot -ErrorAction Stop | Out-Null
+        $backup = Join-Path $backupRoot (Split-Path $path -Leaf)
         Move-Item -LiteralPath $path -Destination $backup -ErrorAction Stop
         $script:BridgeMigrationBackups += @{ Path = $path; Backup = $backup }
-        $prefix = Split-Path (Split-Path $path -Parent) -Parent
         foreach ($name in @('mab', 'mab.cmd', 'mab.ps1', 'agent-bridge', 'agent-bridge.cmd', 'agent-bridge.ps1')) {
             $shim = Join-Path $prefix $name
             if ((Test-Path -LiteralPath $shim -PathType Leaf) -and (Get-Content -LiteralPath $shim -Raw) -match 'mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js') {
-                $shimBackup = $shim + '.migration-' + [guid]::NewGuid().ToString('N')
+                $shimBackup = Join-Path $backupRoot $name
                 Move-Item -LiteralPath $shim -Destination $shimBackup -ErrorAction Stop
                 $script:BridgeMigrationBackups += @{ Path = $shim; Backup = $shimBackup }
             }
