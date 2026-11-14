@@ -1,3 +1,4 @@
+import { isDesktopAgent, isDesktopSessionCommand } from "./desktop-agents";
 import { agentAvailability } from "./agent-availability";
 import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -391,7 +392,7 @@ export class PluginManager {
           query: request => withAunPeer(request.selfAid, port => port.query(request)),
         },
         pluginStatus: (targetId) => this.plugins.get(targetId)?.record.status,
-        pluginVersion: (targetId) => this.plugins.get(targetId)?.record.version,
+        pluginVersion: (targetId) => targetId === "core" ? require(resolve(__dirname, "../../package.json")).version : this.plugins.get(targetId)?.record.version,
         managementActor,
         managementSession,
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
@@ -411,7 +412,7 @@ export class PluginManager {
             if (requestCancellation) signal = requestCancellation.signal;
             try {
             const sessionCommand = message.text.trim().match(/^\/session(?:[ \t]|$)/);
-            if (sessionCommand) {
+            if (target !== "manager" && sessionCommand) {
               if (!trustedChannel) { await abortable(message.reply("当前通道不支持历史会话切换", signal), signal); return; }
               const switchCommand = !message.attachments?.length && message.text.trim().match(/^\/session switch ([1-9]\d*)$/);
               if (!switchCommand) { await abortable(message.reply("用法：先运行 /sessions native-list <插件ID>，再运行 /session switch <number>", signal), signal); return; }
@@ -434,7 +435,7 @@ export class PluginManager {
               return;
             }
             const traceId = message.traceId || message.messageId || randomUUID();
-            if (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text)) {
+            if (target !== "manager" && (/^\/sessions(?:\s|$)/.test(message.text.trimStart()) || isDailySummaryRequest(message.text))) {
               if (!trustedChannel) throw new AgentError("当前通道不支持会话管理");
               const current = await this.sessions.current(message, target, signal);
               const result = await abortable(this.sessionManagement.command(message.text, { source: current.source, sessionId: current.logicalSessionId }), signal);
@@ -687,7 +688,7 @@ export class PluginManager {
           }
         } catch { /* AUN 状态不可用时只返回 Agent 能力 */ }
         const result: AgentAbility[] = [];
-        const agents = this.list().filter(item => item.type === "agent");
+        const agents = this.list().filter(item => item.type === "agent" && (pluginId !== "manager" || isDesktopAgent(item.id) && !item.capabilities.includes("management")));
         const agentIds = new Set(agents.map(item => item.id));
         for (const record of agents) {
           const agentConfig = await this.config(record.id);
@@ -705,8 +706,10 @@ export class PluginManager {
         await allowed();
         return result;
       },
-      callAgent: async (id, task) => {
+      callAgent: async (id, task, attachments) => {
         const { loaded } = await allowed(id);
+        if (pluginId === "manager" && !isDesktopAgent(id)) throw new AgentError("只允许本机桌面 Agent");
+        validateAttachments(attachments);
         if (typeof task !== "string" || !task.trim() || task.length > 20_000) throw new AgentError("Agent 调用内容无效");
         const target = this.plugins.get(id);
         if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready" || target.record.capabilities.includes("management") || id === pluginId) throw new AgentError("目标 Agent 不可调用");
@@ -717,7 +720,7 @@ export class PluginManager {
           ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
           : undefined;
         const signal = output?.signal ? AbortSignal.any([output.signal, cancellation!.signal]) : cancellation!.signal;
-        const response = await this.handle(id, { task, ...output, signal, ...(sessionId ? { sessionId } : {}) });
+        const response = await this.handle(id, { task, ...output, signal, ...(attachments?.length ? { attachments: [...attachments] } : {}), ...(sessionId ? { sessionId } : {}) });
         if (loaded.instance !== this.plugins.get(pluginId)?.instance) throw new AgentError("管理插件已重载");
         await allowed(id);
         return response;
@@ -742,9 +745,9 @@ export class PluginManager {
         return result;
       },
       createAunIdentity: async input => { await allowed(); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.create(input); await allowed(); return result; },
-      bindAunIdentity: async input => { await allowed(input.agentId); const target = this.plugins.get(input.agentId); if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready") throw new AgentError("只能关联已就绪的 Agent 插件"); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.bind(input); await allowed(input.agentId); return result; },
-      runSessionCommand: async command => { await allowed(); if (typeof command !== "string" || command.length > 2_000 || !/^\/sessions(?:\s|$)/.test(command.trimStart())) throw new AgentError("仅支持 /sessions 只读命令"); const result = await this.sessionManagement.command(command, { source, sessionId: logicalSessionId }); await allowed(); if (result === undefined) throw new AgentError("不支持的 /sessions 命令"); return result; },
-      summarizeToday: async () => { await allowed(); const result = await this.sessionManagement.summarizeToday({ source, sessionId: logicalSessionId }); await allowed(); return result; },
+      bindAunIdentity: async input => { const { config } = await allowed(input.agentId); if (pluginId === "manager" && (!isDesktopAgent(input.agentId) || input.aid === config.aid)) throw new AgentError("只允许绑定本机桌面，拒绝改绑管理员自身"); const target = this.plugins.get(input.agentId); if (!target?.instance || target.record.type !== "agent" || target.record.status !== "ready") throw new AgentError("只能关联已就绪的 Agent 插件"); const aun = this.plugins.get("aun")?.instance; if (!aun?.aunManagement) throw new AgentError("AUN 身份管理不可用"); const result = await aun.aunManagement.bind(input); await allowed(input.agentId); return result; },
+      runSessionCommand: async command => { await allowed(); if (typeof command !== "string" || command.length > 2_000 || !/^\/sessions(?:\s|$)/.test(command.trimStart())) throw new AgentError("仅支持 /sessions 只读命令"); if (pluginId === "manager" && !isDesktopSessionCommand(command)) throw new AgentError("只支持无模型桌面历史查询"); const config = (await allowed()).config; const allowedPlugins = pluginId === "manager" ? this.list().filter(item => item.type === "agent" && isDesktopAgent(item.id) && !item.capabilities.includes("management") && Array.isArray(config.allowedAgents) && (!config.allowedAgents.length || config.allowedAgents.includes(item.id))).map(item => item.id) : undefined; const result = await this.sessionManagement.command(command, { source, sessionId: logicalSessionId, ...(allowedPlugins ? { allowedPlugins } : {}) }); await allowed(); if (result === undefined) throw new AgentError("不支持的 /sessions 命令"); return result; },
+      summarizeToday: async () => { await allowed(); if (pluginId === "manager") throw new AgentError("管理员不使用模型总结"); const result = await this.sessionManagement.summarizeToday({ source, sessionId: logicalSessionId }); await allowed(); return result; },
     };
     Object.freeze(management);
     this.issuedManagement.set(management, issued);

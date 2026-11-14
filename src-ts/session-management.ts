@@ -1,3 +1,4 @@
+import { isDesktopSessionCommand } from "./desktop-agents";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import type { SessionHistoryActivationPage, SessionHistoryProvider, SessionHisto
 interface Grant { managerSource: string; managerSessionId: string; sources: string[]; }
 interface NativeGrant { managerSource: string; managerSessionId: string; providers: Array<{ pluginId: string; scope: string }>; }
 interface Settings { enabled: boolean; allowFrom: string[]; grants: Grant[]; nativeGrants?: NativeGrant[]; summarizer?: SessionSummaryConfig; }
-interface Context { source: string; sessionId: string; }
+interface Context { source: string; sessionId: string; allowedPlugins?: readonly string[]; }
 interface NativeRecord { pluginId: string; provider: SessionHistoryProvider; identity: object; status: string; }
 interface NativeSnapshot { context: Context; expires: number; revision: number; pluginId: string; sessions: Array<{ id: string; title: string; updatedAt?: string; pluginId: string; provider: SessionHistoryProvider; identity: object; scope: string; complete: boolean; reasons: string[] }>; }
 interface Snapshot { context: Context; expires: number; complete: boolean; revision: number; plugin?: string; sessions: Array<{ sessionId: string; source: string; agentPlugin: string; channel: string; updatedAt: string; title?: string }>; }
@@ -192,6 +193,7 @@ export class SessionManagement {
     }
   }
   async command(text: string, context: Context): Promise<string | undefined> {
+    if (context.allowedPlugins && !isDesktopSessionCommand(text)) return "不支持该查询：管理员只提供无模型桌面历史查询";
     const dailyRequest = isDailySummaryRequest(text);
     if (!dailyRequest && !/^\/sessions(?:\s|$)/.test(text.trimStart())) return undefined;
     await this.load();
@@ -203,8 +205,8 @@ export class SessionManagement {
       validateSource(context.source);
       if (!context.sessionId) throw new ManagementError("当前逻辑会话无效");
       const input = text.trim();
-      const today = input.match(/^\/sessions today(?: (qwenwork|workbuddy|doubao|chatgpt|dsh))?( --summary)?$/);
-      const recent = input.match(/^\/sessions last (\d+)h(?: (qwenwork|workbuddy|doubao|chatgpt|dsh))?( --summary)?$/i);
+      const today = input.match(/^\/sessions today(?: ([a-z][a-z0-9-]*))?( --summary)?$/);
+      const recent = input.match(/^\/sessions last (\d+)h(?: ([a-z][a-z0-9-]*))?( --summary)?$/i);
       const naturalRecent = dailyRequest ? input.match(/最近\s*(\d+)\s*(?:小时|h)/i) : undefined;
       if (naturalRecent) return await this.summarizeNativeToday(context, undefined, Boolean(this.settings.summarizer), Number(naturalRecent[1]));
       if (recent) return await this.summarizeNativeToday(context, recent[2], Boolean(recent[3]), Number(recent[1]));
@@ -331,7 +333,8 @@ export class SessionManagement {
     const configured = this.settings.summarizer?.model;
     if (hours !== undefined && (!Number.isInteger(hours) || hours < 1 || hours > 24)) throw new ManagementError("时间范围须为最近1至24小时");
     if (summarize && !this.settings.summarizer) throw new ManagementError("未配置本机只读总结模型，请先获取对话材料");
-    const plugins = onlyPlugin ? [onlyPlugin] : dailyPlugins;
+    const plugins = onlyPlugin ? [onlyPlugin] : context.allowedPlugins ? this.nativeProviders().filter(item => context.allowedPlugins!.includes(item.pluginId)).map(item => item.pluginId) : dailyPlugins;
+    if (context.allowedPlugins && !plugins.length) throw new ManagementError("没有可用的本机桌面历史接口");
     const expected = plugins.map(pluginId => {
       const current = this.currentNative(context, pluginId);
       return { ...current, scope: current.provider.scope };
@@ -431,6 +434,7 @@ export class SessionManagement {
     return `${header}\n${result.text}`;
   }
   private authorizedNative(context: Context, pluginId: string, scope?: string): void {
+    if (context.allowedPlugins && !context.allowedPlugins.includes(pluginId)) throw new ManagementError("无权读取范围外插件历史");
     if (this.allowsAllHistory(context)) return;
     const grant = this.settings.nativeGrants?.find(item => item.managerSource === context.source && item.managerSessionId === context.sessionId);
     if (!grant?.providers.some(item => item.pluginId === pluginId && (scope === undefined || item.scope === scope))) throw new ManagementError("无权读取该原生插件历史，请由本机管理员精确授权");
@@ -547,15 +551,17 @@ export class SessionManagement {
       if (!snapshotId) throw new ManagementError("续页必须携带原快照编号");
       entry = this.snapshots.has(snapshotId) ? [snapshotId, this.snapshots.get(snapshotId)!] : undefined;
       if (!entry || entry[1].context.source !== context.source || entry[1].context.sessionId !== context.sessionId || entry[1].revision !== this.revision) throw new ManagementError("清单快照无效或已过期，请重新列举");
+      if (context.allowedPlugins && entry[1].sessions.some(item => !context.allowedPlugins!.includes(item.agentPlugin))) throw new ManagementError("无权读取范围外会话，请重新列举");
       if (entry[1].plugin !== plugin) throw new ManagementError("清单快照与插件过滤条件不匹配");
     }
     else {
       const sources = this.sources(context);
       const catalog = await this.catalog(sources, plugin);
-      const archived = catalog.sessions;
+      if (plugin && context.allowedPlugins && !context.allowedPlugins.includes(plugin)) throw new ManagementError("无权读取范围外插件历史");
+      const archived = catalog.sessions.filter(item => !context.allowedPlugins || context.allowedPlugins.includes(item.agentPlugin));
       const known = new Set(archived.map(item => item.sessionId));
       const bound = (await this.bindings?.list() ?? []).filter(item => (!sources || sources.includes(item.source)) && (!plugin || item.agentPlugin === plugin) && !known.has(item.logicalSessionId)).map(item => ({ sessionId: item.logicalSessionId, source: item.source, agentPlugin: item.agentPlugin, channel: JSON.parse(item.source)[0] as string, updatedAt: item.updatedAt }));
-      const sessions = [...archived, ...bound].filter(item => item.sessionId !== context.sessionId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
+      const sessions = [...archived, ...bound].filter(item => item.sessionId !== context.sessionId && (!context.allowedPlugins || context.allowedPlugins.includes(item.agentPlugin))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
       this.checkRevision(revision);
       const key = randomUUID().replace(/-/g, "").slice(0, 12);
       entry = [key, { context: { ...context }, expires: now + 5 * 60_000, complete: catalog.complete, revision, plugin, sessions }];
@@ -568,7 +574,7 @@ export class SessionManagement {
     if (!Number.isSafeInteger(currentPage) || (currentPage - 1) * 50 >= Math.max(snapshot.sessions.length, 1)) throw new ManagementError("清单页码无效");
     const lines = snapshot.sessions.slice((currentPage - 1) * 50, currentPage * 50).map((item, index) => `${key}.${(currentPage - 1) * 50 + index + 1} ${item.sessionId} ${item.agentPlugin} ${item.channel} ${item.updatedAt}${item.title ? ` ${item.title}` : ""}${this.bindings?.isBusy(item.source) ? " 正在运行，仅包含已完成记录" : ""}`);
     this.audit("会话列举", { actor: context.source, count: lines.length, status: "ok" });
-    return [...lines, `第${currentPage}页，共${snapshot.sessions.length}个会话${snapshot.complete ? "" : "；目录不完整，仅列保留记录"}；编号5分钟有效；只读总结目标：${this.settings.summarizer?.model ?? "未配置"}；快照: ${key}${snapshot.sessions.length > currentPage * 50 ? `；下一页：/sessions list${snapshot.plugin ? ` ${snapshot.plugin}` : ""} --page ${currentPage + 1} --snapshot ${key}` : ""}`].join("\n");
+    return [...lines, `第${currentPage}页，共${snapshot.sessions.length}个会话${snapshot.complete ? "" : "；目录不完整，仅列保留记录"}；编号5分钟有效；${context.allowedPlugins ? "管理层不使用模型" : `只读总结目标：${this.settings.summarizer?.model ?? "未配置"}`}；快照: ${key}${snapshot.sessions.length > currentPage * 50 ? `；下一页：/sessions list${snapshot.plugin ? ` ${snapshot.plugin}` : ""} --page ${currentPage + 1} --snapshot ${key}` : ""}`].join("\n");
   }
   private resolve(ref: string, context: Context) {
     const match = ref.match(/^([a-f0-9]{12})\.([1-9]\d*)$/);
@@ -576,7 +582,7 @@ export class SessionManagement {
     if (!snapshot || snapshot.revision !== this.revision || snapshot.expires < Date.now() || snapshot.context.source !== context.source || snapshot.context.sessionId !== context.sessionId) throw new ManagementError("编号无效或已过期，请重新执行 /sessions list");
     const session = snapshot.sessions[Number(match![2]) - 1];
     const sources = this.sources(context);
-    if (!session || (sources && !sources.includes(session.source)) || session.sessionId === context.sessionId) throw new ManagementError("无权读取所选会话，请重新列举");
+    if (!session || context.allowedPlugins && !context.allowedPlugins.includes(session.agentPlugin) || (sources && !sources.includes(session.source)) || session.sessionId === context.sessionId) throw new ManagementError("无权读取所选会话，请重新列举");
     return session;
   }
   private validate(value: unknown, previousKey?: string, previousEndpoint?: string): Settings {
