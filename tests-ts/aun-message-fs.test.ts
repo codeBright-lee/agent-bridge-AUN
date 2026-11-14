@@ -15,7 +15,7 @@ async function fixture(run: (state: any) => Promise<void>, aids = [local], agent
   const root = await mkdtemp(join(tmpdir(), "aun-message-fs-"));
   const routes = new Map<string, any>();
   const handlers = new Map<string, (value: unknown) => Promise<void>>();
-  const state = { calls: [] as any[], sent: [] as any[], chats: [] as any[], publicText: "公开说明", privateRead: "本机私有说明", signed: true, type: "agent", nodeSize: Buffer.byteLength("本机私有说明"), readError: undefined as Error | undefined, readPending: false, actor: "local" as "local" | undefined };
+  const state = { calls: [] as any[], resolutions: [] as any[], localDraft: false, sent: [] as any[], chats: [] as any[], publicText: "公开说明", privateRead: "本机私有说明", signed: true, type: "agent", nodeSize: Buffer.byteLength("本机私有说明"), readError: undefined as Error | undefined, readPending: false, actor: "local" as "local" | undefined };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     assert.equal(new URL(String(input)).hostname, remote);
@@ -26,7 +26,10 @@ async function fixture(run: (state: any) => Promise<void>, aids = [local], agent
     AIDStore: class {
       list() { return { ok: true, data: { identities: aids.map(aid => ({ aid })) } }; }
       load(aid: string) { return { ok: true, data: { aid } }; }
-      async resolve(aid: string) { return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: ${state.type}\n---\n说明`, verification: { status: state.signed ? "verified" : "unverified" } } } }; }
+      async resolve(aid: string, options?: { forceRefresh?: boolean }) {
+        state.resolutions.push({ aid, options });
+        return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: ${state.type}\n---\n说明`, verification: { status: state.signed && (!state.localDraft || options?.forceRefresh) ? "verified" : "unverified" } } } };
+      }
       close() {}
     },
     AUNClient: class {
@@ -166,6 +169,18 @@ test("FS 未验证的远端类型明确拒绝且不读取 SDK", async () => {
     assert.equal(result.statusCode, 400);
     assert.equal(result.body.data.code, "UNKNOWN_BACKEND");
     assert.equal(state.calls.length, 0);
+  });
+});
+
+test("宿主 AUN reader 遇到本地草稿时读取签名资料，避免能力发现退回广播等待", async () => {
+  await fixture(async ({ plugin, state }) => {
+    state.localDraft = true;
+    assert.equal(await plugin.readAunFile(local, "/.well-known/ability/index.json", { sourceAid: local }), state.privateRead);
+    assert.ok(state.resolutions.some((item: any) => item.aid === local && item.options?.forceRefresh === true));
+    assert.equal(state.calls.filter((call: any) => call.method === "readBytes").length, 1);
+    state.signed = false;
+    await assert.rejects(plugin.readAunFile(local, "/.well-known/ability/index.json", { sourceAid: local }), (error: any) => error.code === "UNKNOWN_BACKEND");
+    assert.equal(state.calls.filter((call: any) => call.method === "readBytes").length, 1);
   });
 });
 

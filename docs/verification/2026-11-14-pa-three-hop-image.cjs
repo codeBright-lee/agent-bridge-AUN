@@ -1,16 +1,24 @@
 // 真实 devproj 自然语言调用 PA，再由 PA 调用 WorkBuddy 生成一张图片；仅批准带本轮标记的调用。
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const { existsSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { join, dirname, resolve } = require('node:path');
 const { homedir } = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
-const [aunRoot, output] = process.argv.slice(2);
+const [aunRoot, output, mode] = process.argv.slice(2);
 assert.ok(aunRoot && output, '需要 AUN 包目录和验收结果路径');
+assert.ok(mode === undefined || mode === '--resume', '只支持 --resume 复核已收到的原附件');
 const root = resolve(aunRoot), peer = 'devproj.agentid.cn', pa = 'pa246.agentid.cn', provider = 'workbuddy246.agentid.cn';
 const base = process.env.PA_TEST_BASE || 'http://127.0.0.1:36107';
-const marker = `PA_IMAGE_SPEED_${Date.now()}`, thread = `pa-image-speed-${randomUUID()}`;
-const report = { startedAt: new Date().toISOString(), peer, pa, provider, marker, thread, mocked: false, approvals: [], replies: [], downloads: [], ok: false };
+const report = mode === '--resume' ? JSON.parse(readFileSync(output, 'utf8')) : { startedAt: new Date().toISOString(), peer, pa, provider, marker: `PA_IMAGE_SPEED_${Date.now()}`, thread: `pa-image-speed-${randomUUID()}`, mocked: false, approvals: [], replies: [], downloads: [], ok: false };
+assert.equal(report.peer, peer); assert.equal(report.pa, pa); assert.equal(report.provider, provider);
+const { marker, thread } = report;
+if (mode === '--resume') {
+  assert.ok(report.replies.some(r => r.encrypted && r.payload.type === 'image' && r.payload.thread_id === thread), '原记录没有对应会话的加密图片回包，不能恢复');
+  report.initialVerificationError ??= report.error;
+  delete report.error;
+  report.resumedAt = new Date().toISOString();
+}
 const confirmations = [], approved = new Set();
 let store, client, subscription, receivedAt;
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -43,21 +51,27 @@ async function approve() {
     console.log(JSON.stringify({ stage: '收到 PA 回包', type: raw.payload.type, elapsedMs: receivedAt - report.sentAt }));
   });
   await client.connect({ background_sync: true, auto_reconnect: false });
+  if (mode !== '--resume') {
   const task = `请先查看聚合 Ability 目录，选 WorkBuddy（${provider}）的 agent/image/generate，并按精确契约实际调用。任务：真正生成一张白色背景、中央蓝色圆形的 PNG 图片，文件名包含 ${marker}，直接交付图片。只生成一次。不要使用普通聊天、agents_call 或 coordination_dispatch。若 pending，查询原 requestId；不要重发。最终将实际图片附件返回。`;
   report.sentAt = Date.now(); report.task = task;
   const sent = await client.call('message.send', { to: pa, encrypt: true, payload: { type: 'text', text: task, thread_id: thread } });
   assert.ok(['accepted', 'sent', 'delivered', 'duplicate'].includes(sent.status), '消息未确认投递'); await save();
+  }
   const until = Date.now() + 15 * 60000;
   const { parseAunAttachment, downloadAunAttachments } = require(join(root, 'dist/src-ts/plugins/aun/attachments.js'));
   while (Date.now() < until) {
-    await approve();
+    if (mode !== '--resume') await approve();
     const images = report.replies.filter(r => r.payload.type === 'image');
     if (images.length) {
-      const refs = images.map(r => parseAunAttachment(r.payload));
+      const refs = images.flatMap(r => {
+        assert.ok(Array.isArray(r.payload.attachments) && r.payload.attachments.length, '图片消息缺少附件列表');
+        return r.payload.attachments.map(parseAunAttachment);
+      });
       const downloaded = await downloadAunAttachments(client, refs);
       report.downloads = downloaded.map((item, i) => {
         assert.ok(item.contentType.startsWith('image/')); assert.equal(item.data.length, refs[i].sizeBytes);
         const sha256 = createHash('sha256').update(item.data).digest('hex'); assert.equal(sha256, refs[i].sha256);
+        assert.ok(Buffer.from(item.data).subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), '附件不是实际 PNG 图片');
         return { filename: item.filename, contentType: item.contentType, size: item.data.length, sha256, ownerAid: refs[i].ownerAid };
       });
       report.imageReceivedAt = images[0].receivedAt; report.imageElapsedMs = report.imageReceivedAt - report.sentAt;

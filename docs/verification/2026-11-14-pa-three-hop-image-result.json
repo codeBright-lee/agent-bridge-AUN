@@ -1,0 +1,95 @@
+{
+  "startedAt": "2026-11-14T10:01:50.075Z",
+  "peer": "devproj.agentid.cn",
+  "pa": "pa246.agentid.cn",
+  "provider": "workbuddy246.agentid.cn",
+  "marker": "PA_IMAGE_SPEED_1794650510075",
+  "thread": "pa-image-speed-dcb380a4-f787-4aec-b3f1-3d7321c6fcd0",
+  "mocked": false,
+  "approvals": [
+    {
+      "callId": "c-0f27ffd0-a9e9-43eb-a3ff-586dd1493dd8",
+      "operationId": "op-4fd27c94-a32e-4d66-ad8f-bce8c8c16d7c",
+      "createdAt": 1794650666820,
+      "approvedAt": 1794650667809,
+      "resultAt": 1794650696261,
+      "state": "succeeded",
+      "result": {
+        "execution_state": "completed",
+        "ok": true,
+        "result": {
+          "attachments": [
+            {
+              "content_type": "image/png",
+              "filename": "PA_IMAGE_SPEED_1794650510075.png",
+              "object_key": "shared/7abb885a-496b-47fd-83cc-5dc15402dea1/PA_IMAGE_SPEED_1794650510075.png",
+              "owner_aid": "workbuddy246.agentid.cn",
+              "sha256": "032b018ae56ff73e48b4e303abeec2af2ec4608585d4e7121b4eeb43ccc076be",
+              "size_bytes": 26078
+            }
+          ],
+          "sessionId": "db493043-452a-406c-a1ef-6e1a7292a8c7",
+          "text": "图已生成：1024×1024 PNG，纯白背景，中央蓝色（RGB 0,102,204）实心圆形，边缘抗锯齿处理。文件：\nPA_IMAGE_SPEED_1794650510075.png，已在上方交付预览。"
+        },
+        "role": "result",
+        "type": "ability",
+        "call_id": "c-0f27ffd0-a9e9-43eb-a3ff-586dd1493dd8",
+        "operation_id": "op-4fd27c94-a32e-4d66-ad8f-bce8c8c16d7c",
+        "ability_path": "agent/image/generate",
+        "definition_id": "3b45c87702caaa0d6c5e43744b9b6055bad0c41e54f1b5c845c929316f9716a5"
+      }
+    }
+  ],
+  "replies": [
+    {
+      "receivedAt": 1794650761142,
+      "encrypted": true,
+      "payload": {
+        "attachments": [
+          {
+            "content_type": "image/png",
+            "filename": "PA_IMAGE_SPEED_1794650510075.png",
+            "object_key": "shared/7933f933-3050-4375-b618-d71d4f1cacfa/PA_IMAGE_SPEED_1794650510075.png",
+            "owner_aid": "pa246.agentid.cn",
+            "sha256": "032b018ae56ff73e48b4e303abeec2af2ec4608585d4e7121b4eeb43ccc076be",
+            "size_bytes": 26078
+          }
+        ],
+        "ref_message_id": "m-d302e5c231bb48c08625d69780c53a86",
+        "thread_id": "pa-image-speed-dcb380a4-f787-4aec-b3f1-3d7321c6fcd0",
+        "type": "image"
+      }
+    },
+    {
+      "receivedAt": 1794650761176,
+      "encrypted": true,
+      "payload": {
+        "format": "markdown",
+        "ref_message_id": "m-d302e5c231bb48c08625d69780c53a86",
+        "text": "图片已生成并交付。\n\nWorkBuddy（workbuddy246.agentid.cn）通过 `agent/image/generate` 完成了调用，结果：\n\n- **文件名**：PA_IMAGE_SPEED_1794650510075.png\n- **规格**：1024×1024 PNG，纯白背景，中央蓝色（RGB 0,102,204）实心圆形，边缘抗锯齿\n- **大小**：26,078 字节\n- **SHA256**：`032b018ae56ff73e48b4e303abeec2af2ec4608585d4e7121b4eeb43ccc076be`\n\n附件已由桥接层收集，随本回复回传。\n附件下载链接：\nhttps://pa246.agentid.cn/shared/7933f933-3050-4375-b618-d71d4f1cacfa/PA_IMAGE_SPEED_1794650510075.png",
+        "thread_id": "pa-image-speed-dcb380a4-f787-4aec-b3f1-3d7321c6fcd0",
+        "type": "text"
+      }
+    }
+  ],
+  "downloads": [
+    {
+      "filename": "PA_IMAGE_SPEED_1794650510075.png",
+      "contentType": "image/png",
+      "size": 26078,
+      "sha256": "032b018ae56ff73e48b4e303abeec2af2ec4608585d4e7121b4eeb43ccc076be",
+      "ownerAid": "pa246.agentid.cn"
+    }
+  ],
+  "ok": true,
+  "sentAt": 1794650510973,
+  "task": "请先查看聚合 Ability 目录，选 WorkBuddy（workbuddy246.agentid.cn）的 agent/image/generate，并按精确契约实际调用。任务：真正生成一张白色背景、中央蓝色圆形的 PNG 图片，文件名包含 PA_IMAGE_SPEED_1794650510075，直接交付图片。只生成一次。不要使用普通聊天、agents_call 或 coordination_dispatch。若 pending，查询原 requestId；不要重发。最终将实际图片附件返回。",
+  "finishedAt": "2026-11-14T10:12:51.628Z",
+  "initialVerificationError": {
+    "message": "附件文件名无效"
+  },
+  "resumedAt": "2026-11-14T10:12:49.453Z",
+  "imageReceivedAt": 1794650761142,
+  "imageElapsedMs": 250169,
+  "downloadCompletedAt": 1794651171607
+}
