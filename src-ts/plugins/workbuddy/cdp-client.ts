@@ -485,12 +485,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     let firstCdpError: unknown;
     let lastCdpError: unknown;
     let conversationStateUnknown = false;
-    let progressError: AgentOperationError | undefined;
-    let progressTask: Promise<void> | undefined;
     const timeoutError = () => new AgentOperationError("WORKBUDDY_REPLY_TIMEOUT", "等待 WorkBuddy 回复", new Error(`已等待 ${Math.round((Date.now() - started) / 1000)} 秒，未读取到可确认完成的回复${conversationStateUnknown ? `；WorkBuddy 桌面会话状态未知（CDP 端口 ${this.port}），未读取其他会话数据` : ""}${firstCdpError ? `；首次 CDP 故障（端口 ${this.port}）：${errorDetails(firstCdpError)}` : ""}${lastCdpError && lastCdpError !== firstCdpError ? `；最后恢复失败：${errorDetails(lastCdpError)}` : ""}；桌面任务未被停止，请勿重复提交`));
     const read = async <T>(operation: () => Promise<T>): Promise<T> => {
       for (;;) {
-        if (progressError) throw progressError;
         try {
           if (initialReadError) { const error = initialReadError; initialReadError = undefined; throw error; }
           return await operation();
@@ -530,13 +527,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const previousText = new Map<string, string>();
     const stablePolls = new Map<string, number>();
     const forwarded = new Set<string>();
-    let progressText = "";
-    const progressTimer = onMessage ? setInterval(() => {
-      if (signal?.aborted || progressTask || progressError || Date.now() >= deadline) return;
-      progressTask = Promise.resolve().then(() => onMessage!(`WorkBuddy 已等待 ${Math.floor((Date.now() - started) / 1000)} 秒，${conversationStateUnknown ? "桌面会话状态未知，正在等待页面恢复并核验原任务" : "尚未读取到可确认完成的回复，继续等待原任务"}；本次上限 ${Math.round(timeoutMs / 1000)} 秒。`))
-        .catch(error => { progressError = new AgentOperationError("WORKBUDDY_PROGRESS_SEND_FAILED", "向原通道发送 WorkBuddy 进度", error); })
-        .finally(() => { progressTask = undefined; });
-    }, 30_000) : undefined;
+    let progressSignature = "";
     try {
       while (Date.now() < (signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline)) {
         this.replyDeadline = signal?.aborted ? started + WORKBUDDY_MAX_WAIT_MS : deadline;
@@ -588,8 +579,9 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           }
           const finished = Boolean(element.querySelector('[data-testid="conversation-finished-footer"]'));
           const stopped = Boolean(text) && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]');
-          return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId };
-        }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string }>;
+          const reasoningLength = [...(element.querySelectorAll?.('.cr-reasoning') || [])].reduce((size, node) => size + (node.textContent || '').length, 0);
+          return { id: element.getAttribute('data-message-id'), text, finished: finished, stopped: stopped, conversationId, reasoningLength };
+        }))`)))) as Array<{ id: string | null; text?: string; finished: boolean; stopped?: boolean; conversationId?: string; reasoningLength?: number }>;
         const currentId = current.find(item => item.conversationId)?.conversationId;
         if (originalConversationId && currentId && currentId !== originalConversationId) {
           conversationStateUnknown = true;
@@ -611,9 +603,10 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
           previousText.set(id, text);
           stablePolls.set(id, count);
         }
-        const currentProgress = candidates.map(item => item.text?.trim() ?? "").filter(Boolean).join("\n\n");
-        if (currentProgress && currentProgress !== progressText) {
-          progressText = currentProgress;
+        // 仅本轮真实正文或内部思考流的变化延长等待；空轮询和等待时长不能续命。
+        const currentProgress = JSON.stringify(candidates.map(item => [item.id, item.text?.trim() ?? "", item.reasoningLength ?? 0]));
+        if (candidates.length && currentProgress !== progressSignature) {
+          progressSignature = currentProgress;
           deadline = Date.now() + timeoutMs;
         }
         if (interaction) {
@@ -654,10 +647,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       }
       throw timeoutError();
     } finally {
-      clearInterval(progressTimer);
-      await progressTask;
       this.replyDeadline = undefined;
-      if (progressError) throw progressError;
     }
   }
   private async readInteraction(expectedConversationId?: string | null): Promise<WorkbuddyInteraction | undefined> {

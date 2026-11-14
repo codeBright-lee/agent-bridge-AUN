@@ -15,6 +15,7 @@ const thread = "thread-1794473502577-6332-0e1d", secondThread = "thread-17944735
 async function fixture(agentPlugin = "workbuddy") {
   const root = await mkdtemp(join(tmpdir(), "aun-thread-contract-")), sessions = new ChannelSessions(join(root, "host"));
   const sent: Array<Record<string, any>> = [], calls: Array<{ text: string; sessionId: string; threadId?: string }> = [];
+  const notified: Array<{ method: string; params: Record<string, unknown> }> = [];
   const commands: Array<{ text: string; threadId?: string }> = [];
   const routes = new Map<string, any>();
   let receive!: (raw: unknown) => Promise<void>, currentOwner = owner;
@@ -32,6 +33,7 @@ async function fixture(agentPlugin = "workbuddy") {
     on(event: string, callback: (raw: unknown) => void) { if (event === "message.received") receive = raw => receiveAunMessage(plugin, callback, raw); return { unsubscribe() {} }; }
     async connect() {} async close() {}
     async call(_method: string, params: Record<string, any>) { sent.push(params); return { status: "delivered", message_id: randomUUID() }; }
+    async notify(method: string, params: Record<string, unknown>) { notified.push({ method, params }); }
   } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {
     if (agentPlugin === "personal-assistant") {
@@ -64,7 +66,7 @@ async function fixture(agentPlugin = "workbuddy") {
     const id = payload.id || randomUUID(); await raw({ ...payload, id }, overrides);
     return sent.filter(s => s.payload?.id === id).at(-1)?.payload;
   };
-  return { root, sessions, calls, commands, sent, plugin, raw, request,
+  return { root, sessions, calls, commands, sent, notified, plugin, raw, request,
     token: async () => (await request({ type: "menu.token.request" })).data.menu_token as string,
     cli: (argv: string[]) => runPluginCommand("aun", ["thread", ...argv, "--json"], port),
     execute(fn: (text: string) => Promise<void>) { execute = fn; },
@@ -124,8 +126,8 @@ test("AUN Android 合同：运行中删除、排队取消、迟到回复和跨�
     const token = await f.token();
     const running = f.raw({ type: "text", text: "长任务", thread_id: thread }); await waiting;
     const queued = f.raw({ type: "text", text: "旧排队", thread_id: thread });
-    for (let i = 0; i < 100 && !f.sent.some(s => s.payload?.subtype === "task.queued"); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(f.sent.some(s => s.payload?.subtype === "task.queued"));
+    for (let i = 0; i < 100 && !f.notified.some(s => s.params.status === "queued"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.notified.some(s => s.method === "event/app.task.status" && s.params.status === "queued"));
     const cli = await f.cli(["delete", thread]); assert.notEqual(cli.exitCode, 0); assert.match(cli.stdout + cli.stderr, /TOPIC_BUSY|话题正在处理/);
     const deleted = await f.request(action(token, "delete", {}, "delete-request")); assert.deepEqual(deleted.data, { deleted: true });
     await Promise.all([running, queued]);

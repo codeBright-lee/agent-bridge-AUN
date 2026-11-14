@@ -1,10 +1,41 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { AunDownloadUrlError, downloadAunAttachment, downloadAunAttachments, parseAunAttachment, uploadAunAttachments } from "../src-ts/plugins/aun/attachments";
+import { AunDownloadUrlError, downloadAunAttachment, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments } from "../src-ts/plugins/aun/attachments";
 
 const data = new Uint8Array([1, 2, 3]);
 const sha256 = createHash("sha256").update(data).digest("hex");
+
+test("AUN GIF 图片也只交付文件路径，混合附件中的普通文件保持原样", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-model-images-"));
+  const gif = { kind: "file" as const, filename: "校园里的三个小学生".repeat(20) + ".gif", contentType: "image/gif", data: new Uint8Array([71, 73, 70, 56, 57, 97]) };
+  const file = { kind: "file" as const, filename: "说明.txt", contentType: "text/plain", data };
+  try {
+    const result = await prepareAunModelInput("请阅读", [gif, file], root);
+    assert.deepEqual(result.attachments, [file]);
+    const match = /：(".*")$/.exec(result.text);
+    assert.ok(match);
+    assert.deepEqual(await readFile(JSON.parse(match[1])), Buffer.from(gif.data));
+    assert.ok(result.text.includes(gif.filename), "原文件名保留在文字说明中，落盘名不受原文件名长度影响");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 图片落盘失败或请求取消时拒绝模型输入，不回退到内联图片", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-model-images-failure-"));
+  const blocked = join(root, "已有文件");
+  const image = { kind: "image" as const, filename: "原图.png", contentType: "image/png", data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) };
+  try {
+    await writeFile(blocked, "保持原样");
+    await assert.rejects(prepareAunModelInput("请看图", [image], blocked));
+    assert.equal(await readFile(blocked, "utf8"), "保持原样");
+    const controller = new AbortController();
+    controller.abort(new Error("本轮已取消"));
+    await assert.rejects(prepareAunModelInput("请看图", [image], root, controller.signal), /本轮已取消/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("AUN 空 MIME 文件引用使用存储类型或通用二进制类型", async () => {
   const ref = parseAunAttachment({ owner_aid: "peer.agentid.cn", object_key: "shared/a.txt", filename: "报告.txt", content_type: "" });

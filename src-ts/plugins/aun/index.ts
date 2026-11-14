@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { X509Certificate, randomUUID } from "node:crypto";
+import { createHash, X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -13,7 +13,7 @@ import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth,
 import type { PluginManifest } from "../../plugin-manifest";
 import type { runEc } from "./evolcore";
 import { DuplicateTracker, normalizeAunMessage, type NormalizedAunMessage } from "./messages";
-import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, uploadAunAttachments, type AunStorage } from "./attachments";
+import { AunDownloadUrlError, downloadAunAttachments, parseAunAttachment, prepareAunModelInput, uploadAunAttachments, type AunStorage } from "./attachments";
 import { abilityDefinitionId, publishAbilityCatalog, type AbilityPublicationLedger } from "./ability-publication";
 import { abilityFailureResult, isAbilityMessage, parseAbilityEnvelope } from "./ability-operations";
 import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry } from "./ability-operation-store";
@@ -1984,37 +1984,10 @@ export class AunPlugin implements Plugin {
     const cancellation = personal ? this.queueCancellations.get(sourceKey) ?? new AbortController() : undefined;
     if (cancellation) this.queueCancellations.set(sourceKey, cancellation);
     const executionSignal = lease ? AbortSignal.any([lease.signal, ...(cancellation ? [cancellation.signal] : [])]) : cancellation?.signal;
-    const queuedAt = Date.now();
-    const notices = new Set<Promise<void>>();
-    let queueTimer: ReturnType<typeof setInterval> | undefined;
-    const reportQueue = (started = false) => {
-      if (executionSignal?.aborted) return;
-      if (!started && notices.size) return;
-      const elapsedSeconds = Math.floor((Date.now() - queuedAt) / 1000);
-      const stage = started ? "结束会话排队" : "等待同会话前序任务";
-      const text = started ? `本条消息已结束会话排队，开始处理（排队 ${elapsedSeconds} 秒）。`
-        : elapsedSeconds === 0 ? "消息已排队：当前会话仍有任务未完成，本条将按接收顺序处理。"
-        : `本条消息仍在排队，已等待 ${elapsedSeconds} 秒；尚未转交 Agent，前序任务完成后自动处理。`;
-      const payload = {
-        type: "notice", subtype: started ? "task.dequeued" : "task.queued", severity: "info", text,
-        task_id: message.messageId || inboundId, sent_at: Date.now(),
-        ...(message.threadId ? { thread_id: message.threadId } : {}),
-        ...(message.messageId ? { ref_message_id: message.messageId } : {}),
-      };
-      this.context?.logger.info("AUN 会话排队状态", { traceId: message.messageId || inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "", agentPlugin, stage, elapsedSeconds });
-      // 通知不占执行队列；notice 不会被对端作为普通任务自动互答。
-      const notice = this.callAunWithRecovery(aid, { to: message.peerId, payload, encrypt: true })
-        .then(() => undefined)
-        .catch(error => this.context?.logger.warn("AUN 排队通知发送失败", { aid, peer: message.peerId, traceId: message.messageId || inboundId, stage, error: safeError(errorDetails(error)) }))
-        .finally(() => { notices.delete(notice); });
-      notices.add(notice);
-    };
     const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal).then(async () => {
-      clearInterval(queueTimer);
       executionSignal?.throwIfAborted();
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       executionSignal?.throwIfAborted();
-      if (pending) reportQueue(true);
       const isPrivate = !raw?.group_id && !raw?.group_aid && raw?.chat_type !== "group" && !envelope?.group_id && !envelope?.group_aid && envelope?.chat_type !== "group" && aidPattern.test(message.peerId);
       const activeSourceKey = topic ? JSON.stringify([aid, message.peerId, topic.sessionId]) : sourceKey;
       if (isPrivate) this.activeRuntimeSources.add(activeSourceKey);
@@ -2023,22 +1996,17 @@ export class AunPlugin implements Plugin {
     });
     this.pendingMessages.set(sourceKey, current);
     if (topic) this.pendingThreadSessions.set(sourceKey, topic.sessionId);
-    if (pending) {
-      reportQueue();
-      queueTimer = setInterval(reportQueue, 60_000);
-      queueTimer.unref();
-    }
+    // 排队状态走在线事件，不发送会触发对端模型回合的会话消息。
+    if (pending && !executionSignal?.aborted) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
     try { await current; }
     catch (error) { if (!executionSignal?.aborted) throw error; }
     finally {
       lease?.finish();
-      clearInterval(queueTimer);
       if (this.pendingMessages.get(sourceKey) === current) {
         this.pendingMessages.delete(sourceKey);
         this.pendingThreadSessions.delete(sourceKey);
         if (this.queueCancellations.get(sourceKey) === cancellation) this.queueCancellations.delete(sourceKey);
       }
-      await Promise.allSettled(notices);
     }
   }
 
@@ -2358,6 +2326,7 @@ export class AunPlugin implements Plugin {
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client;
     let attachments = [] as import("../../agent").AgentAttachment[];
+    let modelText = message.text;
     let uploadedItems: readonly import("../../agent").AgentAttachment[] | undefined;
     let uploadedRefs: Array<Record<string, unknown>> | undefined;
     if (this.context?.pluginStatus(agentPlugin) !== "ready") {
@@ -2371,16 +2340,20 @@ export class AunPlugin implements Plugin {
       if (message.attachments?.length) {
         if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
         attachments = await abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
+        const source = createHash("sha256").update(JSON.stringify([aid, message.peerId, topic?.sessionId ?? message.threadId ?? ""])).digest("hex");
+        const prepared = await prepareAunModelInput(modelText, attachments, join(this.context!.dataDir, "received-images", source), signal);
+        modelText = prepared.text;
+        attachments = prepared.attachments;
       }
     } catch (error) {
       if (signal?.aborted) return;
-      this.context?.logger.warn("AUN 附件下载失败", { ...trace, stage: "下载入站附件", error: safeError(errorDetails(error)), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
-      try { await this.sendText(aid, message.peerId, `附件接收失败：下载入站附件失败：${safeError(errorDetails(error))}`, message.threadId); } catch { /* 尽力反馈 */ }
+      this.context?.logger.warn("AUN 附件接收失败", { ...trace, stage: "下载并保存入站附件", error: safeError(errorDetails(error)), ...(error instanceof AunDownloadUrlError ? { downloadUrl: error.diagnostic } : {}) });
+      try { await this.sendText(aid, message.peerId, `附件接收失败：下载或保存入站附件失败：${safeError(errorDetails(error))}`, message.threadId); } catch { /* 尽力反馈 */ }
       return;
     }
     const messageSignal = signal;
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: message.text, threadId: topic?.runtimeThreadId ?? message.threadId,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: modelText, threadId: topic?.runtimeThreadId ?? message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {
@@ -2467,21 +2440,7 @@ export class AunPlugin implements Plugin {
     const taskId = message.messageId || inboundId;
     const notifyStatus = (status: "started" | "progress" | "completed" | "error", text?: string) => {
       if (messageSignal?.aborted && topic) return;
-      if (!client?.notify) return;
-      const params = {
-        type: "task.status", status, task_id: taskId, session_id: taskId,
-        severity: status === "error" ? "error" : "info", initiator: message.peerId,
-        ...(text ? { text } : {}),
-        ...(message.threadId ? { thread_id: message.threadId } : {}),
-        ...(message.messageId ? { ref_message_id: message.messageId } : {}),
-      };
-      // 在线状态尽力发送；不等待通知完成，避免阻塞桌面任务与最终回传。
-      try {
-        void client.notify("event/app.task.status", params, { to: message.peerId, ttlMs: 60_000 })
-          .catch(error => this.context?.logger.warn("AUN 任务状态通知失败", { ...trace, status, error: safeError(error) }));
-      } catch (error) {
-        this.context?.logger.warn("AUN 任务状态通知失败", { ...trace, status, error: safeError(error) });
-      }
+      this.notifyTaskStatus(aid, message, taskId, status, text);
     };
     notifyStatus("started");
     const progressTimer = setInterval(() => notifyStatus("progress"), 15_000);
@@ -2496,7 +2455,7 @@ export class AunPlugin implements Plugin {
       if (signal?.aborted) { failed = true; failureText = "个人助理请求已停止"; return; }
       failed = true;
       this.context?.logger.warn("AUN 消息处理失败", { ...trace, stage: deliveryFailed ? "回传回复" : "执行 Agent 任务", error: safeError(errorDetails(error)) });
-      const action = deliveryFailed ? "回复回传失败" : attachments.length > 0 ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
+      const action = deliveryFailed ? "回复回传失败" : message.attachments?.length ? "附件处理失败" : newSessionCommand.test(message.text.trim()) ? "新建会话失败" : "消息处理失败";
       failureText ??= `${action}：${safeError(errorDetails(error))}`;
       if (!deliveryFailed) {
         try { await channelMessage.reply(failureText); }
@@ -2506,6 +2465,22 @@ export class AunPlugin implements Plugin {
       clearInterval(progressTimer);
       notifyStatus(failed || deliveryFailed ? "error" : "completed", failureText);
     }
+  }
+
+  private notifyTaskStatus(aid: string, message: NormalizedAunMessage, taskId: string, status: "queued" | "started" | "progress" | "completed" | "error", text?: string): void {
+    const client = this.clients.get(aid)?.client;
+    if (!client?.notify) return;
+    const params = {
+      type: "task.status", status, task_id: taskId, session_id: taskId,
+      severity: status === "error" ? "error" : "info", initiator: message.peerId,
+      ...(text ? { text } : {}),
+      ...(message.threadId ? { thread_id: message.threadId } : {}),
+      ...(message.messageId ? { ref_message_id: message.messageId } : {}),
+    };
+    const warn = (error: unknown) => this.context?.logger.warn("AUN 任务状态通知失败", { aid, peer: message.peerId, taskId, status, error: safeError(error) });
+    // 在线状态和正常心跳独立于聊天消息；失败或阻塞不影响执行和最终回传。
+    try { void client.notify("event/app.task.status", params, { to: message.peerId, ttlMs: 60_000 }).catch(warn); }
+    catch (error) { warn(error); }
   }
 
   private async recordThreadSend(topic: ThreadRecord, receipt: unknown, type: string, content: string): Promise<void> {

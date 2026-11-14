@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
@@ -429,6 +429,30 @@ test("AUN 视频按可预览消息发送，与普通文件分组并保留原会�
   }, async (message) => { await message.replyAttachments!(items); });
 });
 
+for (const size of [8, 2 * 1024 * 1024]) test(`AUN 入站图片 ${size} 字节一律落盘并只通过正文路径交给模型`, async () => {
+  const image = new Uint8Array(size);
+  image.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  let seen: ChannelMessage | undefined;
+  await withAunAttachmentPlugin(async (receive, sent, storage) => {
+    storage.stat = async () => ({ size, content_type: "image/png" });
+    storage.readBytes = async () => image;
+    await receive({ from: "peer.agentid.cn", message_id: `incoming-image-${size}`, payload: {
+      type: "image", text: "请看原图", thread_id: "image-topic",
+      attachments: [{ owner_aid: "peer.agentid.cn", object_key: "shared/original.png", filename: "原图.png", content_type: "image/png" }],
+    } });
+    assert.ok(seen);
+    assert.equal(seen.attachments, undefined, "任何尺寸的图片都不能再次进入模型附件数组");
+    assert.match(seen.text, /^请看原图/);
+    const match = /图片 "原图.png"：(".*")/.exec(seen.text);
+    assert.ok(match, "纯文本入口也必须带可读取的路径");
+    const file = JSON.parse(match[1]) as string;
+    assert.equal(isAbsolute(file), true);
+    assert.deepEqual(await readFile(file), Buffer.from(image));
+    assert.doesNotMatch(seen.text, /base64|data:image/);
+    assert.equal(sent.length, 0);
+  }, async message => { seen = message; });
+});
+
 test("AUN 纯分享附件下载后发布，白名单外消息不触碰附件", async () => {
   const seen: ChannelMessage[] = [];
   await withAunAttachmentPlugin(async (receive, sent, storage) => {
@@ -540,9 +564,7 @@ test("AUN 停用先取消订阅并等待已接收任务排空后关闭连接", a
     releaseFirst();
     await Promise.all([first, second, stopped]);
     assert.deepEqual(events, ["执行任务一", "取消订阅", "回复任务一", "执行任务二", "回复任务二", "关闭客户端", "关闭密钥库", "注销路由"]);
-    assert.equal(notices.length, 2);
-    assert.match(notices[0], /已排队/);
-    assert.match(notices[1], /结束.*排队/);
+    assert.deepEqual(notices, [], "排队和出队不能再发送会话 notice");
   } finally {
     releaseFirst();
     await Promise.allSettled([first, second, stopped]);

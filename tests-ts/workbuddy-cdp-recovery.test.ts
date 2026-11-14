@@ -73,7 +73,7 @@ test("WorkBuddy 发送前页面会话状态未知时等待原会话恢复，且�
   assert.equal(sends, 1);
 });
 
-test("WorkBuddy 会话状态持续未知时保留进度提示并按原截止时间返回具体原因", async t => {
+test("WorkBuddy 会话状态持续未知时不发等待消息并按原截止时间返回具体原因", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const client = new WorkbuddyCdpClient({ port: 19229 }) as any;
   const messages: string[] = [];
@@ -82,7 +82,7 @@ test("WorkBuddy 会话状态持续未知时保留进度提示并按原截止时�
   const result = assert.rejects(client.waitForReply(new Set(), 60_000, undefined, undefined, "peer", async (text: string) => { messages.push(text); }, undefined, "original"), /WORKBUDDY_REPLY_TIMEOUT.*状态未知.*19229/);
   void result.catch(() => undefined);
   await tick(t, 31);
-  assert.ok(messages.some(text => /状态未知/.test(text)));
+  assert.deepEqual(messages, []);
   await tick(t, 29);
   await result;
 });
@@ -138,7 +138,7 @@ test("WorkBuddy 产物读取期间页面卸载时丢弃本次结果，恢复后�
   assert.equal(downloads, 2);
 });
 
-test("WorkBuddy 每 30 秒回传等待提示，完成后不再提示且不混入最终正文", async t => {
+test("WorkBuddy 等待超过一分钟也不发送周期聊天消息，最终结果正常回传", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const client = new WorkbuddyCdpClient() as any;
   let finished = false;
@@ -150,16 +150,33 @@ test("WorkBuddy 每 30 秒回传等待提示，完成后不再提示且不混入
   await tick(t, 29);
   assert.deepEqual(messages, []);
   await tick(t);
-  assert.equal(messages.length, 1);
-  assert.match(messages[0], /WorkBuddy.*30 秒.*未.*完成/);
+  assert.deepEqual(messages, []);
   await tick(t, 30);
-  assert.equal(messages.length, 2);
-  assert.match(messages[1], /60 秒/);
+  assert.deepEqual(messages, []);
   finished = true;
   await tick(t);
   assert.deepEqual(await result, { text: "完成结果" });
   await tick(t, 60);
-  assert.equal(messages.length, 2);
+  assert.deepEqual(messages, []);
+});
+
+for (const source of ["正文", "内部思考"] as const) test(`WorkBuddy ${source}流更新延长空闲期限，停止更新后仍会超时`, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const client = new WorkbuddyCdpClient() as any;
+  const messages: string[] = [];
+  let progress = 1;
+  let settled = false;
+  client.evaluate = async () => JSON.stringify([{ id: "new", text: source === "正文" ? `结果${progress}` : "", reasoningLength: source === "内部思考" ? progress : 0, finished: false, stopped: false }]);
+  client.readInteraction = async () => undefined;
+  const result = assert.rejects(client.waitForReply(new Set(), 4000, undefined, undefined, "peer", async (text: string) => { messages.push(text); }), /WORKBUDDY_REPLY_TIMEOUT/).then(() => { settled = true; });
+  await tick(t, 3);
+  progress++;
+  await tick(t, 3);
+  assert.equal(settled, false, "真实流更新后不能按最初截止时间终止");
+  await tick(t, 2);
+  await result;
+  if (source === "内部思考") assert.deepEqual(messages, [], "内部思考仅用于存活判断，不能转成聊天消息");
+  else assert.ok(messages.every(text => /^结果\d+$/.test(text)));
 });
 
 test("WorkBuddy CDP 超时清理待处理请求和定时器", async t => {
@@ -277,10 +294,10 @@ test("WorkBuddy 重连后桌面会话变化时不读取或切换另一个任务"
   assert.equal(polls, 1);
 });
 
-test("WorkBuddy AUN 进度发送失败不触发 CDP 重连", async t => {
+test("WorkBuddy 真实可见正文发送失败不触发 CDP 重连", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const client = new WorkbuddyCdpClient() as any;
-  client.evaluate = async () => JSON.stringify([]);
+  client.evaluate = async () => JSON.stringify([{ id: "new", text: "可见正文", finished: false, stopped: false }]);
   client.readInteraction = async () => undefined;
   client.connect = () => assert.fail("AUN 发送失败不是 CDP 断线");
   const result = assert.rejects(client.waitForReply(new Set(), 60_000, undefined, undefined, "peer", async () => { throw new Error("AUN_TEXT_SEND_FAILED"); }), /AUN_TEXT_SEND_FAILED/);
@@ -376,7 +393,7 @@ test("WorkBuddy 截止时 CDP 超时仍报告端口和具体方法", async t => 
   await result;
 });
 
-test("WorkBuddy CDP 读取阻塞期间仍每三十秒提示", async t => {
+test("WorkBuddy CDP 读取阻塞期间不发送周期等待聊天消息", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const client = new WorkbuddyCdpClient() as any;
   const messages: string[] = [];
@@ -387,15 +404,13 @@ test("WorkBuddy CDP 读取阻塞期间仍每三十秒提示", async t => {
   const result = client.waitForReply(new Set(), 120_000, undefined, undefined, "peer", async (text: string) => { messages.push(text); });
   await tick(t, 60);
   try {
-    assert.equal(messages.length, 2);
-    assert.match(messages[0], /30 秒/);
-    assert.match(messages[1], /60 秒/);
+    assert.deepEqual(messages, []);
   } finally {
     release(JSON.stringify([{ id: "new", text: "完成结果", finished: true }]));
     await result;
   }
   await tick(t, 60);
-  assert.equal(messages.length, 2);
+  assert.deepEqual(messages, []);
 });
 
 test("WorkBuddy 恢复耗尽截止时间仍保留首次故障和末次恢复原因", async t => {

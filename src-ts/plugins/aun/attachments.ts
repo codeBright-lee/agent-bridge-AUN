@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { MIMEType } from "node:util";
+import { mkdir, open, rm } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { attachmentFilename, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import type { AgentAttachment } from "../../agent";
 import { AgentOperationError } from "../../agent";
@@ -199,6 +201,38 @@ async function readDownloadTicket(value: string, expectedSize: number): Promise<
 }
 
 export async function downloadAunAttachment(client: StorageClient, ref: AunAttachmentReference): Promise<AgentAttachment> { return (await downloadAunAttachments(client, [ref]))[0]; }
+
+/** 图片只通过正文中的本机路径交给模型，避免后端再次展开为内联图片。 */
+export async function prepareAunModelInput(text: string, items: readonly AgentAttachment[], directory: string, signal?: AbortSignal): Promise<{ text: string; attachments: AgentAttachment[] }> {
+  validateAttachments(items);
+  signal?.throwIfAborted();
+  const isImage = (item: AgentAttachment) => item.kind === "image" || item.contentType.toLowerCase().startsWith("image/");
+  const images = items.filter(isImage);
+  if (!images.length) return { text, attachments: [...items] };
+  const root = resolve(directory);
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const paths: string[] = [];
+  try {
+    for (const item of images) {
+      signal?.throwIfAborted();
+      const extension = extname(attachmentFilename(item.filename));
+      const file = join(root, `${randomUUID()}${/^\.[a-z0-9]{1,12}$/i.test(extension) ? extension : ""}`);
+      const handle = await open(file, "wx", 0o600);
+      paths.push(file);
+      try { await handle.writeFile(item.data, { signal }); }
+      finally { await handle.close(); }
+    }
+    signal?.throwIfAborted();
+  } catch (error) {
+    await Promise.allSettled(paths.map(file => rm(file, { force: true })));
+    throw error;
+  }
+  const references = images.map((item, index) => `图片 ${JSON.stringify(item.filename)}：${JSON.stringify(paths[index])}`);
+  return {
+    text: [text, "图片附件已保存为本机文件，请使用文件工具按需读取以下绝对路径：", ...references].filter(Boolean).join("\n\n"),
+    attachments: items.filter(item => !isImage(item)),
+  };
+}
 
 export async function uploadAunAttachments(client: { storage: Pick<AunStorage, "writeBytes"> }, ownerAid: string, peerAid: string, items: readonly AgentAttachment[]): Promise<Array<Record<string, unknown>>> {
   validateAttachments(items);

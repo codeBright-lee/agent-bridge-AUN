@@ -16,6 +16,7 @@ function canonical(value: any): string {
 async function fixture(allowFrom = "") {
   const root = await mkdtemp(join(tmpdir(), "aun-menu-"));
   const sent: Array<Record<string, any>> = [];
+  const notified: Array<{ method: string; params: Record<string, unknown> }> = [];
   const logs: Array<{ message: string; fields: Record<string, unknown> }> = [];
   let receive!: (value: unknown) => Promise<void>;
   let chats = 0, failSend = false, directoryAvailable = true, currentOwner = owner, sendStatus = "delivered";
@@ -43,6 +44,7 @@ async function fixture(allowFrom = "") {
       on(event: string, listener: (value: unknown) => void | Promise<void>) { if (event === "message.received") receive = value => receiveAunMessage(plugin, listener, value); return { unsubscribe() {} }; }
       async connect() {} async close() {}
       async call(_method: string, params: Record<string, any>) { sent.push(params); if (failSend) throw new Error("发送失败"); return { status: sendStatus }; }
+      async notify(method: string, params: Record<string, unknown>) { notified.push({ method, params }); }
     } as any,
   };
   const plugin = new AunPlugin({ sdk, ingress: { async publish() { chats++; await onChat(); } } });
@@ -55,7 +57,7 @@ async function fixture(allowFrom = "") {
     await receive({ from: owner, to: self, encrypted: true, payload: { ...payload, id }, ...raw });
     return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
   };
-  return { root, plugin, sent, logs, request, directory, receive: (raw: unknown) => receive(raw), chats: () => chats,
+  return { root, plugin, sent, notified, logs, request, directory, receive: (raw: unknown) => receive(raw), chats: () => chats,
     token: async () => { const reply = await request({ type: "menu.token.request" }); assert.ok(reply?.data?.menu_token, "应返回菜单 token"); return reply.data.menu_token as string; },
     chat: (from: string, text = "你好", threadId?: string) => receive({ from, to: self, encrypted: true, message_id: randomUUID(), payload: { type: "text", text, ...(threadId ? { thread_id: threadId } : {}) } }),
     setSendFailure(value: boolean) { failSend = value; }, setDirectoryAvailable(value: boolean) { directoryAvailable = value; }, setOwner(value: string) { currentOwner = value; },
@@ -615,9 +617,9 @@ test("AUN Menu：同会话排队期间被关闭的联系人不再进入 Agent", 
     f.setChatHandler(async () => { entered(); await gate; });
     const first = f.chat("internal.agentid.cn"); await waiting;
     const second = f.chat("internal.agentid.cn");
-    // 等待真实排队通知；话题登记现在会在入队前原子持久化，不能假定一次微任务已完成。
-    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.subtype === "task.queued"); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(f.sent.some(item => item.payload?.subtype === "task.queued"));
+    // 等待在线排队事件；话题登记会在入队前原子持久化，不能假定一次微任务已完成。
+    for (let i = 0; i < 100 && !f.notified.some(item => item.params.status === "queued"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.notified.some(item => item.method === "event/app.task.status" && item.params.status === "queued"));
     await f.request(update(token, state.accessRevision, "allowInternalContacts", false));
     release(); await Promise.all([first, second]);
     assert.equal(f.chats(), 1);

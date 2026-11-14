@@ -101,7 +101,7 @@ test("AUN SDK 回调立即返回，不让一个 Peer 的长任务阻塞其他 Pe
 });
 
 for (const sendMode of ["正常", "失败", "阻塞"] as const) {
-  test(`AUN 同会话排队立即反馈、每分钟报告等待，通知${sendMode}不阻塞任务`, async t => {
+  test(`AUN 同会话 FIFO 排队只发在线状态，通知${sendMode}不阻塞任务`, async t => {
     const root = await mkdtemp(join(tmpdir(), "aun-queue-feedback-"));
     let receive!: (payload: unknown) => void | Promise<void>;
     let release!: () => void;
@@ -110,6 +110,7 @@ for (const sendMode of ["正常", "失败", "阻塞"] as const) {
     const noticeBlocked = new Promise<void>(resolve => { releaseNotice = resolve; });
     const events: string[] = [];
     const sent: Array<{ to: string; encrypt: boolean; payload: Record<string, unknown> }> = [];
+    const notified: Array<{ method: string; params: Record<string, unknown>; options: Record<string, unknown> }> = [];
     const warnings: unknown[] = [];
     const sdk = {
       AIDStore: class {
@@ -124,8 +125,11 @@ for (const sendMode of ["正常", "失败", "阻塞"] as const) {
         async call(method: string, params: typeof sent[number]) {
           if (method !== "message.send") return;
           sent.push(params);
+        }
+        async notify(method: string, params: Record<string, unknown>, options: Record<string, unknown>) {
+          notified.push({ method, params, options });
           if (sendMode === "失败") throw new Error("通知网络断开");
-          if (sendMode === "阻塞") await noticeBlocked;
+          if (sendMode === "阻塞" && params.status === "queued") await noticeBlocked;
         }
       },
     } as unknown as AunSdk;
@@ -145,32 +149,33 @@ for (const sendMode of ["正常", "失败", "阻塞"] as const) {
       receive({ ...second, message_id: "three", payload: { text: "三", thread_id: "topic-2" } });
       await new Promise<void>(resolve => setImmediate(resolve));
       assert.deepEqual(events, ["开始一", "开始三"]);
-      assert.equal(sent.length, 1, "等待期间立即通知，未排队的不同话题不提示排队");
-      assert.match(String(sent[0].payload.text), /已排队/);
-      assert.equal(sent[0].to, "peer.agentid.cn");
-      assert.equal(sent[0].encrypt, true);
-      assert.equal(sent[0].payload.type, "notice");
-      assert.equal(sent[0].payload.ref_message_id, "two");
-      assert.equal(sent[0].payload.thread_id, "topic-1");
-      assert.equal(normalizeAunMessage({ from: "local.agentid.cn", payload: sent[0].payload }, "peer.agentid.cn"), undefined, "排队提示不能触发对端 Agent 互答");
+      assert.equal(sent.length, 0, "排队状态不能发送会触发对端模型的会话消息");
+      const queued = notified.filter(item => item.params.status === "queued");
+      assert.equal(queued.length, 1);
+      assert.equal(queued[0].method, "event/app.task.status");
+      assert.equal(queued[0].options.to, "peer.agentid.cn");
+      assert.equal(queued[0].params.ref_message_id, "two");
+      assert.equal(queued[0].params.thread_id, "topic-1");
       receive(second);
       await new Promise<void>(resolve => setImmediate(resolve));
-      assert.equal(sent.length, 1, "补投的重复消息不重复排队或提示");
+      assert.equal(notified.filter(item => item.params.status === "queued").length, 1, "补投的重复消息不重复排队或通知");
       t.mock.timers.tick(60_000);
       await new Promise<void>(resolve => setImmediate(resolve));
-      if (sendMode === "阻塞") assert.equal(sent.length, 1, "同一等待通知未送完，不堆积后续通知");
-      else assert.match(String(sent.at(-1)!.payload.text), /仍在排队.*60 秒/);
+      assert.equal(sent.length, 0, "等待超过一分钟也不靠聊天消息保活");
+      assert.equal(notified.filter(item => item.params.status === "queued").length, 1);
+      assert.ok(notified.some(item => item.params.status === "progress"), "正常内部状态心跳仍须保留");
       release();
       await new Promise<void>(resolve => setImmediate(resolve));
       assert.ok(events.includes("开始二"), "通知未完成或失败不能挡住任务执行");
-      assert.ok(sent.some(item => /结束.*排队/.test(String(item.payload.text))));
+      assert.ok(notified.some(item => item.params.status === "started" && item.params.ref_message_id === "two"));
+      assert.deepEqual(sent.map(item => item.payload.text), ["第二条结果"]);
       const count = sent.length;
       t.mock.timers.tick(120_000);
       await new Promise<void>(resolve => setImmediate(resolve));
       assert.equal(sent.length, count, "轮到处理后停止发送等待提示");
       const stopping = plugin.deactivate("stop");
       await new Promise<void>(resolve => setImmediate(resolve));
-      if (sendMode === "阻塞") assert.equal(events.includes("关闭连接"), false, "停用等在途发送排空");
+      assert.ok(events.includes("关闭连接"), "在线事件阻塞不能阻止停用排空会话任务");
       releaseNotice();
       await stopping;
       if (sendMode === "失败") assert.match(JSON.stringify(warnings), /通知网络断开/);
@@ -182,3 +187,10 @@ for (const sendMode of ["正常", "失败", "阻塞"] as const) {
     }
   });
 }
+
+test("AUN 内部通知不启动模型，普通主人文本不按等待关键词过滤", () => {
+  assert.equal(normalizeAunMessage({ from: "peer.agentid.cn", payload: { type: "notice", text: "任务仍在等待" } }, "local.agentid.cn"), undefined);
+  const message = normalizeAunMessage({ from: "owner.agentid.cn", payload: { type: "text", text: "仍在排队吗？立即处理我的新要求" } }, "local.agentid.cn");
+  assert.equal(message?.peerId, "owner.agentid.cn");
+  assert.equal(message?.text, "仍在排队吗？立即处理我的新要求");
+});
