@@ -1,0 +1,27 @@
+{
+  "provider": "dshfor246.agentid.cn",
+  "peer": "devproj.agentid.cn",
+  "thread": "dsh-question-a4e23889-3a20-4f9a-af25-425f5c4c2197",
+  "marker": "DSH_QUESTION_OK_f4a10328",
+  "startedAt": "2026-11-14T13:41:44.696Z",
+  "replies": [
+    {
+      "at": 1794663709047,
+      "encrypted": true,
+      "text": "DSH 正在等待你的选择（原任务保留）：\n\n问题 1：是否继续本次桥接验收？\n1. 继续验收（测试）：确认继续本次桥接原生选择面板验收。\n2. 取消验收（测试）：取消本次桥接验收。\n\n请在当前 AUN 对话回复选项编号或直接输入答案；多选用逗号分隔。"
+    },
+    {
+      "at": 1794663713111,
+      "encrypted": true,
+      "text": "DSH_QUESTION_OK_f4a10328"
+    }
+  ],
+  "ok": true,
+  "sentAt": 1794663705607,
+  "delivery": "delivered",
+  "questionElapsedMs": 3440,
+  "answeredAt": 1794663709440,
+  "answerDelivery": "delivered",
+  "answerElapsedMs": 3671,
+  "finishedAt": "2026-11-14T13:41:53.493Z"
+}

@@ -1,0 +1,72 @@
+{
+  "candidate": {
+    "packages": [
+      {
+        "id": "dsh",
+        "name": "agent-bridge-dsh",
+        "version": "1.0.40-test.20261114.1",
+        "filename": "agent-bridge-dsh-1.0.40-test.20261114.1.tgz",
+        "integrity": "sha512-4OCvoOzunjVMSRFdGlq5JLhh3p/2f12l96bBdPfWVeRhguyFOZ5BmIEmIR18qi4UCWRSUqHPdKm4vePzosgnxQ==",
+        "cdpSha256": "d8d73cdf3aaf585fe59d728daf3ec1855ebe0a26ffb119e66227521bfaf0edb6"
+      },
+      {
+        "id": "dsh-chrome",
+        "name": "agent-bridge-dsh-chrome",
+        "version": "1.0.8-test.20261114.1",
+        "filename": "agent-bridge-dsh-chrome-1.0.8-test.20261114.1.tgz",
+        "integrity": "sha512-IWIuxNIJrx4y+rgl+1YtNRDDezX9wTVQNvV9fXaPo8fbq2KVIsWmcXAQVfHkILK5xV1LWSaEceRx0k2PA4MwEg==",
+        "cdpSha256": "d8d73cdf3aaf585fe59d728daf3ec1855ebe0a26ffb119e66227521bfaf0edb6"
+      }
+    ],
+    "sourceCommit": "72114a54e5388bfa7c5df2ed8f4a5690350dc6f3"
+  },
+  "update246": {
+    "startedAt": "2026-11-14T13:40:40.815Z",
+    "id": "dsh",
+    "ok": true,
+    "sourceCommit": "72114a54e5388bfa7c5df2ed8f4a5690350dc6f3",
+    "version": "1.0.40-test.20261114.1",
+    "before": {
+      "version": "1.0.39",
+      "status": "ready"
+    },
+    "runningPath": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "finishedAt": "2026-11-14T13:40:45.336Z"
+  },
+  "local": {
+    "startedAt": "2026-11-14T13:44:15.946Z",
+    "id": "dsh-chrome",
+    "ok": true,
+    "sourceCommit": "72114a54e5388bfa7c5df2ed8f4a5690350dc6f3",
+    "version": "1.0.8-test.20261114.1",
+    "before": {
+      "version": "1.0.8-test.20261114.1",
+      "status": "ready"
+    },
+    "runningPath": "/home/lihui/.agent-bridge/agent-bridge/state/npm/agent-bridge-dsh-chrome/node_modules/agent-bridge-dsh-chrome",
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "finishedAt": "2026-11-14T13:44:17.277Z"
+  },
+  "panel": {
+    "at": "2026-11-14T13:45:54.113Z",
+    "sessionId": "session-57ab0e13-b764-42b9-8887-9d79f0383a83",
+    "questionKey": "question:bc46202c2747f57e45c126e6920a8d03:2",
+    "questionCharacters": 307,
+    "questionStatus": {
+      "state": "open",
+      "waitState": "waiting",
+      "channel": "waterfall",
+      "closed": false
+    },
+    "preserved": true,
+    "answered": false
+  },
+  "npmPublished": false
+}
