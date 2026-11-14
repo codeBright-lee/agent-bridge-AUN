@@ -11,7 +11,7 @@ try { $process = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$addr
 $commandLine = [string]$process.CommandLine
 $arguments = @([regex]::Matches($commandLine, '"([^"]*)"|(\S+)') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
 $cliPath = if ($arguments.Count -gt 1) { $arguments[1].Replace('/', '\') } else { '' }
-if ($arguments.Count -lt 3 -or $cliPath -notmatch '(?i)\\node_modules\\mu-agent-bridge\\dist\\src-ts\\cli\.js$' -or $arguments[2] -notin @('start', '--serve')) { return }
+if ($arguments.Count -lt 3 -or $cliPath -notmatch '(?i)\\node_modules\\mu-agent-(?:bridge|daemon)\\dist\\src-ts\\cli\.js$' -or $arguments[2] -notin @('start', '--serve')) { return }
 $daemonHost = if ($address.host -and $address.host -notin @('0.0.0.0', '::')) { [string]$address.host } else { '127.0.0.1' }
 $base = "http://$daemonHost`:$([int]$address.port)"
 

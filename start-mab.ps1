@@ -6,12 +6,18 @@ $tokenFile = Join-Path $root 'token.txt'
 if (-not (Test-Path $tokenFile)) { [guid]::NewGuid().ToString('N') | Set-Content -Path $tokenFile -NoNewline }
 $pathsFile = Join-Path $root 'paths.json'
 
+function Find-MabCli {
+  $globalRoot = (npm root -g).Trim()
+  foreach ($packageName in @('mu-agent-daemon', 'mu-agent-bridge')) {
+    $candidate = Join-Path $globalRoot ($packageName + '\dist\src-ts\cli.js')
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+  }
+  throw '请先安装 mu-agent-daemon npm 包'
+}
+
 if ($Run) {
   try {
-    $globalRoot = (npm root -g).Trim()
-    $packageRoot = Join-Path $globalRoot 'mu-agent-bridge'
-    $cli = Join-Path $packageRoot 'dist\src-ts\cli.js'
-    if (-not (Test-Path $cli)) { throw '核心包找不到 CLI，请先安装 mu-agent-bridge' }
+    $cli = Find-MabCli
     $paths = @{ node = (Get-Command node.exe).Source; cli = $cli }
     $paths | ConvertTo-Json | Set-Content $pathsFile
     $env:AGENT_BRIDGE_HOST = '0.0.0.0'
@@ -28,9 +34,7 @@ if ($Run) {
   }
 }
 
-$globalRoot = (npm root -g).Trim()
-$cli = Join-Path $globalRoot 'mu-agent-bridge\dist\src-ts\cli.js'
-if (-not (Test-Path $cli)) { throw '请先安装 mu-agent-bridge npm 包' }
+$cli = Find-MabCli
 @{ node = (Get-Command node.exe).Source; cli = $cli } | ConvertTo-Json | Set-Content $pathsFile
 $script = $MyInvocation.MyCommand.Path
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Run"

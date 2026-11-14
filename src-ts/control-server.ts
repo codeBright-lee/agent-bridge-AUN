@@ -165,7 +165,7 @@ export class ControlServer {
         await adapter.handle(req, res); return;
       }
       if (method === "GET" && url.pathname === "/api/health") return this.json(res, 200, { status: "ok", plugins: this.options.manager.list().length });
-      if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-bridge") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(plugin.packageName ?? `agent-bridge-${plugin.id}`) ?? null })) });
+      if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-daemon") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(plugin.packageName ?? `agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "GET" && url.pathname === "/api/model-providers") return this.json(res, 200, { providers: this.options.manager.listModelProviders() });
       if (method === "GET" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.updatePolicy());
       if (method === "PATCH" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.saveUpdatePolicy(await this.body(req)).then(() => ({ ok: true })));

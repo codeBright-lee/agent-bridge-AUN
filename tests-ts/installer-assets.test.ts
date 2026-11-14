@@ -39,7 +39,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;"/);
   assert.match(uninstall, /api\/plugins/);
   assert.match(uninstall, /Stop-Process/);
-  assert.match(uninstall, /node_modules.*mu-agent-bridge/);
+  assert.match(uninstall, /node_modules.*mu-agent-.*bridge.*daemon/);
   assert.match(launcher, /setup\.ps1/);
   assert.match(launcher, /WindowStyle Hidden/);
   assert.match(build, /ProductVersion=\$installerVersion/);
@@ -54,10 +54,10 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /Get-NpmGlobalDirectory \$npmCommand\.Source 'root'/);
   assert.doesNotMatch(setup, /\(& \$npmCommand\.Source (?:prefix|root) --global \| Out-String\)/);
   assert.match(setup, /@\(\$nodeDirectory, \$npmDirectory, \$npmPrefix\)/);
-  assert.match(setup, /mu-agent-bridge@\{1\} --engine-strict/);
+  assert.match(setup, /mu-agent-daemon@\{1\} --engine-strict/);
   assert.match(setup, /--prefer-online/);
   assert.match(setup, /npm 安装遇到版本尚未同步或文件占用.*重试/);
-  assert.doesNotMatch(setup, /mu-agent-bridge@\d+\.\d+\.\d+/);
+  assert.doesNotMatch(setup, /mu-agent-daemon@\d+\.\d+\.\d+/);
   assert.match(setup, /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
   assert.match(setup, /function Update-MabScheduledTask/);
@@ -156,4 +156,13 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.match(setup, /workbuddy\/restart-desktop/);
   const prepare = setup.slice(setup.indexOf('function Initialize-WorkbuddyCdp'), setup.indexOf('function Invoke-GuiBindingPlan'));
   assert.doesNotMatch(prepare, /taskkill|Stop-Process|cdpReady/);
+});
+
+test("Windows 启动脚本优先新后台，关闭向导与失败共享迁移恢复入口", async () => {
+  const startup = await readFile("start-mab.ps1", "utf8");
+  const setup = await readFile("installer/setup.ps1", "utf8");
+  assert.match(startup, /@\('mu-agent-daemon', 'mu-agent-bridge'\)/);
+  assert.match(setup, /Restore-BridgeMigration\s*\[Environment\]::Exit\(0\)/);
+  assert.match(setup, /BridgeMigrationPaths.*ReadAllBytes/);
+  assert.match(setup, /WriteAllBytes\(\$script:BridgeMigrationPaths/);
 });

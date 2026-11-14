@@ -1,4 +1,4 @@
-# mu-agent-bridge 动态插件平台
+# mu-agent-daemon 动态插件平台
 
 运行时使用 TypeScript/Node.js，实现一个可动态发现、启动、停止、重载和安装插件的 daemon。
 当前插件包括千问办公 `qwenwork`、DeepSeek Harness `dsh`、豆包 `doubao`、基于 CodeBuddy CLI 的 `workbuddy`、ZCode 桌面端 CDP 插件 `zcode`、远程 ChatGPT/Codex CDP 插件 `chatgpt`、个人助理管理 Agent `personal-assistant`，以及插件化管理后台 `abweb`。插件之间独立失败，管理 API 和 OpenAI 兼容接口由同一个本地控制服务提供。
@@ -22,7 +22,7 @@ OpenAI 兼容 API 为 `/v1/models` 和 `/v1/chat/completions`。管理页面位�
 `AGENT_BRIDGE_HOST=0.0.0.0` 和 `AGENT_BRIDGE_TOKEN`，然后访问
 `http://<Windows 主机 IP>:26107/abweb/`。页面使用一次性配置码配对后管理插件；请只在可信网络使用。
 如果 26107 被旧的 mab 进程占用，可执行 `mab restart`；Windows 会扫描并结束同一 CLI 安装路径的全部旧 daemon，并重新启动。`mab stop` 只停止 daemon，
-`mab update` 和 ABWeb 的后台升级按钮使用相同规则：只有 npmjs 的 `mu-agent-bridge@latest` 高于当前版本时才升级，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
+`mab update` 和 ABWeb 的后台升级按钮使用相同规则：只有 npmjs 的 `mu-agent-daemon@latest` 高于当前版本时才升级，并启动新版本。全局安装、测试目录和源码目录按同一版本规则处理；测试时请设置高于 npmjs 的版本，避免被正式版覆盖。不会把自己的旧进程误当成新的 daemon，也不会因此默认改用临时端口。
 已有 AID 的连接状态由 AUN 插件查询，只有当前已连接的身份才能关联 Agent。
 本机 AID 来自 AUN 插件自身的密钥库，不依赖 `ec` 命令，`ec stop` 后仍会显示。
 未配置 `aun_path` 时密钥库默认使用共享 AUN 目录（`AUN_HOME`/`EVOLCORE_HOME` 或
@@ -47,10 +47,10 @@ abweb 的“配置码”栏；配对码 10 分钟有效，只能使用一次，�
 
 ## npm 插件
 
-默认包 `mu-agent-bridge` 已内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ZCode、ChatGPT/Codex、Codex CLI、Claude CLI 和个人助理共十三个插件，直接安装即可使用：
+默认包 `mu-agent-daemon` 已内置 abweb、AUN、千问办公、DSH 桌面版与 Linux Chrome 网页版、豆包、飞书、WorkBuddy、ZCode、ChatGPT/Codex、Codex CLI、Claude CLI 、AI管家和桌面 Agent 管理员插件，直接安装即可使用：
 
 ```powershell
-npm install -g mu-agent-bridge@latest
+npm install -g mu-agent-daemon@latest
 mab start
 ```
 
@@ -196,3 +196,11 @@ mab feishu unbind cli_你的应用ID
 新增两个独立插件：`agent-bridge-codex-cli`（Codex CLI）与 `agent-bridge-claude-cli`（Claude Code CLI），随核心默认打包。支持在 abweb 配置、启停及通过通道关联 AID，沿用本机 CLI 的登录和默认模型。详见 [本地 CLI 插件使用说明](docs/local-cli-agents.md)。
 
 Hermes Desktop 原生网关插件：参见 [使用说明](packages/hermes/README.md)。
+
+## 后台更名与独立管理员
+
+常驻后台 npm 包名为 `mu-agent-daemon`，CLI 仍使用 `mab`、`agent-bridge`，原配置目录、服务标识、单实例锁与插件发现关键词保持兼容。旧 `mu-agent-bridge` 插件依赖声明仍可读取；新插件声明 `mu-agent-daemon`，同时出现两种约束时必须都满足。
+
+“AI管家”仍是 `personal-assistant` / `agent-bridge-pa`，保留模型、技能和记忆。新增“桌面 Agent 管理员”为 `manager` / `agent-bridge-manager`，绑定独立管理 AID，仅提供本机桌面命令及无模型消息透传。配置和全部命令见 [管理员说明](packages/manager/README.md)。
+
+旧后台不会自动发现新包名。迁移前备份安装目录、启动入口与配置，先停止旧后台，再使用验证过的新包；新旧后台共享原单实例锁，不能同时运行。新版更新器可对旧安装目录执行新包的事务替换，保留插件及用户数据，健康失败会恢复原包；必须显式运行新版更新实现，不能声称旧二进制已经支持。正式 npm 发布前只使用已验证的本地构建，不直接从尚未发布的新包名升级生产主机。

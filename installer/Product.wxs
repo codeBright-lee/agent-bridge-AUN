@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="mu-agent-bridge" Manufacturer="mu-agent-bridge" Version="$(var.ProductVersion)" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 mu-agent-bridge。" />
+  <Package Name="mu-agent-daemon" Manufacturer="mu-agent-daemon" Version="$(var.ProductVersion)" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 mu-agent-daemon。" />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
@@ -9,7 +9,7 @@
           <File Id="LaunchVbs" Source="$(var.SourceDir)\launch.vbs" />
           <File Id="SetupPs1" Source="$(var.SourceDir)\setup.ps1" />
           <File Id="UninstallPs1" Source="$(var.SourceDir)\uninstall.ps1" />
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-bridge 配置向导" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" />
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-daemon 配置向导" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
         </Component>
@@ -23,7 +23,7 @@
     <InstallExecuteSequence>
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
     </InstallExecuteSequence>
-    <Feature Id="Main" Title="mu-agent-bridge" Level="1">
+    <Feature Id="Main" Title="mu-agent-daemon" Level="1">
       <ComponentRef Id="Launcher" />
     </Feature>
   </Package>

@@ -1,4 +1,4 @@
-# 桌面AI管理 Agent
+# AI管家 Agent
 
 `agent-bridge-pa` 是通过 AUN 使用的管理 Agent，运行时插件 ID 仍为 `personal-assistant`。安装并启动插件后，先创建一个专用 AID，再把该 AID 绑定到 `personal-assistant`；普通聊天和管理操作都在这个 AUN 会话中完成。
 
@@ -6,11 +6,11 @@
 
 `endpoint`（完整的 OpenAI 兼容 `/chat/completions` 地址）、`model` 和 `apiKey` 是自然语言工具调度的可选配置。未配置模型时，精确的 `/assistant agent call <agent-id> <任务>` 命令仍可使用核心授权直接转发。`allowedPeers`、`allowedAgents` 默认均为 `[]`（界面留空），接受所有 AUN Peer，允许调用五个桌面 Agent、CLI 及后续安装的普通 Agent。绑定个人助理 AID 后无需进入 ABWeb 设置白名单即可测试，目标 Agent 仍须已就绪；自身和其他管理型 Agent 不可作为派活目标。两项名单留空接受所有，填写具体身份/插件 ID 后才限制；旧 `*` 配置保留兼容。`timeoutMs` 控制单次模型请求，默认 120 秒。密钥只保存在本机配置中，不要写入仓库或消息。白名单留空的规则要求核心 `>=1.0.78`，独立插件会拒绝不满足版本的旧核心。
 
-需要限制时，在 ABWeb 的桌面AI管理配置中将 `allowedPeers` 改为指定的 AID、将 `allowedAgents` 改为允许的插件 ID。清空名单即恢复全部允许，保存和重载后保持此规则。升级保留已有具体名单；缺失字段或空数组均表示全部允许，无需填写 `*`。模型来源及 AID 绑定继续沿用原配置。
+需要限制时，在 ABWeb 的AI管家配置中将 `allowedPeers` 改为指定的 AID、将 `allowedAgents` 改为允许的插件 ID。清空名单即恢复全部允许，保存和重载后保持此规则。升级保留已有具体名单；缺失字段或空数组均表示全部允许，无需填写 `*`。模型来源及 AID 绑定继续沿用原配置。
 
-本版本个人助理要求核心 `mu-agent-bridge >=1.0.85`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
+本版本个人助理要求核心 `mu-agent-daemon >=1.0.85`，插件使用 Node.js 22.16 或更高版本。仅有旧核心版本时会拒绝加载不兼容的包。
 
-在 ABWeb 的“已安装插件 → 桌面AI管理 → 配置模型”选择来源。插件列表来自 daemon 的能力接口，包含已声明模型来源的五个桌面 Agent（WorkBuddy、千问办公、豆包、DSH、ChatGPT）及 Codex CLI、Claude CLI；未就绪的插件仅显示简短状态，不在选项中展开启动错误；详细原因在插件列表或运行日志查看。“刷新来源”读取当前状态并保留已选来源及其它未保存设置，不会自动替换模型。选择“OpenAI 兼容接口”时填写地址和模型名；本地免密服务可以留空密钥。保存表单只修改有变化的字段，空白密钥保留原值，隐藏的 Owner、能力及 AID 配置不会被覆盖。
+在 ABWeb 的“已安装插件 → AI管家 → 配置模型”选择来源。插件列表来自 daemon 的能力接口，包含已声明模型来源的五个桌面 Agent（WorkBuddy、千问办公、豆包、DSH、ChatGPT）及 Codex CLI、Claude CLI；未就绪的插件仅显示简短状态，不在选项中展开启动错误；详细原因在插件列表或运行日志查看。“刷新来源”读取当前状态并保留已选来源及其它未保存设置，不会自动替换模型。选择“OpenAI 兼容接口”时填写地址和模型名；本地免密服务可以留空密钥。保存表单只修改有变化的字段，空白密钥保留原值，隐藏的 Owner、能力及 AID 配置不会被覆盖。
 
 插件来源配置示例：
 
@@ -160,7 +160,7 @@ mab aun bind assistant.agentid.cn personal-assistant
 
 管理员可在 `skills.readDirs` 配置最多 8 个本机规范绝对目录；这些共享资料对所有获准访问个人助理的 Peer 可见，请只放打算共享的内容。仅扫描根下技能目录及一层分类，源文件只读；不直接配置整个 Hermes home。个人标识为 `personal/<name>`，共享标识为 `shared/<目录哈希>/<name>`；重名时使用完整标识。同一共享目录内出现同名技能时，两条都会从列表隐藏并在诊断中提示，需管理员删除或重命名其中一个。停用共享技能仅影响本人，不修改共享文件。
 
-在 ABWeb 的桌面AI管理配置中，填写“技能分享目录”，或设置 `skills.shareDir` 为后台主机上已存在的规范绝对目录；空字符串表示关闭分享。例如填写 `/opt/shared-skills`，然后发送 `/assistant skill share personal/daily-summary`。宿主再次核对调用授权，只将当前个人技能的 `SKILL.md` 和 `references/` 下 Markdown 文件导出；不导出元数据、旧版本、个人习惯或会话记录。同名目录已存在时拒绝覆盖，需管理员先处理目标目录；修改个人技能后已分享副本不会自动更新。分享前请检查技能内容是否包含个人信息。其他 Peer 的个人助理不会自动读取分享目录；管理员还需将其加入对应的 `skills.readDirs`。
+在 ABWeb 的AI管家配置中，填写“技能分享目录”，或设置 `skills.shareDir` 为后台主机上已存在的规范绝对目录；空字符串表示关闭分享。例如填写 `/opt/shared-skills`，然后发送 `/assistant skill share personal/daily-summary`。宿主再次核对调用授权，只将当前个人技能的 `SKILL.md` 和 `references/` 下 Markdown 文件导出；不导出元数据、旧版本、个人习惯或会话记录。同名目录已存在时拒绝覆盖，需管理员先处理目标目录；修改个人技能后已分享副本不会自动更新。分享前请检查技能内容是否包含个人信息。其他 Peer 的个人助理不会自动读取分享目录；管理员还需将其加入对应的 `skills.readDirs`。
 
 导出目录遵循 Agent Skills 的 `name/SKILL.md` 格式。Claude Code、Codex、Hermes 等支持该格式的客户端可由用户或管理员将单个技能目录复制到客户端自己的技能搜索目录，再按客户端规则重载。导出的目录和文件默认仅对 daemon 运行用户开放；其他系统用户需要由管理员按实际分享范围设置访问权限。个人助理配置的 `claude-cli` 模型来源仍由个人助理读取技能并传入本轮上下文；这不等于外部 Claude CLI 自动发现分享目录。
 

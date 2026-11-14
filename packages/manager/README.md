@@ -1,0 +1,33 @@
+# 桌面 Agent 管理员
+
+`agent-bridge-manager` 是 `mu-agent-daemon >=1.0.86` 的无模型管理插件，插件 ID 为 `manager`。原 `agent-bridge-pa` 继续作为“AI管家”运行，互不替代。
+
+在 ABWeb 安装管理员。首次配置在本机 PowerShell 调用已有管理 API（将示例 Peer 换成自己的具体 AID）：
+
+```powershell
+$body = @{ allowedPeers = @('owner.agentid.cn'); allowedAgents = @() } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri http://127.0.0.1:26107/api/plugins/manager/config -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:26107/api/plugins/manager/start
+```
+
+`allowedPeers` 必须是具体操作者 AID，不能为空或 `*`；`allowedAgents` 留空允许全部已支持本机桌面，填写后只允许指定桌面。通过已有 AUN 管理页面创建独立 AID 并绑定 `manager`。未配置来源时健康为降级，不能使用管理能力。
+
+发送 `/abhelp` 获取完整 JSON 命令清单。`/ablist` 列出本机已安装桌面插件 ID、状态及 AID，包含未就绪和未绑定项；不列 CLI、其他管理插件或跨机 Provider。第一版支持 WorkBuddy、千问办公、豆包、ChatGPT、DSH、DSH Chrome、ZCode、Hermes。
+
+```text
+/ablist
+/abcall workbuddy 请返回这份附件的内容
+/abaid list
+/abaid create desktop.agentid.cn --owner owner.agentid.cn
+/abaid bind desktop.agentid.cn workbuddy
+/absessions list workbuddy
+/absessions native-list workbuddy
+/absessions today workbuddy
+/abstatus
+```
+
+`/abcall <桌面ID> <消息正文>` 可携带图片和文件，分隔符后正文保持原样，结果和附件直接回传。管理层不选择模型、改写任务或总结结果；目标桌面自身可以使用模型。普通正文或单独附件不会猜测目标，只返回命令用法。现有桌面不支持某种附件或会话操作时会明确失败，不降级丢弃。
+
+仅 WorkBuddy 已验证管理逻辑会话关联，其他桌面沿用已有调用路径，不保证独立管理会话；不能据此推断不同 Peer 的桌面上下文已经隔离。取消会传入目标请求，但不保证已经执行的桌面操作可以撤销。写操作响应失败时先查询，不自动重放。
+
+`/absessions` 只接受帮助中的无模型查询，沿用后台历史授权和五分钟快照；不接受 `--summary` 或 `summary`。AID 创建和绑定沿用宿主校验，管理员自身不能远程改绑。后台升级、重启、任意 Shell、跨机派活、模型配置和技能学习不由本插件提供。

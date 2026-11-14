@@ -68,7 +68,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.66-test.20261114.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.67-test.20261114.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2361,10 +2361,12 @@ export class AunPlugin implements Plugin {
       if (message.attachments?.length) {
         if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
         attachments = await abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
-        const source = createHash("sha256").update(JSON.stringify([aid, message.peerId, topic?.sessionId ?? message.threadId ?? ""])).digest("hex");
-        const prepared = await prepareAunModelInput(modelText, attachments, join(this.context!.dataDir, "received-images", source), signal);
-        modelText = prepared.text;
-        attachments = prepared.attachments;
+        if (agentPlugin !== "manager") {
+          const source = createHash("sha256").update(JSON.stringify([aid, message.peerId, topic?.sessionId ?? message.threadId ?? ""])).digest("hex");
+          const prepared = await prepareAunModelInput(modelText, attachments, join(this.context!.dataDir, "received-images", source), signal);
+          modelText = prepared.text;
+          attachments = prepared.attachments;
+        }
       }
     } catch (error) {
       if (signal?.aborted) return;

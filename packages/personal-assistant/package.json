@@ -1,7 +1,7 @@
 {
   "name": "agent-bridge-pa",
-  "version": "1.0.32-test.20261114.1",
-  "description": "mu-agent-bridge 的桌面AI管理 Agent 插件。",
+  "version": "1.0.32-test.20261114.2",
+  "description": "mu-agent-daemon 的AI管家 Agent 插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
     "mu-agent-bridge-agent"
@@ -23,7 +23,7 @@
     "plugin": "./plugin.json",
     "type": "agent",
     "requires": {
-      "mu-agent-bridge": ">=1.0.85"
+      "mu-agent-daemon": ">=1.0.85"
     }
   },
   "publishConfig": {
