@@ -47,7 +47,7 @@ try {
     $bridgeRoot = Join-Path $modulesRoot 'mu-agent-daemon'
     New-Item -ItemType Directory -Force $bridgeRoot | Out-Null
     $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'
-    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.88"}')
+    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.89"}')
     foreach ($exitCode in @(0, 23)) {
         $script:setupMessages = @()
         [IO.File]::WriteAllText($npmCommand.Source, "@echo off`r`necho changed 92 packages`r`necho npm warn install-scripts test-warning 1>&2`r`necho warning-details 1>&2`r`nexit /b $exitCode`r`n", [Text.Encoding]::ASCII)
@@ -68,8 +68,8 @@ try {
     $fixture = @'
 @echo off
 echo %* >> "COMMAND_LOG"
-if "%3"=="mu-agent-daemon@1.0.88" (
-  echo {"name":"mu-agent-daemon","version":"1.0.88"} > "PACKAGE_JSON"
+if "%3"=="mu-agent-daemon@1.0.89" (
+  echo {"name":"mu-agent-daemon","version":"1.0.89"} > "PACKAGE_JSON"
 ) else (
   echo {"name":"mu-agent-daemon","version":"1.0.85"} > "PACKAGE_JSON"
 )
@@ -77,9 +77,9 @@ exit /b 0
 '@
     [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
     Invoke-Expression $installFlow
-    if ((Read-SetupJsonFile $metadata).version -ne '1.0.88') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
-    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-daemon@1.0.88') { throw '没有请求安装最低修复版本。' }
-    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.88', '1.0.85').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    if ((Read-SetupJsonFile $metadata).version -ne '1.0.89') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
+    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-daemon@1.0.89') { throw '没有请求安装最低修复版本。' }
+    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.89', '1.0.85').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
     $failed = $false
     try { Invoke-Expression $installFlow } catch {
         $failed = $true
