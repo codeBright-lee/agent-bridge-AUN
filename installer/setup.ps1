@@ -479,18 +479,32 @@ function Restore-BridgeMigration {
         if ($script:BridgeMigrationInstalling -and (Test-Path -LiteralPath $script:BridgeMigrationNewRoot)) {
             Remove-Item -LiteralPath $script:BridgeMigrationNewRoot -Recurse -Force -ErrorAction Stop
         }
+        $script:BridgeMigrationInstalling = $false
+        $script:BridgeMigrationDaemon = $null
         $backups = @($script:BridgeMigrationBackups)
         [array]::Reverse($backups)
         foreach ($entry in $backups) {
+            if (-not (Test-Path -LiteralPath $entry.Backup)) { throw "迁移备份不存在，保留原路径：$($entry.Backup)" }
             if (Test-Path -LiteralPath $entry.Path) { Remove-Item -LiteralPath $entry.Path -Recurse -Force -ErrorAction Stop }
             Move-Item -LiteralPath $entry.Backup -Destination $entry.Path -ErrorAction Stop
+            $script:BridgeMigrationBackups = @($script:BridgeMigrationBackups | Where-Object { $_.Backup -ne $entry.Backup })
         }
         if ($script:BridgeMigrationPaths) { [IO.File]::WriteAllBytes($script:BridgeMigrationPaths.File, $script:BridgeMigrationPaths.Bytes) }
         $script:BridgeMigrationBackups = @()
         $script:BridgeMigrationInstalling = $false
         if ($script:BridgeTask) {
-            Register-ScheduledTask -TaskName 'mab' -Xml $script:BridgeTaskXml -Force | Out-Null
-            Start-ScheduledTask -TaskName 'mab'
+            if ((Export-ScheduledTask -TaskName 'mab' -ErrorAction Stop) -ne $script:BridgeTaskXml) {
+                try { Register-ScheduledTask -TaskName 'mab' -Xml $script:BridgeTaskXml -Force -ErrorAction Stop | Out-Null }
+                catch {
+                    $xml64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script:BridgeTaskXml))
+                    $restoreScript = '$ErrorActionPreference = ''Stop''; $xml = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(''{0}'')); Register-ScheduledTask -TaskName ''mab'' -Xml $xml -Force -ErrorAction Stop | Out-Null' -f $xml64
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($restoreScript))
+                    $repair = Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -Verb RunAs -Wait -PassThru -ErrorAction Stop
+                    if ($repair.ExitCode -ne 0) { throw "恢复旧 mab 任务失败，备份已保留；退出码：$($repair.ExitCode)" }
+                }
+            }
+            Start-ScheduledTask -TaskName 'mab' -ErrorAction Stop
+            $script:BridgeTask = $null
         }
         Write-SetupLog '新后台迁移未完成，已恢复旧安装和启动任务。'
     }

@@ -4,6 +4,11 @@ import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+test("Windows 迁移回滚中途失败后可重试且原任务无需重注册", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer-rollback.test.ps1"]);
+  assert.match(stdout, /回滚重试验证通过/);
+});
+
 test("Windows 关闭向导会结束安装子进程，清理残留后可再次启动", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer-exit.test.ps1"]);
   assert.match(stdout, /向导退出、安装子进程清理和重复启动验证通过/);
