@@ -11,7 +11,7 @@ async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "pa-coordination-"));
   const store = await AunPeerMessagingStore.open(join(dir, "requests.json"));
   const sent: unknown[] = [];
-  const peerMessaging = { send: (input: Parameters<typeof store.send>[0]) => store.send(input, async params => { sent.push(params); return { status: "completed" }; }), query: store.query.bind(store) };
+  const peerMessaging = { send: (input: Parameters<typeof store.send>[0]) => store.send(input, async params => { sent.push(params); return { status: "sent" }; }), query: store.query.bind(store) };
   return { store, peerMessaging, sent, coordinator: createCoordinator({ selfAid: "self.agentid.cn", allowedAgents: [{ id: "worker", aids: ["worker.agentid.cn"] }], ...{ peerMessaging } }), cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 

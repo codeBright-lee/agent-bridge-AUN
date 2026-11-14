@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { errorDetails } from "../../agent";
 import type { AgentAttachment } from "../../agent";
 
 type JsonObject = Record<string, unknown>;
@@ -38,6 +39,18 @@ const isAid = (value: unknown): value is string => typeof value === "string" && 
 const validId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
 const key = (selfAid: string, requestId: string) => `${selfAid}\n${requestId}`;
 const discovery = (payload: JsonObject) => payload.type === "ability" && payload.ability_path === "protocol/discover";
+const successfulDeliveryStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
+function errorCode(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  for (let current = error; current && !seen.has(current) && seen.size < 5;) {
+    seen.add(current);
+    const value = current as { code?: unknown; error_code?: unknown; cause?: unknown };
+    const code = value.code ?? value.error_code;
+    if ((typeof code === "string" || typeof code === "number") && String(code).length <= 128) return String(code);
+    current = value.cause;
+  }
+  return undefined;
+}
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (isObject(value)) return `{${Object.keys(value).filter(name => value[name] !== undefined).sort().map(name => `${JSON.stringify(name)}:${canonical(value[name])}`).join(",")}}`;
@@ -119,13 +132,25 @@ export class AunPeerMessagingStore {
       return { entry: structuredClone(entry), created: true };
     });
     if (prepared.created) {
-      try { await send({ to: input.peerAid, payload, encrypt: true, ...(input.targetDeviceId ? { device_id: input.targetDeviceId } : {}) }); }
-      catch {
+      try {
+        const receipt = await send({ to: input.peerAid, payload, encrypt: true, ...(input.targetDeviceId ? { device_id: input.targetDeviceId } : {}) });
+        const status = isObject(receipt) && typeof receipt.status === "string" ? receipt.status : undefined;
+        if (!status || !successfulDeliveryStatuses.has(status)) {
+          const code = isObject(receipt) ? errorCode(receipt) : undefined;
+          const message = isObject(receipt) && typeof receipt.error_msg === "string" ? `：${receipt.error_msg}` : "";
+          const error = new Error(`AUN message.send 未确认成功${status ? `，状态 ${status}` : "，缺少投递状态"}${message}`) as Error & { code?: string };
+          error.code = code ?? (status ? `AUN_SEND_${status.toUpperCase()}` : "AUN_SEND_STATUS_MISSING");
+          throw error;
+        }
+      } catch (error) {
         await this.serial(async () => {
           const current = this.entries.get(key(input.selfAid, requestId))!;
           if (current.status !== "pending") return;
           const next = new Map(this.entries); next.set(key(input.selfAid, requestId), { ...current, status: "unknown" }); await this.persist(next);
         });
+        const failure = new Error(`AUN 消息发送失败，状态未知：${errorDetails(error)}`, { cause: error }) as Error & { code?: string };
+        failure.code = errorCode(error);
+        throw failure;
       }
     }
     const query = () => this.query({ selfAid: input.selfAid, peerAid: input.peerAid, requestId });
