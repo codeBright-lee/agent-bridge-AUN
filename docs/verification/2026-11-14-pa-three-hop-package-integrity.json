@@ -1,0 +1,27 @@
+{
+  "checkedAt": "2026-11-14T10:37:00.002Z",
+  "ok": true,
+  "packages": [
+    {
+      "name": "mu-agent-bridge",
+      "version": "1.0.86",
+      "integrity": "sha512-Vx0eOCKE7pt0OjMb1u3BZjNdO2CR+GeatTpU2ixT+zYoSQj8NeRPlI4GsMxpC+JchVgBmzQaX6a2q4NScGkEmA==",
+      "filesChecked": 509,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.67-test.20261114.2",
+      "integrity": "sha512-9fEPTUKeVcKHD2ZUvuxPx8pr81W2XLvWzBqEfY/W09nZmCEDJxKTMpu/dZR2z6N1ejYIkcQuLeoBxIQI3YGr3g==",
+      "filesChecked": 41,
+      "mismatches": []
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.33-test.20261114.1",
+      "integrity": "sha512-4xHZqCi6rnIpKq12y1QcrrpDKGpflF/QuzVUGxAbXvf2rXnXRjp3zQxi/kbXvQdYAM0XbtOlBIgvKI/L/GYxyA==",
+      "filesChecked": 23,
+      "mismatches": []
+    }
+  ]
+}

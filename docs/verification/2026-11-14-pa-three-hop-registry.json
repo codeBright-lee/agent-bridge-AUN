@@ -1,0 +1,58 @@
+[
+  {
+    "name": "mu-agent-bridge",
+    "version": "1.0.86",
+    "integrity": "sha512-Vx0eOCKE7pt0OjMb1u3BZjNdO2CR+GeatTpU2ixT+zYoSQj8NeRPlI4GsMxpC+JchVgBmzQaX6a2q4NScGkEmA==",
+    "files": 509,
+    "filename": "mu-agent-bridge-1.0.86.tgz",
+    "registryBefore": {
+      "latest": "1.0.82"
+    },
+    "uploadAccepted": true,
+    "registryVerifiedAt": "2026-11-14T10:41:27.606Z",
+    "registryAfter": {
+      "latest": "1.0.82",
+      "test": "1.0.86"
+    },
+    "sourceCommit": "b6c39eaf46d422374d5ad2628bb4df13ab2dbfd2"
+  },
+  {
+    "name": "agent-bridge-aun",
+    "version": "1.0.67-test.20261114.2",
+    "integrity": "sha512-9fEPTUKeVcKHD2ZUvuxPx8pr81W2XLvWzBqEfY/W09nZmCEDJxKTMpu/dZR2z6N1ejYIkcQuLeoBxIQI3YGr3g==",
+    "files": 41,
+    "filename": "agent-bridge-aun-1.0.67-test.20261114.2.tgz",
+    "registryBefore": {
+      "latest": "1.0.58"
+    },
+    "uploadAccepted": true,
+    "uploadAcceptedAt": "2026-11-14T10:39:25.462Z",
+    "registryVerifiedAt": "2026-11-14T10:41:11.424Z",
+    "registryAfter": {
+      "latest": "1.0.58",
+      "test": "1.0.67-test.20261114.2"
+    },
+    "sourceCommit": "8294ddb5bf9ebf260647869bb01fe1fc28200ec2"
+  },
+  {
+    "name": "agent-bridge-pa",
+    "version": "1.0.33-test.20261114.1",
+    "integrity": "sha512-4xHZqCi6rnIpKq12y1QcrrpDKGpflF/QuzVUGxAbXvf2rXnXRjp3zQxi/kbXvQdYAM0XbtOlBIgvKI/L/GYxyA==",
+    "files": 23,
+    "filename": "agent-bridge-pa-1.0.33-test.20261114.1.tgz",
+    "registryBefore": {
+      "candidate": "1.0.4",
+      "latest": "1.0.21",
+      "test": "1.0.32-test.20261114.1"
+    },
+    "uploadAccepted": true,
+    "uploadAcceptedAt": "2026-11-14T10:39:29.221Z",
+    "registryVerifiedAt": "2026-11-14T10:40:55.060Z",
+    "registryAfter": {
+      "candidate": "1.0.4",
+      "latest": "1.0.21",
+      "test": "1.0.33-test.20261114.1"
+    },
+    "sourceCommit": "b6c39eaf46d422374d5ad2628bb4df13ab2dbfd2"
+  }
+]
