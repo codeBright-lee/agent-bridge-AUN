@@ -3,7 +3,7 @@ import type { PluginManifest } from "../../plugin-manifest";
 import type { ModelProviderRequest } from "../../plugin";
 
 export const manifest: PluginManifest = {
-  id: "codex-cli", version: "1.0.5", displayName: "Codex CLI", type: "agent", executionMode: "cli",
+  id: "codex-cli", version: "1.0.4", displayName: "Codex CLI", type: "agent", executionMode: "cli",
   entry: "dist/src-ts/plugins/codex-cli/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
