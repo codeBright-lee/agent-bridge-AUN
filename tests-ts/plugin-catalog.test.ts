@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { searchPluginCatalog } from "../src-ts/plugin-catalog";
+import * as catalog from "../src-ts/plugin-catalog";
 import { validateManifest } from "../src-ts/plugin-manifest";
+
+test("提供者目录分页获取全部插件并核对实际发布者", async () => {
+  const pages: number[] = [];
+  const get = async (url: string) => {
+    if (url.includes("/-/v1/search")) {
+      const params = new URL(url).searchParams;
+      assert.equal(params.get("text"), "maintainer:m2lihui");
+      const from = Number(params.get("from") ?? 0); pages.push(from);
+      return { total: 3, objects: (from === 0 ? ["one", "other"] : ["two"]).map(id => ({ package: { name: "agent-bridge-" + id } })) };
+    }
+    const name = url.split("/").pop()!;
+    return { "dist-tags": { latest: "1.0.0" }, versions: { "1.0.0": { _npmUser: { name: name.endsWith("other") ? "other" : "m2lihui" }, agentBridge: { plugin: "./plugin.json", type: "agent" } } } };
+  };
+  const items = await (catalog as any).searchProviderPluginCatalog("m2lihui", get);
+  assert.deepEqual(items.map((item: any) => item.id), ["one", "two"]);
+  assert.deepEqual(pages, [0, 2]);
+});
 
 test("远程目录只返回声明平台类型的插件包", async () => {
   const get = async (url: string) => {

@@ -311,6 +311,7 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
 async function checkAndUpgradePlugins(manager: PluginManager): Promise<void> {
   try {
     const policy = await manager.updatePolicy();
+    await manager.discoverTrustedPackages();
     const statuses = await manager.checkPackageUpdates();
     for (const status of statuses.slice(1)) {
       if (status.state !== "update-available") continue;

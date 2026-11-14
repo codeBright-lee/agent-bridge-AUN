@@ -14,7 +14,7 @@ import { AgentAbility, AunFsReadOptions, ModelProviderRequest, ModelProviderResp
 import { PluginManifest, validateManifest } from "./plugin-manifest";
 import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import { VersionManager, PackageVersionStatus, compareVersions, satisfiesVersion } from "./version-manager";
-import { resolvePluginId, searchPluginCatalog } from "./plugin-catalog";
+import { CatalogItem, resolvePluginId, searchPluginCatalog, searchProviderPluginCatalog } from "./plugin-catalog";
 import { LogStore } from "./log-store";
 import { ChannelSessions, channelSourceKey } from "./channel-sessions";
 import type { ChannelMessage } from "./channel";
@@ -54,13 +54,14 @@ export class PluginManager {
   private readonly issuedManagement = new WeakMap<RequestManagement, IssuedManagement>();
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
+  private discoveringPackages = false;
   private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
   private readonly pendingPublisherLookups = new Set<Promise<void>>();
   readonly versions: VersionManager;
   readonly logs: LogStore;
   readonly sessions: ChannelSessions;
   readonly sessionManagement: SessionManagement;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); }
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   setControlUrl(url: string): void { this.controlUrl = url; }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
@@ -287,6 +288,35 @@ export class PluginManager {
     } catch (error) { await rm(prefix, { recursive: true, force: true }); this.log("error", `插件安装失败：${packageName}`, { error: error instanceof Error ? error.message : String(error) }, "插件安装"); throw error; }
   }
   async searchPackages(query = ""): Promise<import("./plugin-catalog").CatalogItem[]> { return searchPluginCatalog(query); }
+  async discoverTrustedPackages(): Promise<void> {
+    if (this.discoveringPackages) return;
+    this.discoveringPackages = true;
+    try {
+      const policy = await this.updatePolicy();
+      if (policy.mode === "manual") return;
+      await this.loadPluginTrust();
+      for (const [provider, decision] of Object.entries(this.trustConfig.providers)) {
+        if (decision !== "allow") continue;
+        let items: CatalogItem[];
+        try { items = await (this.options.catalogResolver ?? searchProviderPluginCatalog)(provider); }
+        catch (error) { this.log("warn", "提供者插件目录查询失败", { provider, error: error instanceof Error ? error.message : String(error) }, "插件发现"); continue; }
+        for (const item of items) {
+          if (this.plugins.has(item.id) || this.list().some(record => record.packageName === item.name) || this.trustConfig.plugins[item.id] === "deny") continue;
+          try {
+            const publisher = await this.lookupPublisher(item.name, item.version);
+            if (!publisher || normalizeProvider(publisher) !== provider || this.trustConfig.providers[provider] !== "allow" || this.trustConfig.plugins[item.id] === "deny") continue;
+            if (policy.mode === "download-only") {
+              if (!await this.cachedPackage(item.name, item.version)) await this.downloadPackage(item.name, item.version);
+              continue;
+            }
+            const record = await this.installPackage(`${item.name}@${item.version}`);
+            try { await this.start(record.id); }
+            catch (error) { this.log("warn", "新插件已安装，启动需要检查配置或桌面程序", { id: record.id, error: error instanceof Error ? error.message : String(error) }, "插件发现"); }
+          } catch (error) { this.log("warn", "新插件自动安装失败", { packageName: item.name, version: item.version, error: error instanceof Error ? error.message : String(error) }, "插件发现"); }
+        }
+      }
+    } finally { this.discoveringPackages = false; }
+  }
   async install(source: string): Promise<PluginRecord> {
     const manifest = validateManifest(JSON.parse(await readFile(join(source, "plugin.json"), "utf8")), source);
     const target = join(this.root, manifest.id, manifest.version);

@@ -25,7 +25,7 @@ test("清理进程时保留 CLI 操作、其他安装及普通 Node 程序", () 
   assert.equal(isDaemonCommand(`node.exe "${cli}.backup" start`, cli), false);
 });
 
-test("插件更新一直等待时，本地 API 和 AUN 仍已就绪", { skip: process.platform === "win32", timeout: 15_000 }, async () => {
+test("插件自动发现一直等待时，本地 API 和 AUN 仍已就绪", { skip: process.platform === "win32", timeout: 15_000 }, async () => {
   // Windows 的真实进程清理另行验证，避免测试误结束同路径下的用户后台。
   const root = await mkdtemp(join(tmpdir(), "mab-startup-"));
   const plugin = join(root, "plugins", "aun");
@@ -36,7 +36,7 @@ test("插件更新一直等待时，本地 API 和 AUN 仍已就绪", { skip: pr
     await mkdir(plugin, { recursive: true });
     await writeFile(join(plugin, "plugin.json"), JSON.stringify({ id: "aun", version: "1.0.0", type: "channel", entry: "index.cjs", apiVersion: "1", capabilities: [] }));
     await writeFile(join(plugin, "index.cjs"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'})};");
-    await writeFile(preload, `require(${JSON.stringify(resolve(__dirname, "../src-ts/core-updater.js"))}).updateCoreAtStartup=async()=>false;require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.checkPackageUpdates=async()=>{console.log('UPDATE_BLOCKED');return new Promise(()=>{});};`);
+    await writeFile(preload, `require(${JSON.stringify(resolve(__dirname, "../src-ts/core-updater.js"))}).updateCoreAtStartup=async()=>false;require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.discoverTrustedPackages=async()=>{console.log('DISCOVERY_BLOCKED');return new Promise(()=>{});};`);
     child = spawn(process.execPath, ["--require", preload, resolve(__dirname, "../src-ts/cli.js"), "start"], {
       env: { ...process.env, AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -47,7 +47,7 @@ test("插件更新一直等待时，本地 API 和 AUN 仍已就绪", { skip: pr
       const timer = setTimeout(() => reject(new Error(`未进入更新检查：${output}`)), 5000);
       child!.stdout!.on("data", chunk => {
         output += chunk;
-        if (output.includes("UPDATE_BLOCKED")) { clearTimeout(timer); done(); }
+        if (output.includes("DISCOVERY_BLOCKED")) { clearTimeout(timer); done(); }
       });
       child!.once("error", error => { clearTimeout(timer); reject(error); });
       child!.once("exit", code => { clearTimeout(timer); reject(new Error(`后台提前退出：${code}，${output}`)); });
@@ -96,7 +96,7 @@ test("核心升级等待旧后台慢停，且只认可新进程的健康状态",
     await writeFile(join(plugin, "plugin.json"), JSON.stringify({ id: "aun", version: "1.0.0", type: "channel", entry: "index.cjs", apiVersion: "1", capabilities: [] }));
     await writeFile(join(plugin, "index.cjs"), `module.exports={activate:async()=>{},deactivate:async()=>{await new Promise(done=>setTimeout(done,1200));require('node:fs').writeFileSync(${JSON.stringify(stoppedFile)},'stopped');},health:async()=>({status:'ready'})};`);
     const oldPreload = join(root, "old.cjs");
-    await writeFile(oldPreload, `require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.checkPackageUpdates=async()=>{console.log('READY');return [];};`);
+    await writeFile(oldPreload, `require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.discoverTrustedPackages=async()=>{};require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.checkPackageUpdates=async()=>{console.log('READY');return [];};`);
     old = spawn(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "start"], {
       env: { ...process.env, NODE_OPTIONS: `--require=${oldPreload}`, AGENT_BRIDGE_CORE_UPDATE_CHILD: "1", AGENT_BRIDGE_STATE_DIR: state, AGENT_BRIDGE_PLUGINS_DIR: join(root, "slow-plugins"), AGENT_BRIDGE_HOST: "127.0.0.1", AGENT_BRIDGE_PORT: "0", AGENT_BRIDGE_TOKEN: "" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -113,7 +113,7 @@ test("核心升级等待旧后台慢停，且只认可新进程的健康状态",
         const data=await readFile(path,...args);
         return maskPid && String(path)===${JSON.stringify(addressFile)} ? JSON.stringify({...JSON.parse(data),pid:process.pid}) : data;
       };
-      require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.checkPackageUpdates=async()=>[];
+      require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.discoverTrustedPackages=async()=>{};require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.checkPackageUpdates=async()=>[];
       if(process.env.MAB_TEST_HOLD_DISCOVERY==='1'){
         require(${JSON.stringify(resolve(__dirname, "../src-ts/plugin-manager.js"))}).PluginManager.prototype.discover=async()=>{
           await fs.writeFile(${JSON.stringify(join(root, "hanging-pid"))},String(process.pid));
