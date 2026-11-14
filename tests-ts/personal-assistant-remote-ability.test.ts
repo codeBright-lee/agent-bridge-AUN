@@ -137,6 +137,71 @@ test("规范 Ability 索引优先读取 capabilities/detail_ref，并校验 publ
   } finally { await fixtureValue.cleanup(); }
 });
 
+test("重复发现刷新 L1 索引，但复用未变化的不可变 L3 契约", async () => {
+  const fixtureValue = await fixture((args) => {
+    if (args[2] === "provider.agentid.cn:/.well-known/ability/index.json") return protocolIndex();
+    if (args[2] === "provider.agentid.cn:/ability/status.json") return index().abilities[0];
+    throw new Error(`unexpected path: ${args[2]}`);
+  });
+  try {
+    assert.equal((await fixtureValue.client.discover("provider.agentid.cn")).length, 1);
+    assert.equal((await fixtureValue.client.discover("provider.agentid.cn")).length, 1);
+    const reads = (await fixtureValue.args()).map(args => args[2]);
+    assert.equal(reads.filter(path => path === "provider.agentid.cn:/.well-known/ability/index.json").length, 2);
+    assert.equal(reads.filter(path => path === "provider.agentid.cn:/ability/status.json").length, 1);
+  } finally { await fixtureValue.cleanup(); }
+});
+
+test("契约引用变化和索引撤销后不复用旧 L3", async () => {
+  let detailRef = "provider.agentid.cn:/ability/status-v1.json";
+  let published = true;
+  let detailReads = 0;
+  const client = new RemoteAbilityClient({
+    selfAid: "self.agentid.cn",
+    readAunFile: async (_aid, path) => {
+      if (path === "/.well-known/ability/index.json") return JSON.stringify({
+        schema: "aun.ability.index.v1", publisher: "provider.agentid.cn",
+        capabilities: published ? [{ path: "status/read", definition_id: "status-v1", detail_ref: detailRef, effects: ["read"], auth_required: false, require_confirm: false }] : [],
+      });
+      detailReads++;
+      return JSON.stringify({ path: "status/read", definition_id: "status-v1", effects: ["read"], auth_required: false, require_confirm: false,
+        params_schema: { type: "object", properties: { revision: { const: detailReads } }, required: ["revision"], additionalProperties: false },
+        result_schema: { type: "object" },
+      });
+    },
+  });
+  assert.equal((await client.discover("provider.agentid.cn")).length, 1);
+  detailRef = "provider.agentid.cn:/ability/status-v2.json";
+  assert.equal((await client.discover("provider.agentid.cn")).length, 1);
+  assert.equal(detailReads, 2);
+  published = false;
+  assert.deepEqual(await client.discover("provider.agentid.cn"), []);
+});
+
+test("并发读取 L3 契约最多同时处理四份", async () => {
+  const capabilities = Array.from({ length: 8 }, (_, index) => ({
+    path: `status/read-${index}`, definition_id: `status-v${index}`, detail_ref: `provider.agentid.cn:/ability/status-${index}.json`,
+    effects: ["read"], auth_required: false, require_confirm: false,
+  }));
+  let activeReads = 0;
+  let peakReads = 0;
+  const client = new RemoteAbilityClient({
+    selfAid: "self.agentid.cn",
+    readAunFile: async (_aid, path) => {
+      if (path === "/.well-known/ability/index.json") return JSON.stringify({ schema: "aun.ability.index.v1", publisher: "provider.agentid.cn", capabilities });
+      const capability = capabilities.find(item => `/ability/status-${item.definition_id.slice(8)}.json` === path)!;
+      activeReads++;
+      peakReads = Math.max(peakReads, activeReads);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      activeReads--;
+      return JSON.stringify({ ...capability, params_schema: { type: "object", additionalProperties: false }, result_schema: { type: "object", additionalProperties: false } });
+    },
+  });
+  const found = await client.discover("provider.agentid.cn");
+  assert.equal(found.length, capabilities.length);
+  assert.equal(peakReads, 4);
+});
+
 test("读取 AUN 发布器生成的 readiness L1/L3，提交真实确认申请", async (t) => {
   const stored = new Map<string, Uint8Array>();
   const aid = "provider.agentid.cn";

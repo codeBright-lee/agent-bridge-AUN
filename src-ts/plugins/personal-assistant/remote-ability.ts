@@ -9,6 +9,7 @@ const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const ajv = new Ajv({ allErrors: true, strict: false });
 const maxAbilityReadBytes = 128 * 1024;
+const maxAbilityContractReads = 4;
 export const ABILITY_FS_ACCESS_ERROR = "能力资料读取未获授权（AUN FS），本次能力发现未完成；聊天权限与文件读取权限不同";
 
 type JsonObject = Record<string, unknown>;
@@ -63,6 +64,7 @@ export class RemoteAbilityClient {
   async discover(providerAid: string, signal?: AbortSignal): Promise<AbilityEntry[]> {
     signal?.throwIfAborted();
     validProvider(providerAid);
+    const previous = this.cache.get(providerAid);
     this.cache.delete(providerAid);
     this.onlineDiscoveries.delete(providerAid);
     const refreshed = new Map<string, { entry: AbilityEntry; detail: AbilityEntry }>();
@@ -94,15 +96,23 @@ export class RemoteAbilityClient {
     const entries: unknown[] | undefined = index.protocol ? (Array.isArray(index.value.capabilities) ? index.value.capabilities : undefined) : Array.isArray(index.value.abilities) ? index.value.abilities : Array.isArray(index.value) ? index.value : undefined;
     if (!entries) throw new Error(`能力索引缺少 ${index.protocol ? "capabilities" : "abilities"} 列表`);
     const valid: AbilityEntry[] = [];
-    for (const value of entries) {
-      const item = validateIndexEntry(value, providerAid, index.protocol);
-      if (!item) continue;
-      const detailPath = detailPathFor(providerAid, String(item.detail_ref));
-      const detail = await this.readCat(providerAid, detailPath, "能力契约", signal);
-      const entry = index.protocol ? mergeProtocolEntry(item, detail) : validateEntry({ ...item, params_schema: item.params_schema, result_schema: item.result_schema });
-      if (!entry || !sameContract(entry, detail)) continue;
-      refreshed.set(cacheKey(providerAid, entry), { entry, detail: detail as unknown as AbilityEntry });
-      valid.push(entry);
+    for (let offset = 0; offset < entries.length; offset += maxAbilityContractReads) {
+      const batch = await Promise.all(entries.slice(offset, offset + maxAbilityContractReads).map(async value => {
+        const item = validateIndexEntry(value, providerAid, index.protocol);
+        if (!item) return undefined;
+        const detailPath = detailPathFor(providerAid, String(item.detail_ref));
+        const cached = previous?.get(cacheKey(providerAid, item as unknown as AbilityEntry));
+        const detail = cached && cached.entry.detail_ref === item.detail_ref
+          ? cached.detail as unknown as JsonObject
+          : await this.readCat(providerAid, detailPath, "能力契约", signal);
+        const entry = index.protocol ? mergeProtocolEntry(item, detail) : validateEntry({ ...item, params_schema: item.params_schema, result_schema: item.result_schema });
+        return entry && sameContract(entry, detail) ? { entry, detail: detail as unknown as AbilityEntry } : undefined;
+      }));
+      for (const item of batch) {
+        if (!item) continue;
+        refreshed.set(cacheKey(providerAid, item.entry), item);
+        valid.push(item.entry);
+      }
     }
     this.cache.set(providerAid, refreshed);
     return valid;
