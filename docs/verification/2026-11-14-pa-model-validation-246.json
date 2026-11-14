@@ -1,0 +1,32 @@
+{
+  "sourceCommit": "1b3ddaed01e7eb3acf564b44d8bda4eb605f9566",
+  "startedAt": "2026-11-14T04:52:46.625Z",
+  "checks": [
+    {
+      "previousAction": false,
+      "rounds": 2,
+      "actions": 0,
+      "realCalls": 1,
+      "response": "PA_MODEL_RECOVERY_OK",
+      "diagnosis": "模型工具参数错误：tool_calls[0] 的 agents_call，字段 task：字段类型错误，应为 文本（type）"
+    },
+    {
+      "previousAction": true,
+      "rounds": 3,
+      "actions": 1,
+      "realCalls": 1,
+      "response": "PA_EXISTING_RESULT_OK",
+      "diagnosis": "模型工具参数错误：tool_calls[0] 的 agents_call，字段 task：字段类型错误，应为 文本（type）"
+    }
+  ],
+  "version": "1.0.31-recovery.20261114.1",
+  "ok": true,
+  "online": {
+    "version": "1.0.31-recovery.20261114.1",
+    "status": "ready",
+    "matchedPackageFiles": 23,
+    "rollbackVerified": true,
+    "httpManagementProbe": "需授权 AUN 身份，未进入模型调用",
+    "npmPublished": false
+  }
+}

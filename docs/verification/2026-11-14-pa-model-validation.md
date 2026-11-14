@@ -28,4 +28,14 @@
 
 ## 真机验收
 
-源码提交后使用 `tests-ts/pa-model-validation-246.cjs` 在 `.246` 隔离安装候选，校验错误由测试注入，纠正响应必须来自真实已登录的 Claude CLI；不向其他 Agent 派发实际业务任务。该验收针对模型纠正路径，不替代原失败输出的追溯。通过后再通过既有宿主升级接口更新在线 PA，并检查健康状态和真实 CLI 回复。
+源码提交 `1b3ddaed01e7eb3acf564b44d8bda4eb605f9566` 后使用 `tests-ts/pa-model-validation-246.cjs` 在 `.246` 隔离安装候选，校验错误由测试注入，纠正响应必须来自真实已登录的 Claude CLI；不向其他 Agent 派发实际业务任务。该验收针对模型纠正路径，不替代原失败输出的追溯。通过后再通过既有宿主升级接口更新在线 PA，并检查健康状态和真实 CLI 回复。
+
+### 真机结果与在线生效
+
+- 北京时间 12:51 和 12:52 两轮隔离验收通过，后一轮保留原依赖布局。普通错误参数通过真实 Claude CLI 一次纠正返回 `PA_MODEL_RECOVERY_OK`；已有原任务结果的场景返回 `PA_EXISTING_RESULT_OK`，原操作仅执行一次，均记录工具 `agents_call`、字段 `task`、应为文本的详细中文诊断。
+- 在线升级第一次因 daemon 缓存的嵌套 Ajv 路径与候选的上层依赖布局不同而失败，管理器自动回滚；当场核对 PA 1.0.30、health ready，证实回滚成功。
+- 核对 Ajv 8.20.0、fast-deep-equal 3.1.3、fast-uri 3.1.9、json-schema-traverse 1.0.0、require-from-string 2.0.2、yaml 2.9.1 均与候选安装依赖版本一致，保留原嵌套依赖布局，重跑真实 CLI 隔离验收通过后，使用既有 `/api/plugins/personal-assistant/update` 接口升级成功。没有重启 daemon 或修改共享核心。
+- 收尾在线版本 `1.0.31-recovery.20261114.1`、状态 `ready`、modelConfigured true。在线全部 23 个包文件 SHA256 与已验收 tarball 一致。
+- 补充 HTTP 对话探测按权限设计返回“请通过已授权的 AUN 身份访问管理能力”，未进入模型调用；不将其计为通过的在线对话验收。没有绕过授权，也没有通过 AUN 重发原业务任务。原 12:25 失败的具体字段仍不可追溯，须由后续请求的细分诊断确定。
+- 候选、依赖布局、验收输出及旧版完整备份保存在 `.246` 的 `C:\Users\molian\AppData\Local\Temp\pa-model-validation-1b3ddae`。真实 CLI 结果摘录见同目录归档的 `2026-11-14-pa-model-validation-246.json`。
+- 未发布 npm、未升级其他主机、未修改 EvolCore 或 Android App。
