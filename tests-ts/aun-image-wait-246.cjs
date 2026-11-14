@@ -58,7 +58,7 @@ async function main() {
     report.cdpPort = health.details.port;
     client = new WorkbuddyCdpClient({ port: report.cdpPort, timeoutMs: 30000 });
     await client.connect();
-    const snapshot = await client.evaluate(`(() => { const editor = document.querySelector(${JSON.stringify(editorSelector)}); const text = editor?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return { draft: text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || '', busy: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"],[aria-busy="true"]')), pending: Boolean(document.querySelector('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval')) }; })()`);
+    const snapshot = await client.evaluate(`(() => { const editor = document.querySelector(${JSON.stringify(editorSelector)}); const text = editor?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); const active = [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.closest('.cr-message-list__hydration-skeleton-content')); return { draft: text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || '', busy: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) || active, pending: Boolean(document.querySelector('[role="dialog"],.pending-sandbox-panel,.conversation-high-credit-approval')) }; })()`);
     assert.equal(snapshot.draft, "", "真实桌面有草稿时停止验收");
     assert.equal(snapshot.busy, false, "真实桌面仍在生成时停止验收");
     assert.equal(snapshot.pending, false, "真实桌面有待确认操作时停止验收");
