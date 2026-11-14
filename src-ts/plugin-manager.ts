@@ -97,8 +97,8 @@ export class PluginManager {
     this.log("info", `开始下载插件：${packageName}`, { version }, "插件升级");
     try {
       const spec = version ? `${packageName}@${version}` : packageName;
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec], { shell: true, windowsHide: true });
-      else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", spec]);
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", target, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec], { shell: true, windowsHide: true });
+      else await execFileAsync("npm", ["install", "--prefix", target, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", spec]);
       const candidate = join(target, "node_modules", packageName);
       const meta = JSON.parse(await readFile(join(candidate, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } } };
       if (meta.name !== packageName || !meta.version || (version && meta.version !== version) || !meta.agentBridge?.plugin) throw new AgentError("npm 包声明无效");
@@ -267,8 +267,8 @@ export class PluginManager {
     await mkdir(prefix, { recursive: true });
     this.log("info", `开始安装插件：${packageName}`, undefined, "插件安装");
     try {
-      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName], { shell: true, windowsHide: true });
-      else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", packageName]);
+      if (process.platform === "win32") await execFileAsync("npm.cmd", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", packageName], { shell: true, windowsHide: true });
+      else await execFileAsync("npm", ["install", "--prefix", prefix, "--no-save", "--ignore-scripts", "--registry=https://registry.npmjs.org", packageName]);
       const directory = join(prefix, "node_modules", name);
       const meta = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: string; version?: string; agentBridge?: { id?: unknown; plugin?: string; type?: string; requires?: { plugins?: Record<string, string>; "mu-agent-bridge"?: string; "mu-agent-daemon"?: string } } };
       if (meta.name !== name || !meta.version || !meta.agentBridge?.plugin) throw new AgentError("npm 包名称或插件声明无效");
@@ -304,12 +304,15 @@ export class PluginManager {
           if (this.plugins.has(item.id) || this.list().some(record => record.packageName === item.name) || this.trustConfig.plugins[item.id] === "deny") continue;
           try {
             const publisher = await this.lookupPublisher(item.name, item.version);
+            const policy = await this.updatePolicy();
+            if (policy.mode === "manual") return;
             if (!publisher || normalizeProvider(publisher) !== provider || this.trustConfig.providers[provider] !== "allow" || this.trustConfig.plugins[item.id] === "deny") continue;
             if (policy.mode === "download-only") {
               if (!await this.cachedPackage(item.name, item.version)) await this.downloadPackage(item.name, item.version);
               continue;
             }
             const record = await this.installPackage(`${item.name}@${item.version}`);
+            if ((await this.updatePolicy()).mode !== "auto-install" || !this.plugins.get(record.id)?.record.trusted) continue;
             try { await this.start(record.id); }
             catch (error) { this.log("warn", "新插件已安装，启动需要检查配置或桌面程序", { id: record.id, error: error instanceof Error ? error.message : String(error) }, "插件发现"); }
           } catch (error) { this.log("warn", "新插件自动安装失败", { packageName: item.name, version: item.version, error: error instanceof Error ? error.message : String(error) }, "插件发现"); }

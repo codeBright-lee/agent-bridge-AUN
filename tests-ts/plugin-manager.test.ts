@@ -16,7 +16,7 @@ async function withMappedNpmPackage(run: (root: string, source: string) => Promi
   await writeFile(join(source, "package.json"), JSON.stringify({ name: "agent-bridge-pa", version: "1.0.1", agentBridge: { id: "personal-assistant", plugin: "./plugin.json", type: "agent" } }));
   await writeFile(join(source, "plugin.json"), JSON.stringify({ id: "personal-assistant", version: "1.0.1", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
   await writeFile(join(source, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'完成'})};");
-  await writeFile(join(bin, "npm"), `#!${process.execPath}\nconst fs=require('node:fs');const path=require('node:path');const args=process.argv.slice(2);if(args[0]==='install'){const prefix=args[args.indexOf('--prefix')+1];fs.mkdirSync(path.join(prefix,'node_modules'),{recursive:true});fs.cpSync(${JSON.stringify(source)},path.join(prefix,'node_modules','agent-bridge-pa'),{recursive:true});}`);
+  await writeFile(join(bin, "npm"), `#!${process.execPath}\nconst fs=require('node:fs');const path=require('node:path');const args=process.argv.slice(2);if(args[0]==='install'){if(!args.includes('--registry=https://registry.npmjs.org'))throw Error('必须从已核验的 npmjs 下载');const prefix=args[args.indexOf('--prefix')+1];fs.mkdirSync(path.join(prefix,'node_modules'),{recursive:true});fs.cpSync(${JSON.stringify(source)},path.join(prefix,'node_modules','agent-bridge-pa'),{recursive:true});}`);
   await chmod(join(bin, "npm"), 0o755);
   process.env.PATH = `${bin}:${previousPath ?? ""}`;
   try { await run(root, source); }
@@ -81,6 +81,33 @@ test("自动发现查询失败或发布者不符时保留现有插件", { skip: 
       const before = manager.list(); failing = true; await (manager as any).discoverTrustedPackages();
       assert.deepEqual(manager.list(), before);
     } finally { await manager.logs.flush(); }
+  });
+});
+
+test("自动发现目录查询期间修改策略立即生效", { skip: process.platform === "win32" }, async () => {
+  await withMappedNpmPackage(async root => {
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui", catalogResolver: async () => {
+      await manager.saveUpdatePolicy({ mode: "manual" });
+      return [{ name: "agent-bridge-pa", id: "personal-assistant", version: "1.0.1", description: "", type: "agent" }];
+    } });
+    try {
+      await manager.discover(); await manager.discoverTrustedPackages();
+      assert.equal(manager.list().length, 0);
+      assert.equal(await manager.cachedPackage("agent-bridge-pa", "1.0.1"), undefined);
+    } finally { await manager.logs.flush(); }
+  });
+});
+
+test("自动安装完成后新增拒绝不会启动插件", { skip: process.platform === "win32" }, async () => {
+  await withMappedNpmPackage(async root => {
+    const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state"), publisherResolver: async () => "m2lihui", catalogResolver: async () => [{ name: "agent-bridge-pa", id: "personal-assistant", version: "1.0.1", description: "", type: "agent" }] });
+    const install = manager.installPackage.bind(manager);
+    manager.installPackage = async name => { const record = await install(name); await manager.savePluginTrust({ providers: { m2lihui: "allow" }, plugins: { "personal-assistant": "deny" } }); return record; };
+    try {
+      await manager.discover(); await manager.discoverTrustedPackages();
+      assert.equal(manager.list()[0]?.status, "discovered");
+      assert.equal(manager.get("personal-assistant")?.instance, undefined);
+    } finally { if (manager.get("personal-assistant")?.instance) await manager.stop("personal-assistant"); await manager.logs.flush(); }
   });
 });
 
