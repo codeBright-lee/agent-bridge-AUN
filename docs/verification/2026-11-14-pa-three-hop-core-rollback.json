@@ -1,0 +1,50 @@
+{
+  "sourceCommit": "b6c39ea",
+  "startedAt": "2026-11-14T10:33:06.055Z",
+  "isolated": true,
+  "events": [
+    {
+      "pid": 12760,
+      "version": "1.0.82",
+      "health": {
+        "status": "ok",
+        "plugins": 0
+      }
+    },
+    {
+      "level": "info",
+      "message": "发现 daemon 新版本，开始自动升级",
+      "fields": {
+        "currentVersion": "1.0.82",
+        "latestVersion": "1.0.86"
+      }
+    },
+    {
+      "pid": 12936,
+      "version": "1.0.86",
+      "health": {
+        "status": "ok",
+        "plugins": 0
+      }
+    },
+    {
+      "level": "error",
+      "message": "daemon 自动升级失败，已恢复旧版本",
+      "fields": {
+        "error": "新 daemon 健康检查失败",
+        "version": "1.0.82"
+      }
+    },
+    {
+      "pid": 19204,
+      "version": "1.0.82",
+      "health": {
+        "status": "ok",
+        "plugins": 0
+      }
+    }
+  ],
+  "ok": true,
+  "injectedFailure": "新进程实际健康后，主动返回一次健康检查失败以触发回滚",
+  "finishedAt": "2026-11-14T10:33:39.387Z"
+}

@@ -1,0 +1,94 @@
+{
+  "sourceCommit": "b6c39ea",
+  "startedAt": "2026-11-14T09:58:53.738Z",
+  "desktopPreserved": true,
+  "logs": [
+    {
+      "time": "2026-11-14T09:58:54.473Z",
+      "level": "info",
+      "message": "发现 daemon 新版本，开始自动升级",
+      "fields": {
+        "currentVersion": "1.0.85",
+        "latestVersion": "1.0.86"
+      }
+    },
+    {
+      "time": "2026-11-14T09:59:41.514Z",
+      "level": "info",
+      "message": "daemon 自动升级成功",
+      "fields": {
+        "version": "1.0.86"
+      }
+    }
+  ],
+  "previous": "1.0.85",
+  "pendingCount": 1,
+  "desktopsBefore": [
+    {
+      "Name": "WorkBuddy.exe",
+      "ProcessId": 5304,
+      "ParentProcessId": 6728
+    },
+    {
+      "Name": "DeepSeek Harness.exe",
+      "ProcessId": 1956,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "QwenWorkCN.exe",
+      "ProcessId": 3740,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "WorkBuddy.exe",
+      "ProcessId": 9824,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "ZCode.exe",
+      "ProcessId": 13216,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "Doubao.exe",
+      "ProcessId": 13404,
+      "ParentProcessId": 9184
+    }
+  ],
+  "stoppedPid": 9496,
+  "coreVersion": "1.0.86",
+  "desktopsAfter": [
+    {
+      "Name": "WorkBuddy.exe",
+      "ProcessId": 5304,
+      "ParentProcessId": 6728
+    },
+    {
+      "Name": "DeepSeek Harness.exe",
+      "ProcessId": 1956,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "QwenWorkCN.exe",
+      "ProcessId": 3740,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "WorkBuddy.exe",
+      "ProcessId": 9824,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "ZCode.exe",
+      "ProcessId": 13216,
+      "ParentProcessId": 9496
+    },
+    {
+      "Name": "Doubao.exe",
+      "ProcessId": 13404,
+      "ParentProcessId": 9184
+    }
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-14T09:59:43.182Z"
+}
