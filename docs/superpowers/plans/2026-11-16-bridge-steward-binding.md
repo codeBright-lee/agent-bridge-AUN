@@ -88,10 +88,10 @@ removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string)
 
 - [x] 完整规格检查与独立代码审查，修复遗漏；运行 `npm test`、`npm run build:packages`、`git diff --check`，记录实际输出。仅使用无害数据，不生成攻击性 payload。
 - [x] 更新本计划完成情况和 `docs/verification/2026-11-16-bridge-steward-binding.md`，明确本地、隔离包和真机证据；提交代码后才能部署。
-- [ ] 用 AGENTS.md 指定密钥对 `.246` 只读 `hostname` 探测，核对运行路径/版本/状态与在途任务；只部署已提交构建，不发布 npm。若必要验收无法执行，保留证据并停止部署或发布。
-- [ ] 真实 AUN：新 Peer 未授权拒绝 → 邀请 → 加密申请 → 有管理会话批准 → `/ablist --json` → WorkBuddy 无副作用任务结果 → 另一现场桌面结果 → AUN 重载/daemon 重启后再次调用 → 撤销 `revoked` 与拒绝新任务。不得修改 EvolCore 或 Android 工程。
-- [ ] 调用端持久技能与新会话发现需要其真实原生接口；缺该环境或接口时如实列为未验收，不能以 Bridge 模拟代替。
-- [ ] 真机通过后提交验收记录；本轮不发布 npm、不升级其它主机、不创建正式发布标签。
+- [x] 用 AGENTS.md 指定密钥对 `.246` 只读 `hostname` 探测，核对运行路径/版本/状态与在途任务；只部署已提交构建，不发布 npm。若必要验收无法执行，保留证据并停止部署或发布。
+- [x] 真实 AUN：新 Peer 未授权拒绝 → 邀请 → 加密申请 → 有管理会话批准 → `/ablist --json` → WorkBuddy 无副作用任务结果 → 另一现场桌面结果 → AUN 重载/daemon 重启后再次调用 → 撤销 `revoked` 与拒绝新任务。不得修改 EvolCore 或 Android 工程。
+- [ ] 调用端持久技能与新会话发现需要其真实原生接口；本轮未调用该接口，已列为未验收，未发送 `/bridge ready`，不能以 Bridge 模拟代替。
+- [x] 真机通过后保存并提交验收记录；本轮不发布 npm、不升级其它主机、不创建正式发布标签。
 
 ## 当前执行状态（2026-11-16）
 
@@ -99,4 +99,6 @@ removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string)
 
 最终完整 `npm test`：2065 项，2057 通过、0 失败、8 项 Linux 不适用的 Windows 测试跳过；包含 `build:packages`。AUN 与后台包预检、打包清单及隔离实际安装加载通过。首次全量曾遇到页面子代理尚在补充的 4 项红灯，修复冻结后已重新完整运行上述结果。详见 [验证记录](../../verification/2026-11-16-bridge-steward-binding.md)。
 
-`.246` 仅完成只读预检：测试身份、Owner 新鲜共识、两个桌面空闲已确认；真实闭环在实现提交之后执行。调用端原生持久技能导入及新会话发现尚未验收，不能将 Bridge 的 `bound` 或 `reported_ready` 视为双端完成。本轮不发布 npm、不替换在线后台、不升级其他主机。
+`.246` 已用提交后的候选通过 10 项真实检查：首次绑定后 WorkBuddy/DSH 各一次、AUN 重载后 WorkBuddy 一次、daemon 真实重启后 DSH 一次，共四次实际结果及入口计数核对；撤销返回 `revoked` 且新请求未进 manager/桌面。产品提交 `6cbca42`，脚本提交 `96475b6`。首轮脚本 runtime 端口问题已修正并提交，产品源码未变化；全新 state 重跑通过。候选进程已退出、原桌面会话恢复、在线后台健康，完整证据见验证记录及 JSON。
+
+调用端原生持久技能导入及新会话发现尚未验收，页面仍为 VM 验证；不能将 Bridge 的 `bound` 或 `reported_ready` 视为双端完成。本轮不发布 npm、不替换在线后台、不升级其他主机。

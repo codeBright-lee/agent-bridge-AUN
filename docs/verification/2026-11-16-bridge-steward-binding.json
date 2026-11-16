@@ -37,11 +37,287 @@
   ],
   "realMachine": {
     "host": "molian@192.168.31.246",
-    "status": "预检通过，提交后执行真实闭环"
+    "status": "Bridge侧隔离真实闭环通过；调用端原生持久技能与新会话发现未验收",
+    "productCommit": "6cbca4265b6f88c441f863b6ab9058ed352b444e",
+    "scriptCommit": "96475b63436f4d8346521e9b6071f17f1a9d5744",
+    "candidateDirectory": "C:\\Users\\molian\\mab-binding-20261116-d553821",
+    "runDirectory": "C:\\Users\\molian\\mab-binding-run-20261116-96475b6-2",
+    "execution": {
+      "exitCode": 0,
+      "stderrBytes": 0,
+      "isolatedLogErrors": 0
+    },
+    "deployment": {
+      "sourceCommit": "d55382118ecd1d2ae1fee3cb6ac4dc14471abbd9",
+      "integrity": [
+        {
+          "file": "agent-bridge-aun-1.0.70.tgz",
+          "integrity": "sha512-f9NYY4Qp6DG3ApCdQTKk16UiesfDQ+/3U1qDf8hmdJUf4ql/M/9McjIq8XWhQdRyszYmd3kcKNHb/2GSOQ9vPA=="
+        },
+        {
+          "file": "mu-agent-daemon-1.0.95.tgz",
+          "integrity": "sha512-unMJK20y3Z1aRgNs4OIfv9vU0KK9fVEE7kRt6gU2l4VONECtkSpfxv9EXnqNF9ZD4hQXqrerV1i4zJgZEfJ1Ug=="
+        }
+      ],
+      "packages": [
+        {
+          "name": "mu-agent-daemon",
+          "version": "1.0.95"
+        },
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.70"
+        },
+        {
+          "name": "agent-bridge-manager",
+          "version": "1.0.2"
+        },
+        {
+          "name": "agent-bridge-workbuddy",
+          "version": "1.1.46"
+        },
+        {
+          "name": "agent-bridge-dsh",
+          "version": "1.0.40-test.20261114.1"
+        }
+      ],
+      "actualFiles": [
+        {
+          "file": "agent-bridge-aun/package.json",
+          "sha256": "0281d7fa917fe9e8872887d9c5d4b8596f0a225e0ad43e83c74952c4db588511"
+        },
+        {
+          "file": "agent-bridge-aun/plugin.json",
+          "sha256": "ce1137c69e198b99cc440f08b701f11fac1c9b018846fb8c7da3273192e805dd"
+        },
+        {
+          "file": "agent-bridge-aun/dist/src-ts/plugins/aun/index.js",
+          "sha256": "9a3a2489c6038e630154f6819ff5dd09de692041489586421292ef9d30e86cf0"
+        },
+        {
+          "file": "agent-bridge-aun/dist/src-ts/plugins/aun/bridge-binding.js",
+          "sha256": "c1921c6354aa37e81116f1a71aaad3f0d52e2d6a409874eb7988391e106a3824"
+        },
+        {
+          "file": "agent-bridge-aun/dist/src-ts/plugins/aun/menu.js",
+          "sha256": "091d7a3ad5516f0754a59d620a5ab5a68d7ea94ceea8d104277bdc0313cb5317"
+        },
+        {
+          "file": "agent-bridge-aun/dist/src-ts/plugins/aun/public/app.js",
+          "sha256": "043f40fa0d526d757bdb1c7642a17489fb9fa7a0fc581eae94e1314e0c3a44f7"
+        },
+        {
+          "file": "mu-agent-daemon/package.json",
+          "sha256": "6d6317f697e3ab16aa28b3e8b644f97cb47c59080fc9f5285cf8d73235ea6457"
+        },
+        {
+          "file": "mu-agent-daemon/dist/src-ts/control-server.js",
+          "sha256": "50a86e636afc906423b3ae2d3928fd3c24cb4e182209ad9302fe9e45952d72b3"
+        },
+        {
+          "file": "mu-agent-daemon/dist/src-ts/plugin-manager.js",
+          "sha256": "8c8fe53788e1618c1c9dc26a8e75ae6465bcd27c334bf4445d2216732173c2f1"
+        }
+      ],
+      "copiedFiles": [
+        {
+          "file": "agent-bridge-manager/package.json",
+          "sha256": "fefccfa2a441a8b75633ac3511f034059e369524dde994d39ef3ea37ab6e10b8"
+        },
+        {
+          "file": "agent-bridge-manager/plugin.json",
+          "sha256": "3d6d285dd91461fc45c9cf230ade7e8779daf066d356758c3a2d81c62a36ff3e"
+        },
+        {
+          "file": "agent-bridge-manager/dist/src-ts/plugins/manager/index.js",
+          "sha256": "bedda1277980458880ed34345957de798bb1043b88961c943abe72842af6bbb1"
+        },
+        {
+          "file": "agent-bridge-workbuddy/package.json",
+          "sha256": "0fef0f22e156c620a54ff855db154f7fec357cdf083ca57ad0f6c2add9056d21"
+        },
+        {
+          "file": "agent-bridge-workbuddy/plugin.json",
+          "sha256": "29fd897fe7afdc42a30b7fbb9af72c3e5100d22fee18bf0ed716a68720b43c25"
+        },
+        {
+          "file": "agent-bridge-workbuddy/dist/src-ts/plugins/workbuddy/index.js",
+          "sha256": "3d529b167d59a8ffa23d3d1f45e7d84ce7c47e7a55f5cf7046996969d6e3e045"
+        },
+        {
+          "file": "agent-bridge-dsh/package.json",
+          "sha256": "1a684094a22eb611a917ca7450d32b03c5883ba834aa578aa3c63e5883a31fed"
+        },
+        {
+          "file": "agent-bridge-dsh/plugin.json",
+          "sha256": "cb27e0a161382c1e7bebb1560d1debac775de0a6d0903615f13fc69d03b66fea"
+        },
+        {
+          "file": "agent-bridge-dsh/dist/src-ts/plugins/dsh/index.js",
+          "sha256": "951adfa73997ff6318c3408659425c84f22aeafddde4e1a6c578e2872161a39b"
+        }
+      ],
+      "loaded": true,
+      "scriptCommit": "96475b63436f4d8346521e9b6071f17f1a9d5744",
+      "productCommit": "6cbca4265b6f88c441f863b6ab9058ed352b444e",
+      "scriptSha256": "d4b9dbbada3a5d8280eb974ec23a466a33c0725b2e117d0f19374390c67d2fdc"
+    },
+    "result": {
+      "sourceCommit": "96475b63436f4d8346521e9b6071f17f1a9d5744",
+      "bridge": "sdk31-246-100932.agentid.cn",
+      "caller": "209530905.agentid.cn",
+      "startedAt": "2026-11-16T13:53:08.449Z",
+      "checks": [
+        "未绑定的真实调用端请求被拒绝，管理插件和两桌面入口次数均未增加",
+        "待批准申请仍不得分发任务，且缺管理会话的批准返回403",
+        "真实加密申请收到pending；候选配对产生的managementSession批准后回包bound",
+        "首次绑定后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+        "首次绑定后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+        "AUN重载后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+        "真实AUN插件重载后绑定及真实目录可用",
+        "daemon进程重启后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+        "隔离daemon进程真实退出并以同一state重启，绑定和目录恢复",
+        "撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面"
+      ],
+      "taskEvidence": [
+        {
+          "phase": "首次绑定后",
+          "desktop": "workbuddy",
+          "markerMatched": true,
+          "before": {
+            "manager": 2,
+            "workbuddy": 0,
+            "dsh": 0
+          },
+          "after": {
+            "manager": 3,
+            "workbuddy": 1,
+            "dsh": 0
+          },
+          "elapsedMs": 20905
+        },
+        {
+          "phase": "首次绑定后",
+          "desktop": "dsh",
+          "markerMatched": true,
+          "before": {
+            "manager": 3,
+            "workbuddy": 1,
+            "dsh": 0
+          },
+          "after": {
+            "manager": 4,
+            "workbuddy": 1,
+            "dsh": 1
+          },
+          "elapsedMs": 10456
+        },
+        {
+          "phase": "AUN重载后",
+          "desktop": "workbuddy",
+          "markerMatched": true,
+          "before": {
+            "manager": 5,
+            "workbuddy": 1,
+            "dsh": 1
+          },
+          "after": {
+            "manager": 6,
+            "workbuddy": 2,
+            "dsh": 1
+          },
+          "elapsedMs": 11241
+        },
+        {
+          "phase": "daemon进程重启后",
+          "desktop": "dsh",
+          "markerMatched": true,
+          "before": {
+            "manager": 1,
+            "workbuddy": 0,
+            "dsh": 0
+          },
+          "after": {
+            "manager": 2,
+            "workbuddy": 0,
+            "dsh": 1
+          },
+          "elapsedMs": 4933
+        }
+      ],
+      "daemonPids": [
+        17832,
+        13880
+      ],
+      "callerNativeSkill": {
+        "verified": false,
+        "reason": "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready"
+      },
+      "owner": {
+        "aid": "209530905.agentid.cn",
+        "consensus": true,
+        "cached": false
+      },
+      "bindingId": "9a4557c2-5d5a-429e-9b57-e9385691d504",
+      "catalog": [
+        {
+          "id": "dsh",
+          "displayName": "DeepSeek Harness",
+          "status": "ready",
+          "callable": true,
+          "abilityStatus": "known"
+        },
+        {
+          "id": "workbuddy",
+          "displayName": "WorkBuddy",
+          "status": "ready",
+          "callable": true,
+          "abilityStatus": "known"
+        }
+      ],
+      "ok": true,
+      "desktopRestored": true,
+      "onlineHealthy": true,
+      "finishedAt": "2026-11-16T13:54:24.961Z"
+    },
+    "finalState": {
+      "checkedAt": "2026-11-16T13:55:29.868Z",
+      "productCommit": "6cbca4265b6f88c441f863b6ab9058ed352b444e",
+      "scriptCommit": "96475b63436f4d8346521e9b6071f17f1a9d5744",
+      "candidatePids": [
+        17832,
+        13880
+      ],
+      "candidateProcessesStopped": true,
+      "onlineHealthy": true,
+      "testAidsNotOnline": true,
+      "desktops": {
+        "workbuddy": {
+          "ready": true,
+          "idle": true,
+          "conversationPresent": true
+        },
+        "dsh": {
+          "ready": true,
+          "idle": true,
+          "sessionPresent": true
+        }
+      }
+    },
+    "firstAttempt": {
+      "passed": false,
+      "desktopTaskSent": false,
+      "reason": "验收脚本未将实际WorkBuddy端口传给宿主runtime，清理另遇IPC EPIPE；仅修正脚本并提交后以全新state重跑通过，产品及tarball未变化"
+    },
+    "onlineServiceReplaced": false
   },
   "callerNativeSkill": {
     "verified": false,
     "reason": "需要调用端真实的原生持久技能接口及新会话发现验收"
   },
-  "published": false
+  "published": false,
+  "browserInteraction": {
+    "verified": false,
+    "reason": "页面仅运行VM DOM专项与旧页面兼容回归"
+  }
 }
