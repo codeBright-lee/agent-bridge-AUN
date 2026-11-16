@@ -8,46 +8,73 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 const aid = "new-agent.agentid.cn";
 const owner = "owner.agentid.cn";
 
-async function fixture(status: string, verified = true) {
+async function fixture(status: string, verified = true, options: { ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-create-ownership-"));
   const calls: string[] = [];
   const logs: Array<{ level: string; message: string }> = [];
   const routes = new Map<string, any>();
   let registered = false;
+  let currentStatus = status;
+  const requests = new Set<(payload: unknown) => void>();
   const sdk = {
     AIDStore: class {
-      async register() { calls.push("register"); registered = true; return { ok: true, data: {} }; }
-      list() { return { ok: true, data: { identities: registered ? [{ aid }] : [] } }; }
+      async register() {
+        calls.push("register"); registered = true;
+        const request = { operation: "bind", action: "bind.request", operation_id: "bind-1", owner_aid: owner, sub_aid: aid, requester_aid: aid };
+        for (const handler of requests) {
+          handler({ ...request, operation_id: "external", sub_aid: "external.agentid.cn" });
+          handler({ ...request, operation_id: "transfer", operation: "transfer" });
+          handler({ ...request, operation_id: "wrong-sender", requester_aid: owner });
+          handler(request);
+        }
+        return { ok: true, data: {} };
+      }
+      list() { return { ok: true, data: { identities: [...(registered ? [{ aid }] : []), ...(options.localOwner ? [{ aid: owner }] : [])] } }; }
       // SDK 加载到缓存的 Owner 公钥证书也会返回成功；这不表示持有私钥。
       load(target: string) { return { ok: true, data: { aid: target } }; }
-      async resolve(target: string, options: any) {
+      async resolve(target: string, resolveOptions: any) {
         calls.push("resolve");
-        assert.equal(options.forceRefresh, true);
-        assert.equal(options.ownershipTtlMs, 0);
+        assert.equal(resolveOptions.forceRefresh, true);
+        assert.equal(resolveOptions.ownershipTtlMs, 0);
         return { ok: true, data: {
-          agent_md: { aid: target, content: `---\naid: ${target}\ntype: agent\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: verified ? "verified" : "invalid" } },
-          ownership: { status, sub_aid: target, owner_aid: status === "consensus" ? owner : null, cached: false },
+          agent_md: { aid: target, content: `---\naid: ${target}\ntype: ${target === owner ? options.ownerType ?? "agent" : "agent"}\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: verified ? "verified" : "invalid" } },
+          ownership: { status: currentStatus, sub_aid: target, owner_aid: currentStatus === "consensus" ? owner : null, cached: false },
         } };
       }
       close() {}
     },
     AUNClient: class {
       constructor(readonly identity: string) { calls.push(`client:${identity}`); }
-      storage = { async writeBytes() { calls.push("write"); } };
-      on() { return { unsubscribe() {} }; }
+      storage = {
+        async stat() { throw Object.assign(new Error("名录尚不存在"), { code: 404 }); },
+        async mkdir() {},
+        async writeBytes() { calls.push("write"); },
+      };
+      on(event: string, handler: (payload: unknown) => void) {
+        if (event === "ownership.request" && this.identity === owner) requests.add(handler);
+        return { unsubscribe() { requests.delete(handler); } };
+      }
       async connect() {
         calls.push(`connect:${this.identity}`);
-        if (this.identity === owner) throw new Error("connect requires a loaded AID with a valid private key");
+        if (this.identity === owner && !options.localOwner) throw new Error("connect requires a loaded AID with a valid private key");
       }
-      async checkOwnershipConsensus() { return { status }; }
+      async checkOwnershipConsensus() { return { status: currentStatus }; }
+      async acceptOwnershipRequest(operationId: string) {
+        assert.equal(this.identity, owner);
+        assert.equal(operationId, "bind-1");
+        calls.push("accept");
+        if (options.acceptError) throw new Error("批准提交失败，结果未知");
+        currentStatus = options.bindStatus ?? "consensus";
+        return { status: "completed" };
+      }
       async close() {}
     },
   } as unknown as AunSdk;
   const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, (message: string) => logs.push({ level, message })])) as any;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
-  await plugin.activate({ dataDir: root, config: {}, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
+  await plugin.activate({ dataDir: root, config: options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {}, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
-  return { calls, logs, plugin,
+  return { calls, logs, plugin, requests,
     async httpCreate() {
       const request = (async function* () { yield Buffer.from(JSON.stringify({ aid, ownerAid: owner })); })();
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
@@ -110,5 +137,51 @@ test("AUN 名片验签失败不能当成正常等待或写入名录", async () =
     assert.ok(f.logs.some(log => log.level === "warn"));
     assert.ok(!f.calls.includes(`client:${owner}`));
     assert.ok(!f.calls.includes("write"));
+  } finally { await f.close(); }
+});
+
+test("AUN 本工程创建的身份由持有本地私钥的管理员自动完成归属并同步名录", async () => {
+  const f = await fixture("single_sided", true, { ownerAgent: "manager", localOwner: true });
+  try {
+    const response = await f.cliCreate();
+    assert.equal(response.body.ok, true);
+    assert.equal(response.body.data.directorySync.status, "synced");
+    assert.doesNotMatch(response.body.message, /等待/);
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
+    assert.equal(f.calls.filter(call => call === "accept").length, 1);
+    assert.ok(f.calls.indexOf("resolve") < f.calls.indexOf("accept"));
+    assert.ok(f.calls.lastIndexOf("resolve") > f.calls.indexOf("accept"));
+    assert.ok(f.calls.indexOf("write") > f.calls.lastIndexOf("resolve"));
+    assert.equal(f.requests.size, 0);
+  } finally { await f.close(); }
+});
+
+for (const scenario of [
+  { name: "human 管理员", ownerType: "human", expected: /human Owner/, accepted: false },
+  { name: "声明验签失败", verified: false, expected: /归属核验失败/, accepted: false },
+  { name: "批准提交失败", acceptError: true, expected: /批准提交失败/, accepted: true },
+]) test(`AUN 管理员自动批准保护：${scenario.name}不写名录且如实报告`, async () => {
+  const f = await fixture("single_sided", scenario.verified ?? true, { ownerAgent: "manager", localOwner: true, ...scenario });
+  try {
+    const result = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.match(result.directorySync?.error ?? "", scenario.expected);
+    assert.ok(!f.calls.includes("write"));
+    assert.equal(f.calls.includes("accept"), scenario.accepted);
+    assert.equal(f.requests.size, 0);
+  } finally { await f.close(); }
+});
+
+for (const scenario of [
+  { name: "Owner 关联的不是管理员", ownerAgent: "doubao", localOwner: true },
+  { name: "管理员没有本地私钥", ownerAgent: "manager", localOwner: false },
+  { name: "自动绑定后仍未达成共识", ownerAgent: "manager", localOwner: true, bindStatus: "single_sided" },
+]) test(`AUN 创建归属保护：${scenario.name}时继续等待且不写名录`, async () => {
+  const f = await fixture("single_sided", true, scenario);
+  try {
+    const result = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.equal(result.status, "等待 Owner 确认");
+    assert.equal(result.directorySync?.status, "not_synced");
+    assert.ok(!f.calls.includes("write"));
+    assert.equal(f.calls.filter(call => call === "accept").length, scenario.bindStatus ? 1 : 0);
   } finally { await f.close(); }
 });

@@ -31,6 +31,8 @@ CLI 删除忙时返回 `TOPIC_BUSY`；Menu 删除退役旧执行代次，隔离�
 
 插件命令支持 `mab aun default-owner` 查询默认 Owner，以及 `mab aun default-owner set <owner-aid>` 校验并保存默认值。`mab aun create <aid> [--owner <owner-aid>]` 的显式 `--owner` 优先；省略时读取配置中的 `owner_aid`，没有显式值且没有默认值时返回错误。ABWeb 创建表单读取同一插件配置并显示 `owner_aid`，不另存一份默认值，因此两种入口保持一致。
 
+当创建命令指定的 Owner 是本工程已关联 `manager`、已连接且持有本地私钥的 `agent` AID，插件在注册前临时监听 SDK 已认证的 `ownership.request`。仅匹配本次创建的 subject、Owner、发起者和 bind 操作；核验双方签名名片后，由管理员调用 `acceptOwnershipRequest(operation_id)` 自动回复批准，再读取新鲜共识后同步名录。监听随本次创建结束释放；外部申请、human Owner、非管理员或缺少私钥继续保留明确确认流程，未收到请求最多等待十秒且不重发注册。示例：`mab aun create dbao_bridge_owner.agentid.cn --owner bridge246.agentid.cn --agent doubao`。
+
 该插件依赖 `@agentunion/fastaun`，要求 Node.js 22.16 或更高版本。
 
 ## Owner 名片资料同步

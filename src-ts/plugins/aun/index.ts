@@ -68,7 +68,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.68", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.69-test.20261116.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -351,7 +351,9 @@ export class AunPlugin implements Plugin {
       if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("EvolCore 来源身份不能由本工程创建或连接，请使用新的 AID");
       if (this.creating) throw new Error("正在创建身份，请稍后再试");
       this.creating = true;
+      let ownerApproval: ReturnType<AunPlugin["watchCreationOwner"]>;
       try {
+        ownerApproval = this.watchCreationOwner(aid, owner);
         if (!this.identities.has(aid)) {
           if (!this.listStoreAids().includes(aid)) {
             await this.prepareTrustRoots(aid);
@@ -373,6 +375,7 @@ export class AunPlugin implements Plugin {
         let status = "已创建";
         let directorySync: OwnerDirectorySyncResult;
         try {
+          if (!connectionError) await ownerApproval?.approve();
           await this.syncOwnerDirectory(aid, owner);
           directorySync = { status: "synced" };
           this.context?.logger.info("AUN 新 AID 已加入 Owner 名录", { aid });
@@ -387,7 +390,7 @@ export class AunPlugin implements Plugin {
           }
         }
         return { aid, status, connection: this.clients.has(aid) ? "ready" : "degraded", ...(connectionError ? { connectionError } : {}), directorySync };
-      } finally { this.creating = false; }
+      } finally { ownerApproval?.close(); this.creating = false; }
     },
     bind: async (pluginId, aid) => {
       if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
@@ -458,6 +461,39 @@ export class AunPlugin implements Plugin {
       this.context?.logger.info("AUN 单个身份关联已解除", { aid, pluginId });
     },
   };
+
+  private watchCreationOwner(aid: string, ownerAid: string): { approve(): Promise<void>; close(): void } | undefined {
+    const client = this.clients.get(ownerAid)?.client;
+    if (aid === ownerAid || !this.isBridgeAid(ownerAid) || this.bindings[ownerAid] !== "manager" || !this.listStoreAids().includes(ownerAid) || !client?.acceptOwnershipRequest) return;
+    let operationId: string | undefined;
+    let received: (() => void) | undefined;
+    const subscription = client.on("ownership.request", payload => {
+      const request = payload as Record<string, unknown> | null;
+      if (request?.operation !== "bind" || request.action !== "bind.request" || request.owner_aid !== ownerAid || request.sub_aid !== aid || request.requester_aid !== aid || typeof request.operation_id !== "string") return;
+      operationId ??= request.operation_id;
+      received?.();
+    });
+    return {
+      close: () => subscription.unsubscribe(),
+      approve: async () => {
+        const verified = await readAunOwnership(this.store!, this.clients.get(aid)!.client, aid);
+        if (verified.ownership.status === "consensus") return;
+        if (verified.type !== "agent" || verified.declaredOwner !== ownerAid || verified.ownership.status !== "single_sided") throw new AunFsError("OWNERSHIP_CONFLICT", "新身份归属与创建申请不一致，管理员未自动批准");
+        const owner = await readAunOwnership(this.store!, client, ownerAid);
+        if (owner.type !== "agent") throw new AunFsError("OWNERSHIP_CONFLICT", "自动批准要求管理员为 agent 类型，human Owner 继续使用明确确认流程");
+        if (!operationId) await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, 10_000);
+          received = () => { clearTimeout(timer); resolve(); };
+        });
+        if (!operationId) return;
+        // 只处理本次创建的 SDK 认证申请，离开事件回调后批准，避免阻塞 SDK 消息队列。
+        if (!this.acceptingMessages || this.clients.get(ownerAid)?.client !== client || this.bindings[ownerAid] !== "manager") throw new AunFsError("OWNERSHIP_CONFLICT", "管理员身份已改变，未自动批准");
+        const result = await client.acceptOwnershipRequest!(operationId);
+        if (!["pending", "completed"].includes(result.status)) throw new AunFsError("OWNERSHIP_UNAVAILABLE", "管理员批准归属申请未完成，请先核验当前归属");
+        this.context?.logger.info("管理员已自动批准本次创建的归属申请", { aid, operationId });
+      },
+    };
+  }
 
   private async syncOwnerDirectory(aid: string, ownerAid: string): Promise<void> {
     if (aid === ownerAid) throw new Error("新 AID 与 Owner AID 相同，未写入 Owner 名录");
