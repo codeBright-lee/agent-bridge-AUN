@@ -5,6 +5,7 @@ import { extname, join, resolve } from "node:path";
 import { attachmentFilename, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import type { AgentAttachment } from "../../agent";
 import { AgentOperationError } from "../../agent";
+import { AID_PATTERN } from "../../aid-pattern";
 
 export interface AunAttachmentReference {
   ownerAid: string;
@@ -24,7 +25,7 @@ export interface AunStorage {
   lowlevel: { createShareLink(options: Record<string, unknown>): Promise<Record<string, unknown>>; getByShare?(options: { shareId: string }): Promise<Record<string, unknown>>; createDownloadTicket?(options: Record<string, unknown>): Promise<Record<string, unknown>> };
 }
 type StorageClient = { storage: Pick<AunStorage, "stat" | "readBytes"> & { lowlevel?: Pick<AunStorage["lowlevel"], "getByShare" | "createDownloadTicket"> } };
-const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const aidPattern = AID_PATTERN;
 const mimePattern = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/;
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 

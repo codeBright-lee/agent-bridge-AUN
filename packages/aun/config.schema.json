@@ -37,7 +37,10 @@
       "type": "array",
       "default": [],
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$" },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}$"
+      },
       "description": "显式监听名片变更的本地 Owner AID。独立连接不转发聊天；修改后重载 AUN 插件生效。"
     },
     "agent_plugin": {
@@ -125,7 +128,7 @@
       "description": "宿主管理员为每个 Provider AID 明确委托的能力确认 Owner；不等于 AUN 协议 Ownership，需验证该 AID 的控制权。",
       "additionalProperties": {
         "type": "string",
-        "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
+        "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}$"
       }
     },
     "ability_owner_verifications": {
@@ -133,11 +136,21 @@
       "default": {},
       "description": "由 AUN 插件维护的 Owner 确认结果；仅当值与当前 ability_owners 相同时有效。",
       "propertyNames": {
-        "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
+        "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}$"
       },
       "additionalProperties": {
         "type": "string",
-        "pattern": "^[a-z0-9][a-z0-9_-]{2,63}\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)+$"
+        "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}$"
+      }
+    },
+    "disabled_aids": {
+      "type": "array",
+      "default": [],
+      "uniqueItems": true,
+      "description": "被显式禁用的 AID。只阻止连接与关联，不删除本地密钥；历史遗留的非法 AID 也可能出现在这里。",
+      "items": {
+        "type": "string",
+        "minLength": 3
       }
     }
   },

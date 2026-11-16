@@ -1,4 +1,6 @@
-const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+import { AID_PATTERN } from "../../aid-pattern";
+
+const aidPattern = AID_PATTERN;
 
 export interface AbilityCallEnvelope {
   callerAid: string;

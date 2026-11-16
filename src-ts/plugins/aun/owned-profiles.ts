@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
+import { AID_PATTERN } from "../../aid-pattern";
 
 export interface OwnedAgentMdChange { aid: string; etag: string; event_id: string; }
 interface Entry extends OwnedAgentMdChange { ownerAid: string; pending: boolean; }
-const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const aidPattern = AID_PATTERN;
 
 function valid(value: unknown): value is Entry {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

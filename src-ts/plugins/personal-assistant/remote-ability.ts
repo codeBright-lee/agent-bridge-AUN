@@ -4,8 +4,9 @@ import { isDeepStrictEqual } from "node:util";
 import { abortable } from "../../agent";
 import type { AunFsReader } from "../../plugin";
 import type { AunPeerMessagingPort, AunPeerMessageRecord } from "../aun/peer-messaging";
+import { AID_PATTERN } from "../../aid-pattern";
 
-const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+const aidPattern = AID_PATTERN;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const ajv = new Ajv({ allErrors: true, strict: false });
 const maxAbilityReadBytes = 128 * 1024;

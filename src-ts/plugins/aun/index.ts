@@ -38,6 +38,7 @@ import { AunThreadService } from "./thread-service";
 import { threadMenu } from "./thread-menu";
 import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv } from "./thread-commands";
 import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
+import { AID_PATTERN } from "../../aid-pattern";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -101,7 +102,7 @@ async function loadSdk(): Promise<AunSdk> {
   }
   throw new Error("未找到 @agentunion/fastaun，请确认 AUN 插件依赖已安装");
 }
-const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const aidPattern = AID_PATTERN;
 const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 const cliCommands = [
   { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
@@ -113,6 +114,8 @@ const cliCommands = [
   { name: "create", summary: "创建并连接 AID，可选关联 Agent", usage: "mab aun create <aid> [--owner <owner-aid>] [--agent <plugin-id>]", examples: ["mab aun create new.agentid.cn --owner owner.agentid.cn --agent qwenwork"] },
   { name: "bind", summary: "将 AID 关联到 Agent", usage: "mab aun bind <aid> <plugin-id>", examples: ["mab aun bind new.agentid.cn qwenwork"] },
   { name: "unbind", summary: "解除指定 AID 与 Agent 的关联", usage: "mab aun unbind <aid>", examples: ["mab aun unbind old.agentid.cn"] },
+  { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "mab aun disable <aid> [--json]", examples: ["mab aun disable legacy_aid.agentid.cn"] },
+  { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "mab aun enable <aid> [--json]", examples: ["mab aun enable old.agentid.cn"] },
   { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "mab aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
   { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "mab aun repair-old-aids [--json]" },
@@ -159,6 +162,8 @@ export class AunPlugin implements Plugin {
   private ingress?: ChannelIngress;
   private aid = "";
   private config: Record<string, unknown> = {};
+  /** 被显式禁用、不再连接的 AID。名单保留密钥，只阻止收发消息与关联。 */
+  private disabledAids = new Set<string>();
   private status: PluginHealth["status"] = "degraded";
   private healthMessage = "尚未配置 AID";
   private readonly seen = new DuplicateTracker();
@@ -400,6 +405,7 @@ export class AunPlugin implements Plugin {
     },
     bind: async (pluginId, aid) => {
       if (!aid || !aidPattern.test(aid)) throw new Error("AID 格式无效，必须指定要关联的 AID");
+      if (this.disabledAids.has(aid)) throw new AunCommandError("该 AID 已被禁用，请先执行 enable 恢复后再关联");
       if (!this.isBridgeAid(aid)) throw new Error("EvolCore 来源身份不能关联 Agent，请使用本工程创建的 AID");
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
@@ -467,6 +473,51 @@ export class AunPlugin implements Plugin {
       this.context?.logger.info("AUN 单个身份关联已解除", { aid, pluginId });
     },
   };
+
+  /**
+   * 禁用 AID：从关联、已连接身份和禁用名单角度彻底断开，但**保留本地密钥**。
+   *
+   * 与解绑的区别：解绑把身份交还给调用方，仍可能被重新绑定；禁用会把 AID 写进
+   * `disabled_aids`，启动、绑定和连接路径都会跳过它，直到显式执行 enable。
+   */
+  private async disableAid(aid: string): Promise<string> {
+    const notes: string[] = [];
+    const pluginId = this.bindings[aid];
+    if (pluginId) {
+      if ([...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new AunCommandError("该 AID 正在处理消息，请等待任务完成后再禁用");
+      await this.revokePublishedAbilities(aid);
+      const previous = this.bindings;
+      const previousTimes = this.bindingTimes;
+      this.bindings = { ...previous };
+      this.bindingTimes = { ...previousTimes };
+      delete this.bindings[aid];
+      delete this.bindingTimes[aid];
+      try { await this.persist(); }
+      catch (error) {
+        this.bindings = previous; this.bindingTimes = previousTimes;
+        this.config.bindings = previous; this.config.binding_times = previousTimes;
+        throw error;
+      }
+      notes.push(`已解除与 ${pluginId} 的关联`);
+    }
+    const connection = this.clients.get(aid);
+    if (connection) {
+      connection.subscription?.unsubscribe();
+      connection.ownedSubscription?.unsubscribe();
+      try { await connection.client.close(); notes.push("已停止连接"); }
+      catch (error) { this.context?.logger.warn("AUN 禁用时关闭连接失败", { aid, error: safeError(error) }); notes.push("关闭连接失败，重启后不会再连接"); }
+      this.clients.delete(aid);
+      if (!this.clients.size) { this.status = "degraded"; this.healthMessage = "暂无已连接 AID"; }
+    }
+    this.identities.delete(aid);
+    this.disabledAids.add(aid);
+    this.config.disabled_aids = [...this.disabledAids].sort();
+    this.config.identities = [...this.identities].sort();
+    await this.persist();
+    if (!notes.length) notes.push("此前未连接");
+    this.context?.logger.info("AUN 身份已禁用，密钥保留", { aid, notes });
+    return `已禁用 AID ${aid}（${notes.join("，")}）；本地密钥保留，可执行 enable 恢复`;
+  }
 
   private watchCreationOwner(aid: string, ownerAid: string): { approve(): Promise<void>; close(): void } | undefined {
     const client = this.clients.get(ownerAid)?.client;
@@ -596,6 +647,9 @@ export class AunPlugin implements Plugin {
     for (const aid of Array.isArray(this.config.created_aids) ? this.config.created_aids : []) {
       if (typeof aid === "string" && aidPattern.test(aid)) this.createdAids.add(aid);
     }
+    // 禁用名单只做字符串级校验：历史上可能已经登记过不合当前 AID 口径的名字，仍需能被识别并跳过。
+    this.disabledAids = new Set((Array.isArray(this.config.disabled_aids) ? this.config.disabled_aids : [])
+      .filter((aid): aid is string => typeof aid === "string" && aid.length > 0));
     for (const key of ["aid", "owner_aid", "aun_path", "encryption_seed", "root_ca_path", "allow_from"]) {
       if (this.config[key] !== undefined && typeof this.config[key] !== "string") throw new Error(`${key} 必须是字符串`);
     }
@@ -745,6 +799,7 @@ export class AunPlugin implements Plugin {
     // 只订阅明确关联 Agent 的身份，避免接管 EvolCore 或其它 AID 的消息。
     for (const aid of Object.keys(this.bindings)) {
       const target = this.bindings[aid];
+      if (this.disabledAids.has(aid)) { context.logger.info("AUN 跳过已禁用的身份，不连接也不收发消息", { aid }); continue; }
       if (!target || !context.pluginStatus(target)) {
         context.logger.warn("AUN 跳过目标插件不存在的旧绑定，未连接身份", { aid, agentPlugin: target });
         continue;
@@ -1589,7 +1644,22 @@ export class AunPlugin implements Plugin {
       }
       return { message: `已解除 AID ${aid} 与 ${pluginId} 的关联`, data: { aid, agent: pluginId } };
     }
-    if (!["status", "list", "agents", "default-owner", "create", "bind", "unbind"].includes(command ?? "")) throw new AunCommandError(`未知 AUN 命令：${command ?? ""}`);
+    if (command === "disable" && args.length === 1) {
+      const [aid] = args;
+      // 禁用只做长度与字符层面的基本校验：历史上登记过的非法 AID 也必须能被禁用，
+      // 否则收紧规则后这些身份将无法通过任何入口解除关联。
+      if (!aid || /[\s\x00-\x1f\x7f]/.test(aid)) throw new AunCommandError("AID 格式无效");
+      return { message: await this.disableAid(aid), data: { aid, disabled: true } };
+    }
+    if (command === "enable" && args.length === 1) {
+      const [aid] = args;
+      if (!aidPattern.test(aid)) throw new AunCommandError("AID 格式无效");
+      if (!this.disabledAids.delete(aid)) throw new AunCommandError("指定 AID 未被禁用");
+      this.config.disabled_aids = [...this.disabledAids].sort();
+      await this.persist();
+      return { message: `已解除对 ${aid} 的禁用；下次启动或绑定时会重新连接`, data: { aid, disabled: false } };
+    }
+    if (!["status", "list", "agents", "default-owner", "create", "bind", "unbind", "disable", "enable"].includes(command ?? "")) throw new AunCommandError(`未知 AUN 命令：${command ?? ""}`);
     throw new AunCommandError(`AUN 命令参数无效：${command}`);
   }
 

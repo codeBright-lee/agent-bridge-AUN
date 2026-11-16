@@ -8,8 +8,7 @@ import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 import { setManagementActor } from "./plugin-http-auth";
 export { listExistingAids } from "./local-aids";
-
-const AID_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9_])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?){2,}$/;
+import { AID_PATTERN } from "./aid-pattern";
 
 export interface ControlServerOptions { manager: PluginManager; host?: string; port?: number; fallbackPorts?: number[]; token?: string; sessionFile?: string; shutdown?: () => void; }
 export interface ControlAddress { host: string; port: number; }

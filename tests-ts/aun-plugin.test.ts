@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, X509Certificate } from "node:crypto";
-import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import test from "node:test";
@@ -868,6 +868,94 @@ test("AUN 关联保留 ControlServer 的业务错误并回读状态", async () =
   } finally { await server.stop(); await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
+test("禁用 AID 会解除关联并停止连接，但保留本地密钥", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-disable-"));
+  const routes = new Map<string, any>();
+  const closed: string[] = [];
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      constructor(readonly aid: string) {}
+      on() { return { unsubscribe() {} }; }
+      async connect() {}
+      async close() { closed.push(this.aid); }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  const active = "active.agentid.cn";
+  try {
+    await plugin.activate({
+      dataDir: root,
+      config: { created_aids: [active], bindings: { [active]: "qwenwork" } },
+      logger: { info() {}, warn() {}, error() {} },
+      callPlugin: async () => ({ text: "" }),
+      pluginStatus: () => "ready",
+      http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} },
+      runtime: { controlUrl: "http://127.0.0.1:1" },
+    } as any);
+    assert.deepEqual((await plugin.health()).details?.bindings, { [active]: "qwenwork" });
+
+    const disabled = await runAunCommand(routes, commandResponse(), ["disable", active]);
+    assert.equal(disabled.statusCode, 200);
+    assert.equal(disabled.body.data.disabled, true);
+    assert.deepEqual((await plugin.health()).details?.bindings, {});
+    assert.ok(closed.includes(active), "禁用必须关闭该 AID 的连接");
+
+    // 禁用名单落盘，绑定路径会拒绝被禁用的 AID。
+    assert.deepEqual(JSON.parse(await readFile(join(root, "config.json"), "utf8")).disabled_aids, [active]);
+    // 绑定守卫在触达控制 API 之前就拒绝被禁用的 AID。
+    await assert.rejects(
+      () => plugin.identity.bind("qwenwork", active, 0),
+      /已被禁用/,
+    );
+
+    // enable 触及设备后可以恢复，重复 enable 明确报错。
+    const enabled = await runAunCommand(routes, commandResponse(), ["enable", active]);
+    assert.equal(enabled.statusCode, 200);
+    assert.deepEqual(JSON.parse(await readFile(join(root, "config.json"), "utf8")).disabled_aids, []);
+    const enableAgain = await runAunCommand(routes, commandResponse(), ["enable", active]);
+    assert.equal(enableAgain.statusCode, 400);
+    assert.match(enableAgain.body.message, /未被禁用/);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
+test("收紧规则后，历史遗留的非法 AID 仍可通过 disable 清理", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-disable-legacy-"));
+  const routes = new Map<string, any>();
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: [] } }; }
+      load(aid: string) { return { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  const legacy = "legacy_bad.agentid.cn";
+  try {
+    // bindings 无条件加载，非法 AID 会残留在关联表里；常规 unbind 因格式校验无法处理。
+    await plugin.activate({
+      dataDir: root,
+      config: { bindings: { [legacy]: "qwenwork" } },
+      logger: { info() {}, warn() {}, error() {} },
+      callPlugin: async () => ({ text: "" }),
+      pluginStatus: () => "ready",
+      http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {} },
+    } as any);
+    const unbound = await runAunCommand(routes, commandResponse(), ["unbind", legacy]);
+    assert.equal(unbound.statusCode, 400, "非法 AID 走不通常规 unbind");
+
+    const disabled = await runAunCommand(routes, commandResponse(), ["disable", legacy]);
+    assert.equal(disabled.statusCode, 200);
+    assert.deepEqual((await plugin.health()).details?.bindings, {});
+    assert.deepEqual(JSON.parse(await readFile(join(root, "config.json"), "utf8")).disabled_aids, [legacy]);
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-cli-read-"));
   const routes = new Map<string, any>();
@@ -888,7 +976,7 @@ test("AUN 动态命令提供清单、脱敏状态与身份列表", async () => {
     assert.equal(manifestResponse.body.protocolVersion, 1);
     assert.equal(manifestResponse.body.plugin, "aun");
     assert.equal(manifestResponse.body.version, plugin.manifest.version);
-    assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["thread", "agentmd", "status", "list", "agents", "default-owner", "create", "bind", "unbind", "directory", "repair-owner", "repair-old-aids", "fs"]);
+    assert.deepEqual(manifestResponse.body.commands.map((command: any) => command.name), ["thread", "agentmd", "status", "list", "agents", "default-owner", "create", "bind", "unbind", "disable", "enable", "directory", "repair-owner", "repair-old-aids", "fs"]);
     assert.ok(manifestResponse.body.commands.every((command: any) => command.summary && command.usage));
     const status = await runAunCommand(routes, commandResponse(), ["status"]);
     assert.equal(status.body.ok, true);

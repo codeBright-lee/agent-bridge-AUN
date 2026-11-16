@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
+import { AID_PATTERN } from "../../aid-pattern";
 
 const MAX_TEXT_BYTES = 256 * 1024;
 const MAX_BINARY_BYTES = 64 * 1024;
 const MAX_ITEMS = 512;
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096;
 const DEFAULT_BUCKET = "default";
-const AID = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const AID = AID_PATTERN;
 
 export type AunFsBackend = "personal" | "group";
 export type AunFsAccess = "owner" | "public" | "authorized";

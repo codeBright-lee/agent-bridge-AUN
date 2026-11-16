@@ -294,7 +294,7 @@ test("未启动 AUN 插件时不能创建，仍可扫描本地身份", async () 
   } finally { await server.stop(); }
 });
 
-for (const aid of ["new.agentid.cn", "dbao_bridge_owner.agentid.cn", "owner_.agentid.cn"]) test(`创建和关联身份由通道插件执行：${aid}`, async () => {
+for (const aid of ["new.agentid.cn", "dbao-bridge-owner.agentid.cn", "owner2.agentid.cn"]) test(`创建和关联身份由通道插件执行：${aid}`, async () => {
   const calls: unknown[] = [];
   const identity = {
     list: async () => ({ evolcore: [], muAgentBridge: ["new.agentid.cn"] }),
@@ -324,7 +324,8 @@ test("创建和关联仍拒绝不合法的 AID 标签", async () => {
   const address = await server.start();
   try {
     const base = `http://${address.host}:${address.port}`;
-    for (const aid of ["_new.agentid.cn", "new-.agentid.cn", "new.agent_id.cn", "new.agentid"]) {
+    // 口径与 EvolCore 的 AID_PATTERN 一致：下划线、大写、空标签、连字符首尾都不合法。
+    for (const aid of ["_new.agentid.cn", "new-.agentid.cn", "new.agent_id.cn", "new.agentid", "new_.agentid.cn", "New.agentid.cn", "new..agentid.cn", "new.agentid.CN"]) {
       const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid, ownerAid: "owner.agentid.cn" }) });
       assert.equal(response.status, 400, aid);
       const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid }) });

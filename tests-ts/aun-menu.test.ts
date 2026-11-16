@@ -134,10 +134,10 @@ test("AUN 准入：申请话题的拒绝及 pending 不进入 Agent，菜单更�
   } finally { await f.close(); }
 });
 
-test("AUN 准入：带下划线的合法 Peer 申请和允许名单均可重启加载", async () => {
+test("AUN 准入：Peer 申请和允许名单均可重启加载", async () => {
   const f = await fixture();
   try {
-    await restrict(f); await f.chat("dev_peer.agentid.cn");
+    await restrict(f); await f.chat("dev-peer.agentid.cn");
     const [request] = (await accessFile(f)).requests; assert.ok(request);
     await f.restart();
     await f.chat(owner, `/access approve ${request.id}`);

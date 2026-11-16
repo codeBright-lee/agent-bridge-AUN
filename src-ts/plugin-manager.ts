@@ -25,6 +25,7 @@ import { asAttachments, validateAttachments } from "./attachments";
 import { terminateWindowsDesktop } from "./plugins/desktop-launch";
 import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
 import { managementActor, managementSession } from "./plugin-http-auth";
+import { AID_PATTERN } from "./aid-pattern";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
@@ -796,7 +797,7 @@ export class PluginManager {
           // 旧 AUN 只有身份列表和健康绑定；兼容只读查询，不开放创建或绑定操作。
           const groups = await aun.identity.list();
           const health = await aun.health();
-          const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+          const aidPattern = AID_PATTERN;
           const aids = [...new Set([...groups.evolcore, ...groups.muAgentBridge, ...(groups.localMuAgentBridge ?? [])])].filter(aid => aidPattern.test(aid)).sort();
           const raw = health.details?.bindings;
           const bindings = raw && typeof raw === "object" && !Array.isArray(raw)
@@ -891,7 +892,7 @@ export class PluginManager {
     finally { tasks.delete(task); }
   }
   private async readAunFile(providerAid: string, filePath: string, options: AunFsReadOptions = {}, signal: AbortSignal): Promise<string> {
-    const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+    const aidPattern = AID_PATTERN;
     if (typeof providerAid !== "string" || !aidPattern.test(providerAid) || options.sourceAid !== undefined && (typeof options.sourceAid !== "string" || !aidPattern.test(options.sourceAid))) throw new AgentError("AUN 文件读取 AID 无效");
     if (typeof filePath !== "string" || !filePath.startsWith("/") || filePath === "/" || /[\\\x00-\x1f\x7f]/.test(filePath) || filePath.includes("//") || filePath.split("/").some(part => part === "." || part === "..")) throw new AgentError("AUN 文件读取路径必须是规范绝对路径");
     const maxBytes = options.maxBytes ?? 256 * 1024;

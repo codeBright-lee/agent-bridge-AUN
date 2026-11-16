@@ -1,7 +1,8 @@
 import { isAbsolute, normalize } from "node:path";
 import type { AunFsReader } from "../../plugin";
+import { AID_PATTERN } from "../../aid-pattern";
 
-const AID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+
 
 export interface OwnerContext {
   content: string;

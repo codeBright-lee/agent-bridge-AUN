@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { AID_PATTERN } from "../../aid-pattern";
 
 export interface OwnerSession { id: string; expiresAt: number }
 
@@ -13,7 +14,7 @@ interface OwnerRecord {
 const lifetime = 10 * 60_000;
 const confirmationLifetime = 12 * 60 * 60_000;
 const limit = 1024;
-const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const aidPattern = AID_PATTERN;
 
 function key(session: OwnerSession, providerAid: string, ownerAid: string): string {
   return JSON.stringify([session.id, providerAid, ownerAid]);

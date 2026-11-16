@@ -1,3 +1,5 @@
+import { AID_PATTERN } from "../../aid-pattern";
+
 export type AbilityControlCommand =
   | { action: "help" | "list" | "revoke" | "pending" | "grants" | "confirm-view" | "reject-view" }
   | { action: "grant-view"; grantDurationMs: number | null }
@@ -13,7 +15,7 @@ export interface AbilityControlMessage {
   threadId?: string;
 }
 
-const aidPattern = /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const aidPattern = AID_PATTERN;
 const pathPattern = /^(?!protocol\/|definitions\/)[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9]+(?:[a-z0-9._-]*[a-z0-9])?)+$/;
 const fingerprintPattern = /^[0-9a-f]{64}$/;
 const maxControlTextLength = 4096;

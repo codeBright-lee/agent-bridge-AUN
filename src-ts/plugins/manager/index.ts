@@ -3,13 +3,14 @@ import type { AgentAbility, PluginContext, PluginHealth } from "../../plugin";
 import { isDesktopAgent, isDesktopSessionCommand } from "../../desktop-agents";
 import { managerHelp } from "./commands";
 import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from "./abilities";
+import { AID_PATTERN } from "../../aid-pattern";
 
 export const managerManifest = {
   id: "manager", version: "1.0.2", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
-const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
+const aidPattern = AID_PATTERN;
 
 function agentTable(agents: AgentAbility[]): string {
   const cell = (value: string) => value.replaceAll("&", "&amp;").replaceAll("|", "&#124;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/[\r\n]+/g, " ");
