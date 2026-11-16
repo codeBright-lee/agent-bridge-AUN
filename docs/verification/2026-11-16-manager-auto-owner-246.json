@@ -1,0 +1,567 @@
+{
+  "date": "2026-11-16",
+  "host": "molian@192.168.31.246",
+  "sourceCommits": {
+    "aun": "271e1c7",
+    "core": "f82a0698052ef06719011cc9dc53d60b48d5a6a9"
+  },
+  "baseline": {
+    "aid": "doubao246-auto-1116.agentid.cn",
+    "owner": "bridge246.agentid.cn",
+    "code": 0,
+    "result": {
+      "ok": true,
+      "message": "AID 已创建并连接并关联到 doubao，关联请求已发送，等待 Owner 确认",
+      "data": {
+        "created": true,
+        "aid": "doubao246-auto-1116.agentid.cn",
+        "connection": "ready",
+        "directorySync": {
+          "status": "not_synced"
+        },
+        "status": "等待 Owner 确认",
+        "agent": "doubao"
+      }
+    }
+  },
+  "creation": {
+    "args": [
+      "aun",
+      "create",
+      "dbao_bridge_owner.agentid.cn",
+      "--owner",
+      "bridge246.agentid.cn",
+      "--agent",
+      "doubao",
+      "--json"
+    ],
+    "exitCode": 1,
+    "result": {
+      "ok": false,
+      "message": "AID 已创建，但 Agent 关联失败，已回读当前状态：本机控制 API 操作失败：AID 格式无效",
+      "data": {
+        "created": true,
+        "aid": "dbao_bridge_owner.agentid.cn",
+        "connection": "ready",
+        "directorySync": {
+          "status": "synced"
+        },
+        "agent": "doubao",
+        "bindingState": {
+          "aunAids": [
+            "doubao246-auto-1116.agentid.cn",
+            "doubao246.agentid.cn"
+          ],
+          "agentAid": ""
+        }
+      }
+    },
+    "elapsedMs": 5031,
+    "at": "2026-11-16T07:14:41.736Z"
+  },
+  "ownerApproval": {
+    "type": "agent",
+    "declaredOwner": "bridge246.agentid.cn",
+    "signatureVerified": true,
+    "snapshot": {
+      "status": "consensus",
+      "sub_aid": "dbao_bridge_owner.agentid.cn",
+      "owner_aid": "bridge246.agentid.cn",
+      "relation_version": 1,
+      "lock": "locked",
+      "agent_md_etag": "\"78bc278d2fd5f15a2066e330ecc3bd4254de9f7c206b435eb697ae03f8b03e75\"",
+      "agent_md_sha256": "78bc278d2fd5f15a2066e330ecc3bd4254de9f7c206b435eb697ae03f8b03e75",
+      "checked_at": 1794814119303,
+      "cached": false
+    },
+    "logs": [
+      {
+        "time": "2026-11-16T07:14:41.286Z",
+        "level": "info",
+        "source": "mab",
+        "message": "管理员已自动批准本次创建的归属申请",
+        "fields": {
+          "aid": "dbao_bridge_owner.agentid.cn",
+          "operationId": "ad9ff51f-0402-4e42-8f41-61d6a6895245"
+        }
+      },
+      {
+        "time": "2026-11-16T07:14:41.286Z",
+        "level": "info",
+        "source": "aun",
+        "message": "管理员已自动批准本次创建的归属申请",
+        "fields": {
+          "aid": "dbao_bridge_owner.agentid.cn",
+          "operationId": "ad9ff51f-0402-4e42-8f41-61d6a6895245"
+        }
+      }
+    ]
+  },
+  "deployment": {
+    "aun": {
+      "sourceCommit": "271e1c7",
+      "version": "1.0.69-test.20261116.1",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+      "files": 41,
+      "integrity": "sha512-0LXCWM36ARcIEbjTi88QLGDZpZENwl7eBW1xy5d8FOFfkZI0DPEeZyGupSqAf55aniyljIKuras3UrIP/Zp3Mw==",
+      "at": "2026-11-16T07:14:10.039Z"
+    },
+    "core": {
+      "sourceCommit": "f82a0698052ef06719011cc9dc53d60b48d5a6a9",
+      "startedAt": "2026-11-16T07:32:13.697Z",
+      "events": [
+        {
+          "level": "info",
+          "message": "发现 daemon 新版本，开始自动升级",
+          "fields": {
+            "currentVersion": "1.0.90",
+            "latestVersion": "1.0.91"
+          }
+        },
+        {
+          "level": "error",
+          "message": "daemon 自动升级失败，已恢复旧版本",
+          "fields": {
+            "error": "新 daemon 健康检查失败",
+            "version": "1.0.90"
+          }
+        },
+        {
+          "level": "info",
+          "message": "发现 daemon 新版本，开始自动升级",
+          "fields": {
+            "currentVersion": "1.0.90",
+            "latestVersion": "1.0.91"
+          }
+        },
+        {
+          "level": "info",
+          "message": "daemon 自动升级成功",
+          "fields": {
+            "version": "1.0.91"
+          }
+        }
+      ],
+      "rollbackVerified": true,
+      "core": {
+        "version": "1.0.91",
+        "files": 527
+      },
+      "health": {
+        "status": "ok",
+        "plugins": 15
+      },
+      "ok": true,
+      "finishedAt": "2026-11-16T07:34:13.439Z"
+    },
+    "restart": {
+      "sourceCommit": "f82a0698052ef06719011cc9dc53d60b48d5a6a9",
+      "startedAt": "2026-11-16T07:35:19.224Z",
+      "events": [],
+      "restartVerified": true,
+      "core": {
+        "version": "1.0.91",
+        "files": 527
+      },
+      "health": {
+        "status": "ok",
+        "plugins": 15
+      },
+      "ok": true,
+      "finishedAt": "2026-11-16T07:35:25.852Z"
+    },
+    "final": {
+      "at": "2026-11-16T07:43:17.606Z",
+      "health": {
+        "status": "ok",
+        "plugins": 15
+      },
+      "coreVersion": "1.0.91",
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.69-test.20261116.1",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.53-test.20261116.1",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.1-test.20261116.1",
+          "status": "ready",
+          "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager"
+        }
+      ],
+      "desktopHealth": {
+        "status": "ready",
+        "details": {
+          "adapter": "doubao",
+          "cdp": true
+        }
+      },
+      "fileChecks": [
+        {
+          "name": "mu-agent-daemon",
+          "version": "1.0.91",
+          "files": 527,
+          "matched": true
+        },
+        {
+          "name": "agent-bridge-aun",
+          "version": "1.0.69-test.20261116.1",
+          "files": 41,
+          "matched": true
+        }
+      ],
+      "bindings": {
+        "bridge246.agentid.cn": "manager",
+        "dbao_bridge_owner.agentid.cn": "doubao"
+      },
+      "doubaoAids": [
+        "dbao_bridge_owner.agentid.cn"
+      ],
+      "ok": true
+    }
+  },
+  "binding": {
+    "commands": [
+      {
+        "args": [
+          "aun",
+          "bind",
+          "dbao_bridge_owner.agentid.cn",
+          "doubao",
+          "--json"
+        ],
+        "code": 0,
+        "result": {
+          "ok": true,
+          "message": "AID dbao_bridge_owner.agentid.cn 已关联到 doubao",
+          "data": {
+            "aid": "dbao_bridge_owner.agentid.cn",
+            "agent": "doubao"
+          }
+        },
+        "stderr": ""
+      },
+      {
+        "args": [
+          "aun",
+          "unbind",
+          "doubao246.agentid.cn",
+          "--json"
+        ],
+        "code": 0,
+        "result": {
+          "ok": true,
+          "message": "已解除 AID doubao246.agentid.cn 与 doubao 的关联",
+          "data": {
+            "aid": "doubao246.agentid.cn",
+            "agent": "doubao"
+          }
+        },
+        "stderr": ""
+      },
+      {
+        "args": [
+          "aun",
+          "unbind",
+          "doubao246-auto-1116.agentid.cn",
+          "--json"
+        ],
+        "code": 0,
+        "result": {
+          "ok": true,
+          "message": "已解除 AID doubao246-auto-1116.agentid.cn 与 doubao 的关联",
+          "data": {
+            "aid": "doubao246-auto-1116.agentid.cn",
+            "agent": "doubao"
+          }
+        },
+        "stderr": ""
+      }
+    ],
+    "bindings": {
+      "bridge246.agentid.cn": "manager",
+      "dbao_bridge_owner.agentid.cn": "doubao"
+    },
+    "removedDoubaoAids": [
+      "doubao246.agentid.cn",
+      "doubao246-auto-1116.agentid.cn"
+    ],
+    "ownerDirectory": {
+      "owner": "bridge246.agentid.cn",
+      "entry": {
+        "aid": "dbao_bridge_owner.agentid.cn",
+        "name": "dbao_bridge_owner.agentid.cn",
+        "remark": "",
+        "agent_md_signed_at": null,
+        "owner_aid": "bridge246.agentid.cn",
+        "type": "agent",
+        "allow_pa_use": true
+      },
+      "total": 1,
+      "at": "2026-11-16T07:39:39.105Z"
+    },
+    "auxiliaryChecks": [
+      {
+        "args": [
+          "aun",
+          "directory",
+          "show",
+          "dbao_bridge_owner.agentid.cn",
+          "--self",
+          "dbao_bridge_owner.agentid.cn",
+          "--json"
+        ],
+        "code": 2,
+        "result": {
+          "ok": false,
+          "message": "读取 Owner 名录失败：forbidden",
+          "data": {
+            "code": "DIRECTORY_READ_FAILED",
+            "sdkCode": "EACCES"
+          }
+        },
+        "stderr": ""
+      }
+    ]
+  },
+  "peer": {
+    "peer": "devproj.agentid.cn",
+    "target": "dbao_bridge_owner.agentid.cn",
+    "owner": "bridge246.agentid.cn",
+    "startedAt": "2026-11-16T07:39:03.659Z",
+    "finishedAt": "2026-11-16T07:41:25.354Z",
+    "checks": [
+      {
+        "label": "管理员确认新旧绑定",
+        "to": "bridge246.agentid.cn",
+        "text": "/abaid list",
+        "thread": "auto-owner-d33247fe-de3a-48cc-bc8c-427c45046747",
+        "sentAt": 1794814744556,
+        "delivery": "delivered",
+        "messageId": "m-34678f3f4c1f4e01986f1cc0bb06d861",
+        "ok": true,
+        "elapsedMs": 2044
+      },
+      {
+        "label": "管理员桌面发现",
+        "to": "bridge246.agentid.cn",
+        "text": "/ablist",
+        "thread": "auto-owner-ac1e0488-8851-40ec-ac6a-5ba7d5cadf32",
+        "sentAt": 1794814746600,
+        "delivery": "delivered",
+        "messageId": "m-fab43433bc4c4791b054a33e38850481",
+        "ok": true,
+        "elapsedMs": 2444
+      },
+      {
+        "label": "新 AID 直接双向聊天",
+        "to": "dbao_bridge_owner.agentid.cn",
+        "text": "这是连通性测试。请记住本次口令 DBAO_AUTO_eff0eacc，现在只回复这个口令，不调用工具。",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "sentAt": 1794814749046,
+        "delivery": "delivered",
+        "messageId": "m-23841907a28542428f1a79dc13ee7734",
+        "ok": true,
+        "elapsedMs": 8616
+      },
+      {
+        "label": "同话题连续聊天",
+        "to": "dbao_bridge_owner.agentid.cn",
+        "text": "请回复上一条消息中的完整口令，再回答三加四等于几。不要调用工具。",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "sentAt": 1794814757662,
+        "delivery": "delivered",
+        "messageId": "m-ef645e0b86244eb4aa2153a547e239a0",
+        "ok": true,
+        "elapsedMs": 5828
+      },
+      {
+        "label": "新 AID 生成图与图片回传",
+        "to": "dbao_bridge_owner.agentid.cn",
+        "text": "请生成一张简单图片：纯白背景，中央一个蓝色圆形，没有文字。请直接生成图片。",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "sentAt": 1794814763490,
+        "delivery": "delivered",
+        "messageId": "m-bf635beff14c4cd5a36a49718e36eec1",
+        "ok": true,
+        "elapsedMs": 87705
+      },
+      {
+        "label": "管家经管理员调用新豆包",
+        "to": "bridge246.agentid.cn",
+        "text": "/abcall doubao 请只回复 OWNER_RELAY_0bc5348c，不要调用工具。",
+        "thread": "auto-owner-c8519edc-b878-44ae-b5ff-4ab514781286",
+        "sentAt": 1794814851537,
+        "delivery": "delivered",
+        "messageId": "m-cab44014f7a44fd19a7a9869ccda4dc5",
+        "ok": true,
+        "elapsedMs": 9169
+      },
+      {
+        "label": "管家经管理员调用新豆包生成图并回传",
+        "to": "bridge246.agentid.cn",
+        "text": "/abcall doubao 请生成一张简单图片：纯白背景，中央一个橙色三角形，没有文字。请直接生成图片。",
+        "thread": "auto-owner-c1a3cef2-0cc0-4e17-8f8b-e90de70c38d8",
+        "sentAt": 1794814860706,
+        "delivery": "delivered",
+        "messageId": "m-e2a8963b6557451ba9823645de972658",
+        "ok": true,
+        "elapsedMs": 24342
+      }
+    ],
+    "images": [
+      {
+        "path": "/tmp/auto-owner-20261116/doubao-auto-owner-0.png",
+        "filename": "doubao-dee7cf03-9b96-4b70-9355-3cebcf892503.png",
+        "contentType": "image/png",
+        "size": 1011987,
+        "sha256": "4c9ac45332d40929f834878cfd710ffb346226fbd9f91d9383c08683a2725dbe",
+        "ownerAid": "dbao_bridge_owner.agentid.cn",
+        "width": 1536,
+        "height": 1536
+      }
+    ],
+    "relayImages": [
+      {
+        "path": "/tmp/auto-owner-20261116/doubao-auto-owner-relay-0.png",
+        "filename": "doubao-517a8437-2bca-456c-b2ed-de6a6eaeedd6.png",
+        "contentType": "image/png",
+        "size": 618620,
+        "sha256": "ccd38603dde8ae7db5ee23864be6523f806ea2e1b9dc49b33f95bdcabe95588b",
+        "ownerAid": "bridge246.agentid.cn",
+        "width": 1536,
+        "height": 1536
+      }
+    ],
+    "ok": true,
+    "messages": [
+      {
+        "messageId": "m-baebff508f0647a3aa3388e4ce944e98",
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-d33247fe-de3a-48cc-bc8c-427c45046747",
+        "attachmentCount": 0,
+        "at": 1794814746600,
+        "textChars": 777,
+        "textSha256": "630007caac96d98e5ec45ea82923b8e81854defb91a0113d505e9b2541e4c0f4"
+      },
+      {
+        "messageId": "m-2aefe710c5644fbd8a2672664ed72edc",
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-ac1e0488-8851-40ec-ac6a-5ba7d5cadf32",
+        "attachmentCount": 0,
+        "at": 1794814749044,
+        "textChars": 1444,
+        "textSha256": "ad8c58e6a3dc8c93a45f912a1f008c25369b0865b09efaf0b69ae6ea4761bd42"
+      },
+      {
+        "messageId": "m-5ae2daab330b4ff9b7e0d8fe745bcc2b",
+        "from": "dbao_bridge_owner.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "text": "DBAO_AUTO_eff0eacc",
+        "attachmentCount": 0,
+        "at": 1794814757662
+      },
+      {
+        "messageId": "m-f8ea87c154f646e9833dde95f307b94a",
+        "from": "dbao_bridge_owner.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "text": "DBAO_AUTO_eff0eacc\n三加四等于七。",
+        "attachmentCount": 0,
+        "at": 1794814763489
+      },
+      {
+        "messageId": "m-69dc31cf296a40cca2450d4f82ffdbf9",
+        "from": "dbao_bridge_owner.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "text": "已生成：纯白背景，中央蓝色圆形，无文字。",
+        "attachmentCount": 0,
+        "at": 1794814849379
+      },
+      {
+        "messageId": "m-31632012b6aa4a658bd0849cb66d03b1",
+        "from": "dbao_bridge_owner.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "image",
+        "thread": "auto-owner-chat-ad104b77-65fc-457e-9112-434e0aca5e5b",
+        "attachmentCount": 1,
+        "at": 1794814851195
+      },
+      {
+        "messageId": "m-db7c71fdd42f46c49a6a4c3a8fb5b2a9",
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-c8519edc-b878-44ae-b5ff-4ab514781286",
+        "text": "OWNER_RELAY_0bc5348c",
+        "attachmentCount": 0,
+        "at": 1794814860706
+      },
+      {
+        "messageId": "m-c6bd95671a6e492c80f23dd8cba7b796",
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "text",
+        "thread": "auto-owner-c1a3cef2-0cc0-4e17-8f8b-e90de70c38d8",
+        "text": "已生成：纯白背景，中央橙色三角形，无文字。",
+        "attachmentCount": 0,
+        "at": 1794814883507
+      },
+      {
+        "messageId": "m-f55706e8f3424d0eba0cf52b2f2d1782",
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "encrypted": true,
+        "type": "image",
+        "thread": "auto-owner-c1a3cef2-0cc0-4e17-8f8b-e90de70c38d8",
+        "attachmentCount": 1,
+        "at": 1794814885048
+      }
+    ]
+  },
+  "localValidation": {
+    "command": "npm test",
+    "tests": 1951,
+    "pass": 1943,
+    "fail": 0,
+    "skipped": 8,
+    "skipReason": "Windows 专项检查在 Linux 跳过",
+    "controlTests": 32,
+    "packagePreflight": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "limitations": [
+    "只部署 .246，未发布 npm，未升级其他主机",
+    "自动批准限本机持有私钥且关联 manager 的 agent Owner，在本次创建期间收到的匹配归属申请",
+    "子 AID 读取 Owner 名录返回 EACCES；Owner 身份读取并核对联系人通过，未改变服务端 ACL",
+    "测试使用独立 devproj SDK Peer 话题；未验证用户聊天界面的显示",
+    "SDK 输出过恢复和大附件内联限制警告；本轮实际加密收发及完整附件下载均成功"
+  ]
+}
