@@ -236,3 +236,22 @@ test("豆包 2.32 历史接口特征不唯一时拒绝选择模块", async () =>
   assert.ok((await execute("", 5)).error);
   assert.equal(calls, 0);
 });
+
+test("豆包目录分页消除相邻页重叠边界，仍拒绝页内重复", async () => {
+  let samePage = false;
+  const conversation = (id: string) => ({ id, title: id, messages: [], truncated: false });
+  const provider = new DoubaoSessionHistoryProvider({ scope: "本机", client: () => ({ connected: () => true,
+    listHistory: async (cursor: string | undefined) => ({ conversations: cursor ? [conversation("乙"), conversation("丙"), ...(samePage ? [conversation("丙")] : [])] : [conversation("甲"), conversation("乙")], ...(cursor ? {} : { nextCursor: "下一页" }), complete: true, missingReasons: [] }),
+  }) as unknown as DoubaoClient });
+  assert.equal((await provider.listSessions({ limit: 50 })).supported, true);
+  assert.equal((await provider.listSessions({ limit: 50 })).supported, true);
+  const next = await provider.listSessions({ limit: 50, cursor: "下一页" });
+  assert.equal(next.supported, true);
+  if (next.supported) assert.deepEqual(next.sessions.map(item => item.id), ["丙"]);
+  const concurrent = await provider.listSessions({ limit: 50, cursor: "下一页" });
+  assert.equal(concurrent.supported, true);
+  if (concurrent.supported) assert.deepEqual(concurrent.sessions.map(item => item.id), ["丙"]);
+  samePage = true;
+  const invalid = await provider.listSessions({ limit: 50, cursor: "异常页" });
+  assert.equal(invalid.supported, false);
+});

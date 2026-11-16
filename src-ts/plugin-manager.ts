@@ -487,13 +487,15 @@ export class PluginManager {
                 : undefined;
               const task = !message.text.trim() && message.attachments?.length ? "请处理收到的附件" : message.text;
               const forwarded = new Set<string>();
+              let streamedText = "";
               const sent: Array<{ text: string; attachments?: AgentAttachment[] }> = [];
-              const onMessage = async (text: string) => {
+              const onMessage: NonNullable<import("./agent").AgentRequest["onMessage"]> = async (text, options) => {
                 signal.throwIfAborted();
-                if (!text.trim() || forwarded.has(text)) return;
+                if (!text || (!options?.delta && (!text.trim() || forwarded.has(text)))) return;
                 await abortable(message.reply(text, signal), signal);
                 signal.throwIfAborted();
-                forwarded.add(text);
+                if (options?.delta) streamedText += text;
+                else forwarded.add(text);
                 sent.push({ text });
                 this.recordMessage(target, "reply", text, message.peerId);
               };
@@ -521,15 +523,17 @@ export class PluginManager {
                 throw error;
               }
               signal.throwIfAborted();
+              if (streamedText && !response.text.startsWith(streamedText)) throw new AgentError("流式正文已被目标改写，未重复回传完整结果");
+              const finalText = response.text.slice(streamedText.length);
               const attachments = response.attachments?.length ? response.attachments : asAttachments(response.images);
               validateAttachments(attachments);
               if (attachments.length) {
                 if (!message.replyAttachments) { await abortable(message.reply("当前通道不支持附件回传", signal), signal); throw new AgentError("当前通道不支持附件回传"); }
-                await abortable(message.replyAttachments(attachments, response.text, signal), signal);
+                await abortable(message.replyAttachments(attachments, finalText, signal), signal);
                 signal.throwIfAborted();
-                sent.push({ text: response.text, attachments });
+                sent.push({ text: finalText, attachments });
                 this.recordMessage(target, "reply", response.text, message.peerId);
-              } else await onMessage(response.text);
+              } else await onMessage(finalText);
               if (trustedChannel && response.source && response.logicalSessionId) {
                 const identity = { sessionId: response.logicalSessionId, source: response.source, principal: response.source, channel: message.channel, agentPlugin: target, completed: true, time: new Date().toISOString() };
                 const requestId = message.messageId || randomUUID();
@@ -980,7 +984,7 @@ export class PluginManager {
     const instance = loaded.instance;
     return this.runPluginTask(loaded, request.signal, signal => instance.handle({
       ...request, signal,
-      ...(request.onMessage ? { onMessage: async (text: string) => { signal.throwIfAborted(); await request.onMessage!(text); } } : {}),
+      ...(request.onMessage ? { onMessage: async (text, options) => { signal.throwIfAborted(); await request.onMessage!(text, options); } } : {}),
     }));
   }
   async controlSession(id: string, request: import("./agent").SessionControlRequest, signal?: AbortSignal) {

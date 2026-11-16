@@ -13,7 +13,7 @@ test("真实管理员入口绕过通用总结和会话命令，透传附件且�
   try {
     const fixtures = [
       ["aun", "channel", ["channel"], `module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.managerIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready',details:{bindings:{'desktop.agentid.cn':'hermes','manager.agentid.cn':'manager'}}})};`],
-      ["hermes", "agent", ["chat"], `module.exports={manifest:require('./plugin.json'),attachmentInput:true,activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async r=>{globalThis.managerDesktopRequest=r;await r.onMessage?.('中间');return {text:r.task,sessionId:'桌面会话',attachments:r.attachments}}};`],
+      ["hermes", "agent", ["chat"], `module.exports={manifest:require('./plugin.json'),attachmentInput:true,activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async r=>{globalThis.managerDesktopRequest=r;if(r.task==='增量'){await r.onMessage?.('重复',{delta:true});await r.onMessage?.('重复',{delta:true});return {text:'重复重复尾部',sessionId:'桌面会话'}}await r.onMessage?.('中间');return {text:r.task,sessionId:'桌面会话',attachments:r.attachments}}};`],
       ["manager", "agent", ["chat", "management"], `const {ManagerPlugin}=require(${JSON.stringify(resolve("dist/src-ts/plugins/manager"))});module.exports=new ManagerPlugin();`],
     ] as const;
     for (const [id, type, capabilities, code] of fixtures) {
@@ -34,6 +34,7 @@ test("真实管理员入口绕过通用总结和会话命令，透传附件且�
     };
     for (const text of ["今日工作总结", "/sessions summary --from abc", "/session switch 1", "/new", "/help"]) assert.match((await send(text)).replies.join("\n"), /abhelp/);
     assert.equal(summaryCalls, 0);
+    assert.deepEqual((await send('/abcall hermes 增量')).replies, ['重复', '重复', '尾部']);
     const attachments = [{ kind: "file", filename: "说明.txt", contentType: "text/plain", data: new Uint8Array([97]) }];
     const body = "原文\n  第二行  ";
     const response = await send(`/abcall hermes ${body}`, { attachments });

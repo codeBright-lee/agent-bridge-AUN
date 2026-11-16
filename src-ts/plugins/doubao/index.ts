@@ -23,7 +23,7 @@ export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOC
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.52",
+  version: "1.0.53-test.20261116.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -355,12 +355,12 @@ export class DoubaoPlugin {
     return this.sandboxRecovery;
   }
 
-  private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse> {
-    try { return await client.complete!(text, signal, attachments, conversationId, expectedBlankToken); }
+  private async completeWithSandboxRecovery(client: DoubaoClient, text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+    try { return await client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage); }
     catch (error) {
       if (this.injectedClient || this.sandboxRecoveryConfig?.mode === "chat" || !/450172|NativeSandboxError|sandbox is unavailable/i.test(errorDetails(error))) throw error;
       await this.recoverSandboxRuntime();
-      return client.complete!(text, signal, attachments, conversationId, expectedBlankToken);
+      return client.complete!(text, signal, attachments, conversationId, expectedBlankToken, onMessage);
     }
   }
 
@@ -379,7 +379,7 @@ export class DoubaoPlugin {
       const task = await this.skillTask(request.task);
       if (!client.complete) return { text: await client.direct(task, request.signal) };
       const conversationId = request.newSession ? "" : request.sessionId ? this.bindings.get(request.sessionId) ?? "" : undefined;
-      const response = await this.completeWithSandboxRecovery(client, task, request.signal, request.attachments, conversationId);
+      const response = await this.completeWithSandboxRecovery(client, task, request.signal, request.attachments, conversationId, undefined, request.onMessage);
       if (!request.sessionId) return response;
       if (!response.sessionId || !/^\d+$/.test(response.sessionId)) throw new Error("豆包未返回有效的服务端会话标识");
       await this.remember(request.sessionId, response.sessionId);

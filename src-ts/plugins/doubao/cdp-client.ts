@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { AgentOperationError, errorDetails } from "../../agent";
-import type { AgentAttachment, AgentImage, AgentResponse } from "../../agent";
+import type { AgentAttachment, AgentImage, AgentRequest, AgentResponse } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
 import { nativeTaskScript } from "./native-task";
@@ -15,7 +15,7 @@ export interface DoubaoHistoryMessage { id?: string; role: "user" | "assistant";
 export interface DoubaoHistoryConversation { id: string; title: string; createdAt?: string; updatedAt?: string; messages: DoubaoHistoryMessage[]; truncated: boolean; }
 export interface DoubaoHistoryPage { conversations: DoubaoHistoryConversation[]; nextCursor?: string; complete: boolean; missingReasons: string[]; }
 export interface DoubaoHistoryReadPage { conversationId: string; messages: DoubaoHistoryMessage[]; nextCursor?: string; hasMore: boolean; reachedSince?: boolean; complete: boolean; missingReasons: string[]; }
-export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
+export interface DoubaoClient { connect(): Promise<void>; close(): Promise<void>; connected(): boolean; direct(text: string, signal?: AbortSignal): Promise<string>; complete?(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse>; createSession?(name?: string): Promise<void>; blankTaskToken?(create?: boolean): Promise<string | undefined>; listHistory?(cursor: string | undefined, limit: number): Promise<DoubaoHistoryPage>; readHistory?(conversationId: string, cursor: string | undefined, limit: number, since?: string): Promise<DoubaoHistoryReadPage>; }
 export interface DoubaoClientOptions { port?: number; conversationId?: string; botId?: string; pluginList?: string[]; mode?: "local-computer" | "chat"; fetchImpl?: typeof fetch; timeoutMs?: number; logger?: { warn(message: string): void }; recoverCdp?: () => Promise<void>; }
 
 export function doubaoStreamErrorMessage(data: string): string {
@@ -386,12 +386,12 @@ export class DoubaoCdpClient implements DoubaoClient {
     })()` : "window.__mab_doubao_blank_task?.read()");
     return typeof value === "string" && value ? value : undefined;
   }
-  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string): Promise<AgentResponse> {
-    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId, false, expectedBlankToken));
+  async complete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
+    const run = this.queue.then(() => this.runComplete(text, signal, attachments, conversationId, false, expectedBlankToken, onMessage));
     this.queue = run.then(() => undefined, () => undefined);
     return run;
   }
-  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false, expectedBlankToken?: string): Promise<AgentResponse> {
+  private async runComplete(text: string, signal?: AbortSignal, attachments?: AgentAttachment[], conversationId?: string, permissionRequestAttempted = false, expectedBlankToken?: string, onMessage?: AgentRequest["onMessage"]): Promise<AgentResponse> {
     validateAttachments(attachments);
     for (const item of attachments ?? []) {
       if (item.contentType.toLowerCase().startsWith("video/")) throw new Error("豆包桌面端不支持视频附件输入");
@@ -408,6 +408,17 @@ export class DoubaoCdpClient implements DoubaoClient {
     const requestId = JSON.parse(body).option.unique_key as string;
     let deadline = Date.now() + this.options.timeoutMs;
     let progressSequence = 0;
+    let streamedText = "";
+    let forwardFailure: unknown;
+    const forward = async (value: string) => {
+      if (!onMessage || signal?.aborted || forwardFailure) return;
+      const reply = value;
+      if (!reply.startsWith(streamedText)) { forwardFailure = new Error("豆包已回传的流式正文发生改写，保留原任务，未重复提交"); return; }
+      const delta = reply.slice(streamedText.length);
+      if (!delta) return;
+      try { await onMessage(delta, { delta: true }); streamedText = reply; }
+      catch (error) { forwardFailure = error; }
+    };
     let recovered = false;
     let blankVerified = false;
     const recover = async (error: unknown) => {
@@ -453,10 +464,10 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (recovered) recovered = false;
       else await sleep(1000, this.closeController.signal);
       let result: unknown;
-      let progress: { requestId?: string; sequence?: number } | undefined;
+      let progress: { requestId?: string; sequence?: number; reply?: string } | undefined;
       try {
         result = await this.evaluate("window.__mab_doubao_result");
-        if (typeof result !== "string" && this.options.mode === "local-computer") progress = await this.evaluate("window.__mab_doubao_progress") as typeof progress;
+        if (typeof result !== "string" && (this.options.mode === "local-computer" || onMessage)) progress = await this.evaluate("window.__mab_doubao_progress") as typeof progress;
       }
       catch (error) {
         if (!isRecoverableCdpError(error)) throw new AgentOperationError("DOUBAO_CDP_READ_FAILED", "通过 CDP 读取豆包任务结果", error);
@@ -470,6 +481,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         progressSequence = progress.sequence;
         deadline = Date.now() + this.options.timeoutMs;
       }
+      if (progress?.requestId === requestId && typeof progress.reply === "string" && !text.trim().startsWith(progress.reply.trim())) await forward(cleanDoubaoReply(progress.reply, text));
       if (typeof result !== "string") continue;
       const parsed = JSON.parse(result) as { requestId?: string; ok?: boolean; reply?: string; reason?: string; artifacts?: DoubaoArtifact[]; pending?: boolean; failed?: boolean; expectVideo?: boolean; questionIds?: string[]; messageIds?: string[]; conversationId?: string; errorCode?: string; acknowledged?: boolean; progressed?: boolean; retryable?: boolean; waitingForInput?: boolean; interactionId?: string };
       if (parsed.requestId && parsed.requestId !== requestId) continue;
@@ -490,6 +502,7 @@ export class DoubaoCdpClient implements DoubaoClient {
         if (!parsed.conversationId || !parsed.reply?.trim()) throw new Error("DOUBAO_INTERACTION_INVALID：待答交互缺少会话标识或题目，不能作为任务完成返回");
         this.options.logger?.warn("豆包等待用户选择（交互回传）：会话 " + parsed.conversationId + "，交互 " + parsed.interactionId + "；题目已交给原通道回传，原任务未取消");
         this.conversationId = parsed.conversationId;
+        if (forwardFailure) throw forwardFailure;
         return { text: parsed.reply, sessionId: parsed.conversationId };
       }
       let artifacts = permissionRequestAttempted ? [] : parsed.artifacts ?? [];
@@ -529,6 +542,8 @@ export class DoubaoCdpClient implements DoubaoClient {
       if (output.length || reply) {
         if (!backendId) throw new Error("豆包未返回新会话标识，不能绑定会话");
         this.conversationId = backendId;
+        await forward(reply);
+        if (forwardFailure) throw forwardFailure;
         return { text: reply || "附件已生成。", sessionId: backendId, ...(output.length ? { attachments: output } : {}), ...(images.length ? { images } : {}) };
       }
       if (signal?.aborted && parsed.pending !== true && !parsed.expectVideo) throw new Error("豆包请求已取消，已确认本轮页面请求结束，未返回正文或附件");
@@ -813,6 +828,7 @@ export const doubaoRequestUrlScript = String.raw`(() => {
 function buildInjection(body: string): string {
   return String.raw`(() => {
     window.__mab_doubao_result = null;
+    window.__mab_doubao_progress = { requestId: ${JSON.stringify(JSON.parse(body).option.unique_key)}, sequence: 0, reply: "" };
     window.__mab_doubao_controller?.abort();
     const controller = new AbortController();
     window.__mab_doubao_controller = controller;
@@ -866,6 +882,7 @@ function buildInjection(body: string): string {
           if (event === 'STREAM_CHUNK') for (const patch of (json.patch_op || [])) { const text = patch.patch_value?.tts_content || ''; if (text) progressed = true; reply = merge(reply, text); }
           if (event === 'CHUNK_DELTA' && typeof json.text === 'string') { if (json.text) progressed = true; reply = merge(reply, json.text); }
           if (event === 'STREAM_MSG_NOTIFY' || event === 'FULL_MSG_NOTIFY') for (const text of (${responseTextScript})(json)) { if (text) progressed = true; reply = merge(reply, text); }
+          if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: window.__mab_doubao_request_id, sequence: events.length, reply };
           if (event === 'SSE_REPLY_END') { const text = json.msg_finish_attr?.brief || json.data?.msg_finish_attr?.brief || ''; if (text) progressed = true; reply = merge(reply, text); }
         };
         for (;;) { const item = await reader.read(); if (item.done) break; buffer += decoder.decode(item.value, { stream: true }).replace(/\r\n/g, '\n'); let index; while ((index = buffer.indexOf('\n\n')) >= 0) { consume(buffer.slice(0, index)); buffer = buffer.slice(index + 2); } }

@@ -151,7 +151,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const localIds = new Set(body.messages.map(item => item.local_message_id)), replies = new Map();
     const questionIds = new Set(), messageIds = new Set();
     const submittedQuestions = new Set();
-    let expectVideo = false, conversationId = body.client_meta.conversation_id;
+    let expectVideo = false, conversationId = body.client_meta.conversation_id, replyPrefix = '';
     const holdQuestion = pending => {
       pending.answered = new Promise(resolve => {
         pending.release = () => { controller.signal.removeEventListener('abort', pending.release); resolve(); };
@@ -162,6 +162,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
     const answerText = next => {
       if (next.client_meta.conversation_id !== conversationId) throw Error('豆包原任务正在等待另一会话的用户回答，未取消或发送新任务');
       activeRequestId = next.option.unique_key;
+      replyPrefix = visibleReply(true);
       if (next.messages.some(message => message.content_block.some(block => block.block_type !== 10000))) throw Error('请先用文字回答当前问题，附件未提交');
       return readTexts(next.messages.map(message => message.content_block)).join('\n').trim();
     };
@@ -174,7 +175,8 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       const show = () => {
         const current = question.questions[index];
         const options = (current.options || []).map((option, i) => (i + 1) + '. ' + option.label + (option.description ? '：' + option.description : ''));
-        finish({ ok: true, waitingForInput: true, interactionId: question.clarify_id, conversationId, reply: [current.title, ...options, '请在当前 AUN 对话回复选项编号或答案，原任务正在等待你的选择。'].filter(Boolean).join('\n') });
+        const questionText = [current.title, ...options, '请在当前 AUN 对话回复选项编号或答案，原任务正在等待你的选择。'].filter(Boolean).join('\n');
+        finish({ ok: true, waitingForInput: true, interactionId: question.clarify_id, conversationId, reply: [visibleReply(), questionText].filter(Boolean).join('\n\n') });
       };
       const pending = { id: question.clarify_id, controller, async resume(next) {
         const text = answerText(next);
@@ -207,11 +209,11 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       const context = quick.decision_context ?? quick.decisionContext;
       const items = quick.items.map(item => ({ ...item, action_type: Number(item.action_type ?? item.actionType), schema_payload: item.schema_payload ?? item.schemaPayload, extra_params: item.extra_params ?? item.extraParams }));
       let unknownSubmission = false;
-      const show = () => finish({ ok: true, waitingForInput: true, interactionId: block.block_id, conversationId, reply: [
+      const show = () => finish({ ok: true, waitingForInput: true, interactionId: block.block_id, conversationId, reply: [visibleReply(), [
         context?.title, context?.content, quick.guide_text ?? quick.guideText,
         ...items.map((item, i) => (i + 1) + '. ' + (item.text || '选项 ' + (i + 1))),
         '请在当前 AUN 对话回复选项编号或原文，原任务正在等待你的选择。',
-      ].filter(Boolean).join('\n') });
+      ].filter(Boolean).join('\n')].filter(Boolean).join('\n\n') });
       const pending = { id: block.block_id, controller, async resume(next) {
         const text = answerText(next);
         if (unknownSubmission) throw Error('DOUBAO_INTERACTION_RESULT_UNKNOWN：上次选项提交状态未知，保留原任务，未重复执行');
@@ -238,6 +240,10 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       holdQuestion(pending);
       show();
     };
+    const visibleReply = (full = false) => {
+      const reply = readTexts([...replies.values()].flatMap(blocks => blocks.filter(block => !block.parent_id && block.control_info?.is_visible !== false && (block.block_type === undefined || block.block_type === 10000)).map(block => ({ text_block: block.content?.text_block ?? block.text_block })))).join('\n').trim();
+      return !full && reply.startsWith(replyPrefix) ? reply.slice(replyPrefix.length).trimStart() : reply;
+    };
     const collect = message => {
       const statuses = Object.values(message.final_status || {});
       if (statuses.some(status => ['Broken', 'CancelError', 'Cancelled', 'Canceled'].includes(status))) throw Error('豆包本地电脑任务已中止');
@@ -259,6 +265,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       }
       if (message.reply_id) questionIds.add(message.reply_id);
       collect(message);
+      if (window.__mab_doubao_controller === controller) window.__mab_doubao_progress = { requestId: activeRequestId, sequence: progressSequence, reply: visibleReply() };
       // 交互先回传；收到回答前保留订阅，避免尾部消息覆盖题目或抢先结束任务。
       const pending = window.__mab_doubao_question;
       if (pending?.controller === controller) { await pending.answered; controller.signal.throwIfAborted(); }
@@ -284,7 +291,7 @@ export const nativeTaskScript = String.raw`(body, readTexts, readArtifacts, getR
       return mediaSnapshot();
     };
     const media = mediaSnapshot();
-    const reply = readTexts([...replies.values()].map(blocks => blocks.filter(block => !block.parent_id && block.control_info?.is_visible !== false))).join('\n').trim();
+    const reply = visibleReply();
     if (!reply && !media.artifacts.length && !media.pending) throw Error('豆包本地电脑任务未返回结果');
     finish({ ok: true, reply, conversationId, ...media, requestId: body.option.unique_key, questionIds: [...questionIds], messageIds: [...messageIds] });
   })().catch(error => { finish({ failed: true, requestId: body.option.unique_key, reason: error?.message || String(error) }); });

@@ -11,6 +11,7 @@ export class DoubaoSessionHistoryProvider implements SessionHistoryProvider {
   private listedSessions = new Map<string, { id: string; title: string; updatedAt?: string }>();
   private readAt = "";
   private snapshotAt = 0;
+  private listBoundaries = new Map<string, { id: string; at: number }>();
 
   constructor(private readonly options: HistoryOptions) {}
   get scope(): string { return this.options.scope; }
@@ -26,15 +27,23 @@ export class DoubaoSessionHistoryProvider implements SessionHistoryProvider {
       if (query.cursor === undefined) { this.listed.clear(); this.listedSessions.clear(); }
       this.readAt = new Date().toISOString();
       this.snapshotAt = Date.now();
-      for (const conversation of page.conversations) {
+      for (const [cursor, boundary] of this.listBoundaries) if (Date.now() - boundary.at > 120_000) this.listBoundaries.delete(cursor);
+      const boundary = query.cursor === undefined ? undefined : this.listBoundaries.get(query.cursor)?.id;
+      const conversations = page.conversations.filter((conversation, index) => !(boundary !== undefined && index === 0 && conversation?.id === boundary));
+      const ids = new Set<string>();
+      for (const conversation of conversations) {
+        if (ids.has(conversation?.id)) return unsupported("豆包会话目录包含重复条目");
+        ids.add(conversation?.id);
         if (!conversation || typeof conversation.id !== "string" || !conversation.id || !Array.isArray(conversation.messages)) return unsupported("豆包会话目录包含无效条目");
         this.listed.set(conversation.id, conversation);
         this.listedSessions.set(conversation.id, { id: conversation.id, title: conversation.title, ...(conversation.updatedAt ? { updatedAt: conversation.updatedAt } : {}) });
       }
+      const lastId = page.conversations.at(-1)?.id;
+      if (page.nextCursor && lastId) this.listBoundaries.set(page.nextCursor, { id: lastId, at: Date.now() });
       const missingReasons = [...new Set(page.missingReasons)];
       return {
         supported: true,
-        sessions: page.conversations.map(item => ({ id: item.id, title: item.title, ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}) })),
+        sessions: conversations.map(item => ({ id: item.id, title: item.title, ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}) })),
         ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
         complete: page.complete,
         missingReasons,

@@ -1,11 +1,12 @@
 import { errorDetails } from "../../agent";
+import type { AgentRequest } from "../../agent";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 
 export interface ChatMessage { role?: string; content?: unknown }
 export interface ChatRequest { messages?: ChatMessage[]; model?: string; stream?: boolean }
 export interface CompletionContext { sessionId: string; peerId?: string; agentAid?: string }
-export type Complete = (prompt: string, signal?: AbortSignal, context?: CompletionContext, onMessage?: (text: string) => Promise<void>) => Promise<string>;
+export type Complete = (prompt: string, signal?: AbortSignal, context?: CompletionContext, onMessage?: AgentRequest["onMessage"]) => Promise<string>;
 
 function json(res: ServerResponse, status: number, value: unknown): void {
   const body = JSON.stringify(value);
@@ -98,7 +99,7 @@ export class OpenAIAdapter {
     const onClose = () => { if (!res.writableEnded) abort.abort(); };
     res.once("close", onClose);
     let heartbeat: NodeJS.Timeout | undefined;
-    let emit: ((text: string) => void) | undefined;
+    let emit: ((text: string, options?: { delta?: boolean }) => void) | undefined;
     let finish: (() => void) | undefined;
     try {
       const payload = JSON.parse(await readBody(req)) as ChatRequest;
@@ -115,6 +116,7 @@ export class OpenAIAdapter {
       const id = `chatcmpl-${randomUUID()}`;
       const model = payload.model ?? this.model;
       const forwarded = new Set<string>();
+      let streamedText = "";
       if (payload.stream) {
         res.statusCode = 200;
         res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -124,17 +126,21 @@ export class OpenAIAdapter {
         const chunk = (delta: unknown, finish_reason: string | null) => {
           if (!abort.signal.aborted && !res.destroyed) res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: now, model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
         };
-        emit = text => { if (text.trim() && !forwarded.has(text)) { chunk({ role: "assistant", content: `${forwarded.size ? "\n\n" : ""}${text}` }, null); forwarded.add(text); } };
+        emit = (text, options) => {
+          if (options?.delta) { if (text) { chunk({ role: "assistant", content: text }, null); streamedText += text; } }
+          else if (text.trim() && !forwarded.has(text)) { chunk({ role: "assistant", content: `${forwarded.size ? "\n\n" : ""}${text}` }, null); forwarded.add(text); }
+        };
         finish = () => { chunk({}, "stop"); res.end("data: [DONE]\n\n"); };
         // 只保持 HTTP 连接，不探测或操作桌面任务。
         heartbeat = setInterval(() => { if (!res.destroyed && !abort.signal.aborted) res.write(": keep-alive\n\n"); }, 15_000);
         heartbeat.unref();
       }
-      const content = await this.complete(prompt, abort.signal, hasSessionContext ? { sessionId: typeof session === "string" ? session : "", peerId, agentAid } : undefined, payload.stream ? async text => { emit?.(text); } : undefined);
+      const content = await this.complete(prompt, abort.signal, hasSessionContext ? { sessionId: typeof session === "string" ? session : "", peerId, agentAid } : undefined, payload.stream ? async (text, options) => { emit?.(text, options); } : undefined);
       this.onExchange?.("reply", content, peerId, agentAid);
       if (abort.signal.aborted || res.destroyed) return;
       if (emit && finish) {
-        emit(content);
+        if (streamedText && !content.startsWith(streamedText)) throw new Error("流式正文已被目标改写，未重复回传完整结果");
+        emit(content.slice(streamedText.length));
         finish();
         return;
       }

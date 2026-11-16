@@ -13,6 +13,20 @@ async function listen(server: Server): Promise<number> {
   return address.port;
 }
 
+test("OpenAI 流式正文保留重复片段和空白，最终完整结果不重复发送", async () => {
+  const adapter = new OpenAIAdapter(async (_prompt, _signal, _context, onMessage) => {
+    for (const text of ["重复", "重复", "\n\n"]) await onMessage!(text, { delta: true });
+    return "重复重复\n\n尾部";
+  });
+  const server = adapter.createServer();
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stream: true, messages: [{ role: "user", content: "测试" }] }) });
+    const chunks = (await response.text()).split("\n\n").filter(line => line.startsWith("data: {")).map(line => JSON.parse(line.slice(6)));
+    assert.equal(chunks.map(chunk => chunk.choices[0].delta.content ?? "").join(""), "重复重复\n\n尾部");
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
 test("千问 HTTP 请求在提交前恢复 CDP，消息只发送一次", async () => {
   let connected = true;
   let connects = 0;

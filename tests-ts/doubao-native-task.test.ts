@@ -581,3 +581,107 @@ test("豆包默认客户端通过原生发送链解析文件 URI、视频 VID �
   assert.equal(result.attachments[2].filename, "结果.txt");
   assert.deepEqual(urls, ["/samantha/video/get_play_info", "/alice/message/get_file_url"]);
 });
+
+test("豆包执行结束前透传正文增量，隐藏内容不回传且最终保留完整结果", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [
+      { block_type: 10001, content: { text_block: { text: "内部思考" } } },
+      { control_info: { is_visible: false }, content: { text_block: { text: "隐藏正文" } } },
+      { parent_id: "tool", content: { text_block: { text: "工具参数" } } },
+      { block_type: 10000, content: { text_block: { text: "第一段。\n\n" }, reasoning_block: { text_block: { text: "嵌套思考" } } } },
+    ] };
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ block_type: 10000, content: { text_block: { text: "第一段。\n\n第二段。" } } }] };
+  } });
+  const client = new DoubaoCdpClient() as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const messages: string[] = [];
+  let finished = false;
+  const running = client.complete("只输出正文", undefined, undefined, "123", undefined, async (text: string, options: any) => { assert.equal(options?.delta, true); messages.push(text); });
+  void running.then(() => { finished = true; });
+  await new Promise(setImmediate);
+  t.mock.timers.tick(1000); await new Promise(setImmediate);
+  assert.equal(finished, false);
+  assert.deepEqual(messages, ["第一段。"]);
+  for (let i = 0; i < 5; i++) { t.mock.timers.tick(1000); await new Promise(setImmediate); }
+  assert.equal((await running).text, "第一段。\n\n第二段。");
+  assert.equal(messages.join(""), "第一段。\n\n第二段。");
+});
+
+test("豆包中继回传失败仍等待原任务结束，不让后续请求取消执行中的任务", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "执行中" } } }] };
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "执行中，已完成" } } }] };
+  } });
+  const client = new DoubaoCdpClient() as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  let failed = false;
+  const first = client.complete("请求甲", undefined, undefined, "123", undefined, async () => { throw Error("回传失败"); }).catch((e: Error) => { failed = true; assert.match(e.message, /回传失败/); });
+  const second = client.complete("请求乙", undefined, undefined, "123");
+  await new Promise(setImmediate); t.mock.timers.tick(1000); await new Promise(setImmediate);
+  assert.equal(failed, false);
+  assert.equal(page.sent.length, 1);
+  for (let i = 0; i < 10; i++) { t.mock.timers.tick(1000); await new Promise(setImmediate); }
+  await first; await second;
+  assert.equal(failed, true); assert.equal(page.sent.length, 2);
+});
+
+test("豆包流式正文后交回问题，用户续答不重复前一轮正文", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "前文" } } }] };
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    yield { message_id: "ask", conversation_id: "123", content_blocks_v2: [{ content: { interaction_ask_block: { clarify_id: "stream-ask", status: 1, questions: [{ question_id: "continue", title: "是否继续", options: [{ option_id: "yes", label: "继续" }] }] } } }] };
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "前文\n\n已继续" } } }] };
+  } });
+  const client = new DoubaoCdpClient() as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const firstMessages: string[] = [], nextMessages: string[] = [];
+  const first = client.complete("请求", undefined, undefined, "123", undefined, async (text: string) => { firstMessages.push(text); });
+  for (let i = 0; i < 3; i++) { await new Promise(setImmediate); t.mock.timers.tick(1000); }
+  const question = await first;
+  assert.deepEqual(firstMessages, ["前文"]); assert.match(question.text, /^前文\n\n是否继续/);
+  const next = client.complete("继续", undefined, undefined, "123", undefined, async (text: string) => { nextMessages.push(text); });
+  for (let i = 0; i < 3; i++) { await new Promise(setImmediate); t.mock.timers.tick(1000); }
+  assert.equal((await next).text, "已继续"); assert.equal(nextMessages.join(""), "已继续");
+  assert.equal(page.sent.length, 1, "回答只恢复原订阅，不提交新任务");
+});
+
+test("豆包在首次轮询前交回问题也保留此前可见正文", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativePage({ messages: async function* () {
+    yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: "快速前文" } } }] };
+    yield { message_id: "ask", conversation_id: "123", content_blocks_v2: [{ content: { interaction_ask_block: { clarify_id: "fast-ask", status: 1, questions: [{ question_id: "continue", title: "是否继续", options: [{ option_id: "yes", label: "继续" }] }] } } }] };
+  } });
+  const client = new DoubaoCdpClient() as any;
+  client.connect = async () => {};
+  client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+  const running = client.complete("请求", undefined, undefined, "123");
+  await new Promise(setImmediate); t.mock.timers.tick(1000); await new Promise(setImmediate);
+  assert.match((await running).text, /^快速前文\n\n是否继续/);
+});
+
+test("豆包正文与提示词同前缀时不提前回传回声，最终只清洗一次", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  for (const [prompt, raw, expected] of [["嗯", "嗯嗯，知道了。", "嗯，知道了。"], ["你好", "你好，世界。", "，世界。"]]) {
+    const page = nativePage({ messages: async function* () {
+      yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: prompt } } }] };
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      yield { message_id: "answer", conversation_id: "123", content_blocks_v2: [{ content: { text_block: { text: raw } } }] };
+    } });
+    const client = new DoubaoCdpClient() as any;
+    client.connect = async () => {};
+    client.evaluate = async (expression: string) => runInNewContext(expression, { window: page.window, Map, Set, JSON, Date, Error, AbortController, URL, performance: { getEntriesByType: () => [] }, navigator: { userAgent: "" } });
+    const messages: string[] = [];
+    const running = client.complete(prompt, undefined, undefined, "123", undefined, async (text: string) => { messages.push(text); });
+    for (let i = 0; i < 4; i++) { await new Promise(setImmediate); t.mock.timers.tick(1000); }
+    assert.equal((await running).text, expected);
+    assert.equal(messages.join(""), expected);
+  }
+});
