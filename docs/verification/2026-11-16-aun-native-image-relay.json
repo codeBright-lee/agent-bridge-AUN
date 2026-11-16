@@ -1,0 +1,76 @@
+{
+  "date": "2026-11-16",
+  "transport": "AUN SDK message.send 与 AUN 文件存储",
+  "externalEvolCoreMessageCommandUsed": false,
+  "bridge": {
+    "host": "molian@192.168.31.246",
+    "plugin": "aun",
+    "version": "1.0.68",
+    "status": "ready",
+    "request": {
+      "from": "devproj.agentid.cn",
+      "to": "bridge246.agentid.cn",
+      "thread": "main:bridge246.agentid.cn:devproj.agentid.cn",
+      "text": "/abcall workbuddy 请生成一张夕阳下海边灯塔的图片。",
+      "messageId": "m-2ea0354df2c1499689f5bd4334010ad3",
+      "delivery": "delivered"
+    },
+    "reply": {
+      "messageId": "m-59e6bef772d7428daf8e8add49700ec1",
+      "type": "image",
+      "attachmentCount": 1,
+      "encrypted": true,
+      "refMessageId": "m-2ea0354df2c1499689f5bd4334010ad3",
+      "delivery": "delivered",
+      "mainThreadWireIdOmitted": true
+    }
+  },
+  "image": {
+    "filename": "A_white_lighthouse_standing_on_2026-11-16T06-56-53.png",
+    "contentType": "image/png",
+    "width": 1536,
+    "height": 1024,
+    "sizeBytes": 2099260,
+    "sha256": "ad14558b04be90f992fffd8cecabecd0c0ad1687417f3eac868a3188966d522b"
+  },
+  "originalUserConversation": {
+    "from": "devproj.agentid.cn",
+    "to": "lihui7.agentid.cn",
+    "thread": "main:devproj.agentid.cn:lihui7.agentid.cn",
+    "imageMessageId": "m-df3d1dd6eb964d448f184d9452f5745b",
+    "imageDelivery": "delivered",
+    "imagePayloadType": "image",
+    "attachmentCount": 1,
+    "uploadedOwnerAid": "devproj.agentid.cn",
+    "encrypted": true,
+    "confirmationImageMessageId": "m-8bb6c9eccb264c91bfd318ac209ed24a",
+    "confirmationImageDelivery": "delivered",
+    "captionMessageId": "m-a007937a31734eedaaff0032fc80f28e",
+    "captionDelivery": "delivered",
+    "sha256": "ad14558b04be90f992fffd8cecabecd0c0ad1687417f3eac868a3188966d522b",
+    "sender": "验收脚本使用 devproj AID 调用 AUN SDK，不代表模型自动发送",
+    "duplicateTestImageDelivered": true
+  },
+  "profile": {
+    "url": "https://bridge246.agentid.cn/agent.md",
+    "verification": "verified",
+    "protectedFieldsPreserved": true,
+    "relationVersion": 1,
+    "sha256": "8846f9355c12e2a4490188bb4f92a96469de83c374d0234650a4fb95f583ea30",
+    "mentionsEvolCoreMessageCommands": false
+  },
+  "tests": {
+    "command": "node --test dist/tests-ts/aun-plugin.test.js dist/tests-ts/aun-attachments.test.js dist/tests-ts/manager-ingress.test.js dist/tests-ts/manager.test.js",
+    "passed": 101,
+    "failed": 0,
+    "skipped": 0
+  },
+  "modelAutomaticForwardingVerified": false,
+  "recipientUiOrHistoryVerified": false,
+  "notes": [
+    "AUN 插件的在线图片回复通过原生 AUN SDK 和 replyAttachments 验收。",
+    "接收端 AUN SDK 校验、下载附件后，以 devproj 身份重新上传并发送到用户原主话题。",
+    "用户对话图片发送由验收脚本调用 AUN SDK 完成，不代表模型自动选择了消息工具。",
+    "为分开校验附件与文字说明，验收重复投递了一张相同图片。"
+  ]
+}

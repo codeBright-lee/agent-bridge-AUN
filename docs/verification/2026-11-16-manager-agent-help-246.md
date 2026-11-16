@@ -2,6 +2,8 @@
 
 2026-11-16 在 `molian@192.168.31.246` 部署管理插件 `1.0.1-test.20261116.1`，源码提交为 `59ee4737bb850343efd4aac49767e70b55516757`。真实 devproj Peer 已完成帮助读取、桌面查询、正文中继及图片生成回传，9 个用例全部通过。
 
+验收范围：上述回传指 bridge246 → devproj 的测试话题，不包含 devproj → 用户原对话。AUN 原生消息与附件闭环、原对话交付及验收边界见[用户对话验收](2026-11-16-devproj-image-dialogue.md)。
+
 ## 截图问题与改动
 
 devproj 使用的 Ability 发现和管理员 CLI 消息是不同入口。真机 `protocol/discover` 正常加密回复 `ok: true`，但 `capabilities` 为空；新旧公开索引均为 404。本机查询确认 manager 没有 Ability 定义、没有发布索引。原 bridge246 名片仅有名称，也未解释应使用 CLI。因此这次没有伪造图片 Ability，也没有修改 EvolCore 或 Android。
@@ -20,7 +22,7 @@ devproj 使用的 Ability 发现和管理员 CLI 消息是不同入口。真机 
 
 调用者每次只发送一条命令。桌面 ID 及可调用状态以实际 `/ablist` 为准，不把示例视为所有主机都可调用的承诺。
 
-通过本工程已有 AUN 名片接口补充了 bridge246 的一句话介绍和详细调用步骤，说明未发布 Ability 时应使用 CLI 消息入口。原名片已在主机测试目录备份，身份及归属保护字段保持一致，读回验签为 `verified`。公开 `https://bridge246.agentid.cn/agent.md` 返回 200，包含完整调用说明。
+通过本工程已有 AUN 名片接口补充了 bridge246 的一句话介绍和详细调用步骤，说明未发布 Ability 时应使用 CLI 消息入口，并指导接入方用 AUN `replyAttachments`、文件接口及 `message.send` 交付媒体，不依赖 EvolCore 命令。原名片已在主机测试目录备份，身份及归属保护字段保持一致，读回验签为 `verified`。公开 `https://bridge246.agentid.cn/agent.md` 返回 200，SHA256 为 `8846f9355c12e2a4490188bb4f92a96469de83c374d0234650a4fb95f583ea30`，没有 `ec msg` 或 `ecmsg` 指引。
 
 ## 真机结果
 
