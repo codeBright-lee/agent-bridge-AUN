@@ -45,6 +45,7 @@ const PLUGIN_UPGRADE_WAIT_MS = 2 * 60 * 60 * 1000;
 export class PluginManager {
   private controlUrl?: string;
   private readonly plugins = new Map<string, Loaded>();
+  private readonly starts = new Map<string, Promise<void>>();
   private readonly upgrades = new Map<string, { packageName: string; version?: string; task: Promise<PluginRecord> }>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
@@ -196,12 +197,16 @@ export class PluginManager {
         cancellation?.abort(error);
         deadline.abort(error);
       }, PLUGIN_UPGRADE_WAIT_MS);
-      try { await this.stop(id, "reload", deadline.signal); }
-      finally { clearTimeout(timer); stopped = !loaded.instance; }
+      try {
+        const starting = this.starts.get(id);
+        if (starting) await abortable(starting.catch(() => undefined), deadline.signal);
+        try { await this.stop(id, "reload", deadline.signal); }
+        finally { stopped = !loaded.instance; }
+      } finally { clearTimeout(timer); }
       if (hadPrefix) await rename(prefix, backup);
       await rename(staging, prefix);
       this.plugins.delete(id); await this.discoverManagedPackages();
-      try { await this.start(id); }
+      try { await this.startWithDependencies(id, new Set(), true); }
       catch (error) {
         if ((error as { code?: unknown } | null)?.code !== "DESKTOP_EXECUTABLE_NOT_FOUND") throw error;
         this.log("warn", `插件包已更新，桌面程序尚未安装：${id}`, { packageName, version: this.plugins.get(id)!.record.version, error: this.plugins.get(id)!.record.error }, "插件升级");
@@ -219,7 +224,7 @@ export class PluginManager {
         this.plugins.delete(id);
         loaded.instance = undefined; loaded.record.status = "discovered";
         this.plugins.set(id, loaded);
-        try { await this.start(id); } catch { /* 回滚后仍无法启动时保留原错误 */ }
+        try { await this.startWithDependencies(id, new Set(), true); } catch { /* 回滚后仍无法启动时保留原错误 */ }
       }
       this.log("error", `插件升级失败并已回滚：${id}`, { packageName, error: error instanceof Error ? error.message : String(error) }, "插件升级");
       throw error;
@@ -327,7 +332,15 @@ export class PluginManager {
     await mkdir(dirname(target), { recursive: true }); await cp(source, target, { recursive: true });
     await this.discover(); return this.plugins.get(manifest.id)!.record;
   }
-  async start(id: string): Promise<void> { await this.startWithDependencies(id, new Set(), true); }
+  async start(id: string): Promise<void> {
+    const upgrade = this.upgrades.get(id);
+    if (upgrade) { await upgrade.task; return; }
+    const pending = this.starts.get(id);
+    if (pending) return pending;
+    const task = this.startWithDependencies(id, new Set(), true);
+    this.starts.set(id, task);
+    try { await task; } finally { this.starts.delete(id); }
+  }
   private async startWithDependencies(id: string, path: Set<string>, checkHealth = false): Promise<void> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance && loaded.record.status === "ready") {
@@ -566,6 +579,7 @@ export class PluginManager {
           workbuddy: Number(process.env.AGENT_BRIDGE_WORKBUDDY_CDP_PORT ?? process.env.WORKBUDDY_CDP_PORT ?? "9229"),
         } },
       });
+      cancellation.signal.throwIfAborted();
       loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
     } catch (error) {

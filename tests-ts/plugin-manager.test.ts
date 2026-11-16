@@ -1786,3 +1786,19 @@ test("个人助理兼容旧 AUN 的只读身份查询，保留绑定并转交附
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("并发启动同一插件只激活一次并保留唯一 HTTP 路由", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-start-once-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    const dir = join(root, "plugins", "demo"); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+    await writeFile(join(dir, "index.js"), `module.exports=class{async activate(c){await new Promise(r=>setImmediate(r));this.dispose=c.http.register('GET','/demo/start',(_q,r)=>r.end('正常'))}async deactivate(){this.dispose?.()}async health(){return {status:'ready'}}async handle(){return {text:'完成'}}};`);
+    await manager.discover();
+    await Promise.all([manager.start("demo"), manager.start("demo")]);
+    let text = "";
+    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/demo/start" } as any, { end: (value: string) => { text = value; } } as any), true);
+    assert.equal(text, "正常");
+    assert.equal(manager.list()[0].status, "ready");
+  } finally { if (manager.get("demo")?.instance) await manager.stop("demo"); await manager.logs.flush(); await rm(root, { recursive: true, force: true }); }
+});

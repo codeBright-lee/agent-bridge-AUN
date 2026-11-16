@@ -316,3 +316,70 @@ for (const delivery of ["文本", "附件"] as const) test(`升级取消挂起�
     assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, 0);
   });
 });
+
+test("升级等待旧任务时的外部启动共享升级结果，不重新激活旧实例", async t => {
+  await fixture(t, async ({ manager, state, gate, upgrade }) => {
+    const task = manager.handle("demo", { task: "旧任务" });
+    await until(() => state.signals.length === 1);
+    const updated = upgrade();
+    await until(() => manager.get("demo")!.record.status === "stopping");
+    const started = manager.start("demo");
+    const results = Promise.allSettled([task, updated, started]);
+    gate.resolve();
+    const finished = await results;
+    assert.deepEqual(finished.map(item => item.status), ["fulfilled", "fulfilled", "fulfilled"]);
+    assert.equal(manager.get("demo")!.record.version, "1.0.1");
+    let text = "";
+    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/demo/deadline" } as any, { end: (value: string) => { text = value; } } as any), true);
+    assert.equal(text, "1.0.1");
+  });
+});
+
+test("旧版正在启动但失败时仍可切换到可用新版", async t => {
+  await fixture(t, async ({ manager, state, upgrade }) => {
+    await manager.stop("demo");
+    const load = (manager as any).load.bind(manager);
+    let entered = false; const activation = deferred();
+    (manager as any).load = async (record: any) => {
+      const plugin = await load(record);
+      if (record.version === "1.0.0") plugin.activate = async () => { entered = true; await activation.promise; throw Error("旧版激活失败"); };
+      return plugin;
+    };
+    const started = manager.start("demo"); const rejected = assert.rejects(started, /旧版激活失败/);
+    await until(() => entered);
+    let waiting = false; const log = manager.log.bind(manager);
+    manager.log = (level, message, fields, source) => { if (message.includes("插件升级等待旧任务结束")) waiting = true; log(level, message, fields, source); };
+    const updated = upgrade();
+    await until(() => waiting);
+    activation.resolve();
+    await rejected; await updated;
+    assert.equal(manager.get("demo")!.record.version, "1.0.1");
+    assert.equal(manager.get("demo")!.record.status, "ready");
+  });
+});
+
+test("旧版激活挂起超过升级期限时拒绝换包，迟到激活不能恢复已取消实例", async t => {
+  await fixture(t, async ({ manager, upgrade }) => {
+    await manager.stop("demo");
+    const load = (manager as any).load.bind(manager);
+    const activation = deferred(); let entered = false; let activations = 0;
+    (manager as any).load = async (record: any) => {
+      const plugin = await load(record); const activate = plugin.activate.bind(plugin);
+      plugin.activate = async (context: any) => { activations++; entered = true; await activation.promise; await activate(context); };
+      return plugin;
+    };
+    const started = manager.start("demo"); const startFailed = assert.rejects(started, /PLUGIN_UPGRADE_WAIT_TIMEOUT|取消|停止/);
+    await until(() => entered);
+    let waiting = false; const log = manager.log.bind(manager);
+    manager.log = (level, message, fields, source) => { if (message.includes("插件升级等待旧任务结束")) waiting = true; log(level, message, fields, source); };
+    const updated = upgrade(); const failure = cancelled(updated);
+    await until(() => waiting);
+    t.mock.timers.tick(TWO_HOURS); await flush();
+    activation.resolve();
+    await failure; await startFailed;
+    assert.equal(manager.get("demo")!.record.version, "1.0.0");
+    assert.equal(manager.get("demo")!.instance, undefined);
+    assert.equal(activations, 1);
+    assert.equal(await manager.dispatchHttp({ method: "GET", url: "/demo/deadline" } as any, {} as any), false);
+  });
+});

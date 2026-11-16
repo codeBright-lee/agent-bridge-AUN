@@ -5,7 +5,7 @@ import { managerHelp } from "./commands";
 import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from "./abilities";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.1", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.2", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
