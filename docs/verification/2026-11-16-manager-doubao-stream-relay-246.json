@@ -1,0 +1,350 @@
+{
+  "sourceCommit": "7bb72398e1a44c5062af60be67d404520ead015b",
+  "host": "molian@192.168.31.246",
+  "peer": "devproj.agentid.cn",
+  "bridge": "bridge246.agentid.cn",
+  "desktop": "doubao",
+  "desktopAid": "doubao246.agentid.cn",
+  "packages": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.90",
+      "integrity": "sha512-7WwfY4odslZQrR0IUAIkRqOtPZy6XP0ihoNur2ltl4XCmFExBmIwobv4/jiIKJQZi2w03oaG/4JCg3icHtXNWw==",
+      "verifiedFiles": 527
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "version": "1.0.53-test.20261116.1",
+      "integrity": "sha512-he8OT3QYdCtc7/ORoZY3R0J8ihLjG3Jt+Od/kFzXu3kd1yEkwO5d2fEXWuSkFFqNVabP67G9BWKJpsyWvg5thw==",
+      "verifiedFiles": 251
+    }
+  ],
+  "local": {
+    "specialTests": 61,
+    "fullTests": 1940,
+    "passed": 1932,
+    "failed": 0,
+    "skipped": 8,
+    "skipReason": "Windows 专用检查，在 Linux 不执行",
+    "buildPackages": true,
+    "packagePreflights": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "coreUpgrade": {
+    "sourceCommit": "7bb72398e1a44c5062af60be67d404520ead015b",
+    "startedAt": "2026-11-16T03:58:32.296Z",
+    "events": [
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.89",
+          "latestVersion": "1.0.90"
+        }
+      },
+      {
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.89"
+        }
+      },
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.89",
+          "latestVersion": "1.0.90"
+        }
+      },
+      {
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.90"
+        }
+      }
+    ],
+    "rollbackVerified": true,
+    "core": {
+      "version": "1.0.90",
+      "files": 527
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true,
+    "finishedAt": "2026-11-16T04:01:06.613Z"
+  },
+  "pluginUpgrade": {
+    "sourceCommit": "7bb72398e1a44c5062af60be67d404520ead015b",
+    "startedAt": "2026-11-16T04:01:16.191Z",
+    "events": [],
+    "plugin": {
+      "version": "1.0.53-test.20261116.1",
+      "status": "ready",
+      "files": 251
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true,
+    "finishedAt": "2026-11-16T04:01:21.821Z"
+  },
+  "runtime": {
+    "at": "2026-11-16T04:05:52.5069498Z",
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.68",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.0",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\mab-daemon-online-20261114\\plugins\\manager"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53-test.20261116.1",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+      }
+    ],
+    "allowedPeers": [
+      "lihui7.agentid.cn",
+      "devproj.agentid.cn"
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    }
+  },
+  "baseline": {
+    "messages": 1,
+    "firstTextElapsedMs": 32899,
+    "elapsedMs": 32900,
+    "error": "完整回复仅收到一条，尚未实现流式透传"
+  },
+  "stream": {
+    "checks": [
+      {
+        "label": "豆包多段正文流式透传",
+        "command": "/abcall doubao <自然语言验收正文>",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "sentAt": 1794801740489,
+        "delivery": "delivered",
+        "elapsedMs": 18223,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      }
+    ],
+    "messages": 7,
+    "firstTextElapsedMs": 11915,
+    "elapsedMs": 18223,
+    "bodyChars": 1206,
+    "marker": "RELAY_e63c2610",
+    "allEncrypted": true,
+    "allFromBridge": true,
+    "allToPeer": true,
+    "sameThread": true,
+    "paragraphMarkers": [
+      {
+        "number": 1,
+        "count": 1
+      },
+      {
+        "number": 2,
+        "count": 1
+      },
+      {
+        "number": 3,
+        "count": 1
+      },
+      {
+        "number": 4,
+        "count": 1
+      },
+      {
+        "number": 5,
+        "count": 1
+      },
+      {
+        "number": 6,
+        "count": 1
+      }
+    ],
+    "replies": [
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801752404,
+        "encrypted": true,
+        "chars": 103,
+        "sha256": "71a2c4a46316c291f00a991943f6aa8cfac9c9c083f96a7ba8500575fc8b7802"
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801753494,
+        "encrypted": true,
+        "chars": 184,
+        "sha256": "a7d4a7b02a5ae043b08b16ca68c86371326ca59374ef1439ec5a6af4d11d9b6c"
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801754540,
+        "encrypted": true,
+        "chars": 152,
+        "sha256": "5d84f83e6e9676ab0c9c67e3b336e654355482519fa0f7ceb304507c4a693046"
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801755603,
+        "encrypted": true,
+        "chars": 225,
+        "sha256": "66d12b89570b739b62f1528dc0056f1af419ea6366fdc25e86cbd93807a7caf1"
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801756642,
+        "encrypted": true,
+        "chars": 156,
+        "sha256": "0ef3858b4e4f3a9f18109036c2b9aa5c2824fb472301b631895ab4692082b755"
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801757680,
+        "encrypted": true,
+        "chars": 214,
+        "sha256": "d35af7adda9451dc62b4f274b2ef80fff095bd3d9cac381cb34731f301f4036a"
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "bridge246-check-164319b0-af7f-4d7f-9bcc-db171a7cb82d",
+        "at": 1794801758711,
+        "encrypted": true,
+        "chars": 172,
+        "sha256": "e0a1cfa7f9c8d2ef5dec51be35f41e562d3c4a279a354828cede834eec7a1233"
+      }
+    ]
+  },
+  "natural": {
+    "checks": [
+      {
+        "label": "管理命令目录",
+        "command": "/abhelp",
+        "thread": "bridge246-check-60a67420-5227-4a59-adf4-618031963acf",
+        "sentAt": 1794801776187,
+        "delivery": "delivered",
+        "elapsedMs": 1875,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      },
+      {
+        "label": "管理状态",
+        "command": "/abstatus",
+        "thread": "bridge246-check-20d5b5ca-13c7-4d50-ac42-d67027e87c4f",
+        "sentAt": 1794801778062,
+        "delivery": "delivered",
+        "elapsedMs": 624,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      },
+      {
+        "label": "自然语言不会作为任务执行",
+        "command": "请介绍一下你自己，并帮我计算一加一。",
+        "thread": "bridge246-check-a744be54-c377-419f-8aed-831e816d7033",
+        "sentAt": 1794801778686,
+        "delivery": "delivered",
+        "elapsedMs": 287,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      },
+      {
+        "label": "身份与绑定查询",
+        "command": "/abaid list",
+        "thread": "bridge246-check-41765305-e99a-4b10-9eef-e1de63b72b9f",
+        "sentAt": 1794801778973,
+        "delivery": "delivered",
+        "elapsedMs": 236,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      },
+      {
+        "label": "桌面能力与绑定列表",
+        "command": "/ablist",
+        "thread": "bridge246-check-b96437a2-f324-4a79-9897-54fc520a7b8b",
+        "sentAt": 1794801779209,
+        "delivery": "delivered",
+        "elapsedMs": 2396,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      },
+      {
+        "label": "豆包自然语言透传与原话题回复",
+        "command": "/abcall doubao <自然语言验收正文>",
+        "thread": "bridge246-check-9fa5111e-7372-4413-b0c9-6a102f7bb09a",
+        "sentAt": 1794801781605,
+        "delivery": "delivered",
+        "elapsedMs": 11273,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      }
+    ],
+    "allEncrypted": true
+  },
+  "history": {
+    "checks": [
+      {
+        "label": "豆包归档目录只读查询",
+        "command": "/absessions list doubao",
+        "thread": "bridge246-check-41655d67-ad9c-46c5-9d22-26697a88b4ef",
+        "sentAt": 1794801793820,
+        "delivery": "delivered",
+        "elapsedMs": 1834,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      },
+      {
+        "label": "豆包今日消息只读汇集",
+        "command": "/absessions today doubao",
+        "thread": "bridge246-check-f58b9a52-40f3-4d91-8c4a-0c47f5e1ef0c",
+        "sentAt": 1794801795654,
+        "delivery": "delivered",
+        "elapsedMs": 33268,
+        "replyFrom": "bridge246.agentid.cn",
+        "ok": true
+      }
+    ],
+    "header": "日期：2026-11-16（Asia/Shanghai）；插件：doubao；今日消息：8；读取完整",
+    "allEncrypted": true,
+    "bodySha256": "c38ef68a5557401b37c1fd663dec908ccc6487fbcfaa251e30f66050fe8bd0d9"
+  },
+  "notes": [
+    "首次停止等待超时后恢复原 1.0.89 并确认健康；验收脚本改用项目 CLI stop 后，自动回滚和升级均通过。",
+    "首次 Peer 请求早于 manager 就绪，收到明确未转发响应；待 manager、aun、doubao 就绪后重新执行全部用例通过。",
+    "SDK 记录 ownership task database recovery 与关闭连接时 delivery invalidated 警告；已验证的加密投递和回包均成功。"
+  ],
+  "notChecked": [
+    "未发布 npm，未升级其它主机",
+    "本轮真机未覆盖附件、断网和任务取消；相关已有本地测试通过"
+  ]
+}
