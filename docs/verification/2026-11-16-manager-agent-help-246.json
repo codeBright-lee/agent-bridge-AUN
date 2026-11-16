@@ -1,0 +1,380 @@
+{
+  "sourceCommit": "59ee4737bb850343efd4aac49767e70b55516757",
+  "host": "molian@192.168.31.246",
+  "package": {
+    "name": "agent-bridge-manager",
+    "version": "1.0.1-test.20261116.1",
+    "filename": "agent-bridge-manager-1.0.1-test.20261116.1.tgz",
+    "integrity": "sha512-tArBOsDQ+4ZGKlMQTBqyDUwqi5aeKQFaUN2/f+tnHhu/r50tvfbdqqus6WgiYRDt8nuvlZqd8WaY12cIW4DY/Q==",
+    "isolatedLoad": true
+  },
+  "verifiedFiles": 9,
+  "local": {
+    "specialPassed": 6,
+    "fullTests": 1941,
+    "passed": 1933,
+    "failed": 0,
+    "skipped": 8,
+    "skipReason": "Windows 专用检查在 Linux 跳过",
+    "buildPackages": true,
+    "packagePreflight": true,
+    "diffCheck": true
+  },
+  "discovery": {
+    "reply": {
+      "from": "bridge246.agentid.cn",
+      "encrypted": true,
+      "payload": {
+        "ability_path": "protocol/discover",
+        "call_id": "discover-82f76b41-a0f8-4d72-939c-1a219b352f75",
+        "execution_state": "completed",
+        "ok": true,
+        "operation_id": "discover-82f76b41-a0f8-4d72-939c-1a219b352f75",
+        "result": {
+          "capabilities": [],
+          "protocol": {
+            "spec_version": "aid-ability/2"
+          },
+          "spec_version": "aid-ability/2"
+        },
+        "role": "result",
+        "type": "ability"
+      }
+    },
+    "indexes": [
+      {
+        "path": "/.well-known/ability/index.json",
+        "status": 404
+      },
+      {
+        "path": "/ability/index.json",
+        "status": 404
+      }
+    ],
+    "reason": "manager 提供 CLI 文本入口，未声明或发布 Ability；改用 /abhelp、/ablist、/abcall，不猜测能力路径"
+  },
+  "deployment": {
+    "sourceCommit": "59ee4737bb850343efd4aac49767e70b55516757",
+    "version": "1.0.1-test.20261116.1",
+    "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+    "beforeVersion": "1.0.0",
+    "integrity": "sha512-tArBOsDQ+4ZGKlMQTBqyDUwqi5aeKQFaUN2/f+tnHhu/r50tvfbdqqus6WgiYRDt8nuvlZqd8WaY12cIW4DY/Q==",
+    "verifiedFiles": 9,
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "allowedPeers": [
+      "lihui7.agentid.cn",
+      "devproj.agentid.cn"
+    ],
+    "ok": true
+  },
+  "profile": {
+    "aid": "bridge246.agentid.cn",
+    "verification": "verified",
+    "protectedFieldsPreserved": true,
+    "relationVersion": 1,
+    "beforeEtag": "\"8641c1a8d0217ac6b54b66d02486c3f75eb0e6e09cd0f999a2947f56b126ff48\"",
+    "etag": "\"2a4d267426c9511cbe541bb61895bc99078d81b09e61a0b63455dbf5cec216cb\"",
+    "bodySha256": "c6f5bb9e13a2ba2fb27139dd57f985c80fb1d0d9e7c5dc4435852772100d75d3",
+    "ok": true
+  },
+  "publicProfile": {
+    "status": 200,
+    "hasCliUsage": true,
+    "bytes": 1796,
+    "sha256": "2a4d267426c9511cbe541bb61895bc99078d81b09e61a0b63455dbf5cec216cb"
+  },
+  "runtime": {
+    "allowedPeers": [
+      "lihui7.agentid.cn",
+      "devproj.agentid.cn"
+    ],
+    "daemonVersion": "1.0.90",
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.68",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.46",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53-test.20261116.1",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.1-test.20261116.1",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager"
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "at": "2026-11-16T04:43:39.1114590Z"
+  },
+  "peerTest": {
+    "peer": "devproj.agentid.cn",
+    "bridge": "bridge246.agentid.cn",
+    "startedAt": "2026-11-16T04:41:13.696Z",
+    "checks": [
+      {
+        "label": "结构化帮助",
+        "command": "/abhelp",
+        "thread": "manager-help-a4b346d5-5ccf-41fe-8ca1-82ef42564676",
+        "sentAt": 1794804074558,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2015
+      },
+      {
+        "label": "格式提示：给我生成一张图片",
+        "command": "给我生成一张图片",
+        "thread": "manager-help-b7ac6eab-69c0-49e6-a213-00b4170e4c61",
+        "sentAt": 1794804076573,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 472
+      },
+      {
+        "label": "格式提示：找你下面的agent去生成啊",
+        "command": "找你下面的agent去生成啊",
+        "thread": "manager-help-cdb503a4-8979-47c4-a139-c3c2d92be1d8",
+        "sentAt": 1794804077045,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 307
+      },
+      {
+        "label": "格式提示：/abcall workbuddy",
+        "command": "/abcall workbuddy",
+        "thread": "manager-help-89ce3659-9f80-4580-ab82-07e111dec740",
+        "sentAt": 1794804077352,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 202
+      },
+      {
+        "label": "格式提示：/abcall workbuddy   \n  ",
+        "command": "/abcall workbuddy   \n  ",
+        "thread": "manager-help-b54ab4b7-2243-496a-b89f-14c7d7a57c43",
+        "sentAt": 1794804077554,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 86
+      },
+      {
+        "label": "格式提示：/absessions last 25h",
+        "command": "/absessions last 25h",
+        "thread": "manager-help-85b6d135-be99-41e6-bfa8-b8ea514edd91",
+        "sentAt": 1794804077640,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 73
+      },
+      {
+        "label": "桌面发现",
+        "command": "/ablist",
+        "thread": "manager-help-5575dc09-8731-4f3f-95ae-40ed363612df",
+        "sentAt": 1794804077713,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2585
+      },
+      {
+        "label": "按帮助与桌面列表调用",
+        "command": "/abcall workbuddy 这是一次中继连通性测试，请仅回复 HELP_RELAY_66ea885c，不要调用工具或读写文件。",
+        "thread": "manager-help-c74e9d32-8ee7-4c9b-a934-745e402db706",
+        "sentAt": 1794804080298,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 15402
+      },
+      {
+        "label": "生成图片及原话题附件回传",
+        "command": "/abcall workbuddy 请生成一张夕阳下海边灯塔的图片",
+        "thread": "manager-help-3462aab2-f414-4c5a-87b0-974a8c2c2f3c",
+        "sentAt": 1794804095700,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 30652
+      }
+    ],
+    "replies": [
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-a4b346d5-5ccf-41fe-8ca1-82ef42564676",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3345,
+        "at": 1794804076572
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-b7ac6eab-69c0-49e6-a213-00b4170e4c61",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3380,
+        "at": 1794804077044
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-cdb503a4-8979-47c4-a139-c3c2d92be1d8",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3380,
+        "at": 1794804077351
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-89ce3659-9f80-4580-ab82-07e111dec740",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3380,
+        "at": 1794804077554
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-b54ab4b7-2243-496a-b89f-14c7d7a57c43",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3380,
+        "at": 1794804077639
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-85b6d135-be99-41e6-bfa8-b8ea514edd91",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3380,
+        "at": 1794804077713
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-5575dc09-8731-4f3f-95ae-40ed363612df",
+        "encrypted": true,
+        "type": "text",
+        "chars": 1436,
+        "at": 1794804080297
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c74e9d32-8ee7-4c9b-a934-745e402db706",
+        "encrypted": true,
+        "type": "text",
+        "chars": 19,
+        "at": 1794804095700
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-3462aab2-f414-4c5a-87b0-974a8c2c2f3c",
+        "encrypted": true,
+        "type": "text",
+        "chars": 23,
+        "at": 1794804108999
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-3462aab2-f414-4c5a-87b0-974a8c2c2f3c",
+        "encrypted": true,
+        "type": "image",
+        "chars": 0,
+        "at": 1794804126352
+      }
+    ],
+    "help": {
+      "instructions": [
+        "通过 AUN 文本消息调用：将完整 command 作为消息正文发送给本管理 AID；/abcall 不是 AUN Ability 路径。",
+        "先发送 /ablist，从返回的 agents[].id 选择本机桌面，并确认 callable 为 true；桌面ID 不是 AID 或显示名。示例中的桌面是否可用以查询结果为准。",
+        "任务格式：/abcall <桌面ID> <消息正文>。例如 /abcall workbuddy 请生成一张夕阳下海边灯塔的图片。正文不能为空，可包含换行，并可随消息携带附件。",
+        "每次只发送一条命令，不要添加 Markdown 代码围栏或命令外的解释。先按用户意图选择桌面，再把任务正文放在 /abcall 后；管理层不会从普通自然语言中猜测目标或自动派发。",
+        "桌面执行结果通过当前 Peer 的原话题回传，管理层不做模型总结。需要只读汇集消息时使用 /absessions today 或 /absessions last。",
+        "发送 /abhelp 可再次获取这份完整帮助。未确认完成的写操作应先查询，不要自动重试。"
+      ],
+      "examples": [
+        {
+          "description": "查询桌面ID和可调用状态",
+          "command": "/ablist"
+        },
+        {
+          "description": "将图片生成任务交给 WorkBuddy",
+          "command": "/abcall workbuddy 请生成一张夕阳下海边灯塔的图片"
+        },
+        {
+          "description": "将自然语言任务交给豆包",
+          "command": "/abcall doubao 请用三句话解释什么是流式消息"
+        },
+        {
+          "description": "只读汇集 WorkBuddy 今日消息",
+          "command": "/absessions today workbuddy"
+        },
+        {
+          "description": "只读汇集豆包最近四小时消息",
+          "command": "/absessions last 4h doubao"
+        },
+        {
+          "description": "查询身份及桌面绑定",
+          "command": "/abaid list"
+        },
+        {
+          "description": "查看完整帮助",
+          "command": "/abhelp"
+        }
+      ],
+      "commandCount": 13
+    },
+    "desktop": {
+      "id": "workbuddy",
+      "aids": [
+        "workbuddy246.agentid.cn"
+      ],
+      "status": "ready",
+      "callable": true
+    },
+    "images": [
+      {
+        "filename": "夕阳下的海边灯塔_一座白色的圆形石砌灯塔矗立在黑褐色礁石岬角_2026-11-16T04-42-00.png",
+        "contentType": "image/png",
+        "size": 1748462,
+        "sha256": "4d7d9a50220a372cb48064daca3e15417b26c0cfe8d653169caffc8fd3e410ee",
+        "ownerAid": "bridge246.agentid.cn",
+        "width": 1536,
+        "height": 1024,
+        "downloadVerified": true,
+        "visuallyChecked": true
+      }
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-16T04:42:06.690Z"
+  },
+  "notes": [
+    "保留原有命令帮助字段，增加 instructions、examples；格式错误附 error 并返回整份帮助。",
+    "普通自然语言不触发桌面任务；纯空白 /abcall 正文在执行前拒绝。",
+    "SDK 所有权恢复及大附件内联大小警告未影响本轮最终回包和附件下载校验。"
+  ],
+  "notChecked": [
+    "通过 SDK 使用 devproj 身份验证实际 AUN 链路，未重放截图中的 EvolCore 模型会话。",
+    "未发布 npm，未升级其它主机；本轮真机未覆盖取消和断网。"
+  ]
+}
