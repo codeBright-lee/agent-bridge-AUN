@@ -164,12 +164,14 @@ async function main() {
     return new Promise((done, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error("隔离宿主控制超时")); }, 45000);
       pending.set(id, message => { clearTimeout(timer); message.error ? reject(new Error(message.error)) : done(message); });
-      child.send({ id, action, ...data });
+      child.send({ id, action, ...data }, error => {
+        if (error) { clearTimeout(timer); pending.delete(id); reject(new Error("隔离宿主控制通道已关闭")); }
+      });
     });
   };
   const launch = async () => {
     child = fork(__filename, ["--daemon", root, modules, sourceCommit, topic], { cwd: root, windowsHide: true,
-      env: { ...process.env, AGENT_BRIDGE_PLUGIN_PACKAGES: "" }, stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      env: { ...process.env, AGENT_BRIDGE_PLUGIN_PACKAGES: "", AGENT_BRIDGE_WORKBUDDY_CDP_PORT: String(config.workbuddy.cdpPort) }, stdio: ["ignore", "ignore", "ignore", "ipc"] });
     const ready = await new Promise((done, reject) => {
       const timer = setTimeout(() => reject(new Error("候选宿主启动超时")), 90000);
       child.on("message", message => {
@@ -178,6 +180,7 @@ async function main() {
         else if (message.error && !message.id) { clearTimeout(timer); reject(new Error(message.error)); }
       });
       child.once("exit", () => { clearTimeout(timer); reject(new Error("候选宿主提前退出")); });
+      child.once("error", () => { clearTimeout(timer); reject(new Error("候选宿主进程错误")); });
     });
     base = ready.base; report.daemonPids.push(ready.pid);
     const pairCode = await http(base, "GET", "/api/pair-code");
