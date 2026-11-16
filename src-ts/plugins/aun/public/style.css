@@ -10,6 +10,19 @@ form { padding: 18px 0; border-top: 1px solid #d9dfdc; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 label { display: grid; gap: 5px; font-size: 13px; }
 input, select, button { min-height: 34px; padding: 6px 9px; border: 1px solid #bfc9c5; border-radius: 5px; background: white; color: inherit; font: inherit; }
+textarea { width: 100%; padding: 8px; border: 1px solid #bfc9c5; border-radius: 5px; resize: vertical; font: inherit; }
+button:disabled { cursor: default; opacity: .6; }
+a { color: #216442; }
+#bridge-section { border-top: 1px solid #d9dfdc; padding: 18px 0; }
+#bridge-section h2 { margin: 0; }
+#bridge-section form { border: 0; padding: 8px 0 16px; }
+#bridge-qr { display: block; max-width: 260px; width: 100%; margin-top: 12px; }
+[hidden], #bridge-qr[hidden] { display: none; }
+.bridge-record { border: 1px solid #d9dfdc; border-radius: 6px; padding: 12px; margin: 12px 0; }
+.bridge-record h3 { margin: 0 0 10px; font-size: 14px; }
+#bridge-section pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; }
+.bridge-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.bridge-downloads a { display: block; margin: 8px 0; overflow-wrap: anywhere; }
 button { cursor: pointer; }
 button:hover { background: #e5f2ea; }
 .table-scroll { overflow-x: auto; margin: 10px 0 20px; }

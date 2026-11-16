@@ -11,7 +11,7 @@
     const token = localStorage.getItem("mab-login-token");
     const response = await fetch(path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `请求失败：${response.status}`);
+    if (!response.ok) throw new Error(result.error || result.message || `请求失败：${response.status}`);
     return result;
   }
   function show(message, failed = false) { status.textContent = message; status.className = failed ? "error" : ""; }
@@ -59,6 +59,7 @@
       }
       if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }
       show(`${entries.length} 个已连接 AID`);
+      if (bridgeEnabled) await loadBridge(identities);
     } catch (error) { show(String(error), true); }
     finally { loading = false; }
   }
@@ -95,6 +96,181 @@
     if (configForm.elements.encryption_seed.value) changes.encryption_seed = configForm.elements.encryption_seed.value;
     void request("/api/plugins/aun/settings", "POST", changes).then(() => request("/api/plugins/aun/reload", "POST")).then(() => load()).then(() => notify("保存成功", "配置已保存")).catch((error) => notify("保存配置失败", errorMessage(error), true));
   };
+  const bridgeForm = find("#bridge-form");
+  const bridgeEnabled = typeof window !== "undefined" && Boolean(bridgeForm?.elements?.self);
+  const bridgeStatus = find("#bridge-status");
+  let connectedManagers = [];
+  let invitation;
+  let invitationUrls = [];
+  let skillUrls = [];
+  let bridgeLoading = false;
+  let bridgeBusy = false;
+  const bridgeShow = (message, failed = false) => { bridgeStatus.textContent = message; bridgeStatus.className = failed ? "error" : ""; };
+  const releaseUrls = (urls) => { for (const url of urls) URL.revokeObjectURL(url); urls.length = 0; };
+  const timeValue = (value) => typeof value === "number" ? value : Date.parse(value);
+  const timeText = (value) => Number.isFinite(timeValue(value)) ? new Date(timeValue(value)).toLocaleString("zh-CN") : "未提供";
+  async function command(argv) {
+    const result = await request("/api/plugins/aun/commands", "POST", { protocolVersion: 1, argv });
+    if (result.ok === false) throw new Error(result.message || "命令执行失败");
+    return result.data;
+  }
+  function fileLink(name, content, urls) {
+    const link = document.createElement("a");
+    link.textContent = name;
+    link.download = name.split("/").pop();
+    link.href = URL.createObjectURL(new Blob([content], { type: name.endsWith(".json") ? "application/json" : "text/markdown;charset=utf-8" }));
+    urls.push(link.href);
+    return link;
+  }
+  function permissions(record) {
+    const scope = record.allowedAgents?.length ? record.allowedAgents.join("、") : "所有受支持的本机桌面（包括后续新增）";
+    return `认证管家：${record.callerAid || "尚未申请"}\nBridge：${record.bridgeAid}\nOwner：${record.ownerAid || "未提供"}\n桌面范围：${scope}\n允许调用所示桌面、读取授权桌面的完整会话历史；${record.independentPeer ? "本绑定不新增身份创建与改绑权限，原手工管理权限继续保留。\n该管家已有手工管理授权，撤销本绑定仍可访问；请通过原管理入口移除手工授权。" : "禁止新建身份、改绑身份。"}`;
+  }
+  async function decision(verb, record) {
+    if (bridgeBusy) return;
+    if (verb === "approve" && !window.confirm(`确认允许绑定？\n${permissions(record)}\n本操作不改变 Owner；管家仍需完成本地持久技能登记。`)) return;
+    if (verb === "revoke" && !window.confirm(`确认撤销 ${record.callerAid} 对 ${record.bridgeAid} 的本次绑定？\n${record.independentPeer ? "该管家已有手工管理授权，撤销本绑定仍可访问。" : "撤销后拒绝新任务。"}不取消已经在途的任务。`)) return;
+    bridgeBusy = true;
+    try {
+      await command(["pair", verb, verb === "revoke" ? record.bindingId || record.invitationId : record.invitationId]);
+      if (!await loadBridge()) return;
+      bridgeShow(verb === "approve" ? "Bridge 已授权，等待管家本地登记；尚未报告就绪。" : verb === "reject" ? "已拒绝绑定申请。" : record.independentPeer ? "已撤销本次绑定；该管家已有手工管理授权，撤销本绑定仍可访问。在途任务不会自动取消。" : "已撤销授权；在途任务不会自动取消。");
+    } catch (error) { bridgeShow(errorMessage(error), true); }
+    finally { bridgeBusy = false; }
+  }
+  function renderRecords(records) {
+    const container = find("#bridge-records");
+    releaseUrls(skillUrls);
+    container.replaceChildren();
+    for (const record of records) {
+      const card = document.createElement("article"); card.className = "bridge-record";
+      const state = record.bindingState;
+      const deadline = state === "pending" ? record.confirmationExpiresAt : record.expiresAt;
+      const expired = ["created", "pending"].includes(state) && timeValue(deadline) <= Date.now();
+      const states = { created: "等待管家申请", pending: "等待本机确认", applying: "正在保存授权", bound: "Bridge 已授权", rejected: "已拒绝", expired: "已过期", revoked: "已撤销", invalidated: "已失效", failed: "授权未完成" };
+      const title = document.createElement("h3"); title.textContent = `${record.bridgeAlias || record.bridgeAid} · ${expired ? "已过期" : states[state] || "状态未知"}`;
+      const details = document.createElement("pre"); details.textContent = `${permissions(record)}\n邀请 ID：${record.invitationId || record.id}\n申请 ID：${record.bindingRequestId || "尚未申请"}\n绑定 ID：${record.bindingId || "尚未授权"}`;
+      card.append(title, details);
+      if (record.reason) { const reason = document.createElement("p"); reason.textContent = record.reason; card.append(reason); }
+      if (["created", "pending"].includes(state)) { const expiry = document.createElement("p"); expiry.textContent = `${state === "pending" ? "确认" : "邀请"}有效期至：${timeText(deadline)}${expired ? "（已过期，请重新生成邀请）" : ""}`; card.append(expiry); }
+      if (state === "bound") {
+        const setup = document.createElement("p");
+        setup.textContent = record.callerSetupStatus === "reported_ready" ? "管家已自报就绪；仍需通过真实调用验证，Bridge 未独立核验远端安装。" : "未报告就绪：Bridge 已授权，等待管家本地登记。";
+        card.append(setup);
+      }
+      const actions = document.createElement("div"); actions.className = "bridge-actions";
+      const button = (label, action) => { const element = document.createElement("button"); element.type = "button"; element.textContent = label; element.onclick = action; actions.append(element); };
+      if (state === "pending" && !expired) button("允许绑定", () => decision("approve", record));
+      if (["created", "pending"].includes(state) && !expired) button("拒绝", () => decision("reject", record));
+      if (["bound", "applying", "failed", "invalidated"].includes(state)) button("撤销授权", () => decision("revoke", record));
+      if (state === "bound") {
+        const downloads = document.createElement("div"); downloads.className = "bridge-downloads";
+        button("获取持久技能", async () => {
+          try {
+            const skill = await command(["pair", "skill", record.bindingId || record.id]);
+            const names = ["SKILL.md", "references/connection.json", "references/catalog.json"];
+            if (!skill?.files || names.some(name => typeof skill.files[name] !== "string")) throw new Error("后台未返回完整的三文件技能包");
+            const oldUrls = downloads.querySelectorAll("a");
+            for (const link of oldUrls) { URL.revokeObjectURL(link.href); skillUrls.splice(skillUrls.indexOf(link.href), 1); }
+            downloads.replaceChildren();
+            const hint = document.createElement("p"); hint.textContent = `技能：${skill.name}；模板版本：${skill.templateVersion}。按所示路径保存三个文件，再通过当前管家的原生持久技能接口导入、仅为当前 Agent 启用并刷新索引；本页面不会安装。catalog.json 是空模板，安装时须填入实际 /ablist --json 结果。`;
+            downloads.append(hint, ...names.map(name => fileLink(name, skill.files[name], skillUrls)));
+          } catch (error) { bridgeShow(errorMessage(error), true); }
+        });
+        card.append(downloads);
+      }
+      card.append(actions); container.append(card);
+    }
+    if (!records.length) container.textContent = "暂无绑定邀请或授权记录。";
+  }
+  function refreshInvitation() {
+    if (!invitation) return;
+    const expired = timeValue(invitation.expiresAt) <= Date.now();
+    find("#bridge-expiry").textContent = expired ? "邀请已过期，请重新生成。" : `邀请有效期至：${timeText(invitation.expiresAt)}`;
+    find("#bridge-copy").disabled = expired;
+    find("#bridge-copy-command").disabled = expired;
+    if (expired) {
+      releaseUrls(invitationUrls);
+      find("#bridge-temporary").removeAttribute("href");
+      find("#bridge-qr").removeAttribute("src");
+      find("#bridge-qr").hidden = true;
+    }
+  }
+  function clearInvitation() {
+    invitation = undefined;
+    releaseUrls(invitationUrls);
+    find("#bridge-invitation").hidden = true;
+    find("#bridge-json").value = "";
+    find("#bridge-command").value = "";
+    find("#bridge-qr").removeAttribute("src");
+    find("#bridge-qr").hidden = true;
+    find("#bridge-temporary").removeAttribute("href");
+  }
+  async function loadBridge(identities) {
+    if (bridgeLoading) return false;
+    bridgeLoading = true;
+    try {
+      const [identityData, health, result, manager] = await Promise.all([identities || request("/api/plugins/aun/identities"), command(["status"]), command(["pair", "list"]), request("/api/plugins/manager/config")]);
+      const connected = health?.details?.aids;
+      if (!Array.isArray(connected)) throw new Error("无法验证真实 AUN 连接，请刷新状态后重试。");
+      connectedManagers = (identityData.groups?.muAgentBridge || []).filter(aid => identityData.bindings?.[aid] === "manager" && connected.includes(aid));
+      const previous = bridgeForm.elements.self.value;
+      bridgeForm.elements.self.replaceChildren(new Option("选择 Bridge AID", ""), ...connectedManagers.map(aid => new Option(aid, aid)));
+      bridgeForm.elements.self.value = connectedManagers.includes(previous) ? previous : connectedManagers[0] || "";
+      find("#bridge-create").disabled = !connectedManagers.length;
+      const records = result?.records || [];
+      renderRecords(records.map(record => ({ ...record, independentPeer: record.independentPeer || record.bindingState === "pending" && manager.allowedPeers?.includes(record.callerAid) && !records.some(existing => existing.callerAid === record.callerAid && existing.addedPeer) })));
+      refreshInvitation();
+      bridgeShow(connectedManagers.length ? "生成邀请后，由管家以自身 AID 申请，再在此确认。" : "请先连接本工程身份并关联 manager；只允许选择已连接的 manager 身份。");
+      return true;
+    } catch (error) { connectedManagers = []; find("#bridge-create").disabled = true; bridgeShow(errorMessage(error), true); return false; }
+    finally { bridgeLoading = false; }
+  }
+  if (bridgeEnabled) {
+    bridgeForm.onsubmit = async (event) => {
+      event.preventDefault();
+      if (bridgeBusy) return;
+      const self = bridgeForm.elements.self.value;
+      if (!connectedManagers.includes(self)) { bridgeShow("请先选择已连接且关联 manager 的本工程身份。", true); return; }
+      bridgeBusy = true;
+      clearInvitation();
+      try {
+        const alias = bridgeForm.elements.alias.value.trim();
+        const result = await command(["pair", "create", "--self", self, ...(alias ? ["--alias", alias] : [])]);
+        invitation = result.invitation;
+        find("#bridge-json").value = JSON.stringify(invitation, null, 2);
+        find("#bridge-command").value = result.command;
+        const qr = find("#bridge-qr");
+        qr.src = URL.createObjectURL(new Blob([result.qrSvg], { type: "image/svg+xml" })); invitationUrls.push(qr.src); qr.hidden = false;
+        const temporary = fileLink("SKILL.md", result.temporarySkill, invitationUrls);
+        find("#bridge-temporary").href = temporary.href; find("#bridge-temporary").download = temporary.download;
+        find("#bridge-invitation").hidden = false;
+        refreshInvitation();
+        bridgeShow("邀请已生成，等待管家使用自身 AID 申请；尚未授予权限。");
+      } catch (error) { bridgeShow(errorMessage(error), true); }
+      finally { bridgeBusy = false; }
+    };
+    for (const [button, field] of [["#bridge-copy", "#bridge-json"], ["#bridge-copy-command", "#bridge-command"]]) find(button).onclick = async () => {
+      try {
+        if (!invitation || timeValue(invitation.expiresAt) <= Date.now()) throw new Error("邀请已过期或尚未生成，请重新生成。");
+        const text = find(field);
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text.value);
+        else { text.focus(); text.select(); if (!document.execCommand?.("copy")) throw new Error("已选中文本，请按 Ctrl+C 或使用系统复制菜单。"); }
+        bridgeShow("已复制，请仅交给预期管家。");
+      } catch (error) { bridgeShow(errorMessage(error), true); }
+    };
+    find("#bridge-refresh").onclick = () => void loadBridge();
+    window.onpagehide = () => { releaseUrls(invitationUrls); releaseUrls(skillUrls); };
+    if (window.location.hash?.startsWith("#invitation=")) {
+      const fragment = find("#bridge-fragment"); fragment.hidden = false;
+      try {
+        const value = JSON.parse(decodeURIComponent(window.location.hash.slice("#invitation=".length)));
+        const aidPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
+        if (value.type !== "agent-bridge.bind" || value.schemaVersion !== 1 || typeof value.invitationId !== "string" || !value.invitationId || value.invitationId.length > 128 || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || typeof value.bridgeAid !== "string" || !aidPattern.test(value.bridgeAid) || typeof value.bridgeAlias !== "string" || value.bridgeAlias.length > 128 || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0) throw new Error("邀请格式无效");
+        fragment.textContent = `收到邀请：${value.bridgeAlias || value.bridgeAid}\nBridge：${value.bridgeAid}\n有效期至：${timeText(value.expiresAt)}${timeValue(value.expiresAt) <= Date.now() ? "（已过期）" : ""}\n此处仅展示邀请，不会自动提交申请或批准授权。请通过管家自己的已认证 AUN 接口操作。`;
+      } catch { fragment.textContent = "邀请无效或版本不受支持；未提交任何申请或批准。"; }
+    }
+  }
   find("#refresh").onclick = () => void load();
   void load();
   setInterval(() => { if (!document.hidden) void load(false); }, 10_000);

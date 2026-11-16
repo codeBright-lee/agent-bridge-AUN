@@ -103,11 +103,12 @@ export class AunMenu {
     return mutation;
   }
 
-  private async save(aid: string, ownerAid: string, target: string, records = this.records, requests = this.requests): Promise<void> {
+  private async save(aid: string, ownerAid: string, target: string, records = this.records, requests = this.requests, guard?: () => void | Promise<void>): Promise<void> {
     const temporary = join(this.dataDir, `access-policy-${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, records, requests }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
       if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联已变更，本次更新未保存");
+      await guard?.();
       await rename(temporary, join(this.dataDir, "access-policy.json"));
       this.records = records;
       this.requests = requests;
@@ -165,7 +166,8 @@ export class AunMenu {
     return { ownerAid, target, allowed, explicit: current?.ownerAid === ownerAid && current.policy.allowedAids.includes(peer), blocked };
   }
 
-  async grantBindingAccess(aid: string, peer: string, ownerAid: string, target: string): Promise<{ added: boolean }> {
+  async grantBindingAccess(aid: string, peer: string, ownerAid: string, target: string, guard?: () => void | Promise<void>): Promise<{ added: boolean }> {
+    let renameAttempted = false;
     return this.mutate(async () => {
       const access = await this.bindingAccess(aid, peer);
       if (access.ownerAid !== ownerAid || access.target !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联与绑定确认不符");
@@ -173,21 +175,24 @@ export class AunMenu {
       if (access.allowed) return { added: false };
       const current = this.snapshot(aid, ownerAid);
       await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
-        policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, peer])] } } });
+        policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, peer])] } } }, this.requests,
+      async () => { await guard?.(); renameAttempted = true; });
       const saved = await this.bindingAccess(aid, peer);
       if (saved.ownerAid !== ownerAid || saved.target !== target || !saved.allowed || !saved.explicit) throw new MenuError("NOT_ALLOWED", "Owner、Agent 关联或联系人准入已变更，绑定授权未确认");
       return { added: true };
+    }).catch(error => {
+      throw Object.assign(error instanceof Error ? error : new Error("联系人授权未完成", { cause: error }), { bindingAccessAdded: renameAttempted });
     });
   }
 
-  async removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string): Promise<void> {
+  async removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string, guard?: () => void | Promise<void>): Promise<void> {
     await this.mutate(async () => {
       const access = await this.bindingAccess(aid, peer);
       if (access.ownerAid !== ownerAid || access.target !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联与绑定确认不符");
       if (!access.explicit) return;
       const current = this.snapshot(aid, ownerAid);
       await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
-        policy: { ...current.policy, allowedAids: current.policy.allowedAids.filter(item => item !== peer) } } });
+        policy: { ...current.policy, allowedAids: current.policy.allowedAids.filter(item => item !== peer) } } }, this.requests, guard);
       const saved = await this.bindingAccess(aid, peer);
       if (saved.ownerAid !== ownerAid || saved.target !== target || saved.explicit) throw new MenuError("NOT_ALLOWED", "Owner、Agent 关联或联系人准入已变更，撤销结果未确认");
     });

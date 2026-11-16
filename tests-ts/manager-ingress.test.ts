@@ -2,9 +2,155 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createTaskAbility, createTaskAliases } from "../src-ts/plugins/agent-task-ability";
 import { PluginManager } from "../src-ts/plugin-manager";
+
+async function managerHostFixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "manager-host-"));
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  const global = globalThis as any;
+  global.managerHostIngress = {};
+  global.managerHostCalls = 0;
+  global.managerHostAbilityReads = {};
+  global.managerHostAbility = createTaskAbility(async () => { throw Error("列目录不得执行任务"); });
+  global.managerHostBindings = { "hermes.agentid.cn": "hermes", "doubao.agentid.cn": "doubao", "qwenwork.agentid.cn": "qwenwork" };
+  t.after(async () => {
+    for (const id of ["aun", "feishu", "manager", "hermes", "doubao", "codex-cli"]) await manager.stop(id).catch(() => {});
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+    for (const key of ["managerHostIngress", "managerHostCalls", "managerHostAbilityReads", "managerHostAbility", "managerHostBindings", "managerHostHealthError", "managerHostHealthStatus"]) delete global[key];
+  });
+  const fixtures = [
+    ...["aun", "feishu"].map(id => [id, "channel", ["channel"], `module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.managerHostIngress[${JSON.stringify(id)}]=c.ingress},deactivate:async()=>{},health:async()=>{if(globalThis.managerHostHealthError)throw Error('管理身份读取失败');return {status:globalThis.managerHostHealthStatus||'ready',details:{bindings:globalThis.managerHostBindings}}}};`] as const),
+    ["manager", "agent", ["chat", "management"], `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async r=>{globalThis.managerHostCalls++;return {text:r.management?JSON.stringify(await r.management.listAgents()):'未签发管理能力'}}};`] as const,
+    ...["hermes", "doubao", "qwenwork", "codex-cli"].map(id => [id, "agent", ["chat"], `module.exports={manifest:require('./plugin.json'),get abilities(){const id=${JSON.stringify(id)};globalThis.managerHostAbilityReads[id]=(globalThis.managerHostAbilityReads[id]||0)+1;return [globalThis.managerHostAbility]},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'桌面响应'})};`] as const),
+  ];
+  for (const [id, type, capabilities, code] of fixtures) {
+    const dir = join(root, "plugins", id); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, type, version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities }));
+    await writeFile(join(dir, "index.js"), code);
+  }
+  await manager.discover();
+  const config = { aid: "manager.agentid.cn", allowedPeers: ["owner.agentid.cn"], allowedAgents: ["hermes", "qwenwork"] };
+  await manager.saveConfig("manager", config);
+  await manager.sessionManagement.saveConfig({ enabled: true, allowFrom: [], grants: [] });
+  for (const id of ["hermes", "doubao", "codex-cli", "manager", "aun", "feishu"]) await manager.start(id);
+  const send = async (extra: Record<string, unknown> = {}) => {
+    const replies: string[] = [];
+    const message = { channel: "aun", recipientId: config.aid, peerId: "owner.agentid.cn", agentPlugin: "manager", text: "/ablist --json", reply: async (text: string) => { replies.push(text); }, ...extra };
+    await global.managerHostIngress[message.channel].publish(message);
+    return replies;
+  };
+  return { root, manager, global, config, send };
+}
+
+// 只验证普通授权行为，不构造攻击性输入。
+test("管理员宿主提前拒绝未授权消息且不留会话；空或通配名单仅验证宿主兼容", async t => {
+  const { root, manager, global, config, send } = await managerHostFixture(t);
+  for (const extra of [
+    { peerId: "visitor.agentid.cn" },
+    { recipientId: "desktop.agentid.cn" },
+    { recipientId: undefined },
+    { channel: "feishu" },
+  ]) {
+    const replies = await send(extra);
+    assert.equal(global.managerHostCalls, 0, "未授权消息不得调用管理员处理器");
+    assert.match(replies.join("\n"), /无权|授权|管理身份/);
+    assert.deepEqual(await manager.sessions.list(), []);
+    assert.deepEqual((await manager.sessionManagement.archive.snapshotSessions()).sessions, []);
+  }
+  assert.equal(JSON.parse((await send())[0])[0].id, "hermes");
+  assert.equal(global.managerHostCalls, 1);
+  assert.equal((await manager.sessions.list()).length, 1);
+  assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, 1);
+
+  // 直接更新配置，确保宿主读取当前授权而非启动时快照。
+  await writeFile(join(root, "state", "manager", "config.json"), JSON.stringify({ ...config, allowedPeers: ["second.agentid.cn"], aid: "new-manager.agentid.cn" }));
+  const sessions = await manager.sessions.list();
+  for (const extra of [{ peerId: "owner.agentid.cn", recipientId: "new-manager.agentid.cn" }, { peerId: "second.agentid.cn" }]) {
+    assert.match((await send(extra)).join("\n"), /无权|授权|管理身份/);
+    assert.equal(global.managerHostCalls, 1);
+    assert.deepEqual(await manager.sessions.list(), sessions);
+  }
+  await send({ peerId: "second.agentid.cn", recipientId: "new-manager.agentid.cn" });
+  assert.equal(global.managerHostCalls, 2);
+  // 空列表和通配符只验证宿主既有兼容，真实 ManagerPlugin 仍拒绝这两种配置。
+  for (const allowedPeers of [[], ["*"]]) {
+    await manager.saveConfig("manager", { ...config, allowedPeers });
+    await send({ peerId: "visitor.agentid.cn" });
+  }
+  assert.equal(global.managerHostCalls, 4, "宿主保留空列表和通配符的既有开放策略");
+});
+
+test("管理员缺省 AID 时只读校验 AUN 唯一管理绑定，显式 AID 不扩大范围", async t => {
+  const { root, manager, global, config, send } = await managerHostFixture(t);
+  const { aid, ...withoutAid } = config;
+  await writeFile(join(root, "state", "manager", "config.json"), JSON.stringify(withoutAid));
+  global.managerHostBindings[aid] = "manager";
+  assert.equal(JSON.parse((await send())[0])[0].id, "hermes");
+  assert.equal(global.managerHostCalls, 1);
+  assert.deepEqual(await manager.config("manager"), withoutAid, "兼容查询不得自动写入配置");
+  const sessions = await manager.sessions.list();
+  for (const extra of [{ recipientId: "desktop.agentid.cn" }, { recipientId: undefined }]) {
+    assert.match((await send(extra)).join("\n"), /管理身份/);
+    assert.equal(global.managerHostCalls, 1);
+    assert.deepEqual(await manager.sessions.list(), sessions);
+  }
+  global.managerHostBindings["other-manager.agentid.cn"] = "manager";
+  assert.match((await send()).join("\n"), /管理身份/);
+  assert.equal(global.managerHostCalls, 1, "多个管理绑定不能自动选择");
+  assert.equal((await manager.sessions.list()).length, sessions.length);
+  assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, 1);
+  delete global.managerHostBindings[aid];
+  delete global.managerHostBindings["other-manager.agentid.cn"];
+  assert.match((await send()).join("\n"), /管理身份/);
+  assert.equal(global.managerHostCalls, 1, "没有管理绑定时必须拒绝");
+  assert.equal((await manager.sessions.list()).length, sessions.length);
+  assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, 1);
+  global.managerHostBindings["new-manager.agentid.cn"] = "manager";
+  await send({ recipientId: "new-manager.agentid.cn" });
+  assert.equal(global.managerHostCalls, 2, "每次检查当前 AUN 管理绑定");
+  const acceptedSessions = await manager.sessions.list();
+  const acceptedArchiveCount = (await manager.sessionManagement.archive.snapshotSessions()).sessions.length;
+  global.managerHostHealthError = true;
+  assert.match((await send({ recipientId: "new-manager.agentid.cn" })).join("\n"), /管理身份/);
+  assert.equal(global.managerHostCalls, 2);
+  assert.deepEqual(await manager.sessions.list(), acceptedSessions);
+  assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, acceptedArchiveCount);
+  delete global.managerHostHealthError;
+  global.managerHostHealthStatus = "degraded";
+  assert.match((await send({ recipientId: "new-manager.agentid.cn" })).join("\n"), /管理身份/);
+  assert.equal(global.managerHostCalls, 2);
+  assert.deepEqual(await manager.sessions.list(), acceptedSessions);
+  assert.equal((await manager.sessionManagement.archive.snapshotSessions()).sessions.length, acceptedArchiveCount);
+  delete global.managerHostHealthStatus;
+  await manager.saveConfig("manager", config);
+  await send();
+  assert.equal(global.managerHostCalls, 3);
+  assert.match((await send({ recipientId: "new-manager.agentid.cn" })).join("\n"), /管理身份/);
+  assert.equal(global.managerHostCalls, 3, "已有显式 AID 时不接受额外的管理绑定");
+});
+
+test("管理员目录遍历前裁剪桌面白名单，保留授权未就绪桌面的诊断", async t => {
+  const { manager, global, send } = await managerHostFixture(t);
+  const configReads: string[] = [];
+  const originalConfig = manager.config.bind(manager);
+  manager.config = async id => { configReads.push(id); return originalConfig(id); };
+  const agents = JSON.parse((await send())[0]);
+  assert.deepEqual(agents.map((item: any) => item.id), ["hermes", "qwenwork"]);
+  assert.deepEqual(agents[0].abilities.map((item: any) => item.path), ["agent/task/run"]);
+  assert.equal(agents[1].abilityStatus, "unavailable");
+  assert.equal(agents[1].callable, false);
+  assert.deepEqual(global.managerHostAbilityReads, { hermes: 1 });
+  assert.ok(!configReads.includes("doubao"), "名单外桌面不得进入配置及能力遍历");
+  assert.ok(!configReads.includes("codex-cli"));
+  for (const allowedAgents of [[], ["*"]]) {
+    await manager.saveConfig("manager", { allowedAgents });
+    const openAgents = JSON.parse((await send())[0]);
+    assert.deepEqual(openAgents.map((item: any) => item.id), ["doubao", "hermes", "qwenwork"]);
+  }
+});
 
 // 只验证普通授权行为，不构造攻击性输入。
 test("真实管理员入口绕过通用总结和会话命令，透传附件且请求结束后撤销能力", async () => {

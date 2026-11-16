@@ -1,5 +1,32 @@
 # AUN 通道插件
 
+## Bridge 上级管家绑定
+
+本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
+
+在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，生成邀请。邀请十分钟有效，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或批准。
+
+```bash
+mab aun pair create --self bridge.agentid.cn --alias 办公室电脑 --json
+mab aun pair list --json
+mab aun pair approve <邀请ID> --json
+mab aun pair reject <邀请ID> --json
+mab aun pair revoke <绑定ID> --json
+mab aun pair skill <绑定ID> --json
+```
+
+页面和 CLI 共用 `POST /api/plugins/aun/commands`，请求为 `{ "protocolVersion": 1, "argv": ["pair", "list"] }`，响应为 `{ok,message,data}`。所有绑定命令要求本机回环来源或已认证管理身份；批准、拒绝、撤销还必须持有有效的管理会话，只有本机来源不足以作出授权决定。CLI 没有管理会话时请到已登录页面确认。页面沿用 `mab-login-token` 对应的 Bearer 管理登录，邀请不能代替登录。
+
+上级管家通过自身已认证的 AUN 接口向 Bridge 发送加密私聊 `/bridge bind <邀请ID> <一次性凭据> <当前管家AID>`，并确保自身联系人准入允许接收本桥回复。页面展示实际认证管家、Bridge、Owner 和桌面范围，用户确认后才授权；`allowedAgents=[]` 表示所有受支持的本机桌面（包括后续新增），非空时仅限所列桌面。授权包括对应桌面的完整会话历史读取；本流程新增的管家禁止新建或改绑身份。撤销拒绝本绑定授权的后续任务，不自动取消在途任务；若管家原本已有独立手工管理授权，撤销本绑定仍可访问，需从原管理入口另行移除手工授权。
+
+批准或撤销可能重载 manager，请在无在途任务时操作。`allow_from` 若已配置严格来源名单，应由管理员先加入预期管家 AID；绑定不会自动扩大该名单。已有手工管理授权的 Peer 保留原权限，本绑定不额外授予身份创建与改绑权限，也不收窄原手工权限。
+
+授权后先显示“Bridge 已授权，等待管家本地登记”。“获取持久技能”提供 `SKILL.md`、`references/connection.json` 和 `references/catalog.json`；浏览器下载后须按这三个相对路径组装技能目录。调用端必须通过自己环境的原生持久技能接口导入、仅为当前 Agent 启用、刷新并读回技能索引。`catalog.json` 是 `observedAt:null` 的空模板，安装时用实际 `/ablist --json` 响应填入；后续实时查询不自动改写快照。页面不会安装技能，也不依赖任何特定 Agent 平台的命令。
+
+调用端验证新会话能发现技能后，以自身 AID 发送 `/bridge ready <绑定ID> <技能名> <模板版本>`。`callerSetupStatus=reported_ready` 仅表示管家自报就绪，Bridge 未独立核验远端磁盘，仍需真实调用验收；尚未报告时不能视为双端完成。回包丢失可通过 `/bridge status <邀请ID或绑定ID>` 恢复业务状态，不应重新绑定或重复执行状态未知的桌面任务。
+
+身份存储路径按插件配置 `aun_path`、环境变量 `AUN_HOME`、兼容环境变量 `EVOLCORE_HOME`、旧默认目录 `~/.evolcore` 的顺序选择。推荐为独立运行显式配置 `aun_path` 或 `AUN_HOME`；默认目录名不代表依赖 EvolCore。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告实际来源与路径；来源为 `config`、`AUN_HOME`、`EVOLCORE_HOME` 或 `legacy-default`，便于识别仍使用兼容回退的环境。
+
 ## 私聊话题候选
 
 本候选支持话题目录、详情、名称/分类/业务状态、软删除、通信历史与摘要版本；CLI 使用 `mab aun thread --help`，Android 使用现有 topic Menu 和受限摘要 cli.exec。管理入口目前要求共识 Owner。真实历史分叉、retained subtasks、renew、群与其他角色仍待实现，Android UI 尚未验收；本候选不代表完整 EvolCore 行为一致。

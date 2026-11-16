@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AunMenu } from "../src-ts/plugins/aun/menu";
@@ -137,5 +137,49 @@ for (const changed of ["owner", "target"] as const) test(`AUN 绑定联系人：
     await assert.rejects(f.menu.bindingAccess(self, peer), /Owner|关联/);
     await assert.rejects(f.menu.grantBindingAccess(self, peer, owner, target), /Owner|关联/);
     assert.deepEqual(await f.read(), original);
+  } finally { await f.close(); }
+});
+
+for (const operation of ["grantBindingAccess", "removeBindingAccess"] as const) test(`AUN 绑定联系人：${operation} 最后核验时会话失效不改写磁盘`, async () => {
+  const f = await fixture();
+  try {
+    if (operation === "removeBindingAccess") await f.menu.grantBindingAccess(self, peer, owner, target);
+    const original = await readFile(f.path, "utf8"), current = f.port.owner;
+    let valid = true, calls = 0;
+    f.port.owner = async () => {
+      if ((await readdir(f.root)).some(name => name.endsWith(".tmp"))) valid = false;
+      return current();
+    };
+    await assert.rejects(f.menu[operation](self, peer, owner, target, async () => {
+      calls++;
+      await Promise.resolve();
+      if (!valid) throw new Error("管理会话已失效");
+    }), error => {
+      assert.match((error as Error).message, /管理会话已失效/);
+      if (operation === "grantBindingAccess") assert.equal((error as { bindingAccessAdded?: boolean }).bindingAccessAdded, false);
+      return true;
+    });
+    assert.equal(calls, 1);
+    assert.equal(await readFile(f.path, "utf8"), original);
+    assert.deepEqual(await readdir(f.root), ["access-policy.json"]);
+    assert.equal((await f.menu.bindingAccess(self, peer)).explicit, operation === "removeBindingAccess");
+  } finally { await f.close(); }
+});
+
+test("AUN 绑定联系人：写后回读失败仍记录联系人授权可能已保存", async () => {
+  const f = await fixture();
+  try {
+    const directory = f.port.directory;
+    let reads = 0;
+    f.port.directory = async () => {
+      if (++reads === 3) f.setOwner("newowner.agentid.cn");
+      return directory();
+    };
+    await assert.rejects(f.menu.grantBindingAccess(self, peer, owner, target), error => {
+      assert.match((error as Error).message, /Owner|关联/);
+      assert.equal((error as { bindingAccessAdded?: boolean }).bindingAccessAdded, true);
+      return true;
+    });
+    assert.deepEqual((await f.read()).records[self].policy.allowedAids, [other, peer]);
   } finally { await f.close(); }
 });

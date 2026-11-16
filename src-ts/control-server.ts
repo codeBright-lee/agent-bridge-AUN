@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { PluginManager } from "./plugin-manager";
+import { configRevision, PluginManager } from "./plugin-manager";
 import { listExistingAids } from "./local-aids";
 import { OpenAIAdapter } from "./plugins/qwenwork/openai-adapter";
 import { setManagementActor } from "./plugin-http-auth";
@@ -214,7 +214,10 @@ export class ControlServer {
         if (method === "POST" && parts[3] === "update") { const body = await this.body(req) as { packageName?: string; version?: string }; return this.json(res, 200, { ok: true, plugin: await this.options.manager.upgradePackage(id, body.packageName, body.version) }); }
         if (method === "POST" && parts[3] === "download") { const body = await this.body(req) as { packageName?: string; version?: string }; const packageName = body.packageName ?? this.options.manager.packageInfo(id).packageName ?? `agent-bridge-${id}`; return this.json(res, 200, { ok: true, path: await this.options.manager.downloadPackage(packageName, body.version) }); }
         if (method === "DELETE" && parts.length === 3) { await this.options.manager.uninstall(id); return this.json(res, 200, { ok: true }); }
-        if (method === "GET" && parts[3] === "config") return this.json(res, 200, maskSecrets(await this.options.manager.config(id)));
+        if (method === "GET" && parts[3] === "config") {
+          const config = await this.options.manager.config(id);
+          return this.json(res, 200, { ...maskSecrets(config) as Record<string, unknown>, _revision: configRevision(config) });
+        }
         if (method === "PATCH" && parts[3] === "aid") {
           const body = await this.body(req) as { aid?: unknown };
           if (typeof body.aid !== "string" || (body.aid && !AID_PATTERN.test(body.aid))) return this.json(res, 400, { error: "AID 格式无效" });
@@ -229,7 +232,15 @@ export class ControlServer {
           } catch (error) { this.options.manager.log("error", "AID 关联失败", { aid: body.aid, pluginId: id, error: error instanceof Error ? error.message : String(error) }); throw error; }
           return this.json(res, 200, { ok: true });
         }
-        if (method === "PATCH" && parts[3] === "config") { return this.json(res, 200, { ok: true, ...(await this.options.manager.saveConfig(id, await this.body(req))) }); }
+        if (method === "PATCH" && parts[3] === "config") {
+          const body = await this.body(req);
+          if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("插件配置必须是对象");
+          const { _revision, ...config } = body;
+          const conditional = Object.hasOwn(config, "_expectedRevision") || Object.hasOwn(config, "_changes");
+          if (conditional && (Object.keys(config).length !== 2 || typeof config._expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(config._expectedRevision) || !config._changes || typeof config._changes !== "object" || Array.isArray(config._changes))) throw new Error("配置条件更新需要有效版本及变更对象");
+          const result = conditional ? await this.options.manager.saveConfigIfCurrent(id, config._expectedRevision, config._changes) : await this.options.manager.saveConfig(id, config);
+          return this.json(res, 200, { ok: true, ...result });
+        }
         if (method === "GET" && parts[3] === "health") return this.json(res, 200, await this.options.manager.health(id));
         if (method === "GET" && parts[3] === "logs") return this.json(res, 200, { logs: this.options.manager.recentMessages(id) });
       }

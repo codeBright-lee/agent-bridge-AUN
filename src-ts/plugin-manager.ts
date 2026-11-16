@@ -36,6 +36,11 @@ export type TrustDecision = "allow" | "deny";
 export interface PluginTrustConfig { providers: Record<string, TrustDecision>; plugins: Record<string, TrustDecision>; }
 export interface PluginTrustEntry { id: string; packageName?: string; publisher?: string; providerOverride?: TrustDecision; pluginOverride?: TrustDecision; trusted: boolean; autoUpdate: boolean; }
 export type ConfigSaveResult = { action: "hot" | "reload" | "restart"; restartRequired: boolean };
+export function configRevision(config: Record<string, unknown>): string {
+  const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
+    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
+  return createHash("sha256").update(JSON.stringify(canonical(config))).digest("hex");
+}
 interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; abilityContext?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
@@ -47,6 +52,7 @@ export class PluginManager {
   private controlUrl?: string;
   private readonly plugins = new Map<string, Loaded>();
   private readonly starts = new Map<string, Promise<void>>();
+  private readonly configWrites = new Map<string, Promise<ConfigSaveResult>>();
   private readonly upgrades = new Map<string, { packageName: string; version?: string; task: Promise<PluginRecord> }>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
   private readonly root: string;
@@ -453,6 +459,16 @@ export class PluginManager {
             if (trustedChannel && (typeof message.peerId !== "string" || !message.peerId.trim() || [message.peerId, message.recipientId, message.chatId, message.threadId].some(value => value !== undefined && (typeof value !== "string" || value.length > 512 || /[\u0000-\u001f*]/.test(value))))) throw new AgentError("通道来源标识无效");
             if (id === "aun" && !message.agentPlugin) throw new AgentError("AUN 消息必须明确关联 Agent");
             const target = message.agentPlugin || "qwenwork";
+            if (target === "manager") {
+              try {
+                if (!trustedChannel || id !== "aun") throw new AgentError("请通过已授权的 AUN 管理身份访问。");
+                await abortable(this.authorizedManagementConfig(target, message.peerId, message.recipientId), signal);
+              } catch (error) {
+                signal.throwIfAborted();
+                await abortable(message.reply(error instanceof Error ? error.message : "当前来源未获授权。", signal), signal);
+                return;
+              }
+            }
             if (target === "personal-assistant" && await this.personalSessionCommand(message, trustedChannel && id === "aun", signal)) return;
             const source = channelSourceKey(message);
             const requestCancellation = target === "personal-assistant" ? this.personalRequest(source, signal) : undefined;
@@ -521,7 +537,7 @@ export class PluginManager {
                 signal.throwIfAborted();
                 response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
-                const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
+                const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? target === "manager" ? await this.authorizedManagementConfig(target, message.peerId, message.recipientId) : await this.config(target) : undefined;
                 const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
                   ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, recipientId: message.recipientId, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
                 signal.throwIfAborted();
@@ -656,12 +672,33 @@ export class PluginManager {
     await rm(isManaged ? managedPrefix : path, { recursive: true, force: true }); this.plugins.delete(id);
   }
   async saveConfig(id: string, config: Record<string, unknown>): Promise<ConfigSaveResult> {
+    return this.enqueueConfigSave(id, config);
+  }
+  async saveConfigIfCurrent(id: string, expectedRevision: string, changes: Record<string, unknown>): Promise<ConfigSaveResult> {
+    if (typeof expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(expectedRevision)) throw new AgentError("配置版本无效");
+    return this.enqueueConfigSave(id, changes, expectedRevision);
+  }
+  private async enqueueConfigSave(id: string, config: Record<string, unknown>, expectedRevision?: string): Promise<ConfigSaveResult> {
+    const pending = (this.configWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.writeConfig(id, config, expectedRevision));
+    this.configWrites.set(id, pending);
+    try { return await pending; }
+    finally { if (this.configWrites.get(id) === pending) this.configWrites.delete(id); }
+  }
+  private async writeConfig(id: string, config: Record<string, unknown>, expectedRevision?: string): Promise<ConfigSaveResult> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (!config || typeof config !== "object" || Array.isArray(config)) throw new AgentError("插件配置必须是对象");
-    const previous = await this.config(id); const merged = { ...previous, ...config };
+    const previous = await this.config(id);
+    if (expectedRevision !== undefined && configRevision(previous) !== expectedRevision) throw Object.assign(new AgentError("插件配置已变更，请重新读取后再保存"), { statusCode: 409 });
+    const merged = { ...previous, ...config };
     await this.validateConfig(loaded.record, merged);
     const dir = join(this.options.stateDir, id); await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "config.json"), JSON.stringify(merged, null, 2));
+    const persist = async (value: Record<string, unknown>) => {
+      const target = join(dir, "config.json");
+      const temporary = `${target}.${randomUUID()}.tmp`;
+      try { await writeFile(temporary, JSON.stringify(value, null, 2), { mode: 0o600 }); await rename(temporary, target); }
+      finally { await rm(temporary, { force: true }); }
+    };
+    await persist(merged);
     const action = await this.reloadStrategy(loaded.record);
     try {
       if (action === "hot" && loaded.instance && typeof (loaded.instance as Plugin & { reloadConfig?: PluginConfigReload }).reloadConfig === "function") await (loaded.instance as Plugin & { reloadConfig: PluginConfigReload }).reloadConfig(merged);
@@ -669,9 +706,9 @@ export class PluginManager {
       else if (action === "hot" && loaded.instance) throw new AgentError("插件未提供 hot 配置重载接口");
       this.log("info", `插件配置已保存：${id}`, { action }, "插件配置");
       return { action, restartRequired: action === "restart" };
-    } catch (error) { await writeFile(join(dir, "config.json"), JSON.stringify(previous, null, 2)); if (action === "reload" && !loaded.instance) { try { await this.start(id); } catch { /* 保留原始错误 */ } } this.log("error", `插件配置重载失败：${id}`, { action, error: error instanceof Error ? error.message : String(error) }, "插件配置"); throw error; }
+    } catch (error) { await persist(previous); if (action === "reload" && !loaded.instance) { try { await this.start(id); } catch { /* 保留原始错误 */ } } this.log("error", `插件配置重载失败：${id}`, { action, error: error instanceof Error ? error.message : String(error) }, "插件配置"); throw error; }
   }
-  async setAid(id: string, aid: string): Promise<void> { await this.saveConfig(id, { ...await this.config(id), aid }); }
+  async setAid(id: string, aid: string): Promise<void> { await this.saveConfig(id, { aid }); }
   async config(id: string): Promise<Record<string, unknown>> {
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     let defaults: Record<string, unknown> = {};
@@ -698,6 +735,28 @@ export class PluginManager {
       ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
   }
+  private async authorizedManagementConfig(pluginId: string, peerId: string, recipientId?: string): Promise<Record<string, unknown>> {
+    const config = await this.config(pluginId);
+    const peers = config.allowedPeers;
+    if (!Array.isArray(peers) || (peers.length > 0 && !peers.includes("*") && !peers.includes(peerId))) throw new AgentError("当前 AUN 身份无权使用管理能力");
+    if (pluginId === "manager") {
+      let aid = config.aid;
+      if (aid === undefined || aid === "") {
+        const aun = this.plugins.get("aun");
+        const instance = aun?.instance;
+        if (!instance || aun.record.type !== "channel" || aun.record.status !== "ready") throw new AgentError("AUN 管理身份绑定不可用。");
+        let health: Awaited<ReturnType<Plugin["health"]>>;
+        try { health = await instance.health(); }
+        catch { throw new AgentError("AUN 管理身份绑定读取失败。"); }
+        const raw = health.details?.bindings;
+        const bindings = raw && typeof raw === "object" && !Array.isArray(raw) ? Object.entries(raw).filter(([, id]) => id === "manager") : [];
+        if (aun.instance !== instance || aun.record.status !== "ready" || health.status !== "ready" || bindings.length !== 1 || !AID_PATTERN.test(bindings[0][0])) throw new AgentError("AUN 管理身份绑定不可用或不唯一。");
+        aid = bindings[0][0];
+      }
+      if (typeof aid !== "string" || !aid || recipientId !== aid) throw new AgentError("请通过当前配置的 AUN 管理身份访问。");
+    }
+    return config;
+  }
   private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput" | "signal"> & { recipientId?: string }): RequestManagement {
     const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;
     const cancellation = this.plugins.get(pluginId)?.cancellation;
@@ -711,10 +770,8 @@ export class PluginManager {
       checkActive();
       const loaded = this.plugins.get(pluginId);
       if (!loaded?.instance || (loaded.record.status !== "ready" && !(loaded.record.status === "stopping" && this.upgrades.has(pluginId))) || !loaded.record.capabilities.includes("management")) throw new AgentError("当前插件未声明管理能力或未就绪");
-      const config = await this.config(pluginId);
+      const config = await this.authorizedManagementConfig(pluginId, peerId, output?.recipientId);
       checkActive();
-      const peers = config.allowedPeers;
-      if (!Array.isArray(peers) || (peers.length > 0 && !peers.includes("*") && !peers.includes(peerId))) throw new AgentError("当前 AUN 身份无权使用管理能力");
       if (agentId !== undefined) {
         const agents = config.allowedAgents;
         if (!Array.isArray(agents) || (agents.length > 0 && !agents.includes("*") && !agents.includes(agentId))) throw new AgentError("目标 Agent 不在允许列表中");
@@ -740,7 +797,7 @@ export class PluginManager {
           }
         } catch { /* AUN 状态不可用时只返回 Agent 能力 */ }
         const result: AgentAbility[] = [];
-        const agents = this.list().filter(item => item.type === "agent" && (pluginId !== "manager" || isDesktopAgent(item.id) && !item.capabilities.includes("management")));
+        const agents = this.list().filter(item => item.type === "agent" && (pluginId !== "manager" || isDesktopAgent(item.id) && !item.capabilities.includes("management") && Array.isArray(config.allowedAgents) && (config.allowedAgents.length === 0 || config.allowedAgents.includes("*") || config.allowedAgents.includes(item.id))));
         const agentIds = new Set(agents.map(item => item.id));
         for (const record of agents) {
           const agentConfig = await this.config(record.id);

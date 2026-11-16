@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-16",
+  "scope": "Bridge上级管家绑定",
+  "local": {
+    "fullTest": {
+      "tests": 2065,
+      "passed": 2057,
+      "failed": 0,
+      "skipped": 8,
+      "log": "/tmp/agent-bridge-binding-full-final2.log"
+    },
+    "buildPackages": true,
+    "packagePreflight": [
+      "agent-bridge-aun",
+      "mu-agent-daemon"
+    ],
+    "isolatedInstallLoad": true,
+    "diffCheck": true
+  },
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.70",
+      "path": "/tmp/bridge-binding-final-kqZBYB/agent-bridge-aun-1.0.70.tgz",
+      "integrity": "sha512-f9NYY4Qp6DG3ApCdQTKk16UiesfDQ+/3U1qDf8hmdJUf4ql/M/9McjIq8XWhQdRyszYmd3kcKNHb/2GSOQ9vPA==",
+      "files": 43,
+      "installed": "/tmp/bridge-binding-final-kqZBYB/aun/node_modules/agent-bridge-aun"
+    },
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.95",
+      "path": "/tmp/bridge-binding-final-kqZBYB/mu-agent-daemon-1.0.95.tgz",
+      "integrity": "sha512-unMJK20y3Z1aRgNs4OIfv9vU0KK9fVEE7kRt6gU2l4VONECtkSpfxv9EXnqNF9ZD4hQXqrerV1i4zJgZEfJ1Ug==",
+      "files": 541,
+      "installed": "/tmp/bridge-binding-final-kqZBYB/daemon/node_modules/mu-agent-daemon"
+    }
+  ],
+  "realMachine": {
+    "host": "molian@192.168.31.246",
+    "status": "预检通过，提交后执行真实闭环"
+  },
+  "callerNativeSkill": {
+    "verified": false,
+    "reason": "需要调用端真实的原生持久技能接口及新会话发现验收"
+  },
+  "published": false
+}
