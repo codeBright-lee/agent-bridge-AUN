@@ -123,3 +123,82 @@ test("旧后台缺少能力字段时明确显示未知，表格单元格支持�
   assert.ok(!table.includes("测试\n第二行"));
   assert.ok(!table.includes("桌面 | 测试"));
 });
+
+test("上级通过能力参数指定生图桌面，bridge 只调用该桌面且保留正文和图片", async () => {
+  const task = createTaskAbility(async () => { throw Error("不得执行 Ability 处理器"); });
+  const abilities = createTaskAliases(task, ["image"]).map(({ definition: { path, name, summary } }) => ({ path, name, summary }));
+  const calls: unknown[] = [];
+  const image = { kind: "image" as const, filename: "生成.png", contentType: "image/png", data: new Uint8Array([1, 2]) };
+  const { handle } = await setup({
+    listAgents: async () => ["doubao", "workbuddy"].map(id => ({ ...row(id), abilityStatus: "known", abilities })),
+    callAgent: async (id, task, attachments) => { calls.push({ id, task, attachments }); return { text: "图片已生成", attachments: [image] }; },
+  });
+  const body = "  请画灯塔\n保留这一行  ";
+  const attachments = [image];
+  const response = await handle(`/abcall doubao --ability agent/image/generate ${body}`, { attachments });
+  assert.deepEqual(calls, [{ id: "doubao", task: body, attachments }]);
+  assert.deepEqual(response.attachments, [image]);
+  assert.equal(response.sessionId, "管理会话");
+  const help = JSON.parse((await handle("/abhelp")).text);
+  assert.ok(help.examples.some((entry: any) => entry.command.startsWith("/abcall doubao --ability agent/image/generate ")));
+});
+
+test("能力未声明、未知、未授权或参数不完整时不派发，也不改投其他桌面", async () => {
+  let calls = 0;
+  const { handle, management } = await setup({ callAgent: async () => { calls++; return { text: "不应执行" }; } });
+  for (const agent of [row("workbuddy"), { ...row("workbuddy"), abilityStatus: "known" as const, abilities: [] }, { ...row("workbuddy"), abilityStatus: "error" as const, abilities: [] }]) {
+    management.listAgents = async () => [agent];
+    const reply = JSON.parse((await handle("/abcall workbuddy --ability agent/image/generate 请画灯塔")).text);
+    assert.ok(JSON.parse((await handle("/abcall workbuddy   --ability agent/image/generate 请画灯塔")).text).error);
+    assert.match(reply.error, /未声明|未知|读取失败/);
+    assert.ok(reply.instructions.length);
+  }
+  for (const command of ["/abcall workbuddy --ability\nagent/image/generate 请画灯塔", "/abcall workbuddy --ability", "/abcall workbuddy --ability agent/image/generate", "/abcall workbuddy --ability agent/image/generate   \n  ", "/abcall workbuddy --ability agent/task/switch 切换任务", "/abcall hermes --ability agent/image/generate 请画灯塔"]) {
+    assert.ok(JSON.parse((await handle(command)).text).error, command);
+  }
+  assert.equal(calls, 0);
+});
+
+test("指定生图没有实际图片时明确未完成，保留桌面解释且不自动重试", async () => {
+  let calls = 0;
+  const { handle } = await setup({
+    listAgents: async () => [{ ...row("workbuddy"), abilityStatus: "known", abilities: [{ path: "agent/image/generate", name: "生成图片", summary: "生图" }] }],
+    callAgent: async () => { calls++; return { text: "当前额度不足" }; },
+  });
+  const response = await handle("/abcall workbuddy --ability agent/image/generate 请画灯塔");
+  assert.match(response.text, /额度不足/);
+  assert.match(response.text, /未返回实际图片|未完成/);
+  assert.equal(calls, 1);
+});
+
+test("桥通过命令帮助与目录返回一致的汇总能力及 CLI 格式", async () => {
+  let calls = 0;
+  const agents = [
+    { ...row("doubao"), abilityStatus: "known" as const, abilities: [{ path: "agent/image/generate", name: "生成图片", summary: "豆包生图" }] },
+    { ...row("workbuddy"), abilityStatus: "known" as const, abilities: [{ path: "agent/image/generate", name: "生成图片", summary: "桌面生图" }] },
+    { ...row("qwenwork", false), abilityStatus: "known" as const, abilities: [{ path: "agent/video/generate", name: "生成视频", summary: "不可用" }] },
+    { ...row("hermes"), abilityStatus: "error" as const, abilities: [{ path: "agent/video/generate", name: "生成视频", summary: "读取失败" }] },
+  ];
+  const { plugin, management, handle } = await setup({ listAgents: async () => agents, callAgent: async () => { calls++; return { text: "不应执行" }; } });
+  assert.equal(plugin.abilities, undefined);
+  const catalog = JSON.parse((await handle("/ablist --json")).text);
+  assert.equal(catalog.bridgeAid, config.aid);
+  assert.equal(catalog.transport, "aun.text");
+  assert.match(catalog.taskCommand, /abcall.*桌面ID/);
+  assert.deepEqual(catalog.abilities.map((item: any) => ({ path: item.path, agentIds: item.agentIds })), [{ path: "agent/image/generate", agentIds: ["doubao", "workbuddy"] }]);
+  assert.deepEqual(catalog.agents, agents);
+  assert.deepEqual(JSON.parse((await handle("/ablist --json")).text), catalog);
+  const help = JSON.parse((await handle("/abhelp")).text);
+  for (const key of Object.keys(catalog)) assert.deepEqual(help[key], catalog[key], key);
+  const { error, ...fallback } = JSON.parse((await handle("请生图")).text);
+  assert.ok(error);
+  assert.deepEqual(fallback, help);
+  assert.equal(calls, 0);
+});
+
+test("命令目录使用宿主认证的接收 AID，忽略旧绑定配置", async () => {
+  const { plugin, handle } = await setup({ getCaller: async () => ({ channel: "aun", peerId: "owner.agentid.cn", recipientId: "bridge246.agentid.cn" }) });
+  await plugin.activate({ config: { ...config, aid: "old.agentid.cn" } });
+  assert.equal(JSON.parse((await handle("/abhelp")).text).bridgeAid, "bridge246.agentid.cn");
+  assert.equal(JSON.parse((await handle("/ablist --json")).text).bridgeAid, "bridge246.agentid.cn");
+});

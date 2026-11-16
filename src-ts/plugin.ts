@@ -20,7 +20,7 @@ export interface AgentAbility {
 }
 
 export interface RequestManagement {
-  getCaller?(): Promise<{ channel: "aun"; peerId: string }>;
+  getCaller?(): Promise<{ channel: "aun"; peerId: string; recipientId?: string }>;
   listAgents(): Promise<AgentAbility[]>;
   callAgent(id: string, task: string, attachments?: readonly AgentAttachment[]): Promise<AgentResponse>;
   listAunIdentities(): Promise<unknown>;

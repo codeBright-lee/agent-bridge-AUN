@@ -2,14 +2,14 @@ import type { AgentRequest, AgentResponse } from "../../agent";
 import type { AgentAbility, PluginContext, PluginHealth } from "../../plugin";
 import { isDesktopAgent, isDesktopSessionCommand } from "../../desktop-agents";
 import { managerHelp } from "./commands";
+import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from "./abilities";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.1-test.20261116.2", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.1", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
 const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
-const usage = JSON.stringify(managerHelp("不支持该命令或参数。请按以下格式和示例发送消息。"));
 
 function agentTable(agents: AgentAbility[]): string {
   const cell = (value: string) => value.replaceAll("&", "&amp;").replaceAll("|", "&#124;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/[\r\n]+/g, " ");
@@ -48,16 +48,23 @@ export class ManagerPlugin {
     const management = request.management;
     if (this.failure) return { text: this.failure };
     if (!management?.getCaller) return { text: "请通过已授权 AUN 管理身份访问。" };
+    const help = async (error?: string): Promise<AgentResponse> => {
+      let catalog;
+      try { catalog = bridgeCatalog((await management.getCaller!()).recipientId ?? String(this.context?.config.aid || ""), await management.listAgents()); }
+      catch { request.signal?.throwIfAborted(); return { text: JSON.stringify({ ...managerHelp(error), catalogError: "桌面能力目录暂不可用，请稍后重查 /ablist --json。" }) }; }
+      return { text: JSON.stringify({ ...managerHelp(error), ...catalog }) };
+    };
+    const usage = () => help("不支持该命令或参数。请按以下格式和示例发送消息。");
     try {
       const caller = await management.getCaller();
       if (caller.channel !== "aun" || !(this.context?.config.allowedPeers as string[]).includes(caller.peerId)) return { text: "当前来源未获授权。" };
       const text = request.task.trim();
       const call = request.task.match(/^\/abcall[ \t]+([a-z][a-z0-9-]*)[ \t]([\s\S]+)$/);
-      if (request.attachments?.length && !call) return { text: JSON.stringify(managerHelp("附件仅支持 /abcall <桌面ID> <消息正文> 透传。")) };
-      if (text === "/abhelp") return { text: JSON.stringify(managerHelp()) };
+      if (request.attachments?.length && !call) return await help("附件仅支持 /abcall <桌面ID> <消息正文> 透传。");
+      if (text === "/abhelp") return await help();
       if (text === "/ablist" || text === "/ablist --json") {
-        const agents = (await management.listAgents()).filter(agent => isDesktopAgent(agent.id) && !agent.capabilities.includes("management"));
-        return { text: text === "/ablist --json" ? JSON.stringify({ agents }) : agentTable(agents) };
+        const catalog = bridgeCatalog((await management.getCaller!()).recipientId ?? String(this.context?.config.aid || ""), await management.listAgents());
+        return { text: text === "/ablist --json" ? JSON.stringify(catalog) : agentTable(catalog.agents) };
       }
       if (text === "/abstatus") return { text: `桌面 Agent 管理员：就绪\n后台版本：${this.context?.pluginVersion?.("core") ?? "未知"}\n管理 AID：${this.context?.config.aid || "未配置"}\n管理层不使用模型` };
       const checkTarget = async (id: string, callable = false) => {
@@ -66,9 +73,19 @@ export class ManagerPlugin {
         if (!agent || targets.length && !targets.includes(id) || callable && !agent.callable) throw new Error("目标不是已授权本机桌面，或当前不可调用");
       };
       if (call) {
-        if (!call[2].trim()) return { text: usage };
-        await checkTarget(call[1], true);
-        const response = await management.callAgent(call[1], call[2], request.attachments);
+        if (!call[2].trim()) return await usage();
+        let body = call[2];
+        let path: string | undefined;
+        if (/^[ \t]*--ability(?:\s|$)/.test(body)) {
+          const option = body.match(/^[ \t]*--ability[ \t]+([^\s]+)[ \t]([\s\S]+)$/);
+          if (!option || !option[2].trim() || !(TASK_ABILITY_PATHS as readonly string[]).includes(option[1])) return await help("能力参数格式：/abcall <桌面ID> --ability <任务能力路径> <非空正文>");
+          path = option[1]; body = option[2];
+        }
+        try { await checkDesktop(management, this.context?.config.allowedAgents as string[], call[1], path); }
+        catch (error) { return await help(error instanceof Error ? error.message : String(error)); }
+        const response = await management.callAgent(call[1], body, request.attachments);
+        try { requireImage(response, path); }
+        catch (error) { return { ...response, text: `${response.text}\n\n${error instanceof Error ? error.message : String(error)}`, sessionId: request.sessionId }; }
         request.signal?.throwIfAborted();
         return { ...response, sessionId: request.sessionId };
       }
@@ -86,13 +103,13 @@ export class ManagerPlugin {
       }
       if (text.startsWith("/absessions ")) {
         const command = text.replace(/^\/absessions/, "/sessions");
-        if (!isDesktopSessionCommand(command)) return { text: usage };
+        if (!isDesktopSessionCommand(command)) return await usage();
         return { text: (await management.runSessionCommand(command)).replaceAll("/sessions", "/absessions") };
       }
-      return { text: usage };
+      return await usage();
     } catch {
       request.signal?.throwIfAborted();
-      return { text: JSON.stringify(managerHelp("操作被拒绝或未能确认完成：请检查授权、本机桌面目标及状态；写操作请先查询结果，不要自动重试。")) };
+      return await help("操作被拒绝或未能确认完成：请检查授权、本机桌面目标及状态；写操作请先查询结果，不要自动重试。");
     }
   }
 }

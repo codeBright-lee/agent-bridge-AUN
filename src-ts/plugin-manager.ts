@@ -509,7 +509,7 @@ export class PluginManager {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? await this.config(target) : undefined;
                 const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
-                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
+                  ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, recipientId: message.recipientId, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
                 signal.throwIfAborted();
                 const request: import("./agent").AgentRequest = { task, sessionId, signal, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
                 const issued = ability ? this.issuedManagement.get(ability) : undefined;
@@ -683,7 +683,7 @@ export class PluginManager {
       ...await agentAvailability(plugin.id, await this.config(plugin.id), plugin.status),
     })));
   }
-  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput" | "signal">): RequestManagement {
+  private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput" | "signal"> & { recipientId?: string }): RequestManagement {
     const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;
     const cancellation = this.plugins.get(pluginId)?.cancellation;
     const checkActive = () => {
@@ -707,7 +707,7 @@ export class PluginManager {
       return { loaded, config };
     };
     const management: RequestManagement = {
-      getCaller: async () => { await allowed(); return { channel: "aun", peerId }; },
+      getCaller: async () => { await allowed(); return { channel: "aun", peerId, ...(output?.recipientId ? { recipientId: output.recipientId } : {}) }; },
       listAgents: async () => {
         const { config } = await allowed();
         const aun = this.plugins.get("aun");
@@ -768,7 +768,7 @@ export class PluginManager {
           ? `management-${createHash("sha256").update(`${logicalSessionId}\0${id}`).digest("hex")}`
           : undefined;
         const signal = output?.signal ? AbortSignal.any([output.signal, cancellation!.signal]) : cancellation!.signal;
-        const response = await this.handle(id, { task, ...output, signal, ...(attachments?.length ? { attachments: [...attachments] } : {}), ...(sessionId ? { sessionId } : {}) });
+        const response = await this.handle(id, { task, ...(output ? { signal: output.signal, onMessage: output.onMessage, attachmentOutput: output.attachmentOutput } : {}), signal, ...(attachments?.length ? { attachments: [...attachments] } : {}), ...(sessionId ? { sessionId } : {}) });
         if (loaded.instance !== this.plugins.get(pluginId)?.instance) throw new AgentError("管理插件已重载");
         await allowed(id);
         return response;
