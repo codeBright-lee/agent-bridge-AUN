@@ -14,8 +14,12 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:26107/api/plugins/manager/s
 
 发送 `/abhelp` 获取完整 JSON 命令清单。`/ablist` 列出本机已安装桌面插件 ID、状态及 AID，包含未就绪和未绑定项；不列 CLI、其他管理插件或跨机 Provider。第一版支持 WorkBuddy、千问办公、豆包、ChatGPT、DSH、DSH Chrome、ZCode、Hermes。
 
+devproj 等 Agent 通过 AUN 文本消息使用这个入口：先向管理 AID 发送 `/abhelp`，解析 `instructions`、`examples` 和 `commands`，再发送 `/ablist`，从 `agents[].id` 选择 `callable: true` 的本机桌面。把完整命令直接作为消息正文发送；不要把 `/abcall` 当成 Ability 路径，也不要直接发送“找下面的 Agent 生成图片”等自然语言来代替命令。示例中的桌面是否可用以 `/ablist` 为准，生成结果以桌面实际输出为准。
+
 ```text
 /ablist
+/abcall workbuddy 请生成一张夕阳下海边灯塔的图片
+/abcall doubao 请用三句话解释什么是流式消息
 /abcall workbuddy 请返回这份附件的内容
 /abaid list
 /abaid create desktop.agentid.cn --owner owner.agentid.cn
@@ -26,7 +30,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:26107/api/plugins/manager/s
 /abstatus
 ```
 
-`/abcall <桌面ID> <消息正文>` 可携带图片和文件，分隔符后正文保持原样，结果和附件直接回传。管理层不选择模型、改写任务或总结结果；目标桌面自身可以使用模型。普通正文或单独附件不会猜测目标，只返回命令用法。现有桌面不支持某种附件或会话操作时会明确失败，不降级丢弃。
+`/abcall <桌面ID> <消息正文>` 可携带图片和文件，分隔符后正文保持原样，结果和附件直接回传到当前 Peer 原话题。管理层不选择模型、改写任务或总结结果；目标桌面自身可以使用模型。普通正文、缺少参数、不支持的命令或单独附件返回与 `/abhelp` 相同的完整 JSON 帮助，另带 `error` 说明原因；不会猜测目标或执行任务。`examples[].command` 是可直接发送的完整例子，`commands[].args` 是参数格式说明。现有桌面不支持某种附件或会话操作时会明确失败，不降级丢弃。
 
 仅 WorkBuddy 已验证管理逻辑会话关联，其他桌面沿用已有调用路径，不保证独立管理会话；不能据此推断不同 Peer 的桌面上下文已经隔离。取消会传入目标请求，但不保证已经执行的桌面操作可以撤销。写操作响应失败时先查询，不自动重放。
 

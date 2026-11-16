@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-manager",
-  "version": "1.0.0",
+  "version": "1.0.1-test.20261116.1",
   "description": "mu-agent-daemon 的无模型本机桌面 Agent 管理员。",
   "keywords": [
     "mu-agent-bridge-plugin",

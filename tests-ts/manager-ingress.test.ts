@@ -32,7 +32,14 @@ test("真实管理员入口绕过通用总结和会话命令，透传附件且�
       await global.managerIngress.publish({ channel: "aun", recipientId: "manager.agentid.cn", peerId: "owner.agentid.cn", agentPlugin: "manager", text, reply: async (text: string) => { replies.push(text); }, replyAttachments: async (items: unknown, text: string) => { attachments.push(items); replies.push(text); }, ...extra });
       return { replies, attachments };
     };
-    for (const text of ["今日工作总结", "/sessions summary --from abc", "/session switch 1", "/new", "/help"]) assert.match((await send(text)).replies.join("\n"), /abhelp/);
+    const help = JSON.parse((await send("/abhelp")).replies[0]);
+    for (const text of ["给我生成一张图片", "找你下面的agent去生成啊", "今日工作总结", "/sessions summary --from abc", "/session switch 1", "/new", "/help", "/abcall workbuddy"]) {
+      const { error, ...fallback } = JSON.parse((await send(text)).replies[0]);
+      assert.match(error, /不支持/);
+      assert.deepEqual(fallback, help);
+      assert.ok(fallback.examples.some((entry: any) => entry.command.startsWith("/abcall workbuddy ")));
+      assert.equal(global.managerDesktopRequest, undefined);
+    }
     assert.equal(summaryCalls, 0);
     assert.deepEqual((await send('/abcall hermes 增量')).replies, ['重复', '重复', '尾部']);
     const attachments = [{ kind: "file", filename: "说明.txt", contentType: "text/plain", data: new Uint8Array([97]) }];

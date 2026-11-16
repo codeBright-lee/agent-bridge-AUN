@@ -31,6 +31,28 @@ test("管理员无需模型即可启动，帮助完整且列表仅含本机桌�
   for (const task of ["今天工作总结", "/sessions summary --from abc", "/model"]) assert.match((await handle(task)).text, /abhelp/);
 });
 
+test("管理员为自然语言和格式错误返回同一份结构化帮助及完整调用示例", async () => {
+  let taskCalls = 0;
+  const { handle } = await setup({ callAgent: async () => { taskCalls++; return { text: "不应调用" }; }, runSessionCommand: async () => { taskCalls++; return "不应调用"; } });
+  const help = JSON.parse((await handle("/abhelp")).text);
+  assert.match(help.instructions.join("\n"), /agents\[\]\.id/);
+  assert.match(help.instructions.join("\n"), /callable/);
+  assert.match(help.instructions.join("\n"), /消息发送|消息正文/);
+  assert.ok(help.examples.some((entry: any) => entry.command.startsWith("/abcall workbuddy ") && entry.command.includes("图片")));
+  assert.ok(help.examples.some((entry: any) => entry.command.startsWith("/abcall doubao ")));
+  assert.ok(help.examples.some((entry: any) => entry.command === "/ablist"));
+  for (const task of ["给我生成一张图片", "找你下面的agent去生成啊", "", "/abcall", "/abcall workbuddy", "/abcall workbuddy   \n  ", "/absessions last 25h"]) {
+    const { error, ...fallback } = JSON.parse((await handle(task)).text);
+    assert.match(error, /不支持|用法/);
+    assert.deepEqual(fallback, help);
+  }
+  const attachment = { kind: "image" as const, filename: "图.png", contentType: "image/png", data: new Uint8Array([1]) };
+  const { error, ...fallback } = JSON.parse((await handle("请处理图片", { attachments: [attachment] })).text);
+  assert.match(error, /附件/);
+  assert.deepEqual(fallback, help);
+  assert.equal(taskCalls, 0);
+});
+
 test("管理员透传正文及附件并保留管理会话 ID", async () => {
   let captured: unknown;
   const { handle } = await setup({ callAgent: async (id: string, task: string, attachments?: readonly import("../src-ts/agent").AgentAttachment[]) => { captured = { id, task, attachments }; return { text: task, sessionId: "桌面会话", attachments: attachments ? [...attachments] : [] }; } });

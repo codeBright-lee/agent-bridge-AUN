@@ -4,12 +4,12 @@ import { isDesktopAgent, isDesktopSessionCommand } from "../../desktop-agents";
 import { managerHelp } from "./commands";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.0", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.1-test.20261116.1", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
 const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
-const usage = "不支持该命令或参数。请使用 /abhelp 查看用法，使用 /abcall <桌面ID> <消息正文> 透传消息。";
+const usage = JSON.stringify(managerHelp("不支持该命令或参数。请按以下格式和示例发送消息。"));
 
 export class ManagerPlugin {
   readonly manifest = managerManifest;
@@ -36,7 +36,7 @@ export class ManagerPlugin {
       if (caller.channel !== "aun" || !(this.context?.config.allowedPeers as string[]).includes(caller.peerId)) return { text: "当前来源未获授权。" };
       const text = request.task.trim();
       const call = request.task.match(/^\/abcall[ \t]+([a-z][a-z0-9-]*)[ \t]([\s\S]+)$/);
-      if (request.attachments?.length && !call) return { text: "附件仅支持 /abcall <桌面ID> <消息正文> 透传。" };
+      if (request.attachments?.length && !call) return { text: JSON.stringify(managerHelp("附件仅支持 /abcall <桌面ID> <消息正文> 透传。")) };
       if (text === "/abhelp") return { text: JSON.stringify(managerHelp()) };
       if (text === "/ablist") return { text: JSON.stringify({ agents: (await management.listAgents()).filter(agent => isDesktopAgent(agent.id) && !agent.capabilities.includes("management")) }) };
       if (text === "/abstatus") return { text: `桌面 Agent 管理员：就绪\n后台版本：${this.context?.pluginVersion?.("core") ?? "未知"}\n管理 AID：${this.context?.config.aid || "未配置"}\n管理层不使用模型` };
@@ -46,6 +46,7 @@ export class ManagerPlugin {
         if (!agent || targets.length && !targets.includes(id) || callable && !agent.callable) throw new Error("目标不是已授权本机桌面，或当前不可调用");
       };
       if (call) {
+        if (!call[2].trim()) return { text: usage };
         await checkTarget(call[1], true);
         const response = await management.callAgent(call[1], call[2], request.attachments);
         request.signal?.throwIfAborted();
@@ -71,7 +72,7 @@ export class ManagerPlugin {
       return { text: usage };
     } catch {
       request.signal?.throwIfAborted();
-      return { text: "操作被拒绝或未能确认完成：请检查授权、本机桌面目标及状态；写操作请先查询结果，不要自动重试。使用 /abhelp 查看用法。" };
+      return { text: JSON.stringify(managerHelp("操作被拒绝或未能确认完成：请检查授权、本机桌面目标及状态；写操作请先查询结果，不要自动重试。")) };
     }
   }
 }
