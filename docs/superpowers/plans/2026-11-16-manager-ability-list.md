@@ -9,5 +9,5 @@
 - [x] 先在 `tests-ts/manager.test.ts`、`tests-ts/manager-ingress.test.ts` 增加表格、JSON、真实能力及无声明/读取失败/未就绪回归，运行并确认旧实现失败。
 - [x] 添加兼容可选字段，复用声明校验，更新命令帮助和 README。图片选择必须同时满足 callable、已读取及 `agent/image/generate`，不得从 chat 或桌面名字推断。
 - [x] 运行专项、完整 `npm test`、`npm run build:packages`、core/manager 打包预检及 `git diff --check`；完成审查并提交本轮相关文件。
-- [ ] 在隔离目录实际安装加载候选包，核对清单/版本/完整性，然后部署对应提交到 `.246`，验证后台回滚、升级、重启和健康。
-- [ ] 用原生 AUN SDK 从 devproj 向 bridge246 发两种目录命令，核对表格和真实能力；更新 bridge 名片的发现指引，保存验收证据并提交。仅部署测试包，不发布 npm 或升级其他主机。
+- [x] 在隔离目录实际安装加载候选包，核对清单/版本/完整性，然后部署对应提交到 `.246`，验证后台回滚、升级、重启和健康。
+- [x] 用原生 AUN SDK 从 devproj 向 bridge246 发两种目录命令，核对表格和真实能力；更新 bridge 名片的发现指引，保存验收证据并提交。仅部署测试包，不发布 npm 或升级其他主机。

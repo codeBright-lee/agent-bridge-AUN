@@ -1,0 +1,955 @@
+{
+  "sourceCommit": "040dec8eec24144c72df5504eeb451a905dea795",
+  "host": "molian@192.168.31.246",
+  "hostname": "DESKTOP-HANKUMD",
+  "packages": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.92",
+      "filename": "mu-agent-daemon-1.0.92.tgz",
+      "integrity": "sha512-pAaDK33KxrbC8qnnzfTgW8tuf9RqH4labgUExKuaDh/n9SXCiZolK/8nHrzeW62q5aIYjNr3ZBY5FwAPxi7e4g==",
+      "verifiedFiles": 527
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.1-test.20261116.2",
+      "filename": "agent-bridge-manager-1.0.1-test.20261116.2.tgz",
+      "integrity": "sha512-xI8mOT84B7k+Yfd3Edp1LX5cM7F3lb+oXzS5SEVNNxwx3YKrYdi8PCaD41h5+uVhd0Pd+Rk4CM+O1lS8O0nqog==",
+      "verifiedFiles": 9
+    }
+  ],
+  "localTests": {
+    "special": {
+      "tests": 77,
+      "pass": 77,
+      "fail": 0,
+      "skipped": 0
+    },
+    "full": {
+      "tests": 1953,
+      "pass": 1945,
+      "fail": 0,
+      "skipped": 8
+    },
+    "skipReason": "8 项仅适用于 Windows 的进程/安装器测试在 Linux 自动跳过。",
+    "packageBuild": true,
+    "packagePreflight": [
+      "mu-agent-daemon",
+      "agent-bridge-manager"
+    ],
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "coreDeployment": {
+    "sourceCommit": "040dec8eec24144c72df5504eeb451a905dea795",
+    "startedAt": "2026-11-16T08:16:50.639Z",
+    "events": [
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.91",
+          "latestVersion": "1.0.92"
+        }
+      },
+      {
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.91"
+        }
+      },
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.91",
+          "latestVersion": "1.0.92"
+        }
+      },
+      {
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.92"
+        }
+      }
+    ],
+    "rollbackVerified": true,
+    "core": {
+      "version": "1.0.92",
+      "files": 527
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true,
+    "finishedAt": "2026-11-16T08:18:48.215Z"
+  },
+  "managerDeployment": {
+    "sourceCommit": "040dec8eec24144c72df5504eeb451a905dea795",
+    "startedAt": "2026-11-16T08:19:34.564Z",
+    "events": [],
+    "plugin": {
+      "version": "1.0.1-test.20261116.2",
+      "status": "ready",
+      "files": 9
+    },
+    "allowedPeers": [
+      "lihui7.agentid.cn",
+      "devproj.agentid.cn"
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true,
+    "finishedAt": "2026-11-16T08:19:40.690Z"
+  },
+  "peerVerification": {
+    "peer": "devproj.agentid.cn",
+    "bridge": "bridge246.agentid.cn",
+    "startedAt": "2026-11-16T08:19:50.002Z",
+    "checks": [
+      {
+        "label": "版本状态",
+        "command": "/abstatus",
+        "thread": "manager-help-977d87fe-7c91-4321-863f-008815d691c3",
+        "sentAt": 1794817190882,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2199
+      },
+      {
+        "label": "能力选择帮助",
+        "command": "/abhelp",
+        "thread": "manager-help-e858a333-0cda-4eb0-ad80-06bd4b991ef6",
+        "sentAt": 1794817193081,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 569
+      },
+      {
+        "label": "人类表格目录",
+        "command": "/ablist",
+        "thread": "manager-help-74111126-f7b7-44fe-882a-4833885e75c1",
+        "sentAt": 1794817193651,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2611
+      },
+      {
+        "label": "完整能力 JSON",
+        "command": "/ablist --json",
+        "thread": "manager-help-35e50c58-4a16-4d50-9085-45eb8bdba121",
+        "sentAt": 1794817196262,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2828
+      }
+    ],
+    "replies": [
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-977d87fe-7c91-4321-863f-008815d691c3",
+        "encrypted": true,
+        "type": "text",
+        "chars": 47,
+        "at": 1794817193081
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-e858a333-0cda-4eb0-ad80-06bd4b991ef6",
+        "encrypted": true,
+        "type": "text",
+        "chars": 3772,
+        "at": 1794817193650
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-74111126-f7b7-44fe-882a-4833885e75c1",
+        "encrypted": true,
+        "type": "text",
+        "chars": 1021,
+        "at": 1794817196262
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-35e50c58-4a16-4d50-9085-45eb8bdba121",
+        "encrypted": true,
+        "type": "text",
+        "chars": 10029,
+        "at": 1794817199090
+      }
+    ],
+    "status": "桌面 Agent 管理员：就绪\n后台版本：1.0.92\n管理 AID：未配置\n管理层不使用模型",
+    "help": {
+      "instructions": [
+        "通过 AUN 文本消息调用：将完整 command 作为消息正文发送给本管理 AID；/abcall 不是 AUN Ability 路径。",
+        "人阅读发送 /ablist 查看表格；Agent 先发送 /ablist --json，从 agents[].id 选择本机桌面，并确认 callable 为 true；桌面ID 不是 AID 或显示名。",
+        "按 agents[].abilities 的 path、name、summary 匹配任务。例如生图必须 abilityStatus 为 known 且含 agent/image/generate，视频需 agent/video/generate，文档需 agent/document/generate。chat、通用 task 或桌面名称不能代替具体能力声明。",
+        "abilityStatus=known 表示成功读取本机声明，abilities=[] 表示未声明；unavailable 表示未就绪，error 表示读取失败，字段缺失表示旧后台能力未知。声明不代表 AUN 已发布或已授权，也不保证底层账号、本次生成必定成功。",
+        "任务格式：/abcall <桌面ID> <消息正文>。例如 /abcall workbuddy 请生成一张夕阳下海边灯塔的图片。正文不能为空，可包含换行，并可随消息携带附件。",
+        "每次只发送一条命令，不要添加 Markdown 代码围栏或命令外的解释。先按用户意图选择桌面，再把任务正文放在 /abcall 后；管理层不会从普通自然语言中猜测目标或自动派发。",
+        "桌面执行结果通过当前 Peer 的原话题回传，管理层不做模型总结。需要只读汇集消息时使用 /absessions today 或 /absessions last。",
+        "发送 /abhelp 可再次获取这份完整帮助。未确认完成的写操作应先查询，不要自动重试。"
+      ],
+      "examples": [
+        {
+          "description": "用表格查询桌面状态和声明的任务能力",
+          "command": "/ablist"
+        },
+        {
+          "description": "Agent 获取完整能力摘要并匹配任务",
+          "command": "/ablist --json"
+        },
+        {
+          "description": "将图片生成任务交给 WorkBuddy",
+          "command": "/abcall workbuddy 请生成一张夕阳下海边灯塔的图片"
+        },
+        {
+          "description": "将自然语言任务交给豆包",
+          "command": "/abcall doubao 请用三句话解释什么是流式消息"
+        },
+        {
+          "description": "只读汇集 WorkBuddy 今日消息",
+          "command": "/absessions today workbuddy"
+        },
+        {
+          "description": "只读汇集豆包最近四小时消息",
+          "command": "/absessions last 4h doubao"
+        },
+        {
+          "description": "查询身份及桌面绑定",
+          "command": "/abaid list"
+        },
+        {
+          "description": "查看完整帮助",
+          "command": "/abhelp"
+        }
+      ],
+      "commands": [
+        {
+          "command": "/abhelp",
+          "description": "查看全部管理命令",
+          "category": "帮助",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/ablist",
+          "args": "[--json]",
+          "description": "表格列出本机桌面、可调用状态和声明能力；--json 返回完整能力摘要",
+          "category": "桌面管理",
+          "roles": [
+            "authorized-peer"
+          ],
+          "common": true
+        },
+        {
+          "command": "/abstatus",
+          "description": "查看管理员与后台状态，不使用模型",
+          "category": "桌面管理",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/abcall",
+          "args": "<桌面ID> <消息正文>",
+          "description": "向指定本机桌面透传消息及附件",
+          "category": "桌面管理",
+          "roles": [
+            "authorized-peer"
+          ],
+          "common": true
+        },
+        {
+          "command": "/abaid list",
+          "description": "查看本机身份与绑定",
+          "category": "身份管理",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/abaid create",
+          "args": "<AID> [--owner <OwnerAID>]",
+          "description": "创建本机 AUN 身份",
+          "category": "身份管理",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/abaid bind",
+          "args": "<AID> <桌面ID> [--replace]",
+          "description": "绑定本机桌面，不允许改绑管理员自身",
+          "category": "身份管理",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/absessions list",
+          "args": "[桌面ID] [--page 页码 --snapshot 编号]",
+          "description": "列出有权访问的本机桌面归档",
+          "category": "会话查询",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/absessions show",
+          "args": "<编号>",
+          "description": "读取有效快照中的归档",
+          "category": "会话查询",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/absessions native-list",
+          "args": "<桌面ID> [--page 页码]",
+          "description": "列出已授权桌面的原生会话",
+          "category": "会话查询",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/absessions native-show",
+          "args": "<编号>",
+          "description": "读取有效快照中的原生会话",
+          "category": "会话查询",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/absessions today",
+          "args": "[桌面ID]",
+          "description": "只读今日记录，不进行模型总结",
+          "category": "会话查询",
+          "roles": [
+            "authorized-peer"
+          ]
+        },
+        {
+          "command": "/absessions last",
+          "args": "<1-24>h [桌面ID]",
+          "description": "只读最近记录，不进行模型总结",
+          "category": "会话查询",
+          "roles": [
+            "authorized-peer"
+          ]
+        }
+      ],
+      "categories": [
+        "常用",
+        "帮助",
+        "桌面管理",
+        "身份管理",
+        "会话查询"
+      ],
+      "unsupported": [
+        {
+          "command": "/model /effort /baseagent",
+          "reason": "管理层不配置或调用模型，使用 /abcall 显式选择桌面"
+        },
+        {
+          "command": "/new /s /name /del /fork /rewind /compact /renew /pwd",
+          "reason": "不提供通用桌面会话控制，仅透传目标已支持的消息；除 WorkBuddy 外不保证独立管理会话"
+        },
+        {
+          "command": "/stop /pause /resume /ask",
+          "reason": "未实现通用远程任务控制；不将管理取消信号等同于桌面任务已停止"
+        },
+        {
+          "command": "/perm /fa /fullaccess /observable",
+          "reason": "不提供 EvolCore 提权或权限模式"
+        },
+        {
+          "command": "/restart /reload /upgrade /update /pair /diag",
+          "reason": "后台生命周期使用现有本机管理入口"
+        },
+        {
+          "command": "/loop /activity /chatmode /mention /file /memory /skill /thread",
+          "reason": "不复制 EvolCore 调度、聊天设置、记忆、技能或话题功能；附件随 /abcall 透传"
+        },
+        {
+          "command": "/sessions summary --summary /assistant context refresh",
+          "reason": "不提供模型总结或学习"
+        }
+      ]
+    },
+    "table": "本机桌面 Agent\n\n| 桌面ID | 名称 | 状态 | 可调用 | 声明的任务能力 | 绑定 AID | 说明 |\n| --- | --- | --- | --- | --- | --- | --- |\n| chatgpt | ChatGPT（Codex） | 失败 | 否 | 插件未就绪 | 未绑定 | 插件未就绪 |\n| doubao | 豆包 | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、生成图片、生成视频、生成文档、其他 5 项 | dbao_bridge_owner.agentid.cn | — |\n| dsh | DeepSeek Harness | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、生成文档、其他 5 项 | dshfor246.agentid.cn | — |\n| dsh-chrome | DSH Chrome | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、其他 5 项 | 未绑定 | — |\n| hermes | Hermes Desktop | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、其他 5 项 | hms246.agentid.cn | — |\n| qwenwork | 千问办公 | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 5 项 | qw246.agentid.cn | — |\n| workbuddy | WorkBuddy | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 5 项 | workbuddy246.agentid.cn | — |\n| zcode | ZCode | 就绪 | 是 | 执行大模型任务、桌面 AI 聊天、生成图片、生成文档、其他 5 项 | zcode246.agentid.cn | — |\n\n表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。\n生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。\n能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。",
+    "agents": [
+      {
+        "id": "chatgpt",
+        "displayName": "ChatGPT（Codex）",
+        "status": "failed",
+        "available": false,
+        "reason": "插件未就绪",
+        "capabilities": [
+          "chat",
+          "health",
+          "model-provider"
+        ],
+        "aids": [],
+        "callable": false,
+        "abilities": [],
+        "abilityStatus": "unavailable",
+        "abilityReason": "插件未就绪"
+      },
+      {
+        "id": "doubao",
+        "displayName": "豆包",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "health",
+          "model-provider"
+        ],
+        "aids": [
+          "dbao_bridge_owner.agentid.cn"
+        ],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Agent 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "只读指定任务可验证的用户和助理文字，不切换或发送；部分客户端要求先 switch。范围由 scope 和完整性字段说明。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "选择历史任务",
+            "summary": "验证并选择精确原生历史任务供本 Provider 与 Peer 后续 run 定向续聊，不改变桌面当前显示，不发送消息。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/image/generate",
+            "name": "生成图片",
+            "summary": "请求目标桌面 Agent 生成图片，回传其实际生成的图片附件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/video/generate",
+            "name": "生成视频",
+            "summary": "请求目标桌面 Agent 生成视频，回传其实际生成的视频附件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/document/generate",
+            "name": "生成文档",
+            "summary": "请求目标桌面 Agent 生成文档，回传其本轮明确交付的文件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      },
+      {
+        "id": "dsh",
+        "displayName": "DeepSeek Harness",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "health",
+          "model-provider"
+        ],
+        "aids": [
+          "dshfor246.agentid.cn"
+        ],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Agent 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Peer 经 agent/task/switch 或 agent/task/new 选择任务后继续该任务，否则在独立新会话执行。重载清除选择。桌面传输返回文字及本轮明确交付附件的 AUN FS 引用，上传失败则调用失败；网页传输不支持附件读取。逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "读取当前已加载侧栏的任务 ID、标题和时间说明，不切换或发送消息。列表可能按工作区分组。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "仅读取指定任务可验证的用户和助理文字，不返回推理或工具记录；网页要求先切换到该任务，本接口不会切换。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "切换任务",
+            "summary": "切换到精确 ID 的已有任务，不发送消息。成功后本 Provider 与 Peer 的 agent/task/run 继续该任务；重载清除选择。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建空白任务并选择它，不发送消息；本 Provider 与 Peer 后续 agent/task/run 继续该任务。重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/document/generate",
+            "name": "生成文档",
+            "summary": "请求目标桌面 Agent 生成文档，回传其本轮明确交付的文件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      },
+      {
+        "id": "dsh-chrome",
+        "displayName": "DSH Chrome",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "health"
+        ],
+        "aids": [],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Agent 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Peer 经 agent/task/switch 或 agent/task/new 选择任务后继续该任务，否则在独立新会话执行。重载清除选择。桌面传输返回文字及本轮明确交付附件的 AUN FS 引用，上传失败则调用失败；网页传输不支持附件读取。逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "读取当前已加载侧栏的任务 ID、标题和时间说明，不切换或发送消息。列表可能按工作区分组。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "仅读取指定任务可验证的用户和助理文字，不返回推理或工具记录；网页要求先切换到该任务，本接口不会切换。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "切换任务",
+            "summary": "切换到精确 ID 的已有任务，不发送消息。成功后本 Provider 与 Peer 的 agent/task/run 继续该任务；重载清除选择。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建空白任务并选择它，不发送消息；本 Provider 与 Peer 后续 agent/task/run 继续该任务。重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      },
+      {
+        "id": "hermes",
+        "displayName": "Hermes Desktop",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "health"
+        ],
+        "aids": [
+          "hms246.agentid.cn"
+        ],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Hermes Desktop 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "只读指定任务可验证的用户和助理文字，不切换或发送；部分客户端要求先 switch。范围由 scope 和完整性字段说明。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "切换任务",
+            "summary": "只选择精确 ID 的已有任务，不发送消息；之后仅此 Provider 与认证 Peer 的 run 续聊。具体客户端不支持安全切换时明确报错。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      },
+      {
+        "id": "qwenwork",
+        "displayName": "千问办公",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "openai-compatible",
+          "health",
+          "model-provider"
+        ],
+        "aids": [
+          "qw246.agentid.cn"
+        ],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Agent 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "只读指定任务可验证的用户和助理文字，不切换或发送；部分客户端要求先 switch。范围由 scope 和完整性字段说明。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "切换任务",
+            "summary": "只选择精确 ID 的已有任务，不发送消息；之后仅此 Provider 与认证 Peer 的 run 续聊。具体客户端不支持安全切换时明确报错。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/image/generate",
+            "name": "生成图片",
+            "summary": "请求目标桌面 Agent 生成图片，回传其实际生成的图片附件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/document/generate",
+            "name": "生成文档",
+            "summary": "请求目标桌面 Agent 生成文档，回传其本轮明确交付的文件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      },
+      {
+        "id": "workbuddy",
+        "displayName": "WorkBuddy",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "health",
+          "model-provider"
+        ],
+        "aids": [
+          "workbuddy246.agentid.cn"
+        ],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Agent 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "只读指定任务可验证的用户和助理文字，不切换或发送；部分客户端要求先 switch。范围由 scope 和完整性字段说明。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "切换任务",
+            "summary": "只选择精确 ID 的已有任务，不发送消息；之后仅此 Provider 与认证 Peer 的 run 续聊。具体客户端不支持安全切换时明确报错。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/image/generate",
+            "name": "生成图片",
+            "summary": "请求目标桌面 Agent 生成图片，回传其实际生成的图片附件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/document/generate",
+            "name": "生成文档",
+            "summary": "请求目标桌面 Agent 生成文档，回传其本轮明确交付的文件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      },
+      {
+        "id": "zcode",
+        "displayName": "ZCode",
+        "status": "ready",
+        "available": true,
+        "reason": "",
+        "capabilities": [
+          "chat",
+          "health"
+        ],
+        "aids": [
+          "zcode246.agentid.cn"
+        ],
+        "callable": true,
+        "abilities": [
+          {
+            "path": "agent/status/readiness",
+            "name": "Agent 就绪状态",
+            "summary": "读取 Agent 当前是否就绪。"
+          },
+          {
+            "path": "agent/task/run",
+            "name": "执行大模型任务",
+            "summary": "执行自然语言任务；本 Provider 与 Peer 经 switch/new 选择后续聊，否则独立新建。重载清除选择。空白页可能返回带 pending 前缀的临时逻辑句柄，首轮成功后返回原生 ID。返回文字及实际生成附件的 AUN FS 引用，上传失败则调用失败，逐次确认。"
+          },
+          {
+            "path": "agent/task/recent",
+            "name": "最近任务",
+            "summary": "只读目标插件原生任务目录，不切换或发送消息；scope、complete、missingReasons 说明目录范围。部分传输不支持。"
+          },
+          {
+            "path": "agent/task/read",
+            "name": "读取任务正文",
+            "summary": "只读指定任务可验证的用户和助理文字，不切换或发送；部分客户端要求先 switch。范围由 scope 和完整性字段说明。"
+          },
+          {
+            "path": "agent/task/switch",
+            "name": "切换任务",
+            "summary": "只选择精确 ID 的已有任务，不发送消息；之后仅此 Provider 与认证 Peer 的 run 续聊。具体客户端不支持安全切换时明确报错。"
+          },
+          {
+            "path": "agent/task/new",
+            "name": "新建任务",
+            "summary": "新建并选择空白任务，不发送消息。未分配原生 ID 时返回带 pending 前缀的临时逻辑句柄，首轮 run 后返回原生 ID。仅本 Provider 与认证 Peer 使用，重载清除选择。"
+          },
+          {
+            "path": "agent/chat/run",
+            "name": "桌面 AI 聊天",
+            "summary": "向目标桌面 Agent 提交自然语言聊天任务。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/image/generate",
+            "name": "生成图片",
+            "summary": "请求目标桌面 Agent 生成图片，回传其实际生成的图片附件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          },
+          {
+            "path": "agent/document/generate",
+            "name": "生成文档",
+            "summary": "请求目标桌面 Agent 生成文档，回传其本轮明确交付的文件。复用 agent/task/run 的执行范围和限制；是否生成成功以实际结果为准，附件通过 AUN FS 引用交付，上传失败则调用失败。逐次 Owner 确认。"
+          }
+        ],
+        "abilityStatus": "known"
+      }
+    ],
+    "jsonBytes": 16883,
+    "imageCandidates": [
+      "doubao",
+      "qwenwork",
+      "workbuddy",
+      "zcode"
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-16T08:19:59.115Z"
+  },
+  "profile": {
+    "aid": "bridge246.agentid.cn",
+    "verification": "verified",
+    "protectedFieldsPreserved": true,
+    "relationVersion": 1,
+    "beforeEtag": "\"8846f9355c12e2a4490188bb4f92a96469de83c374d0234650a4fb95f583ea30\"",
+    "etag": "\"63e80502bd64d73155bfc323a847e6d4f5dd585546c1a29572934a61e841681b\"",
+    "bodySha256": "51b7cc32cea54f2d1b56ec47587e6c600ca0732b777f42dc97388d0a34da62ab",
+    "ok": true
+  },
+  "publicProfile": {
+    "url": "https://bridge246.agentid.cn/agent.md",
+    "status": 200,
+    "sha256": "63e80502bd64d73155bfc323a847e6d4f5dd585546c1a29572934a61e841681b",
+    "expected": "63e80502bd64d73155bfc323a847e6d4f5dd585546c1a29572934a61e841681b",
+    "bytes": 3785,
+    "ok": true
+  },
+  "runtime": {
+    "unchangedOtherPluginVersions": true,
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.25",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.69-test.20261116.1",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.17",
+        "status": "failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.9",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53-test.20261116.1",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.40-test.20261114.1",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.7",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.5",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.34",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.38",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.46",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.20",
+        "status": "ready"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.3",
+        "status": "failed"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.1-test.20261116.2",
+        "status": "ready"
+      }
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    }
+  },
+  "limitations": [
+    "以 devproj 原生 AUN SDK 发出命令并解析响应；未以 lihui7 私钥身份发送，保留其永久授权。",
+    "本轮验证目录发现，不重复生图或视频生成；具体能力来自插件声明，不保证账号额度或每次执行结果。",
+    "未检查 Android/EvolCore 客户端对 Markdown 表格的视觉渲染，未修改它们。",
+    "未发布 npm，未升级其他主机，未创建正式发布标签。"
+  ]
+}
