@@ -294,7 +294,7 @@ test("未启动 AUN 插件时不能创建，仍可扫描本地身份", async () 
   } finally { await server.stop(); }
 });
 
-test("创建和关联身份由通道插件执行", async () => {
+for (const aid of ["new.agentid.cn", "dbao_bridge_owner.agentid.cn", "owner_.agentid.cn"]) test(`创建和关联身份由通道插件执行：${aid}`, async () => {
   const calls: unknown[] = [];
   const identity = {
     list: async () => ({ evolcore: [], muAgentBridge: ["new.agentid.cn"] }),
@@ -306,15 +306,30 @@ test("创建和关联身份由通道插件执行", async () => {
   const address = await server.start();
   try {
     const base = `http://${address.host}:${address.port}`;
-    const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn", ownerAid: "owner.agentid.cn" }) });
+    const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid, ownerAid: aid }) });
     assert.equal(response.status, 201);
-    assert.deepEqual(calls[0], ["new.agentid.cn", "owner.agentid.cn"]);
-    const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "new.agentid.cn" }) });
+    assert.deepEqual(calls[0], [aid, aid]);
+    const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid }) });
     assert.equal(bound.status, 200);
-    assert.deepEqual(calls[1], ["dsh", "new.agentid.cn", address.port]);
+    assert.deepEqual(calls[1], ["dsh", aid, address.port]);
     assert.equal(calls.length, 2, "AUN 关联不得改写 Agent 插件的全局 AID 配置");
     const broadUnbind = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid: "" }) });
     assert.equal(broadUnbind.status, 400, "解绑必须指定 AID");
+  } finally { await server.stop(); }
+});
+
+test("创建和关联仍拒绝不合法的 AID 标签", async () => {
+  const manager = { get: () => { throw new Error("格式无效时不得调用插件"); } } as any;
+  const server = new ControlServer({ manager, port: 0 });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    for (const aid of ["_new.agentid.cn", "new-.agentid.cn", "new.agent_id.cn", "new.agentid"]) {
+      const response = await fetch(`${base}/api/aids`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid, ownerAid: "owner.agentid.cn" }) });
+      assert.equal(response.status, 400, aid);
+      const bound = await fetch(`${base}/api/plugins/dsh/aid`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ aid }) });
+      assert.equal(bound.status, 400, aid);
+    }
   } finally { await server.stop(); }
 });
 
