@@ -19,7 +19,7 @@
 | 新增 `src-ts/plugins/aun/bridge-binding.ts` | 账本类型、凭据摘要、状态迁移、限流、稳定技能模板、仅生成资料而不执行平台命令 |
 | 修改 `src-ts/plugins/aun/menu.ts` | `bindingAccess`、`grantBindingAccess`、`removeBindingAccess`，复用现有队列、Owner 校验与原子保存 |
 | 修改 `src-ts/plugins/aun/index.ts` | 本机命令鉴权、Bridge 快照、配置保存回读、加密私聊命令分流、执行前状态校验、健康详情 |
-| 修改 `src-ts/plugin-manager.ts` | manager 具体 Peer 前置检查、授权桌面目录裁剪 |
+| 修改 `src-ts/plugin-manager.ts`、`src-ts/control-server.ts` | manager 来源与目标检查、授权桌面目录裁剪；配置串行条件保存与版本传递 |
 | 修改 `src-ts/plugins/aun/public/{index.html,app.js,style.css}` | 邀请、二维码、确认、列表、技能下载和撤销 |
 | 修改 `packages/aun/{package.json,README.md}`、同步包清单/锁文件 | `qrcode` 直接依赖、中文使用说明；不预定正式发布版本 |
 | 新增专项 `tests-ts/aun-bridge-*.test.ts` | 状态、菜单、入站、命令、页面、包独立加载 |
@@ -60,7 +60,8 @@ removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string)
 
 - [ ] 修改 `tests-ts/manager-ingress.test.ts`，用普通非白名单 Peer 发 `/ablist --json`，计数 manager `handle` 未执行；非空 `allowedAgents` 时名单外桌面及能力均不出现；已授权但未就绪桌面仍能诊断。
 - [ ] 运行 `npm run build && node --test dist/tests-ts/manager-ingress.test.js` 确认新断言失败。
-- [ ] 在 `src-ts/plugin-manager.ts` 的 manager 入站分发前检查可信 AUN、当前 manager 的具体 `allowedPeers` 和 recipient AID，失败直接回复；不创建会话或归档任务。现有请求管理 API 的再次检查保留。在 manager `listAgents()` 遍历前按 `allowedAgents` 裁剪，空列表保留所有受支持桌面。
+- [ ] 在 `src-ts/plugin-manager.ts` 的 manager 入站分发前检查可信 AUN、当前 manager 的具体 `allowedPeers` 和 recipient AID，失败直接回复；不创建会话或归档任务。无显式 `config.aid` 的旧部署必须由就绪可信 AUN 的唯一当前关联确认接收身份。现有请求管理 API 的再次检查保留。在 manager `listAgents()` 遍历前按 `allowedAgents` 裁剪，空列表保留所有受支持桌面。
+- [ ] 配置 GET 增加 `_revision`；PATCH 兼容原正文并支持 `{_expectedRevision,_changes}`。所有同插件配置保存共用串行锁，条件保存重读当前版本、冲突返回 409 不写入。测试并发只能成功一次、过时版本不覆盖其他字段。
 - [ ] 执行 manager 专项与 `tests-ts/plugin-manager.test.ts`。规格审查、质量审查后提交 `收紧管理员入站与目录授权`。
 
 ## 任务 4：AUN 协议与批准集成（新子代理）
@@ -68,7 +69,7 @@ removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string)
 - [ ] 新增 `tests-ts/aun-bridge-protocol.test.ts`，复用 AUN 测试 fixture 和 `receiveAunMessage`：无联系人准入的申请仅登记绑定；认证 sender 不一致、未加密、群、附件、来源过滤失败不分发；绑定 ACK/终态以相同 Bridge AID 加密直发，无 thread_id。
 - [ ] 增加命令测试：`pair` 必须有管理来源；批准/拒绝/撤销必须有 managementSession，写入前重验会话；create 只接受已连接、单一 manager 关联与已确认 Owner；不能自动创建/连接身份。
 - [ ] 在 `index.ts` activate 加载账本，损坏则记录健康异常并阻断全部 manager 入站；停用清理引用。注册命令帮助和 `pair` 分支；二维码 `qrcode.toString(JSON.stringify(invitation), {type:"svg"})`，不返回长期 token。
-- [ ] `pair approve` 先获取当前 manager 配置和菜单快照，串行 `applying`，先联系人后 manager `allowedPeers` 合并，经原控制 API 保存、重载并回读；复核 Owner、关联、管理会话及配置冲突。失败保持未完成，禁止自动回滚旧数组。
+- [ ] `pair approve` 先获取当前 manager 配置和菜单快照，串行 `applying`，先联系人后 manager `allowedPeers` 合并，经原控制 API 条件保存（读取 `_revision`、PATCH `_expectedRevision/_changes`）、重载并回读；复核 Owner、关联、管理会话及配置冲突。失败保持未完成，禁止自动回滚旧数组。
 - [ ] `pair revoke` 先终态阻断，再移除新增项；最后一个 Peer 时停止 manager，不能写空列表或占位符。回包失败保留真实状态，远端通过 status 恢复。
 - [ ] 在 normalize/去重后、文件和联系人准入前接入 `/bridge` 控制分支；从原始 payload 核对加密、from/to、群和附件；错误协议不落到普通执行。`status/help/skill/ready` 只能查询本申请/有效绑定。ready 仅记录自报状态。
 - [ ] 所有 manager 普通消息在进入队列与实际执行前核对绑定状态、Owner、关联和手工移除；只对本流程新增授权施加 gate，原有手工来源保留。对绑定管理来源明确拒绝 `/abaid create/bind`。

@@ -29,6 +29,7 @@
 | `src-ts/plugins/aun/messages.ts` | `allow_from` 是 AUN 通道级来源过滤；留空或包含 `*` 时不限制来源，不能为了新增一个 Peer 把原开放配置改成单人白名单。 |
 | `src-ts/plugins/aun/menu.ts` | `access-policy.json` 保存各接收 AID 的联系人策略和 `allowedAids`；已有串行写入、原子替换、版本校验和聊天申请流程。 |
 | `src-ts/plugins/aun/index.ts` | 已有本机控制 API 调用、动态 CLI 命令注册、设置页面和 AUN 入站分流，可承载绑定流程。 |
+| `src-ts/control-server.ts` | 配置 GET 返回版本，PATCH 兼容原正文并支持条件保存，冲突返回 409；不增加独立绑定 HTTP API。 |
 | `src-ts/plugins/aun/public/` | 已有 AUN 身份管理页，可增加绑定卡片，无需新增 ABWeb 插件功能。 |
 
 已有 AUN、manager 能力足以承载入口；缺口集中在一次性绑定授权、未授权消息的宿主前置拦截、只向管家展示已授权桌面，以及调用端持久技能登记。只保存 Bridge 白名单或只把 `SKILL.md` 发到聊天里，都不构成完整闭环。Bridge 侧的绑定、状态、帮助、技能包生成与校验由 AUN 插件实现；插件不得调用 `ec`/`ecmsg` 子进程。
@@ -68,7 +69,7 @@
 
 在 AUN 设置页增加“上级管家”区域，只从已连接且已关联 `manager` 的本端 AID 中选择 Bridge AID。`mab aun pair create --self <BridgeAID>` 的 `--self` 表示这台 Bridge 当前已连接的发送身份，不表示上级管家的 AID，也不负责连接或关联身份。若身份未连接或未关联 `manager`，明确提示先用现有 AUN 身份管理入口处理；不自动执行 `mab aun bind` 或切换身份。创建前还要核对 manager 有效配置、管理 AID 与 AUN 关联一致，并能读取本机策略及当前 Owner。
 
-首版要求一个 manager 使用一个明确的管理 AID；多 AID 关联不一致、Owner 不能确认或配置不完整时，提示先通过现有管理入口修复，不自动创建身份或修改 Owner。
+首版要求一个 manager 使用一个明确的管理 AID；显式 `manager.aid` 必须与 AUN 当前唯一关联一致。兼容没有 `manager.aid` 的旧部署时，从已就绪可信 AUN 的当前关联中确认唯一管理 AID，不写入或猜测身份。多 AID 关联不一致、Owner 不能确认或配置不完整时，提示先通过现有管理入口修复，不自动创建身份或修改 Owner。
 
 邀请凭据为 256 位安全随机值，只保存 SHA-256 摘要；验证时使用固定长度缓冲区和 `timingSafeEqual` 比较，不保存或记录明文。邀请从创建起 10 分钟内可提交申请。第一个通过 AUN 认证的申请者进入 `pending` 后锁定申请者，申请确认期限另从 `requestedAt` 起计算 10 分钟，因此临近邀请过期提交的申请仍有完整确认窗口。同一申请者重发返回原申请状态，其他 AID 不得抢占；拒绝或过期后邀请失效。用户可以复制完整邀请、复制绑定指令或下载临时技能；不要求用户理解协议 JSON。
 
@@ -293,7 +294,7 @@ description: >-
 
 无效 `/bridge bind` 凭据使用第 4 节独立限流；`/bridge status` 每个认证申请者/绑定每分钟最多 5 次，未知记录查询另按来源限流并返回统一拒绝。调用端在 `pending` 时最多查询 5 次后暂停等待用户继续；收到 `rejected/expired/revoked/invalidated` 立即停止自动轮询和桌面调用。撤销记录保留原 `bindingRequestId` 与终态，允许认证申请者只读查询，不能下载可用技能或发送就绪报告。
 
-现有配置 API 没有对 `allowedPeers` 数组的条件更新机制。首版串行化本绑定流程的写入，并要求绑定/撤销期间不要从其他入口同时修改 manager 白名单；检测到变化时报告冲突，保留现场，不用旧数组回滚覆盖。这个限制不能表述成已支持任意并发配置修改；若必须保证跨入口并发不丢更新，需要扩大到宿主 API 的变更范围，另行审查。配置保存会重载 manager，可能影响正在执行的管理请求，页面应提示在无在途任务时操作。
+现有配置 API 没有数组条件更新机制；实施核对后补充最小的宿主条件保存：配置 GET 附 `_revision`（当前有效配置的规范序列化 SHA-256）；PATCH 支持 `{_expectedRevision,_changes}`，在同一插件配置串行锁中重读版本、比对并合并必要字段，冲突返回 409 且不写入。旧的普通 PATCH 保持兼容，也使用同一写锁。绑定只提交 `allowedPeers`，不把 `_revision` 写成配置；冲突保持未完成状态，由本机重新确认，不能用旧数组回滚覆盖。版本匹配只保证不覆盖读取后的并发变更；其他入口若在绑定保存后再次移除授权，后续回读和派发 gate 必须使该绑定失效。配置保存会重载 manager，可能影响正在执行的管理请求，页面应提示在无在途任务时操作。
 
 Owner、管理 AID 或关联标识变化会使本流程的旧授权失效；既有 `allowedPeers` 残留不能独立复活这类绑定。用户手工移除任何所需白名单后，不自动补回。正常插件升级、重启且上述身份关系不变时保留有效绑定。
 
@@ -310,12 +311,12 @@ Bridge 撤销不远程删除调用端的技能文件。旧技能只是可能失�
 | `src-ts/plugins/aun/index.ts`、必要的 AUN 辅助模块 | 接入 AUN 本机 `pair` 命令、远端 `/bridge` 命令、原始元数据校验、入站控制分流、状态检查及加密直发；复用本机控制 API 更新 manager 配置，不启动 EvolCore 子进程。健康详情暴露身份存储路径来源。 |
 | `src-ts/plugins/aun/bridge-binding.ts`，必要时拆出纯存储文件 | 邀请校验、AUN `bindingRequestId`、绑定状态、固定技能包生成与校验、授权来源与撤销；不另建桌面调用服务。 |
 | `src-ts/plugins/aun/menu.ts` | 提供窄的本机准入查询/增删方法，复用既有串行持久化和 Owner 检查。 |
-| `src-ts/plugin-manager.ts` | 仅新增 manager 分发前的具体 `allowedPeers` 拦截，并在 manager 的 `listAgents()` 结果中裁掉 `allowedAgents` 范围外桌面；保留不可用但已授权桌面及其状态，供诊断。不扩展通用宿主 API。 |
+| `src-ts/plugin-manager.ts` | 新增 manager 分发前的具体来源与目标 AID 检查，并在 manager 的 `listAgents()` 结果中裁掉名单外桌面；保留已授权但不可用桌面。配置写入补同插件串行锁和条件保存，防止绑定覆盖并发更新。 |
 | `src-ts/plugins/aun/public/` | 邀请、申请确认、已绑定列表、可移植技能包下载和撤销；保留原身份管理页面行为。 |
 | AUN 包清单与中文使用说明 | 补齐二维码的 AUN 直接依赖、打包资源和版本一致性；不在本轮预定发布版本。 |
 | AUN、manager 入站回归测试 | 覆盖新流程与原有菜单、消息分流、页面、目录权限、宿主前置拦截及独立包行为。 |
 
-本方案不修改 EvolCore、Android App、manager 插件实现或 WorkBuddy 等桌面插件。允许宿主 `src-ts/plugin-manager.ts` 上述两处与 Bridge 通用授权直接相关的窄修复；不将其扩大成 EvolCore 适配或共享核心重构。manager 白名单仍经现有配置 API 保存。若实现必须新增宿主 API 或改变外部扫码协议，先更新方案范围和实施计划。
+本方案不修改 EvolCore、Android App、manager 插件实现或 WorkBuddy 等桌面插件。允许宿主 `src-ts/plugin-manager.ts` 的来源检查、目录裁剪、配置串行条件保存，以及 `src-ts/control-server.ts` 的配置版本传递；不将其扩大成 EvolCore 适配或共享核心重构。manager 白名单仍经现有配置路由保存，不新增绑定路由或改变外部扫码协议。
 
 本功能的运行时依赖限于本工程 AUN 插件、AUN SDK、已配置的 AUN 身份存储和现有 manager 控制接口。部署环境须显式配置 `aun_path` 或 `AUN_HOME` 指向 AUN 身份存储；本功能不依赖 `ec`/`ecmsg` 可执行文件、`EVOLCORE_HOME`、EvolCore daemon、EvolCore 私有技能目录或其记忆服务。绑定账本写入本工程插件数据目录。AUN 插件生成和校验可移植技能包；目标 Agent 通过自身支持的持久技能接口保存和启用它，不由 Bridge 远程写入目标机器文件。
 
