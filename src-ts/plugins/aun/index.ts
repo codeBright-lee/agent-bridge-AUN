@@ -68,7 +68,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.69", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.70", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -332,6 +332,12 @@ export class AunPlugin implements Plugin {
       if (existing.length && !replace) throw new AunCommandError("目标 Agent 已有其他 AID 绑定；如需替换请明确设置 replace");
       try { await this.patchAgentAid(agentId, validAid); }
       catch { throw new AunCommandError("AUN 身份关联失败", 502); }
+      try {
+        for (const previousAid of existing) await this.identity.unbind!(agentId, previousAid, 0);
+      } catch (error) {
+        throw new AunCommandError(`AUN 身份替换尚未完成：${safeError(error)}；请执行 /abaid list 查询当前绑定`, 502,
+          { aid: validAid, agent: agentId, bindings: (await this.aunManagement.list()).bindings });
+      }
       return { aid: validAid, agent: agentId, replacedAids: existing };
     },
   };

@@ -680,6 +680,62 @@ test("AUN 管理接口列出安全绑定、使用默认 Owner 创建并要求显
   }
 });
 
+test("AUN 管理替换通过真实控制接口解除旧绑定，并明确报告未完成的解绑", async () => {
+  const root = await mkdtemp(join(tmpdir(), "aun-management-replace-"));
+  const aids = ["old.agentid.cn", "second.agentid.cn", "new.agentid.cn", "other.agentid.cn"];
+  const closed: string[] = [];
+  const sdk = {
+    AIDStore: class {
+      list() { return { ok: true, data: { identities: aids.map(aid => ({ aid })) } }; }
+      load(aid: string) { return aid === "missing.agentid.cn" ? { ok: false } : { ok: true, data: { aid } }; }
+      close() {}
+    },
+    AUNClient: class {
+      constructor(private aid: string) {}
+      on() { return { unsubscribe() {} }; }
+      async connect() {}
+      async close() { closed.push(this.aid); }
+    },
+  } as unknown as AunSdk;
+  const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
+  const manager = {
+    get: (id: string) => ({ record: { status: "ready" }, instance: id === "aun" ? plugin : {} }),
+    log() {},
+  } as any;
+  const server = new ControlServer({ manager, port: 0 });
+  try {
+    const address = await server.start();
+    await plugin.activate({ dataDir: root, config: {
+      created_aids: [...aids, "missing.agentid.cn"],
+      bindings: { [aids[0]]: "doubao", [aids[1]]: "doubao", [aids[3]]: "workbuddy" },
+      binding_times: { [aids[0]]: "old-1", [aids[1]]: "old-2", [aids[3]]: "other" },
+    }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready",
+    http: { register() {}, unregister() {} }, runtime: { controlUrl: `http://127.0.0.1:${address.port}` } } as any);
+    const initial = (await plugin.aunManagement.list()).bindings;
+    await assert.rejects(plugin.aunManagement.bind({ aid: "missing.agentid.cn", agentId: "doubao", replace: true }), /身份关联失败/);
+    assert.deepEqual((await plugin.aunManagement.list()).bindings, initial);
+    assert.deepEqual(await plugin.aunManagement.bind({ aid: aids[2], agentId: "doubao", replace: true }), {
+      aid: aids[2], agent: "doubao", replacedAids: aids.slice(0, 2),
+    });
+    assert.deepEqual((await plugin.aunManagement.list()).bindings, { [aids[2]]: "doubao", [aids[3]]: "workbuddy" });
+    assert.deepEqual(closed.sort(), aids.slice(0, 2));
+    const saved = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
+    assert.deepEqual(saved.bindings, { [aids[2]]: "doubao", [aids[3]]: "workbuddy" });
+    assert.equal(saved.binding_times[aids[0]], undefined);
+    assert.equal(saved.binding_times[aids[1]], undefined);
+    assert.equal(saved.binding_times[aids[3]], "other");
+    const unbind = plugin.identity.unbind;
+    plugin.identity.unbind = async () => { throw new Error("该 AID 正在处理消息"); };
+    await assert.rejects(plugin.aunManagement.bind({ aid: aids[0], agentId: "doubao", replace: true }), (error: any) => {
+      assert.match(error.message, /替换尚未完成.*正在处理消息.*\/abaid list/);
+      assert.deepEqual(error.data.bindings, { [aids[0]]: "doubao", [aids[2]]: "doubao", [aids[3]]: "workbuddy" });
+      return true;
+    });
+    plugin.identity.unbind = unbind;
+    assert.equal((await plugin.aunManagement.list()).bindings[aids[2]], "doubao");
+  } finally { await server.stop(); await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
 test("AUN 管理创建拒绝缺失 Owner，并在注册后连接失败时禁止盲目重试", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-management-create-partial-"));
   const registered: string[] = [];
