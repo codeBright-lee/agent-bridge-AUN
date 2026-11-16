@@ -152,6 +152,47 @@ export class AunMenu {
     } catch { return false; }
   }
 
+  async bindingAccess(aid: string, peer: string): Promise<{
+    ownerAid: string; target: string; allowed: boolean; explicit: boolean; blocked: boolean;
+  }> {
+    if (!resourceValid("allowedAids", [aid, peer])) throw new MenuError("INVALID_ARGUMENT", "绑定身份或 Peer AID 无效");
+    const target = this.port.target(aid), ownerAid = await this.port.owner(aid), current = this.records[aid];
+    if (!target || !resourceValid("allowedAids", [ownerAid])) throw new MenuError("NOT_ALLOWED", "需要当前身份的已确认 Owner 与 Agent 关联");
+    const blocked = await this.isBlocked(aid, ownerAid, peer);
+    const allowed = !blocked && await this.allowsChat(aid, peer);
+    if (this.port.target(aid) !== target || await this.port.owner(aid) !== ownerAid || this.port.target(aid) !== target) throw new MenuError("NOT_ALLOWED", "读取期间 Owner 或 Agent 关联已变更");
+    if (this.records[aid] !== current) throw new MenuError("CONFLICT", "联系人准入策略已变更，请重新读取后操作");
+    return { ownerAid, target, allowed, explicit: current?.ownerAid === ownerAid && current.policy.allowedAids.includes(peer), blocked };
+  }
+
+  async grantBindingAccess(aid: string, peer: string, ownerAid: string, target: string): Promise<{ added: boolean }> {
+    return this.mutate(async () => {
+      const access = await this.bindingAccess(aid, peer);
+      if (access.ownerAid !== ownerAid || access.target !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联与绑定确认不符");
+      if (access.blocked) throw new MenuError("NOT_ALLOWED", "Peer 仍被 allow_from 或屏蔽名单禁止，请先在原设置中解除限制");
+      if (access.allowed) return { added: false };
+      const current = this.snapshot(aid, ownerAid);
+      await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+        policy: { ...current.policy, allowedAids: [...new Set([...current.policy.allowedAids, peer])] } } });
+      const saved = await this.bindingAccess(aid, peer);
+      if (saved.ownerAid !== ownerAid || saved.target !== target || !saved.allowed || !saved.explicit) throw new MenuError("NOT_ALLOWED", "Owner、Agent 关联或联系人准入已变更，绑定授权未确认");
+      return { added: true };
+    });
+  }
+
+  async removeBindingAccess(aid: string, peer: string, ownerAid: string, target: string): Promise<void> {
+    await this.mutate(async () => {
+      const access = await this.bindingAccess(aid, peer);
+      if (access.ownerAid !== ownerAid || access.target !== target) throw new MenuError("NOT_ALLOWED", "Owner 或 Agent 关联与绑定确认不符");
+      if (!access.explicit) return;
+      const current = this.snapshot(aid, ownerAid);
+      await this.save(aid, ownerAid, target, { ...this.records, [aid]: { ownerAid, accessRevision: randomUUID(),
+        policy: { ...current.policy, allowedAids: current.policy.allowedAids.filter(item => item !== peer) } } });
+      const saved = await this.bindingAccess(aid, peer);
+      if (saved.ownerAid !== ownerAid || saved.target !== target || saved.explicit) throw new MenuError("NOT_ALLOWED", "Owner、Agent 关联或联系人准入已变更，撤销结果未确认");
+    });
+  }
+
   async requestChatAccess(aid: string, raw: Record<string, any>): Promise<void> {
     const peer = raw.from ?? raw.envelope?.from;
     if (typeof peer !== "string" || !this.directText(aid, raw, peer)) return;
