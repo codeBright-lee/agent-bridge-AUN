@@ -13,6 +13,10 @@ export interface AgentAbility {
   capabilities: string[];
   aids: string[];
   callable: boolean;
+  /** 本机插件声明的只读摘要，不代表 AUN 已发布或已获调用授权。 */
+  abilities?: Pick<PluginAbilityDefinition, "path" | "name" | "summary">[];
+  abilityStatus?: "known" | "unavailable" | "error";
+  abilityReason?: string;
 }
 
 export interface RequestManagement {

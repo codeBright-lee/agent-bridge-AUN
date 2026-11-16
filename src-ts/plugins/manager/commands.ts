@@ -1,6 +1,6 @@
 const commands = [
   ["/abhelp", "", "查看全部管理命令", "帮助"],
-  ["/ablist", "", "列出本机桌面 Agent ID、状态及绑定 AID", "桌面管理"],
+  ["/ablist", "[--json]", "表格列出本机桌面、可调用状态和声明能力；--json 返回完整能力摘要", "桌面管理"],
   ["/abstatus", "", "查看管理员与后台状态，不使用模型", "桌面管理"],
   ["/abcall", "<桌面ID> <消息正文>", "向指定本机桌面透传消息及附件", "桌面管理"],
   ["/abaid list", "", "查看本机身份与绑定", "身份管理"],
@@ -18,14 +18,17 @@ export function managerHelp(error?: string) {
     ...(error ? { error } : {}),
     instructions: [
       "通过 AUN 文本消息调用：将完整 command 作为消息正文发送给本管理 AID；/abcall 不是 AUN Ability 路径。",
-      "先发送 /ablist，从返回的 agents[].id 选择本机桌面，并确认 callable 为 true；桌面ID 不是 AID 或显示名。示例中的桌面是否可用以查询结果为准。",
+      "人阅读发送 /ablist 查看表格；Agent 先发送 /ablist --json，从 agents[].id 选择本机桌面，并确认 callable 为 true；桌面ID 不是 AID 或显示名。",
+      "按 agents[].abilities 的 path、name、summary 匹配任务。例如生图必须 abilityStatus 为 known 且含 agent/image/generate，视频需 agent/video/generate，文档需 agent/document/generate。chat、通用 task 或桌面名称不能代替具体能力声明。",
+      "abilityStatus=known 表示成功读取本机声明，abilities=[] 表示未声明；unavailable 表示未就绪，error 表示读取失败，字段缺失表示旧后台能力未知。声明不代表 AUN 已发布或已授权，也不保证底层账号、本次生成必定成功。",
       "任务格式：/abcall <桌面ID> <消息正文>。例如 /abcall workbuddy 请生成一张夕阳下海边灯塔的图片。正文不能为空，可包含换行，并可随消息携带附件。",
       "每次只发送一条命令，不要添加 Markdown 代码围栏或命令外的解释。先按用户意图选择桌面，再把任务正文放在 /abcall 后；管理层不会从普通自然语言中猜测目标或自动派发。",
       "桌面执行结果通过当前 Peer 的原话题回传，管理层不做模型总结。需要只读汇集消息时使用 /absessions today 或 /absessions last。",
       "发送 /abhelp 可再次获取这份完整帮助。未确认完成的写操作应先查询，不要自动重试。",
     ],
     examples: [
-      { description: "查询桌面ID和可调用状态", command: "/ablist" },
+      { description: "用表格查询桌面状态和声明的任务能力", command: "/ablist" },
+      { description: "Agent 获取完整能力摘要并匹配任务", command: "/ablist --json" },
       { description: "将图片生成任务交给 WorkBuddy", command: "/abcall workbuddy 请生成一张夕阳下海边灯塔的图片" },
       { description: "将自然语言任务交给豆包", command: "/abcall doubao 请用三句话解释什么是流式消息" },
       { description: "只读汇集 WorkBuddy 今日消息", command: "/absessions today workbuddy" },

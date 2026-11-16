@@ -738,7 +738,18 @@ export class PluginManager {
             ? Object.entries(bindings).filter(([aid, bound]) => /^[a-z0-9][a-z0-9_-]{2,63}\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(aid) && agentIds.has(bound) && bound === record.id).map(([aid]) => aid).sort()
             : [];
           const callable = Boolean(latest?.instance) && latestRecord.type === "agent" && latestRecord.id !== pluginId && latestRecord.status === "ready" && availability.available && !latestRecord.capabilities.includes("management") && (Array.isArray(config.allowedAgents) && (config.allowedAgents.length === 0 || config.allowedAgents.includes("*") || config.allowedAgents.includes(record.id)));
-          result.push({ id: latestRecord.id, displayName: latestRecord.displayName, status: latestRecord.status, ...availability, reason: !identitiesAvailable && !availability.reason ? "AUN 身份数据不可用" : availability.reason, capabilities: [...latestRecord.capabilities], aids, callable });
+          let catalog: Pick<AgentAbility, "abilities" | "abilityStatus" | "abilityReason"> = {};
+          if (pluginId === "manager") {
+            catalog = { abilities: [], abilityStatus: "unavailable", abilityReason: "插件未就绪" };
+            if (latest?.instance && latestRecord.status === "ready") {
+              try {
+                catalog = { abilities: this.abilityDefinitions(latest).map(({ path, name, summary }) => ({ path, name, summary })), abilityStatus: "known" };
+              } catch {
+                catalog = { abilities: [], abilityStatus: "error", abilityReason: "能力声明读取失败" };
+              }
+            }
+          }
+          result.push({ id: latestRecord.id, displayName: latestRecord.displayName, status: latestRecord.status, ...availability, reason: !identitiesAvailable && !availability.reason ? "AUN 身份数据不可用" : availability.reason, capabilities: [...latestRecord.capabilities], aids, callable, ...catalog });
         }
         await allowed();
         return result;

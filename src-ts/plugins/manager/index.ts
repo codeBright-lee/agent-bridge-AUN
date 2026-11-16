@@ -1,15 +1,32 @@
 import type { AgentRequest, AgentResponse } from "../../agent";
-import type { PluginContext, PluginHealth } from "../../plugin";
+import type { AgentAbility, PluginContext, PluginHealth } from "../../plugin";
 import { isDesktopAgent, isDesktopSessionCommand } from "../../desktop-agents";
 import { managerHelp } from "./commands";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.1-test.20261116.1", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.1-test.20261116.2", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
 const aidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/;
 const usage = JSON.stringify(managerHelp("不支持该命令或参数。请按以下格式和示例发送消息。"));
+
+function agentTable(agents: AgentAbility[]): string {
+  const cell = (value: string) => value.replaceAll("&", "&amp;").replaceAll("|", "&#124;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/[\r\n]+/g, " ");
+  const statuses = { discovered: "已发现", installed: "已安装", starting: "启动中", ready: "就绪", degraded: "降级", stopping: "停止中", failed: "失败", disabled: "已停用" };
+  const rows = agents.map(agent => {
+    const tasks = (agent.abilities ?? []).filter(ability => /^(agent\/(task|chat)\/run|agent\/(image|video|document)\/generate)$/.test(ability.path));
+    const other = (agent.abilities?.length ?? 0) - tasks.length;
+    const abilities = agent.abilityStatus === "known"
+      ? [...tasks.map(ability => ability.name), ...(other ? [`其他 ${other} 项`] : [])].join("、") || "未声明"
+      : agent.abilityReason || "能力未知";
+    return `| ${[agent.id, agent.displayName, statuses[agent.status], agent.callable ? "是" : "否", abilities, agent.aids.join("、") || "未绑定", agent.reason || "—"].map(cell).join(" | ")} |`;
+  });
+  return ["本机桌面 Agent", "", "| 桌面ID | 名称 | 状态 | 可调用 | 声明的任务能力 | 绑定 AID | 说明 |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows,
+    "", "表格展示主要任务能力；发送 /ablist --json 查看全部 abilities（path、name、summary）及 abilityStatus。",
+    "生图需同时满足 callable=true、abilityStatus=known 且声明 agent/image/generate；未声明或未知不能当成支持。",
+    "能力来自本机插件声明，不代表 AUN 已发布、已授权或本次一定成功；按用户偏好显式 /abcall <桌面ID> <任务>。"].join("\n");
+}
 
 export class ManagerPlugin {
   readonly manifest = managerManifest;
@@ -38,7 +55,10 @@ export class ManagerPlugin {
       const call = request.task.match(/^\/abcall[ \t]+([a-z][a-z0-9-]*)[ \t]([\s\S]+)$/);
       if (request.attachments?.length && !call) return { text: JSON.stringify(managerHelp("附件仅支持 /abcall <桌面ID> <消息正文> 透传。")) };
       if (text === "/abhelp") return { text: JSON.stringify(managerHelp()) };
-      if (text === "/ablist") return { text: JSON.stringify({ agents: (await management.listAgents()).filter(agent => isDesktopAgent(agent.id) && !agent.capabilities.includes("management")) }) };
+      if (text === "/ablist" || text === "/ablist --json") {
+        const agents = (await management.listAgents()).filter(agent => isDesktopAgent(agent.id) && !agent.capabilities.includes("management"));
+        return { text: text === "/ablist --json" ? JSON.stringify({ agents }) : agentTable(agents) };
+      }
       if (text === "/abstatus") return { text: `桌面 Agent 管理员：就绪\n后台版本：${this.context?.pluginVersion?.("core") ?? "未知"}\n管理 AID：${this.context?.config.aid || "未配置"}\n管理层不使用模型` };
       const checkTarget = async (id: string, callable = false) => {
         const targets = this.context?.config.allowedAgents as string[];

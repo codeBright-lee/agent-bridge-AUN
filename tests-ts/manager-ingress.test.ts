@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { createTaskAbility, createTaskAliases } from "../src-ts/plugins/agent-task-ability";
 import { PluginManager } from "../src-ts/plugin-manager";
 
 // 只验证普通授权行为，不构造攻击性输入。
@@ -11,9 +12,11 @@ test("真实管理员入口绕过通用总结和会话命令，透传附件且�
   const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
   const global = globalThis as any;
   try {
+    const task = createTaskAbility(async () => { throw Error("列目录不得执行能力处理器"); });
+    global.managerAbilities = [task, ...createTaskAliases(task, ["image"])];
     const fixtures = [
       ["aun", "channel", ["channel"], `module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.managerIngress=c.ingress},deactivate:async()=>{},health:async()=>({status:'ready',details:{bindings:{'desktop.agentid.cn':'hermes','manager.agentid.cn':'manager'}}})};`],
-      ["hermes", "agent", ["chat"], `module.exports={manifest:require('./plugin.json'),attachmentInput:true,activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async r=>{globalThis.managerDesktopRequest=r;if(r.task==='增量'){await r.onMessage?.('重复',{delta:true});await r.onMessage?.('重复',{delta:true});return {text:'重复重复尾部',sessionId:'桌面会话'}}await r.onMessage?.('中间');return {text:r.task,sessionId:'桌面会话',attachments:r.attachments}}};`],
+      ["hermes", "agent", ["chat"], `module.exports={manifest:require('./plugin.json'),attachmentInput:true,get abilities(){return globalThis.managerAbilities},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async r=>{globalThis.managerDesktopRequest=r;if(r.task==='增量'){await r.onMessage?.('重复',{delta:true});await r.onMessage?.('重复',{delta:true});return {text:'重复重复尾部',sessionId:'桌面会话'}}await r.onMessage?.('中间');return {text:r.task,sessionId:'桌面会话',attachments:r.attachments}}};`],
       ["manager", "agent", ["chat", "management"], `const {ManagerPlugin}=require(${JSON.stringify(resolve("dist/src-ts/plugins/manager"))});module.exports=new ManagerPlugin();`],
     ] as const;
     for (const [id, type, capabilities, code] of fixtures) {
@@ -41,6 +44,23 @@ test("真实管理员入口绕过通用总结和会话命令，透传附件且�
       assert.equal(global.managerDesktopRequest, undefined);
     }
     assert.equal(summaryCalls, 0);
+    const list = async () => JSON.parse((await send("/ablist --json")).replies[0]).agents[0];
+    const declared = await list();
+    assert.equal(declared.abilityStatus, "known");
+    assert.deepEqual(declared.abilities, global.managerAbilities.map(({ definition: { path, name, summary } }: any) => ({ path, name, summary })));
+    assert.equal(global.managerDesktopRequest, undefined);
+    global.managerAbilities = [];
+    assert.deepEqual((await list()).abilities, []);
+    assert.equal((await list()).abilityStatus, "known");
+    global.managerAbilities = [{}];
+    assert.equal((await list()).abilityStatus, "error");
+    assert.deepEqual((await list()).abilities, []);
+    await manager.stop("hermes");
+    assert.equal((await list()).abilityStatus, "unavailable");
+    assert.equal((await list()).callable, false);
+    await manager.start("hermes");
+    global.managerAbilities = [task, ...createTaskAliases(task, ["image"])];
+    assert.match((await send("/ablist")).replies[0], /hermes.*生成图片/);
     assert.deepEqual((await send('/abcall hermes 增量')).replies, ['重复', '重复', '尾部']);
     const attachments = [{ kind: "file", filename: "说明.txt", contentType: "text/plain", data: new Uint8Array([97]) }];
     const body = "原文\n  第二行  ";
@@ -51,11 +71,11 @@ test("真实管理员入口绕过通用总结和会话命令，透传附件且�
     assert.deepEqual(global.managerDesktopRequest.attachments, attachments);
     assert.equal(global.managerDesktopRequest.management, undefined);
     assert.ok(global.managerDesktopRequest.signal instanceof AbortSignal);
-    assert.deepEqual(JSON.parse((await send("/ablist")).replies[0]).agents.map((item: any) => item.id), ["hermes"]);
+    assert.deepEqual(JSON.parse((await send("/ablist --json")).replies[0]).agents.map((item: any) => item.id), ["hermes"]);
     await assert.rejects(manager.handle("manager", { task: "/ablist", management: {} as never }), /无效或已撤销/);
   } finally {
     for (const id of ["aun", "manager", "hermes"]) await manager.stop(id).catch(() => {});
     await manager.logs.flush(); await rm(root, { recursive: true, force: true });
-    delete global.managerIngress; delete global.managerDesktopRequest;
+    delete global.managerIngress; delete global.managerDesktopRequest; delete global.managerAbilities;
   }
 });

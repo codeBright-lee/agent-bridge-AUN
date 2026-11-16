@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RequestManagement, AgentAbility } from "../src-ts/plugin";
+import { createTaskAbility, createTaskAliases } from "../src-ts/plugins/agent-task-ability";
 import type { AgentRequest } from "../src-ts/agent";
 
 const row = (id: string, callable = true): AgentAbility => ({ id, displayName: id, status: "ready", available: true, reason: "", capabilities: ["chat"], aids: [`${id}.agentid.cn`], callable });
@@ -26,7 +27,7 @@ test("管理员无需模型即可启动，帮助完整且列表仅含本机桌�
   const help = JSON.parse((await handle("/abhelp")).text);
   for (const command of ["/abhelp", "/ablist", "/abstatus", "/abcall", "/abaid list", "/abaid create", "/abaid bind", "/absessions list", "/absessions show", "/absessions native-list", "/absessions native-show", "/absessions today", "/absessions last"]) assert.ok(help.commands.some((entry: any) => entry.command === command), command);
   assert.ok(!help.commands.some((entry: any) => entry.command === "/model"));
-  assert.deepEqual(JSON.parse((await handle("/ablist")).text).agents.map((item: any) => item.id), ["workbuddy", "hermes"]);
+  assert.deepEqual(JSON.parse((await handle("/ablist --json")).text).agents.map((item: any) => item.id), ["workbuddy", "hermes"]);
   assert.match((await handle("/abstatus")).text, /不使用模型/);
   for (const task of ["今天工作总结", "/sessions summary --from abc", "/model"]) assert.match((await handle(task)).text, /abhelp/);
 });
@@ -87,4 +88,38 @@ test("管理员会话查询仅接受无模型白名单语法", async () => {
   const before = calls.length;
   for (const task of ["/absessions today --summary", "/absessions summary --from abcdef123456.1", "/absessions list codex-cli", "/absessions last 25h", "/absessions list\n/abcall workbuddy 任务"]) assert.match((await handle(task)).text, /不支持|用法/);
   assert.equal(calls.length, before);
+});
+
+
+test("桌面列表默认表格且 JSON 提供真实能力，不从 chat 猜测生图", async () => {
+  const task = createTaskAbility(async () => { throw Error("列目录不得执行任务"); });
+  const abilities = [task, ...createTaskAliases(task, ["image", "document"])].map(({ definition: { path, name, summary } }) => ({ path, name, summary }));
+  const agents: AgentAbility[] = [
+    { ...row("workbuddy"), abilityStatus: "known", abilities },
+    { ...row("hermes"), abilityStatus: "known", abilities: [] },
+    { ...row("doubao", false), status: "failed" as const, abilityStatus: "unavailable", abilityReason: "插件未就绪", abilities: [] },
+    { ...row("qwenwork"), abilityStatus: "error", abilityReason: "能力声明读取失败", abilities: [] },
+  ];
+  const { handle } = await setup({ listAgents: async () => agents });
+  const table = (await handle("/ablist")).text;
+  assert.match(table, /\| 桌面ID \|/);
+  assert.match(table, /workbuddy.*生成图片/);
+  assert.match(table, /hermes.*未声明/);
+  assert.match(table, /doubao.*未就绪/);
+  assert.match(table, /qwenwork.*读取失败/);
+  assert.match(table, /agent\/image\/generate/);
+  assert.match(table, /\/ablist --json/);
+  assert.deepEqual(JSON.parse((await handle("/ablist --json")).text).agents, agents);
+  assert.match((await handle("/ablist --yaml")).text, /abhelp/);
+  const help = JSON.parse((await handle("/abhelp")).text);
+  assert.match(help.instructions.join("\n"), /agent\/image\/generate/);
+  assert.ok(help.examples.some((entry: any) => entry.command === "/ablist --json"));
+});
+
+test("旧后台缺少能力字段时明确显示未知，表格单元格支持正常换行和竖线", async () => {
+  const { handle } = await setup({ listAgents: async () => [{ ...row("hermes"), displayName: "桌面 | 测试\n第二行" }] });
+  const table = (await handle("/ablist")).text;
+  assert.match(table, /能力未知/);
+  assert.ok(!table.includes("测试\n第二行"));
+  assert.ok(!table.includes("桌面 | 测试"));
 });

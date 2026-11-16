@@ -1,6 +1,6 @@
 # 桌面 Agent 管理员
 
-`agent-bridge-manager` 是 `mu-agent-daemon >=1.0.88` 的无模型管理插件，插件 ID 为 `manager`。原 `agent-bridge-pa` 继续作为“AI管家”运行，互不替代。
+`agent-bridge-manager` 是 `mu-agent-daemon >=1.0.92` 的无模型管理插件，插件 ID 为 `manager`。原 `agent-bridge-pa` 继续作为“AI管家”运行，互不替代。
 
 在 ABWeb 安装管理员。首次配置在本机 PowerShell 调用已有管理 API（将示例 Peer 换成自己的具体 AID）：
 
@@ -12,12 +12,13 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:26107/api/plugins/manager/s
 
 `allowedPeers` 必须是具体操作者 AID，不能为空或 `*`；`allowedAgents` 留空允许全部已支持本机桌面，填写后只允许指定桌面。通过已有 AUN 管理页面创建独立 AID 并绑定 `manager`。未配置来源时健康为降级，不能使用管理能力。
 
-发送 `/abhelp` 获取完整 JSON 命令清单。`/ablist` 列出本机已安装桌面插件 ID、状态及 AID，包含未就绪和未绑定项；不列 CLI、其他管理插件或跨机 Provider。第一版支持 WorkBuddy、千问办公、豆包、ChatGPT、DSH、DSH Chrome、ZCode、Hermes。
+发送 `/abhelp` 获取完整 JSON 命令清单。`/ablist` 默认用表格列出本机已安装桌面插件 ID、状态、可调用性、主要任务能力及 AID；`/ablist --json` 返回全部能力摘要，包含未就绪和未绑定项；不列 CLI、其他管理插件或跨机 Provider。第一版支持 WorkBuddy、千问办公、豆包、ChatGPT、DSH、DSH Chrome、ZCode、Hermes。
 
-devproj 等 Agent 通过 AUN 文本消息使用这个入口：先向管理 AID 发送 `/abhelp`，解析 `instructions`、`examples` 和 `commands`，再发送 `/ablist`，从 `agents[].id` 选择 `callable: true` 的本机桌面。把完整命令直接作为消息正文发送；不要把 `/abcall` 当成 Ability 路径，也不要直接发送“找下面的 Agent 生成图片”等自然语言来代替命令。示例中的桌面是否可用以 `/ablist` 为准，生成结果以桌面实际输出为准。
+devproj 等 Agent 通过 AUN 文本消息使用这个入口：先向管理 AID 发送 `/abhelp`，解析 `instructions`、`examples` 和 `commands`，再发送 `/ablist --json`，从 `agents[].id` 选择 `callable: true` 的本机桌面，并用 `abilities[].path` 匹配任务。把完整命令直接作为消息正文发送；不要把 `/abcall` 当成 Ability 路径，也不要直接发送“找下面的 Agent 生成图片”等自然语言来代替命令。示例中的桌面是否可用以 `/ablist` 为准，生成结果以桌面实际输出为准。
 
 ```text
 /ablist
+/ablist --json
 /abcall workbuddy 请生成一张夕阳下海边灯塔的图片
 /abcall doubao 请用三句话解释什么是流式消息
 /abcall workbuddy 请返回这份附件的内容
@@ -29,6 +30,10 @@ devproj 等 Agent 通过 AUN 文本消息使用这个入口：先向管理 AID �
 /absessions today workbuddy
 /abstatus
 ```
+
+能力目录来自本机已加载桌面插件的真实声明，不执行模型或 Ability 处理器。`abilities[]` 含 `path`、`name`、`summary`；`abilityStatus=known` 表示读取成功，空数组表示未声明；`unavailable` 表示未就绪，`error` 表示读取失败，后两者由 `abilityReason` 说明。旧后台没有这些字段时按能力未知处理。表格展示任务、聊天、图片、视频和文档入口，其他能力数量在表格中提示，完整摘要用 JSON 查询。
+
+例如生图仅选择 `callable: true`、`abilityStatus: "known"` 且 `abilities` 包含 `path: "agent/image/generate"` 的桌面；视频和文档分别匹配 `agent/video/generate`、`agent/document/generate`。不能从 `chat`、`agent/task/run` 或桌面名称推断具体生成能力。多个桌面符合时按用户偏好显式选择，不自动排名。能力声明不代表该桌面 AID 已发布 AUN Ability 或调用者已获远端授权，也不能保证账号额度和本次生成成功；仍用 `/abcall <桌面ID> <消息正文>` 中继任务。
 
 `/abcall <桌面ID> <消息正文>` 可携带图片和文件，分隔符后正文保持原样，结果和附件直接回传到当前 Peer 原话题。管理层不选择模型、改写任务或总结结果；目标桌面自身可以使用模型。普通正文、缺少参数、不支持的命令或单独附件返回与 `/abhelp` 相同的完整 JSON 帮助，另带 `error` 说明原因；不会猜测目标或执行任务。`examples[].command` 是可直接发送的完整例子，`commands[].args` 是参数格式说明。现有桌面不支持某种附件或会话操作时会明确失败，不降级丢弃。
 
