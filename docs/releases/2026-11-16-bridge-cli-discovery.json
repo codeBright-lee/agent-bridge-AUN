@@ -1,0 +1,1098 @@
+{
+  "sourceCommit": "eab60f7008a83cd0e04ab593dd779cc746d3e35c",
+  "branch": "main",
+  "scope": "通过 /abhelp 和 /ablist 发现，统一用 /abcall 指定桌面；不公开注册 bridge Ability",
+  "packages": [
+    {
+      "name": "mu-agent-daemon",
+      "previousVersion": "1.0.89",
+      "version": "1.0.95",
+      "filename": "mu-agent-daemon-1.0.95.tgz",
+      "integrity": "sha512-eL4YZ1DSSmUmr8YmzzoitrR0u94+98hhIYxAMnPuTs1wF7+rXWQoEQDru4buOuaXENvhf1cgY0CwoGkZhVOOEA==",
+      "fileCount": 529,
+      "recentTag": "mu-agent-daemon@1.0.88"
+    },
+    {
+      "name": "agent-bridge-manager",
+      "previousVersion": "1.0.0",
+      "version": "1.0.2",
+      "filename": "agent-bridge-manager-1.0.2.tgz",
+      "integrity": "sha512-w8F6MXpxtLb6SaU3nXlr5XIx0VTnRWYDjniMq92mVDYhiB2PkiC678SgMVPpFASVM5pZw71WUPbpFGJmjUqg9A==",
+      "fileCount": 10,
+      "recentTag": "agent-bridge-manager@1.0.0"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "previousVersion": "1.0.68",
+      "version": "1.0.70",
+      "filename": "agent-bridge-aun-1.0.70.tgz",
+      "integrity": "sha512-HsxaC2PO0F2oSFeleJqY+tSRxotZYTiV1QkdCwqWNFgn6A32/YYKzpsbzerDe+tAQ0e9V5qNzdXHxbxx4OGBVQ==",
+      "fileCount": 41,
+      "recentTag": "agent-bridge-aun@1.0.68"
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "previousVersion": "1.0.52",
+      "version": "1.0.53",
+      "filename": "agent-bridge-doubao-1.0.53.tgz",
+      "integrity": "sha512-F3wBQS4Yc/hNgUWx5680FvCqOBqI1BXqnxO1tmDOS7EBPB7yhNWvf2KSQ9oVmieFRs+NGEnXSjgJ9zkg/EAtDQ==",
+      "fileCount": 251,
+      "recentTag": "agent-bridge-doubao@1.0.52"
+    }
+  ],
+  "artifactDifferences": [
+    {
+      "name": "mu-agent-daemon",
+      "previousRegistry": "1.0.89",
+      "newVersion": "1.0.95",
+      "previousIntegrity": "sha512-1Zsy2erR5x88qk7OA12BB8qI4K3h+OQNpmOpPGIKsTYkPt2oDlu9Aw2r0xrribTWydy2Mo6HKnjoDOhArP/24Q==",
+      "recentTag": "mu-agent-daemon@1.0.88",
+      "tagSourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379",
+      "changed": [
+        "dist/src-ts/control-server.js",
+        "dist/src-ts/plugin-manager.js",
+        "dist/src-ts/plugins/aun/index.js",
+        "dist/src-ts/plugins/doubao/cdp-client.js",
+        "dist/src-ts/plugins/doubao/index.js",
+        "dist/src-ts/plugins/doubao/native-task.js",
+        "dist/src-ts/plugins/doubao/session-history.js",
+        "dist/src-ts/plugins/dsh-chrome/index.js",
+        "dist/src-ts/plugins/dsh/cdp-client.js",
+        "dist/src-ts/plugins/dsh/index.js",
+        "dist/src-ts/plugins/manager/commands.js",
+        "dist/src-ts/plugins/manager/index.js",
+        "dist/src-ts/plugins/qwenwork/openai-adapter.js",
+        "dist/tests-ts/aun-create-ownership.test.js",
+        "dist/tests-ts/aun-plugin.test.js",
+        "dist/tests-ts/control-server.test.js",
+        "dist/tests-ts/doubao-history.test.js",
+        "dist/tests-ts/doubao-native-task.test.js",
+        "dist/tests-ts/dsh-cdp.test.js",
+        "dist/tests-ts/manager-ingress.test.js",
+        "dist/tests-ts/manager.test.js",
+        "dist/tests-ts/plugin-manager.test.js",
+        "dist/tests-ts/plugin-upgrade-deadline.test.js",
+        "dist/tests-ts/qwenwork-sse.test.js",
+        "package.json",
+        "plugins/aun/dist/src-ts/plugins/aun/index.js",
+        "plugins/aun/package.json",
+        "plugins/aun/plugin.json",
+        "plugins/doubao/dist/src-ts/plugins/doubao/cdp-client.js",
+        "plugins/doubao/dist/src-ts/plugins/doubao/index.js",
+        "plugins/doubao/dist/src-ts/plugins/doubao/native-task.js",
+        "plugins/doubao/dist/src-ts/plugins/doubao/session-history.js",
+        "plugins/doubao/package.json",
+        "plugins/doubao/plugin.json",
+        "plugins/dsh-chrome/dist/src-ts/plugins/dsh-chrome/index.js",
+        "plugins/dsh-chrome/dist/src-ts/plugins/dsh/cdp-client.js",
+        "plugins/dsh-chrome/dist/src-ts/plugins/dsh/index.js",
+        "plugins/dsh-chrome/dist/src-ts/plugins/qwenwork/openai-adapter.js",
+        "plugins/dsh-chrome/package.json",
+        "plugins/dsh-chrome/plugin.json",
+        "plugins/dsh/dist/src-ts/plugins/dsh/cdp-client.js",
+        "plugins/dsh/dist/src-ts/plugins/dsh/index.js",
+        "plugins/dsh/dist/src-ts/plugins/qwenwork/openai-adapter.js",
+        "plugins/dsh/package.json",
+        "plugins/dsh/plugin.json",
+        "plugins/manager/dist/src-ts/plugins/manager/commands.js",
+        "plugins/manager/dist/src-ts/plugins/manager/index.js",
+        "plugins/manager/package.json",
+        "plugins/manager/plugin.json",
+        "plugins/qwenwork/dist/src-ts/plugins/qwenwork/openai-adapter.js"
+      ],
+      "added": [
+        "dist/src-ts/plugins/dsh/native-question.js",
+        "dist/src-ts/plugins/manager/abilities.js",
+        "dist/tests-ts/dsh-native-question.test.js",
+        "plugins/dsh-chrome/dist/src-ts/plugins/dsh/native-question.js",
+        "plugins/dsh/dist/src-ts/plugins/dsh/native-question.js",
+        "plugins/manager/dist/src-ts/plugins/manager/abilities.js"
+      ],
+      "removed": []
+    },
+    {
+      "name": "agent-bridge-manager",
+      "previousRegistry": "1.0.0",
+      "newVersion": "1.0.2",
+      "previousIntegrity": "sha512-UgnqlVo9rk/NmIZjSDVDnvvREV9C+vX1YFHBPJ9lzn2JtmVhb+tn3j3buxZadjP0Qn+J6CM0D+LW1Dy3rC9pYg==",
+      "recentTag": "agent-bridge-manager@1.0.0",
+      "tagSourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379",
+      "changed": [
+        "README.md",
+        "dist/src-ts/plugins/manager/commands.js",
+        "dist/src-ts/plugins/manager/index.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "added": [
+        "dist/src-ts/plugins/manager/abilities.js"
+      ],
+      "removed": []
+    },
+    {
+      "name": "agent-bridge-aun",
+      "previousRegistry": "1.0.68",
+      "newVersion": "1.0.70",
+      "previousIntegrity": "sha512-TBmHICU0LqxM0CyFscNHOwQRBQE7zHXk5ShFPA7nVqJZISAGVT/k5bBBBqmppU8uXMBKkIk35/348DhPTz20bA==",
+      "recentTag": "agent-bridge-aun@1.0.68",
+      "tagSourceCommit": "0448dfbb0809ecc0473df756e01c190cae2ea379",
+      "changed": [
+        "README.md",
+        "dist/src-ts/plugins/aun/index.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "added": [],
+      "removed": []
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "previousRegistry": "1.0.52",
+      "newVersion": "1.0.53",
+      "previousIntegrity": "sha512-Tqkxpo+h3o1NBEQQ6TaBE5VSFZfgHw5wSK4slp2rQ7h5Q7xYBHnT2nLmoWo5YmNjMfFuTVzuaHbacjHWcCjzKg==",
+      "recentTag": "agent-bridge-doubao@1.0.52",
+      "tagSourceCommit": "56ec14099a2793a324d8d5f4793168d8fe1e7171",
+      "changed": [
+        "dist/src-ts/plugins/doubao/cdp-client.js",
+        "dist/src-ts/plugins/doubao/index.js",
+        "dist/src-ts/plugins/doubao/native-task.js",
+        "dist/src-ts/plugins/doubao/session-history.js",
+        "package.json",
+        "plugin.json"
+      ],
+      "added": [],
+      "removed": []
+    }
+  ],
+  "local": {
+    "full": {
+      "total": 1963,
+      "passed": 1955,
+      "failed": 0,
+      "skipped": 8,
+      "skipReason": "Linux 不适用的 Windows 平台验证"
+    },
+    "special": {
+      "total": 672,
+      "passed": 672,
+      "failed": 0
+    },
+    "regressionBeforeFix": "真实 ControlServer 回归复现旧实现保留两条旧绑定；原实现失败，修复后 AUN 插件 73/73 通过",
+    "buildPackages": true,
+    "fourPackagePreflight": true,
+    "packDryRun": true,
+    "isolatedTarballInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "stream": {
+    "peer": "devproj.agentid.cn",
+    "bridge": "bridge246.agentid.cn",
+    "startedAt": "2026-11-16T10:49:11.959Z",
+    "checks": [
+      {
+        "label": "豆包长文本流式回传",
+        "command": "/abcall doubao --ability agent/chat/run 请写一篇约1500字的中文短文，分成15段，介绍灯塔如何帮助海上船只导航。不要调用工具，不要省略内容。最后单独一行写 STREAM_END_6159a328。",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "sentAt": 1794826152939,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 37795
+      }
+    ],
+    "replies": [
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 59,
+        "messageId": "m-ec915d2bdf0149d892a6f9e8504efbec",
+        "attachmentCount": 0,
+        "at": 1794826161707
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 85,
+        "messageId": "m-6db5ed6decab43d7987abd77d633d3ed",
+        "attachmentCount": 0,
+        "at": 1794826162747
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 76,
+        "messageId": "m-617d12d8ada0462dba4ff7d8b4d410ab",
+        "attachmentCount": 0,
+        "at": 1794826163778
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 74,
+        "messageId": "m-1d91a92e33a143508ff27320356c4298",
+        "attachmentCount": 0,
+        "at": 1794826164809
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 85,
+        "messageId": "m-ff6259ff54f74b198a0c6ac4c3f8d868",
+        "attachmentCount": 0,
+        "at": 1794826165850
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 57,
+        "messageId": "m-91e4dfb602954f9a8e18251750cc4b85",
+        "attachmentCount": 0,
+        "at": 1794826166911
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 71,
+        "messageId": "m-a62fe9386b8a4ed6a62745c00d9eaddc",
+        "attachmentCount": 0,
+        "at": 1794826168002
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 51,
+        "messageId": "m-78db8fdd09284f65ac0cf224a6c04cf5",
+        "attachmentCount": 0,
+        "at": 1794826169039
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 48,
+        "messageId": "m-30c67b3cb082489e98e3e98f7fc483bd",
+        "attachmentCount": 0,
+        "at": 1794826170071
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 69,
+        "messageId": "m-7b55322bfec744c2b68ff67c4ef661d3",
+        "attachmentCount": 0,
+        "at": 1794826171108
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 66,
+        "messageId": "m-1036b064b6f9424ca50478a3911a9d4c",
+        "attachmentCount": 0,
+        "at": 1794826172131
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 60,
+        "messageId": "m-4c0077c0070e47068d75395fe2d2cc85",
+        "attachmentCount": 0,
+        "at": 1794826173163
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 75,
+        "messageId": "m-33fa431b2de64305aad17572e5fc68c4",
+        "attachmentCount": 0,
+        "at": 1794826174195
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 53,
+        "messageId": "m-1f9d7fe827fd4d58860507061a3528c5",
+        "attachmentCount": 0,
+        "at": 1794826175223
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 51,
+        "messageId": "m-b01d8115e857443a80e95f6e1862fe68",
+        "attachmentCount": 0,
+        "at": 1794826176256
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 68,
+        "messageId": "m-6b6544bdf6bf41069be5f7f7758910a3",
+        "attachmentCount": 0,
+        "at": 1794826177296
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 56,
+        "messageId": "m-c6e3018f6d5b4770a7c07d675db515cf",
+        "attachmentCount": 0,
+        "at": 1794826178326
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 52,
+        "messageId": "m-6856f51d0d4c427facf6b8d3a06ca5f2",
+        "attachmentCount": 0,
+        "at": 1794826179351
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 40,
+        "messageId": "m-854e9a2e7e8d483ab8f14a363bc19f64",
+        "attachmentCount": 0,
+        "at": 1794826180393
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 83,
+        "messageId": "m-bd43871d009d4a36b6b694883aab6ca7",
+        "attachmentCount": 0,
+        "at": 1794826181424
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 58,
+        "messageId": "m-32e269dc896446f9906088e628832678",
+        "attachmentCount": 0,
+        "at": 1794826182453
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 61,
+        "messageId": "m-dcae01816e574155bcfb8165ebccf84a",
+        "attachmentCount": 0,
+        "at": 1794826183483
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 72,
+        "messageId": "m-2da37243d2ce40979e083d810ed4e5f6",
+        "attachmentCount": 0,
+        "at": 1794826184510
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 69,
+        "messageId": "m-2726c07818ed410081e4897ad8518200",
+        "attachmentCount": 0,
+        "at": 1794826185542
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 60,
+        "messageId": "m-593b04cd7d6c45498945bfb2d2545c63",
+        "attachmentCount": 0,
+        "at": 1794826186571
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 106,
+        "messageId": "m-af3f382324c94f0b9ec69473f80c2e29",
+        "attachmentCount": 0,
+        "at": 1794826187611
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 59,
+        "messageId": "m-cee960848c7d444a92e729dbffa10700",
+        "attachmentCount": 0,
+        "at": 1794826188659
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 39,
+        "messageId": "m-3c2fda9031e4463889a83b0ba465bd27",
+        "attachmentCount": 0,
+        "at": 1794826189695
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-c082f2cf-fdc1-4cac-a066-417a8bc44e56",
+        "encrypted": true,
+        "type": "text",
+        "chars": 73,
+        "messageId": "m-4a3c4cdc6d664ecabbb8ef11c1a2cb70",
+        "attachmentCount": 0,
+        "at": 1794826190734
+      }
+    ],
+    "stream": {
+      "textUpdates": 29,
+      "firstChars": 59,
+      "lastChars": 73,
+      "elapsedMs": 29027
+    },
+    "modelAutomaticSelectionVerified": false,
+    "ok": true,
+    "finishedAt": "2026-11-16T10:49:50.759Z"
+  },
+  "profile": {
+    "aid": "bridge246.agentid.cn",
+    "verified": true,
+    "protectedFieldsPreserved": true,
+    "sha256": "bf2757fc0354facbd61b0071be4e5c6772b436e20c98a9ccf2a27953ce15d6e9"
+  },
+  "machine": "molian@192.168.31.246",
+  "core": {
+    "sourceCommit": "eab60f7008a83cd0e04ab593dd779cc746d3e35c",
+    "startedAt": "2026-11-16T10:39:06.587Z",
+    "events": [
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.94",
+          "latestVersion": "1.0.95"
+        }
+      },
+      {
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.94"
+        }
+      },
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.94",
+          "latestVersion": "1.0.95"
+        }
+      },
+      {
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.95"
+        }
+      }
+    ],
+    "rollbackVerified": true,
+    "core": {
+      "version": "1.0.95",
+      "files": 529
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true,
+    "finishedAt": "2026-11-16T10:41:05.690Z"
+  },
+  "plugins": {
+    "sourceCommit": "eab60f7008a83cd0e04ab593dd779cc746d3e35c",
+    "startedAt": "2026-11-16T10:41:13.225Z",
+    "events": [],
+    "plugins": [
+      {
+        "id": "manager",
+        "version": "1.0.2",
+        "status": "ready",
+        "files": 10
+      },
+      {
+        "id": "aun",
+        "version": "1.0.70",
+        "status": "ready",
+        "files": 41
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53",
+        "status": "ready",
+        "files": 251
+      }
+    ],
+    "allowedPeers": [
+      "lihui7.agentid.cn",
+      "devproj.agentid.cn"
+    ],
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true,
+    "finishedAt": "2026-11-16T10:41:27.140Z"
+  },
+  "running": {
+    "checks": [
+      {
+        "name": "mu-agent-daemon",
+        "version": "1.0.95",
+        "files": 529,
+        "hashesVerified": true
+      },
+      {
+        "name": "agent-bridge-manager",
+        "version": "1.0.2",
+        "files": 10,
+        "hashesVerified": true
+      },
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.70",
+        "files": 41,
+        "hashesVerified": true
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.53",
+        "files": 251,
+        "hashesVerified": true
+      }
+    ],
+    "otherPluginVersionsPreserved": true,
+    "originalDoubaoBindingRestored": true,
+    "bridgeAbilityNotPublished": true,
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "ok": true
+  },
+  "peer": {
+    "peer": "devproj.agentid.cn",
+    "bridge": "bridge246.agentid.cn",
+    "startedAt": "2026-11-16T10:42:42.269Z",
+    "finishedAt": "2026-11-16T10:43:51.548Z",
+    "checks": [
+      {
+        "label": "版本状态",
+        "command": "/abstatus",
+        "thread": "manager-help-6a544711-91a8-442b-99f5-3abae49239c1",
+        "sentAt": 1794825763150,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2282
+      },
+      {
+        "label": "能力选择帮助",
+        "command": "/abhelp",
+        "thread": "manager-help-26f28d07-87e2-4ba3-ab0e-41c51e942a2e",
+        "sentAt": 1794825765433,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2596
+      },
+      {
+        "label": "人类表格目录",
+        "command": "/ablist",
+        "thread": "manager-help-2a59b341-0b9e-411c-949f-cf3778f009cc",
+        "sentAt": 1794825768029,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2400
+      },
+      {
+        "label": "完整能力 JSON",
+        "command": "/ablist --json",
+        "thread": "manager-help-d0c9543c-730c-43ac-8377-363ee702ceca",
+        "sentAt": 1794825770429,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2440
+      },
+      {
+        "label": "无能力拒绝",
+        "command": "/abcall hermes   --ability agent/image/generate 请画灯塔",
+        "thread": "manager-help-61e55bb2-8ea9-42c7-8049-e52150ca3a96",
+        "sentAt": 1794825772871,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 4689
+      },
+      {
+        "label": "自然语言返回完整帮助",
+        "command": "请让下面的桌面生成图片",
+        "thread": "manager-help-9443b43e-2d94-4974-ac28-71c77f0968e7",
+        "sentAt": 1794825777560,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2411
+      },
+      {
+        "label": "查询原桌面身份",
+        "command": "/abaid list",
+        "thread": "manager-help-f3e654e7-ac0f-4aa9-95f8-128cd1303720",
+        "sentAt": 1794825779971,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 245
+      },
+      {
+        "label": "清理首轮测试多余绑定",
+        "command": "/abaid bind dbao_bridge_owner.agentid.cn doubao --replace",
+        "thread": "manager-help-27c33349-ef12-482c-8427-bb30ba1b74dc",
+        "sentAt": 1794825780216,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2395
+      },
+      {
+        "label": "管理员自动批准新归属",
+        "command": "/abaid create bridge246-verify-1116-v2.agentid.cn --owner bridge246.agentid.cn",
+        "thread": "manager-help-67c0c90d-a14a-45a8-84bd-0caddeb1b8f8",
+        "sentAt": 1794825782611,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 5621
+      },
+      {
+        "label": "桌面身份关联",
+        "command": "/abaid bind bridge246-verify-1116-v2.agentid.cn doubao --replace",
+        "thread": "manager-help-78ab7f4e-c3d2-4990-bfe5-5437af38b8a2",
+        "sentAt": 1794825788232,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2381
+      },
+      {
+        "label": "回读测试身份绑定",
+        "command": "/abaid list",
+        "thread": "manager-help-ba8709b0-5f66-413f-b7ab-a94795bf31ff",
+        "sentAt": 1794825790613,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 314
+      },
+      {
+        "label": "恢复原豆包身份",
+        "command": "/abaid bind dbao_bridge_owner.agentid.cn doubao --replace",
+        "thread": "manager-help-4b352ef3-2680-4675-aace-ccfd4da889ce",
+        "sentAt": 1794825790927,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 2707
+      },
+      {
+        "label": "回读已恢复绑定",
+        "command": "/abaid list",
+        "thread": "manager-help-fe0dfc26-f0df-466a-b04a-07056d056667",
+        "sentAt": 1794825793634,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 262
+      },
+      {
+        "label": "豆包指定聊天",
+        "command": "/abcall doubao --ability agent/chat/run 请只回复 BRIDGE_CLI_dd9fc816，不要调用工具。",
+        "thread": "manager-help-3b3f390f-36f6-4579-8775-eb7a7e142b68",
+        "sentAt": 1794825793896,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 8562
+      },
+      {
+        "label": "指定豆包生图实际回传",
+        "command": "/abcall doubao --ability agent/image/generate 请生成一张简单图片：纯白背景，中央一个绿色正方形，没有文字。请直接生成图片。",
+        "thread": "manager-help-d30c3a3d-76b2-4ee1-83ce-2028b6fa83fd",
+        "sentAt": 1794825802458,
+        "delivery": "delivered",
+        "ok": true,
+        "elapsedMs": 28385
+      }
+    ],
+    "replies": [
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-6a544711-91a8-442b-99f5-3abae49239c1",
+        "encrypted": true,
+        "type": "text",
+        "chars": 47,
+        "messageId": "m-f420557a996f4f68a82c0a45fb6357a0",
+        "attachmentCount": 0,
+        "at": 1794825765432
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-26f28d07-87e2-4ba3-ab0e-41c51e942a2e",
+        "encrypted": true,
+        "type": "text",
+        "chars": 15662,
+        "messageId": "m-a36c27b2a90d4de9bd4ed166ef1af091",
+        "attachmentCount": 0,
+        "at": 1794825768029
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-2a59b341-0b9e-411c-949f-cf3778f009cc",
+        "encrypted": true,
+        "type": "text",
+        "chars": 1054,
+        "messageId": "m-2a807134fa724941ac3bab5b7a78496b",
+        "attachmentCount": 0,
+        "at": 1794825770429
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-d0c9543c-730c-43ac-8377-363ee702ceca",
+        "encrypted": true,
+        "type": "text",
+        "chars": 11427,
+        "messageId": "m-2aa097b787b94f7f9c5848a705e427c3",
+        "attachmentCount": 0,
+        "at": 1794825772869
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-61e55bb2-8ea9-42c7-8049-e52150ca3a96",
+        "encrypted": true,
+        "type": "text",
+        "chars": 15721,
+        "messageId": "m-eacc89a9e1b847f3b5debc7b5bdad7f6",
+        "attachmentCount": 0,
+        "at": 1794825777560
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-9443b43e-2d94-4974-ac28-71c77f0968e7",
+        "encrypted": true,
+        "type": "text",
+        "chars": 15697,
+        "messageId": "m-9ff5c11168c841b89e14293c6f759890",
+        "attachmentCount": 0,
+        "at": 1794825779971
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-f3e654e7-ac0f-4aa9-95f8-128cd1303720",
+        "encrypted": true,
+        "type": "text",
+        "chars": 856,
+        "messageId": "m-bb2c5b742a7242d4813dde85ad2e2272",
+        "attachmentCount": 0,
+        "at": 1794825780216
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-27c33349-ef12-482c-8427-bb30ba1b74dc",
+        "encrypted": true,
+        "type": "text",
+        "chars": 107,
+        "messageId": "m-b6bfb35820264a34ac2f8772140d46e8",
+        "attachmentCount": 0,
+        "at": 1794825782611
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-67c0c90d-a14a-45a8-84bd-0caddeb1b8f8",
+        "encrypted": true,
+        "type": "text",
+        "chars": 117,
+        "messageId": "m-05e0a88c40254261918c530dc00b8e7a",
+        "attachmentCount": 0,
+        "at": 1794825788232
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-78ab7f4e-c3d2-4990-bfe5-5437af38b8a2",
+        "encrypted": true,
+        "type": "text",
+        "chars": 110,
+        "messageId": "m-80cbf46ffb4a421687cd16a005afb1c4",
+        "attachmentCount": 0,
+        "at": 1794825790612
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-ba8709b0-5f66-413f-b7ab-a94795bf31ff",
+        "encrypted": true,
+        "type": "text",
+        "chars": 857,
+        "messageId": "m-b0d265f9b0804cefb8e1bbe492208137",
+        "attachmentCount": 0,
+        "at": 1794825790927
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-4b352ef3-2680-4675-aace-ccfd4da889ce",
+        "encrypted": true,
+        "type": "text",
+        "chars": 110,
+        "messageId": "m-446a1b7f6aff45d69c3af8dca7925296",
+        "attachmentCount": 0,
+        "at": 1794825793634
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-fe0dfc26-f0df-466a-b04a-07056d056667",
+        "encrypted": true,
+        "type": "text",
+        "chars": 850,
+        "messageId": "m-fa29fd8c63a1495cac8381c41315abd1",
+        "attachmentCount": 0,
+        "at": 1794825793896
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-3b3f390f-36f6-4579-8775-eb7a7e142b68",
+        "encrypted": true,
+        "type": "text",
+        "chars": 19,
+        "messageId": "m-32e27ad349c740e3a174a2c88eee6346",
+        "attachmentCount": 0,
+        "at": 1794825802458
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-d30c3a3d-76b2-4ee1-83ce-2028b6fa83fd",
+        "encrypted": true,
+        "type": "text",
+        "chars": 21,
+        "messageId": "m-8747f50c490d45ecbf252a4e20d8c15e",
+        "attachmentCount": 0,
+        "at": 1794825828239
+      },
+      {
+        "from": "bridge246.agentid.cn",
+        "to": "devproj.agentid.cn",
+        "thread": "manager-help-d30c3a3d-76b2-4ee1-83ce-2028b6fa83fd",
+        "encrypted": true,
+        "type": "image",
+        "chars": 0,
+        "messageId": "m-acf1dccbe10a4b2bb74632b43c7e2e36",
+        "refMessageId": "m-a24fee016fb24d29a4e56710ce702262",
+        "attachmentCount": 1,
+        "at": 1794825830843
+      }
+    ],
+    "imageCandidates": [
+      "qwenwork",
+      "workbuddy",
+      "zcode",
+      "doubao"
+    ],
+    "jsonBytes": 19171,
+    "createdIdentity": {
+      "aid": "bridge246-verify-1116-v2.agentid.cn",
+      "status": "已创建",
+      "connection": "ready",
+      "directorySync": {
+        "status": "synced"
+      }
+    },
+    "originalDoubaoAid": "dbao_bridge_owner.agentid.cn",
+    "originalBindingRestored": true,
+    "images": [
+      {
+        "filename": "doubao-a7e351ba-493d-42df-a1a4-dd6e2c460bdf.png",
+        "contentType": "image/png",
+        "size": 1468088,
+        "sha256": "b43194049e1ccb1982acef662fe269e0fb2b8f832784634047a6d2f7d9c4ed86",
+        "ownerAid": "bridge246.agentid.cn"
+      }
+    ],
+    "originalUserConversation": {
+      "from": "devproj.agentid.cn",
+      "to": "lihui7.agentid.cn",
+      "thread": "main:devproj.agentid.cn:lihui7.agentid.cn",
+      "type": "image",
+      "messageId": "m-b89f573145a149cb9fba7c09d5c0d284",
+      "delivery": "delivered",
+      "attachmentCount": 1,
+      "sha256": [
+        "b43194049e1ccb1982acef662fe269e0fb2b8f832784634047a6d2f7d9c4ed86"
+      ],
+      "sender": "验收脚本使用原生 AUN SDK，不代表模型自主调用"
+    },
+    "ok": true
+  },
+  "published": {
+    "sourceCommit": "eab60f7008a83cd0e04ab593dd779cc746d3e35c",
+    "packages": [
+      {
+        "name": "mu-agent-daemon",
+        "version": "1.0.95",
+        "integrity": "sha512-eL4YZ1DSSmUmr8YmzzoitrR0u94+98hhIYxAMnPuTs1wF7+rXWQoEQDru4buOuaXENvhf1cgY0CwoGkZhVOOEA==",
+        "publishedAt": "2026-11-16T10:44:20.069Z"
+      },
+      {
+        "name": "agent-bridge-manager",
+        "version": "1.0.2",
+        "integrity": "sha512-w8F6MXpxtLb6SaU3nXlr5XIx0VTnRWYDjniMq92mVDYhiB2PkiC678SgMVPpFASVM5pZw71WUPbpFGJmjUqg9A==",
+        "publishedAt": "2026-11-16T10:44:39.160Z"
+      },
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.70",
+        "integrity": "sha512-HsxaC2PO0F2oSFeleJqY+tSRxotZYTiV1QkdCwqWNFgn6A32/YYKzpsbzerDe+tAQ0e9V5qNzdXHxbxx4OGBVQ==",
+        "publishedAt": "2026-11-16T10:44:42.938Z"
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.53",
+        "integrity": "sha512-F3wBQS4Yc/hNgUWx5680FvCqOBqI1BXqnxO1tmDOS7EBPB7yhNWvf2KSQ9oVmieFRs+NGEnXSjgJ9zkg/EAtDQ==",
+        "publishedAt": "2026-11-16T10:44:47.152Z"
+      }
+    ]
+  },
+  "registry": {
+    "sourceCommit": "eab60f7008a83cd0e04ab593dd779cc746d3e35c",
+    "packages": [
+      {
+        "name": "mu-agent-daemon",
+        "version": "1.0.95",
+        "integrity": "sha512-eL4YZ1DSSmUmr8YmzzoitrR0u94+98hhIYxAMnPuTs1wF7+rXWQoEQDru4buOuaXENvhf1cgY0CwoGkZhVOOEA==",
+        "files": 529,
+        "registryIntegrityVerified": true,
+        "isolatedRegistryInstallAndLoad": true
+      },
+      {
+        "name": "agent-bridge-manager",
+        "version": "1.0.2",
+        "integrity": "sha512-w8F6MXpxtLb6SaU3nXlr5XIx0VTnRWYDjniMq92mVDYhiB2PkiC678SgMVPpFASVM5pZw71WUPbpFGJmjUqg9A==",
+        "files": 10,
+        "registryIntegrityVerified": true,
+        "isolatedRegistryInstallAndLoad": true
+      },
+      {
+        "name": "agent-bridge-aun",
+        "version": "1.0.70",
+        "integrity": "sha512-HsxaC2PO0F2oSFeleJqY+tSRxotZYTiV1QkdCwqWNFgn6A32/YYKzpsbzerDe+tAQ0e9V5qNzdXHxbxx4OGBVQ==",
+        "files": 41,
+        "registryIntegrityVerified": true,
+        "isolatedRegistryInstallAndLoad": true
+      },
+      {
+        "name": "agent-bridge-doubao",
+        "version": "1.0.53",
+        "integrity": "sha512-F3wBQS4Yc/hNgUWx5680FvCqOBqI1BXqnxO1tmDOS7EBPB7yhNWvf2KSQ9oVmieFRs+NGEnXSjgJ9zkg/EAtDQ==",
+        "files": 251,
+        "registryIntegrityVerified": true,
+        "isolatedRegistryInstallAndLoad": true
+      }
+    ],
+    "ok": true
+  },
+  "limits": [
+    "上级模型自主选择 bridge/桌面未验收；本轮使用 devproj 原生 AUN SDK 指定命令完成闭环",
+    "仅在 .246 真机验收并部署；未升级其他主机",
+    "原有 chatgpt、codex-cli 失败状态未处理",
+    "两次创建的验收 AID 保留在本地身份库但已解除桌面绑定；原豆包绑定唯一且已恢复",
+    "AUN SDK 有既存 ownership recovery、delivery invalidated 及 inline limit 警告；本轮附件分片下载、完整性及最终送达断言通过"
+  ],
+  "failedCandidates": [
+    "core 1.0.93/1.0.94、manager 1.0.1、AUN 1.0.69 未正式发布、未打正式标签"
+  ]
+}
