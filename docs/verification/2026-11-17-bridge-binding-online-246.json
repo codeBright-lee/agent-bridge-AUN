@@ -1,0 +1,818 @@
+{
+  "日期": "2026-11-17",
+  "sourceCommit": "4f4f541f566a8255abb29c8d9f18140892458fad",
+  "registryPublished": false,
+  "localVerification": {
+    "tests": 2074,
+    "passed": 2066,
+    "failed": 0,
+    "skipped": 8,
+    "skipReason": "Linux 不适用的 Windows 专项",
+    "pageTests": 33,
+    "buildPackages": true,
+    "precheckedAndIsolatedInstalledPackages": 16,
+    "diffCheck": true
+  },
+  "artifacts": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.96",
+      "integrity": "sha512-9wt5WE1lIIRESblUO3mXd4b2u1SP1TYQ/R3yj9+5Qz4/SvqiEY6EIFtsVOwr+AZnggtw33fK4aTuEBxceh2kWA==",
+      "sha256": "3881bad5900d6d36001128339da6a35fa2a8f6369d9ac58bcb0245ef45c522a1",
+      "file": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\uploads\\mu-agent-daemon-1.0.96.tgz",
+      "action": "install"
+    },
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.26",
+      "integrity": "sha512-fJ0zB2CpwgOotdtgLIfLhEPSY31uF9WOJ0nipOD49mwpJ5bSPbcMg40VYwHFS078EtP78LkD+itxMnw2Y+iEKg==",
+      "sha256": "8a275115009a1e71cd4c2d306f44eeba04d4d846351e79ecb68172c28a82185e",
+      "file": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\uploads\\agent-bridge-abweb-1.0.26.tgz",
+      "action": "install"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.71",
+      "integrity": "sha512-7V58mTnhavtr1S6vHXqXAz/qJMXoP9OE+w4sbuxltfEIoV/Zjm0x0UFT2pKjeibEHg/hUB3ongdt9ryyCaZNmg==",
+      "sha256": "fd40d2acd60c1d1fc4fb3dc2b66cc156b1bb697a951c66796e47acc15cbfe32d",
+      "file": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\uploads\\agent-bridge-aun-1.0.71.tgz",
+      "action": "install"
+    },
+    {
+      "name": "agent-bridge-pa",
+      "version": "1.0.35",
+      "integrity": "sha512-UVatV9PmzF+fQhbJR/ieQ2Rws6jWqImhroiltU40g5GmjpdhQOhlAAbw9LzKNbNgdGMssGLNE/N2GJRbwlxY2g==",
+      "sha256": "157b4d5d1e29aa3f3cbbef72bd13379083d1f0378b956cb2fc247860c704a64a",
+      "file": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\uploads\\agent-bridge-pa-1.0.35.tgz",
+      "action": "install"
+    },
+    {
+      "name": "agent-bridge-manager",
+      "version": "1.0.3",
+      "integrity": "sha512-ykUfad67h93aiv13EzjGH/vqKdq3fR1Vii2SxYrgUpP/suJ94CO1rK8COCpA9Ap3DFvek7+QccE4LzXaROh46g==",
+      "sha256": "bda305bdd952a1c5df496b3a085aef70cceb494df7222b026f866724db17e5a4",
+      "file": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\uploads\\agent-bridge-manager-1.0.3.tgz",
+      "action": "install"
+    }
+  ],
+  "retainedPlugins": [
+    {
+      "id": "hermes",
+      "version": "1.0.5",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "28979b0ad41804c162181eaf35301264c5956234d7cf6f08e0272b2881ce9261",
+      "retainedTreeHash": "bc686d303b4f9e316e36a9d80f950f364ecae0dd25e4d6a91a8804ead4e51f16"
+    },
+    {
+      "id": "qwenwork",
+      "version": "1.0.38",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "bc9a17fed60c77de552663e6c0d09fb0eba4f1699d6f8f30cf1e365272c8af32",
+      "retainedTreeHash": "26c98801145707a5d17d4f12ee909e9dc6a06ed3fa6f242cd1fcad6503b91c0d"
+    },
+    {
+      "id": "dsh",
+      "version": "1.0.40-test.20261114.1",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "d453b12f5504fa4b62da78ef7267cb0df4061f37314b8347e77f13c602c644f1",
+      "retainedTreeHash": "557e70a7f64c224516e03360f1a3dc4ee44d19626f2b71de937c5fa88a1870ed"
+    },
+    {
+      "id": "dsh-chrome",
+      "version": "1.0.7",
+      "reason": "现场与候选均degraded，专项隔离验证确认升级健康检查无法通过，保留现场1.0.7",
+      "fingerprint": "1cc6461091edad30b24a19c3c856c221f337bf989fe77f046531b0dd1670fffe",
+      "retainedTreeHash": "e1703e500e21ffc8b7bde07f3446391dca591f9e44fc449d4304b0c513c29cc2"
+    },
+    {
+      "id": "doubao",
+      "version": "1.0.53",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "985ac10e92a7888c9301e4d0cfedf79785f6203a09b88ddceeb45a9181f541b7",
+      "retainedTreeHash": "f01c5be5e2a3b11324bb14bcdde2840352485f7102979e7731a2d7028d3097f0"
+    },
+    {
+      "id": "workbuddy",
+      "version": "1.1.46",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "9382d4c1b5b275983fa1ba1c97cf9484394590f3a14d0b7e4f29be76f6b1f207",
+      "retainedTreeHash": "0720c23eb050d336114db3488f7172ac5eb85bccd088a0d9aa8ad84b2324bd52"
+    },
+    {
+      "id": "zcode",
+      "version": "1.0.20",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "6591c07387dffea9b36c3571391a4a4e249ea87dd79e956aeaddc58692457208",
+      "retainedTreeHash": "e017aaf913cf69b92b68745f6e556e1d91a99f7ec1282122ab57d9521f5cb810"
+    },
+    {
+      "id": "feishu",
+      "version": "1.0.8",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "bd4480f077df628d6ad856455cf847046ac658e472f510b9a13c31587ab9e7ee",
+      "retainedTreeHash": "9ae73bc1dc7d2352d42d2c4392cbec4362a3a840fa0f8c66f386379ccb4162cd"
+    },
+    {
+      "id": "chatgpt",
+      "version": "1.0.17",
+      "reason": "现场健康未ready，本轮仅上线绑定必要包，保留既有版本",
+      "fingerprint": "e33b4562f55c202d61dce25d882cef3334513528c17fbebc4fbb7823800da179",
+      "retainedTreeHash": "9cff90a7ecfeb16e89f23413a2527d012018d239014c1c5ae413027495875fe3"
+    },
+    {
+      "id": "codex-cli",
+      "version": "1.0.3",
+      "reason": "现场健康未ready，本轮仅上线绑定必要包，保留既有版本",
+      "fingerprint": "2a0114ddc94917ec88b394585f34d89f36fadc0236e9f9be1aa5b3873f518da6",
+      "retainedTreeHash": "547e52c314464ddd47809cf3e3384c0cd6cc23cf41dc2dce1c030e293fffc4a2"
+    },
+    {
+      "id": "claude-cli",
+      "version": "1.0.9",
+      "reason": "现场同版本代码指纹保持，禁止候选覆盖",
+      "fingerprint": "7417c1f75dbc2c7630d09031de05666c80e5685bd52c1e6997cca61fee94a376",
+      "retainedTreeHash": "3200367770dea34791196c5400a50e99f64c496c52c77ee72e3cbe86fcb756ec"
+    }
+  ],
+  "isolatedCore": {
+    "sourceCommit": "4f4f541f566a8255abb29c8d9f18140892458fad",
+    "startedAt": "2026-11-17T03:17:19.876Z",
+    "isolated": true,
+    "root": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\core-check-retain",
+    "candidate": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\stage-retain\\runtime\\node_modules\\mu-agent-daemon",
+    "integrity": "sha512-9wt5WE1lIIRESblUO3mXd4b2u1SP1TYQ/R3yj9+5Qz4/SvqiEY6EIFtsVOwr+AZnggtw33fK4aTuEBxceh2kWA==",
+    "events": [
+      {
+        "kind": "start",
+        "pid": 24888,
+        "port": 60605,
+        "version": "1.0.95",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.95",
+          "latestVersion": "1.0.96"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 24888,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 19296,
+        "port": 52039,
+        "version": "1.0.96",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "health",
+        "actualHealthy": true,
+        "injectedFailure": true
+      },
+      {
+        "kind": "stop",
+        "pid": 19296,
+        "exited": true
+      },
+      {
+        "kind": "updater",
+        "level": "error",
+        "message": "daemon 自动升级失败，已恢复旧版本",
+        "fields": {
+          "error": "新 daemon 健康检查失败",
+          "version": "1.0.95"
+        }
+      },
+      {
+        "kind": "start",
+        "pid": 17900,
+        "port": 52046,
+        "version": "1.0.95",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "health",
+        "actualHealthy": true,
+        "injectedFailure": false
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.95",
+          "latestVersion": "1.0.96"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 17900,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 10112,
+        "port": 56873,
+        "version": "1.0.96",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "updater",
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.96"
+        }
+      },
+      {
+        "kind": "stop",
+        "pid": 10112,
+        "exited": true
+      },
+      {
+        "kind": "start",
+        "pid": 10444,
+        "port": 56876,
+        "version": "1.0.96",
+        "healthy": true,
+        "plugins": 0
+      },
+      {
+        "kind": "stop",
+        "pid": 10444,
+        "exited": true
+      }
+    ],
+    "ok": true,
+    "previousVersion": "1.0.95",
+    "candidateVersion": "1.0.96",
+    "rollbackVerified": true,
+    "upgradeVerified": true,
+    "restartVerified": true,
+    "installedKeyFilesMatched": true,
+    "isolatedProcessStopped": true,
+    "onlineHealthy": true,
+    "finishedAt": "2026-11-17T03:18:28.414Z"
+  },
+  "isolatedBinding": {
+    "sourceCommit": "4f4f541f566a8255abb29c8d9f18140892458fad",
+    "bridge": "sdk31-246-100932.agentid.cn",
+    "caller": "209530905.agentid.cn",
+    "startedAt": "2026-11-17T03:18:44.239Z",
+    "checks": [
+      "未绑定的真实调用端请求被拒绝，管理插件和两桌面入口次数均未增加",
+      "待批准申请仍不得分发任务，且缺管理会话的批准返回403",
+      "真实加密申请收到pending；候选配对产生的managementSession批准后回包bound",
+      "首次绑定后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "首次绑定后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "AUN重载后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "真实AUN插件重载后绑定及真实目录可用",
+      "daemon进程重启后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "隔离daemon进程真实退出并以同一state重启，绑定和目录恢复",
+      "撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面"
+    ],
+    "taskEvidence": [
+      {
+        "phase": "首次绑定后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "elapsedMs": 14420
+      },
+      {
+        "phase": "首次绑定后",
+        "desktop": "dsh",
+        "markerMatched": true,
+        "before": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 4,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "elapsedMs": 5237
+      },
+      {
+        "phase": "AUN重载后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 5,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "after": {
+          "manager": 6,
+          "workbuddy": 2,
+          "dsh": 1
+        },
+        "elapsedMs": 10754
+      },
+      {
+        "phase": "daemon进程重启后",
+        "desktop": "dsh",
+        "markerMatched": true,
+        "before": {
+          "manager": 1,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 1
+        },
+        "elapsedMs": 4921
+      }
+    ],
+    "daemonPids": [
+      20764,
+      17496
+    ],
+    "callerNativeSkill": {
+      "verified": false,
+      "reason": "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready"
+    },
+    "owner": {
+      "aid": "209530905.agentid.cn",
+      "consensus": true,
+      "cached": false
+    },
+    "bindingId": "9c931f6c-da3c-4cee-84fd-713eb5ccc680",
+    "catalog": [
+      {
+        "id": "dsh",
+        "displayName": "DeepSeek Harness",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      },
+      {
+        "id": "workbuddy",
+        "displayName": "WorkBuddy",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      }
+    ],
+    "ok": true,
+    "desktopRestored": true,
+    "onlineHealthy": true,
+    "finishedAt": "2026-11-17T03:19:51.379Z"
+  },
+  "firstDeployment": {
+    "startedAt": "2026-11-17T03:28:04.788Z",
+    "finishedAt": "2026-11-17T03:31:25.382Z",
+    "ok": false,
+    "error": {
+      "code": "ERR_ASSERTION",
+      "message": "dsh保留包健康低于部署前基线\n+ actual - expected\n\n+ 'discovered'\n- 'ready'\n"
+    },
+    "rollbackVerified": true,
+    "conflicts": [],
+    "restoredCoreEntries": 79,
+    "restoredPlugins": [
+      "manager",
+      "personal-assistant",
+      "aun",
+      "abweb"
+    ],
+    "stateHashesBefore": [
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\config.json",
+        "sha256": "6820821ce8734d6a49128bd6b051c71b301c69212765f5b395abb6bb3413144e"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\manager\\config.json",
+        "sha256": "17e58b418fc54c66bf322dfdedb7e3b4a1e31e83948105c513fc9e46459020ba"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\bridge-bindings.json",
+        "sha256": null
+      }
+    ],
+    "stateHashesAfter": [
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\config.json",
+        "sha256": "3a9384a7a929367db3287cb1176c33414464a9c02b7466daef435edda77f3c92"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\manager\\config.json",
+        "sha256": "17e58b418fc54c66bf322dfdedb7e3b4a1e31e83948105c513fc9e46459020ba"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\bridge-bindings.json",
+        "sha256": null
+      }
+    ],
+    "reason": "HTTP 已健康时串行插件启动尚未结束，DSH 为 discovered，触发整批恢复"
+  },
+  "deployment": {
+    "startedAt": "2026-11-17T03:36:21.544Z",
+    "finishedAt": "2026-11-17T03:38:40.552Z",
+    "ok": true,
+    "pid": 19920,
+    "version": "1.0.96",
+    "onlineHealthy": true,
+    "backupRoot": "C:\\Users\\molian\\mab-binding-online-20261117-4f4f541\\apply-run-20261117-retry\\backup",
+    "events": [
+      {
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "fields": {
+          "currentVersion": "1.0.95",
+          "latestVersion": "1.0.96"
+        }
+      },
+      {
+        "kind": "startup-settled",
+        "pid": 19920
+      },
+      {
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "fields": {
+          "version": "1.0.96"
+        }
+      },
+      {
+        "kind": "plugin-updated",
+        "id": "abweb",
+        "version": "1.0.26"
+      },
+      {
+        "kind": "plugin-updated",
+        "id": "aun",
+        "version": "1.0.71"
+      },
+      {
+        "kind": "plugin-updated",
+        "id": "personal-assistant",
+        "version": "1.0.35"
+      },
+      {
+        "kind": "plugin-updated",
+        "id": "manager",
+        "version": "1.0.3"
+      }
+    ],
+    "configurationPolicy": "本批不主动修改配置；回滚保留用户state、绑定ledger和并发配置写入",
+    "stateHashesBefore": [
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\config.json",
+        "sha256": "3a9384a7a929367db3287cb1176c33414464a9c02b7466daef435edda77f3c92"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\manager\\config.json",
+        "sha256": "17e58b418fc54c66bf322dfdedb7e3b4a1e31e83948105c513fc9e46459020ba"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\bridge-bindings.json",
+        "sha256": null
+      }
+    ],
+    "stateHashesAfter": [
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\config.json",
+        "sha256": "3a9384a7a929367db3287cb1176c33414464a9c02b7466daef435edda77f3c92"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\manager\\config.json",
+        "sha256": "17e58b418fc54c66bf322dfdedb7e3b4a1e31e83948105c513fc9e46459020ba"
+      },
+      {
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\bridge-bindings.json",
+        "sha256": null
+      }
+    ]
+  },
+  "browser": {
+    "schemaVersion": 1,
+    "mode": "真实Chrome验收",
+    "startedAt": "2026-11-17T03:41:56.707Z",
+    "checks": [
+      {
+        "name": "报告仅写入临时目录",
+        "passed": true
+      },
+      {
+        "name": "SSH隧道启动",
+        "passed": true
+      },
+      {
+        "name": "Chrome真实页面目标可用",
+        "passed": true
+      },
+      {
+        "name": "目标限制为指定本地隧道",
+        "passed": true
+      },
+      {
+        "name": "配对按钮事件处理器均已绑定",
+        "passed": true
+      },
+      {
+        "name": "现有配置码按钮可用",
+        "passed": true
+      },
+      {
+        "name": "现有配置码已在浏览器内获取",
+        "passed": true
+      },
+      {
+        "name": "现有配对登录成功且输入清空",
+        "passed": true
+      },
+      {
+        "name": "manager插件行提供绑定管家入口",
+        "passed": true
+      },
+      {
+        "name": "通过插件行进入AUN绑定区",
+        "passed": true
+      },
+      {
+        "name": "AUN状态账本字段结构正确",
+        "passed": true
+      },
+      {
+        "name": "后台健康正常",
+        "passed": true
+      },
+      {
+        "name": "AUN Bridge连接和账本就绪",
+        "passed": true
+      },
+      {
+        "name": "生成指定Bridge邀请且未授予权限",
+        "passed": true
+      },
+      {
+        "name": "二维码已真实渲染",
+        "passed": true
+      },
+      {
+        "name": "临时技能下载元素有效",
+        "passed": true
+      },
+      {
+        "name": "临时技能通过真实浏览器下载",
+        "passed": true
+      },
+      {
+        "name": "通过对应邀请卡片拒绝",
+        "passed": true
+      },
+      {
+        "name": "刚创建邀请已拒绝",
+        "passed": true
+      }
+    ],
+    "diagnostics": {
+      "authHttp": [
+        {
+          "path": "/api/pair-code",
+          "method": "GET",
+          "status": 200
+        },
+        {
+          "path": "/api/pair",
+          "method": "POST",
+          "status": 200
+        }
+      ],
+      "initialDom": {
+        "readyState": "loading",
+        "pairCodeHandlerBound": false,
+        "pairHandlerBound": false
+      }
+    },
+    "browser": "Chrome/155.0.8059.84",
+    "paths": [
+      "/abweb",
+      "/abweb/channels/aun#bridge-section"
+    ],
+    "health": {
+      "daemon": "ok",
+      "core": "1.0.96",
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.26",
+          "status": "ready"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.71",
+          "status": "ready"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.3",
+          "status": "ready"
+        }
+      ],
+      "aun": {
+        "status": "ready",
+        "connected": true,
+        "ledger": "ready",
+        "identityStoreSource": "config"
+      }
+    },
+    "result": "通过",
+    "finishedAt": "2026-11-17T03:42:00.743Z"
+  },
+  "finalOnline": {
+    "checkedAt": "2026-11-17T03:44:44.364Z",
+    "ok": true,
+    "sourceCommit": "4f4f541f566a8255abb29c8d9f18140892458fad",
+    "coreVersion": "1.0.96",
+    "pid": 19920,
+    "port": 26107,
+    "health": "ok",
+    "plugins": [
+      {
+        "id": "hermes",
+        "version": "1.0.5",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-hermes\\node_modules\\agent-bridge-hermes",
+        "fingerprint": "28979b0ad41804c162181eaf35301264c5956234d7cf6f08e0272b2881ce9261",
+        "action": "retain"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.38",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-qwenwork\\node_modules\\agent-bridge-qwenwork",
+        "fingerprint": "bc9a17fed60c77de552663e6c0d09fb0eba4f1699d6f8f30cf1e365272c8af32",
+        "action": "retain"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.26",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+        "fingerprint": "f10f0fee63b5bb816ec595ff53207e66a16420478c872a75da3a4a9b3fae5592",
+        "action": "upgrade"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.40-test.20261114.1",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh\\node_modules\\agent-bridge-dsh",
+        "fingerprint": "d453b12f5504fa4b62da78ef7267cb0df4061f37314b8347e77f13c602c644f1",
+        "action": "retain"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.7",
+        "status": "ready",
+        "health": "degraded",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-dsh-chrome\\node_modules\\agent-bridge-dsh-chrome",
+        "fingerprint": "1cc6461091edad30b24a19c3c856c221f337bf989fe77f046531b0dd1670fffe",
+        "action": "retain"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-doubao\\node_modules\\agent-bridge-doubao",
+        "fingerprint": "985ac10e92a7888c9301e4d0cfedf79785f6203a09b88ddceeb45a9181f541b7",
+        "action": "retain"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.71",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+        "fingerprint": "17a0dcbd7abb9f38a0e0613cd9abb67ec43b938461aaff02bb69930c184113bb",
+        "action": "upgrade"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.46",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-workbuddy\\node_modules\\agent-bridge-workbuddy",
+        "fingerprint": "9382d4c1b5b275983fa1ba1c97cf9484394590f3a14d0b7e4f29be76f6b1f207",
+        "action": "retain"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.20",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-zcode\\node_modules\\agent-bridge-zcode",
+        "fingerprint": "6591c07387dffea9b36c3571391a4a4e249ea87dd79e956aeaddc58692457208",
+        "action": "retain"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready",
+        "health": "degraded",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-feishu\\node_modules\\agent-bridge-feishu",
+        "fingerprint": "bd4480f077df628d6ad856455cf847046ac658e472f510b9a13c31587ab9e7ee",
+        "action": "retain"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.17",
+        "status": "failed",
+        "health": "failed",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-chatgpt\\node_modules\\agent-bridge-chatgpt",
+        "fingerprint": "e33b4562f55c202d61dce25d882cef3334513528c17fbebc4fbb7823800da179",
+        "action": "retain"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.3",
+        "status": "failed",
+        "health": "failed",
+        "path": "C:\\Users\\molian\\mab-daemon-online-20261114\\plugins\\codex-cli",
+        "fingerprint": "2a0114ddc94917ec88b394585f34d89f36fadc0236e9f9be1aa5b3873f518da6",
+        "action": "retain"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.9",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-claude-cli\\node_modules\\agent-bridge-claude-cli",
+        "fingerprint": "7417c1f75dbc2c7630d09031de05666c80e5685bd52c1e6997cca61fee94a376",
+        "action": "retain"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.35",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-pa\\node_modules\\agent-bridge-pa",
+        "fingerprint": "f2f0846a93a0de6f4f4901ee041bb78b30cec91e5aaa0af85aad9e33da39f248",
+        "action": "upgrade"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.3",
+        "status": "ready",
+        "health": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-manager\\node_modules\\agent-bridge-manager",
+        "fingerprint": "6ea46dc2c52777008f16e2d5a130acff36ec927b15299664404d559907e6f733",
+        "action": "upgrade"
+      }
+    ],
+    "aun": {
+      "bridgeConnected": true,
+      "ledger": "ready"
+    },
+    "managerConfigurationUnchanged": true,
+    "uiInvitationsRejected": true,
+    "callerSkillVerified": false
+  },
+  "operationScriptSha256": "ddeafdf5dd7ac56361c62b773f43bedf9a211522c2937710eb1a88f7ec079f3d",
+  "operationSelfChecks": [
+    "启动中状态不得作为完成",
+    "全部插件启动终态可继续",
+    "插件列表不完整不得继续",
+    "候选恢复旧包",
+    "已恢复幂等",
+    "并发文件拒绝覆盖",
+    "新增包移除",
+    "用户state保留"
+  ],
+  "callerNativeSkillVerified": false,
+  "readonlyReference": {
+    "path": "~/dev-lih/ACP-APP",
+    "commit": "8272ae2ba7283232ecd9707a837fdd6baed22510",
+    "changed": false,
+    "rpcInvoked": false
+  }
+}
