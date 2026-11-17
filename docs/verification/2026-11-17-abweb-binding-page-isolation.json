@@ -1,0 +1,235 @@
+{
+  "源码提交": "8c005ebf924b54cf07d0166ffecbd3bfbb27268b",
+  "部署方式": "已提交页面静态资源直接部署到 .246，未执行插件安装、npm 发布或后台重启",
+  "测试": {
+    "专项通过": 98,
+    "完整测试总数": 2074,
+    "完整测试通过": 2066,
+    "完整测试跳过": 8,
+    "完整测试失败": 0,
+    "跳过原因": "Linux 环境下已有 Windows 专用测试"
+  },
+  "部署前": {
+    "aunPath": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+    "backup": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\abweb-page-isolation-8c005eb",
+    "health": "ok",
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.26",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.73",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.17",
+        "status": "failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.9",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.40-test.20261114.1",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.7",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.5",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.3",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.35",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.38",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.47",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.20",
+        "status": "ready"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.3",
+        "status": "failed"
+      }
+    ],
+    "protected": {
+      "abweb/style.css": "006ECFAC2774CF76FCB91D788569B91E3868B8B465677DD0230AEE0622E90E20",
+      "manager\\config.json": "17E58B418FC54C66BF322DFDEDB7E3B4A1E31E83948105C513FC9E46459020BA",
+      "aun\\bridge-bindings.json": "D1817DE48A870337ECABAE2C3C785017741DBA3A671F7F85CAD89C40880A8F5D",
+      "abweb/index.html": "7C67E07138DB70D3333981B1ABB8B23E5AED53DB2BD17B9079DC1EC768137917",
+      "abweb/app.js": "B9DE1B1F321F4A6830990E20B5B01C912C416A6022A21FA94A5F2097EDF881BA",
+      "aun\\config.json": "3A9384A7A929367DB3287CB1176C33414464A9C02B7466DAEF435EDDA77F3C92"
+    }
+  },
+  "部署后": {
+    "backup": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\abweb-page-isolation-8c005eb",
+    "files": {
+      "app.js": "5D86FCEBAECF4B2F27C8E2FA42ECF8C3C9088877431077E2E6DB40FFB55B2400",
+      "style.css": "59C94FFE5B611FD71A856868E60744A453D32A61199232E67319052E91D14DB1",
+      "index.html": "AAFC991EA57A046E9716DF92DFDC6535B84B9A0F308159BBE356228DC62D083B"
+    },
+    "sourceCommit": "8c005eb",
+    "protected": {
+      "abweb/style.css": "006ECFAC2774CF76FCB91D788569B91E3868B8B465677DD0230AEE0622E90E20",
+      "manager\\config.json": "17E58B418FC54C66BF322DFDEDB7E3B4A1E31E83948105C513FC9E46459020BA",
+      "aun\\bridge-bindings.json": "D1817DE48A870337ECABAE2C3C785017741DBA3A671F7F85CAD89C40880A8F5D",
+      "abweb/index.html": "7C67E07138DB70D3333981B1ABB8B23E5AED53DB2BD17B9079DC1EC768137917",
+      "abweb/app.js": "B9DE1B1F321F4A6830990E20B5B01C912C416A6022A21FA94A5F2097EDF881BA",
+      "aun\\config.json": "3A9384A7A929367DB3287CB1176C33414464A9C02B7466DAEF435EDDA77F3C92"
+    },
+    "health": "ok",
+    "aunPath": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.26",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.73",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.17",
+        "status": "failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.9",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.40-test.20261114.1",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.7",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.5",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.3",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.35",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.38",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.47",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.20",
+        "status": "ready"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.3",
+        "status": "failed"
+      }
+    ]
+  },
+  "浏览器验收": {
+    "startedAt": "2026-11-17T10:55:17.485Z",
+    "sourceCommit": "8c005eb",
+    "checks": [
+      "ABWeb 主页内嵌 AUN 身份列表、创建和通道配置，绑定面板隐藏且未初始化",
+      "manager 的现有链接只显示 Bridge 当前绑定，devproj 已绑定且可解绑，无其它账号、配置或历史",
+      "同一页面切换或移除绑定锚点后正确重载对应视图",
+      "无 JavaScript 异常，未提交绑定、解绑、身份创建或配置变更"
+    ],
+    "ok": true,
+    "browser": "Chrome/155.0.8059.84",
+    "homepage": {
+      "title": "AUN 设置",
+      "frameSrc": "/abweb/channels/aun",
+      "settingsVisible": true,
+      "bindingVisible": false,
+      "createVisible": true,
+      "configVisible": true,
+      "identities": 19,
+      "bindingHandler": "object",
+      "managerLink": "http://127.0.0.1:28117/abweb/channels/aun#bridge-section"
+    },
+    "binding": {
+      "title": "管家绑定",
+      "settingsVisible": false,
+      "bridge": "bridge246.agentid.cn",
+      "options": [
+        "bridge246.agentid.cn"
+      ],
+      "state": "已绑定",
+      "caller": "devproj.agentid.cn",
+      "unbindVisible": true,
+      "bindFieldsVisible": false,
+      "states": 1
+    },
+    "finishedAt": "2026-11-17T10:55:19.968Z"
+  }
+}
