@@ -221,7 +221,14 @@ async function main() {
   };
   const callDesktop = async (id, phase) => {
     report.lastStep = `${phase}：准备调用 ${id}`;
-    await desktopProbe(config);
+    await poll(async () => {
+      try { return await desktopProbe(config); }
+      catch (error) {
+        // 桌面最终文本可先于停止按钮消失；仅等忙碌状态收敛，草稿和待确认仍立即停止验收。
+        if (/桌面仍忙碌/.test(error.message)) return false;
+        throw error;
+      }
+    }, "上一轮桌面生成结束", 30000);
     const marker = `绑定验收_${id}_${randomUUID()}`, before = await control("stats"), started = Date.now();
     await conversation(`/abcall ${id} 请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n${marker}`, text => text.includes(marker), 180000);
     const after = await control("stats");
