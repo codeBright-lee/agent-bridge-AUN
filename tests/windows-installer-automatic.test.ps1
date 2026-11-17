@@ -17,7 +17,7 @@ function Write-SetupLog { }
 function Set-WizardStep { }
 function Start-Sleep { $script:waits++ }
 function Show-WizardInput { 'person.agentid.cn' }
-function Find-AgentExecutable { param($Id, $ConfiguredPath) return $script:foundExecutable }
+function Find-AgentExecutable { param($Id, $ConfiguredPath) $script:executableSearches++; return $script:foundExecutable }
 function Initialize-AutomaticAgent {
     param($Id, $Port)
     if ($Id -eq $script:failAgent) { throw '测试客户端尚未就绪' }
@@ -66,7 +66,7 @@ function Invoke-RestMethod {
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/manager/start') { return @{} }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/aun/identities') { return @{ bindings = [pscustomobject]$script:bindings } }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/qwenwork/config' -and $Method -eq 'Patch') { $script:configPatches++; return @{} }
-    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/qwenwork/config') { return @{ executablePath = 'C:\QwenWorkCN.exe' } }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/qwenwork/config') { $script:configReads++; return @{ executablePath = 'C:\QwenWorkCN.exe' } }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins' -and $script:agentStatus.Count) {
         $status = $script:agentStatus[$script:agentStatusIndex]
         if ($script:agentStatusIndex -lt $script:agentStatus.Count - 1) { $script:agentStatusIndex++ }
@@ -89,16 +89,16 @@ function Reset-Fixture {
     $script:identities = @{}; $script:bindings = @{}; $script:approved = $false
     $script:registered = 0; $script:waits = 0; $script:scans = 0; $script:failAgent = ''; $script:wrongOwner = $false
 }
-$script:agentStarts = 0; $script:configPatches = 0; $script:foundExecutable = 'C:\QwenWorkCN.exe'; $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
+$script:agentStarts = 0; $script:configReads = 0; $script:configPatches = 0; $script:executableSearches = 0; $script:foundExecutable = 'C:\QwenWorkCN.exe'; $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
 & $automaticAgent -Id 'qwenwork' -Port 53123
-if ($script:agentStarts -ne 0) { throw '已就绪的办公客户端不应重复启动或触发重载' }
+if ($script:agentStarts -ne 0 -or $script:configReads -ne 0 -or $script:executableSearches -ne 0) { throw '已就绪的办公客户端不应重复启动或更改配置' }
 $script:agentStatus = @('stopped', 'ready'); $script:agentStatusIndex = 0
 & $automaticAgent -Id 'qwenwork' -Port 53123
 if ($script:agentStarts -ne 1) { throw '未就绪的办公客户端未启动' }
-$script:agentStatus = @('ready'); $script:agentStatusIndex = 0; $script:foundExecutable = 'D:\QwenWorkCN.exe'
+$script:agentStatus = @('stopped', 'ready'); $script:agentStatusIndex = 0; $script:foundExecutable = 'D:\QwenWorkCN.exe'
 & $automaticAgent -Id 'qwenwork' -Port 53123
 if ($script:agentStarts -ne 2 -or $script:configPatches -ne 1) { throw '更新客户端路径后未重新启动插件' }
-'已就绪客户端不重启、未就绪和重新配置客户端启动验证通过。'
+'已就绪客户端保留配置、未就绪和路径更新后正常启动验证通过。'
 $fixture = Join-Path $env:TMPDIR ('automatic-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $fixture | Out-Null
 try {

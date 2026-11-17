@@ -39,9 +39,13 @@ function Wait-AutomaticOwner {
 
 function Initialize-AutomaticAgent {
     param([string]$Id, [int]$Port)
+    $current = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
+    if ($Id -ne 'workbuddy' -and $current.status -eq 'ready') {
+        Write-SetupLog "办公 AI $Id 已就绪，保留现有客户端配置。"
+        return
+    }
     $config = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -TimeoutSec 15
     $executable = Find-AgentExecutable $Id $config.executablePath
-    $current = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
     $needsStart = $current.status -ne 'ready'
     if ($Id -eq 'workbuddy' -and ($current.status -ne 'ready' -or $config.transport -ne 'cdp')) {
         Initialize-WorkbuddyCdp
