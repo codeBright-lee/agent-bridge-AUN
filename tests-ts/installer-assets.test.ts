@@ -63,7 +63,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /--prefer-online/);
   assert.match(setup, /npm 安装遇到版本尚未同步或文件占用.*重试/);
   assert.doesNotMatch(setup, /mu-agent-daemon@\d+\.\d+\.\d+/);
-  assert.match(setup, /api\/agents\/availability/);
+  assert.match(await readFile("installer/automatic.ps1", "utf8"), /api\/agents\/availability/);
   assert.match(setup, /function Find-AgentExecutable/);
   assert.match(setup, /function Update-MabScheduledTask/);
   assert.match(setup, /function Remove-OldBridgeInstallations/);
@@ -91,9 +91,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(setup, /api\/plugins\/\$agent\/config/);
   assert.doesNotMatch(setup, /TopMost = \$true/);
   assert.match(setup, /BringToFront\(\)/);
-  assert.match(setup, /Invoke-AunCommand @\('list'\)/);
-  assert.match(setup, /自动解除未安装千问办公的残留绑定/);
-  assert.match(setup, /Invoke-AunCommand @\('unbind', \[string\]\$binding\.Name\)/);
+  assert.match(setup, /Invoke-AutomaticSetup \$port \$stateRoot/);
   for (const id of ["qwenwork", "doubao", "workbuddy", "dsh"]) assert.ok(setup.includes(id), "缺少 Agent " + id);
   assert.match(setup, /choices\[0\]\.message\.content/);
   assert.match(setup, /existingBinding/);
@@ -125,18 +123,24 @@ test("向导后台启动服务并提供缺失客户端的下载和重试入口",
   for (const domain of ["qwenwork.cn/download", "www.doubao.com", "www.workbuddy.ai", "download.deepseek.com/desktop/dsh-latest-windows-x64.exe"]) assert.ok(setup.includes(domain));
 });
 
-test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", async () => {
+test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => {
   const setup = await readFile("installer/setup.ps1", "utf8");
-  const selectAid = setup.indexOf("$aid = Resolve-SetupAid");
-  const detect = setup.indexOf("$agents = Invoke-RestMethod");
-  const bind = setup.indexOf("Invoke-GuiBindingPlan @(");
-  assert.ok(detect > 0 && detect < selectAid && selectAid < bind);
+  const automatic = await readFile("installer/automatic.ps1", "utf8");
+  const main = setup.slice(setup.indexOf('\ntry {\n    Initialize-WizardGui'));
+  assert.match(main, /Invoke-AutomaticSetup/);
+  assert.doesNotMatch(main, /Show-BindingPlan|Resolve-SetupAid|Invoke-GuiBindingPlan|Show-AgentDownloads/);
+  const approve = automatic.indexOf('Wait-AutomaticOwner $state.bridgeAid $state.ownerAid $Port');
+  const detect = automatic.indexOf('$agents = @(Get-AutomaticAgents $Port)');
+  assert.ok(approve > 0 && detect > approve);
+  assert.match(automatic, /'create', \$entry.aid, '--owner', \$state.bridgeAid/);
+  assert.match(automatic, /Wait-AutomaticOwner \$entry.aid \$state.bridgeAid/);
+  assert.match(automatic, /Set-AutomaticBinding \$entry.aid \$id/);
+  assert.match(automatic, /installer-onboarding.json/);
   assert.match(setup, /新 AID（示例：workbuddy11\.agentid\.cn）/);
   assert.match(setup, /Owner AID（示例：lihui7\.agentid\.cn）/);
-  assert.match(setup, /\$readyAgents.Count -lt 4/);
   assert.match(setup, /\$InstalledIds -contains \$_.Id/);
   assert.match(setup, /尚未就绪/);
-  assert.match(setup, /AID 关联失败/);
+  assert.match(setup, /AID 关联状态回读不一致/);
   assert.match(setup, /setup\.log/);
   assert.match(setup, /Write-SetupLog/);
   assert.match(setup, /包括已有 CDP 进程/);
@@ -149,7 +153,6 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.doesNotMatch(bindingFlow, /Invoke-AunCommand @\('(?:list|bind)'/);
   assert.doesNotMatch(setup, /Invoke-Mab/);
   assert.match(setup, /Read-Host '输入 YES 关闭 WorkBuddy 并以 CDP 模式重启'\)\.Trim\(\) -ne 'YES'/);
-  assert.match(setup, /确认改为 \$agent？输入 YES 继续\"\)\.Trim\(\) -ne 'YES'/);
   assert.doesNotMatch(setup, /-cne 'YES'/);
   assert.match(setup, /qwenwork\.cn\/download/);
   assert.match(setup, /选择本机已有 AID/);
@@ -161,6 +164,25 @@ test("先检测并显示缺失 App，再配置 AID，最后单独绑定 Agent", 
   assert.match(setup, /workbuddy\/restart-desktop/);
   const prepare = setup.slice(setup.indexOf('function Initialize-WorkbuddyCdp'), setup.indexOf('function Invoke-GuiBindingPlan'));
   assert.doesNotMatch(prepare, /taskkill|Stop-Process|cdpReady/);
+});
+
+test("Windows 自动安装行为回归", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer-automatic.test.ps1"]);
+  assert.match(stdout, /审批等待、自动创建关联与重复运行验证通过/);
+  assert.match(stdout, /客户端失败后继续及原身份恢复验证通过/);
+  assert.match(stdout, /Owner 变化停止验证通过/);
+});
+
+test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {
+  const bootstrap = await readFile("installer/Bootstrap.cs", "utf8");
+  const build = await readFile("scripts/build-installer-exe.ps1", "utf8");
+  const setup = await readFile("installer/setup.ps1", "utf8");
+  assert.match(bootstrap, /GetManifestResourceStream\("payload.zip"\)/);
+  assert.match(bootstrap, /child.WaitForExit\(\)/);
+  assert.match(bootstrap, /GetEnvironmentVariable\("TMPDIR"\)/);
+  assert.match(build, /sourceCommit = \$SourceCommit/);
+  assert.match(build, /Get-FileHash -LiteralPath \$package -Algorithm SHA256/);
+  assert.match(setup, /installedPackage.version -ne \$bundle.version/);
 });
 
 test("Windows 启动脚本优先新后台，关闭向导与失败共享迁移恢复入口", async () => {

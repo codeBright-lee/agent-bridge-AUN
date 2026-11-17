@@ -71,7 +71,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.73", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.74", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -111,6 +111,7 @@ const cliCommands = [
   { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
   { name: "agentmd", summary: "读取或发布能力介绍与名片", usage: "mab aun agentmd get <aid> | set <aid> <name|description|version|tags|exttype|body> <值> | put <aid> <完整Markdown> [--json]" },
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
+  { name: "ownership", summary: "核验本机 Bridge 身份的实时 Owner 审批状态", usage: "mab aun ownership <aid> [--json]" },
   { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "mab aun list" },
   { name: "agents", summary: "列出当前已就绪的 Agent 插件", usage: "mab aun agents" },
   { name: "default-owner", summary: "查询或设置默认 Owner AID", usage: "mab aun default-owner [set <owner-aid>]", examples: ["mab aun default-owner", "mab aun default-owner set owner.agentid.cn"] },
@@ -1575,7 +1576,7 @@ export class AunPlugin implements Plugin {
       }
       const command = input.argv[0];
       const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
-      if (["pair", "fs", "directory", "repair-owner", "repair-old-aids", "agentmd", "thread"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      if (["pair", "fs", "directory", "repair-owner", "repair-old-aids", "agentmd", "thread", "ownership"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = command === "pair" ? await this.pairCommand(input.argv.slice(1), request, controller.signal) : await this.executeCommand(input.argv, controller.signal);
       const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
       this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
@@ -1587,6 +1588,16 @@ export class AunPlugin implements Plugin {
 
   private async executeCommand(argv: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
     const [command, ...args] = argv;
+    if (command === "ownership") {
+      const [aid] = args;
+      if (args.length !== 1 || !aidPattern.test(aid ?? "") || !this.isBridgeAid(aid)) throw new AunCommandError("需要本工程创建的有效 AID");
+      const client = this.clients.get(aid)?.client;
+      if (!this.store || !client) throw new AunCommandError("此 AID 尚未连接，请先恢复原身份连接，不要重新注册", 409);
+      const snapshot = await readAunOwnership(this.store, client, aid);
+      signal?.throwIfAborted();
+      if (!this.acceptingMessages || this.clients.get(aid)?.client !== client) throw new AunCommandError("核验期间身份连接已改变，请重新查询", 409);
+      return { message: snapshot.ownership.status === "consensus" ? "Owner 审批已确认" : "Owner 审批尚未确认", data: { aid, type: snapshot.type, declaredOwner: snapshot.declaredOwner, ownership: snapshot.ownership } };
+    }
     if (command === "thread") {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_THREAD_USAGE };
       const parsed = parseThreadCommand(args);

@@ -72,9 +72,20 @@ async function fixture(status: string, verified = true, options: { ownerAgent?: 
   } as unknown as AunSdk;
   const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, (message: string) => logs.push({ level, message })])) as any;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
-  await plugin.activate({ dataDir: root, config: options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {}, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
+  await plugin.activate({ dataDir: root, config: options.ownerAgent ? { created_aids: [owner], bindings: { [owner]: options.ownerAgent } } : {}, logger, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }), managementActor: () => "local",
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } });
   return { calls, logs, plugin, requests,
+    setStatus(value: string) { currentStatus = value; },
+    async ownership(authenticated = true) {
+      const request = (async function* () { yield Buffer.from(JSON.stringify({ protocolVersion: 1, argv: ["ownership", aid] })); })();
+      const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
+      const context = (plugin as any).context;
+      const actor = context.managementActor;
+      if (!authenticated) context.managementActor = () => undefined;
+      try { await routes.get("POST /api/plugins/aun/commands")(request, response); }
+      finally { context.managementActor = actor; }
+      return response;
+    },
     async httpCreate() {
       const request = (async function* () { yield Buffer.from(JSON.stringify({ aid, ownerAid: owner })); })();
       const response = { statusCode: 0, body: undefined as any, setHeader() {}, end(body: string) { this.body = JSON.parse(body); } };
@@ -90,6 +101,35 @@ async function fixture(status: string, verified = true, options: { ownerAgent?: 
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+test("安装审批查询使用新鲜签名共识，等待期间不重建身份或代替 human 批准", async () => {
+  const f = await fixture("single_sided");
+  try {
+    await f.httpCreate();
+    const pending = await f.ownership();
+    assert.equal(pending.statusCode, 200);
+    assert.equal(pending.body.data.declaredOwner, owner);
+    assert.equal(pending.body.data.ownership.status, "single_sided");
+    f.setStatus("consensus");
+    const approved = await f.ownership();
+    assert.equal(approved.body.data.ownership.status, "consensus");
+    assert.equal(approved.body.data.ownership.owner_aid, owner);
+    assert.equal(approved.body.data.ownership.cached, false);
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
+    assert.ok(!f.calls.includes("accept"));
+    assert.ok(!f.calls.includes("write"));
+  } finally { await f.close(); }
+});
+
+test("安装审批查询要求管理身份并拒绝未连接的身份", async () => {
+  const f = await fixture("single_sided");
+  try {
+    assert.equal((await f.ownership()).statusCode, 400);
+    await f.httpCreate();
+    assert.equal((await f.ownership(false)).statusCode, 403);
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
+  } finally { await f.close(); }
+});
 
 test("AUN 创建后单边归属返回正常等待提醒，不用 Owner 公钥连接或重发请求", async () => {
   const f = await fixture("single_sided");

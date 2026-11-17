@@ -8,6 +8,7 @@
         <Component Id="Launcher" Guid="A3783249-70FC-440B-A76D-C017DEB92095">
           <File Id="LaunchVbs" Source="$(var.SourceDir)\launch.vbs" />
           <File Id="SetupPs1" Source="$(var.SourceDir)\setup.ps1" />
+          <File Id="AutomaticPs1" Source="$(var.SourceDir)\automatic.ps1" />
           <File Id="UninstallPs1" Source="$(var.SourceDir)\uninstall.ps1" />
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-daemon 配置向导" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />

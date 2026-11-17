@@ -39,6 +39,7 @@ $installStart = $source.IndexOf("    Write-SetupLog '步骤：下载并安装最
 $installEnd = $source.IndexOf("    Write-SetupLog 'npm 包安装完成。'", $installStart)
 if ($installStart -lt 0 -or $installEnd -lt 0) { throw '缺少 npm 安装流程。' }
 $installFlow = $source.Substring($installStart, $installEnd - $installStart)
+$installFlow = $installFlow.Replace('$PSScriptRoot', "'" + (Split-Path $setupPath -Parent) + "'")
 $npmFixtureRoot = Join-Path $env:TEMP ('npm 输出测试 ' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $npmFixtureRoot | Out-Null
 try {
@@ -47,7 +48,7 @@ try {
     $bridgeRoot = Join-Path $modulesRoot 'mu-agent-daemon'
     New-Item -ItemType Directory -Force $bridgeRoot | Out-Null
     $bridgeCli = Join-Path $bridgeRoot 'dist\src-ts\cli.js'
-    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.89"}')
+    [IO.File]::WriteAllText((Join-Path $bridgeRoot 'package.json'), '{"name":"mu-agent-daemon","version":"1.0.97"}')
     foreach ($exitCode in @(0, 23)) {
         $script:setupMessages = @()
         [IO.File]::WriteAllText($npmCommand.Source, "@echo off`r`necho changed 92 packages`r`necho npm warn install-scripts test-warning 1>&2`r`necho warning-details 1>&2`r`nexit /b $exitCode`r`n", [Text.Encoding]::ASCII)
@@ -68,8 +69,8 @@ try {
     $fixture = @'
 @echo off
 echo %* >> "COMMAND_LOG"
-if "%3"=="mu-agent-daemon@1.0.89" (
-  echo {"name":"mu-agent-daemon","version":"1.0.89"} > "PACKAGE_JSON"
+if "%3"=="mu-agent-daemon@1.0.97" (
+  echo {"name":"mu-agent-daemon","version":"1.0.97"} > "PACKAGE_JSON"
 ) else (
   echo {"name":"mu-agent-daemon","version":"1.0.85"} > "PACKAGE_JSON"
 )
@@ -77,9 +78,9 @@ exit /b 0
 '@
     [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
     Invoke-Expression $installFlow
-    if ((Read-SetupJsonFile $metadata).version -ne '1.0.89') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
-    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-daemon@1.0.89') { throw '没有请求安装最低修复版本。' }
-    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.89', '1.0.85').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    if ((Read-SetupJsonFile $metadata).version -ne '1.0.97') { throw 'npm 返回旧 latest 后没有自动补装修复版核心。' }
+    if ((Get-Content -LiteralPath $commandLog -Raw) -notmatch 'mu-agent-daemon@1.0.97') { throw '没有请求安装最低修复版本。' }
+    [IO.File]::WriteAllText($npmCommand.Source, $fixture.Replace('1.0.97', '1.0.85').Replace('COMMAND_LOG', '%~dp0commands.log').Replace('PACKAGE_JSON', '%~dp0node_modules\mu-agent-daemon\package.json').Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
     $failed = $false
     try { Invoke-Expression $installFlow } catch {
         $failed = $true
@@ -307,7 +308,7 @@ if (-not $failed) { throw 'HTTP 失败被错误标记为成功。' }
 
 # 地址文件仍指向旧进程时继续等待，并等待本次进程的 AUN 插件就绪。
 $start = $source.IndexOf("    Write-SetupLog '步骤：启动桥接后台。'")
-$end = $source.IndexOf('    $list = Invoke-AunCommand', $start)
+$end = $source.IndexOf('    $result = Invoke-AutomaticSetup', $start)
 if ($start -lt 0 -or $end -lt 0) { throw '未找到后台启动逻辑。' }
 function Get-Command { [pscustomobject]@{ Source = 'C:\node.exe' } }
 function Start-Process { [pscustomobject]@{ Id = 301 } }
@@ -384,68 +385,4 @@ $script:promptIndex = 0
 $selectedAid = Resolve-SetupAid @{ data = @{ aids = @('local.agentid.cn', 'another.agentid.cn') } } 51111 -ExcludedAids @('local.agentid.cn')
 if ($selectedAid -ne 'another.agentid.cn' -or $script:promptIndex -ne 0) { throw '没有自动加载剩余可用的 AID。' }
 
-# 在实际配置流程中隔离验证会话，且单个客户端失败后仍能继续配置下一个客户端。
-$start = $source.IndexOf('    $remainingAgents = @($readyAgents)')
-$end = $source.LastIndexOf("`n}`ncatch {")
-if ($start -lt 0 -or $end -le $start) { throw '缺少多客户端连续关联流程。' }
-$bindingFlow = $source.Substring($start, $end - $start)
-$bindingFlow = $bindingFlow.Replace('$usedAids = @()', "`$usedAids = @('first.agentid.cn')")
-function Initialize-WorkbuddyCdp { }
-function Find-AgentExecutable { return $null }
-$script:verificationSessions = @()
-function Invoke-RestMethod {
-    param($Method, $Uri, $ContentType, $Body, $TimeoutSec, $Headers)
-    if ($Uri -match '/v1/chat/completions$') {
-        $session = $Headers['x-evolcore-session-id']
-        if (-not $session -or $script:verificationSessions -contains $session) { throw '安装验证没有使用独立的新会话。' }
-        $script:verificationSessions += $session
-        if ($script:failFirstVerification -and $Uri -match '/workbuddy/') { throw '模拟 WorkBuddy 验证失败' }
-        return @{ choices = @(@{ message = @{ content = '安装验证成功' } }) }
-    }
-    if ($Uri -match '/api/plugins/aun/identities$') { return @{ bindings = $script:testBindings } }
-    if ($Uri -match '/api/plugins/([^/]+)/aid$') {
-        $agentId = $Matches[1]
-        $request = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
-        $script:testBindings[$request.aid] = $agentId
-        return @{ ok = $true }
-    }
-    if ($Uri -match '/api/plugins$') { return @{ plugins = @(@{ id = 'workbuddy'; status = 'ready' }, @{ id = 'qwenwork'; status = 'ready' }) } }
-    if ($Uri -match '/api/plugins/([^/]+)/config$') {
-        $id = $Matches[1]
-        $identity = @($script:testBindings.Keys | Where-Object { $script:testBindings[$_] -eq $id }) | Select-Object -First 1
-        return @{ aid = $identity }
-    }
-    return @{}
-}
-function Invoke-AunCommand {
-    param([string[]]$Arguments, [int]$Port)
-    if ($Arguments[0] -eq 'list') { return @{ data = @{ aids = @('first.agentid.cn', 'second.agentid.cn'); bindings = $script:testBindings } } }
-    if ($Arguments[0] -ne 'bind') { throw '非预期命令。' }
-    $script:testBindings[$Arguments[1]] = $Arguments[2]
-    return @{ ok = $true }
-}
-function Resolve-SetupAid {
-    param($ListResult, $Port, $ExcludedAids)
-    if ($ExcludedAids -notcontains 'first.agentid.cn') { throw '继续配置时未排除刚关联的 AID。' }
-    return 'second.agentid.cn'
-}
-function Read-Value { return '1' }
-function Read-Host { return 'YES' }
-foreach ($failFirst in @($false, $true)) {
-    $script:failFirstVerification = $failFirst
-    $script:testBindings = @{}
-    $readyAgents = @(@{ id = 'workbuddy'; displayName = 'WorkBuddy' }, @{ id = 'qwenwork'; displayName = '千问办公' })
-    $aid = 'first.agentid.cn'
-    $port = 51111
-    $caught = $false
-    try { Invoke-Expression $bindingFlow }
-    catch {
-        $caught = $true
-        if (-not $failFirst -or $_.Exception.Message -notmatch '验证未完成') { throw }
-    }
-    if ($caught -ne $failFirst) { throw '安装结果没有反映验证失败。' }
-    if ($script:testBindings['first.agentid.cn'] -ne 'workbuddy' -or $script:testBindings['second.agentid.cn'] -ne 'qwenwork') { throw '多个客户端未分别关联不同的 AID。' }
-}
-if ($script:verificationSessions.Count -ne 4) { throw '重复运行或失败后没有继续验证其它客户端。' }
-if ($source -notmatch 'Group-Object Agent') { throw '关联计划没有拒绝同一办公客户端重复分配。' }
 'Windows 安装向导回归验证通过。'

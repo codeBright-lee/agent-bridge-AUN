@@ -1,0 +1,105 @@
+﻿# 运行真实自动安装函数，模拟网络与客户端，不注册真实 AID 或启动办公软件。
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+Add-Type -AssemblyName System.Windows.Forms
+if (-not $env:TMPDIR) { throw '测试必须设置 TMPDIR。' }
+$root = Split-Path $PSScriptRoot -Parent
+. (Join-Path $root 'installer\automatic.ps1')
+$setupPath = Join-Path $root 'installer\setup.ps1'
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($setupPath, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw ($errors | Out-String) }
+foreach ($name in @('Read-SetupJsonFile')) {
+    Invoke-Expression ($ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)).Extent.Text
+}
+function Write-SetupLog { }
+function Set-WizardStep { }
+function Start-Sleep { $script:waits++ }
+function Show-WizardInput { 'person.agentid.cn' }
+function Initialize-AutomaticAgent {
+    param($Id, $Port)
+    if ($Id -eq $script:failAgent) { throw '测试客户端尚未就绪' }
+}
+function Get-AutomaticAgents {
+    param($Port)
+    if (-not $script:approved) { throw 'Bridge 未批准前不得扫描' }
+    $script:scans++
+    @('workbuddy', 'qwenwork', 'dsh') | ForEach-Object { [pscustomobject]@{ id = $_; displayName = $_ } }
+}
+function Invoke-AunCommand {
+    param([string[]]$Arguments, [int]$Port)
+    if ($Port -ne 53123) { throw '后台端口丢失' }
+    switch ($Arguments[0]) {
+        'list' { return @{ data = @{ bindings = [pscustomobject]@{} } } }
+        'default-owner' { return @{ data = @{ owner_aid = 'person.agentid.cn' } } }
+        'create' {
+            $aid = $Arguments[1]; $owner = $Arguments[3]
+            if (-not $script:identities.ContainsKey($aid)) { $script:identities[$aid] = $owner; $script:registered++ }
+            if ($owner -eq 'person.agentid.cn') { $script:bridge = $aid }
+            elseif ($owner -ne $script:bridge -or -not $script:approved) { throw '子身份没有使用已批准 Bridge 作为 Owner' }
+            return @{ data = @{ aid = $aid } }
+        }
+        'ownership' {
+            $aid = $Arguments[1]
+            $owner = $script:identities[$aid]
+            if ($aid -eq $script:bridge -and -not $script:approved) {
+                $script:approved = $true
+                return @{ data = @{ type = 'agent'; declaredOwner = $owner; ownership = @{ status = 'single_sided'; cached = $false } } }
+            }
+            if ($script:wrongOwner) { $owner = 'other.agentid.cn' }
+            return @{ data = @{ type = 'agent'; declaredOwner = $owner; ownership = @{ status = 'consensus'; owner_aid = $owner; cached = $false } } }
+        }
+        default { throw "意外命令：$($Arguments -join ' ')" }
+    }
+}
+function Invoke-RestMethod {
+    param($Method, $Uri, $TimeoutSec, $Body, $ContentType)
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/manager/config') {
+        if ($Method -eq 'Patch') {
+            $config = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+            if ($config.allowedPeers -notcontains 'existing.agentid.cn' -or $config.allowedPeers -notcontains 'person.agentid.cn') { throw '管理员已有授权丢失' }
+        }
+        return @{ allowedPeers = @('existing.agentid.cn'); allowedAgents = @() }
+    }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/manager/start') { return @{} }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/aun/identities') { return @{ bindings = [pscustomobject]$script:bindings } }
+    if ($Uri -match '/api/plugins/([a-z-]+)/aid$' -and $Method -eq 'Patch') {
+        $value = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+        $script:bindings[$value.aid] = $Matches[1]
+        return @{}
+    }
+    throw "意外接口：$Uri"
+}
+function Reset-Fixture {
+    $script:identities = @{}; $script:bindings = @{}; $script:approved = $false
+    $script:registered = 0; $script:waits = 0; $script:scans = 0; $script:failAgent = ''; $script:wrongOwner = $false
+}
+$fixture = Join-Path $env:TMPDIR ('automatic-tests-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $fixture | Out-Null
+try {
+    Reset-Fixture
+    $state = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
+    if (-not $state.completed -or $script:registered -ne 4 -or $script:bindings.Count -ne 4 -or $script:waits -eq 0) { throw '未完成 Bridge 审批后自动创建三个客户端的闭环' }
+    $original = $state | ConvertTo-Json -Depth 10
+    $resumed = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
+    if ($script:registered -ne 4 -or ($resumed | ConvertTo-Json -Depth 10) -ne $original) { throw '重复运行创建了重复身份或改变了原映射' }
+    '审批等待、自动创建关联与重复运行验证通过。'
+
+    Reset-Fixture
+    $script:failAgent = 'qwenwork'
+    $failed = $false
+    try { Invoke-AutomaticSetup 53123 (Join-Path $fixture 'resume') | Out-Null } catch { $failed = $true }
+    $saved = Read-SetupJsonFile (Join-Path $fixture 'resume\installer-onboarding.json')
+    if (-not $failed -or $saved.completed -or $saved.agents.qwenwork.status -ne 'planned' -or $saved.agents.dsh.status -ne 'bound') { throw '单项失败没有保留进度并继续其它客户端' }
+    $planned = $saved.agents.qwenwork.aid
+    $script:failAgent = ''
+    $resumed = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'resume')
+    if (-not $resumed.completed -or $resumed.agents.qwenwork.aid -ne $planned -or $script:registered -ne 4) { throw '失败恢复没有复用原 AID' }
+    '客户端失败后继续及原身份恢复验证通过。'
+
+    $script:wrongOwner = $true
+    $failed = $false
+    try { Wait-AutomaticOwner $script:bridge 'person.agentid.cn' 53123 } catch { $failed = $true }
+    if (-not $failed) { throw 'Owner 变化后未停止流程' }
+    'Owner 变化停止验证通过。'
+} finally { Remove-Item -LiteralPath $fixture -Recurse -Force }
