@@ -1,0 +1,190 @@
+{
+  "sourceCommits": [
+    "3768f2ecf20e6792bebe17313c5fca67f3acd562",
+    "36997b371d6f40d5ed523f297f1f5ee423079c53"
+  ],
+  "host": "192.168.31.246",
+  "reference": {
+    "readOnly": true,
+    "files": [
+      "ACP-APP/aun_web/src/config/aun-issuer-registry.js",
+      "ACP-APP/aun_web/src/views/login-page.jsx",
+      "ACP-APP/evol/lib/config/aun_issuer_registry.dart"
+    ],
+    "domains": [
+      "agentid.cn",
+      "evolagent.cn",
+      "agentid.pub"
+    ],
+    "default": "agentid.cn"
+  },
+  "investigation": {
+    "invitationId": "868c6d1f-497c-47e6-ade3-e9bd079976fa",
+    "savedCaller": "devproj.agentcn.cn",
+    "actualCaller": "devproj.agentid.cn",
+    "requestTarget": "bridge246-verify-1116-v2.agentid.cn",
+    "targetMatched": true,
+    "credentialMatched": true,
+    "requestTime": "2026-11-17 19:38:17.631 +08:00",
+    "requestMessageId": "m-be076e9ae164483f863ca6a7be07d41c",
+    "responseTime": "2026-11-17 19:38:17.892 +08:00",
+    "responseCode": "BINDING_DENIED",
+    "rootCause": "前端已有邀请时禁用生成按钮，修改输入未清旧说明；页面刷新后后台 created 邀请仍阻止新建，caller 更正未落入新邀请。",
+    "agentDiagnosisIncorrect": "目标当前关联 manager 并支持 /bridge；不能从 BINDING_DENIED 推断不支持绑定协议。"
+  },
+  "localChecks": {
+    "correctionRed": {
+      "tests": 16,
+      "pass": 12,
+      "fail": 4
+    },
+    "createDomainRed": {
+      "tests": 10,
+      "pass": 7,
+      "fail": 3
+    },
+    "focused": {
+      "tests": 109,
+      "pass": 109,
+      "fail": 0
+    },
+    "full": {
+      "tests": 2089,
+      "pass": 2081,
+      "fail": 0,
+      "skipped": 8,
+      "skipReason": "Linux 环境跳过 Windows 专用用例"
+    },
+    "buildPackages": true,
+    "packPrecheck": true,
+    "syntaxCheck": true,
+    "diffCheck": true
+  },
+  "deployment": {
+    "sourceCommit": "36997b371d6f40d5ed523f297f1f5ee423079c53",
+    "backup": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\aun-domain-selector-final-20261117-200819\\backup",
+    "files": {
+      "app.js": "2DF965CC3A096DBD7BAC3E227A675FBE3E27A8EE6682FBBF9AD7DCECDFB009B4",
+      "style.css": "C62C101372B8C0C86624B6A313EA61F575997E4F0359DDE5724BC78D772774B5",
+      "index.html": "A0D6F706B315E21DBA5B6892CA8532B864E99A75F6462987B076322FC39B63EF"
+    },
+    "protectedUnchangedBeforeBrowser": true,
+    "npmPublish": false,
+    "pluginInstall": false,
+    "restart": false
+  },
+  "browser": {
+    "startedAt": "2026-11-17T12:10:29.529Z",
+    "sourceCommit": "36997b371d6f40d5ed523f297f1f5ee423079c53",
+    "checks": [
+      "真实 ABWeb 内嵌创建表单显示三个域名、默认 agentid.cn，粘贴完整 AID 自动拆分，刷新保留域名；未注册测试账户",
+      "当前 Bridge 入口正确，域名为 ACP-APP 的三个预置项，粘贴完整 AID 自动拆分，编辑尚未触发后台写入",
+      "真实后台拒绝旧错误邀请，创建正确 caller 的新邀请；生成说明与剪贴板均不包含旧域名",
+      "同页更换域名后立即清空旧说明并开放绑定；恢复正确 AID 后使用新的邀请编号重新生成，最终复制与后台 AID 一致",
+      "未改变 manager、桌面 Agent 关联及配置；未向 devproj 或桌面 Agent 发任务，未写 EvolCore 或 ACP-APP"
+    ],
+    "dialogs": [
+      "确认使用本机配置码完成管理登录，并为 devproj.agentid.cn 生成绑定说明？远程访问请先通过管理登录入口配对。"
+    ],
+    "operations": [
+      {
+        "operation": "pair-code",
+        "status": 200
+      },
+      {
+        "operation": "pair",
+        "status": 200
+      },
+      {
+        "operation": "pair reject",
+        "status": 200
+      },
+      {
+        "operation": "pair create",
+        "status": 200
+      },
+      {
+        "operation": "pair reject",
+        "status": 200
+      },
+      {
+        "operation": "pair create",
+        "status": 200
+      }
+    ],
+    "ok": true,
+    "before": {
+      "bridgeAid": "bridge246-verify-1116-v2.agentid.cn",
+      "invitationId": "868c6d1f-497c-47e6-ade3-e9bd079976fa",
+      "expectedCallerAid": "devproj.agentcn.cn",
+      "bindingState": "created"
+    },
+    "browser": "Chrome/155.0.8059.84",
+    "createForm": {
+      "domains": [
+        "agentid.cn",
+        "evolagent.cn",
+        "agentid.pub"
+      ],
+      "defaultDomain": "agentid.cn",
+      "visible": true,
+      "owner": "",
+      "pasteNormalizes": true,
+      "refreshKeepsDomain": true,
+      "registrationSubmitted": false
+    },
+    "domains": [
+      "agentid.cn",
+      "evolagent.cn",
+      "agentid.pub"
+    ],
+    "firstCorrection": {
+      "invitationId": "934d7af0-f3e7-4c8e-affe-179bdf5d8ddf",
+      "expectedCallerAid": "devproj.agentid.cn",
+      "oldState": "rejected"
+    },
+    "changedInput": {
+      "hidden": true,
+      "text": "",
+      "canBind": true
+    },
+    "final": {
+      "bridgeAid": "bridge246-verify-1116-v2.agentid.cn",
+      "invitationId": "ea947188-e03a-4567-b10a-bc4b91d51806",
+      "expectedCallerAid": "devproj.agentid.cn",
+      "bindingState": "created",
+      "expiresAt": 1795003833223,
+      "instructionsFile": "/home/lihui/.local/state/agent-bridge/binding-exports/2026-11-17-devproj-binding.txt",
+      "clipboardMatches": true
+    },
+    "finishedAt": "2026-11-17T12:10:32.270Z"
+  },
+  "final": {
+    "health": "ok",
+    "bindings": [
+      {
+        "invitationId": "868c6d1f-497c-47e6-ade3-e9bd079976fa",
+        "bridgeAid": "bridge246-verify-1116-v2.agentid.cn",
+        "expectedCallerAid": "devproj.agentcn.cn",
+        "callerAid": null,
+        "bindingState": "rejected"
+      },
+      {
+        "invitationId": "934d7af0-f3e7-4c8e-affe-179bdf5d8ddf",
+        "bridgeAid": "bridge246-verify-1116-v2.agentid.cn",
+        "expectedCallerAid": "devproj.agentid.cn",
+        "callerAid": null,
+        "bindingState": "rejected"
+      },
+      {
+        "invitationId": "ea947188-e03a-4567-b10a-bc4b91d51806",
+        "bridgeAid": "bridge246-verify-1116-v2.agentid.cn",
+        "expectedCallerAid": "devproj.agentid.cn",
+        "callerAid": null,
+        "bindingState": "created"
+      }
+    ],
+    "protectedConfigsAndHomepageUnchanged": true,
+    "pluginStatesUnchanged": true
+  }
+}
