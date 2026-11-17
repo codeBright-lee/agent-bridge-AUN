@@ -1,10 +1,16 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/abweb/channels/aun/style.css"><title>管家绑定</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/abweb/channels/aun/style.css"><title>AUN 设置</title></head>
 <body>
-  <main>
-    <header><h1>管家绑定</h1><button id="refresh" type="button" aria-label="刷新绑定状态">刷新</button></header>
-    <section id="bridge-section" aria-labelledby="bridge-title">
+  <main id="aun-page">
+    <header><h1 id="page-title">AUN 身份</h1><button id="refresh" type="button" aria-label="刷新页面">刷新</button></header>
+    <section id="settings-section">
+    <p id="status" role="status"></p>
+    <div class="table-scroll"><table><thead><tr><th>AID</th><th>来源</th><th>已关联 Agent</th><th>操作</th></tr></thead><tbody id="identities"></tbody></table></div>
+    <form id="create-form"><h2>创建 AID</h2><div class="fields"><label>新 AID<input name="aid" required placeholder="例如：example.agentid.cn"></label><label>Owner AID<input name="ownerAid" placeholder="例如：owner.agentid.cn"><small class="hint">留空时使用已配置的默认 Owner；未配置时需填写。Owner 保存为本地归属配置；不代表 AUN 协议中的 Owner 关系已激活。</small></label></div><button type="submit">创建</button></form>
+    <form id="config-form"><h2>通道配置</h2><div class="fields"><label>允许的来源<input name="allow_from" placeholder="留空接受所有 Peer，填写 AID 后限制"></label><label>AUN 存储路径<input name="aun_path"></label><label>加密种子<input name="encryption_seed" type="password" autocomplete="new-password" placeholder="留空则不修改"></label></div><button type="submit">保存配置</button></form>
+    </section>
+    <section id="bridge-section" aria-labelledby="bridge-title" hidden>
       <h2 id="bridge-title">Bridge 关联</h2>
       <form id="bridge-form" novalidate>
         <label for="bridge-aid">Bridge AID</label>

@@ -1288,7 +1288,7 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
     await routes.get("GET /abweb/channels/aun")({ url: "/abweb/channels/aun" }, response);
     assert.equal(response.statusCode, 200);
-    assert.match(String(response.body), /管家绑定/);
+    assert.match(String(response.body), /AUN 身份/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
     assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});

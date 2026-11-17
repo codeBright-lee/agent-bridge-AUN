@@ -43,7 +43,7 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
   const confirmations: string[] = [];
   const timers: (() => unknown)[] = [];
   const records = (options.records || []).map(item => ({ ...item }));
-  const window: any = { parent: { postMessage() {} }, location: { origin: "http://localhost:26107" }, confirm(message: string) { confirmations.push(message); return options.confirmed !== false; } };
+  const window: any = { parent: { postMessage() {} }, location: { origin: "http://localhost:26107", hash: "#bridge-section" }, confirm(message: string) { confirmations.push(message); return options.confirmed !== false; } };
   runInNewContext(await readFile("src-ts/plugins/aun/public/app.js", "utf8"), {
     document: { hidden: false, querySelector: (selector: string) => nodes.get(selector), createElement: (tag: string) => new Element(tag) },
     window, Date, Error,
@@ -84,7 +84,10 @@ const pairRequests = (app: Awaited<ReturnType<typeof ui>>, verb: string) => app.
 
 test("绑定页仅呈现 Bridge 绑定控件，不显示身份目录、EvolCore 账户、配置表单或绑定历史", async () => {
   const app = await ui();
-  assert.doesNotMatch(app.html, /id="identities"|id="create-form"|id="config-form"|EvolCore|bridge-records|绑定记录/);
+  assert.equal(app.nodes.get("#settings-section")!.hidden, true);
+  assert.equal(app.nodes.get("#bridge-section")!.hidden, false);
+  assert.equal(app.nodes.get("#create-form")!.onsubmit, undefined);
+  assert.doesNotMatch(app.html, /bridge-records|绑定记录/);
   assert.equal([...app.html.matchAll(/id="binding-state"/g)].length, 1);
   assert.ok(app.nodes.has("#bridge-aid"));
   assert.ok(app.nodes.has("#binding-state"));
