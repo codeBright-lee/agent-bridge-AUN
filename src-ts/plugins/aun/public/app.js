@@ -27,6 +27,7 @@
     else window.alert(`${title}\n${message}`);
   }
   const errorMessage = (error) => error instanceof Error ? error.message : String(error);
+  const aidPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   async function load(refreshForm = true) {
     if (loading) return;
     loading = true;
@@ -133,7 +134,7 @@
   }
   function permissions(record) {
     const scope = record.allowedAgents?.length ? record.allowedAgents.join("、") : "所有受支持的本机桌面（包括后续新增）";
-    return `认证管家：${record.callerAid || "尚未申请"}\nBridge：${record.bridgeAid}\nOwner：${record.ownerAid || "未提供"}\n桌面范围：${scope}\n允许调用所示桌面、读取授权桌面的完整会话历史；${record.independentPeer ? "本绑定不新增身份创建与改绑权限，原手工管理权限继续保留。\n该管家已有手工管理授权，撤销本绑定仍可访问；请通过原管理入口移除手工授权。" : "禁止新建身份、改绑身份。"}`;
+    return `预期管家：${record.expectedCallerAid || "未指定"}\n认证管家：${record.callerAid || "尚未认证"}\nBridge：${record.bridgeAid}\nOwner：${record.ownerAid || "未提供"}\n桌面范围：${scope}\n允许调用所示桌面、读取授权桌面的完整会话历史；${record.independentPeer ? "本绑定不新增身份创建与改绑权限，原手工管理权限继续保留。\n该管家已有手工管理授权，撤销本绑定仍可访问；请通过原管理入口移除手工授权。" : "禁止新建身份、改绑身份。"}`;
   }
   async function decision(verb, record) {
     if (bridgeBusy) return;
@@ -195,6 +196,7 @@
   function refreshInvitation() {
     if (!invitation) return;
     const expired = timeValue(invitation.expiresAt) <= Date.now();
+    find("#bridge-target").textContent = `预期管家：${invitation.expectedCallerAid || "未指定"}；申请后仍需本机确认授权。`;
     find("#bridge-expiry").textContent = expired ? "邀请已过期，请重新生成。" : `邀请有效期至：${timeText(invitation.expiresAt)}`;
     find("#bridge-copy").disabled = expired;
     find("#bridge-copy-command").disabled = expired;
@@ -251,12 +253,14 @@
       event.preventDefault();
       if (bridgeBusy) return;
       const self = bridgeForm.elements.self.value;
+      const caller = bridgeForm.elements.caller.value.trim();
       if (!connectedManagers.includes(self)) { bridgeShow("请先选择已连接且关联 manager 的本工程身份。", true); return; }
+      if (!caller) { bridgeShow("上级管家 AID 必填。", true); return; }
+      if (!aidPattern.test(caller)) { bridgeShow("上级管家 AID 格式无效。", true); return; }
       bridgeBusy = true;
       clearInvitation();
       try {
-        const alias = bridgeForm.elements.alias.value.trim();
-        const result = await command(["pair", "create", "--self", self, ...(alias ? ["--alias", alias] : [])]);
+        const result = await command(["pair", "create", "--self", self, "--caller", caller]);
         invitation = result.invitation;
         find("#bridge-json").value = JSON.stringify(invitation, null, 2);
         find("#bridge-command").value = result.command;
@@ -266,7 +270,7 @@
         find("#bridge-temporary").href = temporary.href; find("#bridge-temporary").download = temporary.download;
         find("#bridge-invitation").hidden = false;
         refreshInvitation();
-        bridgeShow("邀请已生成，等待管家使用自身 AID 申请；尚未授予权限。");
+        bridgeShow(`邀请已生成，请交给 ${caller} 的管家 Agent 执行；尚未授予权限。`);
       } catch (error) { bridgeShow(errorMessage(error), true); }
       finally { bridgeBusy = false; }
     };
@@ -285,9 +289,8 @@
       const fragment = find("#bridge-fragment"); fragment.hidden = false;
       try {
         const value = JSON.parse(decodeURIComponent(window.location.hash.slice("#invitation=".length)));
-        const aidPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
-        if (value.type !== "agent-bridge.bind" || value.schemaVersion !== 1 || typeof value.invitationId !== "string" || !value.invitationId || value.invitationId.length > 128 || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || typeof value.bridgeAid !== "string" || !aidPattern.test(value.bridgeAid) || typeof value.bridgeAlias !== "string" || value.bridgeAlias.length > 128 || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0) throw new Error("邀请格式无效");
-        fragment.textContent = `收到邀请：${value.bridgeAlias || value.bridgeAid}\nBridge：${value.bridgeAid}\n有效期至：${timeText(value.expiresAt)}${timeValue(value.expiresAt) <= Date.now() ? "（已过期）" : ""}\n此处仅展示邀请，不会自动提交申请或批准授权。请通过管家自己的已认证 AUN 接口操作。`;
+        if (value.type !== "agent-bridge.bind" || value.schemaVersion !== 1 || typeof value.invitationId !== "string" || !value.invitationId || value.invitationId.length > 128 || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || typeof value.bridgeAid !== "string" || !aidPattern.test(value.bridgeAid) || typeof value.bridgeAlias !== "string" || value.bridgeAlias.length > 128 || value.expectedCallerAid !== undefined && (typeof value.expectedCallerAid !== "string" || !aidPattern.test(value.expectedCallerAid)) || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0) throw new Error("邀请格式无效");
+        fragment.textContent = `收到邀请：${value.bridgeAlias || value.bridgeAid}\nBridge：${value.bridgeAid}\n预期管家：${value.expectedCallerAid || "未指定"}\n有效期至：${timeText(value.expiresAt)}${timeValue(value.expiresAt) <= Date.now() ? "（已过期）" : ""}\n此处仅展示邀请，不会自动提交申请或批准授权。请通过管家自己的已认证 AUN 接口操作。`;
       } catch { fragment.textContent = "邀请无效或版本不受支持；未提交任何申请或批准。"; }
     }
   }

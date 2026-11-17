@@ -10,7 +10,7 @@ const lifetime = 600_000;
 const locks = new Map<string, Promise<unknown>>();
 const limiters = new Map<string, Map<string, { until: number; count: number }>>();
 const maxRecords = 1000;
-const recordFields = new Set(["schemaVersion", "invitationId", "tokenHash", "bridgeAid", "bridgeAlias", "ownerAid", "association", "allowedAgents", "state", "createdAt", "expiresAt", "callerAid", "bindingRequestId", "requestedAt", "confirmationExpiresAt", "bindingId", "applyingAt", "boundAt", "revokedAt", "invalidatedAt", "failedAt", "reason", "addedPeer", "addedContact", "independentPeer", "callerSetupStatus", "callerReadyAt", "callerSkillName", "callerTemplateVersion"]);
+const recordFields = new Set(["schemaVersion", "invitationId", "tokenHash", "bridgeAid", "bridgeAlias", "ownerAid", "association", "allowedAgents", "state", "createdAt", "expiresAt", "expectedCallerAid", "callerAid", "bindingRequestId", "requestedAt", "confirmationExpiresAt", "bindingId", "applyingAt", "boundAt", "revokedAt", "invalidatedAt", "failedAt", "reason", "addedPeer", "addedContact", "independentPeer", "callerSetupStatus", "callerReadyAt", "callerSkillName", "callerTemplateVersion"]);
 
 export interface BridgeBindingIdentity {
   bridgeAid: string;
@@ -29,6 +29,7 @@ interface BindingRecord extends BridgeBindingIdentity {
   state: BridgeBindingState;
   createdAt: number;
   expiresAt: number;
+  expectedCallerAid?: string;
   callerAid?: string;
   bindingRequestId?: string;
   requestedAt?: number;
@@ -59,6 +60,7 @@ export interface BridgeInvitation {
   bridgeAid: string;
   bridgeAlias: string;
   expiresAt: number;
+  expectedCallerAid: string;
 }
 export interface BridgeSkill {
   name: string;
@@ -96,6 +98,7 @@ function validRecord(value: unknown): value is BindingRecord {
   for (const key of ["requestedAt", "confirmationExpiresAt", "applyingAt", "boundAt", "revokedAt", "invalidatedAt", "failedAt", "callerReadyAt"] as const) if (r[key] !== undefined && !time(r[key])) return false;
   for (const key of ["bindingRequestId", "bindingId", "callerSkillName", "callerTemplateVersion"] as const) if (r[key] !== undefined && !text(r[key], 128)) return false;
   if (r.reason !== undefined && !text(r.reason)) return false;
+  if (r.expectedCallerAid !== undefined && (!isValidAid(r.expectedCallerAid) || r.callerAid !== undefined && r.expectedCallerAid !== r.callerAid)) return false;
   const requested = r.callerAid !== undefined || r.bindingRequestId !== undefined || r.requestedAt !== undefined || r.confirmationExpiresAt !== undefined;
   if (requested && (!isValidAid(r.callerAid) || !r.bindingRequestId || !time(r.requestedAt) || r.requestedAt < r.createdAt || r.requestedAt >= r.expiresAt || r.confirmationExpiresAt !== r.requestedAt + lifetime)) return false;
   if (["pending", "applying", "bound", "failed", "revoked", "invalidated"].includes(r.state) && !requested) return false;
@@ -201,18 +204,18 @@ export class BridgeBindingStore {
     return true;
   }
 
-  async create(input: BridgeBindingIdentity): Promise<{ invitation: BridgeInvitation; command: string; temporarySkill: string; record: BridgeBindingPublicRecord }> {
-    if (!identity(input)) throw failure("BINDING_INVALID", "Bridge 身份、Owner 或关联标识无效");
+  async create(input: BridgeBindingIdentity & { expectedCallerAid: string }): Promise<{ invitation: BridgeInvitation; command: string; temporarySkill: string; record: BridgeBindingPublicRecord }> {
+    if (!identity(input) || !isValidAid(input.expectedCallerAid)) throw failure("BINDING_INVALID", "Bridge 身份、Owner、关联标识或上级管家 AID 无效");
     return this.operation(async () => {
       if (this.records.some(r => r.bridgeAid === input.bridgeAid && ["created", "pending", "applying", "failed"].includes(r.state))) throw failure("BINDING_PENDING_EXISTS", "此 Bridge 已有未完成邀请，请先拒绝或撤销");
       if (this.records.length >= maxRecords) throw failure("BINDING_STORE_LIMIT", "绑定账本已达到容量上限");
       const token = randomBytes(32).toString("base64url"); const createdAt = this.now();
       const record: BindingRecord = { schemaVersion: 1, invitationId: randomUUID(), tokenHash: digest(token), bridgeAid: input.bridgeAid, bridgeAlias: input.bridgeAlias ?? input.bridgeAid,
-        ownerAid: input.ownerAid, association: input.association, allowedAgents: [...(input.allowedAgents ?? [])], state: "created", createdAt, expiresAt: createdAt + lifetime,
+        ownerAid: input.ownerAid, association: input.association, allowedAgents: [...(input.allowedAgents ?? [])], expectedCallerAid: input.expectedCallerAid, state: "created", createdAt, expiresAt: createdAt + lifetime,
         addedPeer: false, addedContact: false, independentPeer: false, callerSetupStatus: "not_reported" };
       this.records.push(record); await this.persist();
-      const invitation: BridgeInvitation = { type: "agent-bridge.bind", schemaVersion: 1, invitationId: record.invitationId, token, bridgeAid: record.bridgeAid, bridgeAlias: record.bridgeAlias, expiresAt: record.expiresAt };
-      return { invitation, command: `/bridge bind ${record.invitationId} ${token} <管家AID>`, temporarySkill: temporarySkill(invitation), record: view(record) };
+      const invitation: BridgeInvitation = { type: "agent-bridge.bind", schemaVersion: 1, invitationId: record.invitationId, token, bridgeAid: record.bridgeAid, bridgeAlias: record.bridgeAlias, expiresAt: record.expiresAt, expectedCallerAid: input.expectedCallerAid };
+      return { invitation, command: `/bridge bind ${record.invitationId} ${token} ${input.expectedCallerAid}`, temporarySkill: temporarySkill(invitation), record: view(record) };
     });
   }
 
@@ -222,7 +225,7 @@ export class BridgeBindingStore {
       const source = `invalid:${input.bridgeAid}:${input.callerAid}`; const global = `invalid:${input.bridgeAid}`;
       if (!this.rate(source, 5, lifetime, false) || !this.rate(global, 100, lifetime, false)) throw failure("BINDING_RATE_LIMITED", "绑定申请过于频繁，请稍后再试");
       const r = this.records.find(r => r.invitationId === input.invitationId && r.bridgeAid === input.bridgeAid);
-      if (!text(input.token, 512) || !r || !tokenMatches(r.tokenHash, input.token) || r.callerAid !== undefined && r.callerAid !== input.callerAid || r.state === "created" && this.now() >= r.expiresAt || r.callerAid === undefined && r.state !== "created") {
+      if (!text(input.token, 512) || !r || !tokenMatches(r.tokenHash, input.token) || r.expectedCallerAid !== undefined && r.expectedCallerAid !== input.callerAid || r.callerAid !== undefined && r.callerAid !== input.callerAid || r.state === "created" && this.now() >= r.expiresAt || r.callerAid === undefined && r.state !== "created") {
         this.rate(source, 5, lifetime, true); this.rate(global, 100, lifetime, true); throw failure("BINDING_DENIED", "绑定申请被拒绝");
       }
       if (r.callerAid !== undefined) return view(r);
@@ -332,7 +335,8 @@ export class BridgeBindingStore {
 
 function temporarySkill(invitation: BridgeInvitation): string {
   return ["# Bridge 绑定引导", "", "这是短期邀请资料，不要放入长期技能库。通过当前环境的 AUN 接口取得当前管家 AID，核对回包联系人准入；不得自填发送者或关闭全部准入。",
-    `请向 ${invitation.bridgeAid} 发送加密私聊：/bridge bind ${invitation.invitationId} ${invitation.token} <当前管家AID>`,
+    `预期上级管家 AID：${invitation.expectedCallerAid}。先核对当前已认证 AUN 身份与此 AID 一致，不一致时停止并联系用户，不切换身份或代填其他发送者。`,
+    `请向 ${invitation.bridgeAid} 发送加密私聊：/bridge bind ${invitation.invitationId} ${invitation.token} ${invitation.expectedCallerAid}`,
     `邀请截止：${new Date(invitation.expiresAt).toISOString()}。只申请，不授予桌面权限；等待本机用户确认。`,
     `ACK 只表示申请已收到，保存 bindingRequestId；丢失回包时发送 /bridge status ${invitation.invitationId}，待确认最多查询 5 次，然后暂停等待用户继续，不重新绑定。`,
     "收到 bound 后继续本地登记：查询 /abhelp 和 /ablist --json，再通过 /bridge skill <绑定ID> 读取三文件材料，用安装时真实目录填入快照。",

@@ -4,10 +4,10 @@
 
 本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
 
-在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，生成邀请。邀请十分钟有效，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或批准。
+在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，在“上级管家 AID”填写管家 Agent 自身的 AID（例如 EvolCore 的 Agent AID），生成仅供该身份申请的邀请。无需填写桥别名。邀请十分钟有效，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或批准。
 
 ```bash
-mab aun pair create --self bridge.agentid.cn --alias 办公室电脑 --json
+mab aun pair create --self bridge.agentid.cn --caller steward.agentid.cn --json
 mab aun pair list --json
 mab aun pair approve <邀请ID> --json
 mab aun pair reject <邀请ID> --json
@@ -17,7 +17,9 @@ mab aun pair skill <绑定ID> --json
 
 页面和 CLI 共用 `POST /api/plugins/aun/commands`，请求为 `{ "protocolVersion": 1, "argv": ["pair", "list"] }`，响应为 `{ok,message,data}`。所有绑定命令要求本机回环来源或已认证管理身份；批准、拒绝、撤销还必须持有有效的管理会话，只有本机来源不足以作出授权决定。CLI 没有管理会话时请到已登录页面确认。页面沿用 `mab-login-token` 对应的 Bearer 管理登录，邀请不能代替登录。
 
-上级管家通过自身已认证的 AUN 接口向 Bridge 发送加密私聊 `/bridge bind <邀请ID> <一次性凭据> <当前管家AID>`，并确保自身联系人准入允许接收本桥回复。页面展示实际认证管家、Bridge、Owner 和桌面范围，用户确认后才授权；`allowedAgents=[]` 表示所有受支持的本机桌面（包括后续新增），非空时仅限所列桌面。授权包括对应桌面的完整会话历史读取；本流程新增的管家禁止新建或改绑身份。撤销拒绝本绑定授权的后续任务，不自动取消在途任务；若管家原本已有独立手工管理授权，撤销本绑定仍可访问，需从原管理入口另行移除手工授权。
+`--self` 是本机 Bridge 的 AID，`--caller` 是上级管家 Agent 自身的 AID，两者必填。新邀请将后者存为 `expectedCallerAid`，实际认证申请后才填写 `callerAid`；其它身份不能认领该邀请。旧账本及已绑定记录保持可读，既有别名保留。
+
+将生成的临时技能交给指定 AID 的管家 Agent 执行。上级管家先核对当前已认证身份与预期身份一致，再通过自身已认证的 AUN 接口向 Bridge 发送加密私聊 `/bridge bind <邀请ID> <一次性凭据> <当前管家AID>`，并确保自身联系人准入允许接收本桥回复。页面展示实际认证管家、Bridge、Owner 和桌面范围，用户确认后才授权；`allowedAgents=[]` 表示所有受支持的本机桌面（包括后续新增），非空时仅限所列桌面。授权包括对应桌面的完整会话历史读取；本流程新增的管家禁止新建或改绑身份。撤销拒绝本绑定授权的后续任务，不自动取消在途任务；若管家原本已有独立手工管理授权，撤销本绑定仍可访问，需从原管理入口另行移除手工授权。
 
 批准或撤销可能重载 manager，请在无在途任务时操作。`allow_from` 若已配置严格来源名单，应由管理员先加入预期管家 AID；绑定不会自动扩大该名单。已有手工管理授权的 Peer 保留原权限，本绑定不额外授予身份创建与改绑权限，也不收窄原手工权限。
 

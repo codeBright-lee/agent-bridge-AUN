@@ -78,13 +78,12 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
       from: peer, to: bridge, encrypted: true, message_id: `绑定-${++serial}`, payload: { type: "text", text, thread_id: "旧话题" }, ...extra,
     });
     const create = async () => {
-      const result = await command(["create", "--self", bridge, "--alias", "工作桥", "--json"]);
+      const result = await command(["create", "--self", bridge, "--caller", peer, "--json"]);
       assert.equal(result.statusCode, 200, result.body.message);
       return result.body.data;
     };
     const request = async () => {
       const created = await create();
-      created.command = created.command.replace("<管家AID>", peer);
       await receive(`${created.command}`);
       return { ...created, ack: JSON.parse(state.sent.at(-1).payload.text) };
     };
@@ -97,6 +96,50 @@ test("绑定命令均要求管理来源，批准拒绝撤销另需已认证管�
   for (const args of [["list"], ["create", "--self", bridge], ["skill", "普通编号"]]) assert.equal((await command(args)).statusCode, 403);
   state.actor = "local"; state.session = undefined;
   for (const verb of ["approve", "reject", "revoke"]) assert.equal((await command([verb, "普通编号"])).statusCode, 403);
+}));
+
+test("create 必填合法 Bridge 和管家 AID，拒绝重复、缺失和旧别名参数", () => fixture(async ({ command, state }) => {
+  for (const args of [
+    ["create"], ["create", "--self", bridge], ["create", "--caller", peer],
+    ["create", "--self", bridge, "--caller"], ["create", "--self", bridge, "--caller", ""],
+    ["create", "--self", bridge, "--caller", "不是身份"], ["create", "--self", bridge, "--caller", "Upper.agentid.cn"],
+    ["create", "--self", bridge, "--caller", peer, "--caller", peer],
+    ["create", "--self", "不是身份", "--caller", peer],
+    ["create", "--self", bridge, "--caller", peer, "--unknown", "普通参数"],
+    ["create", "--self", bridge, "--self", bridge, "--caller", peer],
+    ["create", "--self", bridge, "--alias", "工作桥"],
+    ["create", "--self", bridge, "--caller", peer, "--alias", "工作桥"],
+    ["list", "--caller", peer], ["list", "--self", bridge, "--self", bridge],
+  ]) assert.equal((await command(args)).statusCode, 400, JSON.stringify(args));
+  assert.deepEqual((await command(["list"])).body.data.records, []);
+  assert.equal(state.controls.filter((call: any) => call.method !== "GET").length, 0);
+  const help = (await command(["help"])).body.message;
+  assert.ok(help.includes("--caller <上级管家AID>"));
+  assert.equal(help.includes("--alias"), false);
+}));
+
+test("CLI 创建材料指定管家且未授权，认证的其他普通申请保持邀请可用", () => fixture(async ({ create, receive, state, command }) => {
+  const created = await create();
+  assert.equal(created.invitation.expectedCallerAid, peer);
+  assert.equal(created.record.expectedCallerAid, peer);
+  assert.equal(created.record.callerAid, undefined);
+  assert.equal(created.record.bridgeAlias, bridge);
+  assert.ok(created.command.endsWith(` ${peer}`));
+  assert.ok(created.temporarySkill.includes(`预期上级管家 AID：${peer}`));
+  assert.deepEqual(state.manager.allowedPeers, [manual]);
+  await receive(`/bridge bind ${created.invitation.invitationId} ${created.invitation.token} ${manual}`, { from: manual });
+  assert.equal(JSON.parse(state.sent.at(-1).payload.text).code, "BINDING_DENIED");
+  const record = (await command(["list"])).body.data.records[0];
+  assert.equal(record.bindingState, "created");
+  assert.equal(record.callerAid, undefined);
+  assert.deepEqual(state.manager.allowedPeers, [manual]);
+  await receive(created.command);
+  const ack = JSON.parse(state.sent.at(-1).payload.text);
+  assert.equal(ack.bindingState, "pending");
+  assert.equal(ack.callerAid, peer);
+  assert.equal(ack.expectedCallerAid, peer);
+  assert.deepEqual(state.manager.allowedPeers, [manual]);
+  assert.deepEqual(state.chats, []);
 }));
 
 test("有效邀请只登记申请，绕过联系人申请但不授权普通 manager 消息", () => fixture(async ({ request, receive, state, command, root }) => {
@@ -121,7 +164,6 @@ test("有效邀请只登记申请，绕过联系人申请但不授权普通 mana
 
 test("绑定协议拒绝不一致身份、未加密、群和附件并且不进入普通执行", () => fixture(async ({ create, receive, state, command }) => {
   const created = await create();
-  created.command = created.command.replace("<管家AID>", peer);
   for (const extra of [{ encrypted: false }, { from: manual }, { envelope: { from: manual, to: bridge } }, { group_id: "工作群" },
     { payload: { type: "text", text: created.command, attachments: [], thread_id: "旧话题" } },
     { payload: { type: "image", text: created.command } }]) await receive(created.command, extra);
@@ -249,9 +291,9 @@ test("未知和多行 bridge 控制文本不会交给 manager", () => fixture(as
 }));
 
 test("create 只接受当前已连接且与 manager 配置一致的 AID", () => fixture(async ({ command, state }) => {
-  assert.notEqual((await command(["create", "--self", "other.agentid.cn"])).statusCode, 200);
+  assert.notEqual((await command(["create", "--self", "other.agentid.cn", "--caller", peer])).statusCode, 200);
   state.manager.aid = manual;
-  assert.notEqual((await command(["create", "--self", bridge])).statusCode, 200);
+  assert.notEqual((await command(["create", "--self", bridge, "--caller", peer])).statusCode, 200);
   assert.equal(state.controls.filter((call: any) => call.method !== "GET").length, 0);
 }));
 

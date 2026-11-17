@@ -71,7 +71,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.71", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.72", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -107,7 +107,7 @@ async function loadSdk(): Promise<AunSdk> {
 const aidPattern = AID_PATTERN;
 const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 const cliCommands = [
-  { name: "pair", summary: "邀请、确认或撤销上级管家绑定", usage: "mab aun pair create --self <BridgeAID> --alias <桥别名> | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
+  { name: "pair", summary: "邀请、确认或撤销上级管家绑定", usage: "mab aun pair create --self <BridgeAID> --caller <上级管家AID> [--json] | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
   { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
   { name: "agentmd", summary: "读取或发布能力介绍与名片", usage: "mab aun agentmd get <aid> | set <aid> <name|description|version|tags|exttype|body> <值> | put <aid> <完整Markdown> [--json]" },
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
@@ -1944,23 +1944,24 @@ export class AunPlugin implements Plugin {
       guard();
       const store = this.bindingStore();
       if (["create", "list"].includes(verb)) {
-        let self: string | undefined, alias: string | undefined;
+        let self: string | undefined, caller: string | undefined;
         for (let index = 0; index < values.length; index += 2) {
           const key = values[index], value = values[index + 1];
-          if (!value || key === "--self" && self !== undefined || key === "--alias" && alias !== undefined || !["--self", "--alias"].includes(key)) throw new AunCommandError("pair 参数无效或重复");
-          if (key === "--self") self = value; else alias = value;
+          if (!value || key === "--self" && self !== undefined || key === "--caller" && caller !== undefined || !["--self", "--caller"].includes(key)) throw new AunCommandError("pair 参数无效或重复");
+          if (key === "--self") self = value; else caller = value;
         }
-        if (self !== undefined && !aidPattern.test(self) || verb === "list" && alias !== undefined) throw new AunCommandError("pair 参数无效");
+        if (self !== undefined && !aidPattern.test(self) || caller !== undefined && !aidPattern.test(caller) || verb === "list" && caller !== undefined) throw new AunCommandError("pair 参数无效");
         if (verb === "list") {
           const records: BridgeBindingRecord[] = [];
           for (const record of await store.list(self)) records.push(await this.currentBinding(record));
           guard(); return { message: "管家邀请与绑定列表", data: { records } };
         }
         if (!self) throw new AunCommandError("创建邀请需要 --self 指定已连接的 Bridge AID");
+        if (!caller) throw new AunCommandError("创建邀请需要 --caller 指定上级管家自身的 AID");
         const snapshot = await this.bridgeSnapshot(self);
         await this.menu!.bindingAccess(self, snapshot.ownerAid);
         guard();
-        const created = await store.create({ ...snapshot, ...(alias !== undefined ? { bridgeAlias: alias } : {}) });
+        const created = await store.create({ ...snapshot, expectedCallerAid: caller });
         return { message: "短期邀请已创建，等待管家申请及本机确认", data: { ...created, qrSvg: await QRCode.toString(JSON.stringify(created.invitation), { type: "svg" }) } };
       }
       if (values.length !== 1 || !["approve", "reject", "revoke", "skill"].includes(verb)) throw new AunCommandError("pair 子命令或参数无效");

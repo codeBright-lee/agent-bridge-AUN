@@ -13,10 +13,11 @@
       <p id="bridge-status" role="status"></p>
       <p id="bridge-login" hidden>批准、拒绝和撤销绑定需要管理登录。<a href="/abweb#access-panel" target="_top">前往管理登录</a>，配对后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”返回。</p>
       <pre id="bridge-fragment" hidden></pre>
-      <form id="bridge-form"><div class="fields"><label>Bridge AID<select name="self" required></select></label><label>桥别名<input name="alias" maxlength="80" placeholder="例如：办公室电脑"></label></div><button id="bridge-create" type="submit">生成绑定邀请</button></form>
+      <form id="bridge-form" novalidate><div class="fields"><label>Bridge AID<select name="self" required></select></label><label>上级管家 AID<input name="caller" required placeholder="例如：steward.agentid.cn"><small class="hint">填写 EvolCore 管家 Agent 自身的 AID；生成后交给该 Agent 执行，再回到本机确认授权。</small></label></div><button id="bridge-create" type="submit">生成绑定邀请</button></form>
       <div id="bridge-invitation" hidden>
         <p id="bridge-expiry"></p>
-        <p>请把邀请 JSON、绑定指令或临时技能交给管家。未验证公网地址时仅提供 JSON，二维码同样包含 JSON；不会生成手机访问链接。邀请含一次性凭据，请仅交给预期管家。</p>
+        <p id="bridge-target"></p>
+        <p>请把邀请 JSON、绑定指令或临时技能交给该 AID 的管家 Agent 执行。未验证公网地址时仅提供 JSON，二维码同样包含 JSON；不会生成手机访问链接。邀请含一次性凭据，请仅交给预期管家。</p>
         <label>邀请 JSON<textarea id="bridge-json" rows="7" readonly></textarea></label>
         <div class="bridge-actions"><button id="bridge-copy" type="button">复制邀请 JSON</button><a id="bridge-temporary">下载临时 SKILL.md</a></div>
         <label>绑定指令<textarea id="bridge-command" rows="2" readonly></textarea></label>

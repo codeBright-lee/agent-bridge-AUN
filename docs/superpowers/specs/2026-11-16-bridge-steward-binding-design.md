@@ -10,7 +10,7 @@
 
 预期效果：
 
-1. 在 Bridge 点击“绑定上级管家”，获得邀请链接、可复制的绑定指令和 `SKILL.md`；同一邀请可显示为二维码。
+1. 在 Bridge 点击“绑定上级管家”，选择本机 Bridge AID 并填写上级管家 Agent 自身的 AID，生成限定给该身份的邀请、可复制指令和临时 `SKILL.md`；同一邀请可显示为二维码。
 2. 上级管家的 Agent 执行一次绑定指令，用自己的 AID 证明调用身份。
 3. 本机展示实际申请者及授权范围，用户确认后保存白名单，返回可关联的业务确认；这时只算“Bridge 已授权”。
 4. 上级管家继续执行引导：通过 AUN 插件查询本桥帮助与能力目录，取得无短期凭据的长期技能包，并用当前 Agent 环境支持的持久技能接口保存、启用和验证；不执行 `ec` 命令。
@@ -92,7 +92,7 @@
 
 ### 本机发起
 
-在 AUN 设置页增加“上级管家”区域，只从已连接且已关联 `manager` 的本端 AID 中选择 Bridge AID。`mab aun pair create --self <BridgeAID>` 的 `--self` 表示这台 Bridge 当前已连接的发送身份，不表示上级管家的 AID，也不负责连接或关联身份。若身份未连接或未关联 `manager`，明确提示先用现有 AUN 身份管理入口处理；不自动执行 `mab aun bind` 或切换身份。创建前还要核对 manager 有效配置、管理 AID 与 AUN 关联一致，并能读取本机策略及当前 Owner。
+在 AUN 设置页增加“上级管家”区域，只从已连接且已关联 `manager` 的本端 AID 中选择 Bridge AID。`mab aun pair create --self <BridgeAID> --caller <上级管家AID>` 的 `--self` 表示这台 Bridge 当前已连接的发送身份，不表示上级管家的 AID，也不负责连接或关联身份。若身份未连接或未关联 `manager`，明确提示先用现有 AUN 身份管理入口处理；不自动执行 `mab aun bind` 或切换身份。创建前还要核对 manager 有效配置、管理 AID 与 AUN 关联一致，并能读取本机策略及当前 Owner。
 
 首版要求一个 manager 使用一个明确的管理 AID；显式 `manager.aid` 必须与 AUN 当前唯一关联一致。兼容没有 `manager.aid` 的旧部署时，从已就绪可信 AUN 的当前关联中确认唯一管理 AID，不写入或猜测身份。多 AID 关联不一致、Owner 不能确认或配置不完整时，提示先通过现有管理入口修复，不自动创建身份或修改 Owner。
 
@@ -101,7 +101,7 @@
 拟议本机命令，复用 `mab <插件> <命令>` 机制：
 
 ```text
-mab aun pair create --self <BridgeAID> --alias <桥别名> --json
+mab aun pair create --self <BridgeAID> --caller <上级管家AID> --json
 mab aun pair list --self <BridgeAID> --json
 mab aun pair approve <邀请ID> --json
 mab aun pair reject <邀请ID> --json
@@ -113,6 +113,8 @@ mab aun pair revoke <绑定ID> --json
 页面与 CLI 共用已有 `POST /api/plugins/aun/commands`，请求仍使用 `protocolVersion: 1` 与 `argv`，不另建绑定 HTTP API。`pair` 加入 `runCommand` 的受保护命令集合；所有操作至少要求本机回环来源或已认证管理身份。`approve`、`reject`、`revoke` 额外要求宿主提供的 `managementSession`，仅有 `managementActor="local"` 不足以批准授权；CLI 若没有有效管理会话必须失败并提示使用已登录的管理页面。URL fragment 邀请不参与这些登录判断。`--self` 必须是已连接且已关联 manager 的本端 Bridge AID，不会自动连接或关联身份；不满足时返回明确的预检错误。`create` 一次性返回邀请、临时技能正文和后端生成的二维码 SVG；`list` 不返回原凭据，返回申请/绑定状态及无凭据的长期技能正文。
 
 ### 上级管家提交自己的 AID
+
+用户在网页的“上级管家 AID”中填写目标 Agent 自身的 AID；CLI 使用必填参数 `--caller`。新邀请和账本先保存 `expectedCallerAid`，不将用户输入视为已认证身份或已授予权限。认证发送者与预期不符时拒绝申请，邀请保持可用；正确目标仍须执行引导技能并等待本机确认。临时技能、邀请 JSON 和复制指令均携带确定的目标 AID，Agent 执行前须核对当前身份。旧账本缺少该字段时继续按原申请规则读取，不迁移或扩大已有授权。
 
 临时技能要求 Agent 获取当前可用的自身 AID，然后向邀请指定的 Bridge AID 发送加密私聊：
 
@@ -154,7 +156,9 @@ sequenceDiagram
     participant L as 管家本机持久技能库与索引
     participant M as 现有 manager
     participant D as WorkBuddy 等桌面
-    U->>B: 生成邀请并交给管家
+    U->>B: 填写上级管家 AID，生成指定身份邀请
+    U->>S: 交付临时技能或绑定指令
+    S->>S: 核对当前认证 AID 与邀请目标一致
     S->>B: 加密 AUN 消息 /bridge bind
     B-->>S: Bridge AID 另发加密私聊 ACK，返回 bindingRequestId
     B-->>U: 展示认证申请者及权限
@@ -200,7 +204,7 @@ sequenceDiagram
 
 长期技能使用可移植的 `SKILL.md` 与 JSON 引用资料。Bridge 侧由 AUN 插件生成、校验和返回技能模板及连接资料，不调用平台 CLI。AUN 本机命令通过动态插件命令注册，例如 `mab aun pair create/list/approve/reject/revoke`；增加 `mab aun pair skill <bindingId> --json` 读取无凭据技能材料。远端通过 `/bridge help`、`/bridge skill <bindingId>` 获取说明和技能材料，通过现有 `/ablist --json` 获取实时目录；不新增另一套目录协议。命令解析、权限检查、状态读取和持久化均实现在本工程 `src-ts/plugins/aun/`，不封装或启动 EvolCore 命令。
 
-每个“管家 AID + Bridge AID”生成一个独立技能，只保存一个调用身份与一座桥，名称为 `bridge-desktop-<组合摘要>`，摘要取两者组合 SHA-256 的前 32 个十六进制字符，完整名称少于 64 字符。不能只按 Bridge 命名，否则同一台管家主机上的多个 Agent 可能共用或覆盖不同调用身份的资料。创建邀请时可填 `--alias`，未填时以 Bridge AID 为别名；别名同时写入技能描述和 `connection.json`。多桥同时匹配任务时，按用户指定的桥别名选择；没有明确偏好且多桥均可用时先询问用户，不自动在多桥重复执行。
+每个“管家 AID + Bridge AID”生成一个独立技能，只保存一个调用身份与一座桥，名称为 `bridge-desktop-<组合摘要>`，摘要取两者组合 SHA-256 的前 32 个十六进制字符，完整名称少于 64 字符。不能只按 Bridge 命名，否则同一台管家主机上的多个 Agent 可能共用或覆盖不同调用身份的资料。创建邀请时必须填写 `--caller` 指定上级管家 AID，不再提供 `--alias`；新记录以 Bridge AID 为显示名称，旧账本已有别名继续保留并写入技能描述和 `connection.json`。多桥同时匹配任务时，按用户指定的桥别名选择；没有明确偏好且多桥均可用时先询问用户，不自动在多桥重复执行。
 
 技能包目录结构固定为：
 
@@ -304,7 +308,7 @@ description: >-
 
 在 AUN 插件数据目录新增 `bridge-bindings.json`，保存邀请摘要和绑定记录。记录包含 schema 版本、邀请/绑定 ID、Bridge AID、认证管家 AID、确认时的 Owner 与关联标识、创建/到期/批准/撤销时间，以及本次新增了哪些已有白名单项。另保存 AUN 插件生成的 `bindingRequestId`，供终态回复与 `/bridge status` 恢复查询使用。凭据只保存摘要；完整凭据只在创建返回及临时导出中短期出现，不写入 Bridge 日志或长期技能。
 
-邀请状态采用 `created → pending → applying → bound`，以及 `rejected`、`expired`、`failed`、`revoked`、`invalidated`。`created` 按 `expiresAt=createdAt+10分钟` 截止申请；首次有效申请进入 `pending` 即锁定 `callerAid`，按 `confirmationExpiresAt=requestedAt+10分钟` 截止确认。确认期限内进入 `applying` 后，原邀请到期不打断本次保存；失败保持 `failed`，仅本机可重试或撤销，不能从远端重做授权。Bridge 重启读取原时间，不续期；管家重启不改变 Bridge 状态。每个 Bridge 同时最多保留一个有效未完成邀请，重复创建需先拒绝原邀请（允许拒绝尚无申请者的 `created` 记录）。
+邀请状态采用 `created → pending → applying → bound`，以及 `rejected`、`expired`、`failed`、`revoked`、`invalidated`。`created` 按 `expiresAt=createdAt+10分钟` 截止申请；新邀请预先保存 `expectedCallerAid`，首次有效申请必须来自该认证 AID，进入 `pending` 后才写入 `callerAid`，按 `confirmationExpiresAt=requestedAt+10分钟` 截止确认。确认期限内进入 `applying` 后，原邀请到期不打断本次保存；失败保持 `failed`，仅本机可重试或撤销，不能从远端重做授权。Bridge 重启读取原时间，不续期；管家重启不改变 Bridge 状态。每个 Bridge 同时最多保留一个有效未完成邀请，重复创建需先拒绝原邀请（允许拒绝尚无申请者的 `created` 记录）。
 
 调用端登记另用 `callerSetupStatus` 表示，初始为 `not_reported`，收到有效 `/bridge ready` 后为 `reported_ready`，附技能名、模板版本和报告时间。它不与远端授权状态混用：远端已 `bound` 而本地安装失败时，不回滚白名单、不重新绑定，只继续本地步骤。未报告就绪时界面不能显示双端全部完成，已经报告也不能免除下一次真实调用验证。
 

@@ -7,8 +7,8 @@ import test from "node:test";
 import { BridgeBindingStore, bridgeSkillName, BRIDGE_SKILL_TEMPLATE_VERSION } from "../src-ts/plugins/aun/bridge-binding";
 
 const start = Date.parse("2026-11-16T08:00:00Z");
-const identity = { bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", association: "2026-11-16", bridgeAlias: "工作桥", allowedAgents: [] as string[] };
 const callerAid = "steward.agentid.cn";
+const identity = { bridgeAid: "bridge.agentid.cn", ownerAid: "owner.agentid.cn", association: "2026-11-16", bridgeAlias: "工作桥", allowedAgents: [] as string[], expectedCallerAid: callerAid };
 const approval = { ...identity, addedPeer: true, addedContact: true };
 
 async function temporary(run: (file: string) => Promise<void>): Promise<void> {
@@ -49,6 +49,57 @@ test("首次有效申请锁定来源，重复申请沿用业务编号，不同�
   await assert.rejects(store.request({ ...created.request, callerAid: "other.agentid.cn" }), { code: "BINDING_DENIED" });
   await assert.rejects(store.request({ ...created.request, token: "普通无效凭据" }), { code: "BINDING_DENIED" });
   assert.equal((await store.list())[0].callerAid, callerAid);
+}));
+
+test("邀请限定目标管家，其他普通来源不消耗邀请且重启保留预期身份", () => temporary(async file => {
+  const store = await BridgeBindingStore.open(file, { now: () => start });
+  const created = await store.create(identity);
+  const request = { bridgeAid: identity.bridgeAid, invitationId: created.invitation.invitationId, token: created.invitation.token };
+  assert.equal(created.record.expectedCallerAid, callerAid);
+  assert.equal(created.record.callerAid, undefined);
+  assert.equal(created.invitation.expectedCallerAid, callerAid);
+  assert.equal(created.command, `/bridge bind ${request.invitationId} ${request.token} ${callerAid}`);
+  assert.ok(created.temporarySkill.includes(`预期上级管家 AID：${callerAid}`));
+  assert.ok(created.temporarySkill.includes(created.command));
+  assert.ok(created.temporarySkill.includes("不一致时停止"));
+  await assert.rejects(store.request({ ...request, callerAid: "other.agentid.cn" }), { code: "BINDING_DENIED" });
+  assert.deepEqual(await store.get(created.invitation.invitationId), created.record);
+  const reopened = await BridgeBindingStore.open(file, { now: () => start });
+  assert.equal((await reopened.get(request.invitationId))?.expectedCallerAid, callerAid);
+  const pending = await reopened.request({ ...request, callerAid });
+  assert.equal(pending.state, "pending");
+  assert.equal(pending.callerAid, callerAid);
+  assert.equal(pending.expectedCallerAid, callerAid);
+}));
+
+test("新建邀请必须给出合法管家 AID，无效输入不写账本", () => temporary(async file => {
+  const store = await BridgeBindingStore.open(file, { now: () => start });
+  for (const expectedCallerAid of [undefined, "", "不是身份", "Upper.agentid.cn", "a..agentid.cn"]) {
+    await assert.rejects(store.create({ ...identity, expectedCallerAid } as any), { code: "BINDING_INVALID" });
+  }
+  assert.deepEqual(await store.list(), []);
+  await assert.rejects(readFile(file), { code: "ENOENT" });
+}));
+
+test("旧邀请与已绑定账本缺少预期身份仍可读取，不改写别名或重做授权", () => temporary(async file => {
+  const store = await BridgeBindingStore.open(file, { now: () => start });
+  const created = await store.create(identity);
+  const snapshot = JSON.parse(await readFile(file, "utf8"));
+  delete snapshot.records[0].expectedCallerAid;
+  const legacy = JSON.stringify(snapshot);
+  await writeFile(file, legacy);
+  const reopened = await BridgeBindingStore.open(file, { now: () => start });
+  assert.equal(await readFile(file, "utf8"), legacy);
+  const request = { bridgeAid: identity.bridgeAid, callerAid: "legacy.agentid.cn", invitationId: created.invitation.invitationId, token: created.invitation.token };
+  const pending = await reopened.request(request);
+  assert.equal(pending.expectedCallerAid, undefined);
+  assert.equal(pending.bridgeAlias, "工作桥");
+  const bound = await reopened.approve(pending.invitationId, approval, async () => {});
+  const saved = await readFile(file, "utf8");
+  const boundStore = await BridgeBindingStore.open(file, { now: () => start });
+  assert.deepEqual(await boundStore.get(bound.bindingId!), bound);
+  assert.equal(await readFile(file, "utf8"), saved);
+  assert.deepEqual(await boundStore.gate({ ...identity, callerAid: request.callerAid, peerAllowed: true, contactAllowed: true }), { allowed: true, managed: true });
 }));
 
 test("申请和本机确认分别拥有十分钟期限，重启不续期", () => temporary(async file => {
@@ -237,7 +288,7 @@ test("损坏 JSON、schema、安全字段或重复编号均失败关闭且不覆
   await store.approve(created.pending.invitationId, approval, async () => {});
   const valid = JSON.parse(await readFile(file, "utf8"));
   const snapshots = ["不是 JSON", JSON.stringify({ ...valid, schemaVersion: 2 })];
-  for (const patch of [{ tokenHash: "摘要无效" }, { addedPeer: "是" }, { ownerAid: "不是身份" }, { association: null }, { state: "bound", bindingId: undefined }, { confirmationExpiresAt: 1 }, { callerSetupStatus: "reported_ready" }]) {
+  for (const patch of [{ tokenHash: "摘要无效" }, { expectedCallerAid: "不是身份" }, { expectedCallerAid: "other.agentid.cn" }, { addedPeer: "是" }, { ownerAid: "不是身份" }, { association: null }, { state: "bound", bindingId: undefined }, { confirmationExpiresAt: 1 }, { callerSetupStatus: "reported_ready" }]) {
     snapshots.push(JSON.stringify({ ...valid, records: [{ ...valid.records[0], ...patch }] }));
   }
   snapshots.push(JSON.stringify({ ...valid, records: [valid.records[0], valid.records[0]] }));

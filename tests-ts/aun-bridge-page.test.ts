@@ -36,14 +36,14 @@ const bridge = "bridge.agentid.cn";
 const caller = "caller.agentid.cn";
 const owner = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const invitation = () => ({ type: "agent-bridge.bind", schemaVersion: 1, invitationId: "invite-1", token: "a".repeat(43), bridgeAid: bridge, bridgeAlias: "工作桥", expiresAt: Date.now() + 600_000 });
-const record = (bindingState: string, extra = {}) => ({ id: "invite-1", invitationId: "invite-1", bindingRequestId: "request-1", bindingId: "binding-1", bridgeAid: bridge, bridgeAlias: "工作桥", callerAid: caller, ownerAid: owner, allowedAgents: ["workbuddy"], expiresAt: Date.now() + 600_000, confirmationExpiresAt: Date.now() + 600_000, callerSetupStatus: "not_reported", bindingState, ...extra });
+const invitation = () => ({ type: "agent-bridge.bind", schemaVersion: 1, invitationId: "invite-1", token: "a".repeat(43), bridgeAid: bridge, bridgeAlias: "工作桥", expectedCallerAid: caller, expiresAt: Date.now() + 600_000 });
+const record = (bindingState: string, extra = {}) => ({ id: "invite-1", invitationId: "invite-1", bindingRequestId: "request-1", bindingId: "binding-1", bridgeAid: bridge, bridgeAlias: "工作桥", expectedCallerAid: caller, callerAid: caller, ownerAid: owner, allowedAgents: ["workbuddy"], expiresAt: Date.now() + 600_000, confirmationExpiresAt: Date.now() + 600_000, callerSetupStatus: "not_reported", bindingState, ...extra });
 
 async function ui(options: { records?: any[]; hash?: string; connected?: string[]; allowedPeers?: string[]; failure?: string; listFailure?: string; confirmed?: boolean; clipboard?: boolean; token?: string | null; decisionStatus?: number } = {}) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   if (nodes.has("#bridge-login")) nodes.get("#bridge-login")!.hidden = true;
-  for (const [id, names] of [["create-form", ["aid", "ownerAid"]], ["config-form", ["allow_from", "aun_path", "encryption_seed"]], ["bridge-form", ["self", "alias"]]] as const) {
+  for (const [id, names] of [["create-form", ["aid", "ownerAid"]], ["config-form", ["allow_from", "aun_path", "encryption_seed"]], ["bridge-form", ["self", "caller"]]] as const) {
     for (const name of names) if (nodes.has(`#${id}`)) nodes.get(`#${id}`)!.elements[name] = new Element(name === "self" ? "select" : "input");
   }
   const requests: { path: string; body: any; headers: any }[] = [];
@@ -87,27 +87,40 @@ async function ui(options: { records?: any[]; hash?: string; connected?: string[
 }
 
 const pairRequests = (app: Awaited<ReturnType<typeof ui>>, verb: string) => app.requests.filter(item => item.body?.argv?.[0] === "pair" && item.body.argv[1] === verb);
-const submit = async (app: Awaited<ReturnType<typeof ui>>) => { app.nodes.get("#bridge-form")?.onsubmit?.({ preventDefault() {} }); await tick(); await tick(); };
+const submit = async (app: Awaited<ReturnType<typeof ui>>, callerValue: string) => { app.nodes.get("#bridge-form")!.elements.caller.value = callerValue; app.nodes.get("#bridge-form")?.onsubmit?.({ preventDefault() {} }); await tick(); await tick(); };
 
 test("上级管家仅选择真实连接且属于本工程的 manager 身份，创建使用已有管理 token", async () => {
   const app = await ui();
   assert.ok(app.nodes.has("#bridge-form"), "页面提供上级管家入口");
+  assert.match(app.html, /上级管家 AID<input name="caller"[^>]*required[^>]*placeholder="例如：steward\.agentid\.cn"/);
+  assert.doesNotMatch(app.html, /name="alias"|桥别名/);
   const form = app.nodes.get("#bridge-form")!;
   assert.deepEqual(form.elements.self.children.map(option => option.value).filter(Boolean), [bridge]);
   form.elements.self.value = bridge;
-  form.elements.alias.value = " 工作桥 ";
-  await submit(app);
-  assert.deepEqual(pairRequests(app, "create")[0]?.body, { protocolVersion: 1, argv: ["pair", "create", "--self", bridge, "--alias", "工作桥"] });
+  await submit(app, " caller.agentid.cn ");
+  assert.deepEqual(pairRequests(app, "create")[0]?.body, { protocolVersion: 1, argv: ["pair", "create", "--self", bridge, "--caller", caller] });
   assert.equal(app.requests.every(item => item.headers.authorization === "Bearer paired-token"), true);
   const offline = await ui({ connected: [] });
-  await submit(offline);
+  await submit(offline, caller);
   assert.equal(pairRequests(offline, "create").length, 0);
   assert.match(offline.nodes.get("#bridge-status")!.textContent, /已连接.*manager|manager.*已连接/);
 });
 
+test("创建邀请要求有效的上级管家 AID，校验失败时不发送请求", async () => {
+  for (const value of ["", "   ", "不合法目标", "steward", "steward..agentid.cn"]) {
+    const app = await ui();
+    await submit(app, value);
+    assert.equal(pairRequests(app, "create").length, 0);
+    assert.match(app.nodes.get("#bridge-status")!.textContent, value.trim() ? /上级管家 AID.*格式无效/ : /上级管家 AID.*必填/);
+    assert.equal(app.nodes.get("#bridge-status")!.className, "error");
+  }
+});
+
 test("邀请可复制 JSON 和下载临时技能，二维码仅使用后台 SVG 的 Blob URL 并及时释放", async () => {
   const app = await ui();
-  await submit(app);
+  await submit(app, caller);
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /交给 caller\.agentid\.cn 的管家 Agent 执行/);
+  assert.match(app.nodes.get("#bridge-target")!.textContent, /预期管家：caller\.agentid\.cn/);
   app.nodes.get("#bridge-copy")?.onclick?.();
   await tick();
   assert.equal(JSON.parse(app.copies[0]).type, "agent-bridge.bind");
@@ -115,7 +128,7 @@ test("邀请可复制 JSON 和下载临时技能，二维码仅使用后台 SVG 
   assert.equal(app.blobs[0].type, "image/svg+xml");
   assert.equal(app.nodes.get("#bridge-temporary")!.download, "SKILL.md");
   assert.equal(await app.blobs[1].text(), "临时引导技能正文");
-  await submit(app);
+  await submit(app, caller);
   assert.deepEqual(app.revoked, ["blob:1", "blob:2"]);
   app.window.onpagehide?.();
   assert.deepEqual(app.revoked, ["blob:1", "blob:2", "blob:3", "blob:4"]);
@@ -146,6 +159,16 @@ test("绑定确认展示实际身份和权限，批准需人工确认，支持�
   assert.equal(pairRequests(denied, "approve").length, 0);
 });
 
+test("绑定卡片分别展示预期管家与已认证管家，不把预期身份冒充认证身份", async () => {
+  const app = await ui({ records: [record("created", { callerAid: undefined, expectedCallerAid: caller }), record("bound", { expectedCallerAid: undefined })] });
+  const content = app.nodes.get("#bridge-records")!;
+  assert.match(content.children[0].textContent, /预期管家：caller\.agentid\.cn/);
+  assert.match(content.children[0].textContent, /认证管家：尚未认证/);
+  assert.doesNotMatch(content.children[0].textContent, /认证管家：caller\.agentid\.cn/);
+  assert.match(content.children[1].textContent, /预期管家：未指定/);
+  assert.match(content.children[1].textContent, /认证管家：caller\.agentid\.cn/);
+});
+
 test("持久技能提供固定三文件下载并要求调用端原生导入与刷新，不假装已经安装", async () => {
   const app = await ui({ records: [record("bound", { allowedAgents: [] })] });
   const content = app.nodes.get("#bridge-records")!;
@@ -174,6 +197,7 @@ test("fragment 邀请仅校验展示，打开时不自动申请或批准，不�
   const data = invitation();
   const app = await ui({ hash: `#invitation=${encodeURIComponent(JSON.stringify(data))}` });
   assert.match(app.nodes.get("#bridge-fragment")!.textContent, /bridge\.agentid\.cn/);
+  assert.match(app.nodes.get("#bridge-fragment")!.textContent, /预期管家：caller\.agentid\.cn/);
   assert.equal(pairRequests(app, "create").length, 0);
   assert.equal(pairRequests(app, "approve").length, 0);
   assert.equal(pairRequests(app, "request").length, 0);
@@ -181,11 +205,21 @@ test("fragment 邀请仅校验展示，打开时不自动申请或批准，不�
   const invalid = await ui({ hash: `#invitation=${encodeURIComponent(JSON.stringify({ ...data, schemaVersion: 2 }))}` });
   assert.match(invalid.nodes.get("#bridge-fragment")!.textContent, /无效/);
   assert.equal(pairRequests(invalid, "approve").length, 0);
+  const { expectedCallerAid: _, ...legacy } = data;
+  const old = await ui({ hash: `#invitation=${encodeURIComponent(JSON.stringify(legacy))}` });
+  assert.match(old.nodes.get("#bridge-fragment")!.textContent, /收到邀请：工作桥/);
+  assert.match(old.nodes.get("#bridge-fragment")!.textContent, /预期管家：未指定/);
+});
+
+test("fragment 邀请包含格式无效的预期管家 AID 时拒绝展示", async () => {
+  const app = await ui({ hash: `#invitation=${encodeURIComponent(JSON.stringify({ ...invitation(), expectedCallerAid: "不是AID" }))}` });
+  assert.match(app.nodes.get("#bridge-fragment")!.textContent, /邀请无效/);
+  assert.equal(pairRequests(app, "request").length, 0);
 });
 
 test("命令 HTTP 成功但 ok=false 时显示后台错误消息", async () => {
   const app = await ui({ failure: "Manager 身份与当前配置不一致" });
-  await submit(app);
+  await submit(app, caller);
   assert.match(app.nodes.get("#bridge-status")!.textContent, /Manager 身份与当前配置不一致/);
   assert.equal(app.nodes.get("#bridge-status")!.className, "error");
 });
@@ -214,7 +248,7 @@ test("已有独立手工管理授权的管家明确提示撤销本绑定仍可�
 
 test("局域网 HTTP 页面没有 Clipboard API 时仍可从选中的邀请文本复制", async () => {
   const app = await ui({ clipboard: false });
-  await submit(app);
+  await submit(app, caller);
   await app.nodes.get("#bridge-copy")!.onclick?.();
   assert.equal(app.nodes.get("#bridge-json")!.selected, true);
   assert.equal(JSON.parse(app.copies[0]).bridgeAid, bridge);
@@ -223,9 +257,9 @@ test("局域网 HTTP 页面没有 Clipboard API 时仍可从选中的邀请文�
 test("重新生成邀请失败后清除旧邀请文本、下载链接和二维码，避免误用旧凭据", async () => {
   const options: { failure?: string } = {};
   const app = await ui(options);
-  await submit(app);
+  await submit(app, caller);
   options.failure = "新邀请创建失败";
-  await submit(app);
+  await submit(app, caller);
   assert.equal(app.nodes.get("#bridge-invitation")!.hidden, true);
   assert.equal(app.nodes.get("#bridge-json")!.value, "");
   assert.equal(app.nodes.get("#bridge-command")!.value, "");
