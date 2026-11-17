@@ -67,7 +67,8 @@ async function main() {
   owner = new sdk.AUNClient(loaded.data.aid);
   let request;
   subscription = owner.on("ownership.request", value => { if (value.operation === "bind" && value.owner_aid === ownerAid && value.sub_aid?.startsWith("bridge-") && value.requester_aid === value.sub_aid) request = value; });
-  await owner.connect({ connection_kind: "short", background_sync: false, auto_reconnect: false });
+  for (const event of ["message.received", "message.recalled", "message.batch"]) owner.on(event, () => {});
+  await owner.connect({ connection_kind: "short", background_sync: true, auto_reconnect: false });
   let output = "";
   processChild = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(sourceRoot, "tests/windows-installer-automatic-live.ps1"), "-Port", String(address.port), "-StateRoot", join(runRoot, "state"), "-OwnerAid", ownerAid, "-SourceRoot", sourceRoot], { env: process.env });
   const childDone = new Promise((done, reject) => { processChild.on("error", reject); processChild.on("exit", code => code === 0 ? done() : reject(new Error(`自动流程退出 ${code}：${output.slice(-5000)}`))); });
