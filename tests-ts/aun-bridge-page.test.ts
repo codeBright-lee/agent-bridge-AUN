@@ -14,6 +14,7 @@ class Element {
   href = "";
   type = "";
   onchange?: () => unknown;
+  oninput?: () => unknown;
   onclick?: () => unknown;
   onsubmit?: (event: { preventDefault(): void }) => unknown;
   constructor(readonly tagName = "div") {}
@@ -43,6 +44,7 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
   const confirmations: string[] = [];
   const timers: (() => unknown)[] = [];
   const records = (options.records || []).map(item => ({ ...item }));
+  let inviteSequence = 0;
   const storage = new Map<string, string>(options.token === null ? [] : [["mab-login-token", options.token || "paired-token"]]);
   if (options.tokenExpiry !== undefined) storage.set("mab-login-expires-at", String(options.tokenExpiry));
   let heldList: { started: Promise<void>; start(): void; released: Promise<void>; release(): void } | undefined;
@@ -77,9 +79,19 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
         }
         if (options.httpFailure && argv[1] === "unbind") return { ok: false, status: options.httpFailure, json: async () => ({ message: "管理会话已失效" }) };
         if (options.failure && argv[0] === "pair" && argv[1] !== "list") return { ok: true, json: async () => ({ ok: false, message: options.failure }) };
+        if (argv[1] === "create") {
+          const self = argv[argv.indexOf("--self") + 1];
+          if (records.some(item => item.bridgeAid === self && ["created", "pending", "applying", "failed"].includes(item.bindingState))) return { ok: true, json: async () => ({ ok: false, message: "此 Bridge 已有未完成邀请，请先拒绝或撤销" }) };
+          const invitation = { invitationId: `new-invite-${++inviteSequence}`, bridgeAid: self, expectedCallerAid: argv.at(-1), expiresAt: Date.now() + 86_400_000 };
+          records.push({ ...invitation, bindingState: "created" });
+          return { ok: true, json: async () => ({ ok: true, data: { invitation, temporarySkill: `绑定 ${invitation.expectedCallerAid}，完成后保存长期技能` } }) };
+        }
+        if (argv[1] === "reject") {
+          const active = records.find(item => item.invitationId === argv[2]);
+          if (active) active.bindingState = "rejected";
+        }
         const value = argv[0] === "status" ? { details: { aids: options.connected || [bridge, "workbuddy.agentid.cn", "second-bridge.agentid.cn"] } }
           : argv[1] === "list" ? { records }
-          : argv[1] === "create" ? { invitation: { expiresAt: Date.now() + 86_400_000 }, temporarySkill: "执行此绑定说明，完成后保存长期技能" }
           : argv[1] === "unbind" ? {} : {};
         if (argv[1] === "unbind") {
           const active = records.find(item => item.bindingId === argv[2]);
@@ -92,7 +104,7 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
   });
   await tick();
   await tick();
-  return { html, nodes, requests, copies, confirmations, storage,
+  return { html, nodes, requests, copies, confirmations, storage, records,
     holdNextList() {
       let start!: () => void, release!: () => void;
       const started = new Promise<void>(resolve => { start = resolve; });
@@ -150,9 +162,9 @@ test("未绑定时可创建一份绑定说明并复制给上级管家执行", as
   await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
   await tick();
   assert.deepEqual(pairRequests(app, "create")[0]?.body.argv, ["pair", "create", "--self", bridge, "--caller", caller]);
-  assert.equal(app.nodes.get("#bridge-instructions")!.value, "执行此绑定说明，完成后保存长期技能");
+  assert.equal(app.nodes.get("#bridge-instructions")!.value, `绑定 ${caller}，完成后保存长期技能`);
   await app.nodes.get("#copy-instructions")!.onclick?.();
-  assert.deepEqual(app.copies, ["执行此绑定说明，完成后保存长期技能"]);
+  assert.deepEqual(app.copies, [`绑定 ${caller}，完成后保存长期技能`]);
   assert.equal(app.requests.every(request => request.headers.authorization === "Bearer paired-token"), true);
   assert.equal(app.nodes.get("#bind")!.disabled, true);
   assert.doesNotMatch([...app.nodes.values()].map(node => node.textContent).join("\n"), /expired-invite|邀请 ID|绑定 ID/);
@@ -233,7 +245,7 @@ test("解绑后的状态回读失败时不报告解绑完成", async () => {
 
 test("管家 AID 格式错误或 manager 未就绪时不会创建绑定邀请", async () => {
   const invalid = await ui();
-  invalid.nodes.get("#bridge-form")!.elements.caller.value = "not-an-aid";
+  invalid.nodes.get("#bridge-form")!.elements.caller.value = "not an aid";
   await invalid.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
   assert.equal(pairRequests(invalid, "create").length, 0);
   assert.match(invalid.nodes.get("#bridge-feedback")!.textContent, /AID 格式无效/);
@@ -241,4 +253,81 @@ test("管家 AID 格式错误或 manager 未就绪时不会创建绑定邀请", 
   const unavailable = await ui({ managerStatus: "failed" });
   assert.equal(unavailable.nodes.get("#binding-state")!.textContent, "未绑定");
   assert.equal(unavailable.nodes.get("#bind")!.disabled, true);
+});
+
+test("管家名称与 ACP-APP 的三个预置域名组合提交，完整 AID 粘贴可自动拆分", async () => {
+  const app = await ui();
+  const domain = app.nodes.get("#caller-domain");
+  assert.ok(domain);
+  assert.deepEqual(domain.children.map(item => item.value), ["agentid.cn", "evolagent.cn", "agentid.pub"]);
+  const input = app.nodes.get("#caller-aid")!;
+  input.value = "devproj";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create")[0]?.body.argv.at(-1), "devproj.agentid.cn");
+  input.value = "another.evolagent.cn";
+  input.oninput?.();
+  assert.equal(input.value, "another");
+  assert.equal(domain.value, "evolagent.cn");
+  assert.equal(app.nodes.get("#bridge-invitation")!.hidden, true);
+  assert.equal(app.nodes.get("#bridge-instructions")!.value, "");
+  assert.equal(app.nodes.get("#bind")!.disabled, false);
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create")[1]?.body.argv.at(-1), "another.evolagent.cn");
+});
+
+test("修改 AID 后作废旧邀请并生成新说明，复制内容不再包含旧 AID", async () => {
+  const app = await ui();
+  const input = app.nodes.get("#caller-aid")!;
+  input.value = "old.agentid.pub";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  const oldId = app.records.at(-1)!.invitationId;
+  input.value = "devproj.agentid.cn";
+  input.oninput?.();
+  assert.equal(app.nodes.get("#bridge-invitation")!.hidden, true);
+  assert.equal(app.nodes.get("#bridge-instructions")!.value, "");
+  assert.equal(app.nodes.get("#bind")!.disabled, false);
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.deepEqual(pairRequests(app, "reject")[0]?.body.argv, ["pair", "reject", oldId]);
+  assert.equal(app.records.find(item => item.invitationId === oldId)!.bindingState, "rejected");
+  assert.equal(app.records.at(-1)!.expectedCallerAid, "devproj.agentid.cn");
+  assert.notEqual(app.records.at(-1)!.invitationId, oldId);
+  await app.nodes.get("#copy-instructions")!.onclick?.();
+  assert.match(app.copies.at(-1)!, /devproj.agentid.cn/);
+  assert.doesNotMatch(app.copies.at(-1)!, /old.agentid.pub/);
+});
+
+test("刷新页面后仍可更正后台尚未提交的错误邀请，保留其它 Bridge 邀请", async () => {
+  const app = await ui({ records: [record("created", { expectedCallerAid: "devproj.agentcn.cn", callerAid: undefined }), record("created", { bridgeAid: "second-bridge.agentid.cn", invitationId: "other-invite" })] });
+  app.nodes.get("#caller-aid")!.value = "devproj.agentid.cn";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create").length, 1);
+  assert.equal(app.records.find(item => item.invitationId === "invite-1")!.bindingState, "rejected");
+  assert.equal(app.records.find(item => item.invitationId === "other-invite")!.bindingState, "created");
+  assert.match(app.nodes.get("#bridge-instructions")!.value, /devproj.agentid.cn/);
+});
+
+test("更正输入不会自动撤销已经进入授权处理的申请", async () => {
+  const app = await ui({ records: [record("pending")] });
+  app.nodes.get("#caller-aid")!.value = "another.agentid.cn";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "reject").length, 0);
+  assert.equal(app.records[0].bindingState, "pending");
+  assert.equal(app.nodes.get("#bridge-invitation")!.hidden, true);
+  assert.match(app.nodes.get("#bridge-feedback")!.textContent, /未完成邀请/);
+});
+
+test("只更换域名也会隐藏旧说明，拼错的完整域名不能生成新邀请", async () => {
+  const app = await ui();
+  app.nodes.get("#caller-aid")!.value = "devproj";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  const domain = app.nodes.get("#caller-domain");
+  assert.ok(domain);
+  domain.value = "agentid.pub";
+  domain.onchange?.();
+  assert.equal(app.nodes.get("#bridge-invitation")!.hidden, true);
+  app.nodes.get("#caller-aid")!.value = "devproj.agentcn.cn";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create").length, 1);
+  assert.equal(pairRequests(app, "reject").length, 0);
+  assert.match(app.nodes.get("#bridge-feedback")!.textContent, /AID 格式无效/);
 });

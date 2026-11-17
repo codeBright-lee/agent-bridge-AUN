@@ -120,6 +120,10 @@
   const form = find("#bridge-form");
   const bridgeSelect = find("#bridge-aid");
   const callerInput = find("#caller-aid");
+  const callerDomain = find("#caller-domain");
+  const callerDomains = ["agentid.cn", "evolagent.cn", "agentid.pub"];
+  callerDomain.replaceChildren(...callerDomains.map(domain => new Option(`.${domain}`, domain)));
+  callerDomain.value = callerDomains[0];
   const bindingState = find("#binding-state");
   const bindFields = find("#bind-fields");
   const bindButton = find("#bind");
@@ -181,6 +185,17 @@
     return command(argv);
   }
 
+  function callerAid() {
+    const name = callerInput.value.trim();
+    return !name || name.includes(".") ? name : `${name}.${callerDomain.value}`;
+  }
+
+  function normalizeCaller() {
+    const value = callerInput.value.trim();
+    const domain = callerDomains.find(domain => value.endsWith(`.${domain}`));
+    if (domain) { callerInput.value = value.slice(0, -domain.length - 1); callerDomain.value = domain; }
+  }
+
   function clearInvitation() {
     invitation = undefined;
     invitationBridgeAid = "";
@@ -214,6 +229,9 @@
     bindFields.hidden = !available || Boolean(currentBinding);
     bindButton.disabled = !managerReady || bridgeBusy || Boolean(invitation && invitationBridgeAid === aid);
     unbindButton.disabled = bridgeBusy;
+    callerInput.disabled = bridgeBusy;
+    callerDomain.disabled = bridgeBusy;
+    bridgeSelect.disabled = bridgeBusy || connectedManagers.length < 2;
     find("#refresh").disabled = bridgeBusy;
   }
 
@@ -264,21 +282,32 @@
   form.onsubmit = async event => {
     event.preventDefault();
     if (bridgeBusy) return;
+    normalizeCaller();
     const self = bridgeSelect.value;
-    const caller = callerInput.value.trim();
+    const caller = callerAid();
     if (!connectedManagers.includes(self)) { feedback("请先选择有效的 Bridge AID。", true); return; }
     if (!managerReady) { feedback("manager 未就绪，无法绑定。", true); return; }
-    if (invitation && invitationBridgeAid === self && timeValue(invitation.expiresAt) > Date.now()) { feedback("当前 Bridge 的绑定说明已生成，请先交给管家执行。", true); return; }
+    if (invitation && invitationBridgeAid === self && invitation.expectedCallerAid === caller && timeValue(invitation.expiresAt) > Date.now()) { feedback("当前 Bridge 的绑定说明已生成，请先交给管家执行。", true); return; }
     if (!caller) { feedback("上级管家 AID 必填。", true); return; }
-    if (!aidPattern.test(caller)) { feedback("上级管家 AID 格式无效。", true); return; }
+    if (!aidPattern.test(caller) || !callerDomains.some(domain => caller.endsWith(`.${domain}`))) { feedback("上级管家 AID 格式无效，请填写名称并从列表中选择域名。", true); return; }
     if (!login.hidden && !window.confirm(`确认使用本机配置码完成管理登录，并为 ${caller} 生成绑定说明？远程访问请先通过管理登录入口配对。`)) return;
     bridgeBusy = true;
     feedback("");
     renderBinding();
     try {
       await bridgeLoading;
+      const latest = await command(["pair", "list", "--self", self]);
+      if (latest?.records?.some(record => record.bridgeAid === self && record.bindingState === "bound")) {
+        await load();
+        throw new Error("此 Bridge 已绑定，请先解绑后再更换上级管家。");
+      }
+      for (const record of latest?.records || []) {
+        if (record.bridgeAid === self && record.bindingState === "created") await managementCommand(["pair", "reject", record.invitationId]);
+      }
+      clearInvitation();
       const result = await managementCommand(["pair", "create", "--self", self, "--caller", caller]);
       if (!result?.invitation || typeof result.temporarySkill !== "string") throw new Error("后台未返回完整的绑定说明。");
+      if (result.invitation.expectedCallerAid !== caller || result.invitation.bridgeAid !== self) throw new Error("后台返回的绑定对象与当前输入不一致，请刷新核实。");
       invitation = result.invitation;
       invitationBridgeAid = self;
       instructions.value = result.temporarySkill;
@@ -318,8 +347,15 @@
     renderBinding();
   };
 
+  callerInput.oninput = callerDomain.onchange = () => {
+    normalizeCaller();
+    if (invitation && invitation.expectedCallerAid !== callerAid()) clearInvitation();
+    feedback("");
+    renderBinding();
+  };
+
   copyButton.onclick = async () => {
-    if (!invitation || invitationBridgeAid !== bridgeSelect.value || timeValue(invitation.expiresAt) <= Date.now()) {
+    if (!invitation || invitationBridgeAid !== bridgeSelect.value || invitation.expectedCallerAid !== callerAid() || timeValue(invitation.expiresAt) <= Date.now()) {
       clearInvitation();
       feedback("绑定说明已过期，请重新生成。", true);
       return;
