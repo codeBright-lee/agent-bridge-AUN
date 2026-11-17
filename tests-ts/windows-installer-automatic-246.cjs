@@ -68,7 +68,9 @@ async function main() {
   let request;
   subscription = owner.on("ownership.request", value => { if (value.operation === "bind" && value.owner_aid === ownerAid && value.sub_aid?.startsWith("bridge-") && value.requester_aid === value.sub_aid) request = value; });
   for (const event of ["message.received", "message.recalled", "message.batch"]) owner.on(event, () => {});
-  await owner.connect({ connection_kind: "short", background_sync: true, auto_reconnect: false });
+  const requests = [];
+  subscription = owner.on("ownership.request", value => { if (value.owner_aid === ownerAid && value.operation === "bind" && value.requester_aid === value.sub_aid) requests.push(value); });
+  await owner.connect({ background_sync: true, auto_reconnect: false });
   let output = "";
   processChild = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(sourceRoot, "tests/windows-installer-automatic-live.ps1"), "-Port", String(address.port), "-StateRoot", join(runRoot, "state"), "-OwnerAid", ownerAid, "-SourceRoot", sourceRoot], { env: process.env });
   const childDone = new Promise((done, reject) => { processChild.on("error", reject); processChild.on("exit", code => code === 0 ? done() : reject(new Error(`自动流程退出 ${code}：${output.slice(-5000)}`))); });
@@ -76,9 +78,14 @@ async function main() {
   processChild.stdout.on("data", data => { output += data.toString("utf8"); });
   processChild.stderr.on("data", data => { output += data.toString("utf8"); });
   const pendingDeadline = Date.now() + 120000;
-  while ((!request || !output.includes("等待 Owner")) && Date.now() < pendingDeadline) await wait(200);
-  assert.ok(request && output.includes("等待 Owner"), "没有观察到真实审批等待");
-  let state = await json(join(runRoot, "state/installer-onboarding.json"));
+  let state;
+  while (Date.now() < pendingDeadline) {
+    try { state = await json(join(runRoot, "state/installer-onboarding.json")); } catch { await wait(200); continue; }
+    request = requests.find(value => value.sub_aid === state.bridgeAid);
+    if (request && output.includes("等待 Owner")) break;
+    await wait(200);
+  }
+  assert.ok(request && output.includes("等待 Owner"), `没有观察到当前 Bridge 的真实审批等待：${JSON.stringify({ bridgeAid: state?.bridgeAid, observed: requests.map(value => value.sub_aid), output: output.slice(-1200) })}`);
   assert.equal(Object.keys(state.agents).length, 0, "批准前不应创建下级身份");
   assert.equal(state.bridgeAid, request.sub_aid);
   report.checks.push("真实 Owner 申请到达，批准前未扫描创建子身份");
