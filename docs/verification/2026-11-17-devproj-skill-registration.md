@@ -109,4 +109,27 @@
 
 只读确认 `.246` 只有本次入站请求未见终态后，使用原生 `mab restart` 恢复后台。全部插件回到原基线；绑定和已安装技能保留。该旧请求随旧后台退出而终止，没有重发旧标记。恢复后的新 Owner 话题 `thread-1794905119784-8539-18c3` 再次从索引自行发现技能，16:47:25 发出唯一新任务 `m-adbf59294d0d48fe8874bc2114153a85`、标记 `WB-BRIDGE-20261117-c82a1d`，仍未进入桌面，表明不能仅解释成偶发旧队列。
 
-本轮四个自动复查 Trigger 已删除；未删除原有历史复查任务。仍保留当前绑定，不以解绑重绑掩盖桌面调用异常；后续运行时定位与最终结果需继续追加。
+本轮四个自动复查 Trigger 已删除；未删除原有历史复查任务。仍保留当前绑定，不以解绑重绑掩盖桌面调用异常。
+
+17:08:38，devproj 在独立 Bridge 话题 `thread-1794904613321-5916-b887` 发送新标记 `d04ee8` 的唯一任务（`m-d0cad887820e4ea6831e47fd41754448`），17:08:53 收到来自 Bridge 的真实入站文本 `WB-BRIDGE-20261117-d04ee8=44488301`（`m-8dcfda884a1440d4b4f4be1ede2ea22a`）。这是已收到的后续结果记录，不据此扩展为所有桌面能力验收通过。用户随后要求先收尾第 1 步，不再继续 WorkBuddy 排查或业务测试。
+
+## 第 1 步最终验收与部署
+
+源码提交 `7925dec` 已推送 main，仅修改 AUN 插件、对应回归及说明文档；新增网页“复制绑定说明文本”，保留下载兼容。说明包括原 Owner 任务继续处理回包、官方技能登记与私有文件加长期导航两条路径，不声称当前 `cli/exec` 支持 skill。
+
+本地验证：97 项专项全部通过；完整 `npm test` 共 2097 项，2089 通过、8 项 Windows 专用测试在 Linux 跳过、0 失败；`npm run build:packages`、页面脚本语法检查、`git diff --check` 通过。包内 43 个文件均在预期清单范围；隔离安装后可加载 AUN 并检查文本入口与登记说明。
+
+对应提交的 AUN 验证包已部署 `.246`，未发布 npm，沿用测试主机当前清单版本 1.0.73，按提交及文件摘要区分，不能视为新的正式发布。验证包 SHA256：`491a0f2091c65100b0dba0649a398a046237cc9ed4624c07afb0a3ff05e595f3`。部署前文件备份在远端 `state/verification/aun-before-text-7925dec/`。
+
+重启回到原计划任务后，daemon PID 3008，`/api/health` 为 ok、15 个插件状态恢复原基线。以下四个线上文件 SHA256 与本地验证包完全一致：
+
+| 文件（相对插件的 `dist/src-ts/plugins/aun/`） | SHA256 |
+| --- | --- |
+| `bridge-binding.js` | `a1bd98c7441bfca7b1e0d9f3f9653d7b6c597c3178113db7b1e2ba8336a4fd57` |
+| `index.js` | `be0566e9b1420d178b17a3bff6cad2c6d45615238a941f47035da7b0b04893df` |
+| `public/index.html` | `023f180b8cc0d31d78ba71b9d0ea2e6d1bfce08d19d088befaf46a3be2300744` |
+| `public/app.js` | `b88abcb3e9467c0c3a804b0935cbc4bcb0e2c0adc98cb7692a3710f502c3a934` |
+
+实际 HTTP 页面 `/abweb/channels/aun` 和脚本均返回 200，包含新文本复制入口。页面复制行为由专项回归验证，本轮未另启浏览器创建新邀请。临时诊断计划任务已删除，本机诊断端口 39459 已关闭。
+
+最后只读回查确认：`bridge246.agentid.cn` ↔ `devproj.agentid.cn` 仍为 bound，manager `allowedPeers` 包含 devproj；三文件摘要未改变、Agent 开关 enabled=true、真实 `.index-local.md` 含该技能。本机级 `.switches.json` 不存在，没有本机级默认启用。`callerSetupStatus=reported_ready` 是 Agent 自报；17:02 的首次 ready 早于上述计算回包，不作为桌面通过证据。

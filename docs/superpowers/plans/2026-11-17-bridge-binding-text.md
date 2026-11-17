@@ -10,10 +10,10 @@
 
 - [x] 在 `tests-ts/aun-bridge-binding.test.ts`、`aun-bridge-protocol.test.ts`、`aun-bridge-page.test.ts` 增加回归并确认失败：完整说明可复制、合法原生命令未被禁止、未虚构远程创建接口。
 - [x] 修改 `src-ts/plugins/aun/bridge-binding.ts`、`index.ts`、`public/app.js` 和 `public/index.html`，复用现有邀请及复制逻辑；不改共享核心或桌面插件。
-- [ ] 运行 AUN 专项、完整 `npm test`、构建与 `git diff --check`，将本轮文件提交到 main。
-- [ ] 将对应提交的 AUN 验证包部署 `.246`，检查实际加载文件摘要与页面入口；本轮不发布 npm。
-- [ ] 继续真实调用验收：确认 devproj 已登记技能，新会话自行发现；只在旧任务已终止后，以新校验串调用 WorkBuddy，核对桌面及 AUN 终态，再由 devproj 报告 ready。
-- [ ] 更新真实验证文档、提交并推送 main，记录任何未验范围与运行环境问题。
+- [x] 运行 AUN 专项、完整 `npm test`、构建与 `git diff --check`，将本轮文件提交到 main。
+- [x] 将对应提交的 AUN 验证包部署 `.246`，检查实际加载文件摘要与页面入口；本轮不发布 npm。
+- [x] 确认 devproj 已登记技能，新会话自行发现；用户要求先完成第 1 步，结束桌面后续排查。已到达的单次计算回包单独保留事实记录，不扩展验收范围。
+- [x] 更新真实验证文档、提交并推送 main，记录任何未验范围与运行环境问题。
 
 ## 边界
 
