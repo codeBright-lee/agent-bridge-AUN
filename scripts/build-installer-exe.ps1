@@ -5,6 +5,7 @@ param(
     [string]$OutputPath = ''
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 if (-not $env:TMPDIR) { throw '请先设置本次构建的 TMPDIR。' }
 New-Item -ItemType Directory -Force $env:TMPDIR | Out-Null
 $root = Split-Path -Parent $PSScriptRoot

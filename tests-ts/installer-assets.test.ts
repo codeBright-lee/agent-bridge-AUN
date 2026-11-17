@@ -183,6 +183,7 @@ test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {
   assert.match(bootstrap, /child.WaitForExit\(\)/);
   assert.match(bootstrap, /GetEnvironmentVariable\("TMPDIR"\)/);
   assert.match(build, /sourceCommit = \$SourceCommit/);
+  assert.match(build, /\[Console\]::OutputEncoding = \[Text\.UTF8Encoding\]::new\(\$false\)/);
   assert.match(build, /Get-FileHash -LiteralPath \$package -Algorithm SHA256/);
   assert.match(setup, /installedPackage.version -ne \$bundle.version/);
 });
