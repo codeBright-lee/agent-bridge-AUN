@@ -131,6 +131,7 @@ test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => 
   assert.doesNotMatch(main, /Show-BindingPlan|Resolve-SetupAid|Invoke-GuiBindingPlan|Show-AgentDownloads/);
   const approve = automatic.indexOf('Wait-AutomaticOwner $state.bridgeAid $state.ownerAid $Port');
   const detect = automatic.indexOf('$agents = @(Get-AutomaticAgents $Port)');
+  assert.ok(automatic.includes("$needsStart = $current.status -ne 'ready'"));
   assert.ok(approve > 0 && detect > approve);
   assert.match(automatic, /'create', \$entry.aid, '--owner', \$state.bridgeAid/);
   assert.match(automatic, /Wait-AutomaticOwner \$entry.aid \$state.bridgeAid/);
@@ -171,6 +172,7 @@ test("Windows 自动安装行为回归", { skip: process.platform !== "win32" },
   assert.match(stdout, /审批等待、自动创建关联与重复运行验证通过/);
   assert.match(stdout, /客户端失败后继续及原身份恢复验证通过/);
   assert.match(stdout, /Owner 变化停止验证通过/);
+  assert.match(stdout, /已就绪客户端不重启、未就绪和重新配置客户端启动验证通过/);
 });
 
 test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {

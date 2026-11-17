@@ -42,6 +42,7 @@ function Initialize-AutomaticAgent {
     $config = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -TimeoutSec 15
     $executable = Find-AgentExecutable $Id $config.executablePath
     $current = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
+    $needsStart = $current.status -ne 'ready'
     if ($Id -eq 'workbuddy' -and ($current.status -ne 'ready' -or $config.transport -ne 'cdp')) {
         Initialize-WorkbuddyCdp
         Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null
@@ -50,11 +51,15 @@ function Initialize-AutomaticAgent {
         $body = $patch | ConvertTo-Json
         Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
         Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
+        $needsStart = $true
     } elseif ($executable -and $config.executablePath -ine $executable) {
         $body = @{ executablePath = $executable } | ConvertTo-Json
         Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
+        $needsStart = $true
     }
-    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/$Id/start" -TimeoutSec 120 | Out-Null
+    if ($needsStart) {
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/$Id/start" -TimeoutSec 120 | Out-Null
+    }
     $current = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
     if ($current.status -ne 'ready') { throw "客户端 $Id 尚未就绪：$($current.message)" }
 }
