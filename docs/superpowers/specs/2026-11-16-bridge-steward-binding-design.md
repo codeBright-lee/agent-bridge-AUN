@@ -53,6 +53,30 @@
 | `kits/docs/evolcore/memory.md`、`kits/templates/system-fragments/memory.md` | `ec memory note` 先写当前关系的待整理原料；整理异步执行，不能把 note 成功当成 Agent 级长期召回已完成，也不能直接编辑受管记忆文件。 |
 | `kits/skills/ability/SKILL.md` | `ec ability list --self` 是 EvolCore 本地能力实例查询，不是外部 Bridge 连接登记；本桥的文本命令目录不能伪装为已发布的 AUN Ability。 |
 
+### ACP-APP 只读参考：上级 Owner 把关系保存在哪里
+
+2026-11-17 只读核对 `~/dev-lih/ACP-APP`，参考提交 `8272ae2ba7283232ecd9707a837fdd6baed22510`。下列路径是该工程的实现依据，不是 Bridge 的运行时依赖；本次不修改 App 或调用其真实 RPC。
+
+| 关系或数据 | 实际保存位置 | 源码依据与边界 |
+| --- | --- | --- |
+| AUN 正式 Owner 关系 | Agent 的签名 `agent.md` 声明、NS 投影，以及 Owner Storage 默认 bucket 的 `sub_aids/<subAid>/owner.md` | `aun-so/rust/crates/aun-sdk/src/ownership_v21_backend.rs:344`、`ownership_v21_workflow.rs:1064,1147`。协议操作维护双方一致性；不等同于 App 名单，也不等同于本次 Bridge 调用授权。 |
+| Owner 绑定个人助理 | Owner 云存储默认 bucket 的私有 `data/directories-internal/v1/contacts-state.json`，字段 `personal_assistant_aid`；向获准读取名录的 Agent 发布 `data/directories/v2/contacts.json`，字段 `personal_assistant.aid`。解绑时私有字段和发布文档的顶层 `personal_assistant` 均显式设为 `null`。本地持久队列承载修改，再以版本条件写入私有状态和发布文档，回读并跨设备合并 | `evol/lib/services/personal_assistant_service.dart:379` → `contact_registry_repository.dart:1690,3094,3112`；字段见 `evol/lib/models/contact_registry_models.dart:326,438`。这是 Owner 选择哪个 Agent 担任个人助理的关系，不能用于登记一座 Bridge 或保存其桌面调用白名单。 |
+| 个人助理本地设置和授权资料 | 默认生产调用链通过 `AbilityLocalRepository` 保存 `assistant_settings`，文件为 `<ApplicationSupportDirectory>/AIDs/<环境、Owner和设备的组合摘要>/ability_local.json` | `evol/lib/services/personal_assistant_service.dart:1147`、`ability_local_repository.dart:47,162`。联系人绑定和本地设置用途不同；不能因旧注释提到私有 `personal-assistant` 云对象，就认定当前默认链路会把授权资料同步到该对象。 |
+| “我的 Agent”名单 | 本地 `<ApplicationSupportDirectory>/AIDs/<ownerAid>/my_agents.json`；Owner 云存储的 `data/directories-internal/v1/agent-membership/<aid>.json` | `evol/lib/services/my_agent_list_store.dart:136,209,900`、`directory_storage.dart:97`。保存收录、隐藏及同步状态，不是 Owner 事实或 Bridge 授权凭据。 |
+| Owner 操作本地投影及历史 | SDK 存储根下 `AIDs/<aid>/messages.db`，表 `ownership_v21_tasks`、`ownership_v21_events`、`ownership_v21_inbox` | `evol_aun_flutter/rust/crates/evol-message-store/src/lib.rs:115,8127`。用于恢复 App 显示投影和事件历史，不表示会自动重放协议动作；已完成的历史记录不能证明当前授权仍有效。 |
+| Owner 关系显示缓存 | SharedPreferences 的 `remote_agent_ownership_cache_v2`，兼容旧键 `remote_agent_ownership_cache_v1` | `evol/lib/services/remote_agent_ownership_service.dart:305,1306,1400`。按当前 AID 与目标 AID 组合缓存显示结果，不是单独的授权依据。 |
+| 联系人名录读取授权 | Owner 私有 `data/directories-internal/v1/owner-grants/<ownerAid>.json` 记录；实际读取权限通过 `/data/directories/v2/contacts.json` 的 Storage ACL 管理，主体限定该 Owner 的下属 Agent | `evol/lib/services/directory_grant_store.dart:17,29`、`owner_agent_acl.dart:5`、`directory_access_service.dart:196,255`。当前链路不再读取旧的逐 AID grant 账本；`storage.set_acl` / `storage.remove_acl` 与回读决定权限，关系字段本身不会授予读取或 Bridge 调用权限。 |
+
+个人助理绑定对应的联系人本地文件位于 `<ApplicationSupportDirectory>/AIDs/<Owner AID 原文的 SHA-256>/contact_registry/`：`contact_registry_directory_v3.json` 保存已确认发布内容，`contact_registry_snapshot.json` 保存配套私有状态，`contact_registry_outbox.json` 保存待发布意图（`evol/lib/services/contact_registry_local_store.dart:60,248,321`）。这些文件用于 App 离线恢复和同步，不应由 Bridge 直接编辑。
+
+还需区分 App 层刷新与 SDK 查询语义：App 的 `verifyForAuthorization` 传入 `force: true`，但所读 Rust SDK 的公开 `checkOwnershipConsensus` 仍允许复用观察版本未变的已验证内存或磁盘结果；未命中时查询 NS，公开查询不读取 `owner.md`（`client_ownership_query.rs:223,279`、`ownership_v21_workflow.rs:1064`）。不能把 `force` 描述成每次都重新读取双方存储，也不能据此推断本工程 JavaScript SDK 的相同行为。
+
+对本方案的结论：借鉴 App 将关系、授权、显示缓存分开保存的方式，仍保留三项独立持久数据：
+
+1. **Bridge 端授权与流程**：AUN 插件数据目录的 `bridge-bindings.json` 保存 `bridgeAid`、认证 `callerAid`、`bindingId`、Owner/关联快照、授权范围、状态、时间及调用端就绪自报；实际调用继续检查 manager 配置中的 `allowedPeers` / `allowedAgents` 和 AUN 的 `access-policy.json`，不能只凭账本或技能文件放行。实现见本工程 `src-ts/plugins/aun/index.ts:672,1990`。
+2. **管家端跨会话发现**：按第 5 节保存并启用当前 Agent 专属的 `SKILL.md`、`references/connection.json` 和安装时 `catalog.json` 快照；Bridge AID、调用 AID、绑定编号和调用方法都放在这里。App 的个人助理绑定或“我的 Agent”名单不提供这份技能索引，也不会替管家的 Agent 完成本地安装。
+3. **AUN 正式身份关系**：沿用现有协议管理 Owner，不因绑定、撤销或安装技能而修改 `agent.md`、Owner Storage 的 `owner.md` 或 App 的 `personal_assistant` 字段。本功能只新增调用授权，不把 Bridge 变成管家的下属身份。
+
 ## 3. 方案比较
 
 | 方案 | 优点 | 代价 | 建议 |
