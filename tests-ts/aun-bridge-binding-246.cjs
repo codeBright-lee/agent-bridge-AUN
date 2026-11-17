@@ -147,8 +147,8 @@ async function desktopProbe(config, saveOriginal = false) {
         attachments:document.querySelectorAll('.conversation-input-area [data-attachment-id],.conversation-input-area [class*="attachment"]').length };
     })()`);
     const d = await dsh.state();
-    assert.equal(w.present, true); assert.equal(w.draft, false); assert.equal(w.busy, false); assert.equal(w.pending, false); assert.equal(w.attachments, 0);
-    assert.ok(d.sessionId); assert.equal(d.editorText, ""); assert.equal(d.busy, false); assert.equal(d.pendingAttachments.length, 0); assert.equal(d.attachmentError, "");
+    assert.equal(w.present, true, "WorkBuddy 输入框不可用"); assert.equal(w.draft, false, "WorkBuddy 存在草稿"); assert.equal(w.busy, false, "WorkBuddy 桌面仍忙碌"); assert.equal(w.pending, false, "WorkBuddy 存在待确认面板"); assert.equal(w.attachments, 0, "WorkBuddy 存在附件");
+    assert.ok(d.sessionId, "DSH 会话不可用"); assert.equal(Boolean(d.editorText), false, "DSH 存在草稿"); assert.equal(d.busy, false, "DSH 桌面仍忙碌"); assert.equal(d.pendingAttachments.length, 0, "DSH 存在附件"); assert.equal(Boolean(d.attachmentError), false, "DSH 附件异常");
     return saveOriginal ? { workbuddy: await wb.conversationId(), dsh: d.sessionId } : true;
   } finally { wb.close(); dsh.close(); }
 }
@@ -220,6 +220,7 @@ async function main() {
     report.checks.push(label);
   };
   const callDesktop = async (id, phase) => {
+    report.lastStep = `${phase}：准备调用 ${id}`;
     await desktopProbe(config);
     const marker = `绑定验收_${id}_${randomUUID()}`, before = await control("stats"), started = Date.now();
     await conversation(`/abcall ${id} 请仅原样回复下面校验串，不要调用工具，不要读取或修改文件，不要联网：\n${marker}`, text => text.includes(marker), 180000);
