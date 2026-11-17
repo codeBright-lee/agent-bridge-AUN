@@ -1,0 +1,173 @@
+{
+  "sourceCommit": "3d00843774a3c684432eeccd53ebac40fa9a9e9e",
+  "host": "192.168.31.246",
+  "investigation": {
+    "unauthenticatedUnbind": {
+      "httpStatus": 403,
+      "code": "MANAGEMENT_SESSION_REQUIRED",
+      "message": "创建邀请、批准、拒绝和解绑需要有效 managementSession，请使用已登录的管理页面"
+    },
+    "logWindow": "2026-11-17T10:55:00Z/2026-11-17T11:15:00Z",
+    "logSource": "aun",
+    "observedLog": "AUN 入站消息已忽略",
+    "stage": "消息校验",
+    "reason": "消息格式、白名单或系统事件不符合任务条件",
+    "note": "入站日志不对应 HTTP 管理解绑；鉴权拒绝由实际 HTTP 请求复现，历史 HTTP 状态未落入这些日志。"
+  },
+  "localChecks": {
+    "focused": {
+      "tests": 101,
+      "pass": 101,
+      "fail": 0
+    },
+    "full": {
+      "tests": 2081,
+      "pass": 2073,
+      "fail": 0,
+      "skipped": 8,
+      "skipReason": "Linux 环境跳过 Windows 专用用例"
+    },
+    "buildPackages": true,
+    "aunPackPrecheck": true,
+    "javascriptSyntax": true,
+    "gitDiffCheck": true
+  },
+  "deployment": {
+    "backup": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\aun-unbind-fix-20261117-192255\\backup",
+    "sourceCommit": "3d00843774a3c684432eeccd53ebac40fa9a9e9e",
+    "files": {
+      "app.js": "23A3F0118818D1AAA66AEEEFDA0ACD8085026B7F091F3829D7AA36F1147F6CA3",
+      "style.css": "89042F1B5195EDD9F7076FD8F4EB08960026285279C38A270630655011905A7A",
+      "index.html": "A42E9A384C1A89959DBD8AF31020974AB6540D3615692A3909340794A0D32982"
+    },
+    "protectedUnchangedBeforeBrowser": true,
+    "packageInstall": false,
+    "npmPublish": false,
+    "restart": false
+  },
+  "browser": {
+    "startedAt": "2026-11-17T11:28:24.369Z",
+    "sourceCommit": "3d00843774a3c684432eeccd53ebac40fa9a9e9e",
+    "checks": [
+      "原主页保持不变，只有已连接的 Bridge manager 行恢复绑定管家链接",
+      "未登录浏览器确认一次后完成原生管理配对和真实解绑，账本落为 revoked，页面立即开放新 AID 输入框",
+      "刷新后仍未绑定，可输入另一现有测试 AID 并生成绑定说明；验收邀请随后已拒绝清理，未交给其它 Agent 执行",
+      "原有独立来源授权、桌面 Agent 关联和配置均保持不变，后台健康，页面无 JavaScript 异常"
+    ],
+    "dialogs": [
+      "确认解绑 devproj.agentid.cn 与 bridge246.agentid.cn？该管家还有独立的来源授权，解绑不会移除该授权。在途任务不会自动取消。将使用本机配置码完成管理登录后继续；远程访问请先通过管理登录入口配对。"
+    ],
+    "operations": [
+      {
+        "operation": "pair-code",
+        "status": 200
+      },
+      {
+        "operation": "pair",
+        "status": 200
+      },
+      {
+        "operation": "pair unbind",
+        "status": 200
+      },
+      {
+        "operation": "pair create",
+        "status": 200
+      },
+      {
+        "operation": "pair reject",
+        "status": 200
+      }
+    ],
+    "ok": true,
+    "before": {
+      "bridgeAid": "bridge246.agentid.cn",
+      "callerAid": "devproj.agentid.cn",
+      "invitationId": "f257a615-b96c-4454-8b38-f96e53e8037d",
+      "bindingState": "bound",
+      "allowedPeers": [
+        "lihui7.agentid.cn",
+        "devproj.agentid.cn"
+      ]
+    },
+    "browser": "Chrome/155.0.8059.84",
+    "homepage": {
+      "settings": true,
+      "binding": false,
+      "links": [
+        {
+          "aid": "bridge246.agentid.cn",
+          "text": "绑定管家",
+          "target": "_top",
+          "href": "/abweb/channels/aun#bridge-section"
+        }
+      ],
+      "rows": 19
+    },
+    "unbind": {
+      "bindingState": "revoked",
+      "revokedAt": 1794914907821,
+      "bindFieldsVisible": true,
+      "authenticated": true
+    },
+    "rebind": {
+      "callerAid": "209530905.agentid.cn",
+      "invitationId": "a6234a5a-9ac7-4920-8bb4-5c2f6c4476fc",
+      "bindingState": "created",
+      "instructionsGenerated": true,
+      "cleanup": "rejected"
+    },
+    "plugins": [
+      {
+        "id": "abweb",
+        "status": "ready",
+        "version": "1.0.26"
+      },
+      {
+        "id": "aun",
+        "status": "ready",
+        "version": "1.0.73"
+      },
+      {
+        "id": "manager",
+        "status": "ready",
+        "version": "1.0.3"
+      },
+      {
+        "id": "workbuddy",
+        "status": "ready",
+        "version": "1.1.47"
+      }
+    ],
+    "final": {
+      "bridgeAid": "bridge246.agentid.cn",
+      "bindingState": "未绑定",
+      "callerInput": "",
+      "testInviteState": "rejected"
+    },
+    "finishedAt": "2026-11-17T11:28:28.479Z"
+  },
+  "final": {
+    "health": "ok",
+    "bindings": [
+      {
+        "invitationId": "f257a615-b96c-4454-8b38-f96e53e8037d",
+        "bridgeAid": "bridge246.agentid.cn",
+        "callerAid": "devproj.agentid.cn",
+        "expectedCallerAid": "devproj.agentid.cn",
+        "bindingState": "revoked",
+        "revokedAt": 1794914907821
+      },
+      {
+        "invitationId": "a6234a5a-9ac7-4920-8bb4-5c2f6c4476fc",
+        "bridgeAid": "bridge246.agentid.cn",
+        "callerAid": null,
+        "expectedCallerAid": "209530905.agentid.cn",
+        "bindingState": "rejected",
+        "revokedAt": null
+      }
+    ],
+    "protectedConfigsAndHomepageUnchanged": true,
+    "pluginStatesUnchanged": true
+  }
+}
