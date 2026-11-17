@@ -42,9 +42,9 @@
 ## 留给用户验证的 devproj 邀请
 
 - 旧申请 `952be338-ede6-49ac-8825-378e15afee4d` 保持 `expired`，没有 bindingId。
-- 新邀请 `f257a615-b96c-4454-8b38-f96e53e8037d` 保持 `created`，目标 `devproj.agentid.cn` 尚未认证执行。
+- 新邀请 `f257a615-b96c-4454-8b38-f96e53e8037d` 已由用户于 15:40 交给 `devproj.agentid.cn` 执行并自动 `bound`，绑定编号 `c5c99b30-d823-41d5-825c-71c35b56933b`；15:40:40 已取得真实桌面目录。
 - 截止：`2026-11-18T15:31:51.059000+08:00`（北京时间）；临时文件仅保存在本机受限目录，不提交凭据正文。
 - SKILL：`/home/lihui/.codex/artifacts/bridge-binding/f257a615-b96c-4454-8b38-f96e53e8037d/SKILL.md`。
 - 验证说明：[上级管家绑定与桌面能力验证](../bridge-steward-binding-validation.md)，包含新会话发现、最小真实任务话术和日志核对。
 
-尚未独立验收 devproj 原生持久技能保存、启用、索引刷新与全新会话发现；不发送伪造 `/bridge ready`。本轮真实闭环证明 Bridge 端授权和桌面路由，不据此宣称管家持久登记已经完成。已有独立手工授权保留，解绑不等于撤销其历史手工权限。
+devproj 后续本地登记实际失败：Bridge 回包会话是 visitor/readonly，`ec skill list` 返回 `NOT_ALLOWED`；通过现有远程 Menu 的只读验证也被主机拒绝，且最新源码未公开 skill 创建/安装的 Menu 路径。长期材料已生成并在临时隔离目录验证，但未在真实管家中安装。详见 [技能登记核对](2026-11-17-devproj-skill-registration.md)。不发送伪造 `/bridge ready`，不宣称全新会话发现已通过。已有独立手工授权保留，解绑不等于撤销其历史手工权限。

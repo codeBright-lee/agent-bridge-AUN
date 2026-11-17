@@ -18,6 +18,18 @@
 
 Bridge 的 `bound` 回包直接带 `nextAction` 和上述三文件，管家应在同一次技能执行中继续保存、启用、刷新索引。`callerSetupStatus=reported_ready` 只是管家自报；它与我们实际核对的新会话发现和桌面调用结果分开记录。若管家没有本地持久技能接口或权限，必须明确报告“Bridge 已授权，本地登记未完成”，不能靠继续绑定解决，也不能伪造 ready。
 
+## EvolCore 现有命令与远程登记边界
+
+2026-11-17 已更新并只读核对 EvolCore `c6d1ec31`。内置 `ec-skill` 确有创建模板：`kits/skills/ec-skill/scripts/template/SKILL.md.tmpl`。技能正文及资料安装在本机级 `$EVOLCORE_HOME/skills/<技能名>/`；Agent 级只保存开关和生成的索引，不能把三文件直接塞到 Agent 级目录当作安装成功。
+
+现有本机命令包括 `skill create`、`skill install`、`skill enable --level agent` 和 `skill refresh <当前AID>`；安装时不使用 `--enable`，避免本机级默认启用。创建和安装需要本机管理员权限，Agent 级启用及刷新仍受自身 Owner/admin 权限检查。命令或模板存在，不表示某个托管任务或远程 Menu 已获准使用。
+
+若由 devproj 远程驱动主机操作，应使用当前认证 AID 发宿主已公开的 `menu.*` 请求，校验标准 `menu.response` 的业务结果。不能改 EvolCore、冒充 Owner、读取管理员凭据、切换脚本入口绕过拒绝，或用 Shell 直接写受管技能目录。Bridge 的白名单只授予 Bridge 调用权，不授予管家所在主机的控制权限。
+
+本轮实际限制：devproj 向本机 Control AID `ec43850.agentid.cn` 发送只读 `menu.action name=cli action=exec args.argv=["skill","where","--json"]`，主机返回 `NOT_ALLOWED`，原因是 `DAEMON_OWNER_REQUIRED`。同时，上述版本的 `parseCliIntent` 没有识别 `skill` 命令，Control 入口也明确不支持 `name=cli`；因此不能把本机命令简单包成 Menu 后宣称远程创建可用，也不能只靠增加权限解决未公开的操作。现有 `/skill` 斜杠命令提供查询和刷新，不提供安装、创建或启用。
+
+devproj 已自动绑定并获取真实目录，长期三文件已在本工程外生成并通过原生模板/安装逻辑的隔离验证；**尚未安装到真实 devproj，也未验证新会话发现**。这是宿主现有远程能力与鉴权的限制，不需要重新绑定。详细过程和证据见 [devproj 技能登记核对](verification/2026-11-17-devproj-skill-registration.md)。
+
 ## 操作绑定及解绑
 
 1. 打开 `.246` 管理网页的 manager 插件行“绑定管家”入口，使用已有管理登录。
