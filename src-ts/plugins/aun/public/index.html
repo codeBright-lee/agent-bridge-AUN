@@ -8,12 +8,13 @@
     <div class="table-scroll"><table><thead><tr><th>AID</th><th>来源</th><th>已关联 Agent</th><th>操作</th></tr></thead><tbody id="identities"></tbody></table></div>
     <section id="bridge-section" aria-labelledby="bridge-title">
       <header><h2 id="bridge-title">上级管家</h2><button id="bridge-refresh" type="button">刷新绑定</button></header>
-      <p>邀请只授予管家调用本桥的权限，不改变 AUN Owner。请选择本工程已连接且关联 manager 的身份；身份未就绪时请先通过上方管理入口处理。</p>
-      <p>请在无在途任务时批准或撤销，保存授权可能重载 manager。若 allow_from 使用严格名单，请先通过现有配置加入管家 AID；绑定不会自动扩大来源名单。</p>
+      <p>生成邀请即为填写的上级管家作出授权决定，不改变 AUN Owner。新邀请有效期为 24 小时，旧邀请仍按原 10 分钟期限，不自动延期。请选择本工程已连接且关联 manager 的身份；身份未就绪时请先通过上方管理入口处理。</p>
+      <p id="bridge-scope">正在读取当前桌面授权范围。</p>
+      <p>请在无在途任务时绑定或解绑，保存授权可能重载 manager。若 allow_from 使用严格名单，请先通过现有配置加入管家 AID；绑定不会自动扩大来源名单。</p>
       <p id="bridge-status" role="status"></p>
-      <p id="bridge-login" hidden>批准、拒绝和撤销绑定需要管理登录。<a href="/abweb#access-panel" target="_top">前往管理登录</a>，配对后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”返回。</p>
+      <p id="bridge-login" hidden>授权生成、取消邀请、解绑和旧邀请批准需要管理登录。<a href="/abweb#access-panel" target="_top">前往管理登录</a>，配对后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”返回。</p>
       <pre id="bridge-fragment" hidden></pre>
-      <form id="bridge-form" novalidate><div class="fields"><label>Bridge AID<select name="self" required></select></label><label>上级管家 AID<input name="caller" required placeholder="例如：steward.agentid.cn"><small class="hint">填写 EvolCore 管家 Agent 自身的 AID；生成后交给该 Agent 执行，再回到本机确认授权。</small></label></div><button id="bridge-create" type="submit">生成绑定邀请</button></form>
+      <form id="bridge-form" novalidate><div class="fields"><label>Bridge AID<select name="self" required></select></label><label>上级管家 AID<input name="caller" required placeholder="例如：steward.agentid.cn"><small class="hint">填写 EvolCore 管家 Agent 自身的 AID；生成后交给该 Agent 执行一次临时技能，认证通过后自动绑定，无需返回本机再次允许。</small></label></div><button id="bridge-create" type="submit">授权并生成邀请</button></form>
       <div id="bridge-invitation" hidden>
         <p id="bridge-expiry"></p>
         <p id="bridge-target"></p>
@@ -23,7 +24,7 @@
         <label>绑定指令<textarea id="bridge-command" rows="2" readonly></textarea></label>
         <button id="bridge-copy-command" type="button">复制绑定指令</button>
         <img id="bridge-qr" alt="绑定邀请 JSON 二维码" hidden>
-        <p>临时技能含短期凭据，不要装入长期技能库。授权后需在管家侧通过原生持久技能接口导入、启用并刷新技能索引。</p>
+        <p>临时技能含短期凭据，不要装入长期技能库。认证绑定成功后会交付持久技能材料，管家仍需通过原生持久技能接口导入、启用并刷新技能索引；Bridge 绑定成功不代表管家技能已安装。</p>
       </div>
       <div id="bridge-records"></div>
     </section>

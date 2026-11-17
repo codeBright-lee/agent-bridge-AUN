@@ -109,6 +109,7 @@
   const bridgeEnabled = typeof window !== "undefined" && Boolean(bridgeForm?.elements?.self);
   const bridgeStatus = find("#bridge-status");
   let connectedManagers = [];
+  let managerReady = false;
   const managerCells = new Map();
   let invitation;
   let invitationUrls = [];
@@ -132,19 +133,19 @@
     urls.push(link.href);
     return link;
   }
+  const desktopScope = (allowedAgents) => allowedAgents?.length ? allowedAgents.join("、") : "所有受支持的本机桌面（包括后续新增）";
   function permissions(record) {
-    const scope = record.allowedAgents?.length ? record.allowedAgents.join("、") : "所有受支持的本机桌面（包括后续新增）";
-    return `预期管家：${record.expectedCallerAid || "未指定"}\n认证管家：${record.callerAid || "尚未认证"}\nBridge：${record.bridgeAid}\nOwner：${record.ownerAid || "未提供"}\n桌面范围：${scope}\n允许调用所示桌面、读取授权桌面的完整会话历史；${record.independentPeer ? "本绑定不新增身份创建与改绑权限，原手工管理权限继续保留。\n该管家已有手工管理授权，撤销本绑定仍可访问；请通过原管理入口移除手工授权。" : "禁止新建身份、改绑身份。"}`;
+    return `预期管家：${record.expectedCallerAid || "未指定"}\n认证管家：${record.callerAid || "尚未认证"}\nBridge：${record.bridgeAid}\nOwner：${record.ownerAid || "未提供"}\n桌面范围：${desktopScope(record.allowedAgents)}\n允许调用所示桌面、读取授权桌面的完整会话历史；${record.independentPeer ? "本绑定不新增身份创建与改绑权限，原手工管理权限继续保留。\n该管家已有手工管理授权，解绑后仍可访问；请通过原管理入口移除手工授权。" : "禁止新建身份、改绑身份。"}`;
   }
   async function decision(verb, record) {
     if (bridgeBusy) return;
     if (verb === "approve" && !window.confirm(`确认允许绑定？\n${permissions(record)}\n本操作不改变 Owner；管家仍需完成本地持久技能登记。`)) return;
-    if (verb === "revoke" && !window.confirm(`确认撤销 ${record.callerAid} 对 ${record.bridgeAid} 的本次绑定？\n${record.independentPeer ? "该管家已有手工管理授权，撤销本绑定仍可访问。" : "撤销后拒绝新任务。"}不取消已经在途的任务。`)) return;
+    if (verb === "unbind" && !window.confirm(`确认解绑 ${record.callerAid} 对 ${record.bridgeAid} 的本次绑定？\n${record.independentPeer ? "该管家已有手工管理授权，解绑后仍可访问。" : "解绑后拒绝新任务。"}不取消已经在途的任务。`)) return;
     bridgeBusy = true;
     try {
-      await command(["pair", verb, verb === "revoke" ? record.bindingId || record.invitationId : record.invitationId]);
+      const result = await command(["pair", verb, verb === "unbind" ? record.bindingId || record.invitationId : record.invitationId]);
       if (!await loadBridge()) return;
-      bridgeShow(verb === "approve" ? "Bridge 已授权，等待管家本地登记；尚未报告就绪。" : verb === "reject" ? "已拒绝绑定申请。" : record.independentPeer ? "已撤销本次绑定；该管家已有手工管理授权，撤销本绑定仍可访问。在途任务不会自动取消。" : "已撤销授权；在途任务不会自动取消。");
+      bridgeShow(verb === "approve" ? "Bridge 已授权，等待管家本地登记；尚未报告就绪。" : verb === "reject" ? "已取消邀请。" : `${result?.managerStopped === true ? "已解绑，manager 已停止；请先通过原管理入口配置真实管理来源并恢复服务，再重新生成邀请。" : "已解绑；同一 AID 可以重新生成邀请后重新绑定。"}在途任务不会自动取消。${record.independentPeer ? "该管家已有手工管理授权，解绑后仍可访问；请通过原管理入口移除手工授权。" : ""}`);
     } catch (error) { bridgeShow(errorMessage(error), true); }
     finally { bridgeBusy = false; }
   }
@@ -157,12 +158,17 @@
       const state = record.bindingState;
       const deadline = state === "pending" ? record.confirmationExpiresAt : record.expiresAt;
       const expired = ["created", "pending"].includes(state) && timeValue(deadline) <= Date.now();
-      const states = { created: "等待管家申请", pending: "等待本机确认", applying: "正在保存授权", bound: "Bridge 已授权", rejected: "已拒绝", expired: "已过期", revoked: "已撤销", invalidated: "已失效", failed: "授权未完成" };
+      const states = { created: record.preauthorized === true ? "已预授权，等待管家执行" : "等待管家申请", pending: record.preauthorized === true ? "已预授权，等待自动完成绑定" : "等待本机确认（旧邀请）", applying: "正在保存授权", bound: "Bridge 已授权", rejected: "邀请已取消", expired: "已过期", revoked: "已解绑", invalidated: "已失效", failed: "授权未完成" };
       const title = document.createElement("h3"); title.textContent = `${record.bridgeAlias || record.bridgeAid} · ${expired ? "已过期" : states[state] || "状态未知"}`;
       const details = document.createElement("pre"); details.textContent = `${permissions(record)}\n邀请 ID：${record.invitationId || record.id}\n申请 ID：${record.bindingRequestId || "尚未申请"}\n绑定 ID：${record.bindingId || "尚未授权"}`;
       card.append(title, details);
       if (record.reason) { const reason = document.createElement("p"); reason.textContent = record.reason; card.append(reason); }
-      if (["created", "pending"].includes(state)) { const expiry = document.createElement("p"); expiry.textContent = `${state === "pending" ? "确认" : "邀请"}有效期至：${timeText(deadline)}${expired ? "（已过期，请重新生成邀请）" : ""}`; card.append(expiry); }
+      if (["created", "pending"].includes(state)) {
+        const hint = document.createElement("p"); hint.textContent = record.preauthorized === true ? "已为预期管家作出授权决定；认证后自动完成绑定，无需回本机再次确认。" : "旧邀请：管家申请后仍需本机允许绑定，不会自动授权。";
+        const expiry = document.createElement("p"); expiry.textContent = `${state === "pending" && record.preauthorized !== true ? "确认" : "邀请"}有效期至：${timeText(deadline)}${expired ? "（已过期，请重新生成邀请）" : ""}`;
+        card.append(hint, expiry);
+      }
+      if (state === "revoked") { const hint = document.createElement("p"); hint.textContent = "同一 AID 可以重新生成邀请后重新绑定，旧邀请不会恢复。若上次解绑提示白名单清理未完成，请重试解绑清理。"; card.append(hint); }
       if (state === "bound") {
         const setup = document.createElement("p");
         setup.textContent = record.callerSetupStatus === "reported_ready" ? "管家已自报就绪；仍需通过真实调用验证，Bridge 未独立核验远端安装。" : "未报告就绪：Bridge 已授权，等待管家本地登记。";
@@ -170,9 +176,10 @@
       }
       const actions = document.createElement("div"); actions.className = "bridge-actions";
       const button = (label, action) => { const element = document.createElement("button"); element.type = "button"; element.textContent = label; element.onclick = action; actions.append(element); };
-      if (state === "pending" && !expired) button("允许绑定", () => decision("approve", record));
-      if (["created", "pending"].includes(state) && !expired) button("拒绝", () => decision("reject", record));
-      if (["bound", "applying", "failed", "invalidated"].includes(state)) button("撤销授权", () => decision("revoke", record));
+      if (state === "pending" && record.preauthorized !== true && !expired) button("允许绑定", () => decision("approve", record));
+      if (["created", "pending"].includes(state) && !expired) button("取消邀请", () => decision("reject", record));
+      if (["bound", "applying", "failed", "invalidated"].includes(state)) button("解绑", () => decision("unbind", record));
+      if (state === "revoked" && (record.addedPeer || record.addedContact)) button("重试解绑清理", () => decision("unbind", record));
       if (state === "bound") {
         const downloads = document.createElement("div"); downloads.className = "bridge-downloads";
         button("获取持久技能", async () => {
@@ -196,7 +203,7 @@
   function refreshInvitation() {
     if (!invitation) return;
     const expired = timeValue(invitation.expiresAt) <= Date.now();
-    find("#bridge-target").textContent = `预期管家：${invitation.expectedCallerAid || "未指定"}；申请后仍需本机确认授权。`;
+    find("#bridge-target").textContent = `预期管家：${invitation.expectedCallerAid || "未指定"}；已为该目标预授权，认证后自动绑定，无需回本机再次确认。`;
     find("#bridge-expiry").textContent = expired ? "邀请已过期，请重新生成。" : `邀请有效期至：${timeText(invitation.expiresAt)}`;
     find("#bridge-copy").disabled = expired;
     find("#bridge-copy-command").disabled = expired;
@@ -221,19 +228,21 @@
     if (bridgeLoading) return false;
     bridgeLoading = true;
     try {
-      const [identityData, health, result, manager] = await Promise.all([identities || request("/api/plugins/aun/identities"), command(["status"]), command(["pair", "list"]), request("/api/plugins/manager/config")]);
+      const [identityData, health, result, manager, plugins] = await Promise.all([identities || request("/api/plugins/aun/identities"), command(["status"]), command(["pair", "list"]), request("/api/plugins/manager/config"), request("/api/plugins")]);
       const connected = health?.details?.aids;
       if (!Array.isArray(connected)) throw new Error("无法验证真实 AUN 连接，请刷新状态后重试。");
+      managerReady = plugins.plugins?.some(plugin => plugin.id === "manager" && plugin.status === "ready") === true;
       connectedManagers = (identityData.groups?.muAgentBridge || []).filter(aid => identityData.bindings?.[aid] === "manager" && connected.includes(aid));
       renderManagerEntries();
       const previous = bridgeForm.elements.self.value;
       bridgeForm.elements.self.replaceChildren(new Option("选择 Bridge AID", ""), ...connectedManagers.map(aid => new Option(aid, aid)));
       bridgeForm.elements.self.value = connectedManagers.includes(previous) ? previous : connectedManagers[0] || "";
-      find("#bridge-create").disabled = !connectedManagers.length;
+      find("#bridge-create").disabled = !connectedManagers.length || !managerReady;
+      find("#bridge-scope").textContent = `当前授权桌面范围：${desktopScope(manager.allowedAgents)}。生成邀请即授权该管家调用所示桌面、读取授权桌面的完整会话历史；本绑定不新增新建身份、改绑身份权限，已有独立手工管理授权继续保留。`;
       const records = result?.records || [];
       renderRecords(records.map(record => ({ ...record, independentPeer: record.independentPeer || record.bindingState === "pending" && manager.allowedPeers?.includes(record.callerAid) && !records.some(existing => existing.callerAid === record.callerAid && existing.addedPeer) })));
       refreshInvitation();
-      bridgeShow(connectedManagers.length ? "生成邀请后，由管家以自身 AID 申请，再在此确认。" : "请先连接本工程身份并关联 manager；只允许选择已连接的 manager 身份。");
+      bridgeShow(!managerReady ? "manager 未就绪；请先通过原管理入口配置真实管理来源并恢复服务，再重新生成邀请。" : connectedManagers.length ? "授权并生成邀请后，交给指定管家以自身已认证 AID 执行一次临时技能，自动完成绑定。" : "请先连接本工程身份并关联 manager；只允许选择已连接的 manager 身份。");
       return true;
     } catch (error) { connectedManagers = []; renderManagerEntries(); find("#bridge-create").disabled = true; bridgeShow(errorMessage(error), true); return false; }
     finally { bridgeLoading = false; }
@@ -252,6 +261,7 @@
     bridgeForm.onsubmit = async (event) => {
       event.preventDefault();
       if (bridgeBusy) return;
+      if (!managerReady) { bridgeShow("manager 未就绪；请先通过原管理入口配置真实管理来源并恢复服务，再重新生成邀请。", true); return; }
       const self = bridgeForm.elements.self.value;
       const caller = bridgeForm.elements.caller.value.trim();
       if (!connectedManagers.includes(self)) { bridgeShow("请先选择已连接且关联 manager 的本工程身份。", true); return; }
@@ -270,7 +280,7 @@
         find("#bridge-temporary").href = temporary.href; find("#bridge-temporary").download = temporary.download;
         find("#bridge-invitation").hidden = false;
         refreshInvitation();
-        bridgeShow(`邀请已生成，请交给 ${caller} 的管家 Agent 执行；尚未授予权限。`);
+        bridgeShow(`已预授权 ${caller}，邀请已生成，请交给 ${caller} 的管家 Agent 执行；认证后自动完成绑定，无需回本机再次确认。持久技能仍需管家本地登记。`);
       } catch (error) { bridgeShow(errorMessage(error), true); }
       finally { bridgeBusy = false; }
     };

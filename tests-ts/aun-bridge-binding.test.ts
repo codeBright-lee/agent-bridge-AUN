@@ -81,6 +81,35 @@ test("新建邀请必须给出合法管家 AID，无效输入不写账本", () =
   await assert.rejects(readFile(file), { code: "ENOENT" });
 }));
 
+test("预授权只保存显式可信标记，旧邀请不补标记，临时引导不要求第二次批准", () => temporary(async file => {
+  const store = await BridgeBindingStore.open(file, { now: () => start });
+  const legacy = await store.create(identity);
+  assert.equal(legacy.record.preauthorized, undefined);
+  await store.reject(legacy.invitation.invitationId);
+  const created = await store.create({ ...identity, preauthorized: true });
+  assert.equal(created.record.preauthorized, true);
+  const reopened = await BridgeBindingStore.open(file, { now: () => start });
+  assert.equal((await reopened.get(created.invitation.invitationId))?.preauthorized, true);
+  assert.equal((await reopened.get(legacy.invitation.invitationId))?.preauthorized, undefined);
+  for (const phrase of ["无需人工允许", "confirm", "定时轮询", "本地登记未完成"]) assert.ok(created.temporarySkill.includes(phrase), phrase);
+  assert.equal(created.temporarySkill.includes("等待本机用户确认"), false);
+}));
+
+test("新预授权邀请有效24小时而旧邀请仍按原期限过期", () => temporary(async file => {
+  let clock = start;
+  const store = await BridgeBindingStore.open(file, { now: () => clock });
+  const legacy = await store.create(identity);
+  const automatic = await store.create({ ...identity, bridgeAid: "second.agentid.cn", preauthorized: true });
+  assert.equal(legacy.invitation.expiresAt, clock + 600_000);
+  assert.equal(automatic.invitation.expiresAt, clock + 24 * 60 * 60_000);
+  clock += 11 * 60_000;
+  assert.equal((await store.get(automatic.invitation.invitationId))?.state, "created");
+  assert.equal((await store.get(legacy.invitation.invitationId))?.state, "expired");
+  await assert.rejects(store.request({ bridgeAid: identity.bridgeAid, callerAid, invitationId: legacy.invitation.invitationId, token: legacy.invitation.token }), { code: "BINDING_DENIED" });
+  const requested = await store.request({ bridgeAid: automatic.invitation.bridgeAid, callerAid, invitationId: automatic.invitation.invitationId, token: automatic.invitation.token });
+  assert.equal(requested.confirmationExpiresAt, clock + 24 * 60 * 60_000);
+}));
+
 test("旧邀请与已绑定账本缺少预期身份仍可读取，不改写别名或重做授权", () => temporary(async file => {
   const store = await BridgeBindingStore.open(file, { now: () => start });
   const created = await store.create(identity);
@@ -261,7 +290,7 @@ test("固定三文件技能按双身份稳定命名，无凭据且目录仅为�
   assert.equal(connection.transport, "aun.message");
   assert.equal(connection.callerAid, callerAid);
   assert.deepEqual(JSON.parse(skill.files["references/catalog.json"]), { schemaVersion: 1, bridgeAid: identity.bridgeAid, observedAt: null, agents: [] });
-  for (const phrase of ["/ablist --json", "安装时", "不自动写回", "完整会话历史", "状态不明", "最多查询 5 次", "仅当前 Agent", "持久技能", "多座桥", "不重发", "未知能力"]) assert.ok(skill.files["SKILL.md"].includes(phrase), phrase);
+  for (const phrase of ["/ablist --json", "安装时", "不自动写回", "完整会话历史", "状态不明", "定时轮询", "仅当前 Agent", "持久技能", "多座桥", "不重发", "未知能力", "revoked", "invalidated", "替换旧材料"]) assert.ok(skill.files["SKILL.md"].includes(phrase), phrase);
   assert.ok(created.temporarySkill.includes(created.invitation.token));
   assert.ok(created.temporarySkill.includes("不要放入长期技能库"));
 }));
@@ -288,7 +317,7 @@ test("损坏 JSON、schema、安全字段或重复编号均失败关闭且不覆
   await store.approve(created.pending.invitationId, approval, async () => {});
   const valid = JSON.parse(await readFile(file, "utf8"));
   const snapshots = ["不是 JSON", JSON.stringify({ ...valid, schemaVersion: 2 })];
-  for (const patch of [{ tokenHash: "摘要无效" }, { expectedCallerAid: "不是身份" }, { expectedCallerAid: "other.agentid.cn" }, { addedPeer: "是" }, { ownerAid: "不是身份" }, { association: null }, { state: "bound", bindingId: undefined }, { confirmationExpiresAt: 1 }, { callerSetupStatus: "reported_ready" }]) {
+  for (const patch of [{ tokenHash: "摘要无效" }, { expectedCallerAid: "不是身份" }, { expectedCallerAid: "other.agentid.cn" }, { preauthorized: false }, { preauthorized: "true" }, { addedPeer: "是" }, { ownerAid: "不是身份" }, { association: null }, { state: "bound", bindingId: undefined }, { confirmationExpiresAt: 1 }, { callerSetupStatus: "reported_ready" }]) {
     snapshots.push(JSON.stringify({ ...valid, records: [{ ...valid.records[0], ...patch }] }));
   }
   snapshots.push(JSON.stringify({ ...valid, records: [valid.records[0], valid.records[0]] }));

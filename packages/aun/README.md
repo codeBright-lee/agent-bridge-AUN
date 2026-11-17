@@ -2,32 +2,37 @@
 
 ## Bridge 上级管家绑定
 
-本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
+本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`；EvolCore 与 Android App（ACP-APP）仅作只读参考。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
 
-在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，在“上级管家 AID”填写管家 Agent 自身的 AID（例如 EvolCore 的 Agent AID），生成仅供该身份申请的邀请。无需填写桥别名。邀请十分钟有效，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或批准。
+在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，在“上级管家 AID”填写管家 Agent 自身的 AID（例如 EvolCore 的 Agent AID），核对桌面范围和完整会话历史读取权限后，点击“授权并生成邀请”。这一步已作出该目标 AID 的授权决定；目标 Agent 执行一次临时技能，通过认证后自动保存准入并进入 `bound`，无需再点击“允许绑定”。无需填写桥别名。新预授权邀请有效期为 24 小时，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或修改权限。
 
 ```bash
 mab aun pair create --self bridge.agentid.cn --caller steward.agentid.cn --json
 mab aun pair list --json
-mab aun pair approve <邀请ID> --json
 mab aun pair reject <邀请ID> --json
-mab aun pair revoke <绑定ID> --json
+mab aun pair unbind <绑定ID或邀请ID> --json
 mab aun pair skill <绑定ID> --json
 ```
 
-页面和 CLI 共用 `POST /api/plugins/aun/commands`，请求为 `{ "protocolVersion": 1, "argv": ["pair", "list"] }`，响应为 `{ok,message,data}`。所有绑定命令要求本机回环来源或已认证管理身份；批准、拒绝、撤销还必须持有有效的管理会话，只有本机来源不足以作出授权决定。CLI 没有管理会话时请到已登录页面确认。页面沿用 `mab-login-token` 对应的 Bearer 管理登录，邀请不能代替登录。
+页面和 CLI 共用 `POST /api/plugins/aun/commands`，请求为 `{ "protocolVersion": 1, "argv": ["pair", "list"] }`，响应为 `{ok,message,data}`。所有绑定命令要求本机回环来源或已认证管理身份；生成授权邀请、取消邀请、解绑及兼容旧记录的批准还必须持有有效的 `managementSession`，写入前重验会话和生命周期。授权会话在生成邀请前一次校验，目标 Agent 申请后无需再次批准。CLI 可使用已有管理配对会话，没有有效会话时请使用已登录页面。页面沿用 `mab-login-token` 对应的 Bearer 管理登录，邀请不能代替登录。`pair approve <邀请ID> --json` 仅保留旧账本人工批准兼容；`pair revoke <绑定ID或邀请ID> --json` 保留为解绑的旧命令。
 
-`--self` 是本机 Bridge 的 AID，`--caller` 是上级管家 Agent 自身的 AID，两者必填。新邀请将后者存为 `expectedCallerAid`，实际认证申请后才填写 `callerAid`；其它身份不能认领该邀请。旧账本及已绑定记录保持可读，既有别名保留。
+`--self` 是本机 Bridge 的 AID，`--caller` 是上级管家 Agent 自身的 AID，两者必填。新账本记录保存 `expectedCallerAid` 和可选字段 `preauthorized: true`，实际认证申请后才填写 `callerAid`；其它身份不能认领该邀请。新预授权邀请及其新申请的有效期均为 24 小时，重启不续期。字段可选是为了读取旧账本：没有 `preauthorized: true` 的旧邀请仍进入 `pending`，保留原十分钟期限并须按原流程批准，不会自动获得授权或续期。旧账本及已绑定记录保持可读，既有别名保留。
 
-将生成的临时技能交给指定 AID 的管家 Agent 执行。上级管家先核对当前已认证身份与预期身份一致，再通过自身已认证的 AUN 接口向 Bridge 发送加密私聊 `/bridge bind <邀请ID> <一次性凭据> <当前管家AID>`，并确保自身联系人准入允许接收本桥回复。页面展示实际认证管家、Bridge、Owner 和桌面范围，用户确认后才授权；`allowedAgents=[]` 表示所有受支持的本机桌面（包括后续新增），非空时仅限所列桌面。授权包括对应桌面的完整会话历史读取；本流程新增的管家禁止新建或改绑身份。撤销拒绝本绑定授权的后续任务，不自动取消在途任务；若管家原本已有独立手工管理授权，撤销本绑定仍可访问，需从原管理入口另行移除手工授权。
+将生成的临时技能交给指定 AID 的管家 Agent 执行。上级管家先核对当前已认证身份与预期身份一致，再通过自身已认证的 AUN 接口向 Bridge 发送加密私聊 `/bridge bind <邀请ID> <一次性凭据> <当前管家AID>`，并确保自身联系人准入允许接收本桥回复。Bridge 重验邀请中的 Bridge、Owner、关联和桌面范围，串行保存联系人准入与 manager 白名单并回读，全部通过才返回 `bound`。身份、范围变化或保存失败均不报成功；不使用不存在的 `/bridge confirm`，也不通过二十分钟轮询等待第二次授权。`allowedAgents=[]` 表示所有受支持的本机桌面（包括后续新增），非空时仅限所列桌面。授权包括对应桌面的完整会话历史读取；本流程新增的管家禁止新建或改绑身份。
 
-批准或撤销可能重载 manager，请在无在途任务时操作。`allow_from` 若已配置严格来源名单，应由管理员先加入预期管家 AID；绑定不会自动扩大该名单。已有手工管理授权的 Peer 保留原权限，本绑定不额外授予身份创建与改绑权限，也不收窄原手工权限。
+已绑定记录点击“解绑”，未完成邀请点击“取消邀请”（`pair reject`）。解绑后可为同一 AID 生成新邀请重新测试；旧邀请、旧绑定及残留技能均不能恢复授权。解绑仅移除本流程新增的授权来源，不自动取消在途任务；若管家原本已有独立手工管理授权，该授权仍有效，需从原管理入口另行移除。若清理的是最后一个 `allowedPeers`，manager 会停止，须先配置新的真实管理来源并恢复服务，再重新绑定；本流程不会自动恢复它。
 
-授权后先显示“Bridge 已授权，等待管家本地登记”。“获取持久技能”提供 `SKILL.md`、`references/connection.json` 和 `references/catalog.json`；浏览器下载后须按这三个相对路径组装技能目录。调用端必须通过自己环境的原生持久技能接口导入、仅为当前 Agent 启用、刷新并读回技能索引。`catalog.json` 是 `observedAt:null` 的空模板，安装时用实际 `/ablist --json` 响应填入；后续实时查询不自动改写快照。页面不会安装技能，也不依赖任何特定 Agent 平台的命令。
+保存授权或解绑可能重载 manager，请在无在途任务时操作。`allow_from` 若已配置严格来源名单，应由管理员先加入预期管家 AID；绑定不会自动扩大该名单。已有手工管理授权的 Peer 保留原权限，本绑定不额外授予身份创建与改绑权限，也不收窄原手工权限。
+
+授权后先显示“Bridge 已授权，等待管家本地登记”。`bound` 回包直接带中文 `nextAction` 和完整 `skill` 三文件材料，指引 Agent 在同一次技能执行中继续查询 `/abhelp`、`/ablist --json` 并完成本地登记；也可用“获取持久技能”或 `/bridge skill <绑定ID>` 恢复读取。三文件是 `SKILL.md`、`references/connection.json` 和 `references/catalog.json`；浏览器下载后须按这三个相对路径组装技能目录。调用端必须通过自己环境的原生持久技能接口导入、仅为当前 Agent 启用、刷新并读回技能索引。`catalog.json` 是 `observedAt:null` 的空模板，安装时用实际 `/ablist --json` 响应填入；后续实时查询不自动改写快照。页面不会安装技能，也不依赖任何特定 Agent 平台的命令。没有接口或本地权限时保留“Bridge 已授权，本地登记未完成”，不能伪造已保存成功。
+
+同一 AID 重新绑定会生成同名技能：仅身份组合一致，且已确认旧 `bindingId` 已撤销或失效时，才可替换旧连接材料；身份、绑定编号、模板版本和内容摘要完全相同的材料可直接复用。其他同名冲突必须停止并报告，不能覆盖另一身份或仍有效的绑定。
 
 调用端验证新会话能发现技能后，以自身 AID 发送 `/bridge ready <绑定ID> <技能名> <模板版本>`。`callerSetupStatus=reported_ready` 仅表示管家自报就绪，Bridge 未独立核验远端磁盘，仍需真实调用验收；尚未报告时不能视为双端完成。回包丢失可通过 `/bridge status <邀请ID或绑定ID>` 恢复业务状态，不应重新绑定或重复执行状态未知的桌面任务。
 
 身份存储路径按插件配置 `aun_path`、环境变量 `AUN_HOME`、兼容环境变量 `EVOLCORE_HOME`、旧默认目录 `~/.evolcore` 的顺序选择。推荐为独立运行显式配置 `aun_path` 或 `AUN_HOME`；默认目录名不代表依赖 EvolCore。`mab aun status --json` 的 `data.details.identityStoreSource` 和 `identityStorePath` 报告实际来源与路径；来源为 `config`、`AUN_HOME`、`EVOLCORE_HOME` 或 `legacy-default`，便于识别仍使用兼容回退的环境。
+
+操作与新会话验证见仓库文档 `docs/bridge-steward-binding-validation.md`，其中包含用户可直接发送的测试话术、真实桌面通过条件及解绑重绑说明。
 
 ## 私聊话题候选
 

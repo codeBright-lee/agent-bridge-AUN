@@ -34,7 +34,7 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
       state.savedHook?.();
       return Response.json({ ok: true, action: state.patchAction, restartRequired: state.restartRequired });
     }
-    if (path === "/api/plugins/manager/stop") { state.status = "stopped"; return Response.json({ ok: true }); }
+    if (path === "/api/plugins/manager/stop") { state.status = "disabled"; return Response.json({ ok: true }); }
     if (path === "/api/plugins/manager/reload") return Response.json({ ok: true });
     throw new Error(`意外控制请求：${method} ${path}`);
   }) as typeof fetch;
@@ -84,6 +84,12 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
     };
     const request = async () => {
       const created = await create();
+      // 保留无预授权标记的历史邀请，继续覆盖原手工批准事务。
+      const file = join(root, "bridge-bindings.json"), saved = JSON.parse(await readFile(file, "utf8"));
+      const legacy = saved.records.find((record: any) => record.invitationId === created.invitation.invitationId);
+      delete legacy.preauthorized;
+      legacy.expiresAt = legacy.createdAt + 600_000;
+      await writeFile(file, JSON.stringify(saved));
       await receive(`${created.command}`);
       return { ...created, ack: JSON.parse(state.sent.at(-1).payload.text) };
     };
@@ -91,12 +97,40 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
   } finally { globalThis.fetch = originalFetch; await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 }
 
-test("绑定命令均要求管理来源，批准拒绝撤销另需已认证管理会话", () => fixture(async ({ state, command }) => {
+test("绑定命令均要求管理来源，创建批准拒绝解绑需已认证管理会话", () => fixture(async ({ state, command }) => {
   state.actor = undefined;
   for (const args of [["list"], ["create", "--self", bridge], ["skill", "普通编号"]]) assert.equal((await command(args)).statusCode, 403);
   state.actor = "local"; state.session = undefined;
-  for (const verb of ["approve", "reject", "revoke"]) assert.equal((await command([verb, "普通编号"])).statusCode, 403);
+  for (const verb of ["create", "approve", "reject", "revoke", "unbind"]) assert.equal((await command([verb, "普通编号"])).statusCode, 403);
 }));
+
+test("预授权 bind 与本机取消共用写队列，生命周期变化不能保存准入", async () => {
+  await fixture(async ({ create, receive, command, state, plugin }) => {
+    const created = await create();
+    let release!: () => void;
+    (plugin as any).bridgeBindingWrites = new Promise<void>(resolve => { release = resolve; });
+    const cancelled = command(["reject", created.invitation.invitationId]);
+    const bind = receive(created.command);
+    release(); await Promise.all([cancelled, bind]);
+    assert.equal(JSON.parse(state.sent.at(-1).payload.text).kind, "bridge.binding.error");
+    assert.deepEqual(state.manager.allowedPeers, [manual]);
+    assert.equal(state.controls.some((call: any) => call.method === "PATCH"), false);
+  });
+  await fixture(async ({ create, receive, command, state, plugin, root }) => {
+    const created = await create(), menu = (plugin as any).menu, grant = menu.grantBindingAccess.bind(menu);
+    menu.grantBindingAccess = (...args: any[]) => {
+      const guard = args[4]; args[4] = () => { (plugin as any).acceptingMessages = false; guard(); }; return grant(...args);
+    };
+    await receive(created.command);
+    (plugin as any).acceptingMessages = true;
+    const failed = (await command(["list"])).body.data.records[0];
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.addedPeer, false); assert.equal(failed.addedContact, false);
+    const policy = JSON.parse(await readFile(join(root, "access-policy.json"), "utf8"));
+    assert.deepEqual(policy.records[bridge].policy.allowedAids, [manual]);
+    assert.deepEqual(state.manager.allowedPeers, [manual]);
+  }, { restricted: true });
+});
 
 test("create 必填合法 Bridge 和管家 AID，拒绝重复、缺失和旧别名参数", () => fixture(async ({ command, state }) => {
   for (const args of [
@@ -118,11 +152,12 @@ test("create 必填合法 Bridge 和管家 AID，拒绝重复、缺失和旧别�
   assert.equal(help.includes("--alias"), false);
 }));
 
-test("CLI 创建材料指定管家且未授权，认证的其他普通申请保持邀请可用", () => fixture(async ({ create, receive, state, command }) => {
+test("CLI 创建材料预授权指定管家，认证的其他普通申请保持邀请可用", () => fixture(async ({ create, receive, state, command }) => {
   const created = await create();
   assert.equal(created.invitation.expectedCallerAid, peer);
   assert.equal(created.record.expectedCallerAid, peer);
   assert.equal(created.record.callerAid, undefined);
+  assert.equal(created.record.preauthorized, true);
   assert.equal(created.record.bridgeAlias, bridge);
   assert.ok(created.command.endsWith(` ${peer}`));
   assert.ok(created.temporarySkill.includes(`预期上级管家 AID：${peer}`));
@@ -135,12 +170,90 @@ test("CLI 创建材料指定管家且未授权，认证的其他普通申请保�
   assert.deepEqual(state.manager.allowedPeers, [manual]);
   await receive(created.command);
   const ack = JSON.parse(state.sent.at(-1).payload.text);
-  assert.equal(ack.bindingState, "pending");
+  assert.equal(ack.bindingState, "bound");
   assert.equal(ack.callerAid, peer);
   assert.equal(ack.expectedCallerAid, peer);
-  assert.deepEqual(state.manager.allowedPeers, [manual]);
+  assert.deepEqual(state.manager.allowedPeers, [manual, peer]);
+  assert.equal(ack.callerSetupStatus, "not_reported");
+  assert.deepEqual(Object.keys(ack.skill.files).sort(), ["SKILL.md", "references/catalog.json", "references/connection.json"]);
+  for (const phrase of ["无需人工允许", "confirm", "定时轮询", "原生持久技能", "本地登记未完成"]) assert.ok(ack.nextAction.includes(phrase), phrase);
   assert.deepEqual(state.chats, []);
 }));
+
+test("预授权 bind 幂等，解绑后同 AID 可重新绑定且旧邀请不可复活", () => fixture(async ({ create, receive, state, command }) => {
+  const first = await create();
+  await receive(first.command);
+  const bound = JSON.parse(state.sent.at(-1).payload.text);
+  assert.equal(bound.status, "bound");
+  await receive(first.command);
+  assert.equal(JSON.parse(state.sent.at(-1).payload.text).bindingId, bound.bindingId);
+  assert.equal(state.controls.filter((call: any) => call.method === "PATCH").length, 1);
+  const unbound = await command(["unbind", bound.bindingId, "--json"]);
+  assert.equal(unbound.statusCode, 200, unbound.body.message);
+  assert.equal(unbound.body.data.status ?? unbound.body.data.state, "revoked");
+  assert.deepEqual(state.manager.allowedPeers, [manual]);
+  const second = await create();
+  await receive(second.command);
+  const rebound = JSON.parse(state.sent.at(-1).payload.text);
+  assert.equal(rebound.status, "bound");
+  assert.notEqual(rebound.bindingId, bound.bindingId);
+  assert.equal(rebound.skill.name, bound.skill.name);
+  assert.equal((await command(["unbind", bound.bindingId])).statusCode, 200);
+  await receive(`/bridge status ${rebound.bindingId}`);
+  assert.equal(JSON.parse(state.sent.at(-1).payload.text).status, "bound");
+  assert.deepEqual(state.manager.allowedPeers, [manual, peer]);
+  await receive(first.command);
+  const old = JSON.parse(state.sent.at(-1).payload.text);
+  assert.equal(old.status, "revoked");
+  assert.equal(old.skill, undefined);
+  assert.match(old.nextAction, /停止.*旧技能/);
+  await receive("/ablist --json");
+  assert.deepEqual(state.chats, ["/ablist --json"]);
+  assert.equal((await command(["unbind", rebound.bindingId])).statusCode, 200);
+  assert.deepEqual(state.manager.allowedPeers, [manual]);
+}, { restricted: true }));
+
+test("预授权绑定前身份、关联、桌面范围或显式禁止变化均不自动授权", async () => {
+  for (const change of ["owner", "association", "agents", "denied"]) await fixture(async ({ create, receive, state, plugin, command, root }) => {
+    const created = await create();
+    if (change === "owner") state.owner = "new-owner.agentid.cn";
+    if (change === "association") (plugin as any).bindingTimes[bridge] = "关联二";
+    if (change === "agents") state.manager.allowedAgents = [];
+    if (change === "denied") {
+      const file = join(root, "access-policy.json"), saved = JSON.parse(await readFile(file, "utf8"));
+      saved.records[bridge].policy.deniedAids = [peer];
+      await writeFile(file, JSON.stringify(saved)); await (plugin as any).menu.load();
+    }
+    await receive(created.command);
+    assert.equal(JSON.parse(state.sent.at(-1).payload.text).kind, "bridge.binding.error", change);
+    assert.deepEqual(state.manager.allowedPeers, [manual]);
+    assert.equal(state.controls.some((call: any) => call.method === "PATCH"), false);
+    assert.notEqual((await command(["list"])).body.data.records[0].state, "bound");
+  }, { restricted: true });
+});
+
+test("预授权保存失败和 CAS 冲突不回报 bound，不重复自动重试，保留手工来源", async () => {
+  for (const mode of ["write", "cas", "readback"]) await fixture(async ({ create, receive, command, state }) => {
+    const created = await create();
+    if (mode === "write") state.patchError = true;
+    if (mode === "cas") state.patchHook = () => { state.manager.allowedPeers.push(peer); state.revision++; };
+    if (mode === "readback") state.savedHook = () => { state.manager.allowedAgents = []; state.revision++; };
+    await receive(created.command);
+    assert.equal(JSON.parse(state.sent.at(-1).payload.text).kind, "bridge.binding.error", mode);
+    const failed = (await command(["list"])).body.data.records[0];
+    assert.equal(failed.state, "failed");
+    const writes = state.controls.filter((call: any) => call.method === "PATCH").length;
+    await receive(created.command);
+    assert.equal(JSON.parse(state.sent.at(-1).payload.text).status, "failed");
+    assert.equal(state.controls.filter((call: any) => call.method === "PATCH").length, writes);
+    if (mode === "cas") {
+      assert.equal(failed.addedPeer, false);
+      state.patchHook = undefined;
+      assert.equal((await command(["unbind", failed.bindingId])).statusCode, 200);
+      assert.deepEqual(state.manager.allowedPeers, [manual, peer]);
+    }
+  });
+});
 
 test("有效邀请只登记申请，绕过联系人申请但不授权普通 manager 消息", () => fixture(async ({ request, receive, state, command, root }) => {
   const created = await request();
@@ -231,9 +344,12 @@ test("最后一个流程 Peer 撤销时停止 manager，不写空 allowedPeers",
   const created = await request();
   const approved = await command(["approve", created.invitation.invitationId]);
   state.manager.allowedPeers = [peer];
-  const result = await command(["revoke", approved.body.data.bindingId]);
+  const result = await command(["unbind", approved.body.data.bindingId]);
   assert.equal(result.statusCode, 200, result.body.message);
-  assert.equal(state.status, "stopped");
+  assert.equal(result.body.data.managerStopped, true);
+  assert.equal(state.status, "disabled");
+  assert.match(result.body.message, /manager 已停止/);
+  assert.equal((await command(["create", "--self", bridge, "--caller", peer])).statusCode, 409);
   assert.ok(!state.controls.some((call: any) => call.method === "PATCH" && call.body._changes.allowedPeers.length === 0));
   await receive("/ablist --json"); assert.deepEqual(state.chats, []);
 }));

@@ -71,7 +71,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.72", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.73", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -107,7 +107,7 @@ async function loadSdk(): Promise<AunSdk> {
 const aidPattern = AID_PATTERN;
 const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:88:D8:4C:9C:C9:FC:D4:2E:A3:10:A2:62:1E:C5:45";
 const cliCommands = [
-  { name: "pair", summary: "邀请、确认或撤销上级管家绑定", usage: "mab aun pair create --self <BridgeAID> --caller <上级管家AID> [--json] | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
+  { name: "pair", summary: "授权邀请、解绑或查询上级管家绑定", usage: "mab aun pair create --self <BridgeAID> --caller <上级管家AID> [--json] | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | unbind <绑定ID或邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
   { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
   { name: "agentmd", summary: "读取或发布能力介绍与名片", usage: "mab aun agentmd get <aid> | set <aid> <name|description|version|tags|exttype|body> <值> | put <aid> <完整Markdown> [--json]" },
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
@@ -1929,15 +1929,69 @@ export class AunPlugin implements Plugin {
     return valid ? record : this.bindingStore().invalidate(record.invitationId);
   }
 
+  private bindingWrite<T>(run: () => Promise<T>): Promise<T> {
+    const operation = this.bridgeBindingWrites.catch(() => undefined).then(run);
+    this.bridgeBindingWrites = operation;
+    return operation;
+  }
+
+  private async approveBinding(record: BridgeBindingRecord, guard: () => void): Promise<BridgeBindingRecord> {
+    const store = this.bindingStore();
+    const snapshot = await this.bridgeSnapshot(record.bridgeAid);
+    if (!this.sameBridge(record, snapshot)) throw new AunCommandError("Owner 或管理 AID 关联已变化，请重新创建邀请", 409);
+    if (JSON.stringify(record.allowedAgents) !== JSON.stringify(snapshot.allowedAgents)) throw new AunCommandError("桌面授权范围已变化，请重新生成邀请并重新确认", 409);
+    if (!record.callerAid) throw new AunCommandError("尚未收到管家申请", 409);
+    const peer = record.callerAid, access = await this.menu!.bindingAccess(record.bridgeAid, peer);
+    if (access.blocked) throw new AunCommandError("当前来源被明确禁止，不能通过绑定解除", 403);
+    const target = JSON.stringify(["manager", snapshot.association]);
+    if (access.ownerAid !== snapshot.ownerAid || access.target !== target) throw new AunCommandError("联系人 Owner 或关联已变化", 409);
+    guard();
+    return store.approve(record.invitationId, { ...snapshot, addedPeer: !snapshot.allowedPeers.includes(peer), addedContact: !access.allowed }, async (applying, updateSources) => {
+      let peerAttempted = false, contactAttempted = false;
+      try {
+        guard();
+        const current = await this.bridgeSnapshot(record.bridgeAid);
+        if (!this.sameBridge(snapshot, current) || JSON.stringify(current.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("manager 身份或桌面授权范围已变化，请重新确认", 409);
+        if (current.allowedPeers.includes(peer)) await updateSources({ addedPeer: false });
+        guard(); contactAttempted = true;
+        const grant = await this.menu!.grantBindingAccess(record.bridgeAid, peer, snapshot.ownerAid, target, guard);
+        if (!grant.added) await updateSources({ addedContact: false });
+        const latest = await this.bridgeSnapshot(record.bridgeAid);
+        if (!this.sameBridge(snapshot, latest) || JSON.stringify(latest.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("保存联系人期间 manager 身份或授权范围已变化", 409);
+        guard();
+        if (!latest.allowedPeers.includes(peer)) {
+          let saved: Record<string, unknown>;
+          peerAttempted = true;
+          try {
+            saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", { _expectedRevision: latest.revision, _changes: { allowedPeers: [...latest.allowedPeers, peer] } });
+          } catch (error) {
+            if ((error as { statusCode?: number }).statusCode === 409) await updateSources({ addedPeer: false });
+            throw error;
+          }
+          if (saved.restartRequired === true || saved.action === "restart") throw new AunCommandError("manager 仍需重启，授权尚未确认", 409);
+          if (saved.action === "hot") { guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
+        } else await updateSources({ addedPeer: false });
+        const verified = await this.bridgeSnapshot(applying.bridgeAid), contact = await this.menu!.bindingAccess(applying.bridgeAid, peer);
+        guard();
+        if (!this.sameBridge(applying, verified) || JSON.stringify(verified.allowedAgents) !== JSON.stringify(record.allowedAgents)
+          || !verified.allowedPeers.includes(peer) || !contact.allowed || contact.blocked || this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("授权写入后回读或 manager 就绪状态未通过", 409);
+      } catch (error) {
+        await updateSources({ ...(!peerAttempted ? { addedPeer: false } : {}),
+          ...(!contactAttempted || (error as { bindingAccessAdded?: boolean }).bindingAccessAdded === false ? { addedContact: false } : {}) });
+        throw error;
+      }
+    }, guard);
+  }
+
   private async pairCommand(argv: string[], request: Parameters<PluginHttpHandler>[0], signal: AbortSignal): Promise<{ message: string; data?: unknown }> {
     const args = argv.filter(arg => arg !== "--json"), [verb, ...values] = args;
     if (!verb || ["help", "--help"].includes(verb)) return { message: cliCommands.find(command => command.name === "pair")!.usage };
-    const context = this.context, session = context?.managementSession?.(request);
-    const decision = ["approve", "reject", "revoke"].includes(verb);
-    if (decision && !session) throw new AunCommandError("绑定批准、拒绝和撤销需要有效 managementSession，请使用已登录的管理页面", 403, { code: "MANAGEMENT_SESSION_REQUIRED" });
+    const context = this.context, session = context?.managementSession?.(request), actor = context?.managementActor?.(request);
+    const decision = ["create", "approve", "reject", "revoke", "unbind"].includes(verb);
+    if (decision && !session) throw new AunCommandError("创建邀请、批准、拒绝和解绑需要有效 managementSession，请使用已登录的管理页面", 403, { code: "MANAGEMENT_SESSION_REQUIRED" });
     const guard = () => {
       signal.throwIfAborted();
-      if (!this.acceptingMessages || this.context !== context || !context?.managementActor?.(request)
+      if (!this.acceptingMessages || this.context !== context || !actor || !["local", "authenticated"].includes(actor) || context?.managementActor?.(request) !== actor
         || decision && context.managementSession?.(request)?.id !== session!.id) throw new AunCommandError("管理身份或会话已改变，请重新登录管理页面", 403);
     };
     const run = async (): Promise<{ message: string; data?: unknown }> => {
@@ -1958,13 +2012,14 @@ export class AunPlugin implements Plugin {
         }
         if (!self) throw new AunCommandError("创建邀请需要 --self 指定已连接的 Bridge AID");
         if (!caller) throw new AunCommandError("创建邀请需要 --caller 指定上级管家自身的 AID");
+        if (this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("manager 已停止或未就绪，请通过原管理入口配置真实 allowedPeers 并恢复 manager 后再创建邀请", 409);
         const snapshot = await this.bridgeSnapshot(self);
         await this.menu!.bindingAccess(self, snapshot.ownerAid);
         guard();
-        const created = await store.create({ ...snapshot, expectedCallerAid: caller });
-        return { message: "短期邀请已创建，等待管家申请及本机确认", data: { ...created, qrSvg: await QRCode.toString(JSON.stringify(created.invitation), { type: "svg" }) } };
+        const created = await store.create({ ...snapshot, expectedCallerAid: caller, preauthorized: true }, guard);
+        return { message: "已授权指定管家并生成短期邀请，管家执行一次引导即可绑定", data: { ...created, qrSvg: await QRCode.toString(JSON.stringify(created.invitation), { type: "svg" }) } };
       }
-      if (values.length !== 1 || !["approve", "reject", "revoke", "skill"].includes(verb)) throw new AunCommandError("pair 子命令或参数无效");
+      if (values.length !== 1 || !["approve", "reject", "revoke", "unbind", "skill"].includes(verb)) throw new AunCommandError("pair 子命令或参数无效");
       let record = await store.get(values[0]);
       if (!record) throw new AunCommandError("绑定记录不可用", 404);
       if (verb === "approve" && record.state === "bound") {
@@ -1979,50 +2034,7 @@ export class AunPlugin implements Plugin {
       let result: BridgeBindingRecord;
       if (verb === "reject") { guard(); result = await store.reject(record.invitationId, guard); }
       else if (verb === "approve") {
-        const snapshot = await this.bridgeSnapshot(record.bridgeAid);
-        if (!this.sameBridge(record, snapshot)) throw new AunCommandError("Owner 或管理 AID 关联已变化，请重新创建邀请", 409);
-        if (JSON.stringify(record.allowedAgents) !== JSON.stringify(snapshot.allowedAgents)) throw new AunCommandError("桌面授权范围已变化，请重新生成邀请并重新确认", 409);
-        if (!record.callerAid) throw new AunCommandError("尚未收到管家申请", 409);
-        const peer = record.callerAid, access = await this.menu!.bindingAccess(record.bridgeAid, peer);
-        if (access.blocked) throw new AunCommandError("当前来源被明确禁止，不能通过绑定解除", 403);
-        const target = JSON.stringify(["manager", snapshot.association]);
-        if (access.ownerAid !== snapshot.ownerAid || access.target !== target) throw new AunCommandError("联系人 Owner 或关联已变化", 409);
-        guard();
-        result = await store.approve(record.invitationId, { ...snapshot, addedPeer: !snapshot.allowedPeers.includes(peer), addedContact: !access.allowed }, async (applying, updateSources) => {
-          let peerAttempted = false, contactAttempted = false;
-          try {
-            guard();
-            const current = await this.bridgeSnapshot(record.bridgeAid);
-            if (!this.sameBridge(snapshot, current) || JSON.stringify(current.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("manager 身份或桌面授权范围已变化，请重新确认", 409);
-            if (current.allowedPeers.includes(peer)) await updateSources({ addedPeer: false });
-            guard(); contactAttempted = true;
-            const grant = await this.menu!.grantBindingAccess(record.bridgeAid, peer, snapshot.ownerAid, target, guard);
-            if (!grant.added) await updateSources({ addedContact: false });
-            const latest = await this.bridgeSnapshot(record.bridgeAid);
-            if (!this.sameBridge(snapshot, latest) || JSON.stringify(latest.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("保存联系人期间 manager 身份或授权范围已变化", 409);
-            guard();
-            if (!latest.allowedPeers.includes(peer)) {
-              let saved: Record<string, unknown>;
-              peerAttempted = true;
-              try {
-                saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", { _expectedRevision: latest.revision, _changes: { allowedPeers: [...latest.allowedPeers, peer] } });
-              } catch (error) {
-                if ((error as { statusCode?: number }).statusCode === 409) await updateSources({ addedPeer: false });
-                throw error;
-              }
-              if (saved.restartRequired === true || saved.action === "restart") throw new AunCommandError("manager 仍需重启，授权尚未确认", 409);
-              if (saved.action === "hot") { guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
-            } else await updateSources({ addedPeer: false });
-            const verified = await this.bridgeSnapshot(applying.bridgeAid), contact = await this.menu!.bindingAccess(applying.bridgeAid, peer);
-            guard();
-            if (!this.sameBridge(applying, verified) || JSON.stringify(verified.allowedAgents) !== JSON.stringify(record.allowedAgents)
-              || !verified.allowedPeers.includes(peer) || !contact.allowed || contact.blocked || this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("授权写入后回读或 manager 就绪状态未通过", 409);
-          } catch (error) {
-            await updateSources({ ...(!peerAttempted ? { addedPeer: false } : {}),
-              ...(!contactAttempted || (error as { bindingAccessAdded?: boolean }).bindingAccessAdded === false ? { addedContact: false } : {}) });
-            throw error;
-          }
-        }, guard);
+        result = await this.approveBinding(record, guard);
       } else {
         guard();
         result = await store.revoke(record.invitationId, async revoked => {
@@ -2047,12 +2059,10 @@ export class AunPlugin implements Plugin {
         }, guard);
       }
       await this.notifyBinding(result);
-      return { message: result.state === "bound" ? "Bridge 已授权，等待调用端持久登记" : result.state === "revoked" ? "绑定已撤销；已进入桌面的任务不受影响" : "邀请已拒绝", data: result };
+      const managerStopped = ["disabled", "stopped"].includes(String(this.context?.pluginStatus("manager")));
+      return { message: result.state === "bound" ? "Bridge 已授权，等待调用端持久登记" : result.state === "revoked" ? `已解绑，请停止旧技能调用；重新绑定需生成新邀请，已有独立手工授权和已进入桌面的任务不受影响${managerStopped ? "。manager 已停止，请通过原管理入口配置真实管理来源并恢复后再重新绑定" : ""}` : "邀请已拒绝", data: { ...result, ...(verb === "unbind" ? { managerStopped } : {}) } };
     };
-    if (!["create", "approve", "reject", "revoke"].includes(verb)) return run();
-    const operation = this.bridgeBindingWrites.catch(() => undefined).then(run);
-    this.bridgeBindingWrites = operation;
-    return operation;
+    return ["create", "approve", "reject", "revoke", "unbind"].includes(verb) ? this.bindingWrite(run) : run();
   }
 
   private async notifyBinding(record: BridgeBindingRecord): Promise<void> {
@@ -2062,7 +2072,14 @@ export class AunPlugin implements Plugin {
   }
 
   private async bindingResult(record: BridgeBindingRecord): Promise<Record<string, unknown>> {
-    return { kind: "bridge.binding.result", status: record.state, ...record, ...(record.state === "bound" ? { skill: await this.bindingStore().skill(record.invitationId) } : {}) };
+    const nextAction = record.state === "bound"
+      ? "Bridge 已授权，无需人工允许，不发送或猜测 confirm，不创建定时轮询。使用本回包 skill 的三文件材料继续：通过 AUN 查询 /abhelp 和 /ablist --json，把真实目录保存到安装快照；使用当前 Agent 的原生持久技能接口保存、仅当前 Agent 启用、刷新并读回正文及索引。无接口、权限不足或保存失败时报告‘Bridge 已授权，本地登记未完成’，不能伪造安装成功、改用 shell 安装或重新申请。新会话验证发现与真实调用后，按 connection.json 的 ready 命令报告；ready 只记录自报就绪。解绑重绑遇到同名技能时，按 SKILL.md 核对同一 AID 组合与旧绑定已为 revoked/invalidated 后才替换旧材料。"
+      : record.state === "revoked" || record.state === "invalidated"
+        ? "绑定已解绑或失效，立即停止旧技能调用；不要恢复白名单。需要重新绑定时，由本机生成新邀请；已有独立手工授权和已进入桌面的任务不受影响。"
+        : record.state === "pending" && !record.preauthorized
+          ? "这是旧式邀请，等待本机管理员通过原 approve 流程批准；不猜测 confirm，不创建定时轮询，不重复申请。"
+          : "本次尚未完成绑定，请报告真实状态并暂停，不调用桌面、不猜测 confirm、不创建定时轮询；失败重试或重新邀请由本机管理员处理。";
+    return { kind: "bridge.binding.result", status: record.state, ...record, nextAction, ...(record.state === "bound" ? { skill: await this.bindingStore().skill(record.invitationId) } : {}) };
   }
 
   private async runtimeMenuSnapshot(aid: string): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {
@@ -2346,10 +2363,21 @@ export class AunPlugin implements Plugin {
     try {
       if (/[\r\n]/.test(text)) throw new AunCommandError("绑定控制命令必须是单行文本");
       const store = this.bindingStore();
+      const context = this.context, connection = this.clients.get(aid), association = this.bindingTimes[aid];
+      const guard = () => {
+        if (!this.acceptingMessages || this.context !== context || this.bridgeBindings !== store || this.clients.get(aid) !== connection
+          || !connection || this.bindings[aid] !== "manager" || this.bindingTimes[aid] !== association) throw new AunCommandError("绑定期间通道生命周期或身份关联已变化", 409);
+      };
       let record: BridgeBindingRecord;
       if (verb === "bind" && values.length === 3) {
-        record = await store.request({ bridgeAid: aid, callerAid: message.peerId, invitationId: values[0], token: values[1] });
-        record = await this.currentBinding(record);
+        record = await this.bindingWrite(async () => {
+          guard();
+          let requested = await store.request({ bridgeAid: aid, callerAid: message.peerId, invitationId: values[0], token: values[1] });
+          requested = await this.currentBinding(requested);
+          guard();
+          if (requested.preauthorized === true && requested.state === "pending") requested = await this.approveBinding(requested, guard);
+          return requested;
+        });
       } else if (verb === "help" && !values.length) {
         const own = (await store.list(aid)).filter(item => item.callerAid === message.peerId).at(-1);
         if (!own) throw new AunCommandError("当前调用端没有可查询的绑定申请", 404);
@@ -2360,7 +2388,7 @@ export class AunPlugin implements Plugin {
         record = await this.currentBinding(record);
         if (verb === "skill") {
           const skill = await store.skill(record.invitationId);
-          await this.sendText(aid, message.peerId, JSON.stringify({ kind: "bridge.binding.skill", status: record.state, ...record, skill }), undefined, true);
+          await this.sendText(aid, message.peerId, JSON.stringify({ ...await this.bindingResult(record), kind: "bridge.binding.skill", skill }), undefined, true);
           return true;
         }
         if (verb === "ready") record = await store.ready({ bridgeAid: aid, callerAid: message.peerId, id: record.invitationId, skillName: values[1], templateVersion: values[2] });

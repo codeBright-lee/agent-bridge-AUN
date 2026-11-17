@@ -6,11 +6,12 @@ import { isValidAid } from "../../aid-pattern";
 export type BridgeBindingState = "created" | "pending" | "applying" | "bound" | "rejected" | "expired" | "failed" | "revoked" | "invalidated";
 export const BRIDGE_SKILL_TEMPLATE_VERSION = "1";
 const lifetime = 600_000;
+const preauthorizedLifetime = 24 * 60 * 60_000;
 // shortcut: 写锁仅覆盖同进程实例，部署为多进程写入时改用跨进程锁。
 const locks = new Map<string, Promise<unknown>>();
 const limiters = new Map<string, Map<string, { until: number; count: number }>>();
 const maxRecords = 1000;
-const recordFields = new Set(["schemaVersion", "invitationId", "tokenHash", "bridgeAid", "bridgeAlias", "ownerAid", "association", "allowedAgents", "state", "createdAt", "expiresAt", "expectedCallerAid", "callerAid", "bindingRequestId", "requestedAt", "confirmationExpiresAt", "bindingId", "applyingAt", "boundAt", "revokedAt", "invalidatedAt", "failedAt", "reason", "addedPeer", "addedContact", "independentPeer", "callerSetupStatus", "callerReadyAt", "callerSkillName", "callerTemplateVersion"]);
+const recordFields = new Set(["schemaVersion", "invitationId", "tokenHash", "bridgeAid", "bridgeAlias", "ownerAid", "association", "allowedAgents", "state", "createdAt", "expiresAt", "expectedCallerAid", "preauthorized", "callerAid", "bindingRequestId", "requestedAt", "confirmationExpiresAt", "bindingId", "applyingAt", "boundAt", "revokedAt", "invalidatedAt", "failedAt", "reason", "addedPeer", "addedContact", "independentPeer", "callerSetupStatus", "callerReadyAt", "callerSkillName", "callerTemplateVersion"]);
 
 export interface BridgeBindingIdentity {
   bridgeAid: string;
@@ -30,6 +31,7 @@ interface BindingRecord extends BridgeBindingIdentity {
   createdAt: number;
   expiresAt: number;
   expectedCallerAid?: string;
+  preauthorized?: true;
   callerAid?: string;
   bindingRequestId?: string;
   requestedAt?: number;
@@ -90,8 +92,9 @@ function matches(record: BindingRecord, id: string): boolean { return [record.in
 function validRecord(value: unknown): value is BindingRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const r = value as BindingRecord;
+  const recordLifetime = r.preauthorized === true ? preauthorizedLifetime : lifetime;
   if (Object.keys(r).some(key => !recordFields.has(key)) || !identity(r) || r.schemaVersion !== 1 || !text(r.invitationId, 128) || typeof r.tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(r.tokenHash)
-    || !text(r.bridgeAlias, 128) || !agents(r.allowedAgents) || !time(r.createdAt) || r.expiresAt !== r.createdAt + lifetime
+    || !text(r.bridgeAlias, 128) || !agents(r.allowedAgents) || !time(r.createdAt) || r.expiresAt !== r.createdAt + recordLifetime
     || !["created", "pending", "applying", "bound", "rejected", "expired", "failed", "revoked", "invalidated"].includes(r.state)
     || !["addedPeer", "addedContact", "independentPeer"].every(key => typeof r[key as keyof BindingRecord] === "boolean")
     || !["not_reported", "reported_ready"].includes(r.callerSetupStatus)) return false;
@@ -99,8 +102,9 @@ function validRecord(value: unknown): value is BindingRecord {
   for (const key of ["bindingRequestId", "bindingId", "callerSkillName", "callerTemplateVersion"] as const) if (r[key] !== undefined && !text(r[key], 128)) return false;
   if (r.reason !== undefined && !text(r.reason)) return false;
   if (r.expectedCallerAid !== undefined && (!isValidAid(r.expectedCallerAid) || r.callerAid !== undefined && r.expectedCallerAid !== r.callerAid)) return false;
+  if (r.preauthorized !== undefined && (r.preauthorized !== true || !isValidAid(r.expectedCallerAid))) return false;
   const requested = r.callerAid !== undefined || r.bindingRequestId !== undefined || r.requestedAt !== undefined || r.confirmationExpiresAt !== undefined;
-  if (requested && (!isValidAid(r.callerAid) || !r.bindingRequestId || !time(r.requestedAt) || r.requestedAt < r.createdAt || r.requestedAt >= r.expiresAt || r.confirmationExpiresAt !== r.requestedAt + lifetime)) return false;
+  if (requested && (!isValidAid(r.callerAid) || !r.bindingRequestId || !time(r.requestedAt) || r.requestedAt < r.createdAt || r.requestedAt >= r.expiresAt || r.confirmationExpiresAt !== r.requestedAt + recordLifetime)) return false;
   if (["pending", "applying", "bound", "failed", "revoked", "invalidated"].includes(r.state) && !requested) return false;
   if (r.state === "created" && requested) return false;
   const applied = r.applyingAt !== undefined;
@@ -204,18 +208,19 @@ export class BridgeBindingStore {
     return true;
   }
 
-  async create(input: BridgeBindingIdentity & { expectedCallerAid: string }): Promise<{ invitation: BridgeInvitation; command: string; temporarySkill: string; record: BridgeBindingPublicRecord }> {
-    if (!identity(input) || !isValidAid(input.expectedCallerAid)) throw failure("BINDING_INVALID", "Bridge 身份、Owner、关联标识或上级管家 AID 无效");
+  async create(input: BridgeBindingIdentity & { expectedCallerAid: string; preauthorized?: true }, guard?: BridgeBindingGuard): Promise<{ invitation: BridgeInvitation; command: string; temporarySkill: string; record: BridgeBindingPublicRecord }> {
+    if (!identity(input) || !isValidAid(input.expectedCallerAid) || input.preauthorized !== undefined && input.preauthorized !== true) throw failure("BINDING_INVALID", "Bridge 身份、Owner、关联标识或上级管家 AID 无效");
     return this.operation(async () => {
+      await guard?.();
       if (this.records.some(r => r.bridgeAid === input.bridgeAid && ["created", "pending", "applying", "failed"].includes(r.state))) throw failure("BINDING_PENDING_EXISTS", "此 Bridge 已有未完成邀请，请先拒绝或撤销");
       if (this.records.length >= maxRecords) throw failure("BINDING_STORE_LIMIT", "绑定账本已达到容量上限");
-      const token = randomBytes(32).toString("base64url"); const createdAt = this.now();
+      const token = randomBytes(32).toString("base64url"); const createdAt = this.now(), invitationLifetime = input.preauthorized ? preauthorizedLifetime : lifetime;
       const record: BindingRecord = { schemaVersion: 1, invitationId: randomUUID(), tokenHash: digest(token), bridgeAid: input.bridgeAid, bridgeAlias: input.bridgeAlias ?? input.bridgeAid,
-        ownerAid: input.ownerAid, association: input.association, allowedAgents: [...(input.allowedAgents ?? [])], expectedCallerAid: input.expectedCallerAid, state: "created", createdAt, expiresAt: createdAt + lifetime,
+        ownerAid: input.ownerAid, association: input.association, allowedAgents: [...(input.allowedAgents ?? [])], expectedCallerAid: input.expectedCallerAid, ...(input.preauthorized ? { preauthorized: true } : {}), state: "created", createdAt, expiresAt: createdAt + invitationLifetime,
         addedPeer: false, addedContact: false, independentPeer: false, callerSetupStatus: "not_reported" };
-      this.records.push(record); await this.persist();
+      this.records.push(record); await this.persist(guard);
       const invitation: BridgeInvitation = { type: "agent-bridge.bind", schemaVersion: 1, invitationId: record.invitationId, token, bridgeAid: record.bridgeAid, bridgeAlias: record.bridgeAlias, expiresAt: record.expiresAt, expectedCallerAid: input.expectedCallerAid };
-      return { invitation, command: `/bridge bind ${record.invitationId} ${token} ${input.expectedCallerAid}`, temporarySkill: temporarySkill(invitation), record: view(record) };
+      return { invitation, command: `/bridge bind ${record.invitationId} ${token} ${input.expectedCallerAid}`, temporarySkill: temporarySkill(invitation, input.preauthorized === true), record: view(record) };
     });
   }
 
@@ -229,7 +234,7 @@ export class BridgeBindingStore {
         this.rate(source, 5, lifetime, true); this.rate(global, 100, lifetime, true); throw failure("BINDING_DENIED", "绑定申请被拒绝");
       }
       if (r.callerAid !== undefined) return view(r);
-      r.state = "pending"; r.callerAid = input.callerAid; r.bindingRequestId = randomUUID(); r.requestedAt = this.now(); r.confirmationExpiresAt = r.requestedAt + lifetime;
+      r.state = "pending"; r.callerAid = input.callerAid; r.bindingRequestId = randomUUID(); r.requestedAt = this.now(); r.confirmationExpiresAt = r.requestedAt + (r.preauthorized ? preauthorizedLifetime : lifetime);
       await this.persist(); return view(r);
     });
   }
@@ -293,7 +298,11 @@ export class BridgeBindingStore {
       await guard?.();
       if (!["pending", "applying", "bound", "failed", "invalidated", "revoked"].includes(r.state)) throw failure("BINDING_STATE_INVALID", "此绑定状态不允许撤销");
       if (r.state !== "revoked") { r.state = "revoked"; r.revokedAt = this.now(); await this.persist(guard); }
-      try { await guard?.(); await cleanup(view(r)); } catch (reason) { throw Object.assign(failure("BINDING_CLEANUP_FAILED", "绑定已撤销，白名单清理尚未完成"), { cause: reason }); }
+      const retained = this.records.filter(record => record !== r && record.callerAid === r.callerAid && ["applying", "bound", "failed"].includes(record.state));
+      const cleanupRecord = view(r);
+      if (retained.some(record => record.addedPeer)) cleanupRecord.addedPeer = false;
+      if (retained.some(record => record.bridgeAid === r.bridgeAid && record.addedContact)) cleanupRecord.addedContact = false;
+      try { await guard?.(); await cleanup(cleanupRecord); } catch (reason) { throw Object.assign(failure("BINDING_CLEANUP_FAILED", "绑定已撤销，白名单清理尚未完成"), { cause: reason }); }
       return view(r);
     });
   }
@@ -333,13 +342,13 @@ export class BridgeBindingStore {
   }
 }
 
-function temporarySkill(invitation: BridgeInvitation): string {
+function temporarySkill(invitation: BridgeInvitation, preauthorized: boolean): string {
   return ["# Bridge 绑定引导", "", "这是短期邀请资料，不要放入长期技能库。通过当前环境的 AUN 接口取得当前管家 AID，核对回包联系人准入；不得自填发送者或关闭全部准入。",
     `预期上级管家 AID：${invitation.expectedCallerAid}。先核对当前已认证 AUN 身份与此 AID 一致，不一致时停止并联系用户，不切换身份或代填其他发送者。`,
     `请向 ${invitation.bridgeAid} 发送加密私聊：/bridge bind ${invitation.invitationId} ${invitation.token} ${invitation.expectedCallerAid}`,
-    `邀请截止：${new Date(invitation.expiresAt).toISOString()}。只申请，不授予桌面权限；等待本机用户确认。`,
-    `ACK 只表示申请已收到，保存 bindingRequestId；丢失回包时发送 /bridge status ${invitation.invitationId}，待确认最多查询 5 次，然后暂停等待用户继续，不重新绑定。`,
-    "收到 bound 后继续本地登记：查询 /abhelp 和 /ablist --json，再通过 /bridge skill <绑定ID> 读取三文件材料，用安装时真实目录填入快照。",
+    `邀请截止：${new Date(invitation.expiresAt).toISOString()}。${preauthorized ? "本机已授权此目标管家；认证 bind 会在身份、桌面范围和准入回读通过后直接返回 bound，无需人工允许，不发送或猜测 confirm，不创建定时轮询。" : "这是旧式邀请，仅登记申请；pending 时暂停等待本机用户批准，不发送或猜测 confirm，不创建定时轮询。"}`,
+    `传输 ACK 不代表 bound；读取 bridge.binding.result 的真实 status。丢失回包时仅发送一次 /bridge status ${invitation.invitationId} 恢复，失败或 pending 时报告实际状态并暂停，不重新绑定。`,
+    "收到 bound 后按回包 nextAction 和自带的三文件 skill 继续本地登记，无需再次请求人工允许。查询 /abhelp 和 /ablist --json，用安装时真实目录填入快照；回包缺材料时才发送 /bridge skill <绑定ID>。",
     "使用当前 Agent 的原生持久技能接口保存、仅当前 Agent 启用、刷新并读回索引；结束当前上下文后用新会话验证发现，再发送 /bridge ready <绑定ID> <技能名> <模板版本>。",
     "没有持久技能接口或权限时报告：Bridge 已授权，本地登记未完成；不要重新申请，不通过 shell 或平台 CLI 安装，不写其他 Agent 私有目录。",
     "收到 rejected、expired、revoked、invalidated 立即停止；状态不明不重发桌面任务。完成后删除临时导出或移除邀请凭据。", ""].join("\n\n");
@@ -354,10 +363,10 @@ function skillFor(r: BindingRecord): BridgeSkill {
     "每次调用前向 bridgeAid 发送 /abhelp 和 /ablist --json，等待真实结果；仅调用本次目录内且 callable 的桌面及声明能力，未知能力不补造。空 allowedAgents 表示包括后续新增的受支持本机桌面，非空时只允许所列桌面；在线、登录、callable 均不是永久保证。",
     "references/catalog.json 初始 observedAt=null、agents=[] 只是模板。安装时用真实成功的 /ablist --json 结果保存 observedAt、bridgeAid、桌面 id/显示名/状态/callable/abilityStatus 以及已声明能力 path/name/summary 和桌面映射；将真实桌面名称和任务类型写入本技能 description 供后续索引发现，不虚构版本或能力。后续目录查询仅用于当前会话，不自动写回安装快照，失败或超时不更新。",
     "发送 /abcall <桌面ID> [--ability <任务能力路径>] <任务正文>，附件随同一条消息发送；等待原话题的桌面最终结果。传输 ACK 不代表业务完成，状态不明或超时先核查原任务，不重发任务，不换桌面或换桥重复执行。",
-    "绑定状态使用 /bridge status <邀请ID> 或 <绑定ID>；pending 时最多查询 5 次后暂停等待用户继续。rejected、expired、revoked、invalidated 时停止轮询与调用；仅 bound 且身份一致才继续本地登记。旧技能存在不能恢复白名单，也不能自行修改 Bridge 配置。",
+    "绑定状态使用 /bridge status <邀请ID> 或 <绑定ID>；无需人工允许，不发送或猜测 confirm，不创建定时轮询。旧式邀请 pending 或 failed 时报告实际状态并暂停；rejected、expired、revoked、invalidated 时停止调用。仅 bound 且身份一致才继续本地登记；旧技能存在不能恢复白名单，也不能自行修改 Bridge 配置。",
     "授权包含所列桌面的完整会话历史读取和只读 AID 列表；本流程 Peer 禁止 /abaid create 和 /abaid bind，不创建持续 AUN Ability grant。实际每次执行仍由 Bridge 鉴权。",
     "持久技能导入只使用当前 Agent 环境已有的管理员授权接口：保存完整三文件目录、仅当前 Agent 启用、刷新索引并读回正文和名称描述。AUN 邀请不给本地文件权限；Bridge 不写入远端私有文件，不通过 shell 或平台 CLI 安装。无接口或保存失败保留“Bridge 已授权，本地登记未完成”，不能重新绑定。",
-    "不得覆盖不同 bindingId 或 AID 组合的同名技能。仅身份、绑定编号、模板版本和内容摘要全部一致时可复用，否则报告冲突。正文和索引读回成功后结束上下文，在新会话验出发现与真实调用，再发送 /bridge ready <绑定ID> <技能名> <模板版本>；这只记录自报就绪，不扩权、不重做任务。", ""].join("\n\n");
+    "同名技能的 AID 组合必须一致；身份、绑定编号、模板版本和内容摘要全部一致时可复用。解绑重绑产生新 bindingId 时，先读取旧 connection.json，向同一 bridgeAid 查询旧 bindingId，只有真实确认旧绑定为 revoked 或 invalidated 后才可通过原生接口替换旧材料并刷新索引；旧状态未知、仍有效或身份不同则报告冲突，不覆盖。正文和索引读回成功后结束上下文，在新会话验出发现与真实调用，再发送 /bridge ready <绑定ID> <技能名> <模板版本>；这只记录自报就绪，不扩权、不重做任务。", ""].join("\n\n");
   const connection = { schemaVersion: 1, bridgeAlias: r.bridgeAlias, bridgeAid: r.bridgeAid, callerAid: r.callerAid, bindingId: r.bindingId, invitationId: r.invitationId, boundAt: r.boundAt,
     transport: "aun.message", templateVersion: BRIDGE_SKILL_TEMPLATE_VERSION, allowedAgents: r.allowedAgents,
     permissions: ["授权桌面任务调用", "授权桌面完整会话历史读取", "只读身份列表"], restrictions: ["禁止创建或改绑身份"],

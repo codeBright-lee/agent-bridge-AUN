@@ -273,19 +273,19 @@ async function main() {
     assert.equal(created.body.data.record.callerAid, undefined);
     assert.equal(created.body.data.command, `/bridge bind ${invitation.invitationId} ${invitation.token} ${caller}`);
     const ack = await bindingReply(`/bridge bind ${invitation.invitationId} ${invitation.token} ${caller}`, value => value.kind === "bridge.binding.result" && value.invitationId === invitation.invitationId);
-    assert.equal(ack.bindingState, "pending");
+    assert.equal(ack.bindingState, "bound");
     assert.equal(ack.expectedCallerAid, caller);
-    report.checks.push("新邀请记录预期管家 AID，未提前认证，具体指令由指定身份经真实加密 AUN 申请");
-    const forbidden = await command(["approve", invitation.invitationId], false);
-    assert.equal(forbidden.status, 403, "无认证 managementSession 的本机批准必须拒绝");
-    await rejectTask("待批准申请仍不得分发任务，且缺管理会话的批准返回403");
-    const approved = await command(["approve", invitation.invitationId]);
-    assert.equal(approved.status, 200); assert.equal(approved.body.data.bindingState, "bound");
-    bindingId = approved.body.data.bindingId; assert.ok(bindingId);
+    assert.equal(created.body.data.record.preauthorized, true);
+    assert.equal(invitation.expiresAt - created.body.data.record.createdAt, 24 * 60 * 60_000);
+    assert.ok(ack.nextAction);
+    assert.deepEqual(Object.keys(ack.skill.files).sort(), ["SKILL.md", "references/catalog.json", "references/connection.json"].sort());
+    bindingId = ack.bindingId; assert.ok(bindingId);
     const state = await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId);
     assert.equal(state.bindingState, "bound"); assert.equal(state.callerSetupStatus, "not_reported");
     report.bindingId = bindingId;
-    report.checks.push("真实加密申请收到pending；候选配对产生的managementSession批准后回包bound");
+    report.checks.push("本机指定AID生成预授权邀请，目标真实加密bind直接bound并取得三文件技能，无人工批准");
+    const forbidden = await command(["unbind", bindingId], false);
+    assert.equal(forbidden.status, 403, "无管理会话不能解绑");
     await conversation("/abhelp", text => { try { return Array.isArray(JSON.parse(text).agents); } catch { return false; } });
     const catalog = JSON.parse(await conversation("/ablist --json", text => { try { return Array.isArray(JSON.parse(text).agents); } catch { return false; } }));
     for (const id of ["workbuddy", "dsh"]) assert.equal(catalog.agents.find(agent => agent.id === id)?.callable, true, `${id} 真实目录不可调用`);
@@ -308,17 +308,31 @@ async function main() {
     await conversation("/ablist --json", text => { try { return JSON.parse(text).agents.some(agent => agent.id === "dsh" && agent.callable); } catch { return false; } });
     await callDesktop("dsh", "daemon进程重启后");
     report.checks.push("隔离daemon进程真实退出并以同一state重启，绑定和目录恢复");
-    const revoked = await command(["revoke", bindingId]); assert.equal(revoked.status, 200); assert.equal(revoked.body.data.bindingState, "revoked");
+    const revoked = await command(["unbind", bindingId]); assert.equal(revoked.status, 200); assert.equal(revoked.body.data.bindingState, "revoked");
     assert.equal((await bindingReply(`/bridge status ${bindingId}`, value => value.bindingId === bindingId)).bindingState, "revoked");
     await rejectTask("撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面");
     const managerConfig = (await http(base, "GET", "/api/plugins/manager/config", undefined, token)).body;
     assert.deepEqual((managerConfig.config ?? managerConfig).allowedPeers, [baseline]);
+    const rebound = await command(["create", "--self", bridge, "--caller", caller]);
+    assert.equal(rebound.status, 200);
+    const next = rebound.body.data;
+    const second = await bindingReply(next.command, value => value.kind === "bridge.binding.result" && value.invitationId === next.invitation.invitationId);
+    assert.equal(second.bindingState, "bound");
+    assert.notEqual(second.bindingId, bindingId);
+    const retryOld = await command(["unbind", bindingId]);
+    assert.equal(retryOld.status, 200);
+    assert.equal((await bindingReply(`/bridge status ${second.bindingId}`, value => value.bindingId === second.bindingId)).bindingState, "bound", "重试旧解绑不得损害新绑定");
+    const old = await bindingReply(created.body.data.command, value => value.invitationId === invitation.invitationId);
+    assert.equal(old.bindingState, "revoked", "旧邀请不能恢复旧绑定");
+    bindingId = second.bindingId;
+    await callDesktop("workbuddy", "同AID解绑重新绑定后");
+    report.checks.push("同一AID解绑后新邀请自动绑定；旧邀请保持revoked；新绑定实际桌面调用通过");
     report.ok = true;
   } catch (error) { report.ok = false; report.error = { code: error.code, message: error.message }; process.exitCode = 1; }
   finally {
     // 未完成的绑定只撤销本轮隔离账本；不触碰在线身份关联。
     if (bindingId && base && child?.connected) {
-      try { await command(["revoke", bindingId]); } catch { report.cleanupBindingUnconfirmed = true; }
+      try { await command(["unbind", bindingId]); } catch { report.cleanupBindingUnconfirmed = true; }
     }
     try { await stop(); } catch (error) { report.ok = false; report.cleanupError = error.message; process.exitCode = 1; }
     subscription?.unsubscribe();

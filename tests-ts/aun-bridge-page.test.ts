@@ -36,10 +36,10 @@ const bridge = "bridge.agentid.cn";
 const caller = "caller.agentid.cn";
 const owner = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const invitation = () => ({ type: "agent-bridge.bind", schemaVersion: 1, invitationId: "invite-1", token: "a".repeat(43), bridgeAid: bridge, bridgeAlias: "工作桥", expectedCallerAid: caller, expiresAt: Date.now() + 600_000 });
+const invitation = () => ({ type: "agent-bridge.bind", schemaVersion: 1, invitationId: "invite-1", token: "a".repeat(43), bridgeAid: bridge, bridgeAlias: "工作桥", expectedCallerAid: caller, expiresAt: Date.now() + 86_400_000 });
 const record = (bindingState: string, extra = {}) => ({ id: "invite-1", invitationId: "invite-1", bindingRequestId: "request-1", bindingId: "binding-1", bridgeAid: bridge, bridgeAlias: "工作桥", expectedCallerAid: caller, callerAid: caller, ownerAid: owner, allowedAgents: ["workbuddy"], expiresAt: Date.now() + 600_000, confirmationExpiresAt: Date.now() + 600_000, callerSetupStatus: "not_reported", bindingState, ...extra });
 
-async function ui(options: { records?: any[]; hash?: string; connected?: string[]; allowedPeers?: string[]; failure?: string; listFailure?: string; confirmed?: boolean; clipboard?: boolean; token?: string | null; decisionStatus?: number } = {}) {
+async function ui(options: { records?: any[]; hash?: string; connected?: string[]; allowedPeers?: string[]; allowedAgents?: string[]; managerStopped?: boolean; managerStatus?: string; failure?: string; listFailure?: string; confirmed?: boolean; clipboard?: boolean; token?: string | null; decisionStatus?: number } = {}) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   if (nodes.has("#bridge-login")) nodes.get("#bridge-login")!.hidden = true;
@@ -65,15 +65,16 @@ async function ui(options: { records?: any[]; hash?: string; connected?: string[
       const body = init.body && JSON.parse(init.body);
       requests.push({ path, body, headers: init.headers });
       let data: any = path.endsWith("/identities") ? { groups: { muAgentBridge: [bridge, "offline.agentid.cn", "desktop.agentid.cn"], evolcore: ["external.agentid.cn"] }, bindings: { [bridge]: "manager", "offline.agentid.cn": "manager", "desktop.agentid.cn": "workbuddy", "external.agentid.cn": "manager" } }
-        : path === "/api/plugins" ? { plugins: [] }
-        : path === "/api/plugins/manager/config" ? { allowedPeers: options.allowedPeers || (options.records || []).filter(item => item.independentPeer).map(item => item.callerAid) }
+        : path === "/api/plugins" ? { plugins: [{ id: "manager", type: "agent", status: options.managerStatus ?? "ready" }] }
+        : path === "/api/plugins/manager/config" ? { allowedAgents: options.allowedAgents || [], allowedPeers: options.allowedPeers || (options.records || []).filter(item => item.independentPeer).map(item => item.callerAid) }
         : path.endsWith("/config") ? { owner_aid: owner } : {};
       if (path.endsWith("/commands")) {
         const argv = body.argv;
-        if (options.decisionStatus && ["approve", "reject", "revoke"].includes(argv[1])) return { ok: false, status: options.decisionStatus, json: async () => ({ ok: false, message: "绑定批准、拒绝和撤销需要有效管理会话" }) };
+        if (options.decisionStatus && ["create", "approve", "reject", "unbind"].includes(argv[1])) return { ok: false, status: options.decisionStatus, json: async () => ({ ok: false, message: "授权生成、取消邀请、解绑和旧邀请批准需要有效管理会话" }) };
         const value = argv[0] === "status" ? { details: { aids: options.connected || [bridge, "desktop.agentid.cn", "external.agentid.cn"] } }
           : argv[1] === "list" ? { records: options.records || [] }
           : argv[1] === "create" ? { invitation: invitation(), command: "/bridge bind invite-1 临时凭据 caller.agentid.cn", temporarySkill: "临时引导技能正文", qrSvg: "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>" }
+          : argv[1] === "unbind" ? { managerStopped: options.managerStopped === true }
           : argv[1] === "skill" ? { name: "工作桥技能", templateVersion: 1, files: { "SKILL.md": "持久技能正文", "references/connection.json": "{}", "references/catalog.json": "{\"observedAt\":null,\"agents\":[]}" } } : {};
         data = options.listFailure && argv[1] === "list" ? { ok: false, message: options.listFailure }
           : options.failure && argv[0] === "pair" && argv[1] !== "list" ? { ok: false, message: options.failure } : { ok: true, message: "操作完成", data: value };
@@ -116,6 +117,33 @@ test("创建邀请要求有效的上级管家 AID，校验失败时不发送请�
   }
 });
 
+test("授权并生成邀请展示当前桌面范围和24小时有效期，管家执行后自动绑定且不新增确认", async () => {
+  const app = await ui({ allowedAgents: ["workbuddy"] });
+  assert.match(app.html, /id="bridge-create"[^>]*>授权并生成邀请<\/button>/);
+  assert.match(app.html, /生成邀请即.*授权决定/);
+  assert.match(app.html, /新邀请有效期为 24 小时.*旧邀请.*10 分钟.*不.*延期/);
+  for (const phrase of ["workbuddy", "完整会话历史", "新建身份", "改绑"]) assert.ok(app.nodes.get("#bridge-scope")?.textContent.includes(phrase), phrase);
+  await submit(app, caller);
+  assert.equal(pairRequests(app, "create").length, 1);
+  assert.equal(app.confirmations.length, 0);
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /已预授权.*认证.*自动.*绑定/);
+  assert.match(app.nodes.get("#bridge-target")!.textContent, /无需.*本机.*确认/);
+  assert.doesNotMatch(app.nodes.get("#bridge-status")!.textContent + app.nodes.get("#bridge-target")!.textContent, /尚未授予权限|仍需本机确认/);
+  const all = await ui();
+  assert.match(all.nodes.get("#bridge-scope")!.textContent, /所有受支持.*桌面.*后续新增/);
+});
+
+test("预授权申请不提供允许绑定，旧邀请仍明确提示并保留人工批准", async () => {
+  const app = await ui({ records: [record("pending", { preauthorized: true }), record("pending", { invitationId: "legacy-invite" })] });
+  const cards = app.nodes.get("#bridge-records")!.children;
+  assert.equal(cards[0].querySelectorAll("button").some(item => item.textContent === "允许绑定"), false);
+  assert.match(cards[0].textContent, /已预授权.*自动.*绑定/);
+  assert.doesNotMatch(cards[0].textContent, /等待本机确认/);
+  assert.match(cards[1].textContent, /旧邀请.*本机.*允许绑定/);
+  await cards[1].querySelectorAll("button").find(item => item.textContent === "允许绑定")!.onclick?.();
+  assert.equal(pairRequests(app, "approve")[0]?.body.argv[2], "legacy-invite");
+});
+
 test("邀请可复制 JSON 和下载临时技能，二维码仅使用后台 SVG 的 Blob URL 并及时释放", async () => {
   const app = await ui();
   await submit(app, caller);
@@ -135,7 +163,7 @@ test("邀请可复制 JSON 和下载临时技能，二维码仅使用后台 SVG 
   assert.doesNotMatch(app.html, /https?:\/\/|innerHTML|cdn/i);
 });
 
-test("绑定确认展示实际身份和权限，批准需人工确认，支持刷新拒绝撤销", async () => {
+test("旧邀请确认展示实际身份和权限，批准需人工确认，支持刷新取消邀请和解绑", async () => {
   const app = await ui({ records: [record("pending"), record("bound", { id: "bound", invitationId: "bound" })] });
   const content = app.nodes.get("#bridge-records")!;
   for (const phrase of [caller, bridge, owner, "workbuddy", "完整会话历史", "新建身份", "改绑", "未报告就绪"]) assert.ok(content.textContent.includes(phrase), phrase);
@@ -145,12 +173,13 @@ test("绑定确认展示实际身份和权限，批准需人工确认，支持�
   assert.equal(app.confirmations.length, 1);
   for (const phrase of [caller, bridge, owner, "workbuddy", "完整会话历史", "新建身份", "改绑"]) assert.ok(app.confirmations[0].includes(phrase), phrase);
   assert.equal(pairRequests(app, "approve")[0]?.body.argv[2], "invite-1");
-  await button("拒绝").onclick?.();
+  await button("取消邀请").onclick?.();
   await tick();
   assert.equal(pairRequests(app, "reject").length, 1);
-  await button("撤销授权").onclick?.();
+  await button("解绑").onclick?.();
   await tick();
-  assert.equal(pairRequests(app, "revoke")[0]?.body.argv[2], "binding-1");
+  assert.equal(pairRequests(app, "unbind")[0]?.body.argv[2], "binding-1");
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /同一 AID.*重新生成邀请/);
   app.nodes.get("#bridge-refresh")?.onclick?.();
   await tick();
   assert.ok(pairRequests(app, "list").length >= 5);
@@ -224,26 +253,27 @@ test("命令 HTTP 成功但 ok=false 时显示后台错误消息", async () => {
   assert.equal(app.nodes.get("#bridge-status")!.className, "error");
 });
 
-test("尚未申请的邀请可拒绝，授权保存失败记录可撤销以清理本轮授权", async () => {
+test("尚未申请的邀请可取消，授权保存失败记录可解绑以清理本轮授权", async () => {
   const app = await ui({ records: [record("created", { callerAid: undefined }), record("failed", { reason: "保存后回读失败" })] });
   const content = app.nodes.get("#bridge-records")!;
   assert.match(content.textContent, /保存后回读失败/);
-  await content.querySelectorAll("button").find(item => item.textContent === "拒绝")!.onclick?.();
+  await content.querySelectorAll("button").find(item => item.textContent === "取消邀请")!.onclick?.();
   await tick();
   assert.equal(pairRequests(app, "reject").length, 1);
-  await content.querySelectorAll("button").find(item => item.textContent === "撤销授权")!.onclick?.();
+  await content.querySelectorAll("button").find(item => item.textContent === "解绑")!.onclick?.();
   await tick();
-  assert.equal(pairRequests(app, "revoke").length, 1);
+  assert.equal(pairRequests(app, "unbind").length, 1);
 });
 
-test("已有独立手工管理授权的管家明确提示撤销本绑定仍可访问", async () => {
+test("已有独立手工管理授权的管家明确提示解绑后仍可访问", async () => {
   const app = await ui({ records: [record("bound", { independentPeer: true })] });
   const content = app.nodes.get("#bridge-records")!;
-  assert.match(content.textContent, /已有手工管理授权.*撤销本绑定仍可访问/);
-  await content.querySelectorAll("button").find(item => item.textContent === "撤销授权")!.onclick?.();
+  assert.match(content.textContent, /已有手工管理授权.*解绑后仍可访问/);
+  await content.querySelectorAll("button").find(item => item.textContent === "解绑")!.onclick?.();
   await tick();
-  assert.match(app.confirmations[0], /已有手工管理授权.*撤销本绑定仍可访问/);
-  assert.match(app.nodes.get("#bridge-status")!.textContent, /撤销本绑定仍可访问/);
+  assert.match(app.confirmations[0], /已有手工管理授权.*解绑后仍可访问/);
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /解绑后仍可访问/);
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /同一 AID.*重新生成邀请/);
 });
 
 test("局域网 HTTP 页面没有 Clipboard API 时仍可从选中的邀请文本复制", async () => {
@@ -279,10 +309,58 @@ test("批准后列表刷新失败时保留错误，不把旧列表误报为刷�
   assert.equal(app.nodes.get("#bridge-status")!.className, "error");
 });
 
-test("尚无绑定 ID 的失效申请使用邀请 ID 撤销", async () => {
+test("尚无绑定 ID 的失效申请使用邀请 ID 解绑", async () => {
   const app = await ui({ records: [record("invalidated", { id: undefined, bindingId: undefined })] });
-  await app.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === "撤销授权")!.onclick?.();
-  assert.equal(pairRequests(app, "revoke")[0]?.body.argv[2], "invite-1");
+  await app.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === "解绑")!.onclick?.();
+  assert.equal(pairRequests(app, "unbind")[0]?.body.argv[2], "invite-1");
+});
+
+test("解绑清理失败不报成功，终态刷新后仍可重试清理", async () => {
+  const options = { records: [record("bound", { addedPeer: true })], failure: "绑定已撤销，白名单清理尚未完成" };
+  const app = await ui(options);
+  await app.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === "解绑")!.onclick?.();
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /白名单清理尚未完成/);
+  assert.equal(app.nodes.get("#bridge-status")!.className, "error");
+  options.records = [record("revoked", { addedPeer: true })];
+  options.failure = "";
+  await app.poll();
+  assert.match(app.nodes.get("#bridge-records")!.textContent, /同一 AID.*重新生成邀请/);
+  await app.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === "重试解绑清理")!.onclick?.();
+  assert.equal(pairRequests(app, "unbind").length, 2);
+  assert.match(app.nodes.get("#bridge-status")!.textContent, /已解绑/);
+});
+
+test("解绑或重试清理停下manager时要求恢复服务后再生成邀请，并保留手工授权警示", async () => {
+  for (const state of ["bound", "revoked"]) {
+    const app = await ui({ managerStopped: true, records: [record(state, { addedContact: true, independentPeer: true })] });
+    await app.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === (state === "bound" ? "解绑" : "重试解绑清理"))!.onclick?.();
+    const status = app.nodes.get("#bridge-status")!.textContent;
+    assert.match(status, /已解绑，manager 已停止；请先通过原管理入口配置真实管理来源并恢复服务，再重新生成邀请/);
+    assert.match(status, /已有手工管理授权.*解绑后仍可访问/);
+    assert.doesNotMatch(status, /同一 AID 可以重新生成邀请/);
+    assert.equal(pairRequests(app, "unbind").length, 1);
+  }
+});
+
+test("manager停止后刷新禁用邀请创建并拒绝绕过按钮提交，恢复后才允许重新邀请", async () => {
+  const options = { managerStatus: "ready", records: [record("revoked", { addedPeer: true })] };
+  const app = await ui(options);
+  assert.equal(app.nodes.get("#bridge-create")!.disabled, false);
+  for (const state of ["stopped", "degraded"]) {
+    options.managerStatus = state;
+    await app.poll();
+    assert.equal(app.nodes.get("#bridge-create")!.disabled, true);
+    assert.match(app.nodes.get("#bridge-status")!.textContent, /manager.*未就绪.*配置真实管理来源并恢复服务/);
+    assert.ok(app.nodes.get("#bridge-records")!.querySelectorAll("button").some(item => item.textContent === "重试解绑清理"));
+    await submit(app, caller);
+    assert.equal(pairRequests(app, "create").length, 0);
+    assert.match(app.nodes.get("#bridge-status")!.textContent, /配置真实管理来源并恢复服务/);
+  }
+  options.managerStatus = "ready";
+  await app.poll();
+  assert.equal(app.nodes.get("#bridge-create")!.disabled, false);
+  await submit(app, caller);
+  assert.equal(pairRequests(app, "create").length, 1);
 });
 
 test("页面提示无在途任务时操作并说明严格来源名单必须预先允许管家", async () => {
@@ -294,7 +372,7 @@ test("页面提示无在途任务时操作并说明严格来源名单必须预�
 test("待确认申请按当前 manager 名单展示独立手工权限，不误称身份写入完全禁止", async () => {
   const app = await ui({ records: [record("pending", { independentPeer: false })], allowedPeers: [caller] });
   const content = app.nodes.get("#bridge-records")!;
-  assert.match(content.textContent, /已有手工管理授权.*撤销本绑定仍可访问/);
+  assert.match(content.textContent, /已有手工管理授权.*解绑后仍可访问/);
   assert.match(content.textContent, /本绑定不新增.*原手工管理权限.*保留/);
   assert.doesNotMatch(content.textContent, /禁止新建身份、改绑身份/);
   await content.querySelectorAll("button").find(item => item.textContent === "允许绑定")!.onclick?.();
@@ -311,6 +389,14 @@ test("绑定页无登录或决策被拒绝时提供固定可达的管理登录�
   assert.ok(app.nodes.has("#bridge-login"));
   assert.equal(app.nodes.get("#bridge-login")!.hidden, false);
   assert.match(app.html, /href="\/abweb#access-panel"[^>]*target="_top"[^>]*>前往管理登录<\/a>/);
+  assert.match(app.html, /授权生成、取消邀请、解绑和旧邀请批准需要管理登录/);
+  const creationDenied = await ui({ decisionStatus: 403 });
+  await submit(creationDenied, caller);
+  assert.equal(creationDenied.nodes.get("#bridge-login")!.hidden, false);
+  assert.match(creationDenied.nodes.get("#bridge-status")!.textContent, /管理会话.*管理登录/);
+  assert.equal(creationDenied.nodes.get("#bridge-invitation")!.hidden, true);
+  assert.equal(creationDenied.confirmations.length, 0);
+  assert.equal(pairRequests(creationDenied, "create").length, 1, "管理会话被拒后不得自动重试授权生成");
   const denied = await ui({ records: [record("pending")], decisionStatus: 403 });
   assert.equal(denied.nodes.get("#bridge-login")!.hidden, true);
   await denied.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === "允许绑定")!.onclick?.();
