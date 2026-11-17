@@ -39,9 +39,10 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const invitation = () => ({ type: "agent-bridge.bind", schemaVersion: 1, invitationId: "invite-1", token: "a".repeat(43), bridgeAid: bridge, bridgeAlias: "工作桥", expiresAt: Date.now() + 600_000 });
 const record = (bindingState: string, extra = {}) => ({ id: "invite-1", invitationId: "invite-1", bindingRequestId: "request-1", bindingId: "binding-1", bridgeAid: bridge, bridgeAlias: "工作桥", callerAid: caller, ownerAid: owner, allowedAgents: ["workbuddy"], expiresAt: Date.now() + 600_000, confirmationExpiresAt: Date.now() + 600_000, callerSetupStatus: "not_reported", bindingState, ...extra });
 
-async function ui(options: { records?: any[]; hash?: string; connected?: string[]; allowedPeers?: string[]; failure?: string; listFailure?: string; confirmed?: boolean; clipboard?: boolean } = {}) {
+async function ui(options: { records?: any[]; hash?: string; connected?: string[]; allowedPeers?: string[]; failure?: string; listFailure?: string; confirmed?: boolean; clipboard?: boolean; token?: string | null; decisionStatus?: number } = {}) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
+  if (nodes.has("#bridge-login")) nodes.get("#bridge-login")!.hidden = true;
   for (const [id, names] of [["create-form", ["aid", "ownerAid"]], ["config-form", ["allow_from", "aun_path", "encryption_seed"]], ["bridge-form", ["self", "alias"]]] as const) {
     for (const name of names) if (nodes.has(`#${id}`)) nodes.get(`#${id}`)!.elements[name] = new Element(name === "self" ? "select" : "input");
   }
@@ -58,7 +59,7 @@ async function ui(options: { records?: any[]; hash?: string; connected?: string[
     URL: { createObjectURL(blob: Blob) { blobs.push(blob); return `blob:${blobs.length}`; }, revokeObjectURL(url: string) { revoked.push(url); } },
     navigator: options.clipboard === false ? {} : { clipboard: { async writeText(value: string) { copies.push(value); } } },
     Option: function (text: string, value: string) { const element = new Element("option"); element.textContent = text; element.value = value; return element; },
-    localStorage: { getItem: () => "paired-token" },
+    localStorage: { getItem: () => options.token === undefined ? "paired-token" : options.token },
     setInterval(callback: () => unknown) { timers.push(callback); },
     fetch: async (path: string, init: any) => {
       const body = init.body && JSON.parse(init.body);
@@ -69,6 +70,7 @@ async function ui(options: { records?: any[]; hash?: string; connected?: string[
         : path.endsWith("/config") ? { owner_aid: owner } : {};
       if (path.endsWith("/commands")) {
         const argv = body.argv;
+        if (options.decisionStatus && ["approve", "reject", "revoke"].includes(argv[1])) return { ok: false, status: options.decisionStatus, json: async () => ({ ok: false, message: "绑定批准、拒绝和撤销需要有效管理会话" }) };
         const value = argv[0] === "status" ? { details: { aids: options.connected || [bridge, "desktop.agentid.cn", "external.agentid.cn"] } }
           : argv[1] === "list" ? { records: options.records || [] }
           : argv[1] === "create" ? { invitation: invitation(), command: "/bridge bind invite-1 临时凭据 caller.agentid.cn", temporarySkill: "临时引导技能正文", qrSvg: "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>" }
@@ -268,4 +270,40 @@ test("待确认申请按当前 manager 名单展示独立手工权限，不误�
 test("同来源已有本流程新增授权时，新申请不误判为独立手工管理授权", async () => {
   const app = await ui({ records: [record("bound", { addedPeer: true, independentPeer: false }), record("pending", { independentPeer: false })], allowedPeers: [caller] });
   assert.doesNotMatch(app.nodes.get("#bridge-records")!.textContent, /已有手工管理授权/);
+});
+
+test("绑定页无登录或决策被拒绝时提供固定可达的管理登录入口", async () => {
+  const app = await ui({ token: null });
+  assert.ok(app.nodes.has("#bridge-login"));
+  assert.equal(app.nodes.get("#bridge-login")!.hidden, false);
+  assert.match(app.html, /href="\/abweb#access-panel"[^>]*target="_top"[^>]*>前往管理登录<\/a>/);
+  const denied = await ui({ records: [record("pending")], decisionStatus: 403 });
+  assert.equal(denied.nodes.get("#bridge-login")!.hidden, true);
+  await denied.nodes.get("#bridge-records")!.querySelectorAll("button").find(item => item.textContent === "允许绑定")!.onclick?.();
+  assert.equal(denied.nodes.get("#bridge-login")!.hidden, false);
+  assert.match(denied.nodes.get("#bridge-status")!.textContent, /管理会话.*管理登录/);
+  assert.equal(pairRequests(denied, "approve").length, 1, "登录失败后不得自动重试授权");
+});
+
+test("AUN 插件页面管理区提供绑定管家入口并定位现有绑定区域", async () => {
+  const app = await ui();
+  assert.match(app.html, /<header>.*href="#bridge-section"[^>]*>绑定管家<\/a>.*<\/header>/);
+  assert.match(app.html, /id="bridge-section"/);
+});
+
+test("对应已连接 manager 身份行进入绑定时准确预选该 Bridge，不自动创建或批准", async () => {
+  const app = await ui({ connected: [bridge, "offline.agentid.cn", "desktop.agentid.cn", "external.agentid.cn"] });
+  const rows = app.nodes.get("#identities")!.children;
+  const buttons = rows.flatMap(row => row.querySelectorAll("a"));
+  assert.equal(buttons.length, 2, "只有本工程两个实时连接manager身份出现入口");
+  const row = rows.find(item => item.children[0].textContent === "offline.agentid.cn")!;
+  const entry = row.querySelectorAll("a").find(item => item.textContent === "绑定管家")!;
+  assert.ok(entry);
+  await entry.onclick?.();
+  assert.equal(app.nodes.get("#bridge-form")!.elements.self.value, "offline.agentid.cn");
+  assert.equal(app.window.location.hash, "#bridge-section");
+  assert.equal(pairRequests(app, "create").length, 0);
+  assert.equal(pairRequests(app, "approve").length, 0);
+  const limited = await ui();
+  assert.equal(limited.nodes.get("#identities")!.querySelectorAll("a").length, 1, "离线manager身份不展示入口");
 });

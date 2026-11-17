@@ -4,6 +4,8 @@
   const list = find("#identities");
   const createForm = find("#create-form");
   const configForm = find("#config-form");
+  const bridgeLogin = find("#bridge-login");
+  if (bridgeLogin && !localStorage.getItem("mab-login-token")) bridgeLogin.hidden = false;
   let agents = [];
   let loading = false;
 
@@ -11,6 +13,10 @@
     const token = localStorage.getItem("mab-login-token");
     const response = await fetch(path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const result = await response.json();
+    if (response.status === 401 || response.status === 403) {
+      if (bridgeLogin) bridgeLogin.hidden = false;
+      throw new Error(`${result.error || result.message || "管理会话不可用"}。请前往管理登录完成配对后重试。`);
+    }
     if (!response.ok) throw new Error(result.error || result.message || `请求失败：${response.status}`);
     return result;
   }
@@ -34,6 +40,7 @@
         configForm.elements.encryption_seed.value = "";
       }
       list.replaceChildren();
+      managerCells.clear();
       const entries = [];
       const seen = new Set();
       for (const [group, label, values] of [[0, "本工程 · 已连接", identities.groups.muAgentBridge || []], [1, "EvolCore · 仅展示", identities.groups.evolcore || []]]) {
@@ -56,6 +63,7 @@
           select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
           select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
           cell.append(select); row.append(cell); list.append(row);
+          if (bound === "manager") managerCells.set(aid, cell);
       }
       if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }
       show(`${entries.length} 个已连接 AID`);
@@ -100,6 +108,7 @@
   const bridgeEnabled = typeof window !== "undefined" && Boolean(bridgeForm?.elements?.self);
   const bridgeStatus = find("#bridge-status");
   let connectedManagers = [];
+  const managerCells = new Map();
   let invitation;
   let invitationUrls = [];
   let skillUrls = [];
@@ -214,6 +223,7 @@
       const connected = health?.details?.aids;
       if (!Array.isArray(connected)) throw new Error("无法验证真实 AUN 连接，请刷新状态后重试。");
       connectedManagers = (identityData.groups?.muAgentBridge || []).filter(aid => identityData.bindings?.[aid] === "manager" && connected.includes(aid));
+      renderManagerEntries();
       const previous = bridgeForm.elements.self.value;
       bridgeForm.elements.self.replaceChildren(new Option("选择 Bridge AID", ""), ...connectedManagers.map(aid => new Option(aid, aid)));
       bridgeForm.elements.self.value = connectedManagers.includes(previous) ? previous : connectedManagers[0] || "";
@@ -223,8 +233,18 @@
       refreshInvitation();
       bridgeShow(connectedManagers.length ? "生成邀请后，由管家以自身 AID 申请，再在此确认。" : "请先连接本工程身份并关联 manager；只允许选择已连接的 manager 身份。");
       return true;
-    } catch (error) { connectedManagers = []; find("#bridge-create").disabled = true; bridgeShow(errorMessage(error), true); return false; }
+    } catch (error) { connectedManagers = []; renderManagerEntries(); find("#bridge-create").disabled = true; bridgeShow(errorMessage(error), true); return false; }
     finally { bridgeLoading = false; }
+  }
+  function renderManagerEntries() {
+    for (const [aid, cell] of managerCells) {
+      const select = cell.children[0];
+      cell.replaceChildren(select);
+      if (!connectedManagers.includes(aid)) continue;
+      const link = document.createElement("a"); link.href = "#bridge-section"; link.textContent = "绑定管家";
+      link.onclick = () => { bridgeForm.elements.self.value = aid; window.location.hash = "#bridge-section"; };
+      cell.append(link);
+    }
   }
   if (bridgeEnabled) {
     bridgeForm.onsubmit = async (event) => {

@@ -1,6 +1,6 @@
 {
   "id": "personal-assistant",
-  "version": "1.0.34",
+  "version": "1.0.35",
   "type": "agent",
   "displayName": "AI管家",
   "entry": "dist/src-ts/plugins/personal-assistant/index.js",

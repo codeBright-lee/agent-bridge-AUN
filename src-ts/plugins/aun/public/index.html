@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/abweb/channels/aun/style.css"><title>AUN 设置</title></head>
 <body>
   <main>
-    <header><h1>AUN 身份</h1><button id="refresh" type="button">刷新</button></header>
+    <header><h1>AUN 身份</h1><a href="#bridge-section">绑定管家</a><button id="refresh" type="button">刷新</button></header>
     <p id="status" role="status"></p>
     <div class="table-scroll"><table><thead><tr><th>AID</th><th>来源</th><th>已关联 Agent</th><th>操作</th></tr></thead><tbody id="identities"></tbody></table></div>
     <section id="bridge-section" aria-labelledby="bridge-title">
@@ -11,6 +11,7 @@
       <p>邀请只授予管家调用本桥的权限，不改变 AUN Owner。请选择本工程已连接且关联 manager 的身份；身份未就绪时请先通过上方管理入口处理。</p>
       <p>请在无在途任务时批准或撤销，保存授权可能重载 manager。若 allow_from 使用严格名单，请先通过现有配置加入管家 AID；绑定不会自动扩大来源名单。</p>
       <p id="bridge-status" role="status"></p>
+      <p id="bridge-login" hidden>批准、拒绝和撤销绑定需要管理登录。<a href="/abweb#access-panel" target="_top">前往管理登录</a>，配对后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”返回。</p>
       <pre id="bridge-fragment" hidden></pre>
       <form id="bridge-form"><div class="fields"><label>Bridge AID<select name="self" required></select></label><label>桥别名<input name="alias" maxlength="80" placeholder="例如：办公室电脑"></label></div><button id="bridge-create" type="submit">生成绑定邀请</button></form>
       <div id="bridge-invitation" hidden>

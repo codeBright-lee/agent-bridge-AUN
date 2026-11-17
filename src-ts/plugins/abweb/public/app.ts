@@ -30,6 +30,12 @@
   const loginExpiry = Number(localStorage.getItem("mab-login-expires-at") ?? 0);
   if (loginExpiry <= Date.now()) { localStorage.removeItem("mab-login-token"); localStorage.removeItem("mab-login-expires-at"); }
   let authToken = localStorage.getItem("mab-login-token") ?? "";
+  let loginRequested = window.location?.hash === "#access-panel";
+  node<HTMLElement>("#access-panel").hidden = Boolean(authToken) && !loginRequested;
+  window.addEventListener("hashchange", () => {
+    loginRequested = window.location.hash === "#access-panel";
+    node<HTMLElement>("#access-panel").hidden = Boolean(authToken) && !loginRequested;
+  });
   let plugins: Plugin[] = [];
   let selectedChannelId = "";
   let pluginVersions: Record<string, any> = {};
@@ -102,7 +108,7 @@
       node<HTMLElement>("#access-panel").hidden = false;
       throw new Error("登录已过期，请重新配对");
     }
-    if (!response.ok) throw new Error(data.error ?? `请求失败：${response.status}`);
+    if (!response.ok) throw new Error(data.error ?? data.reason ?? `请求失败：${response.status}`);
     return data;
   }
   function button(label: string, title: string, run: () => Promise<void>): HTMLButtonElement {
@@ -121,7 +127,7 @@
       renderVersions(versions);
       pluginVersions = Object.fromEntries((versions.plugins ?? []).map((plugin: any) => [plugin.id, plugin.versionStatus]));
       node<HTMLElement>("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
-      node<HTMLElement>("#access-panel").hidden = true;
+      node<HTMLElement>("#access-panel").hidden = Boolean(authToken) && !loginRequested;
       const installed: Plugin[] = plugins.plugins ?? [];
       renderPluginTrust(trust);
       renderPlugins(installed);
@@ -221,6 +227,7 @@
       const controls = document.createElement("td"); controls.className = "controls";
       if (plugin.manifest?.executionMode === "cli") controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
       if (plugin.id === "personal-assistant") controls.append(button("配置模型", "配置AI管家模型来源", () => configureAssistant(plugin)));
+      if (plugin.id === "manager") { const link = document.createElement("a"); link.href = "/abweb/channels/aun#bridge-section"; link.textContent = "绑定管家"; controls.append(link); }
       if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) { controlsUpgrade(plugin.id); controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); })); }
       for (const [label, action] of [["启动", "start"], ["停止", "stop"], ["重载", "reload"]]) {
         controls.append(button(label, `${label} ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/${action}`, "POST"); await load(); }));
@@ -476,8 +483,18 @@
     const code = pairCodeNode.value.trim();
     if (!/^\d{6}$/.test(code)) return error("请输入 6 位配置码");
     void request("/api/pair", "POST", { code }).then((result) => {
-      authToken = result.token; localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; return load();
+      authToken = result.token; localStorage.setItem("mab-login-token", result.token); localStorage.setItem("mab-login-expires-at", String(result.expiresAt)); pairCodeNode.value = ""; loginRequested = false;
+      if (window.location?.hash === "#access-panel") window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      return load();
     }).catch((cause) => error(String(cause)));
+  };
+  node<HTMLButtonElement>("#pair-code-button").onclick = () => {
+    const button = node<HTMLButtonElement>("#pair-code-button"); button.disabled = true;
+    void request("/api/pair-code").then((result) => {
+      pairCodeNode.value = result.code;
+      node<HTMLElement>("#pair-status").textContent = "已获取本机配置码，请点击“配对登录”；登录后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”继续。";
+      error("");
+    }).catch((cause) => error(`${cause instanceof Error ? cause.message : String(cause)}。请在后台所在电脑运行 mab pair 获取配置码，再在此配对。`)).finally(() => { button.disabled = false; });
   };
   node<HTMLButtonElement>("#search-packages").onclick = () => void loadCatalog().catch((cause) => error(String(cause)));
   packageSearchNode.onkeydown = (event) => { if (event.key === "Enter") void loadCatalog().catch((cause) => error(String(cause))); };
