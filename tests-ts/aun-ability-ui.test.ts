@@ -12,6 +12,7 @@ class Element {
   className = "";
   onclick?: () => unknown;
   onchange?: () => unknown;
+  oninput?: () => unknown;
   onsubmit?: (event: { preventDefault(): void }) => unknown;
   constructor(readonly tagName = "div") {}
   set textContent(value: string) { this.text = value; this.children = []; }
@@ -182,4 +183,41 @@ test("主页仅在已连接的本工程 manager 身份行提供绑定管家入�
   assert.equal((links[0] as any).href, "/abweb/channels/aun#bridge-section");
   assert.equal((links[0] as any).target, "_top");
   for (const row of rows.filter(item => item !== bridge)) assert.equal(row.querySelectorAll("a").length, 0);
+});
+
+test("创建新 AID 只填名称并选择三个预置域名，默认 agentid.cn", async () => {
+  const app = await ui();
+  const domain = app.elements.get("#create-domain");
+  assert.ok(domain);
+  assert.deepEqual(domain.children.map(item => item.value), ["agentid.cn", "evolagent.cn", "agentid.pub"]);
+  assert.equal(domain.value, "agentid.cn");
+  const create = app.elements.get("#create-form")!;
+  for (const suffix of ["agentid.cn", "evolagent.cn", "agentid.pub"]) {
+    create.elements.aid.value = "new-user";
+    domain.value = suffix;
+    create.onsubmit?.({ preventDefault() {} });
+    await tick();
+    assert.deepEqual(app.requests.filter(item => item.path === "/api/plugins/aun/aid").at(-1)?.body, { aid: `new-user.${suffix}`, ownerAid });
+  }
+});
+
+test("创建表单粘贴完整 AID 自动拆分，轮询保留所选域名与名称", async () => {
+  const app = await ui();
+  const input = app.elements.get("#create-form")!.elements.aid;
+  input.value = "pasted.evolagent.cn";
+  input.oninput?.();
+  assert.equal(input.value, "pasted");
+  assert.equal(app.elements.get("#create-domain")?.value, "evolagent.cn");
+  await app.poll();
+  assert.equal(input.value, "pasted");
+  assert.equal(app.elements.get("#create-domain")?.value, "evolagent.cn");
+});
+
+test("创建表单拒绝拼错的完整域名，不发出注册请求", async () => {
+  const app = await ui();
+  app.elements.get("#create-form")!.elements.aid.value = "new.agentcn.cn";
+  app.elements.get("#create-form")!.onsubmit?.({ preventDefault() {} });
+  await tick();
+  assert.equal(app.requests.some(item => item.path === "/api/plugins/aun/aid"), false);
+  assert.match(app.elements.get("#status")!.textContent, /AID 格式无效/);
 });

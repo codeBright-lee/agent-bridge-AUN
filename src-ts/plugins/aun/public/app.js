@@ -1,5 +1,13 @@
 (() => {
   const find = (selector) => document.querySelector(selector);
+  const aidDomains = ["agentid.cn", "evolagent.cn", "agentid.pub"];
+  const aidPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
+  function readAid(input, domainSelect) {
+    const value = input.value.trim();
+    const domain = aidDomains.find(domain => value.endsWith(`.${domain}`));
+    if (domain) { input.value = value.slice(0, -domain.length - 1); domainSelect.value = domain; }
+    return !value || value.includes(".") ? value : `${value}.${domainSelect.value}`;
+  }
   const bindingPage = window.location.hash === "#bridge-section";
   find("#settings-section").hidden = bindingPage;
   find("#bridge-section").hidden = !bindingPage;
@@ -11,6 +19,10 @@
     const status = find("#status");
     const list = find("#identities");
     const createForm = find("#create-form");
+    const createDomain = find("#create-domain");
+    createDomain.replaceChildren(...aidDomains.map(domain => new Option(`.${domain}`, domain)));
+    createDomain.value = aidDomains[0];
+    createForm.elements.aid.oninput = () => readAid(createForm.elements.aid, createDomain);
     const configForm = find("#config-form");
     let agents = [];
     let loading = false;
@@ -90,7 +102,8 @@
         await load(); notify("解除关联成功", `${aid} 已解除关联`);
       } catch (error) { notify("解除关联失败", errorMessage(error), true); }
     }
-    createForm.onsubmit = (event) => { event.preventDefault(); const aid = createForm.elements.aid.value.trim(); const owner = createForm.elements.ownerAid.value.trim();
+    createForm.onsubmit = (event) => { event.preventDefault(); const aid = readAid(createForm.elements.aid, createDomain); const owner = createForm.elements.ownerAid.value.trim();
+      if (!aidPattern.test(aid) || !aidDomains.some(domain => aid.endsWith(`.${domain}`))) { show("新 AID 格式无效，请填写名称并从列表中选择域名。", true); return; }
       show("正在创建 AID 并连接，请稍候……");
       void request("/api/plugins/aun/aid", "POST", { aid, ownerAid: owner }).then((result) => {
         const failed = result.connection === "degraded";
@@ -121,9 +134,8 @@
   const bridgeSelect = find("#bridge-aid");
   const callerInput = find("#caller-aid");
   const callerDomain = find("#caller-domain");
-  const callerDomains = ["agentid.cn", "evolagent.cn", "agentid.pub"];
-  callerDomain.replaceChildren(...callerDomains.map(domain => new Option(`.${domain}`, domain)));
-  callerDomain.value = callerDomains[0];
+  callerDomain.replaceChildren(...aidDomains.map(domain => new Option(`.${domain}`, domain)));
+  callerDomain.value = aidDomains[0];
   const bindingState = find("#binding-state");
   const bindFields = find("#bind-fields");
   const bindButton = find("#bind");
@@ -136,7 +148,6 @@
   const loginExpiry = localStorage.getItem("mab-login-expires-at");
   if (!localStorage.getItem("mab-login-token") || loginExpiry && Number(loginExpiry) <= Date.now()) login.hidden = false;
 
-  const aidPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   const timeValue = value => typeof value === "number" ? value : Date.parse(value);
   let connectedManagers = [];
   let records = [];
@@ -186,14 +197,7 @@
   }
 
   function callerAid() {
-    const name = callerInput.value.trim();
-    return !name || name.includes(".") ? name : `${name}.${callerDomain.value}`;
-  }
-
-  function normalizeCaller() {
-    const value = callerInput.value.trim();
-    const domain = callerDomains.find(domain => value.endsWith(`.${domain}`));
-    if (domain) { callerInput.value = value.slice(0, -domain.length - 1); callerDomain.value = domain; }
+    return readAid(callerInput, callerDomain);
   }
 
   function clearInvitation() {
@@ -282,14 +286,13 @@
   form.onsubmit = async event => {
     event.preventDefault();
     if (bridgeBusy) return;
-    normalizeCaller();
     const self = bridgeSelect.value;
     const caller = callerAid();
     if (!connectedManagers.includes(self)) { feedback("请先选择有效的 Bridge AID。", true); return; }
     if (!managerReady) { feedback("manager 未就绪，无法绑定。", true); return; }
     if (invitation && invitationBridgeAid === self && invitation.expectedCallerAid === caller && timeValue(invitation.expiresAt) > Date.now()) { feedback("当前 Bridge 的绑定说明已生成，请先交给管家执行。", true); return; }
     if (!caller) { feedback("上级管家 AID 必填。", true); return; }
-    if (!aidPattern.test(caller) || !callerDomains.some(domain => caller.endsWith(`.${domain}`))) { feedback("上级管家 AID 格式无效，请填写名称并从列表中选择域名。", true); return; }
+    if (!aidPattern.test(caller) || !aidDomains.some(domain => caller.endsWith(`.${domain}`))) { feedback("上级管家 AID 格式无效，请填写名称并从列表中选择域名。", true); return; }
     if (!login.hidden && !window.confirm(`确认使用本机配置码完成管理登录，并为 ${caller} 生成绑定说明？远程访问请先通过管理登录入口配对。`)) return;
     bridgeBusy = true;
     feedback("");
@@ -348,8 +351,8 @@
   };
 
   callerInput.oninput = callerDomain.onchange = () => {
-    normalizeCaller();
-    if (invitation && invitation.expectedCallerAid !== callerAid()) clearInvitation();
+    const caller = callerAid();
+    if (invitation && invitation.expectedCallerAid !== caller) clearInvitation();
     feedback("");
     renderBinding();
   };
