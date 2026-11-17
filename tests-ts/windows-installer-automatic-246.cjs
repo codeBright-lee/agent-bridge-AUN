@@ -27,7 +27,8 @@ async function http(base, method, path, body) {
 async function main() {
   assert.ok(!require("node:fs").existsSync(runRoot), "验收目录必须全新");
   await fs.mkdir(runRoot, { recursive: true });
-  const sdk = await loadAunSdkPackage(join(packageRoot, "node_modules/@agentunion/fastaun"));
+  const nestedSdk = join(packageRoot, "node_modules/@agentunion/fastaun");
+  const sdk = await loadAunSdkPackage(require("node:fs").existsSync(nestedSdk) ? nestedSdk : join(packageRoot, "../@agentunion/fastaun"));
   globalThis.__installerSdk = sdk;
   globalThis.__installerSlot = topic;
   const online = "http://127.0.0.1:26107";
