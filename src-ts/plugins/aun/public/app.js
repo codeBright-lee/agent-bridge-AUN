@@ -36,7 +36,7 @@
       if (loading) return;
       loading = true;
       try {
-        const [identities, plugins, config] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config")]);
+        const [identities, plugins, config, health] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config"), request("/api/plugins/aun/commands", "POST", { protocolVersion: 1, argv: ["status"] }).catch(() => undefined)]);
         agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent");
         if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
         if (refreshForm) {
@@ -66,7 +66,12 @@
             const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
             select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
             select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
-            cell.append(select); row.append(cell); list.append(row);
+            cell.append(select);
+            if (bound === "manager" && health?.data?.details?.aids?.includes(aid)) {
+              const link = document.createElement("a"); link.href = "/abweb/channels/aun#bridge-section"; link.target = "_top"; link.textContent = "绑定管家";
+              cell.append(link);
+            }
+            row.append(cell); list.append(row);
         }
         if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }
         show(`${entries.length} 个已连接 AID`);
@@ -124,7 +129,8 @@
   const instructions = find("#bridge-instructions");
   const copyButton = find("#copy-instructions");
   const login = find("#bridge-login");
-  if (!localStorage.getItem("mab-login-token")) login.hidden = false;
+  const loginExpiry = localStorage.getItem("mab-login-expires-at");
+  if (!localStorage.getItem("mab-login-token") || loginExpiry && Number(loginExpiry) <= Date.now()) login.hidden = false;
 
   const aidPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   const timeValue = value => typeof value === "number" ? value : Date.parse(value);
@@ -133,7 +139,7 @@
   let currentBinding;
   let managerReady = false;
   let managerAllowedPeers = [];
-  let bridgeLoading = false;
+  let bridgeLoading;
   let bridgeBusy = false;
   let invitation;
   let invitationBridgeAid = "";
@@ -161,6 +167,18 @@
     const result = await request("/api/plugins/aun/commands", "POST", { protocolVersion: 1, argv });
     if (result.ok === false) throw new Error(result.message || "命令执行失败");
     return result.data;
+  }
+
+  async function managementCommand(argv) {
+    if (!login.hidden) {
+      const { code } = await request("/api/pair-code");
+      const session = await request("/api/pair", "POST", { code });
+      if (!session.token) throw new Error("管理登录未返回有效会话，请前往管理登录后重试。");
+      localStorage.setItem("mab-login-token", session.token);
+      localStorage.setItem("mab-login-expires-at", String(session.expiresAt));
+      login.hidden = true;
+    }
+    return command(argv);
   }
 
   function clearInvitation() {
@@ -196,11 +214,15 @@
     bindFields.hidden = !available || Boolean(currentBinding);
     bindButton.disabled = !managerReady || bridgeBusy || Boolean(invitation && invitationBridgeAid === aid);
     unbindButton.disabled = bridgeBusy;
+    find("#refresh").disabled = bridgeBusy;
   }
 
-  async function load() {
-    if (bridgeLoading) return false;
-    bridgeLoading = true;
+  function load() {
+    if (!bridgeLoading) bridgeLoading = refreshBinding().finally(() => { bridgeLoading = undefined; });
+    return bridgeLoading;
+  }
+
+  async function refreshBinding() {
     try {
       const [identities, health, result, manager, plugins] = await Promise.all([
         request("/api/plugins/aun/identities"),
@@ -223,7 +245,6 @@
       if (!connectedManagers.length) feedback("没有可管理的 Bridge AID。");
       else if (!managerReady) feedback("manager 未就绪，当前不能执行绑定；请查看运行日志。", true);
       else if (invitation && timeValue(invitation.expiresAt) <= Date.now()) { clearInvitation(); renderBinding(); }
-      else feedback("");
       return true;
     } catch (error) {
       connectedManagers = [];
@@ -237,7 +258,7 @@
       renderBinding();
       feedback(error instanceof Error ? error.message : String(error), true);
       return false;
-    } finally { bridgeLoading = false; }
+    }
   }
 
   form.onsubmit = async event => {
@@ -250,10 +271,13 @@
     if (invitation && invitationBridgeAid === self && timeValue(invitation.expiresAt) > Date.now()) { feedback("当前 Bridge 的绑定说明已生成，请先交给管家执行。", true); return; }
     if (!caller) { feedback("上级管家 AID 必填。", true); return; }
     if (!aidPattern.test(caller)) { feedback("上级管家 AID 格式无效。", true); return; }
+    if (!login.hidden && !window.confirm(`确认使用本机配置码完成管理登录，并为 ${caller} 生成绑定说明？远程访问请先通过管理登录入口配对。`)) return;
     bridgeBusy = true;
+    feedback("");
     renderBinding();
     try {
-      const result = await command(["pair", "create", "--self", self, "--caller", caller]);
+      await bridgeLoading;
+      const result = await managementCommand(["pair", "create", "--self", self, "--caller", caller]);
       if (!result?.invitation || typeof result.temporarySkill !== "string") throw new Error("后台未返回完整的绑定说明。");
       invitation = result.invitation;
       invitationBridgeAid = self;
@@ -269,15 +293,21 @@
     if (bridgeBusy || !currentBinding) return;
     const independent = currentBinding.independentPeer;
     const warning = independent ? "该管家还有独立的来源授权，解绑不会移除该授权。" : "解绑后将拒绝新的 Bridge 调用。";
-    if (!window.confirm(`确认解绑 ${currentBinding.callerAid} 与 ${currentBinding.bridgeAid}？${warning}在途任务不会自动取消。`)) return;
+    const binding = currentBinding;
+    if (!window.confirm(`确认解绑 ${binding.callerAid} 与 ${binding.bridgeAid}？${warning}在途任务不会自动取消。${login.hidden ? "" : "将使用本机配置码完成管理登录后继续；远程访问请先通过管理登录入口配对。"}`)) return;
     bridgeBusy = true;
+    feedback("");
     renderBinding();
     try {
-      const result = await command(["pair", "unbind", currentBinding.bindingId || currentBinding.invitationId]);
-      bridgeBusy = false;
-      await load();
+      await bridgeLoading;
+      const result = await managementCommand(["pair", "unbind", binding.bindingId || binding.invitationId]);
+      if (!await load()) throw new Error("解绑请求已执行，但最新状态读取失败，请刷新核实。");
+      if (records.some(record => record.invitationId === binding.invitationId && record.bindingState === "bound")) throw new Error("后台仍返回已绑定，解绑结果未确认，请刷新核实。");
       feedback(result?.managerStopped === true ? "已解绑；manager 已停止，请查看日志并恢复服务。" : "已解绑。", false, "解绑完成");
-    } catch (error) { feedback(error instanceof Error ? error.message : String(error), true, "解绑失败"); }
+    } catch (error) {
+      await load();
+      feedback(error instanceof Error ? error.message : String(error), true, "解绑失败");
+    }
     finally { bridgeBusy = false; renderBinding(); }
   };
 
@@ -301,8 +331,8 @@
     } catch (error) { feedback(error instanceof Error ? error.message : String(error), true, "复制失败"); }
   };
 
-  find("#refresh").onclick = () => void load();
+  find("#refresh").onclick = () => { if (!bridgeBusy) { feedback(""); void load(); } };
   window.onpagehide = clearInvitation;
   void load();
-  setInterval(() => { if (!document.hidden) void load(); }, 10_000);
+  setInterval(() => { if (!document.hidden && !bridgeBusy) void load(); }, 10_000);
 })();

@@ -31,7 +31,7 @@ const caller = "caller.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const record = (bindingState: string, extra = {}) => ({ id: "invite-1", invitationId: "invite-1", bindingId: "binding-1", bridgeAid: bridge, callerAid: caller, createdAt: "2026-11-17T00:00:00.000Z", bindingState, ...extra });
 
-async function ui(options: { records?: any[]; connected?: string[]; managerStatus?: string; failure?: string; confirmed?: boolean; clipboard?: boolean } = {}) {
+async function ui(options: { records?: any[]; connected?: string[]; managerStatus?: string; failure?: string; httpFailure?: number; token?: string | null; tokenExpiry?: number; refreshFailureAfterUnbind?: boolean; confirmed?: boolean; clipboard?: boolean } = {}) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const id of ["#bound-actions", "#bridge-invitation", "#bridge-login"]) nodes.get(id)!.hidden = true;
@@ -43,12 +43,15 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
   const confirmations: string[] = [];
   const timers: (() => unknown)[] = [];
   const records = (options.records || []).map(item => ({ ...item }));
+  const storage = new Map<string, string>(options.token === null ? [] : [["mab-login-token", options.token || "paired-token"]]);
+  if (options.tokenExpiry !== undefined) storage.set("mab-login-expires-at", String(options.tokenExpiry));
+  let heldList: { started: Promise<void>; start(): void; released: Promise<void>; release(): void } | undefined;
   const window: any = { parent: { postMessage() {} }, location: { origin: "http://localhost:26107", hash: "#bridge-section" }, confirm(message: string) { confirmations.push(message); return options.confirmed !== false; } };
   runInNewContext(await readFile("src-ts/plugins/aun/public/app.js", "utf8"), {
     document: { hidden: false, querySelector: (selector: string) => nodes.get(selector), createElement: (tag: string) => new Element(tag) },
     window, Date, Error,
     Option: function (text: string, value: string) { const element = new Element("option"); element.textContent = text; element.value = value; return element; },
-    localStorage: { getItem: () => "paired-token" },
+    localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
     setInterval(callback: () => unknown) { timers.push(callback); },
     navigator: options.clipboard === false ? {} : { clipboard: { async writeText(value: string) { copies.push(value); } } },
     fetch: async (path: string, init: any) => {
@@ -56,11 +59,23 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
       requests.push({ path, body, headers: init.headers });
       const identityData = { groups: { muAgentBridge: [bridge, "offline.agentid.cn", "workbuddy.agentid.cn", "second-bridge.agentid.cn"], evolcore: ["external.agentid.cn"] }, bindings: { [bridge]: "manager", "offline.agentid.cn": "manager", "workbuddy.agentid.cn": "workbuddy", "second-bridge.agentid.cn": "manager", "external.agentid.cn": "manager" } };
       let data: any = path.endsWith("/identities") ? identityData
+        : path === "/api/pair-code" ? { code: "123456" }
+        : path === "/api/pair" ? { token: "new-token", expiresAt: Date.now() + 86_400_000 }
         : path === "/api/plugins" ? { plugins: [{ id: "manager", type: "agent", status: options.managerStatus ?? "ready" }] }
         : path === "/api/plugins/manager/config" ? { allowedAgents: [], allowedPeers: [] }
         : {};
       if (path.endsWith("/commands")) {
         const argv = body.argv;
+        if (argv[1] === "list" && options.refreshFailureAfterUnbind && records.some(item => item.bindingState === "revoked")) return { ok: false, status: 503, json: async () => ({ message: "绑定账本暂不可读" }) };
+        if (argv[1] === "list" && heldList) {
+          const pending = heldList;
+          heldList = undefined;
+          const snapshot = records.map(item => ({ ...item }));
+          pending.start();
+          await pending.released;
+          return { ok: true, json: async () => ({ ok: true, data: { records: snapshot } }) };
+        }
+        if (options.httpFailure && argv[1] === "unbind") return { ok: false, status: options.httpFailure, json: async () => ({ message: "管理会话已失效" }) };
         if (options.failure && argv[0] === "pair" && argv[1] !== "list") return { ok: true, json: async () => ({ ok: false, message: options.failure }) };
         const value = argv[0] === "status" ? { details: { aids: options.connected || [bridge, "workbuddy.agentid.cn", "second-bridge.agentid.cn"] } }
           : argv[1] === "list" ? { records }
@@ -77,7 +92,15 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
   });
   await tick();
   await tick();
-  return { html, nodes, requests, copies, confirmations, poll: async () => { timers[0]?.(); await tick(); await tick(); } };
+  return { html, nodes, requests, copies, confirmations, storage,
+    holdNextList() {
+      let start!: () => void, release!: () => void;
+      const started = new Promise<void>(resolve => { start = resolve; });
+      const released = new Promise<void>(resolve => { release = resolve; });
+      heldList = { started, start, released, release };
+      return { started, release };
+    },
+    poll: async () => { timers[0]?.(); await tick(); await tick(); } };
 }
 
 const pairRequests = (app: Awaited<ReturnType<typeof ui>>, verb: string) => app.requests.filter(item => item.body?.argv?.[0] === "pair" && item.body.argv[1] === verb);
@@ -143,6 +166,69 @@ test("解绑只撤销当前 Bridge 的绑定，随后显示未绑定及绑定操
   assert.equal(app.nodes.get("#binding-state")!.textContent, "未绑定");
   assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
   assert.equal(app.nodes.get("#bound-actions")!.hidden, true);
+  app.nodes.get("#caller-aid")!.value = "another.agentid.cn";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create")[0]?.body.argv.at(-1), "another.agentid.cn");
+});
+
+test("未登录时不在加载中配对，确认解绑后使用原生本机登录并继续", async () => {
+  const app = await ui({ records: [record("bound")], token: null });
+  assert.equal(app.requests.some(item => item.path === "/api/pair-code" || item.path === "/api/pair"), false);
+  await app.nodes.get("#unbind")!.onclick?.();
+  assert.match(app.confirmations[0], /本机配置码.*登录/);
+  assert.deepEqual(app.requests.find(item => item.path === "/api/pair")?.body, { code: "123456" });
+  assert.equal(pairRequests(app, "unbind")[0]?.headers.authorization, "Bearer new-token");
+  assert.equal(app.storage.get("mab-login-token"), "new-token");
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "未绑定");
+  assert.equal(app.nodes.get("#bridge-login")!.hidden, true);
+});
+
+test("拒绝本机登录确认时不提交配对或绑定请求", async () => {
+  const app = await ui({ token: null, confirmed: false });
+  app.nodes.get("#caller-aid")!.value = caller;
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(app.requests.some(item => item.path === "/api/pair-code" || item.path === "/api/pair"), false);
+  assert.equal(pairRequests(app, "create").length, 0);
+});
+
+test("已过期的管理会话在确认绑定后重新登录，一次提交完成", async () => {
+  const app = await ui({ tokenExpiry: Date.now() - 1000 });
+  app.nodes.get("#caller-aid")!.value = caller;
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create").length, 1);
+  assert.equal(pairRequests(app, "create")[0]?.headers.authorization, "Bearer new-token");
+});
+
+test("解绑被管理鉴权拒绝后，轮询不会清除失败原因或伪装成已解绑", async () => {
+  const app = await ui({ records: [record("bound")], httpFailure: 403 });
+  await app.nodes.get("#unbind")!.onclick?.();
+  await app.poll();
+  assert.match(app.nodes.get("#bridge-feedback")!.textContent, /管理会话已失效/);
+  assert.equal(app.nodes.get("#bridge-login")!.hidden, false);
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定");
+});
+
+test("解绑遇到尚未完成的轮询时等待旧快照，执行后读取最新绑定状态", async () => {
+  const app = await ui({ records: [record("bound")] });
+  const pending = app.holdNextList();
+  await app.poll();
+  await pending.started;
+  const unbinding = app.nodes.get("#unbind")!.onclick?.();
+  await tick();
+  pending.release();
+  await unbinding;
+  await tick();
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "未绑定");
+  assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
+});
+
+test("解绑后的状态回读失败时不报告解绑完成", async () => {
+  const app = await ui({ records: [record("bound")], refreshFailureAfterUnbind: true });
+  await app.nodes.get("#unbind")!.onclick?.();
+  assert.equal(pairRequests(app, "unbind").length, 1);
+  assert.match(app.nodes.get("#bridge-feedback")!.textContent, /最新状态读取失败/);
+  assert.doesNotMatch(app.nodes.get("#bridge-feedback")!.textContent, /^已解绑/);
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "无可用 Bridge AID");
 });
 
 test("管家 AID 格式错误或 manager 未就绪时不会创建绑定邀请", async () => {

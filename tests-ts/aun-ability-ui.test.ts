@@ -29,7 +29,7 @@ const unboundAid = "unbound.agentid.cn";
 const ownerAid = "owner.agentid.cn";
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }, externalAids: string[] = []) {
+async function ui(created = { status: "已创建", connection: "ready", directorySync: { status: "synced" } }, externalAids: string[] = [], bridgeRows = false) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const name of ["aid", "ownerAid"]) elements.get("#create-form")!.elements[name] = new Element("input");
@@ -47,7 +47,8 @@ async function ui(created = { status: "已创建", connection: "ready", director
     setInterval(callback: () => unknown, delay: number) { assert.equal(delay, 10_000); timers.push(callback); },
     fetch: async (path: string, init: any) => {
       requests.push({ path, method: init.method, body: init.body && JSON.parse(init.body), headers: init.headers });
-      const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid], evolcore: externalAids }, bindings: { [providerAid]: "dsh" } }
+      const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid, ...(bridgeRows ? ["bridge.agentid.cn", "offline.agentid.cn"] : [])], evolcore: externalAids }, bindings: { [providerAid]: "dsh", ...(bridgeRows ? { "bridge.agentid.cn": "manager", "offline.agentid.cn": "manager", "external.agentid.cn": "manager" } : {}) } }
+        : path.endsWith("/commands") ? { ok: true, data: { details: { aids: [providerAid, "bridge.agentid.cn", "external.agentid.cn"] } } }
         : path === "/api/plugins" ? { plugins: [{ id: "dsh", displayName: "桌面助手", type: "agent" }, { id: "aun", type: "channel" }] }
         : path.endsWith("/config") ? { owner_aid: ownerAid, allow_from: "peer.agentid.cn", aun_path: "/data/aun" }
         : path.endsWith("/aid") ? created
@@ -169,4 +170,16 @@ test("主页通道设置保留原管理界面，不显示管家绑定面板", as
   assert.ok(app.elements.get("#create-form")?.onsubmit);
   assert.ok(app.elements.get("#config-form")?.onsubmit);
   assert.equal(app.requests.some(item => item.body?.argv?.[0] === "pair"), false);
+});
+
+test("主页仅在已连接的本工程 manager 身份行提供绑定管家入口", async () => {
+  const app = await ui(undefined, ["external.agentid.cn"], true);
+  const rows = app.elements.get("#identities")!.children;
+  const bridge = rows.find(row => row.children[0]?.textContent === "bridge.agentid.cn")!;
+  const links = bridge.querySelectorAll("a");
+  assert.equal(links.length, 1);
+  assert.equal(links[0].textContent, "绑定管家");
+  assert.equal((links[0] as any).href, "/abweb/channels/aun#bridge-section");
+  assert.equal((links[0] as any).target, "_top");
+  for (const row of rows.filter(item => item !== bridge)) assert.equal(row.querySelectorAll("a").length, 0);
 });
