@@ -1,38 +1,34 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/abweb/channels/aun/style.css"><title>AUN 设置</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/abweb/channels/aun/style.css"><title>管家绑定</title></head>
 <body>
   <main>
-    <header><h1>AUN 身份</h1><a href="#bridge-section">绑定管家</a><button id="refresh" type="button">刷新</button></header>
-    <p id="status" role="status"></p>
-    <div class="table-scroll"><table><thead><tr><th>AID</th><th>来源</th><th>已关联 Agent</th><th>操作</th></tr></thead><tbody id="identities"></tbody></table></div>
+    <header><h1>管家绑定</h1><button id="refresh" type="button" aria-label="刷新绑定状态">刷新</button></header>
     <section id="bridge-section" aria-labelledby="bridge-title">
-      <header><h2 id="bridge-title">上级管家</h2><button id="bridge-refresh" type="button">刷新绑定</button></header>
-      <p>生成邀请即为填写的上级管家作出授权决定，不改变 AUN Owner。新邀请有效期为 24 小时，旧邀请仍按原 10 分钟期限，不自动延期。请选择本工程已连接且关联 manager 的身份；身份未就绪时请先通过上方管理入口处理。</p>
-      <p id="bridge-scope">正在读取当前桌面授权范围。</p>
-      <p>请在无在途任务时绑定或解绑，保存授权可能重载 manager。若 allow_from 使用严格名单，请先通过现有配置加入管家 AID；绑定不会自动扩大来源名单。</p>
-      <p id="bridge-status" role="status"></p>
-      <p id="bridge-login" hidden>授权生成、取消邀请、解绑和旧邀请批准需要管理登录。<a href="/abweb#access-panel" target="_top">前往管理登录</a>，配对后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”返回。</p>
-      <pre id="bridge-fragment" hidden></pre>
-      <form id="bridge-form" novalidate><div class="fields"><label>Bridge AID<select name="self" required></select></label><label>上级管家 AID<input name="caller" required placeholder="例如：steward.agentid.cn"><small class="hint">填写管家 Agent 自身的 AID；生成后复制绑定说明交给该 Agent 执行一次，认证通过后自动绑定，无需返回本机再次允许。</small></label></div><button id="bridge-create" type="submit">授权并生成邀请</button></form>
+      <h2 id="bridge-title">Bridge 关联</h2>
+      <form id="bridge-form" novalidate>
+        <label for="bridge-aid">Bridge AID</label>
+        <select id="bridge-aid" name="self" required></select>
+        <p id="binding-state" role="status">正在读取绑定状态</p>
+        <div id="bind-fields">
+          <label for="caller-aid">上级管家 AID</label>
+          <input id="caller-aid" name="caller" required placeholder="例如：devproj.agentid.cn" autocomplete="off">
+          <button id="bind" type="submit">绑定</button>
+        </div>
+      </form>
+      <div id="bound-actions" hidden>
+        <p>上级管家：<strong id="bound-caller"></strong></p>
+        <button id="unbind" type="button">解绑</button>
+      </div>
+      <p id="bridge-feedback" aria-live="polite"></p>
+      <p id="bridge-login" hidden>绑定操作需要管理登录。<a href="/abweb#access-panel" target="_top">前往管理登录</a>。</p>
       <div id="bridge-invitation" hidden>
         <p id="bridge-expiry"></p>
-        <p id="bridge-target"></p>
-        <p>复制下面的普通文本交给管家执行即可；管家绑定后创建可供下一次调用的长期技能，无需先安装临时技能。</p>
-        <label>绑定说明文本<textarea id="bridge-instructions" rows="10" readonly></textarea></label>
-        <button id="bridge-copy-instructions" type="button">复制绑定说明文本</button>
-        <p>请把邀请 JSON、绑定指令或临时技能交给该 AID 的管家 Agent 执行。未验证公网地址时仅提供 JSON，二维码同样包含 JSON；不会生成手机访问链接。邀请含一次性凭据，请仅交给预期管家。</p>
-        <label>邀请 JSON<textarea id="bridge-json" rows="7" readonly></textarea></label>
-        <div class="bridge-actions"><button id="bridge-copy" type="button">复制邀请 JSON</button><a id="bridge-temporary">下载临时 SKILL.md</a></div>
-        <label>绑定指令<textarea id="bridge-command" rows="2" readonly></textarea></label>
-        <button id="bridge-copy-command" type="button">复制绑定指令</button>
-        <img id="bridge-qr" alt="绑定邀请 JSON 二维码" hidden>
-        <p>临时技能含短期凭据，不要装入长期技能库。认证绑定成功后会交付持久技能材料，管家仍需通过原生持久技能接口导入、启用并刷新技能索引；Bridge 绑定成功不代表管家技能已安装。</p>
+        <label for="bridge-instructions">绑定说明</label>
+        <textarea id="bridge-instructions" rows="10" readonly></textarea>
+        <button id="copy-instructions" type="button">复制绑定说明</button>
       </div>
-      <div id="bridge-records"></div>
     </section>
-    <form id="create-form"><h2>创建 AID</h2><div class="fields"><label>新 AID<input name="aid" required placeholder="例如：example.agentid.cn"></label><label>Owner AID<input name="ownerAid" placeholder="例如：owner.agentid.cn"><small class="hint">留空时使用已配置的默认 Owner；未配置时需填写。Owner 保存为本地归属配置；不代表 AUN 协议中的 Owner 关系已激活。</small></label></div><button type="submit">创建</button></form>
-    <form id="config-form"><h2>通道配置</h2><div class="fields"><label>允许的来源<input name="allow_from" placeholder="留空接受所有 Peer，填写 AID 后限制"></label><label>AUN 存储路径<input name="aun_path"></label><label>加密种子<input name="encryption_seed" type="password" autocomplete="new-password" placeholder="留空则不修改"></label></div><button type="submit">保存配置</button></form>
   </main>
   <script src="/abweb/channels/aun/app.js"></script>
 </body>

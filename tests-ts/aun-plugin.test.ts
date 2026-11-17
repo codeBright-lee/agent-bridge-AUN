@@ -1242,42 +1242,6 @@ test("AUN agents 拒绝控制 API 的无效 JSON 响应", async () => {
   } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
 });
 
-test("AUN 页面按关联状态、来源和最近关联时间排列已连接身份", async () => {
-  const node = (): any => ({ children: [], elements: new Proxy({}, { get: () => ({ value: "", replaceChildren() {} }) }), append(...items: any[]) { this.children.push(...items); }, replaceChildren(...items: any[]) { this.children = items; }, setAttribute() {} });
-  const elements = new Map<string, any>();
-  const identities = {
-    groups: { muAgentBridge: ["offline-order.agentid.cn", "old.agentid.cn", "new.agentid.cn", "unknown.agentid.cn"], evolcore: ["external.agentid.cn"] },
-    bindings: { "old.agentid.cn": "dsh", "new.agentid.cn": "doubao", "unknown.agentid.cn": "workbuddy" },
-    bindingTimes: { "old.agentid.cn": "2026-10-09T00:00:00.000Z", "new.agentid.cn": "2026-10-10T00:00:00.000Z", "external.agentid.cn": "2026-10-11T00:00:00.000Z" },
-  };
-  const agents = [{ id: "qwenwork", type: "agent" }];
-  runInNewContext(await readFile(join(__dirname, "../src-ts/plugins/aun/public/app.js"), "utf8"), {
-    document: { querySelector(selector: string) { if (!elements.has(selector)) elements.set(selector, node()); return elements.get(selector); }, createElement: node },
-    Option: function () { return node(); }, localStorage: { getItem() { return null; } }, setInterval() {},
-    fetch: async (path: string) => ({ ok: true, json: async () => path.endsWith("/identities") ? identities : path === "/api/plugins" ? { plugins: agents } : path.includes("qwenwork") ? { aid: "external.agentid.cn" } : {} }),
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(elements.get("#identities").children.map((row: any) => row.children[0].textContent), ["new.agentid.cn", "old.agentid.cn", "unknown.agentid.cn", "offline-order.agentid.cn", "external.agentid.cn"]);
-});
-
-test("AUN 页面跨来源重复 AID 只显示本工程归属", async () => {
-  const node = (): any => ({ children: [], elements: new Proxy({}, { get: () => ({ value: "", replaceChildren() {} }) }), append(...items: any[]) { this.children.push(...items); }, replaceChildren(...items: any[]) { this.children = items; }, setAttribute() {} });
-  const elements = new Map<string, any>();
-  const identities = {
-    groups: { muAgentBridge: ["doubao-lih.agentid.cn", "local.agentid.cn"], evolcore: ["doubao-lih.agentid.cn", "external.agentid.cn"] },
-    bindings: {},
-    bindingTimes: {},
-  };
-  runInNewContext(await readFile(join(__dirname, "../src-ts/plugins/aun/public/app.js"), "utf8"), {
-    document: { querySelector(selector: string) { if (!elements.has(selector)) elements.set(selector, node()); return elements.get(selector); }, createElement: node },
-    Option: function () { return node(); }, localStorage: { getItem() { return null; } }, setInterval() {},
-    fetch: async (path: string) => ({ ok: true, json: async () => path.endsWith("/identities") ? identities : path === "/api/plugins" ? { plugins: [] } : {} }),
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(elements.get("#identities").children.map((row: any) => row.children[0].textContent), ["doubao-lih.agentid.cn", "local.agentid.cn", "external.agentid.cn"]);
-  assert.equal(elements.get("#status").textContent, "3 个已连接 AID");
-});
-
 test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-local-connect-"));
   const dataDir = join(root, "state", "aun");
@@ -1324,7 +1288,7 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     const response: any = { statusCode: 0, setHeader() {}, end(value: string) { this.body = value; } };
     await routes.get("GET /abweb/channels/aun")({ url: "/abweb/channels/aun" }, response);
     assert.equal(response.statusCode, 200);
-    assert.match(String(response.body), /AUN 身份/);
+    assert.match(String(response.body), /管家绑定/);
     await routes.get("GET /api/plugins/aun/identities")({}, response);
     assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
