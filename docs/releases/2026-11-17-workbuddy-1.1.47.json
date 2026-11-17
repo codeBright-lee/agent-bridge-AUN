@@ -1,0 +1,335 @@
+{
+  "日期": "2026-11-17",
+  "包名": "agent-bridge-workbuddy",
+  "上一正式版本": "1.1.46",
+  "新正式版本": "1.1.47",
+  "源码提交": "93a379cbc657d3d9d906235e410baa24b829011d",
+  "发布标签": "agent-bridge-workbuddy@1.1.47",
+  "根因": {
+    "失败时间_北京时间": [
+      "2026-11-17 11:13:23",
+      "2026-11-17 11:13:36",
+      "2026-11-17 11:15:27"
+    ],
+    "最后失败追踪": "m-e4bda4ed0d6146a997d81584064ca018",
+    "最后失败耗时毫秒": 9,
+    "主机": "molian@192.168.31.225",
+    "唯一可见编辑器": true,
+    "旧DOM判定正文": "Excel 表格处理",
+    "Slate正文字符": [
+      "U+200B",
+      "U+200B"
+    ],
+    "去除零宽后正文": "",
+    "节点类型": "data-slate-void=\"true\" 的 resource_link 技能标签",
+    "生成中": false,
+    "选中任务": null,
+    "补充真机问题": "仅技能标签首页不显示 data-slate-placeholder，旧的新建状态校验错误依赖占位提示"
+  },
+  "验证": {
+    "完整npm_test": {
+      "tests": 2076,
+      "pass": 2068,
+      "fail": 0,
+      "skipped": 8
+    },
+    "WorkBuddy专项": {
+      "tests": 187,
+      "pass": 187,
+      "fail": 0
+    },
+    "registry包关键回归": {
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "build_packages": true,
+    "打包预检": true,
+    "diff_check": true,
+    "本地隔离安装": true,
+    "registry隔离安装": true,
+    "锁文件检查": "根 package-lock.json 无 WorkBuddy 子包条目，不需修改；包内无新增依赖",
+    "跳过原因": "8 项 Windows 专用测试在 Linux 环境按条件跳过",
+    "最近已有发布标签": "agent-bridge-workbuddy@1.1.44",
+    "差异比较基准": "npmjs 1.1.46 实际 tarball；只变化 README、cdp-client.js、index.js、session-history.js、package.json、plugin.json"
+  },
+  "候选包": {
+    "version": "1.1.47",
+    "integrity": "sha512-IkOseXfS7jLZlINLUJqy6Q6MYnWYx5LKauo47Jv4nUhdFCBq+W0t21VerH2lK1us70NeeZNFeWG7Y9OmU9EEcg==",
+    "shasum": "e58cef471360fea67121fe72adacb1cd3667be70",
+    "filename": "agent-bridge-workbuddy-1.1.47.tgz",
+    "files": {
+      "README.md": "ba10183d29dc047c008cbb59bcf6728dfd6a4210118d945f93a5780cb9634375",
+      "config.schema.json": "c62f76238c69e0991a3aa2fe6e85666b55f9b416efad319fcf14ab31cf0da89c",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/agent-task-abilities.js": "e6f7b94895837504ba7d1287b4d4631ee260eb58d0c0c652e7f1c1fed6877473",
+      "dist/src-ts/plugins/agent-task-ability.js": "b0b6a56d68b2786c17e3d7d67c6e5aa477d56cad114c34428ad658786a7ff13b",
+      "dist/src-ts/plugins/desktop-launch.js": "89e06486440e5f79b7bf395935b687f51f4eff5be8ca2406de66833ae5889fa4",
+      "dist/src-ts/plugins/workbuddy/ability/generated/index.js": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+      "dist/src-ts/plugins/workbuddy/ability/index.js": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192",
+      "dist/src-ts/plugins/workbuddy/cdp-client.js": "7b99d4b4a98565a93dc8703b4a2220c81bd1d06779d72d28d1b78381ad825aa3",
+      "dist/src-ts/plugins/workbuddy/cli-client.js": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b",
+      "dist/src-ts/plugins/workbuddy/desktop-launch.js": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22",
+      "dist/src-ts/plugins/workbuddy/index.js": "360771fc526c8335b69aec09f1847391908fb8e0e511b6a41ce626a525113460",
+      "dist/src-ts/plugins/workbuddy/session-history.js": "f4e474816f0f1e7e9569919b3550f45618cdf495a8eec5cc91c7e12a0a656834",
+      "package.json": "c4e1b210c3d32bd5136cd3c1d4dd278a2b4fad7c3cb33a2f6f8a6b42739ccbf4",
+      "plugin.json": "5e0aaecb7b84a9d2043bf220d60482b70ba05608c5e87a0630fd4844b951e513"
+    },
+    "isolatedInstall": true
+  },
+  "真机验收_246": {
+    "startedAt": "2026-11-17T03:48:48.548Z",
+    "sourceCommit": "93a379cbc657d3d9d906235e410baa24b829011d",
+    "version": "1.1.47",
+    "port": 64271,
+    "marker": "WB_DRAFT_246_1AEFBB8B",
+    "stages": [
+      {
+        "name": "候选包已连接真实桌面",
+        "at": "2026-11-17T03:48:48.610Z",
+        "original": "561b28a5-fe31-4d0e-baf6-051dc13851aa",
+        "initial": {
+          "conversationId": "561b28a5-fe31-4d0e-baf6-051dc13851aa",
+          "waiting": false,
+          "generating": false,
+          "draft": false
+        }
+      },
+      {
+        "name": "仅技能标签时旧读取非空而新正文为空",
+        "at": "2026-11-17T03:48:49.321Z",
+        "oldText": "Excel 表格处理",
+        "skills": 1
+      },
+      {
+        "name": "技能标签不阻止真实新建和首轮回复",
+        "at": "2026-11-17T03:49:00.359Z",
+        "nativeId": "9475fd80-9bd1-4c14-8301-f1694773fb10",
+        "text": "WB_DRAFT_246_1AEFBB8B_NEW_42"
+      },
+      {
+        "name": "普通续聊替换已有正文并保持原生任务",
+        "at": "2026-11-17T03:49:04.842Z",
+        "nativeId": "9475fd80-9bd1-4c14-8301-f1694773fb10",
+        "text": "WB_DRAFT_246_1AEFBB8B_CONTINUE_43"
+      },
+      {
+        "name": "远程任务使用 Slate 替换正文且没有提交旧草稿",
+        "at": "2026-11-17T03:49:09.389Z",
+        "nativeId": "9475fd80-9bd1-4c14-8301-f1694773fb10",
+        "text": "WB_DRAFT_246_1AEFBB8B_NATIVE_44",
+        "userMessages": [
+          "请只回复：WB_DRAFT_246_1AEFBB8B_NEW_42",
+          "请只回复：WB_DRAFT_246_1AEFBB8B_CONTINUE_43",
+          "请只回复：WB_DRAFT_246_1AEFBB8B_NATIVE_44"
+        ],
+        "checkedFiles": 17,
+        "integrity": "sha512-IkOseXfS7jLZlINLUJqy6Q6MYnWYx5LKauo47Jv4nUhdFCBq+W0t21VerH2lK1us70NeeZNFeWG7Y9OmU9EEcg=="
+      },
+      {
+        "name": "正式 daemon 会话映射保持原样",
+        "at": "2026-11-17T03:49:09.391Z"
+      },
+      {
+        "name": "已恢复原桌面任务",
+        "at": "2026-11-17T03:49:09.827Z",
+        "original": "561b28a5-fe31-4d0e-baf6-051dc13851aa"
+      }
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-17T03:49:09.828Z"
+  },
+  "发布": {
+    "publishedAt": "2026-11-17T03:49:41.787Z",
+    "account": "m2lihui",
+    "version": "1.1.47",
+    "integrity": "sha512-IkOseXfS7jLZlINLUJqy6Q6MYnWYx5LKauo47Jv4nUhdFCBq+W0t21VerH2lK1us70NeeZNFeWG7Y9OmU9EEcg==",
+    "sourceCommit": "93a379cbc657d3d9d906235e410baa24b829011d"
+  },
+  "registry复核": {
+    "checkedAt": "2026-11-17T03:52:36.767Z",
+    "version": "1.1.47",
+    "integrity": "sha512-IkOseXfS7jLZlINLUJqy6Q6MYnWYx5LKauo47Jv4nUhdFCBq+W0t21VerH2lK1us70NeeZNFeWG7Y9OmU9EEcg==",
+    "shasum": "e58cef471360fea67121fe72adacb1cd3667be70",
+    "tarball": "https://registry.npmjs.org/agent-bridge-workbuddy/-/agent-bridge-workbuddy-1.1.47.tgz",
+    "byteIdentical": true
+  },
+  "自动升级": {
+    "246": {
+      "at": "2026-11-17T03:54:52.671Z",
+      "daemon": {
+        "host": "127.0.0.1",
+        "port": 26107,
+        "pid": 19920
+      },
+      "version": "1.1.47",
+      "status": "ready",
+      "trusted": true,
+      "autoUpdate": true,
+      "policy": {
+        "mode": "auto-install"
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "transport": "cdp",
+          "port": 64271
+        }
+      },
+      "expectedIntegrity": "sha512-IkOseXfS7jLZlINLUJqy6Q6MYnWYx5LKauo47Jv4nUhdFCBq+W0t21VerH2lK1us70NeeZNFeWG7Y9OmU9EEcg==",
+      "ok": true,
+      "checkedFiles": 17,
+      "mismatches": [],
+      "desktop": {
+        "conversationId": "561b28a5-fe31-4d0e-baf6-051dc13851aa",
+        "waiting": false,
+        "generating": false,
+        "draft": false
+      },
+      "input": {
+        "oldTextLength": 0,
+        "skillLabels": []
+      },
+      "upgradeLogs": [
+        {
+          "time": "2026-11-17T03:53:35.998Z",
+          "level": "info",
+          "source": "插件升级",
+          "message": "开始升级插件：workbuddy",
+          "fields": {
+            "packageName": "agent-bridge-workbuddy",
+            "version": "1.1.47"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:37.327Z",
+          "level": "info",
+          "source": "插件升级",
+          "message": "插件升级等待旧任务结束：workbuddy",
+          "fields": {
+            "waitMs": 7200000,
+            "deadline": "2026-11-17T05:53:37.327Z"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:40.099Z",
+          "level": "info",
+          "source": "插件生命周期",
+          "message": "插件已启动：workbuddy",
+          "fields": {
+            "version": "1.1.47"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:41.737Z",
+          "level": "info",
+          "source": "插件升级",
+          "message": "插件升级成功：workbuddy",
+          "fields": {
+            "packageName": "agent-bridge-workbuddy",
+            "version": "1.1.47"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:41.737Z",
+          "level": "info",
+          "source": "mab",
+          "message": "插件已升级：workbuddy",
+          "fields": {
+            "version": "1.1.47"
+          }
+        }
+      ]
+    },
+    "225": {
+      "at": "2026-11-17T03:54:50.783Z",
+      "daemon": {
+        "host": "127.0.0.1",
+        "port": 26107,
+        "pid": 17232
+      },
+      "version": "1.1.47",
+      "status": "ready",
+      "trusted": true,
+      "autoUpdate": true,
+      "policy": {
+        "mode": "auto-install"
+      },
+      "health": {
+        "status": "ready",
+        "details": {
+          "transport": "cdp",
+          "port": 9229
+        }
+      },
+      "expectedIntegrity": "sha512-IkOseXfS7jLZlINLUJqy6Q6MYnWYx5LKauo47Jv4nUhdFCBq+W0t21VerH2lK1us70NeeZNFeWG7Y9OmU9EEcg==",
+      "ok": true,
+      "checkedFiles": 17,
+      "mismatches": [],
+      "desktop": {
+        "conversationId": "e5f60cbc-0766-4759-96dd-bc496bf81af6",
+        "waiting": false,
+        "generating": false,
+        "draft": false
+      },
+      "input": {
+        "oldTextLength": 0,
+        "skillLabels": []
+      },
+      "upgradeLogs": [
+        {
+          "time": "2026-11-17T03:53:35.091Z",
+          "level": "info",
+          "source": "插件升级",
+          "message": "开始升级插件：workbuddy",
+          "fields": {
+            "packageName": "agent-bridge-workbuddy",
+            "version": "1.1.47"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:36.627Z",
+          "level": "info",
+          "source": "插件升级",
+          "message": "插件升级等待旧任务结束：workbuddy",
+          "fields": {
+            "waitMs": 7200000,
+            "deadline": "2026-11-17T05:53:36.627Z"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:40.789Z",
+          "level": "info",
+          "source": "插件生命周期",
+          "message": "插件已启动：workbuddy",
+          "fields": {
+            "version": "1.1.47"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:42.728Z",
+          "level": "info",
+          "source": "插件升级",
+          "message": "插件升级成功：workbuddy",
+          "fields": {
+            "packageName": "agent-bridge-workbuddy",
+            "version": "1.1.47"
+          }
+        },
+        {
+          "time": "2026-11-17T03:53:42.729Z",
+          "level": "info",
+          "source": "mab",
+          "message": "插件已升级：workbuddy",
+          "fields": {
+            "version": "1.1.47"
+          }
+        }
+      ]
+    }
+  },
+  "未执行": "没有重放原 discovery.agentid.cn 的失败消息；没有扩展修复历史读取对新版本用户消息 DOM 的兼容性。",
+  "风险": "按用户要求，后续任务可替换桌面输入框已有正文，未发送草稿可能丢失。"
+}
