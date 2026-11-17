@@ -28,11 +28,11 @@ export interface WorkbuddyClient {
   close(): void;
   direct(text: string, timeoutMs?: number, expert?: string, newTask?: boolean): Promise<string>;
   readonly attachmentInput?: boolean;
-  complete?(request: AgentRequest, expert?: string, newTask?: boolean, expectedConversationId?: string | null, expectedBlankTaskToken?: string, preserveDraft?: boolean): Promise<AgentResponse>;
+  complete?(request: AgentRequest, expert?: string, newTask?: boolean, expectedConversationId?: string | null, expectedBlankTaskToken?: string, nativeInput?: boolean): Promise<AgentResponse>;
   pendingInteractionSessionId?(): string | undefined;
   conversationId?(): Promise<string | undefined>;
   blankTaskToken?(): Promise<string | undefined>;
-  activateConversation?(conversationId: string, preserveDraft?: boolean): Promise<void>;
+  activateConversation?(conversationId: string, checkBusy?: boolean): Promise<void>;
   listConversations?(): Promise<Array<{ id: string; title: string; updatedAt?: string }>>;
   readHistorySnapshot?(): Promise<WorkbuddyHistorySnapshot>;
   historyAvailability?(): Promise<{ conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean }>;
@@ -44,6 +44,12 @@ export interface WorkbuddyClient {
 export interface WorkbuddyCdpOptions { port?: number; timeoutMs?: number; fetchImpl?: typeof fetch }
 export const editorSelector = '[data-slate-editor][contenteditable="true"]';
 export const assistantSelector = '.cr-agent[data-message-id] [data-assistant-content]';
+// 技能和附件属于 Slate void 标签，标签名称不能作为输入正文。
+const editorTextFunction = `(editor => {
+  const text = editor?.cloneNode(true);
+  text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width],[data-slate-void="true"]').forEach(item => item.remove());
+  return text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() ?? null;
+})`;
 const generatingReplyScript = `Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]') || [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.closest?.('.cr-message-list__hydration-skeleton-content')))`;
 const conversationStateFunction = `(id => {
     const selectedElement = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
@@ -102,9 +108,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
     const token = randomUUID();
     return await this.evaluate(`(() => {
       const editor = document.querySelector(${JSON.stringify(editorSelector)});
-      const text = editor?.cloneNode(true);
-      text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove());
-      if (!editor || !(${conversationMatchesScript(null)}) || text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || document.querySelectorAll('.cr-agent[data-message-id]').length || document.querySelector(${JSON.stringify(interactionOptionSelector)})) return undefined;
+      if (!editor || !(${conversationMatchesScript(null)}) || document.querySelectorAll('.cr-agent[data-message-id]').length || document.querySelector(${JSON.stringify(interactionOptionSelector)})) return undefined;
       const previous = globalThis.__agentBridgeWorkbuddyBlankTask;
       if (previous?.editor === editor) return previous.token;
       previous?.clear();
@@ -133,11 +137,11 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       });
     })()` ) as Array<{ id: string; title: string; updatedAt?: string }>;
   }
-  async activateConversation(conversationId: string, preserveDraft = false): Promise<void> {
+  async activateConversation(conversationId: string, checkBusy = false): Promise<void> {
     const id = conversationId.trim();
     if (!id) throw new Error("WorkBuddy 会话标识不能为空");
     const activateOrExpand = `(() => {
-      if (${preserveDraft}) { const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); editor?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() || ${generatingReplyScript} || document.querySelector(${JSON.stringify(interactionOptionSelector)})) throw new Error('WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话'); }
+      if (${checkBusy} && (${generatingReplyScript} || document.querySelector(${JSON.stringify(interactionOptionSelector)}))) throw new Error('WorkBuddy 当前有待确认操作或正在生成回复，未切换会话');
       const button = [...document.querySelectorAll('[data-conversation-id]')]
         .filter(element => element.getAttribute('data-conversation-id') === ${JSON.stringify(id)})
         .map(item => item.matches('[role="button"],button') ? item : item.querySelector('[role="button"],button') || item.closest('[role="button"],button'))
@@ -187,7 +191,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       conversationId: [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'))?.getAttribute('data-conversation-id') || undefined,
       waiting: Boolean(document.querySelector(${JSON.stringify(interactionOptionSelector)})),
       generating: ${generatingReplyScript},
-      draft: (() => { const text = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return Boolean(text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim()); })(),
+      draft: Boolean(${editorTextFunction}(document.querySelector(${JSON.stringify(editorSelector)}))),
     }))()` ) as { conversationId?: string; waiting: boolean; generating?: boolean; draft?: boolean };
   }
   async connect(): Promise<void> {
@@ -222,14 +226,13 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   }
   async createTask(): Promise<void> {
     this.recentlyCreatedConversationId = undefined;
-    const snapshot = `(() => { const selected = [...document.querySelectorAll('[data-conversation-id]')].find((item) => String(item.className).includes('_selected_')); const editor = document.querySelector(${JSON.stringify(editorSelector)}); const text = editor?.cloneNode(true); text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach((item) => item.remove()); return { url: location.href, conversationId: selected?.getAttribute('data-conversation-id') ?? null, selected: Boolean(selected), messages: document.querySelectorAll('.cr-agent[data-message-id]').length, editor: text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() ?? null, home: Boolean(editor?.querySelector('[data-slate-placeholder="true"]')) }; })()`;
+    const snapshot = `(() => { const selected = [...document.querySelectorAll('[data-conversation-id]')].find((item) => String(item.className).includes('_selected_')); const editor = document.querySelector(${JSON.stringify(editorSelector)}); const text = ${editorTextFunction}(editor); return { url: location.href, conversationId: selected?.getAttribute('data-conversation-id') ?? null, selected: Boolean(selected), messages: document.querySelectorAll('.cr-agent[data-message-id]').length, editor: text, home: Boolean(editor?.querySelector('[data-slate-placeholder="true"]')) }; })()`;
     const before = await this.evaluate(`(() => { const state = ${snapshot}; const loginRequired = [...document.querySelectorAll('a,button,[role="button"]')].some(item => /^(?:登录|立即登录|sign in)$/i.test(item.textContent?.trim() ?? '')); return { ...state, loginRequired }; })()`) as { url: string; conversationId: string | null; messages: number; editor: string | null; selected: boolean; home: boolean; loginRequired: boolean };
     if (before.loginRequired) throw new Error("WorkBuddy 尚未登录，请先在桌面端登录后重试");
-    if (before.editor?.trim()) throw new Error("WorkBuddy 输入框有未发送内容，草稿已保留；请先在桌面端处理后重试 /new");
     try {
       await this.waitFor(`(() => { const button = [...document.querySelectorAll('button,[role="button"],[role="tab"]')].find(item => { const label = [item.innerText, item.textContent, item.getAttribute('aria-label'), item.getAttribute('title'), item.getAttribute('data-testid')].filter(Boolean).map(value => String(value).normalize('NFKC').replace(/\\s+/g, ' ').trim().toLowerCase()); return label.some(value => /^(?:新建任务|新建会话|新建对话|开始新任务|new (?:task|chat|conversation))$/.test(value)) && (!item.getClientRects || item.getClientRects().length > 0); }); if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`, "WorkBuddy 新建任务入口未找到或不可用");
-      // WorkBuddy 首页不分配任务 ID；此时仅接受无选中任务的空白首页。
-      const created = await this.waitFor(`(() => { const state = ${snapshot}; const blank = state.editor !== null && state.editor.trim() === '' && state.messages === 0; const clearedToUnselected = ${before.selected} && !state.selected && state.messages < ${before.messages}; const valid = blank && ((state.conversationId && state.conversationId !== ${JSON.stringify(before.conversationId)}) || state.url !== ${JSON.stringify(before.url)} || (state.home && !state.selected) || clearedToUnselected); return valid && { conversationId: state.conversationId }; })()`, "WorkBuddy 新任务状态校验失败") as { conversationId?: string | null };
+      // WorkBuddy 首页不分配任务 ID；此时根据消息和选中任务核验首页，输入正文不影响新建。
+      const created = await this.waitFor(`(() => { const state = ${snapshot}; const blank = state.editor !== null && state.messages === 0; const clearedToUnselected = ${before.selected} && !state.selected && state.messages < ${before.messages}; const valid = blank && ((state.conversationId && state.conversationId !== ${JSON.stringify(before.conversationId)}) || state.url !== ${JSON.stringify(before.url)} || (state.home && !state.selected) || clearedToUnselected); return valid && { conversationId: state.conversationId }; })()`, "WorkBuddy 新任务状态校验失败") as { conversationId?: string | null };
       if (created?.conversationId) {
         await this.waitFor(conversationMatchesScript(created.conversationId), "WorkBuddy 新会话输入组件未就绪");
         this.recentlyCreatedConversationId = created.conversationId;
@@ -292,7 +295,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
   async direct(text: string, timeoutMs = WORKBUDDY_MAX_WAIT_MS, expert?: string, newTask = false): Promise<string> {
     return (await this.complete({ task: text, timeoutMs }, expert, newTask)).text;
   }
-  async complete(request: AgentRequest, expert?: string, newTask = false, expectedConversationId?: string | null, expectedBlankTaskToken?: string, preserveDraft = false): Promise<AgentResponse> {
+  async complete(request: AgentRequest, expert?: string, newTask = false, expectedConversationId?: string | null, expectedBlankTaskToken?: string, nativeInput = false): Promise<AgentResponse> {
     let stage = "准备 WorkBuddy 桌面任务";
     try {
       request.signal?.throwIfAborted();
@@ -312,7 +315,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (this.pendingInteraction) {
         if (this.pendingInteraction.sessionId && this.pendingInteraction.sessionId !== request.sessionId) throw new Error("WorkBuddy 正在等待另一个会话的选择");
         stage = "继续 WorkBuddy 待确认的任务";
-        return await this.continueInteraction(text, timeoutMs, request.onMessage, request.signal, expectedConversationId, preserveDraft);
+        return await this.continueInteraction(text, timeoutMs, request.onMessage, request.signal, expectedConversationId);
       }
       if (expert) {
         const assignedId = await this.selectExpert(expert, expectedConversationId);
@@ -332,27 +335,24 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       const before = JSON.parse(String(await this.evaluate(`JSON.stringify([...document.querySelectorAll('.cr-agent[data-message-id]')].map(element => ({ id: element.getAttribute('data-message-id') })))`))) as Array<{ id: string | null }>;
       const beforeIds = new Set(before.map((item) => item.id).filter((id): id is string => Boolean(id)));
       request.signal?.throwIfAborted();
-      if (preserveDraft) {
+      if (nativeInput) {
         if (!await this.evaluate(`(() => {
           if (!(${conversationMatches})) return false;
           const element = document.querySelector(${JSON.stringify(editorSelector)});
           if (!element) return false;
-          const empty = () => { const copy = element.cloneNode(true); copy.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); return !copy.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim(); };
-          if (!empty()) return false;
           element.focus();
           // execCommand 只改变零宽占位 DOM，必须通过 Slate 更新正文状态。
           let fiber = element[Object.keys(element).find(key => key.startsWith('__reactFiber'))];
           for (let depth = 0; fiber && depth < 32; depth++, fiber = fiber.return) {
             const editor = fiber.memoizedProps?.editor;
-            if (!editor || !['string', 'end', 'select', 'insertText'].every(key => typeof editor[key] === 'function')) continue;
-            if (editor.string([]).trim()) return false;
-            editor.select(editor.end([]));
-            if (!empty() || editor.string([]).trim() || document.querySelector(${JSON.stringify(editorSelector)}) !== element || !(${conversationMatches})) return false;
+            if (!editor || !['string', 'start', 'end', 'select', 'insertText'].every(key => typeof editor[key] === 'function')) continue;
+            editor.select({ anchor: editor.start([]), focus: editor.end([]) });
+            if (document.querySelector(${JSON.stringify(editorSelector)}) !== element || !(${conversationMatches})) return false;
             editor.insertText(${JSON.stringify(text)});
             return true;
           }
           return false;
-        })()`)) throw new Error("WorkBuddy 输入框未就绪、任务变化或出现用户草稿，未输入消息");
+        })()`)) throw new Error("WorkBuddy 输入框未就绪或任务变化，未输入消息");
       } else {
         if (!await this.evaluate(`(() => { if (!(${conversationMatches})) return false; const element = document.querySelector(${JSON.stringify(editorSelector)}); if (!element) return false; element.focus(); const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(element); selection?.removeAllRanges(); selection?.addRange(range); return true; })()`)) throw new Error("WorkBuddy 输入框未找到或桌面会话已切换，未输入消息");
         request.signal?.throwIfAborted();
@@ -385,7 +385,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       if (expectedConversationId === null) {
         const assignedId = await this.evaluate(`(async () => {
           if (!(${conversationMatches})) return false;
-          ${preserveDraft ? `const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); if (!editor) return false; editor.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() !== ${JSON.stringify(text.trim())}) return false;` : ""}
+          ${nativeInput ? `if (${editorTextFunction}(document.querySelector(${JSON.stringify(editorSelector)})) !== ${JSON.stringify(text.trim())}) return false;` : ""}
           const button = document.querySelector('button[aria-label="发送"]');
           if (!button || button.disabled) return false;
           const existingIds = new Set([...document.querySelectorAll('[data-conversation-id]')].map(item => item.getAttribute('data-conversation-id')));
@@ -416,7 +416,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
         try {
           if (!await this.evaluate(`(() => {
             if (!(${conversationMatches})) return false;
-            ${preserveDraft ? `const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); if (!editor) return false; editor.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() !== ${JSON.stringify(text.trim())}) return false;` : ""}
+            ${nativeInput ? `if (${editorTextFunction}(document.querySelector(${JSON.stringify(editorSelector)})) !== ${JSON.stringify(text.trim())}) return false;` : ""}
             const button = document.querySelector('button[aria-label="发送"]'); if (!button || button.disabled) return false; button.click(); return true;
           })()`)) throw new Error("WorkBuddy 发送按钮不可用、正文已变化或桌面会话已切换，未发送消息");
         } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
@@ -441,7 +441,7 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       throw new AgentOperationError("WORKBUDDY_TASK_FAILED", stage, error);
     }
   }
-  private async continueInteraction(answer: string, timeoutMs: number, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null, preserveDraft = false): Promise<AgentResponse> {
+  private async continueInteraction(answer: string, timeoutMs: number, onMessage?: AgentRequest["onMessage"], signal?: AbortSignal, expectedConversationId?: string | null): Promise<AgentResponse> {
     const interaction = this.pendingInteraction!;
     const index = interactionChoice(answer, interaction.options);
     if (index === undefined) return { text: formatInteraction(interaction) };
@@ -454,9 +454,8 @@ export class WorkbuddyCdpClient implements WorkbuddyClient {
       signal?.throwIfAborted();
       if (!await this.evaluate(`(() => {
         if (!(${conversationMatches})) return false;
-        ${preserveDraft ? `const editor = document.querySelector(${JSON.stringify(editorSelector)})?.cloneNode(true); if (!editor) return false; editor.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width]').forEach(item => item.remove()); if (editor.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim()) return false;` : ""}
         const options = [...document.querySelectorAll(${JSON.stringify(interactionOptionSelector)})]; const option = options[${index}]; if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false; option.click(); return true;
-      })()`)) throw new Error(preserveDraft ? "WorkBuddy 出现用户草稿、选择项不可用或桌面会话已切换，未确认选项" : "WorkBuddy 选择项不可用或桌面会话已切换，未确认选项");
+      })()`)) throw new Error("WorkBuddy 选择项不可用或桌面会话已切换，未确认选项");
     } catch (error) { if (!(error instanceof WorkbuddyCdpTransportError)) throw error; submissionError = error; }
     this.pendingInteraction = undefined;
     let failure: unknown;

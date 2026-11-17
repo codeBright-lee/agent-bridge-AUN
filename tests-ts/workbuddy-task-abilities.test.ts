@@ -21,14 +21,13 @@ async function fixture(config: Record<string, unknown> = { transport: "cdp", dai
     historyAvailability: async () => ({ conversationId: active, waiting, draft }),
     pendingInteractionSessionId: () => undefined as string | undefined,
     readHistorySnapshot: async () => ({ conversationId: active, messages: [{ id: "u1", role: "user", text: "历史问题", complete: true }, { id: "a1", role: "assistant", text: "历史回复", complete: true }], missingReasons: [] }),
-    activateConversation: async (id: string, preserveDraft = false) => { if (preserveDraft && draft) throw new Error("用户草稿已保留"); if (!sessions.some(item => item.id === id)) throw new Error("任务不存在，未发送消息"); active = id; blankToken = ""; changes.push(id); },
+    activateConversation: async (id: string) => { if (!sessions.some(item => item.id === id)) throw new Error("任务不存在，未发送消息"); active = id; blankToken = ""; changes.push(id); },
     createTask: async () => { active = undefined; blankToken = `blank-${++sequence}`; changes.push("new"); },
-    blankTaskToken: async () => !active && !draft && !waiting ? blankToken || undefined : undefined,
-    complete: async (request: AgentRequest, expert?: string, _newTask?: boolean, expected?: string | null, expectedBlankToken?: string, preserveDraft?: boolean) => {
+    blankTaskToken: async () => !active && !waiting ? blankToken || undefined : undefined,
+    complete: async (request: AgentRequest, expert?: string, _newTask?: boolean, expected?: string | null, expectedBlankToken?: string) => {
       request.signal?.throwIfAborted();
       if (expected !== undefined && expected !== (active ?? null)) throw new Error("任务身份不一致");
       if (expectedBlankToken && expectedBlankToken !== blankToken) throw new Error("空白任务绑定失效");
-      if (preserveDraft && draft) throw new Error("WorkBuddy 当前出现用户草稿，未清除或覆盖草稿");
       if (!active) { active = `task-new-${sequence}`; sessions.push({ id: active, title: "新任务" }); blankToken = ""; }
       sent.push({ id: active, task: request.task, ...(expert ? { expert } : {}) });
       return { text: "实际回复" };
@@ -114,10 +113,10 @@ test("WorkBuddy 目标消失、身份变化和空白句柄失效均拒绝发送"
   } finally { await f.close(); }
 });
 
-test("WorkBuddy 草稿、待确认与激活期间取消不发送，重载清除远程选择", async () => {
+test("WorkBuddy 待确认与激活期间取消不发送，重载清除远程选择", async () => {
   const f = await fixture();
   try {
-    for (const state of [{ draft: true }, { waiting: true }]) {
+    for (const state of [{ waiting: true }]) {
       f.busy(state);
       await assert.rejects(f.call("switch", { sessionId: "task-old" }), /草稿|确认|选择|忙/);
       await assert.rejects(f.call("new"), /草稿|确认|选择|忙/);
@@ -152,7 +151,7 @@ test("WorkBuddy CLI 明确拒绝管理能力并保留原 run 的会话隔离限�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("WorkBuddy 空白页令牌绑定编辑器，点击或草稿使原令牌失效", async () => {
+test("WorkBuddy 空白页令牌绑定编辑器，草稿不影响令牌但点击使其失效", async () => {
   const client = new WorkbuddyCdpClient() as any;
   assert.equal(typeof client.blankTaskToken, "function");
   let clicked: (() => void) | undefined, draft = "";
@@ -169,8 +168,9 @@ test("WorkBuddy 空白页令牌绑定编辑器，点击或草稿使原令牌失�
   assert.equal(await client.blankTaskToken(), token);
   clicked!();
   assert.notEqual(await client.blankTaskToken(), token);
+  const nextToken = await client.blankTaskToken();
   draft = "用户草稿";
-  assert.equal(await client.blankTaskToken(), undefined);
+  assert.equal(await client.blankTaskToken(), nextToken);
 });
 
 test("WorkBuddy CDP 发送前再次核验空白令牌及编辑器，失效时不输入", async () => {
@@ -213,36 +213,36 @@ test("WorkBuddy 原生任务回复后的身份不符时拒绝结果，自己绑�
   } finally { await f.close(); }
 });
 
-test("WorkBuddy 续聊恢复任务时再次保护列表读取后出现的草稿", async () => {
+test("WorkBuddy 续聊恢复任务时允许列表读取后出现的草稿", async () => {
   const f = await fixture();
   try {
     await f.call("switch", { sessionId: "task-old" });
     f.setActive("task-current");
     const list = f.client.listConversations;
     f.client.listConversations = async () => { const rows = await list(); f.busy({ draft: true }); return rows; };
-    await assert.rejects(f.call("run", { task: "不能覆盖新草稿" }), /草稿/);
-    assert.equal(f.active(), "task-current");
-    assert.equal(f.sent.length, 0);
+    await f.call("run", { task: "替换草稿并续聊" });
+    assert.equal(f.active(), "task-old");
+    assert.deepEqual(f.sent, [{ id: "task-old", task: "替换草稿并续聊" }]);
   } finally { await f.close(); }
 });
 
-test("WorkBuddy 原生任务列表读取后同一任务出现草稿时不覆盖草稿", async () => {
+test("WorkBuddy 同一任务出现草稿时继续发送新消息", async () => {
   const f = await fixture();
   try {
     await f.call("switch", { sessionId: "task-old" });
     const original = f.client.listConversations;
     f.client.listConversations = async () => { const rows = await original(); f.busy({ draft: true }); return rows; };
-    await assert.rejects(f.call("run", { task: "不能覆盖竞态草稿" }), /草稿/);
-    assert.equal(f.sent.length, 0);
+    await f.call("run", { task: "替换竞态草稿" });
+    assert.deepEqual(f.sent, [{ id: "task-old", task: "替换竞态草稿" }]);
   } finally { await f.close(); }
 });
 
-test("WorkBuddy CDP 远程输入原子检查草稿，保留同一任务的后出现草稿", async () => {
+test("WorkBuddy CDP 远程输入替换读取或聚焦期间出现的草稿", async () => {
   for (const point of ["读取消息", "输入框聚焦"] as const) {
     const client = new WorkbuddyCdpClient() as any;
     let draft = "", inputs = 0, sent = 0, keyEvents = 0;
     const editor = {
-      __reactFiberTest: { memoizedProps: { viewConversationId: "native" } },
+      __reactFiberTest: { memoizedProps: { viewConversationId: "native", editor: { string: () => draft, start: () => ({ path: [0, 0], offset: 0 }), end: () => ({ path: [0, 0], offset: draft.length }), select() {}, insertText(value: string) { draft = value; inputs++; } } } },
       get innerText() { return draft; },
       cloneNode: () => ({ textContent: draft, querySelectorAll: () => [] }),
       focus: () => { if (point === "输入框聚焦") draft = "用户刚输入的草稿"; },
@@ -261,19 +261,20 @@ test("WorkBuddy CDP 远程输入原子检查草稿，保留同一任务的后出
     client.waitForConversation = async () => undefined;
     client.waitFor = async () => true;
     client.cdp = async () => { keyEvents++; };
-    await assert.rejects(client.complete({ task: "远程任务", sessionId: "logical" }, undefined, false, "native", undefined, true), /草稿/);
-    assert.equal(draft, "用户刚输入的草稿");
-    assert.equal(inputs, 0);
+    client.waitForReply = async () => ({ text: "完成" });
+    assert.deepEqual(await client.complete({ task: "远程任务", sessionId: "logical" }, undefined, false, "native", undefined, true), { text: "完成" });
+    assert.equal(draft, "远程任务");
+    assert.equal(inputs, 1);
     assert.equal(keyEvents, 0);
-    assert.equal(sent, 0);
+    assert.equal(sent, 1);
   }
 });
 
-test("WorkBuddy CDP 远程输入使用 Slate 原生接口，避免只改占位 DOM", async () => {
+test("WorkBuddy CDP 远程输入通过 Slate 原生接口替换已有正文", async () => {
   const client = new WorkbuddyCdpClient() as any;
-  let text = "", sent = 0;
+  let text = "已有草稿", sent = 0;
   const editor = {
-    __reactFiberTest: { memoizedProps: { viewConversationId: "native" }, return: { memoizedProps: { editor: { string: () => text, end: () => ({ path: [0, 0], offset: 0 }), select() {}, insertText: (value: string) => { text = value; } } } } },
+    __reactFiberTest: { memoizedProps: { viewConversationId: "native" }, return: { memoizedProps: { editor: { string: () => text, start: () => ({ path: [0, 0], offset: 0 }), end: () => ({ path: [0, 0], offset: text.length }), select(range: unknown) { assert.deepEqual(JSON.parse(JSON.stringify(range)), { anchor: { path: [0, 0], offset: 0 }, focus: { path: [0, 0], offset: text.length } }); }, insertText: (value: string) => { text = value; } } } } },
     get innerText() { return text; },
     cloneNode: () => ({ textContent: text, querySelectorAll: () => [] }),
     focus() {},
@@ -299,7 +300,7 @@ test("WorkBuddy CDP 空白任务首轮发送前追加草稿时拒绝提交", asy
     const client = new WorkbuddyCdpClient() as any;
     let text = "", selected: string | null = null, sent = 0;
     const editor = {
-      __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; }, editor: { string: () => text, end: () => ({ path: [0, 0], offset: 0 }), select() {}, insertText: (value: string) => { text = value; } } } },
+      __reactFiberTest: { memoizedProps: { get viewConversationId() { return selected; }, editor: { string: () => text, start: () => ({ path: [0, 0], offset: 0 }), end: () => ({ path: [0, 0], offset: 0 }), select() {}, insertText: (value: string) => { text = value; } } } },
       get innerText() { return text; },
       cloneNode: () => ({ textContent: text, querySelectorAll: () => [] }),
       focus() {},
@@ -368,8 +369,8 @@ test("WorkBuddy CDP 读取待确认选项期间取消后不点击选项", async 
   assert.equal(clicked, 0);
 });
 
-test("WorkBuddy CDP 远程待确认选项保留读取消息后出现的用户草稿", async () => {
-  for (const preserveDraft of [true, false]) {
+test("WorkBuddy CDP 待确认选项不受读取消息后出现的草稿阻拦", async () => {
+  for (const nativeInput of [true, false]) {
     const client = new WorkbuddyCdpClient() as any;
     let draft = "", clicked = 0;
     const interaction = { sessionId: "logical", prompt: "请选择", options: ["同意"] };
@@ -388,15 +389,9 @@ test("WorkBuddy CDP 远程待确认选项保留读取消息后出现的用户草
         querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
       } });
     };
-    const result = client.complete({ task: "1", sessionId: "logical" }, undefined, false, "native", undefined, preserveDraft);
-    if (preserveDraft) {
-      await assert.rejects(result, /草稿/);
-      assert.equal(clicked, 0);
-      assert.equal(client.pendingInteraction, interaction);
-    } else {
-      assert.deepEqual(await result, { text: "已继续" });
-      assert.equal(clicked, 1);
-    }
+    const result = client.complete({ task: "1", sessionId: "logical" }, undefined, false, "native", undefined, nativeInput);
+    assert.deepEqual(await result, { text: "已继续" });
+    assert.equal(clicked, 1);
     assert.equal(draft, "用户刚输入的草稿");
   }
 });

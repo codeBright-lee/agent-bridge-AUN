@@ -17,7 +17,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.46", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.47", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider"], configSchema: "config.schema.json",
 };
@@ -331,7 +331,7 @@ export class WorkbuddyPlugin {
     if (!client?.connected() || !client.conversationId || !client.listConversations || !client.activateConversation || !client.createTask || !client.complete || !client.historyAvailability) throw new Error("WorkBuddy 当前客户端不支持安全任务管理");
     const state = await client.historyAvailability();
     const ownInteraction = bindingId && client.pendingInteractionSessionId?.() === bindingId;
-    if (state.draft || state.generating || state.waiting && !ownInteraction || client.pendingInteractionSessionId?.() && !ownInteraction) throw new Error("WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，未切换或发送任务");
+    if (state.generating || state.waiting && !ownInteraction || client.pendingInteractionSessionId?.() && !ownInteraction) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未切换或发送任务");
     if (state.conversationId !== await client.conversationId()) throw new Error("WorkBuddy 当前任务身份变化，未切换或发送任务");
     return client;
   }
@@ -431,7 +431,7 @@ export class WorkbuddyPlugin {
         await this.releaseStaleAbilityTask();
         if (this.pendingAbilityTask) throw new Error("WorkBuddy 当前空白任务已绑定远程任务，模型请求未接管该首页");
         const availability = await client.historyAvailability?.();
-        if (availability?.waiting || availability?.generating || availability?.draft) throw new Error("WorkBuddy 当前有用户草稿、待确认操作或正在生成回复，模型请求未切换会话");
+        if (availability?.waiting || availability?.generating) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，模型请求未切换会话");
         stage = "连接 WorkBuddy 模型（connect）";
         const previous = { sessionId: this.activeSessionId, conversationId: await client.conversationId?.(), expert: this.activeExpert, expertSession: this.expertSession, valid: this.desktopSessionValid };
         try {
@@ -476,7 +476,7 @@ export class WorkbuddyPlugin {
     });
   }
 
-  private async complete(request: AgentRequest, modelRequest = false, expectedBlankTaskToken?: string, preserveDraft = modelRequest): Promise<AgentResponse> {
+  private async complete(request: AgentRequest, modelRequest = false, expectedBlankTaskToken?: string, nativeInput = modelRequest): Promise<AgentResponse> {
     let stage = "连接 WorkBuddy 桌面";
     try {
       await this.releaseStaleAbilityTask();
@@ -504,7 +504,7 @@ export class WorkbuddyPlugin {
         if (request.sessionId) this.activeExpert = expert;
         this.expertSession = true;
         try {
-          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, preserveDraft);
+          if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, select, false, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput);
           return { text: await this.client.direct(request.task, timeout, select) };
         }
         catch (error) { if (select) this.desktopSessionValid = false; throw error; }
@@ -515,7 +515,7 @@ export class WorkbuddyPlugin {
       if (!request.sessionId) this.expertSession = false;
       if (request.sessionId && this.activeExpert === undefined) this.activeExpert = null;
       try {
-        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, preserveDraft);
+        if (this.client.complete) return await this.client.complete({ ...request, timeoutMs: timeout }, undefined, reset, request.sessionId ? this.activeDesktopConversationId ?? null : undefined, expectedBlankTaskToken, nativeInput);
         return { text: await this.client.direct(request.task, timeout, undefined, reset) };
       }
       catch (error) { if (reset) this.desktopSessionValid = false; throw error; }

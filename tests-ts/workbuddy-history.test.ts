@@ -73,12 +73,13 @@ test("WorkBuddy 原生目录按桌面可见任务列出并去除重复 ID", asyn
   assert.ok(listed.missingReasons.some(reason => /渲染|可见/.test(reason)));
 });
 
-test("WorkBuddy 只切换最近原生目录中的任务并回显最近五条已加载消息", async () => {
+test("WorkBuddy 有草稿仍可切换最近原生目录任务并回显最后五条消息", async () => {
   const turns = Array.from({ length: 7 }, (_, index) => ({ id: `m${index}`, role: index % 2 ? "assistant" : "user", text: `内容${index}`, complete: true }));
   const active: { id: string } = { id: "task-a" };
   const { history } = await fixture({
     conversationId: async () => active.id,
     activateConversation: async (id: string) => { active.id = id; },
+    historyAvailability: async () => ({ conversationId: active.id, waiting: false, draft: true }),
     listConversations: async () => [{ id: "task-a", title: "当前任务" }, { id: "task-old", title: "历史任务" }],
     readHistorySnapshot: async () => ({ conversationId: active.id, messages: turns, missingReasons: [] }),
   } as unknown as Partial<WorkbuddyClient & { readHistorySnapshot(): Promise<Snapshot> }>);
@@ -293,6 +294,22 @@ test("WorkBuddy CDP 原生目录仅读取可见任务，读取 ID、标题和更
     { id: "old", title: "旧任务", updatedAt: rows[1].time },
   ]);
   assert.deepEqual(clicked, []);
+});
+
+test("WorkBuddy 输入正文排除技能标签及零宽占位", async () => {
+  const client = new WorkbuddyCdpClient() as any;
+  for (const body of ["", "真实正文"]) {
+    let tagRemoved = false;
+    const editor = { cloneNode: () => ({
+      get textContent() { return `${tagRemoved ? "" : "Excel 表格处理"}\u200B${body}`; },
+      querySelectorAll: (selector: string) => selector.includes('data-slate-void') ? [{ remove() { tagRemoved = true; } }] : [],
+    }) };
+    client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+      querySelectorAll: () => [],
+      querySelector: (selector: string) => selector.includes('contenteditable') ? editor : null,
+    } });
+    assert.equal((await client.historyAvailability()).draft, Boolean(body));
+  }
 });
 
 test("WorkBuddy 当前页面存在未登记的等待选择时拒绝读取", async () => {

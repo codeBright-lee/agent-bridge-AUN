@@ -64,7 +64,7 @@ test("WorkBuddy 恢复不存在的会话不会收起列表或点击其他任务"
   assert.equal(clicks, 0);
 });
 
-test("WorkBuddy 展开历史列表后重新保护新增草稿，不切换任务", async () => {
+test("WorkBuddy 展开历史列表后新增草稿不阻止切换任务", async () => {
   const client = new WorkbuddyCdpClient() as any;
   let expanded = false;
   let draft = "";
@@ -77,9 +77,9 @@ test("WorkBuddy 展开历史列表后重新保护新增草稿，不切换任务"
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
   } });
   client.waitFor = async () => { draft = "展开期间输入的草稿"; };
-  await assert.rejects(client.activateConversation("saved", true), /用户草稿/);
+  await client.activateConversation("saved", true);
   assert.equal(expanded, true);
-  assert.equal(targetClicks, 0);
+  assert.equal(targetClicks, 1);
   assert.equal(draft, "展开期间输入的草稿");
 });
 
@@ -1284,14 +1284,15 @@ test("workbuddy auto 选择 CLI 时不会创建无关桌面任务", async () => 
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
-test("workbuddy CDP 新建核验新身份或空白首页，拒绝旧任务和残留草稿", async () => {
+test("workbuddy CDP 新建核验新身份或首页，允许输入框已有内容但拒绝旧任务", async () => {
   for (const [initialMessages, clearsMessages, changesIdentity, home, draft, succeeds] of [
     [1, true, true, false, "", true],
     [1, false, true, false, "", false],
     [1, true, false, false, "", false],
     [1, true, false, true, "", true],
     [0, true, false, true, "", true],
-    [1, true, false, true, "未发送草稿", false],
+    [1, true, false, true, "未发送草稿", true],
+    [1, true, true, false, "Excel 表格处理", true],
   ] as const) {
     let messages = initialMessages;
     let conversationId = "old-conversation";
@@ -1314,8 +1315,8 @@ test("workbuddy CDP 新建核验新身份或空白首页，拒绝旧任务和残
     const cleaned: string[] = [];
     evaluator.cleanupTemporaryFiles = async (paths) => { cleaned.push(...paths); };
     if (succeeds) await client.createTask();
-    else await assert.rejects(() => client.createTask(), draft ? /未发送内容.*草稿.*保留/ : /新任务状态校验失败/);
-    assert.equal(clicked, !draft);
+    else await assert.rejects(() => client.createTask(), /新任务状态校验失败/);
+    assert.equal(clicked, true);
     assert.equal(client.pendingInteractionSessionId(), succeeds ? undefined : "old-session");
     assert.deepEqual(cleaned, succeeds ? ["C:/Temp/旧附件.png"] : []);
     assert.deepEqual(evaluator.pendingInteractionCleanup, succeeds ? undefined : ["C:/Temp/旧附件.png"]);
@@ -1929,8 +1930,8 @@ test("WorkBuddy 自动 CDP 模式提供模型能力，模型与用户任务恢�
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("WorkBuddy 用户桌面忙碌或有草稿时模型请求不切换会话", async () => {
-  for (const state of [{ generating: true }, { draft: true }, { waiting: true }]) {
+test("WorkBuddy 用户桌面生成中或待确认时模型请求不切换会话", async () => {
+  for (const state of [{ generating: true }, { waiting: true }]) {
     const calls: string[] = [];
     const plugin = new WorkbuddyPlugin({ client: {
       connect: async () => undefined, close() {}, connected: () => true,
@@ -1948,16 +1949,17 @@ test("WorkBuddy 用户桌面忙碌或有草稿时模型请求不切换会话", a
   }
 });
 
-test("WorkBuddy 模型在点击切换会话前再次保护新增草稿", async () => {
+test("WorkBuddy 模型切换会话允许输入框存在草稿", async () => {
   const client = new WorkbuddyCdpClient() as any;
   let clicks = 0;
   const editor = { cloneNode: () => ({ textContent: "刚输入的草稿", querySelectorAll: () => [] }) };
   client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
     querySelector: (selector: string) => selector.includes("contenteditable") ? editor : null,
-    querySelectorAll: () => [{ matches: () => true, getAttribute: (name: string) => name === "data-conversation-id" ? "model" : null, click() { clicks++; } }],
+    querySelectorAll: (selector: string) => selector === '[data-conversation-id]' ? [{ matches: () => true, getAttribute: (name: string) => name === "data-conversation-id" ? "model" : null, click() { clicks++; } }] : [],
   } });
-  await assert.rejects(client.activateConversation("model", true), /用户草稿|未发送内容/);
-  assert.equal(clicks, 0);
+  client.waitFor = async () => true;
+  await client.activateConversation("model", true);
+  assert.equal(clicks, 1);
 });
 
 test("WorkBuddy 运行中 CDP 消失后重新启动桥接实例，普通连接和页面错误不启动", async (t) => {

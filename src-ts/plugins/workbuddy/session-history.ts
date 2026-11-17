@@ -167,7 +167,6 @@ export class WorkbuddySessionHistoryProvider implements SessionHistoryProvider {
   private busyReason(state: { waiting: boolean; generating?: boolean; draft?: boolean }): string | undefined {
     if (state.waiting) return "WorkBuddy 正在等待用户选择，暂不读取或切换历史会话";
     if (state.generating) return "WorkBuddy 正在生成回复，暂不切换历史会话";
-    if (state.draft) return "WorkBuddy 编辑框有未提交草稿，暂不切换历史会话";
     return undefined;
   }
 
