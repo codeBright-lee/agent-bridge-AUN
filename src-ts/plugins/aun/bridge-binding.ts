@@ -5,6 +5,12 @@ import { isValidAid } from "../../aid-pattern";
 
 export type BridgeBindingState = "created" | "pending" | "applying" | "bound" | "rejected" | "expired" | "failed" | "revoked" | "invalidated";
 export const BRIDGE_SKILL_TEMPLATE_VERSION = "1";
+export const BRIDGE_SKILL_SETUP_GUIDANCE = [
+  "使用当前 Agent 环境已有的原生持久技能接口，保存完整三文件并仅当前 Agent 启用，读回正文和索引或长期导航。若环境是 EvolCore，先在原 Owner 私聊任务中执行 ec skill load ec-skill，参考其模板编写完整正文。",
+  "官方索引方式使用已授权的 ec skill validate <源目录>、ec skill install <源目录>、ec skill enable <技能名> --level agent、ec skill refresh <当前selfAid>，并用 info/load 回读；install 需要 daemonowner 或真实授权的单次管理员任务，不加 --enable，不启用本机级开关。",
+  "也可在文件权限允许时保存至当前 Agent 的 personal/skills/<技能名>/ 并校验回读；该目录不会自动进入技能索引，须在本 Agent 已有 personal/soul/03-duties.md 或 04-working-style.md 保留技能路径导航，保留原内容，并在新会话验证自动读取。",
+  "Bridge 回包可能进入 visitor/readonly 任务，不能继承原 Owner 权限；应由原 Owner 任务读取真实回包继续。主机操作只走已公开、已授权的 Menu 或原生接口；当前 EvolCore 通用 cli/exec 未支持 skill，不杜撰远程命令或由技能自行提权。正式 ec skill 命令可由获准的任务执行，禁止的是权限拒绝后换脚本、改环境变量或直接写受管开关来绕过。无权限或持久登记失败时报告‘Bridge 已授权，本地登记未完成’，不重新绑定。",
+].join("\n\n");
 const lifetime = 600_000;
 const preauthorizedLifetime = 24 * 60 * 60_000;
 // shortcut: 写锁仅覆盖同进程实例，部署为多进程写入时改用跨进程锁。
@@ -343,14 +349,14 @@ export class BridgeBindingStore {
 }
 
 function temporarySkill(invitation: BridgeInvitation, preauthorized: boolean): string {
-  return ["# Bridge 绑定引导", "", "这是短期邀请资料，不要放入长期技能库。通过当前环境的 AUN 接口取得当前管家 AID，核对回包联系人准入；不得自填发送者或关闭全部准入。",
+  return ["# Bridge 绑定操作说明", "", "可把以下内容作为普通文本交给上级管家执行，无需下载或安装本引导。这是短期邀请资料，不要放入长期技能库。通过当前环境的 AUN 接口取得当前管家 AID，核对回包联系人准入；不得自填发送者或关闭全部准入。",
     `预期上级管家 AID：${invitation.expectedCallerAid}。先核对当前已认证 AUN 身份与此 AID 一致，不一致时停止并联系用户，不切换身份或代填其他发送者。`,
     `请向 ${invitation.bridgeAid} 发送加密私聊：/bridge bind ${invitation.invitationId} ${invitation.token} ${invitation.expectedCallerAid}`,
     `邀请截止：${new Date(invitation.expiresAt).toISOString()}。${preauthorized ? "本机已授权此目标管家；认证 bind 会在身份、桌面范围和准入回读通过后直接返回 bound，无需人工允许，不发送或猜测 confirm，不创建定时轮询。" : "这是旧式邀请，仅登记申请；pending 时暂停等待本机用户批准，不发送或猜测 confirm，不创建定时轮询。"}`,
     `传输 ACK 不代表 bound；读取 bridge.binding.result 的真实 status。丢失回包时仅发送一次 /bridge status ${invitation.invitationId} 恢复，失败或 pending 时报告实际状态并暂停，不重新绑定。`,
     "收到 bound 后按回包 nextAction 和自带的三文件 skill 继续本地登记，无需再次请求人工允许。查询 /abhelp 和 /ablist --json，用安装时真实目录填入快照；回包缺材料时才发送 /bridge skill <绑定ID>。",
-    "使用当前 Agent 的原生持久技能接口保存、仅当前 Agent 启用、刷新并读回索引；结束当前上下文后用新会话验证发现，再发送 /bridge ready <绑定ID> <技能名> <模板版本>。",
-    "没有持久技能接口或权限时报告：Bridge 已授权，本地登记未完成；不要重新申请，不通过 shell 或平台 CLI 安装，不写其他 Agent 私有目录。",
+    BRIDGE_SKILL_SETUP_GUIDANCE,
+    "完成持久登记后结束当前上下文，用新会话验证发现与真实桌面调用，再发送 /bridge ready <绑定ID> <技能名> <模板版本>；不写其他 Agent 私有目录。",
     "收到 rejected、expired、revoked、invalidated 立即停止；状态不明不重发桌面任务。完成后删除临时导出或移除邀请凭据。", ""].join("\n\n");
 }
 
@@ -365,8 +371,8 @@ function skillFor(r: BindingRecord): BridgeSkill {
     "发送 /abcall <桌面ID> [--ability <任务能力路径>] <任务正文>，附件随同一条消息发送；等待原话题的桌面最终结果。传输 ACK 不代表业务完成，状态不明或超时先核查原任务，不重发任务，不换桌面或换桥重复执行。",
     "绑定状态使用 /bridge status <邀请ID> 或 <绑定ID>；无需人工允许，不发送或猜测 confirm，不创建定时轮询。旧式邀请 pending 或 failed 时报告实际状态并暂停；rejected、expired、revoked、invalidated 时停止调用。仅 bound 且身份一致才继续本地登记；旧技能存在不能恢复白名单，也不能自行修改 Bridge 配置。",
     "授权包含所列桌面的完整会话历史读取和只读 AID 列表；本流程 Peer 禁止 /abaid create 和 /abaid bind，不创建持续 AUN Ability grant。实际每次执行仍由 Bridge 鉴权。",
-    "持久技能导入只使用当前 Agent 环境已有的管理员授权接口：保存完整三文件目录、仅当前 Agent 启用、刷新索引并读回正文和名称描述。AUN 邀请不给本地文件权限；Bridge 不写入远端私有文件，不通过 shell 或平台 CLI 安装。无接口或保存失败保留“Bridge 已授权，本地登记未完成”，不能重新绑定。",
-    "同名技能的 AID 组合必须一致；身份、绑定编号、模板版本和内容摘要全部一致时可复用。解绑重绑产生新 bindingId 时，先读取旧 connection.json，向同一 bridgeAid 查询旧 bindingId，只有真实确认旧绑定为 revoked 或 invalidated 后才可通过原生接口替换旧材料并刷新索引；旧状态未知、仍有效或身份不同则报告冲突，不覆盖。正文和索引读回成功后结束上下文，在新会话验出发现与真实调用，再发送 /bridge ready <绑定ID> <技能名> <模板版本>；这只记录自报就绪，不扩权、不重做任务。", ""].join("\n\n");
+    BRIDGE_SKILL_SETUP_GUIDANCE,
+    "同名技能的 AID 组合必须一致；身份、绑定编号、模板版本和内容摘要全部一致时可复用。解绑重绑产生新 bindingId 时，先读取旧 connection.json，向同一 bridgeAid 查询旧 bindingId，只有真实确认旧绑定为 revoked 或 invalidated 后才可通过原生接口替换旧材料并刷新索引或长期导航；旧状态未知、仍有效或身份不同则报告冲突，不覆盖。正文与索引或长期导航读回成功后结束上下文，在新会话验出发现与真实调用，再发送 /bridge ready <绑定ID> <技能名> <模板版本>；这只记录自报就绪，不扩权、不重做任务。", ""].join("\n\n");
   const connection = { schemaVersion: 1, bridgeAlias: r.bridgeAlias, bridgeAid: r.bridgeAid, callerAid: r.callerAid, bindingId: r.bindingId, invitationId: r.invitationId, boundAt: r.boundAt,
     transport: "aun.message", templateVersion: BRIDGE_SKILL_TEMPLATE_VERSION, allowedAgents: r.allowedAgents,
     permissions: ["授权桌面任务调用", "授权桌面完整会话历史读取", "只读身份列表"], restrictions: ["禁止创建或改绑身份"],

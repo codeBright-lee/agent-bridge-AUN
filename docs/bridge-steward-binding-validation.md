@@ -11,30 +11,34 @@
 | 位置 | 保存或检查的内容 | 验证方式 |
 | --- | --- | --- |
 | Bridge | 绑定账本中的双端 AID、bindingId、Owner/关联及范围；manager 白名单与联系人准入 | `mab aun pair list --self bridge246.agentid.cn --json` 中当前记录是 `bound`；实际调用再次鉴权 |
-| 管家自己的持久技能库 | `SKILL.md`、`references/connection.json`、`references/catalog.json`；仅当前管家启用，刷新并读回技能索引 | 管家报告实际技能名、保存位置、启用及索引读回结果；新会话须能发现此技能 |
+| 管家自己的持久技能库 | `SKILL.md`、`references/connection.json`、`references/catalog.json`；官方技能仅当前管家启用并刷新索引；私有文件另保存长期路径导航 | 管家报告真实路径与索引或导航读回结果；新会话须能自行发现并读取此技能 |
 | 每次调用时 | 向保存的 Bridge AID 查询 `/abhelp` 和 `/ablist --json`，按当前 `callable` 和声明的能力选桌面 | 真实目录、实际 `/abcall` 发送及桌面终态结果；消息传输 ACK 不能代替桌面完成 |
 
 `connection.json` 保存 Bridge AID、管家 AID、绑定编号及消息模板，后续不需要用户重新提供 AID。`catalog.json` 保存安装时实际查询的桌面名称、状态和声明能力，技能的 description 需包含真实桌面名称与用途，供管家的技能索引发现。每次执行仍查询实时目录，安装快照不能保证桌面未来一直在线或拥有新能力。
 
-Bridge 的 `bound` 回包直接带 `nextAction` 和上述三文件，管家应在同一次技能执行中继续保存、启用、刷新索引。`callerSetupStatus=reported_ready` 只是管家自报；它与我们实际核对的新会话发现和桌面调用结果分开记录。若管家没有本地持久技能接口或权限，必须明确报告“Bridge 已授权，本地登记未完成”，不能靠继续绑定解决，也不能伪造 ready。
+临时绑定输入可以是普通文本，无需先安装一个技能。网页“复制绑定说明文本”包含目标身份、认证命令、期限和完整后续步骤；`mab aun pair create ... --json` 的兼容字段 `temporarySkill` 返回同一段文本。可选下载只是另一种交付方式。长期可复用的 `SKILL.md` 在绑定后才登记，邀请凭据不存入长期技能。
+
+Bridge 的 `bound` 回包直接带 `nextAction` 和上述三文件，管家应继续持久登记。`callerSetupStatus=reported_ready` 只是管家自报；它与我们实际核对的新会话发现和桌面调用结果分开记录。若管家没有本地持久技能接口或权限，必须明确报告“Bridge 已授权，本地登记未完成”，不能靠继续绑定解决，也不能伪造 ready。
 
 ## EvolCore 现有命令与远程登记边界
 
 2026-11-17 已更新并只读核对 EvolCore `c6d1ec31`。内置 `ec-skill` 确有创建模板：`kits/skills/ec-skill/scripts/template/SKILL.md.tmpl`。技能正文及资料安装在本机级 `$EVOLCORE_HOME/skills/<技能名>/`；Agent 级只保存开关和生成的索引，不能把三文件直接塞到 Agent 级目录当作安装成功。
 
-现有本机命令包括 `skill create`、`skill install`、`skill enable --level agent` 和 `skill refresh <当前AID>`；安装时不使用 `--enable`，避免本机级默认启用。创建和安装需要本机管理员权限，Agent 级启用及刷新仍受自身 Owner/admin 权限检查。命令或模板存在，不表示某个托管任务或远程 Menu 已获准使用。
+现有本机命令包括 `skill create`、`skill install`、`skill enable --level agent` 和 `skill refresh <当前AID>`；先加载内置 `ec-skill`，按模板编写完整正文，校验后安装。安装时不使用 `--enable`，避免本机级默认启用。创建和安装需要 daemonowner 或真实授权的单次管理员任务，Agent 级启用及刷新仍受自身 Owner/admin 权限检查。获准任务可执行正式 `ec skill` 命令；禁止的是遭拒后更换脚本、环境或直接写受管开关来绕过。
+
+另一条路径是 Owner 私聊中通过已有文件工具，将完整三文件保存到当前 Agent 的 `personal/skills/<技能名>/`，校验并回读。前提是当前任务确有该路径写权限；普通 Owner 不保证所有 runner 都能写项目外目录。该目录不会自动进入 EC 技能索引，因此还需在本 Agent 已有的 `personal/soul/03-duties.md` 或 `04-working-style.md` 保留技能绝对路径导航，保留原有职责，不保存邀请凭据。新会话必须能依据导航自行读取技能，不能要求用户每次再提供路径。只保存文件、只运行 refresh 或只报告“创建成功”都不满足此项目的下一次自动调用要求。
 
 若由 devproj 远程驱动主机操作，应使用当前认证 AID 发宿主已公开的 `menu.*` 请求，校验标准 `menu.response` 的业务结果。不能改 EvolCore、冒充 Owner、读取管理员凭据、切换脚本入口绕过拒绝，或用 Shell 直接写受管技能目录。Bridge 的白名单只授予 Bridge 调用权，不授予管家所在主机的控制权限。
 
 本轮实际限制：devproj 向本机 Control AID `ec43850.agentid.cn` 发送只读 `menu.action name=cli action=exec args.argv=["skill","where","--json"]`，主机返回 `NOT_ALLOWED`，原因是 `DAEMON_OWNER_REQUIRED`。同时，上述版本的 `parseCliIntent` 没有识别 `skill` 命令，Control 入口也明确不支持 `name=cli`；因此不能把本机命令简单包成 Menu 后宣称远程创建可用，也不能只靠增加权限解决未公开的操作。现有 `/skill` 斜杠命令提供查询和刷新，不提供安装、创建或启用。
 
-devproj 已自动绑定并获取真实目录，长期三文件已在本工程外生成并通过原生模板/安装逻辑的隔离验证；**尚未安装到真实 devproj，也未验证新会话发现**。这是宿主现有远程能力与鉴权的限制，不需要重新绑定。详细过程和证据见 [devproj 技能登记核对](verification/2026-11-17-devproj-skill-registration.md)。
+devproj 已自动绑定并获取真实目录。16:21 由本机现有 ECWeb 管理 Menu 创建真实授权的单次任务，目标 Agent 经正式 `ec skill install/enable/refresh` 已完成三文件安装、仅 Agent 级启用和索引刷新；该单次任务已删除，未把 Agent 全局设为 fullaccess。新建 Owner 话题未提供 Bridge AID、技能名或路径，Agent 已自行命中技能并查询实时目录。桌面执行终态另行核验，不能从索引发现成功推断 WorkBuddy 调用成功。详细过程和证据见 [devproj 技能登记核对](verification/2026-11-17-devproj-skill-registration.md)。
 
 ## 操作绑定及解绑
 
 1. 打开 `.246` 管理网页的 manager 插件行“绑定管家”入口，使用已有管理登录。
 2. 选择 `bridge246.agentid.cn`，填写 `devproj.agentid.cn`，核对桌面范围后点“授权并生成邀请”。新邀请 24 小时有效。
-3. 把下载的临时 `SKILL.md` 交给 devproj 执行。目标认证成功后自动保存准入，无需回 Bridge 再点“允许绑定”。临时邀请不能长期安装；长期技能由 bound 回包交付。
+3. 复制“绑定说明文本”给 devproj 的 Owner 私聊执行一次；也可选择下载。目标认证成功后自动保存准入，无需回 Bridge 再点“允许绑定”。管家随后通过已有权限完成长期技能登记；临时邀请不能长期安装。若 Bridge 回包进入另一条 visitor/readonly 任务，由原 Owner 任务读取真实回包继续，不能让回包继承 Owner 权限。
 4. 需要重复测试时，在对应记录点“解绑”，再用相同 AID 生成新邀请。旧邀请不能恢复，管家须核对旧绑定已撤销后替换同名技能中的旧连接资料。
 
 本机命令共用相同流程，创建与解绑使用已有管理会话：

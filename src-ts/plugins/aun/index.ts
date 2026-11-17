@@ -40,7 +40,7 @@ import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv } from "./thread-c
 import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
-import { BridgeBindingStore, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
+import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -2073,7 +2073,7 @@ export class AunPlugin implements Plugin {
 
   private async bindingResult(record: BridgeBindingRecord): Promise<Record<string, unknown>> {
     const nextAction = record.state === "bound"
-      ? "Bridge 已授权，无需人工允许，不发送或猜测 confirm，不创建定时轮询。使用本回包 skill 的三文件材料继续：通过 AUN 查询 /abhelp 和 /ablist --json，把真实目录保存到安装快照；使用当前 Agent 的原生持久技能接口保存、仅当前 Agent 启用、刷新并读回正文及索引。无接口、权限不足或保存失败时报告‘Bridge 已授权，本地登记未完成’，不能伪造安装成功、改用 shell 安装或重新申请。新会话验证发现与真实调用后，按 connection.json 的 ready 命令报告；ready 只记录自报就绪。解绑重绑遇到同名技能时，按 SKILL.md 核对同一 AID 组合与旧绑定已为 revoked/invalidated 后才替换旧材料。"
+      ? `Bridge 已授权，无需人工允许，不发送或猜测 confirm，不创建定时轮询。使用本回包 skill 的三文件材料继续：通过 AUN 查询 /abhelp 和 /ablist --json，把真实目录保存到安装快照。${BRIDGE_SKILL_SETUP_GUIDANCE} 新会话验证发现与真实调用后，按 connection.json 的 ready 命令报告；ready 只记录自报就绪。解绑重绑遇到同名技能时，按 SKILL.md 核对同一 AID 组合与旧绑定已为 revoked/invalidated 后才替换旧材料。`
       : record.state === "revoked" || record.state === "invalidated"
         ? "绑定已解绑或失效，立即停止旧技能调用；不要恢复白名单。需要重新绑定时，由本机生成新邀请；已有独立手工授权和已进入桌面的任务不受影响。"
         : record.state === "pending" && !record.preauthorized

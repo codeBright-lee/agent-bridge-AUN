@@ -163,6 +163,16 @@ test("邀请可复制 JSON 和下载临时技能，二维码仅使用后台 SVG 
   assert.doesNotMatch(app.html, /https?:\/\/|innerHTML|cdn/i);
 });
 
+test("完整绑定说明可作为普通文本复制，无需下载或安装临时技能", async () => {
+  const app = await ui();
+  assert.match(app.html, /复制绑定说明文本/);
+  await submit(app, caller);
+  assert.equal(app.nodes.get("#bridge-instructions")?.value, "临时引导技能正文");
+  await app.nodes.get("#bridge-copy-instructions")?.onclick?.();
+  assert.deepEqual(app.copies, ["临时引导技能正文"]);
+  assert.match(app.html, /普通文本.*长期技能/);
+});
+
 test("旧邀请确认展示实际身份和权限，批准需人工确认，支持刷新取消邀请和解绑", async () => {
   const app = await ui({ records: [record("pending"), record("bound", { id: "bound", invitationId: "bound" })] });
   const content = app.nodes.get("#bridge-records")!;

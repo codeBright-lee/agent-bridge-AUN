@@ -81,6 +81,20 @@ test("新建邀请必须给出合法管家 AID，无效输入不写账本", () =
   await assert.rejects(readFile(file), { code: "ENOENT" });
 }));
 
+test("绑定引导可直接作为文本执行，原生技能登记区分合法命令与权限绕过", () => temporary(async file => {
+  const store = await BridgeBindingStore.open(file, { now: () => start });
+  const created = await requested(store);
+  const bound = await store.approve(created.pending.invitationId, approval, async () => {});
+  const skill = await store.skill(bound.bindingId!);
+  for (const material of [created.temporarySkill, skill.files["SKILL.md"]]) {
+    for (const phrase of ["ec skill load ec-skill", "ec skill install", "--level agent", "ec skill refresh", "daemonowner", "visitor/readonly", "personal/skills/", "不会自动进入", "cli/exec"]) assert.ok(material.includes(phrase), phrase);
+    assert.doesNotMatch(material, /不通过 shell 或平台 CLI 安装/);
+  }
+  assert.match(created.temporarySkill, /普通文本/);
+  assert.match(created.temporarySkill, /无需.*安装.*引导/);
+  assert.ok(created.temporarySkill.includes(created.command));
+}));
+
 test("预授权只保存显式可信标记，旧邀请不补标记，临时引导不要求第二次批准", () => temporary(async file => {
   const store = await BridgeBindingStore.open(file, { now: () => start });
   const legacy = await store.create(identity);

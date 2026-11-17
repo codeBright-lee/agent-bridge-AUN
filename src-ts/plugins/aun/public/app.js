@@ -220,6 +220,7 @@
     find("#bridge-invitation").hidden = true;
     find("#bridge-json").value = "";
     find("#bridge-command").value = "";
+    find("#bridge-instructions").value = "";
     find("#bridge-qr").removeAttribute("src");
     find("#bridge-qr").hidden = true;
     find("#bridge-temporary").removeAttribute("href");
@@ -242,7 +243,7 @@
       const records = result?.records || [];
       renderRecords(records.map(record => ({ ...record, independentPeer: record.independentPeer || record.bindingState === "pending" && manager.allowedPeers?.includes(record.callerAid) && !records.some(existing => existing.callerAid === record.callerAid && existing.addedPeer) })));
       refreshInvitation();
-      bridgeShow(!managerReady ? "manager 未就绪；请先通过原管理入口配置真实管理来源并恢复服务，再重新生成邀请。" : connectedManagers.length ? "授权并生成邀请后，交给指定管家以自身已认证 AID 执行一次临时技能，自动完成绑定。" : "请先连接本工程身份并关联 manager；只允许选择已连接的 manager 身份。");
+      bridgeShow(!managerReady ? "manager 未就绪；请先通过原管理入口配置真实管理来源并恢复服务，再重新生成邀请。" : connectedManagers.length ? "授权并生成邀请后，复制绑定说明文本交给指定管家以自身已认证 AID 执行，自动完成绑定并继续登记长期技能。" : "请先连接本工程身份并关联 manager；只允许选择已连接的 manager 身份。");
       return true;
     } catch (error) { connectedManagers = []; renderManagerEntries(); find("#bridge-create").disabled = true; bridgeShow(errorMessage(error), true); return false; }
     finally { bridgeLoading = false; }
@@ -274,6 +275,7 @@
         invitation = result.invitation;
         find("#bridge-json").value = JSON.stringify(invitation, null, 2);
         find("#bridge-command").value = result.command;
+        find("#bridge-instructions").value = result.temporarySkill;
         const qr = find("#bridge-qr");
         qr.src = URL.createObjectURL(new Blob([result.qrSvg], { type: "image/svg+xml" })); invitationUrls.push(qr.src); qr.hidden = false;
         const temporary = fileLink("SKILL.md", result.temporarySkill, invitationUrls);
@@ -284,7 +286,7 @@
       } catch (error) { bridgeShow(errorMessage(error), true); }
       finally { bridgeBusy = false; }
     };
-    for (const [button, field] of [["#bridge-copy", "#bridge-json"], ["#bridge-copy-command", "#bridge-command"]]) find(button).onclick = async () => {
+    for (const [button, field] of [["#bridge-copy", "#bridge-json"], ["#bridge-copy-command", "#bridge-command"], ["#bridge-copy-instructions", "#bridge-instructions"]]) find(button).onclick = async () => {
       try {
         if (!invitation || timeValue(invitation.expiresAt) <= Date.now()) throw new Error("邀请已过期或尚未生成，请重新生成。");
         const text = find(field);
