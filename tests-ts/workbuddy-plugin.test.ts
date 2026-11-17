@@ -1342,6 +1342,26 @@ test("workbuddy CDP 新建接受旧任务退回无 ID 落地页及已在落地�
   }
 });
 
+test("WorkBuddy 仅技能标签且无占位提示的首页可以新建，但不接受旧输入组件", async () => {
+  for (const viewConversationId of [null, "old"]) {
+    const editor = {
+      __reactFiberTest: { memoizedProps: { viewConversationId } },
+      querySelector: () => null,
+      cloneNode: () => ({ textContent: "", querySelectorAll: () => [] }),
+    };
+    let clicks = 0;
+    const button = { textContent: "新建任务", getAttribute: () => null, click() { clicks++; } };
+    const client = new WorkbuddyCdpClient({ timeoutMs: 1 }) as any;
+    client.evaluate = async (expression: string) => runInNewContext(expression, { location: { href: "app://workbuddy" }, document: {
+      querySelector: () => editor,
+      querySelectorAll: (selector: string) => selector.includes('button') ? [button] : [],
+    } });
+    if (viewConversationId === null) await client.createTask();
+    else await assert.rejects(client.createTask(), /新任务状态校验失败/);
+    assert.equal(clicks, 1);
+  }
+});
+
 test("workbuddy CDP 新建接受旧版界面清空消息并取消旧任务选中", async () => {
   let selected = true;
   let messages = 1;
