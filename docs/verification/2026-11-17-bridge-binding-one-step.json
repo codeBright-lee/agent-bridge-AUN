@@ -1,0 +1,523 @@
+{
+  "sourceCommit": "93eea4e994dc2063ff666b24424e4bce674d5fd8",
+  "diagnosticCommit": "0dc0718",
+  "local": {
+    "specialTests": 95,
+    "fullTests": 2095,
+    "passed": 2087,
+    "failed": 0,
+    "skipped": 8,
+    "skipReason": "Linux 环境跳过 Windows 专项；.246 单独进行真实 Windows 验收",
+    "buildPackages": true,
+    "aunPreflight": true,
+    "diffCheck": true
+  },
+  "candidate": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.73",
+    "sourceCommit": "93eea4e994dc2063ff666b24424e4bce674d5fd8",
+    "filename": "agent-bridge-aun-1.0.73.tgz",
+    "integrity": "sha512-UonUkwxApLtYXEWhWOj9T7i5LFR0w3sHDtXfEmEfxMUfRZF2oxPUz5PBF028FmMAOgj47LMmZNnwtfYf/yU1tw==",
+    "sha256": "826e0f873eec601fd5fd44c2119b2dc05630e2576c3dc0705534ac06787a6150",
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "e39cd85778f7fb42fe6b078210ca12d408fef8bd7923094e736d69095c47295e"
+      },
+      {
+        "path": "config.schema.json",
+        "sha256": "ec17d5419af4eaa813e6023b80972f549af87eb3fdb894c0fc9f7e3e9980517b"
+      },
+      {
+        "path": "dist/src-ts/agent.js",
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "path": "dist/src-ts/aid-pattern.js",
+        "sha256": "6a648fd9edc2dad48cbeef1db8b160e9da6ea66d4da60c622dd4563805ef26ea"
+      },
+      {
+        "path": "dist/src-ts/attachments.js",
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "path": "dist/src-ts/plugin.js",
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ability-approval-menu.js",
+        "sha256": "6ca210d452881e22ef40a96787c1d7713e8387ee5747a27429c1fcf6e36e932d"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ability-control.js",
+        "sha256": "b403d5725eee24e05a9d9002d502b6cc0a897eade18ce04f7e70a270394dd6e8"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ability-operation-store.js",
+        "sha256": "84344aba1568c7368a994d412d4dbe16987dd5311875496007b565525ef97c03"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ability-operations.js",
+        "sha256": "62d1255d1b31d25abf7f95414fe735847b5a950593f5910e060237300be30a8c"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ability-owner.js",
+        "sha256": "a3babdada6c48ee431187bd75705ac561b294056a26a81b6fdb95413f7cef059"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ability-publication.js",
+        "sha256": "0db3fe5da256e90df3ee9b462fdf2ca8181bc5e0353d8e62b3662b34a69794da"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/agentmd-command.js",
+        "sha256": "ee11bf758cfe1ebb4418293e6b84a07576093c1efdf12761acf2c62376eb4ebc"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/agentmd-menu.js",
+        "sha256": "5c706426b6f80a6b2a7b718582b36da58f99a93f8d69b4df4656354cf3a2fa2d"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/agentmd-natural.js",
+        "sha256": "f3835aa3706b59da406b5fac79329ead6f8c96923d2ce845979cba27f68ba8c6"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/attachments.js",
+        "sha256": "b872a8fc56caf0d793a01132237cd4726ec1228bc3d49862f3107e7d28963ca5"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/bridge-binding.js",
+        "sha256": "59bc87c00346393ff9d68535f0d7f833a1d3b1e1df029fa1cd7b328ac366656b"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/certs/root.crt",
+        "sha256": "ccb4b2778c35a2628658602ad5a12016bb0a3ce6903458480f43d38dd378a910"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/directory.js",
+        "sha256": "3fd152cef5d3748cd43a3c5dd5a8092dafbec080d116a1a7b236b704f9381ebf"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/evolcore.js",
+        "sha256": "211b5020cfdb2312d79fe00e61f65cdbc338466105285ba62280aa7d2cae21e8"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/fs-commands.js",
+        "sha256": "3ccd9103379b492b3d6cd75245a52fd3f52c84ae2cffb680738602d0186cb96b"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/fs-transfer.js",
+        "sha256": "c57559cd1834170baa69bf7b622953d902e6abc483a698e0ec3b021e5320e545"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/fs.js",
+        "sha256": "d730e2b11b06d4bd5c04ac938041538712a4c77bd8b777dfd927694aad117b01"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/index.js",
+        "sha256": "cee87530e776adde5e52c3632c74bda76efa9ee7efd3c91ce68baded3a2cf318"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/menu.js",
+        "sha256": "091d7a3ad5516f0754a59d620a5ab5a68d7ea94ceea8d104277bdc0313cb5317"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/messages.js",
+        "sha256": "d03362e36153f2ffba0f4e9dacee4219e76c3167ec28cad09ad27ede3f2f799c"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/owned-profiles.js",
+        "sha256": "19f2ec3f31de5d370f80b56591efc2f175602e2060d2e3ad2dc21edc9cd14981"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/owner-directory.js",
+        "sha256": "536e26db35c25064cb5ccf810d44e0699e4f543a2656acb31f6b93f81cb2f7b8"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/ownership.js",
+        "sha256": "3442c863b64559dc85f9982a45873320d8ac013b0a56602e800df69ca6471a99"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/peer-messaging.js",
+        "sha256": "d07ad9f118daf4a9045f25769f74ef7ed166662a1a174c1ee1f2d57bad3c6073"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/public/app.js",
+        "sha256": "0ecbce0863e424edf5362db2388af0bdf00def8ada0f5d6219311a51dcf9b6d7"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/public/index.html",
+        "sha256": "de4ffa2e9e23256c22ab047e649b31e8e2235d6d78935df992188bdd1a63ccf5"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/public/style.css",
+        "sha256": "a2a77f883afb0ad3fef3078601d47e1ea3708f7c6055cf1b959332856017ca26"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/runtime-menu.js",
+        "sha256": "dd212da290c2a21126d4d941f37704c63e64a6fbf36da8148cc5805a375432d5"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/sdk-loader.js",
+        "sha256": "8f88bf1ba368c5623b7b6f849d1744c226fe79f92b8eea497a8874df017781d3"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/thread-commands.js",
+        "sha256": "fc018377b30eed5ca474f8e3ae3842b98d2742feb4712bac78f406512ccf95c7"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/thread-menu.js",
+        "sha256": "be614fc22fd20b04ea1009048ab2abe7c143a879829a4ede80ad115b47df50d7"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/thread-runtime.js",
+        "sha256": "b622d484d078dfe65c4b525520501d79eef143a50801d8750c587a8d78522bc8"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/thread-service.js",
+        "sha256": "ff6f710c2156decab9303c71b56be277e31efac411d4b8df7b09201a7e4e5b5e"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/thread-store.js",
+        "sha256": "4a15c2deac2eb58dde8a3113980d953a845a06cd316128f9e618f39614bd427c"
+      },
+      {
+        "path": "dist/src-ts/plugins/aun/thread-types.js",
+        "sha256": "ea24d164fd89d3f28a7dbf0efff223317bb3e8325c47391f8c1c8474d67b0382"
+      },
+      {
+        "path": "package.json",
+        "sha256": "40e02f46c70c3eaf148a8d99ff4e764855f05d390794e0906f002564db08ab8c"
+      },
+      {
+        "path": "plugin.json",
+        "sha256": "f60835dfdb1a32f42406ec0868e830a764c29017196353a9fe793e84d931dc1a"
+      }
+    ],
+    "isolatedInstallLoaded": true,
+    "npmPublished": false
+  },
+  "stage": {
+    "ok": true,
+    "sourceCommit": "93eea4e994dc2063ff666b24424e4bce674d5fd8",
+    "version": "1.0.73",
+    "integrity": "sha512-UonUkwxApLtYXEWhWOj9T7i5LFR0w3sHDtXfEmEfxMUfRZF2oxPUz5PBF028FmMAOgj47LMmZNnwtfYf/yU1tw==",
+    "verifiedFiles": 43,
+    "modules": "C:\\Users\\molian\\mab-one-step-binding-20261117-93eea4e\\stage\\node_modules",
+    "onlineVersion": "1.0.72",
+    "chromeAvailable": false
+  },
+  "initialRealAttempt": {
+    "sourceCommit": "93eea4e994dc2063ff666b24424e4bce674d5fd8",
+    "bridge": "sdk31-246-100932.agentid.cn",
+    "caller": "209530905.agentid.cn",
+    "startedAt": "2026-11-17T07:17:47.451Z",
+    "checks": [
+      "未绑定的真实调用端请求被拒绝，管理插件和两桌面入口次数均未增加",
+      "本机指定AID生成预授权邀请，目标真实加密bind直接bound并取得三文件技能，无人工批准",
+      "首次绑定后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次"
+    ],
+    "taskEvidence": [
+      {
+        "phase": "首次绑定后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "elapsedMs": 14475
+      }
+    ],
+    "daemonPids": [
+      24676
+    ],
+    "callerNativeSkill": {
+      "verified": false,
+      "reason": "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready"
+    },
+    "owner": {
+      "aid": "209530905.agentid.cn",
+      "consensus": true,
+      "cached": false
+    },
+    "bindingId": "2f3958b5-7d35-415c-ba96-374bcf03f6b9",
+    "catalog": [
+      {
+        "id": "dsh",
+        "displayName": "DeepSeek Harness",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      },
+      {
+        "id": "workbuddy",
+        "displayName": "WorkBuddy",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      }
+    ],
+    "lastStep": "首次绑定后：准备调用 dsh",
+    "ok": false,
+    "error": {
+      "code": "ERR_ASSERTION",
+      "message": "WorkBuddy 桌面仍忙碌\n\ntrue !== false\n"
+    },
+    "desktopRestored": true,
+    "onlineHealthy": true,
+    "finishedAt": "2026-11-17T07:18:20.803Z"
+  },
+  "real": {
+    "sourceCommit": "93eea4e994dc2063ff666b24424e4bce674d5fd8",
+    "bridge": "sdk31-246-100932.agentid.cn",
+    "caller": "209530905.agentid.cn",
+    "startedAt": "2026-11-17T07:20:57.513Z",
+    "checks": [
+      "未绑定的真实调用端请求被拒绝，管理插件和两桌面入口次数均未增加",
+      "本机指定AID生成预授权邀请，目标真实加密bind直接bound并取得三文件技能，无人工批准",
+      "首次绑定后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "首次绑定后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "AUN重载后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "真实AUN插件重载后绑定及真实目录可用",
+      "daemon进程重启后：dsh真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "隔离daemon进程真实退出并以同一state重启，绑定和目录恢复",
+      "撤销后真实加密状态回包bindingState=revoked，新任务不进入管理插件及桌面",
+      "同AID解绑重新绑定后：workbuddy真实桌面经加密AUN返回本轮校验串，管理和桌面入口各增加一次",
+      "同一AID解绑后新邀请自动绑定；旧邀请保持revoked；新绑定实际桌面调用通过"
+    ],
+    "taskEvidence": [
+      {
+        "phase": "首次绑定后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "elapsedMs": 11971
+      },
+      {
+        "phase": "首次绑定后",
+        "desktop": "dsh",
+        "markerMatched": true,
+        "before": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 4,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "elapsedMs": 5654
+      },
+      {
+        "phase": "AUN重载后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 5,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "after": {
+          "manager": 6,
+          "workbuddy": 2,
+          "dsh": 1
+        },
+        "elapsedMs": 11473
+      },
+      {
+        "phase": "daemon进程重启后",
+        "desktop": "dsh",
+        "markerMatched": true,
+        "before": {
+          "manager": 1,
+          "workbuddy": 0,
+          "dsh": 0
+        },
+        "after": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 1
+        },
+        "elapsedMs": 4887
+      },
+      {
+        "phase": "同AID解绑重新绑定后",
+        "desktop": "workbuddy",
+        "markerMatched": true,
+        "before": {
+          "manager": 2,
+          "workbuddy": 0,
+          "dsh": 1
+        },
+        "after": {
+          "manager": 3,
+          "workbuddy": 1,
+          "dsh": 1
+        },
+        "elapsedMs": 10809
+      }
+    ],
+    "daemonPids": [
+      20336,
+      12480
+    ],
+    "callerNativeSkill": {
+      "verified": false,
+      "reason": "未调用或伪造调用端原生持久 skill 登记接口，未发送 /bridge ready"
+    },
+    "owner": {
+      "aid": "209530905.agentid.cn",
+      "consensus": true,
+      "cached": false
+    },
+    "bindingId": "ccaa1055-8d02-4984-a0f1-659d6ee66f17",
+    "catalog": [
+      {
+        "id": "dsh",
+        "displayName": "DeepSeek Harness",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      },
+      {
+        "id": "workbuddy",
+        "displayName": "WorkBuddy",
+        "status": "ready",
+        "callable": true,
+        "abilityStatus": "known"
+      }
+    ],
+    "lastStep": "同AID解绑重新绑定后：准备调用 workbuddy",
+    "ok": true,
+    "desktopRestored": true,
+    "onlineHealthy": true,
+    "finishedAt": "2026-11-17T07:22:16.942Z"
+  },
+  "deployment": {
+    "ok": true,
+    "sourceCommit": "93eea4e994dc2063ff666b24424e4bce674d5fd8",
+    "previousVersion": "1.0.72",
+    "version": "1.0.73",
+    "integrity": "sha512-UonUkwxApLtYXEWhWOj9T7i5LFR0w3sHDtXfEmEfxMUfRZF2oxPUz5PBF028FmMAOgj47LMmZNnwtfYf/yU1tw==",
+    "startedAt": "2026-11-17T07:23:22.560Z",
+    "beforeLedgerHash": "401451c506e9919a18d032d78f37d2bbb03ace6c000d01a0ca32b36c62d546cf",
+    "beforeManagerHash": "17e58b418fc54c66bf322dfdedb7e3b4a1e31e83948105c513fc9e46459020ba",
+    "backup": "C:\\Users\\molian\\mab-one-step-binding-20261117-93eea4e\\backup\\npm\\agent-bridge-aun",
+    "health": "ready",
+    "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun",
+    "verifiedFiles": 43,
+    "managerUnchanged": true,
+    "existingLedgerUnchanged": true,
+    "finishedAt": "2026-11-17T07:23:37.847Z"
+  },
+  "cli": {
+    "ok": true,
+    "version": "1.0.73",
+    "checks": [
+      "实际 mab 动态帮助包含 --caller 并移除别名",
+      "缺 --caller 的 CLI 创建失败",
+      "CLI 创建24小时预授权材料且目标尚未认证",
+      "CLI list 回读 created 状态",
+      "使用已配对管理会话经 CLI 拒绝测试邀请"
+    ],
+    "startedAt": "2026-11-17T07:24:56.519Z",
+    "invitationId": "809d42f8-effa-4a8c-b0b6-10c4d9213a6e",
+    "finishedAt": "2026-11-17T07:24:58.161Z"
+  },
+  "browser": {
+    "startedAt": "2026-11-17T07:26:25.054Z",
+    "checks": [
+      "使用既有配置码完成真实浏览器管理登录",
+      "必填上级管家 AID 替换别名输入",
+      "空 AID 显示中文错误且未创建邀请",
+      "页面请求生成限定目标 AID 的真实邀请",
+      "确定目标 AID 的复制命令和二维码渲染成功",
+      "实际下载 SKILL.md，正文包含目标 AID 和身份核对",
+      "填写目标已经预授权，但尚未认证或保存实际准入",
+      "在已登录页面取消本轮测试邀请，尚未认证执行，不授予实际准入"
+    ],
+    "ok": true,
+    "browser": "Chrome/155.0.8059.84",
+    "initialBridge": {
+      "self": "",
+      "status": ""
+    },
+    "invitationId": "ba93b404-627d-4339-aafb-c5900c570503",
+    "finishedAt": "2026-11-17T07:26:36.170Z"
+  },
+  "browserUnbind": {
+    "startedAt": "2026-11-17T07:28:31.751Z",
+    "checks": [
+      "使用既有配置码完成真实浏览器管理登录",
+      "必填上级管家 AID 替换别名输入",
+      "空 AID 显示中文错误且未创建邀请",
+      "页面请求生成限定目标 AID 的真实邀请",
+      "确定目标 AID 的复制命令和二维码渲染成功",
+      "实际下载 SKILL.md，正文包含目标 AID 和身份核对",
+      "填写目标已经预授权，但尚未认证或保存实际准入",
+      "真实指定AID认证bind直接bound并收到下一步与三文件，无额外批准",
+      "已绑定卡片无允许绑定，真实点击解绑并回读已解绑，同AID可重新邀请"
+    ],
+    "ok": true,
+    "browser": "Chrome/155.0.8059.84",
+    "initialBridge": {
+      "self": "",
+      "status": ""
+    },
+    "invitationId": "2e021c6f-d54b-4793-ab07-4d73b4ce32b1",
+    "bindingId": "cbc1b276-90d7-4f47-82f2-458b89b798ea",
+    "finishedAt": "2026-11-17T07:28:48.028Z"
+  },
+  "final": {
+    "ok": true,
+    "checkedAt": "2026-11-17T07:33:01.960Z",
+    "version": "1.0.73",
+    "status": "ready",
+    "verifiedFiles": 43,
+    "managerUnchanged": true,
+    "originalDevproj": {
+      "state": "expired",
+      "bindingId": null
+    },
+    "newDevproj": {
+      "invitationId": "f257a615-b96c-4454-8b38-f96e53e8037d",
+      "state": "created",
+      "expectedCallerAid": "devproj.agentid.cn",
+      "authenticated": false,
+      "expiresAt": 1794987111059
+    },
+    "browserBinding": {
+      "state": "revoked",
+      "callerAid": "209530905.agentid.cn"
+    }
+  },
+  "newDevprojInvitation": {
+    "invitationId": "f257a615-b96c-4454-8b38-f96e53e8037d",
+    "state": "created",
+    "expectedCallerAid": "devproj.agentid.cn",
+    "expiresAt": 1794987111059,
+    "createdAt": 1794900711059,
+    "skillPath": "/home/lihui/.codex/artifacts/bridge-binding/f257a615-b96c-4454-8b38-f96e53e8037d/SKILL.md",
+    "authenticated": false
+  },
+  "npmPublished": false,
+  "otherHostsUpgraded": false,
+  "scope": "仅绑定或解绑 Bridge AID 与上级管家 AID，不修改 WorkBuddy/DSH 的身份关联",
+  "callerNativeSkillVerified": false
+}
