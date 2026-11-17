@@ -34,7 +34,7 @@ async function main() {
   const online = "http://127.0.0.1:26107";
   const onlineBindings = await http(online, "GET", "/api/plugins/aun/identities");
   const onlinePlugins = (await http(online, "GET", "/api/plugins")).plugins;
-  const desktopIds = DESKTOP_AGENT_IDS.filter(id => onlinePlugins.some(item => item.id === id));
+  const desktopIds = ["qwenwork", "dsh"].filter(id => onlinePlugins.some(item => item.id === id));
   const aunPath = join(homedir(), ".evolcore");
   for (const id of ["aun", "manager", ...desktopIds]) {
     const directory = join(runRoot, "plugins", id);
@@ -66,7 +66,6 @@ async function main() {
   assert.ok(loaded.ok && loaded.data, "验收 Owner 私钥不可用");
   owner = new sdk.AUNClient(loaded.data.aid);
   let request;
-  subscription = owner.on("ownership.request", value => { if (value.operation === "bind" && value.owner_aid === ownerAid && value.sub_aid?.startsWith("bridge-") && value.requester_aid === value.sub_aid) request = value; });
   for (const event of ["message.received", "message.recalled", "message.batch"]) owner.on(event, () => {});
   const requests = [];
   subscription = owner.on("ownership.request", value => { if (value.owner_aid === ownerAid && value.operation === "bind" && value.requester_aid === value.sub_aid) requests.push(value); });
@@ -105,7 +104,7 @@ async function main() {
   report.checks.push("检测到的办公 AI 均以 Bridge 为 Owner，自动批准并关联回读通过");
   report.state = state;
   report.desktopCalls = [];
-  for (const id of ["workbuddy", "qwenwork"]) {
+  for (const id of ["qwenwork", "dsh"]) {
     if (!state.agents[id]) continue;
     const marker = `安装验证-${id}-${randomUUID()}`;
     const response = await http(base, "POST", `/api/agents/${id}/v1/chat/completions`, { model: id, messages: [{ role: "user", content: `不要调用工具、文件或联网，只回复：${marker}` }] });
@@ -119,7 +118,7 @@ async function main() {
 main().then(() => { report.ok = true; }).catch(error => { report.ok = false; report.error = error.stack; process.exitCode = 1; }).finally(async () => {
   if (processChild && processChild.exitCode === null) processChild.kill();
   subscription?.unsubscribe(); await owner?.close().catch(() => {}); await store?.close();
-  if (manager) for (const id of ["aun", "manager", ...DESKTOP_AGENT_IDS]) if (manager.get(id)?.instance) await manager.stop(id, "reload").catch(() => {});
+  if (manager) for (const id of ["aun", "manager", "qwenwork", "dsh"]) if (manager.get(id)?.instance) await manager.stop(id, "reload").catch(() => {});
   await server?.stop(); await manager?.logs.flush();
   await fs.writeFile(join(runRoot, "result.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
