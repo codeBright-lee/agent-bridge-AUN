@@ -37,9 +37,13 @@ async function main() {
   const meta = JSON.parse(await fs.readFile(path.join(candidate, 'package.json'), 'utf8'));
   assert.match(meta.version, /-test\./, '必须使用 test 候选包');
   const before = await processes();
-  assert.equal(before.filter(p => p.cdp).length, 0, '发现现存 WorkBuddy CDP，停止测试以保护其它现场');
-  const executable = before.find(p => p.root)?.path;
-  assert.ok(executable, '需先找到本机安装的 WorkBuddy');
+  const installedExecutable = before.find(p => p.root)?.path;
+  assert.ok(installedExecutable, '需先找到本机安装的 WorkBuddy');
+  const desktopCopy = path.join(root, 'desktop-copy');
+  await fs.cp(path.dirname(installedExecutable), desktopCopy, { recursive: true });
+  const executable = path.join(desktopCopy, path.basename(installedExecutable));
+  const isTestDesktop = process => process.path?.toLowerCase() === executable.toLowerCase();
+  assert.equal(before.filter(isTestDesktop).length, 0, '测试目录已有桌面进程，请先核对归属');
   const plugins = path.join(root, 'test-plugins');
   const state = path.join(root, 'isolated-state');
   await fs.mkdir(plugins, { recursive: true });
@@ -88,7 +92,7 @@ async function main() {
 
     await api('/api/plugins/workbuddy/start', 'POST');
     assert.equal((await status()).find(p => p.id === 'workbuddy').status, 'ready');
-    const owned = (await preserved()).filter(p => p.cdp && !before.some(old => old.pid === p.pid));
+    const owned = (await preserved()).filter(p => p.cdp && isTestDesktop(p));
     assert.ok(owned.length, '显式启动没有创建隔离 CDP 桌面');
     await api('/api/plugins/workbuddy/reload', 'POST');
     assert.equal((await status()).find(p => p.id === 'workbuddy').status, 'ready');
@@ -98,7 +102,7 @@ async function main() {
     result.steps.push({ name: '显式启动、重载、停止后退出托管 exe', pids: owned.map(p => p.pid), ok: true });
     await sleep(3000);
     assert.equal((await status()).find(p => p.id === 'workbuddy').status, 'disabled');
-    assert.equal((await preserved()).filter(p => p.cdp).length, 0);
+    assert.equal((await preserved()).filter(isTestDesktop).length, 0);
     result.steps.push({ name: '停止后未自行恢复且原有用户进程保留', ok: true });
     result.ok = true;
   } catch (error) {
