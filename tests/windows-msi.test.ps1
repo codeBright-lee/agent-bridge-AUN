@@ -57,7 +57,7 @@ function Invoke-TestMsiUi {
     param([string]$Msi, [string]$Step, [string[]]$Controls, [int]$ExpectedExit = 0)
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     if (-not ('MsiTestNative' -as [type])) {
-        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MsiTestNative { [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); }'
+        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MsiTestNative { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); }'
     }
     $process = Start-Process msiexec.exe -ArgumentList "/i `"$Msi`" /qf /norestart /l*v `"$(Join-Path $root ($Step + '.log'))`"" -PassThru
     foreach ($name in $Controls) {
@@ -77,7 +77,8 @@ function Invoke-TestMsiUi {
         # 老版 Windows 的 MSI 控件未必公开 UIA 操作模式，使用原生按钮消息点击。
         $handle = [intptr]$control.Current.NativeWindowHandle
         if ($handle -eq [intptr]::Zero) { throw "MSI 控件没有窗口句柄：$name" }
-        [void][MsiTestNative]::SendMessage($handle, 0x00F5, [intptr]::Zero, [intptr]::Zero)
+        [void][MsiTestNative]::PostMessage($handle, 0x0201, [intptr]1, [intptr]0x000A000A)
+        [void][MsiTestNative]::PostMessage($handle, 0x0202, [intptr]::Zero, [intptr]0x000A000A)
     }
     if (-not $process.WaitForExit(45000)) { throw "MSI 界面未退出：$Step" }
     if ($process.ExitCode -ne $ExpectedExit) { throw "MSI 界面 $Step 退出码：$($process.ExitCode)" }
