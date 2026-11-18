@@ -107,6 +107,7 @@ async function invoke(path, params, invocation = {}) {
 }
 
 async function createConversation(label) {
+  await waitDesktopIdle();
   const marker = `NATIVE_${label}_${randomUUID().replaceAll("-", "")}`;
   const selection = await invoke("agent/task/new", {});
   fail(typeof selection?.sessionId === "string" && selection.sessionId, "真实 new 未返回会话句柄");
@@ -121,6 +122,7 @@ async function createConversation(label) {
 }
 
 async function chat(target, conversation, label) {
+  await waitDesktopIdle();
   const text = "这是隔离纯文本续聊测试。不要调用任何工具，不读写用户文件，不访问网络。请只回复本会话第一轮要求记住的测试口令。";
   const start = active.observed.length;
   const response = waitFor(raw => raw.payload?.type === "text" && raw.payload.thread_id === target, "投影话题加密回复");
@@ -144,6 +146,29 @@ async function chat(target, conversation, label) {
     active.result.continuations.push({ label, threadHash: hash(target), nativeIdHash: hash(conversation.nativeId), promptHash: hash(text),
       outputHash: hash(raw.payload.text), backendOutputHash: calls[1].textHash, encrypted: true, threadMatched: true, nativeIdMatched: true });
   } finally { response.cancel(); }
+}
+
+async function waitDesktopIdle() {
+  if (active.id !== "workbuddy") return;
+  // 验收观察已安装客户端的只读状态，模拟用户等桌面完成后再切换，不给候选增加重试。
+  const client = active.backend.client;
+  fail(typeof client?.historyAvailability === "function", "缺少桌面只读空闲状态，停止验收");
+  const deadline = Date.now() + 30000;
+  let stableSince, polls = 0;
+  while (Date.now() < deadline) {
+    const state = await client.historyAvailability();
+    fail(!state.waiting, "桌面存在待确认操作，不允许自动处理");
+    polls++;
+    if (state.generating) stableSince = undefined;
+    else if (stableSince === undefined) stableSince = Date.now();
+    else if (Date.now() - stableSince >= 500) {
+      active.result.idleChecks = (active.result.idleChecks ?? 0) + 1;
+      active.result.idlePolls = (active.result.idlePolls ?? 0) + polls;
+      return;
+    }
+    await new Promise(accept => setTimeout(accept, 200));
+  }
+  throw new Error("等待桌面完成超时，未切换或重发任务");
 }
 
 async function startCandidate(aunPath) {
