@@ -153,14 +153,18 @@ test("AUN 页面保留通道设置与重载，轮询保留输入且手动刷新�
 });
 
 
-test("AUN 页面保留 EvolCore 身份展示但不提供关联入口", async () => {
+test("AUN 页面首次加载和刷新仅显示本工程身份，隐藏 EvolCore 身份", async () => {
   const aid = "external.agentid.cn";
-  const app = await ui(undefined, [aid]);
-  const row = app.elements.get("#identities")!.children.find(row => row.textContent.includes(aid))!;
-  assert.ok(row);
-  assert.equal(row.querySelectorAll("select").length, 0);
-  assert.match(row.textContent, /EvolCore.*不能关联/);
-  assert.equal(app.elements.get("#identities")!.querySelectorAll("select").length, 2);
+  const app = await ui(undefined, [aid, providerAid]);
+  for (const refresh of [undefined, app.elements.get("#refresh")!.onclick, app.poll]) {
+    await refresh?.();
+    await tick();
+    const list = app.elements.get("#identities")!;
+    assert.doesNotMatch(list.textContent, /external\.agentid\.cn|EvolCore/);
+    assert.deepEqual(list.children.map(row => row.children[0].textContent), [providerAid, unboundAid]);
+    assert.equal(list.querySelectorAll("select").length, 2);
+    assert.equal(app.elements.get("#status")!.textContent, "2 个已连接 AID");
+  }
 });
 
 
