@@ -3,6 +3,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
 import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
+import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 
 export interface AgentAbility {
   id: string;
@@ -83,6 +84,10 @@ export interface PluginHttpRegistry {
 }
 export interface PluginContext {
   readonly dataDir: string;
+  /** 宿主停止插件启动时触发；插件应将其传给可取消的初始化操作。 */
+  readonly signal?: AbortSignal;
+  /** 宿主跨插件重载保留实际启动的进程归属，不接管用户已有进程。 */
+  readonly registerDesktopProcess?: (process: ManagedDesktopProcess) => void;
   readonly logger: PluginLogger;
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;

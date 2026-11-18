@@ -1302,6 +1302,7 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
     return [];
   });
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
+  const terminateOwned = mock.method(desktopLaunch, "terminateOwnedProcess", async () => undefined);
   const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
     assert.equal(args[0], undefined, "不得接管人工进程");
     restarted = true; connected = true;
@@ -1327,6 +1328,7 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
     await plugin.deactivate();
     restart.mock.restore();
     terminate.mock.restore();
+    terminateOwned.mock.restore();
     prepare.mock.restore();
     connect.mock.restore();
     connectionState.mock.restore();

@@ -33,6 +33,8 @@ type DshPluginContext = {
   logger?: { info?(message: string, fields?: Record<string, unknown>): void; error?(message: string): void };
   http?: PluginContext["http"];
   runtime?: PluginContext["runtime"];
+  signal?: AbortSignal;
+  registerDesktopProcess?: PluginContext["registerDesktopProcess"];
 };
 
 export class DshPlugin {
@@ -151,13 +153,14 @@ export class DshPlugin {
     this.recoveryTimer = undefined;
     this.status = "failed";
     this.message = "插件正在停止";
+    if (_reason !== "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     await this.queue;
     if (this.recovery) await this.recovery.catch(() => undefined);
     for (const dispose of this.unregister.splice(0)) dispose();
     await this.adapter?.close();
     this.adapter = undefined;
     this.client?.close();
-    if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    if (_reason === "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     this.ownedProcess = undefined;
     this.client = undefined;
     this.agent = undefined;
@@ -365,7 +368,7 @@ export class DshPlugin {
       await rename(`${path}.tmp`, path);
     }
     this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port });
-    await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });
+    await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, undefined, this.context?.signal);
   }
 
 }

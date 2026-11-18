@@ -79,7 +79,7 @@ export class ChatgptPlugin {
     };
   }
 
-  async activate(context: Pick<PluginContext, "config" | "logger"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
+  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     const config = context.config;
@@ -137,7 +137,7 @@ export class ChatgptPlugin {
         if (!desktopExecutable) throw first;
         activePort = await prepareDesktopPort(desktopExecutable, activePort);
         this.client!.setPort?.(activePort);
-        await restartOwnedAndWait(this.ownedProcess, desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
+        await restartOwnedAndWait(this.ownedProcess, desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, context.signal);
       }
       if (desktopExecutable) await terminateWindowsDesktop(desktopExecutable, activePort);
     };
@@ -154,7 +154,7 @@ export class ChatgptPlugin {
         try {
           activePort = await prepareDesktopPort(desktopExecutable, activePort);
           this.client.setPort?.(activePort);
-          await launchManagedAndWait(desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; });
+          await launchManagedAndWait(desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, undefined, context.signal);
           this.failure = undefined;
           connected = true;
         } catch (launchError) { connectionError = launchError; }
@@ -169,12 +169,13 @@ export class ChatgptPlugin {
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {
+    if (_reason !== "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     await this.queue;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     await this.store?.drain();
     this.client?.close();
-    if (!options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
+    if (_reason === "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     this.ownedProcess = undefined;
     this.reconnect = undefined;
     this.client = undefined;

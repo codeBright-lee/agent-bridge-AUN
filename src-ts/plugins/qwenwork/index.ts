@@ -9,7 +9,7 @@ import type { ModelProviderRequest, PluginAbilityInvocation, PluginDeactivateOpt
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, terminateWindowsDesktop } from "../desktop-launch";
+import { findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { createQwenworkAbilities } from "./ability";
@@ -48,6 +48,8 @@ export interface PluginHttpRoute {
 export interface PluginHttpRegistry { register(route: PluginHttpRoute): (() => void) | void }
 export interface PluginContext {
   dataDir: string;
+  signal?: AbortSignal;
+  registerDesktopProcess?: import("../../plugin").PluginContext["registerDesktopProcess"];
   config: Readonly<Record<string, unknown>>;
   logger?: PluginLogger;
   http?: PluginHttpRegistry;
@@ -138,6 +140,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
   private taskCount = 0;
   private stopped = true;
   private readonly modelSessions = new Map<string, string>();
+  private ownedProcess?: ManagedDesktopProcess;
   private modelSessionsPath?: string;
   private pendingAbilityTask?: { sessionId: string; token: string };
 
@@ -236,7 +239,11 @@ export class QwenworkPlugin implements QwenworkPluginContract {
 
   async deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void> {
     const reloadDesktop = !options?.preserveDesktop && reason === "reload" && Boolean(this.client) && !this.relayTarget;
-    await this.cleanup();
+    if (reason !== "reload" && !options?.preserveDesktop) {
+      await terminateOwnedProcess(this.ownedProcess);
+      this.ownedProcess = undefined;
+    }
+    await this.cleanup(Boolean(options?.preserveDesktop));
     if (reloadDesktop) {
       if (this.restartDesktopHook) await this.restartDesktopHook();
       else if (!this.injectedClient && process.platform === "win32") await this.restartDesktopProcess();
@@ -476,7 +483,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     }
   }
 
-  private async cleanup(): Promise<void> {
+  private async cleanup(preserveDesktop = false): Promise<void> {
     if (this.healthTimer) clearInterval(this.healthTimer);
     this.healthTimer = undefined;
     this.state = "stopped";
@@ -490,6 +497,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.adapter = undefined;
     this.client?.close();
     this.client = undefined;
+    if (!preserveDesktop && this.ownedProcess) await terminateOwnedProcess(this.ownedProcess);
+    this.ownedProcess = undefined;
     this.relayTarget = undefined;
     this.callPlugin = undefined;
     this.pluginStatus = undefined;
@@ -592,7 +601,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     if (this.stopped) return;
     client.setPort?.(this.activeCdpPort);
     this.context?.logger?.info(`正在启动千问办公，等待 CDP ${this.activeCdpPort}`, { executablePath: executable });
-    try { await launchManagedAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], undefined, () => client.connect(), typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000, () => {}); }
+    try { await launchManagedAndWait(executable, [`--remote-debugging-port=${this.activeCdpPort}`], undefined, () => client.connect(), typeof config?.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, undefined, this.context?.signal); }
     catch (error) { throw new AgentOperationError("QWEN_CDP_START_FAILED", "启动千问办公 CDP", error); }
   }
 

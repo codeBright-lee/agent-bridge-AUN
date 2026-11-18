@@ -272,10 +272,13 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   logger.info(`daemon listening on http://${address.host}:${address.port}`);
 
   const order = ["abweb", ...manager.list().map((plugin) => plugin.id).filter((id) => id !== "abweb")];
-  for (const id of order) {
-    try { await manager.start(id); logger.info(`plugin ready: ${id}`); }
-    catch (error) { logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) }); }
-  }
+  manager.beginInitialStartup();
+  try {
+    for (const id of order) {
+      try { await manager.start(id, { automatic: true }); if (manager.get(id)?.record.status === "ready") logger.info(`plugin ready: ${id}`); }
+      catch (error) { logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) }); }
+    }
+  } finally { manager.endInitialStartup(); }
   await checkAndUpgradePlugins(manager);
 
   const intervalMs = Math.max(60_000, Number(process.env.AGENT_BRIDGE_PLUGIN_UPDATE_INTERVAL_MS ?? 300_000) || 300_000);

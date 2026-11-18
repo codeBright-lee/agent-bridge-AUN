@@ -22,7 +22,7 @@ import { isDailySummaryRequest, SessionManagement } from "./session-management";
 import type { AgentAttachment } from "./agent";
 import Ajv2020 from "ajv/dist/2020";
 import { asAttachments, validateAttachments } from "./attachments";
-import { terminateWindowsDesktop } from "./plugins/desktop-launch";
+import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "./plugins/desktop-launch";
 import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
 import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
@@ -51,7 +51,7 @@ const PLUGIN_UPGRADE_WAIT_MS = 2 * 60 * 60 * 1000;
 export class PluginManager {
   private controlUrl?: string;
   private readonly plugins = new Map<string, Loaded>();
-  private readonly starts = new Map<string, Promise<void>>();
+  private readonly starts = new Map<string, { controller: AbortController; task: Promise<void> }>();
   private readonly configWrites = new Map<string, Promise<ConfigSaveResult>>();
   private readonly upgrades = new Map<string, { packageName: string; version?: string; task: Promise<PluginRecord> }>();
   private readonly httpRoutes = new Map<string, HttpRoute>();
@@ -63,6 +63,10 @@ export class PluginManager {
   private trustConfig: PluginTrustConfig = defaultPluginTrustConfig();
   private trustLoaded = false;
   private discoveringPackages = false;
+  private initialStartup = false;
+  private stopPendingDesktopStarts = false;
+  private readonly manuallyStopped = new Set<string>();
+  private readonly desktopProcesses = new Map<string, { instance: Plugin; process: ManagedDesktopProcess }>();
   private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
   private readonly pendingPublisherLookups = new Set<Promise<void>>();
   readonly versions: VersionManager;
@@ -72,6 +76,8 @@ export class PluginManager {
   constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   setControlUrl(url: string): void { this.controlUrl = url; }
+  beginInitialStartup(): void { this.initialStartup = true; this.stopPendingDesktopStarts = false; }
+  endInitialStartup(): void { this.initialStartup = false; this.stopPendingDesktopStarts = false; }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
   async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
   async pluginTrust(): Promise<{ config: PluginTrustConfig; providers: Array<{ name: string; decision: TrustDecision | "inherit"; trusted: boolean }>; entries: PluginTrustEntry[] }> {
@@ -171,6 +177,7 @@ export class PluginManager {
     if (!/^agent-bridge-[a-z0-9-]+$/.test(packageName)) throw new AgentError("仅支持 agent-bridge-* npm 包名");
     if (version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError("插件版本号无效");
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    const wasManuallyStopped = this.manuallyStopped.has(id) || loaded.record.status === "disabled";
     if (loaded.record.packageName !== packageName) throw new AgentError("插件未声明对应的 npm 包，不能通过 npm 升级");
     const prefix = join(this.options.stateDir, "npm", packageName);
     const cached = await this.cachedPackage(packageName, version);
@@ -206,19 +213,26 @@ export class PluginManager {
       }, PLUGIN_UPGRADE_WAIT_MS);
       try {
         const starting = this.starts.get(id);
-        if (starting) await abortable(starting.catch(() => undefined), deadline.signal);
+        if (starting) await abortable(starting.task.catch(() => undefined), deadline.signal);
         try { await this.stop(id, "reload", deadline.signal); }
         finally { stopped = !loaded.instance; }
       } finally { clearTimeout(timer); }
       if (hadPrefix) await rename(prefix, backup);
       await rename(staging, prefix);
       this.plugins.delete(id); await this.discoverManagedPackages();
-      try { await this.startWithDependencies(id, new Set(), true); }
-      catch (error) {
-        if ((error as { code?: unknown } | null)?.code !== "DESKTOP_EXECUTABLE_NOT_FOUND") throw error;
-        this.log("warn", `插件包已更新，桌面程序尚未安装：${id}`, { packageName, version: this.plugins.get(id)!.record.version, error: this.plugins.get(id)!.record.error }, "插件升级");
+      const replacement = this.plugins.get(id)!;
+      if (wasManuallyStopped || this.manuallyStopped.has(id)) replacement.record.status = "disabled";
+      else {
+        try { await this.startWithDependencies(id, new Set(), true); }
+        catch (error) {
+          if (this.manuallyStopped.has(id) && replacement.record.status === "disabled") this.log("info", `插件包已更新并保持停止：${id}`, undefined, "插件升级");
+          else {
+            if ((error as { code?: unknown } | null)?.code !== "DESKTOP_EXECUTABLE_NOT_FOUND") throw error;
+            this.log("warn", `插件包已更新，桌面程序尚未安装：${id}`, { packageName, version: replacement.record.version, error: replacement.record.error }, "插件升级");
+          }
+        }
       }
-      const record = this.plugins.get(id)!.record;
+      const record = replacement.record;
       await this.versions.checkPackage(packageName, record.version);
       await rm(backup, { recursive: true, force: true });
       this.log("info", `插件升级成功：${id}`, { packageName, version: record.version }, "插件升级");
@@ -229,9 +243,9 @@ export class PluginManager {
       else if (stopped && !hadPrefix) await rm(prefix, { recursive: true, force: true });
       if (stopped) {
         this.plugins.delete(id);
-        loaded.instance = undefined; loaded.record.status = "discovered";
+        loaded.instance = undefined; loaded.record.status = wasManuallyStopped || this.manuallyStopped.has(id) ? "disabled" : "discovered";
         this.plugins.set(id, loaded);
-        try { await this.startWithDependencies(id, new Set(), true); } catch { /* 回滚后仍无法启动时保留原错误 */ }
+        if (loaded.record.status !== "disabled") try { await this.startWithDependencies(id, new Set(), true); } catch { /* 回滚后仍无法启动时保留原错误 */ }
       }
       this.log("error", `插件升级失败并已回滚：${id}`, { packageName, error: error instanceof Error ? error.message : String(error) }, "插件升级");
       throw error;
@@ -339,19 +353,30 @@ export class PluginManager {
     await mkdir(dirname(target), { recursive: true }); await cp(source, target, { recursive: true });
     await this.discover(); return this.plugins.get(manifest.id)!.record;
   }
-  async start(id: string): Promise<void> {
+  async start(id: string, options: { automatic?: boolean } = {}): Promise<void> {
+    const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    if (!options.automatic) this.manuallyStopped.delete(id);
+    if (options.automatic && (loaded.record.status === "disabled" || this.manuallyStopped.has(id))) return;
+    if (options.automatic && this.initialStartup && this.stopPendingDesktopStarts && isDesktopAgent(id)) {
+      loaded.record.status = "disabled";
+      this.manuallyStopped.add(id);
+      this.log("info", `初始启动已停止，跳过后续桌面 Agent：${id}`, undefined, "插件生命周期");
+      return;
+    }
     const upgrade = this.upgrades.get(id);
     if (upgrade) { await upgrade.task; return; }
     const pending = this.starts.get(id);
-    if (pending) return pending;
-    const task = this.startWithDependencies(id, new Set(), true);
-    this.starts.set(id, task);
-    try { await task; } finally { this.starts.delete(id); }
+    if (pending) return pending.task;
+    const controller = new AbortController();
+    const task = this.startWithDependencies(id, new Set(), true, controller.signal);
+    this.starts.set(id, { controller, task });
+    try { await task; } finally { if (this.starts.get(id)?.task === task) this.starts.delete(id); }
   }
-  private async startWithDependencies(id: string, path: Set<string>, checkHealth = false): Promise<void> {
+  private async startWithDependencies(id: string, path: Set<string>, checkHealth = false, startupSignal: AbortSignal = new AbortController().signal): Promise<void> {
+    startupSignal.throwIfAborted();
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
     if (loaded.instance && loaded.record.status === "ready") {
-      if (!checkHealth || (await loaded.instance.health()).status === "ready") return;
+      if (!checkHealth || (await loaded.instance.health()).status === "ready") { startupSignal.throwIfAborted(); return; }
     }
     if (loaded.instance) {
       try { await loaded.instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
@@ -362,11 +387,16 @@ export class PluginManager {
     loaded.record.compatibility = compatibility;
     if (!compatibility.ok) { loaded.record.status = "failed"; loaded.record.error = compatibility.reason; this.log("error", `插件兼容性检查失败：${id}`, { reason: compatibility.reason }, "插件生命周期"); throw new AgentError(compatibility.reason!); }
     const next = new Set(path); next.add(id);
-    for (const dependency of Object.keys(loaded.record.manifest.dependencies ?? {})) await this.startWithDependencies(dependency, next);
+    for (const dependency of Object.keys(loaded.record.manifest.dependencies ?? {})) {
+      await this.startWithDependencies(dependency, next);
+      startupSignal.throwIfAborted();
+    }
     loaded.record.status = "starting";
     let instance: Plugin | undefined;
+    let startupCleanupError: unknown;
     try {
       instance = await this.load(loaded.record);
+      startupSignal.throwIfAborted();
       const cancellation = loaded.cancellation = new AbortController();
       const abilityContext = loaded.abilityContext = new AbortController();
       loaded.tasks = new Set();
@@ -393,8 +423,11 @@ export class PluginManager {
         if (aun.instance !== aunInstance || aun.record.status !== "ready" || aunInstance.aunPeerMessaging !== port) throw new AgentError("AUN 插件实例已改变，旧消息调用已失效");
         return result;
       };
+      startupSignal.throwIfAborted();
       await instance.activate({
         dataDir,
+        signal: AbortSignal.any([startupSignal, cancellation.signal]),
+        registerDesktopProcess: child => { this.desktopProcesses.set(id, { instance: instance!, process: child }); },
         config,
         logger: pluginLogger,
         http,
@@ -596,30 +629,62 @@ export class PluginManager {
           workbuddy: Number(process.env.AGENT_BRIDGE_WORKBUDDY_CDP_PORT ?? process.env.WORKBUDDY_CDP_PORT ?? "9229"),
         } },
       });
+      startupSignal.throwIfAborted();
       cancellation.signal.throwIfAborted();
       loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
     } catch (error) {
+      const cancelled = startupSignal.aborted || this.manuallyStopped.has(id);
       if (instance) {
-        try { await instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (cleanupError) { this.log("warn", `插件启动失败后的清理失败：${id}`, { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }, "插件生命周期"); }
+        try { await instance.deactivate(cancelled ? "stop" : "reload", !cancelled && this.upgrades.has(id) ? { preserveDesktop: true } : undefined); }
+        catch (cleanupError) {
+          if (cancelled) startupCleanupError = cleanupError;
+          this.log("error", `插件启动失败后的清理失败：${id}`, { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }, "插件生命周期");
+        }
         this.unregisterHttpRoutes(id);
       }
       loaded.http?.unregister();
       loaded.cancellation?.abort(new AgentError("插件启动失败，调用已取消"));
       loaded.abilityContext?.abort(new AgentError("插件启动失败，Ability 上下文已撤销"));
-      loaded.instance = undefined;
-      loaded.record.status = "failed"; loaded.record.error = error instanceof Error ? error.message : String(error); this.log("error", `插件启动失败：${id}`, { error: loaded.record.error }, "插件生命周期"); throw error;
+      loaded.instance = startupCleanupError ? instance : undefined;
+      loaded.record.status = startupCleanupError ? "failed" : cancelled ? "disabled" : "failed";
+      loaded.record.error = startupCleanupError
+        ? `插件启动取消后清理失败：${startupCleanupError instanceof Error ? startupCleanupError.message : String(startupCleanupError)}`
+        : cancelled ? undefined : error instanceof Error ? error.message : String(error);
+      this.log(startupCleanupError || !cancelled ? "error" : "info", startupCleanupError ? `插件启动后清理失败：${id}` : cancelled ? `插件启动已取消：${id}` : `插件启动失败：${id}`, loaded.record.error ? { error: loaded.record.error } : undefined, "插件生命周期");
+      throw startupCleanupError ? new AgentError(loaded.record.error!) : error;
     }
   }
   async stop(id: string, reason: "stop" | "reload" | "uninstall" = "stop", deadline?: AbortSignal): Promise<void> {
+    if (reason === "stop") {
+      this.manuallyStopped.add(id);
+      if (this.initialStartup && isDesktopAgent(id)) this.stopPendingDesktopStarts = true;
+      const upgrade = this.upgrades.get(id);
+      if (upgrade) {
+        this.starts.get(id)?.controller.abort(new AgentError("ABWeb 已停止该插件启动"));
+        this.plugins.get(id)?.cancellation?.abort(new AgentError("插件已停止，当前调用已取消"));
+        await upgrade.task.catch(() => undefined);
+      }
+    }
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    const starting = this.starts.get(id);
+    if (starting) {
+      starting.controller.abort(new AgentError("ABWeb 已停止该插件启动"));
+      try { await starting.task; } catch (error) {
+        if (loaded.record.status === "failed" && loaded.record.error) throw new AgentError(loaded.record.error, { cause: error });
+      }
+    }
     loaded.abilityContext?.abort(new AgentError(`插件已${reason === "reload" ? "重载" : reason === "uninstall" ? "卸载" : "停止"}，Ability 上下文已撤销`));
+    if (reason !== "reload" && isDesktopAgent(id)) loaded.cancellation?.abort(new AgentError("插件已停止，当前调用已取消"));
     if (loaded.instance) {
       loaded.record.status = "stopping";
       const instance = loaded.instance;
       const stopping = Promise.resolve().then(async () => {
         if (deadline) await Promise.allSettled([...(loaded.tasks ?? [])]);
-        await instance.deactivate(reason, deadline ? { preserveDesktop: true } : undefined);
+        const manualStop = this.manuallyStopped.has(id);
+        const desktop = this.desktopProcesses.get(id);
+        if ((manualStop || reason !== "reload") && desktop && desktop.instance !== instance) await terminateOwnedProcess(desktop.process);
+        await instance.deactivate(manualStop ? "stop" : reason, deadline && !manualStop ? { preserveDesktop: true } : undefined);
       });
       try {
         try { await abortable(stopping, deadline); }
@@ -634,14 +699,33 @@ export class PluginManager {
             if (!cleaned) this.log("warn", `旧插件未完成清理，已隔离并继续升级：${id}`, { code: "PLUGIN_UPGRADE_CLEANUP_TIMEOUT" }, "插件升级");
           } finally { clearTimeout(cleanupTimer); }
         }
+      } catch (error) {
+        loaded.record.status = "failed";
+        loaded.record.error = `插件停止失败：${error instanceof Error ? error.message : String(error)}`;
+        this.log("error", loaded.record.error, undefined, "插件生命周期");
+        throw error;
       } finally {
         loaded.http?.unregister();
         this.unregisterHttpRoutes(id);
         if (deadline) loaded.cancellation?.abort(new AgentError("插件已停止，旧实例调用已取消"));
-        loaded.instance = undefined;
+        if (deadline || reason === "reload") loaded.instance = undefined;
       }
-    } else this.unregisterHttpRoutes(id);
+      loaded.instance = undefined;
+    } else {
+      this.unregisterHttpRoutes(id);
+      const desktop = this.desktopProcesses.get(id);
+      if (reason !== "reload" && desktop) {
+        try { await terminateOwnedProcess(desktop.process); }
+        catch (error) {
+          loaded.record.status = "failed";
+          loaded.record.error = `托管桌面进程停止失败：${error instanceof Error ? error.message : String(error)}`;
+          throw error;
+        }
+      }
+    }
+    if (reason !== "reload") this.desktopProcesses.delete(id);
     loaded.record.status = "disabled";
+    loaded.record.error = undefined;
     this.log("info", `插件已停止：${id}`, { reason }, "插件生命周期");
     await this.logs.flush();
   }

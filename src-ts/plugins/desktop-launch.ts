@@ -154,8 +154,10 @@ export async function launchAndWait<T>(executable: string, args: string[], conne
   return waitFor(connect, timeoutMs, 250);
 }
 
-export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false })): Promise<T> {
+export async function launchManagedAndWait<T>(executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, launch: (file: string, args: string[]) => ManagedDesktopProcess = (file, argv) => spawn(file, argv, { env: desktopLaunchEnvironment(), detached: true, stdio: "ignore", windowsHide: false }), signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   if (profileDirectory) await mkdir(profileDirectory, { recursive: true });
+  signal?.throwIfAborted();
   const child = launch(executable, profileDirectory ? [...args, `--user-data-dir=${profileDirectory}`] : args);
   // 先等待 spawn，避免异步 error 终止 daemon 或在启动失败后继续轮询。
   const events = child as ChildProcess;
@@ -165,18 +167,27 @@ export async function launchManagedAndWait<T>(executable: string, args: string[]
   }) : Promise.resolve();
   child.unref();
   onProcess(child);
-  try { await started; return await waitFor(connect, timeoutMs, 250); }
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    if (signal?.aborted) reject(signal.reason);
+    else if (signal) { onAbort = () => reject(signal.reason); signal.addEventListener("abort", onAbort, { once: true }); }
+  });
+  try {
+    await (signal ? Promise.race([started, aborted]) : started);
+    return await waitFor(connect, timeoutMs, 250, signal);
+  }
   catch (error) {
-    await terminateOwnedProcess(child).catch(() => undefined);
+    try { await terminateOwnedProcess(child); }
+    catch (cleanupError) { throw new Error(`桌面启动取消后清理托管进程失败：${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`, { cause: cleanupError }); }
     onProcess(undefined);
     throw error;
-  }
+  } finally { if (signal && onAbort) signal.removeEventListener("abort", onAbort); }
 }
 
-export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void): Promise<T> {
+export async function restartOwnedAndWait<T>(child: ManagedDesktopProcess | undefined, executable: string, args: string[], profileDirectory: string | undefined, connect: () => Promise<T>, timeoutMs: number, onProcess: (child: ManagedDesktopProcess | undefined) => void, signal?: AbortSignal): Promise<T> {
   await terminateOwnedProcess(child);
   onProcess(undefined);
-  return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess);
+  return launchManagedAndWait(executable, args, profileDirectory, connect, timeoutMs, onProcess, undefined, signal);
 }
 
 export async function selectDesktopPort(preferred: number, forceNew = false): Promise<number> {
@@ -274,7 +285,7 @@ export async function terminateOwnedProcess(child?: ManagedDesktopProcess, platf
   if (!Number.isSafeInteger(pid) || !pid || child?.exitCode !== null && child?.exitCode !== undefined || child?.signalCode) return;
   if (platform === "win32") {
     try { await run("taskkill.exe", ["/PID", String(pid), "/T", "/F"]); }
-    catch (error) { if (!child.exitCode && !child.signalCode && (error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+    catch (error) { if (child.exitCode === null && !child.signalCode && (error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
   } else {
     try { process.kill(pid, "SIGTERM"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
@@ -291,11 +302,29 @@ export async function findChatgptExecutable(configured?: string): Promise<string
   } catch { return undefined; }
 }
 
-export async function waitFor<T>(action: () => Promise<T>, timeoutMs: number, intervalMs = 500): Promise<T> {
+export async function waitFor<T>(action: () => Promise<T>, timeoutMs: number, intervalMs = 500, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   const deadline = Date.now() + timeoutMs;
   let last: unknown;
-  while (Date.now() < deadline) {
-    try { return await action(); } catch (error) { last = error; await new Promise((resolve) => setTimeout(resolve, intervalMs)); }
-  }
-  throw last instanceof Error ? last : new Error("桌面程序启动超时");
+  let onAbort: (() => void) | undefined;
+  const aborted = signal && new Promise<never>((_resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else { onAbort = () => reject(signal.reason); signal.addEventListener("abort", onAbort, { once: true }); }
+  });
+  try {
+    while (Date.now() < deadline) {
+      signal?.throwIfAborted();
+      try { return await (aborted ? Promise.race([action(), aborted]) : action()); }
+      catch (error) {
+        if (signal?.aborted) throw signal.reason;
+        last = error;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const delay = new Promise<void>(resolve => { timer = setTimeout(resolve, intervalMs); });
+          await (aborted ? Promise.race([delay, aborted]) : delay);
+        } finally { clearTimeout(timer); }
+      }
+    }
+    throw last instanceof Error ? last : new Error("桌面程序启动超时");
+  } finally { if (signal && onAbort) signal.removeEventListener("abort", onAbort); }
 }

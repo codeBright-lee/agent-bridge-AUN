@@ -125,6 +125,24 @@ test("旧任务及时完成则正常升级且清除强制取消定时器", async
   });
 });
 
+test("桌面升级等待期间手动停止立即取消任务且新版保持停止", async t => {
+  await fixture(t, async ({ manager, state, add, upgrade }) => {
+    await add("doubao");
+    const task = manager.handle("doubao", { task: "等待手动停止" });
+    const failure = cancelled(task, /插件已停止/);
+    await until(() => state.signals.length === 1);
+    const updated = upgrade("doubao");
+    await until(() => manager.get("doubao")!.record.status === "stopping");
+    const stopping = manager.stop("doubao");
+    await failure;
+    await Promise.all([updated, stopping]);
+    assert.equal(manager.get("doubao")!.record.version, "1.0.1");
+    assert.equal(manager.get("doubao")!.record.status, "disabled");
+    assert.equal(manager.get("doubao")!.instance, undefined);
+    assert.deepEqual(state.cleanupOptions, [undefined]);
+  });
+});
+
 test("不响应取消的旧任务不能继续阻塞升级、发送迟到回复或注销新版路由", async t => {
   await fixture(t, async ({ manager, state, cleanup, gate, upgrade, add }) => {
     await add("other");

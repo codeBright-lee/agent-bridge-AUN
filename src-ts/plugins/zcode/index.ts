@@ -62,8 +62,8 @@ export class ZcodePlugin {
           activePort = await prepareDesktopPort(executable, activePort);
           client.setPort?.(activePort);
           try {
-            await launchManagedAndWait(executable, [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${activePort}`], undefined, connect, typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000, child => { this.process = child; },
-              (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }));
+            await launchManagedAndWait(executable, [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${activePort}`], undefined, connect, typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000, child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
+              (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), context.signal);
           } catch (cause) {
             const code = (cause as NodeJS.ErrnoException).code ?? ((cause as { cause?: NodeJS.ErrnoException }).cause?.code);
             if (code === "ENOENT" || code === "EACCES") throw new Error(`无法启动 ZCode：${cause instanceof Error ? cause.message : String(cause)}`, { cause });
@@ -83,6 +83,10 @@ export class ZcodePlugin {
   }
 
   async deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void> {
+    if (reason !== "reload" && !options?.preserveDesktop) {
+      await terminateOwnedProcess(this.process);
+      this.process = undefined;
+    }
     try { await this.delegate?.deactivate(reason); }
     finally {
       const child = this.process;

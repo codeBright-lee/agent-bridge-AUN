@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
+import { spawn } from "node:child_process";
 import { PluginManager } from "../src-ts/plugin-manager";
 import { satisfiesVersion, VersionManager } from "../src-ts/version-manager";
 import { ChannelSessions } from "../src-ts/channel-sessions";
@@ -22,6 +23,123 @@ async function withMappedNpmPackage(run: (root: string, source: string) => Promi
   try { await run(root, source); }
   finally { if (previousPath === undefined) delete process.env.PATH; else process.env.PATH = previousPath; await rm(root, { recursive: true, force: true }); }
 }
+
+test("停止进行中的插件启动会取消启动并等待实例清理", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-stop-starting-"));
+  const pluginsDir = join(root, "plugins");
+  const pluginDir = join(pluginsDir, "demo");
+  await mkdir(pluginDir, { recursive: true });
+  await writeFile(join(pluginDir, "plugin.json"), JSON.stringify({ id: "demo", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: [] }));
+  await writeFile(join(pluginDir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async context=>{globalThis.__mabStartingSignal=context.signal;globalThis.__mabStartingEntered();await new Promise((resolve,reject)=>context.signal.addEventListener('abort',()=>reject(context.signal.reason),{once:true}))},deactivate:async reason=>{globalThis.__mabStartingStopped=reason},health:async()=>({status:'ready'}),handle:async()=>({text:''})};`);
+  const manager = new PluginManager({ pluginsDir, stateDir: join(root, "state") });
+  let signal!: AbortSignal;
+  let stoppedReason: string | undefined;
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  (globalThis as any).__mabStartingEntered = entered;
+  Object.defineProperty(globalThis, "__mabStartingSignal", { configurable: true, get: () => signal, set: value => { signal = value; } });
+  Object.defineProperty(globalThis, "__mabStartingStopped", { configurable: true, set: value => { stoppedReason = value; } });
+  try {
+    await manager.discover();
+    const starting = manager.start("demo");
+    void starting.catch(() => undefined);
+    await started;
+    await manager.stop("demo");
+    await assert.rejects(starting);
+    assert.equal(signal.aborted, true);
+    assert.equal(stoppedReason, "stop");
+    assert.equal(manager.get("demo")?.instance, undefined);
+    assert.equal(manager.get("demo")?.record.status, "disabled");
+  } finally {
+    delete (globalThis as any).__mabStartingEntered;
+    delete (globalThis as any).__mabStartingSignal;
+    delete (globalThis as any).__mabStartingStopped;
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("初始启动停止桌面后跳过后续桌面，保留通道和CLI且显式启动仍可恢复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-stop-before-start-"));
+  const pluginsDir = join(root, "plugins");
+  for (const id of ["workbuddy", "doubao", "feishu", "claude-cli"]) {
+    const pluginDir = join(pluginsDir, id);
+    await mkdir(pluginDir, { recursive: true });
+    await writeFile(join(pluginDir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", entry: "index.js", apiVersion: "1", type: id === "feishu" ? "channel" : "agent", capabilities: id === "feishu" ? ["channel"] : ["chat"] }));
+    await writeFile(join(pluginDir, "index.js"), `module.exports={manifest:require('./plugin.json'),activate:async()=>{globalThis.__mabAutomaticStarts++},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};`);
+  }
+  const manager = new PluginManager({ pluginsDir, stateDir: join(root, "state") });
+  (globalThis as any).__mabAutomaticStarts = 0;
+  try {
+    await manager.discover();
+    manager.beginInitialStartup();
+    await manager.stop("workbuddy");
+    await manager.start("doubao", { automatic: true });
+    assert.equal((globalThis as any).__mabAutomaticStarts, 0);
+    assert.equal(manager.get("doubao")?.record.status, "disabled");
+    await manager.start("feishu", { automatic: true });
+    await manager.start("claude-cli", { automatic: true });
+    assert.equal((globalThis as any).__mabAutomaticStarts, 2);
+    manager.endInitialStartup();
+    await manager.start("doubao");
+    assert.equal((globalThis as any).__mabAutomaticStarts, 3);
+    assert.equal(manager.get("doubao")?.record.status, "ready");
+    for (const id of ["doubao", "feishu", "claude-cli"]) await manager.stop(id);
+  } finally {
+    delete (globalThis as any).__mabAutomaticStarts;
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("桌面停止失败保留实例和具体错误，允许再次停止", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-stop-failure-"));
+  const dir = join(root, "plugins", "doubao");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "doubao", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+  await writeFile(join(dir, "index.js"), "let failed=false;module.exports={activate:async()=>{},deactivate:async()=>{if(!failed){failed=true;throw Error('taskkill EACCES')}},health:async()=>({status:'ready'}),handle:async()=>({text:''})};");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    await manager.discover(); await manager.start("doubao");
+    await assert.rejects(manager.stop("doubao"), /taskkill EACCES/);
+    assert.equal(manager.get("doubao")?.record.status, "failed");
+    assert.match(manager.get("doubao")!.record.error!, /插件停止失败.*taskkill EACCES/);
+    assert.ok(manager.get("doubao")?.instance);
+    await manager.stop("doubao");
+    assert.equal(manager.get("doubao")?.record.status, "disabled");
+    assert.equal(manager.get("doubao")?.instance, undefined);
+  } finally {
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("插件重载后停止仍能结束宿主保留的托管进程", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-stop-reloaded-"));
+  const dir = join(root, "plugins", "doubao");
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const exited = new Promise<void>(resolve => child.once("exit", () => resolve()));
+  const key = `__mabOwned${child.pid}`;
+  (globalThis as any)[key] = { child, first: true };
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "doubao", version: "1.0.0", entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+  await writeFile(join(dir, "index.js"), `module.exports=class {async activate(c){const s=globalThis['${key}'];if(s.first){s.first=false;c.registerDesktopProcess(s.child)}}async deactivate(){}async health(){return {status:'ready'}}};`);
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: join(root, "state") });
+  try {
+    await manager.discover(); await manager.start("doubao");
+    await manager.reload("doubao");
+    assert.equal(child.exitCode, null);
+    assert.equal(child.signalCode, null);
+    await manager.stop("doubao");
+    await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error("重载后停止未退出托管进程")), 2_000).unref())]);
+    assert.equal(manager.get("doubao")?.record.status, "disabled");
+  } finally {
+    child.kill(); await exited;
+    delete (globalThis as any)[key];
+    await manager.logs.flush();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("受信任提供者的新插件自动安装启动且重复检查不覆盖", { skip: process.platform === "win32" }, async () => {
   await withMappedNpmPackage(async root => {
@@ -547,6 +665,44 @@ test("相同插件版本的并发升级只下载和重载一次", async () => {
   } finally {
     release(); await results;
     if (manager.get("demo")?.instance) await manager.stop("demo");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const duringUpgrade of [false, true]) test(`${duringUpgrade ? "升级中手动停止" : "已停止插件升级"}只更新包且不会重新启动`, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-stopped-update-"));
+  const name = "agent-bridge-doubao";
+  const stateDir = join(root, "state");
+  const manager = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir,
+    versions: new VersionManager({ stateDir, npm: async () => '"1.0.1"' }), publisherResolver: async () => "m2lihui" });
+  let entered!: () => void;
+  let release!: () => void;
+  const downloading = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  try {
+    for (const [dir, version] of [[join(root, "plugins", "doubao"), "1.0.0"], [join(root, "download", "node_modules", name), "1.0.1"]]) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name, version, agentBridge: { plugin: "./plugin.json" } }));
+      await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "doubao", version, entry: "index.js", apiVersion: "1", capabilities: ["chat"] }));
+      await writeFile(join(dir, "index.js"), "module.exports={activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:''})};");
+    }
+    await manager.discover(); await manager.start("doubao");
+    (manager as any).downloadPackage = async () => { entered(); if (duringUpgrade) await gate; return join(root, "download"); };
+    if (!duringUpgrade) await manager.stop("doubao");
+    const upgrading = manager.upgradePackage("doubao", name, "1.0.1");
+    await downloading;
+    const stopping = duringUpgrade ? manager.stop("doubao") : Promise.resolve();
+    release();
+    await Promise.all([upgrading, stopping]);
+    assert.equal(manager.get("doubao")?.record.version, "1.0.1");
+    assert.equal(manager.get("doubao")?.record.status, "disabled");
+    assert.equal(manager.get("doubao")?.instance, undefined);
+    await manager.start("doubao");
+    assert.equal(manager.get("doubao")?.record.status, "ready");
+  } finally {
+    release();
+    if (manager.get("doubao")?.instance) await manager.stop("doubao");
+    await manager.logs.flush();
     await rm(root, { recursive: true, force: true });
   }
 });

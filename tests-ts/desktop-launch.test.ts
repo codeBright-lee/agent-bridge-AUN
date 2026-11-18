@@ -190,6 +190,12 @@ test("结束桌面程序时只按插件保存的 PID 结束进程树", async () 
   assert.deepEqual(calls, [{ file: "taskkill.exe", args: ["/PID", "3210", "/T", "/F"] }]);
 });
 
+test("退出进程失败必须报告原因，退出竞争中已正常结束则成功", async () => {
+  const child = { pid: 3210, exitCode: null as number | null, signalCode: null, unref() {} };
+  await assert.rejects(terminateOwnedProcess(child, "win32", async () => { throw new Error("拒绝访问进程"); }), /拒绝访问进程/);
+  await terminateOwnedProcess(child, "win32", async () => { child.exitCode = 0; throw new Error("进程已经结束"); });
+});
+
 test("清理重复桌面实例时保留有效 CDP 端口对应的进程树", async () => {
   let script = "";
   const processIds = await terminateWindowsDesktop("C:\\Programs\\Doubao\\Doubao.exe", 9227, "win32", async (_file, args) => {
@@ -231,6 +237,37 @@ test("管理式启动把 spawn 异步错误转成可捕获异常并清理归属"
     error => (error as NodeJS.ErrnoException).code === "ENOENT",
   );
   assert.equal(owned, undefined);
+});
+
+test("取消桌面启动会结束刚创建的子进程并停止 CDP 重试", async () => {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const controller = new AbortController();
+  const tracked: Array<number | undefined> = [];
+  let connecting!: () => void;
+  const entered = new Promise<void>(resolve => { connecting = resolve; });
+  const launching = (await import("../src-ts/plugins/desktop-launch")).launchManagedAndWait("unused", [], undefined, async () => {
+    connecting();
+    return new Promise<string>(() => {});
+  }, 30_000, process => { tracked.push(process?.pid); if (process?.pid) child.ref(); }, () => child, controller.signal);
+  await entered;
+  controller.abort(new Error("ABWeb 停止桌面启动"));
+  await assert.rejects(launching, /ABWeb 停止桌面启动/);
+  await new Promise<void>((resolve, reject) => {
+    if (child.exitCode !== null || child.signalCode !== null) { resolve(); return; }
+    child.once("exit", () => resolve());
+    child.once("error", reject);
+    setTimeout(() => reject(new Error("桌面启动子进程没有退出")), 2_000).unref();
+  });
+  assert.deepEqual(tracked, [child.pid, undefined]);
+});
+
+test("预先取消的桌面启动不会创建进程或执行连接", async () => {
+  const { launchManagedAndWait, waitFor } = await import("../src-ts/plugins/desktop-launch");
+  const signal = AbortSignal.abort(new Error("已停止"));
+  let calls = 0;
+  await assert.rejects(waitFor(async () => { calls++; }, 100, 1, signal), /已停止/);
+  await assert.rejects(launchManagedAndWait("unused", [], undefined, async () => { calls++; }, 100, () => { calls++; }, () => { throw new Error("不得创建进程"); }, signal), /已停止/);
+  assert.equal(calls, 0);
 });
 
 test("使用客户端原有用户目录时，管理式启动不覆盖用户数据目录", async () => {

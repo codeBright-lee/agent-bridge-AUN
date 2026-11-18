@@ -24,7 +24,7 @@ export const workbuddyManifest = {
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
-type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime"> & Partial<Pick<PluginContext, "dataDir">>;
+type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess"> & Partial<Pick<PluginContext, "dataDir">>;
 
 export function extractExpertQuery(task: string): string | undefined {
   const text = task.normalize("NFKC");
@@ -108,6 +108,8 @@ export class WorkbuddyPlugin {
   private activeCdpPort?: number;
   private expertSession = false;
   private activeExpert?: string | null;
+  private startupSignal?: AbortSignal;
+  private registerDesktopProcess?: PluginContext["registerDesktopProcess"];
   sessionOperations: readonly string[] = [];
   sessionHistory?: SessionHistoryProvider;
 
@@ -136,6 +138,8 @@ export class WorkbuddyPlugin {
     this.desktopSessionValid = true;
     this.knownSessions.clear();
     this.sessionDataDir = context.dataDir;
+    this.startupSignal = context.signal;
+    this.registerDesktopProcess = context.registerDesktopProcess;
     this.dailyPointsDataDir = context.dataDir;
     this.dailyPointsLogger = context.logger;
     let savedBinding: { sessionId: string; conversationId: string; expert?: string | null } | undefined;
@@ -205,14 +209,16 @@ export class WorkbuddyPlugin {
     this.dailyPointsActive = false;
     if (this.dailyPointsTimer) clearTimeout(this.dailyPointsTimer);
     this.dailyPointsTimer = undefined;
+    if (_reason !== "reload") await terminateOwnedProcess(this.process);
     await this.queue;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     await this.sessionWrites.catch(() => {});
-    if (_reason !== "reload") await terminateOwnedProcess(this.process).catch(() => undefined);
     this.client?.close(); this.client = undefined;
     this.process = undefined;
     this.reconnect = undefined;
+    this.startupSignal = undefined;
+    this.registerDesktopProcess = undefined;
   }
 
   private scheduleDailyPoints(hour: number, minute: number): void {
@@ -629,7 +635,11 @@ export class WorkbuddyPlugin {
     const executable = findExecutable(typeof config.executablePath === "string" ? config.executablePath : this.options.executablePath);
     const profile = join(dataDir ?? join(homedir(), ".agent-bridge", "workbuddy"), "desktop");
     let activePort = port;
-    const launch = (file: string, args: string[]) => launchWorkbuddyDesktop(file, args, profile, activePort);
+    const launch = (file: string, args: string[]) => {
+      const child = launchWorkbuddyDesktop(file, args, profile, activePort);
+      this.registerDesktopProcess?.(child);
+      return child;
+    };
     const timeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     const connectOrLaunch = async (forceNewPort = false) => {
       try { await this.client!.connect(); }
@@ -648,7 +658,7 @@ export class WorkbuddyPlugin {
           }
         }
         logger.info(`WorkBuddy CDP ${activePort} 不可用，启动唯一桥接实例`);
-        await launchManagedAndWait(executable, [`--remote-debugging-port=${activePort}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch);
+        await launchManagedAndWait(executable, [`--remote-debugging-port=${activePort}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch, this.startupSignal);
       }
       if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await terminateWindowsDesktop(executable, activePort);
     };

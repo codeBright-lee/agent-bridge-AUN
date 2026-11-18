@@ -30,7 +30,7 @@ export class DshChromePlugin extends DshPlugin {
     const pageUrl = typeof this.context?.config.pageUrlPrefix === "string" ? this.context.config.pageUrlPrefix : dshUrl;
     const profile = join(homedir(), ".local", "share", "agent-bridge", "dsh-chrome-profile");
     this.context?.logger?.info?.("DSH Chrome CDP 端口不可用，正在启动带调试参数的 Chrome", { executable, port: this.port });
-    await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${this.port}`, "--no-first-run", "--no-default-browser-check", pageUrl], profile, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; });
+    await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${this.port}`, "--no-first-run", "--no-default-browser-check", pageUrl], profile, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, undefined, this.context?.signal);
   }
 }
 
