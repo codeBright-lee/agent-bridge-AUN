@@ -4,13 +4,17 @@
 
 ## 构建
 
-EXE 使用 Windows 自带的 .NET Framework C# 编译器，无需 WiX。先运行 `npm run build:packages`，用 `npm pack --pack-destination $env:TMPDIR` 生成候选包，再执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer-exe.ps1 -PackagePath <候选包路径> -SourceCommit <40位源码提交>`。构建必须设置本次 `TMPDIR`，默认产物为 `dist/installer/mu-agent-daemon-<版本>-自动关联.exe`。EXE 内嵌向导、自动配置脚本、候选 npm 包和版本/源码/SHA-256 清单，安装时验证完整性与实际安装版本；依赖与缺失的 Node.js 仍需联网下载。可用 `--extract-only <目录>` 解包核对，不执行安装。
+EXE 使用 Windows 自带的 .NET Framework C# 编译器，无需 WiX。先运行 `npm run build:packages`，用 `npm pack --pack-destination $env:TMPDIR` 生成候选包，再执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer-exe.ps1 -PackagePath <候选包路径> -SourceCommit <40位源码提交>`。构建必须设置本次 `TMPDIR`，默认产物为 `dist/installer/mu-agent-daemon-<版本>-安装维护.exe`。EXE 内嵌维护菜单、安装向导、自动配置脚本、卸载程序、候选 npm 包和版本/源码/SHA-256 清单，安装时验证完整性与实际安装版本；依赖与缺失的 Node.js 仍需联网下载。可用 `--extract-only <目录>` 解包核对，不执行安装。
 
 在 Windows 安装 WiX Toolset 5+ CLI，并确保 `wix.exe` 位于 PATH。需要 .NET 6 或更高运行时。
 
 在仓库根目录运行 `npm run build:installer`，输出为 `dist/installer/mu-agent-daemon.msi`。MSI 版本号比核心 npm 包的补丁版本高 1，以允许同一核心版本的安装器修订版覆盖升级。
 
 ## 使用
+
+双击 Windows EXE 后可选择“安装 / 修复重装”“修改配置”或“卸载”。修改配置会打开本机 ABWeb 管理页；修复重装会复用已有后台和自动关联进度。成功安装后 EXE 会在 Windows“已安装的应用”登记修改、修复和卸载入口，并在 `%LOCALAPPDATA%\Programs\mu-agent-daemon` 保存维护程序。
+
+卸载默认移除 Bridge 后台、项目插件包、插件缓存、启动任务和命令入口，同时保留用户配置、会话数据及 AID 私钥。勾选“同时清除 Bridge 个人数据”后，还会清除 Bridge 配置、插件数据、日志、会话、`.mab` 凭据，以及 AUN 插件记录由本工程创建的 AID 本地密钥；网络上的 AID 注册不会删除，共享密钥库中未由本工程记录创建的身份不受影响。卸载不移除 WorkBuddy、千问办公等桌面客户端，也不会删除系统或用户已有的 Node.js。
 
 双击 MSI 安装，安装完成后启动中文图形配置向导；整个配置过程不需要在命令行窗口输入内容。未卸载时再次双击同一个 MSI 或覆盖升级也会启动向导，无需先卸载。也可以在开始菜单点击“mu-agent-daemon 配置向导”重新配置。卸载和静默安装时不启动向导。
 

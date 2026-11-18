@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -29,6 +30,13 @@ internal static class Bootstrap
                 }
                 Directory.CreateDirectory(temporary);
                 bool extractOnly = args.Length == 2 && args[0] == "--extract-only";
+                string operation = "install";
+                if (args.Length > 0)
+                {
+                    if (args[0].Equals("/uninstall", StringComparison.OrdinalIgnoreCase) || args[0].Equals("--uninstall", StringComparison.OrdinalIgnoreCase)) operation = "uninstall";
+                    else if (args[0].Equals("/modify", StringComparison.OrdinalIgnoreCase) || args[0].Equals("--modify", StringComparison.OrdinalIgnoreCase)) operation = "modify";
+                    else if (args[0].Equals("/repair", StringComparison.OrdinalIgnoreCase) || args[0].Equals("--repair", StringComparison.OrdinalIgnoreCase)) operation = "repair";
+                }
                 directory = extractOnly ? Path.GetFullPath(args[1]) : Path.Combine(temporary, "mab-setup-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
                 using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
@@ -42,15 +50,36 @@ internal static class Bootstrap
                 }
                 if (extractOnly) { directory = null; return 0; }
                 var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"));
-                start.Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + Path.Combine(directory, "setup.ps1") + "\"";
+                string launcher = Path.Combine(directory, "launcher.ps1");
+                string source = Process.GetCurrentProcess().MainModule.FileName;
+                start.Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + launcher + "\" -Operation " + operation + " -SourceExe \"" + source + "\" -BootstrapProcessId " + Process.GetCurrentProcess().Id;
                 start.WorkingDirectory = directory;
                 start.UseShellExecute = false;
                 start.CreateNoWindow = true;
-                using (Process child = Process.Start(start)) { child.WaitForExit(); return child.ExitCode; }
+                start.RedirectStandardOutput = true;
+                start.RedirectStandardError = true;
+                start.StandardOutputEncoding = Encoding.UTF8;
+                start.StandardErrorEncoding = Encoding.UTF8;
+                using (Process child = Process.Start(start))
+                {
+                    var output = child.StandardOutput.ReadToEndAsync();
+                    var errors = child.StandardError.ReadToEndAsync();
+                    child.WaitForExit();
+                    string detail = output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult();
+                    if (child.ExitCode != 0)
+                    {
+                        string logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mu-agent-bridge");
+                        Directory.CreateDirectory(logDirectory);
+                        string log = Path.Combine(logDirectory, "maintenance-error.log");
+                        File.AppendAllText(log, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " 维护退出码：" + child.ExitCode + Environment.NewLine + detail + Environment.NewLine, Encoding.UTF8);
+                        MessageBox.Show("维护未完成，请查看窗口中的详细信息。\r\n错误日志：" + log, "Bridge 安装与维护", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                    return child.ExitCode;
+                }
             }
             catch (Exception error)
             {
-                MessageBox.Show("安装未完成：" + error.Message, "Bridge 自动配置", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("维护未完成：" + error.Message, "Bridge 安装与维护", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
             finally

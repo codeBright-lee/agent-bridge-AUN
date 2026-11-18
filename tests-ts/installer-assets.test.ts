@@ -26,12 +26,13 @@ test("Windows 安装向导隔离旧后台并固定 AUN 请求端口", { skip: pr
 });
 
 test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定义", async () => {
-  const [wxs, setup, launcher, build, uninstall, qwenPlugin, workbuddyPlugin] = await Promise.all([
+  const [wxs, setup, launcher, build, uninstall, maintenance, qwenPlugin, workbuddyPlugin] = await Promise.all([
     readFile("installer/Product.wxs", "utf8"),
     readFile("installer/setup.ps1", "utf8"),
     readFile("installer/launch.vbs", "utf8"),
     readFile("scripts/build-installer.ps1", "utf8"),
     readFile("installer/uninstall.ps1", "utf8"),
+    readFile("installer/launcher.ps1", "utf8"),
     readFile("plugins/qwenwork/plugin.json", "utf8"),
     readFile("plugins/workbuddy/plugin.json", "utf8"),
   ]);
@@ -45,6 +46,13 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(uninstall, /api\/plugins/);
   assert.match(uninstall, /Stop-Process/);
   assert.match(uninstall, /node_modules.*mu-agent-.*bridge.*daemon/);
+  assert.match(uninstall, /RemoveUserData/);
+  assert.match(uninstall, /created_aids/);
+  assert.match(maintenance, /安装 \/ 修复重装/);
+  assert.match(maintenance, /修改配置/);
+  assert.match(maintenance, /同时清除 Bridge 个人数据/);
+  assert.match(maintenance, /UninstallString/);
+  assert.match(maintenance, /ModifyPath/);
   assert.match(launcher, /setup\.ps1/);
   assert.match(launcher, /WindowStyle Hidden/);
   assert.match(build, /ProductVersion=\$installerVersion/);
@@ -111,6 +119,16 @@ test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async (
 test("Windows 卸载时先停止插件再结束 mab 后台", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-uninstall.test.ps1"]);
   assert.match(stdout, /卸载清理验证通过/);
+});
+
+test("Windows 卸载支持保留或清除 Bridge 个人数据", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-uninstall-options.test.ps1"]);
+  assert.match(stdout, /卸载数据保留与清除选项验证通过/);
+});
+
+test("Windows 登记修改、修复、卸载及开始菜单入口", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-maintenance.test.ps1"]);
+  assert.match(stdout, /安装维护入口验证通过/);
 });
 
 test("向导后台启动服务并提供缺失客户端的下载和重试入口", async () => {
@@ -191,6 +209,8 @@ test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {
   assert.match(build, /sourceCommit = \$SourceCommit/);
   assert.match(build, /\[Console\]::OutputEncoding = \[Text\.UTF8Encoding\]::new\(\$false\)/);
   assert.match(build, /Get-FileHash -LiteralPath \$package -Algorithm SHA256/);
+  assert.match(build, /launcher\.ps1/);
+  assert.match(build, /uninstall\.ps1/);
   assert.match(setup, /installedPackage.version -ne \$bundle.version/);
 });
 

@@ -17,7 +17,7 @@
       </Directory>
     </StandardDirectory>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" Return="asyncNoWait" />
-    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]uninstall.ps1&quot;" Execute="deferred" Return="ignore" />
+    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]uninstall.ps1&quot; -StopOnly" Execute="deferred" Return="ignore" />
     <InstallUISequence>
       <Custom Action="LaunchWizard" After="ExecuteAction" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />
     </InstallUISequence>
