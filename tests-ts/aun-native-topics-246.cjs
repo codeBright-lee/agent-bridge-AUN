@@ -88,8 +88,15 @@ async function invoke(path, params, invocation = {}) {
       uploadAttachments: async () => { throw new Error("纯文本验收不允许上传附件"); },
     });
   } catch (error) {
+    const client = state.backend?.client;
+    let busy;
+    try { busy = await client?.historyAvailability?.(); } catch { busy = undefined; }
+    let currentConversation;
+    try { currentConversation = await client?.conversationId?.(); } catch { currentConversation = undefined; }
     state.result.backendFailure = { path, code: typeof error.code === "string" ? error.code : "DESKTOP_FAILED",
-      categories: failureCategory(error.message), errorHash: hash(error.message) };
+      categories: failureCategory(error.message), errorHash: hash(error.message),
+      busy: busy && { waiting: busy.waiting, generating: busy.generating, conversationId: busy.conversationId === currentConversation ? "current" : "different" },
+      pendingInteraction: client?.pendingInteractionSessionId?.() ? "present" : "absent" };
     throw error;
   }
   fail(active === state, "隔离插件实例已变化");
