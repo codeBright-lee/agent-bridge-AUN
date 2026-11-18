@@ -36,6 +36,15 @@ if ($LibraryOnly) { return }
 
 . (Join-Path $repository 'installer\uninstall.ps1') -LibraryOnly
 $node = Get-Command node.exe -ErrorAction Stop
+$cleanupFixture = Join-Path $env:TMPDIR ('中文 清理测试-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force (Join-Path $cleanupFixture '内层目录') | Out-Null
+[IO.File]::WriteAllText((Join-Path $cleanupFixture '内层目录\数据.json'), '{"测试":true}', [Text.Encoding]::UTF8)
+try {
+    Remove-BridgePath $cleanupFixture
+    if (Test-Path -LiteralPath $cleanupFixture) { throw '真实 Node.js 未删除包含中文和空格的目录。' }
+    if (@(Get-ChildItem -LiteralPath $env:TMPDIR -Filter 'uninstall-cleanup-*.cjs').Count) { throw '卸载清理临时脚本没有删除。' }
+    'Windows PowerShell 真实 Node.js 文件清理验证通过。'
+} finally { if (Test-Path -LiteralPath $cleanupFixture) { Remove-Item -LiteralPath $cleanupFixture -Recurse -Force } }
 $process = Start-Process -FilePath $node.Source -ArgumentList '-e "setInterval(()=>{},1000)"' -WindowStyle Hidden -PassThru
 try {
     Start-Sleep -Milliseconds 300

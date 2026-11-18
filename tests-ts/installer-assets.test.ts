@@ -151,6 +151,12 @@ test("Windows MSI 维护入口保留清理参数并等待真实进程退出", { 
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-msi-entry.test.ps1"]);
   assert.match(stdout, /维护入口四组清理参数验证通过/);
   assert.match(stdout, /真实进程退出等待验证通过/);
+  assert.match(stdout, /Windows PowerShell 真实 Node.js 文件清理验证通过/);
+});
+
+test("Windows 安装完成后可跳过管家绑定，或打开现有 ABWeb 流程", { skip: process.platform !== "win32" || process.env.MAB_INTERACTIVE_TESTS !== "1" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-installer-completion.test.ps1"]);
+  assert.match(stdout, /管家绑定跳过、关闭和打开 ABWeb 验证通过/);
 });
 
 test("Windows 登记修改、修复、卸载及开始菜单入口", { skip: process.platform !== "win32" }, async () => {
@@ -224,6 +230,7 @@ test("Windows 自动安装行为回归", { skip: process.platform !== "win32" },
   assert.match(stdout, /已有桌面 Agent 关联保留且不创建新 AID 验证通过/);
   assert.match(stdout, /关联写入时阻止覆盖用户新增绑定验证通过/);
   assert.match(stdout, /已就绪客户端保留配置、未就绪和路径更新后正常启动验证通过/);
+  assert.match(stdout, /WorkBuddy 实际 CDP 复用、CLI 切换与接口错误详情验证通过/);
 });
 
 test("EXE 内嵌候选包并等待向导退出后清理资源", async () => {

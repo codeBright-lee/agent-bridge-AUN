@@ -66,7 +66,7 @@ function Initialize-WizardGui {
     $form.MinimumSize = New-Object System.Drawing.Size(820, 540)
     $form.StartPosition = 'CenterScreen'
     $steps = New-Object System.Windows.Forms.ListBox
-    $steps.Items.AddRange(@('1  环境与桥接服务', '2  创建 Bridge 与审批', '3  自动扫描办公 AI', '4  自动创建与关联'))
+    $steps.Items.AddRange(@('1  环境与桥接服务', '2  创建 Bridge 与审批', '3  自动扫描办公 AI', '4  自动创建与关联', '5  绑定 AI 管家（可跳过）'))
     $steps.SetBounds(16, 20, 205, 470)
     $steps.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
     $form.Controls.Add($steps)
@@ -144,6 +144,43 @@ function Set-WizardStep {
     if ($script:WizardSteps) { $script:WizardSteps.SelectedIndex = $Index }
     if ($script:WizardStatus) { $script:WizardStatus.Text = $Message }
     [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Show-OptionalHousekeeper {
+    param([string]$BridgeAid, [int]$Port)
+    Set-WizardStep 4 '安装和桌面 Agent 自动关联已完成。可选择绑定 AI 管家，也可跳过，以后在 ABWeb 中绑定。'
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = '安装完成：绑定 AI 管家（可跳过）'
+    $form.ClientSize = New-Object System.Drawing.Size(570, 215)
+    $form.StartPosition = 'CenterParent'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $info = New-Object System.Windows.Forms.Label
+    $info.SetBounds(20, 20, 530, 125)
+    $info.Text = ('Bridge {0} 的安装和桌面 Agent 自动关联已完成。{1}{1}绑定 AI 管家为可选操作。选择“现在绑定”后，在 ABWeb 的“绑定管家”页面填写管家 AID，按页面说明完成绑定。也可跳过，以后再绑定。' -f $BridgeAid, [Environment]::NewLine)
+    $form.Controls.Add($info)
+    $bind = New-Object System.Windows.Forms.Button
+    $bind.Name = 'BindHousekeeper'
+    $bind.Text = '现在绑定…'
+    $bind.SetBounds(240, 165, 135, 30)
+    $bind.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $form.Controls.Add($bind)
+    $skip = New-Object System.Windows.Forms.Button
+    $skip.Text = '跳过并完成'
+    $skip.SetBounds(390, 165, 155, 30)
+    $skip.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $form.Controls.Add($skip)
+    # 回车、Esc 和关闭窗口都只完成安装，不会创建邀请或要求输入管家 AID。
+    $form.AcceptButton = $skip
+    $form.CancelButton = $skip
+    try { $choice = $form.ShowDialog($script:WizardForm) } finally { $form.Dispose() }
+    if ($choice -eq [System.Windows.Forms.DialogResult]::OK) {
+        try {
+            Start-Process "http://127.0.0.1:$Port/abweb/channels/aun#bridge-section" | Out-Null
+            Write-SetupLog '安装已完成，已打开 ABWeb 绑定管家页面。'
+        } catch { Write-SetupLog "安装已完成，打开浏览器未成功，可稍后在 ABWeb 绑定管家：$($_.Exception.Message)" }
+    } else { Write-SetupLog '安装已完成，已跳过 AI 管家绑定，可稍后在 ABWeb 中绑定。' }
 }
 
 function Wait-WizardTask {
@@ -936,8 +973,8 @@ try {
     $script:BridgeMigrationComplete = $true
 
     $result = Invoke-AutomaticSetup $port $stateRoot
-    # 自动关联完成后关闭向导；详细结果保存在安装日志和进度文件。
     if ($script:WizardBusyTimer) { $script:WizardBusyTimer.Stop() }
+    Show-OptionalHousekeeper $result.bridgeAid $port
     exit 0
 }
 catch {

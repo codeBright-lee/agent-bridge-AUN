@@ -9,6 +9,18 @@ function Save-AutomaticSetup {
     } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
 }
 
+function Invoke-AutomaticApi {
+    param([string]$Uri, [string]$Method = 'Get', [int]$TimeoutSec = 30, $Body, [string]$ContentType)
+    $request = @{ Uri = $Uri; Method = $Method; TimeoutSec = $TimeoutSec; ErrorAction = 'Stop' }
+    if ($PSBoundParameters.ContainsKey('Body')) { $request.Body = $Body }
+    if ($ContentType) { $request.ContentType = $ContentType }
+    try { return (Invoke-RestMethod @request) }
+    catch {
+        $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+        throw "自动配置接口失败（$Method $Uri）：$detail"
+    }
+}
+
 function Wait-AutomaticOwner {
     param([string]$Aid, [string]$OwnerAid, [int]$Port, [int]$TimeoutSeconds = 0)
     $started = Get-Date
@@ -39,47 +51,55 @@ function Wait-AutomaticOwner {
 
 function Initialize-AutomaticAgent {
     param([string]$Id, [int]$Port)
-    $current = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
+    $current = (Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
     if ($Id -ne 'workbuddy' -and $current.status -eq 'ready') {
         Write-SetupLog "办公 AI $Id 已就绪，保留现有客户端配置。"
         return
     }
-    $config = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -TimeoutSec 15
+    if ($Id -eq 'workbuddy' -and $current.status -eq 'ready') {
+        # auto 配置也可能已经使用 CDP，按实际健康状态复用，避免无故关闭已就绪的桌面。
+        $health = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/health" -TimeoutSec 15
+        if ($health.status -eq 'ready' -and $health.details.transport -eq 'cdp') {
+            Write-SetupLog 'WorkBuddy CDP 已就绪，复用现有连接并继续创建关联。'
+            return
+        }
+    }
+    $config = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -TimeoutSec 15
     $executable = Find-AgentExecutable $Id $config.executablePath
     $needsStart = $current.status -ne 'ready'
     if ($Id -eq 'workbuddy' -and ($current.status -ne 'ready' -or $config.transport -ne 'cdp')) {
         Initialize-WorkbuddyCdp
-        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null
+        Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/stop" -TimeoutSec 30 | Out-Null
         $patch = @{ transport = 'cdp' }
         if ($executable) { $patch.executablePath = $executable }
         $body = $patch | ConvertTo-Json
-        Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
-        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
-        $needsStart = $true
+        Invoke-AutomaticApi -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
+        Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/workbuddy/restart-desktop" -TimeoutSec 120 | Out-Null
+        $needsStart = $false
     } elseif ($executable -and $config.executablePath -ine $executable) {
         $body = @{ executablePath = $executable } | ConvertTo-Json
-        Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
+        Invoke-AutomaticApi -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/$Id/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
         $needsStart = $true
     }
     if ($needsStart) {
-        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/$Id/start" -TimeoutSec 120 | Out-Null
+        Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/$Id/start" -TimeoutSec 120 | Out-Null
     }
-    $current = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
+    $current = (Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins | Where-Object id -eq $Id | Select-Object -First 1
     if ($current.status -ne 'ready') { throw "客户端 $Id 尚未就绪：$($current.message)" }
 }
 
 function Set-AutomaticBinding {
     param([string]$Aid, [string]$Id, [int]$Port)
-    $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
+    $bindings = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
     $clientBindings = @($bindings.bindings.psobject.Properties | Where-Object { [string]$_.Value -eq $Id })
     if ($clientBindings.Count -gt 1) { throw "客户端 $Id 已有关联多个 AID，未自动改绑。" }
     if ($clientBindings.Count -eq 1 -and $clientBindings[0].Name -ne $Aid) { throw "客户端 $Id 已关联 $($clientBindings[0].Name)，保留现有关联，未自动改绑。" }
     if ($bindings.bindings.$Aid -and $bindings.bindings.$Aid -ne $Id) { throw "身份 $Aid 已关联其它客户端，未自动改绑。" }
     if ($bindings.bindings.$Aid -ne $Id) {
         $body = @{ aid = $Aid } | ConvertTo-Json
-        Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/$Id/aid" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120 | Out-Null
+        Invoke-AutomaticApi -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/$Id/aid" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120 | Out-Null
     }
-    $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
+    $bindings = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
     if ($bindings.bindings.$Aid -ne $Id) { throw "身份 $Aid 的关联回读不一致。" }
 }
 
@@ -96,8 +116,8 @@ function New-AutomaticAgentAid {
 
 function Get-AutomaticAgents {
     param([int]$Port)
-    $plugins = (Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins
-    $available = @((Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/agents/availability" -TimeoutSec 30).agents)
+    $plugins = (Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins" -TimeoutSec 15).plugins
+    $available = @((Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/agents/availability" -TimeoutSec 30).agents)
     return @($plugins | Where-Object {
         $_.id -in @('workbuddy', 'qwenwork', 'doubao', 'dsh', 'dsh-chrome', 'chatgpt', 'zcode', 'hermes') -and
         (Test-AgentInstalled $_.id $Port $available)
@@ -137,11 +157,11 @@ function Invoke-AutomaticSetup {
     Invoke-AunCommand @('create', $state.bridgeAid, '--owner', $state.ownerAid) $Port | Out-Null
     Wait-AutomaticOwner $state.bridgeAid $state.ownerAid $Port
     Write-SetupLog 'Bridge 的 Owner 审批已确认，开始配置管理入口。'
-    $managerConfig = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/manager/config" -TimeoutSec 15
+    $managerConfig = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/manager/config" -TimeoutSec 15
     $peers = @(@($managerConfig.allowedPeers) + @($state.ownerAid) | Where-Object { $_ } | Select-Object -Unique)
     $body = @{ allowedPeers = $peers; allowedAgents = @($managerConfig.allowedAgents | Where-Object { $_ }) } | ConvertTo-Json -Depth 4
-    Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/manager/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
-    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/manager/start" -TimeoutSec 30 | Out-Null
+    Invoke-AutomaticApi -Method Patch -Uri "http://127.0.0.1:$Port/api/plugins/manager/config" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30 | Out-Null
+    Invoke-AutomaticApi -Method Post -Uri "http://127.0.0.1:$Port/api/plugins/manager/start" -TimeoutSec 30 | Out-Null
     Set-AutomaticBinding $state.bridgeAid 'manager' $Port
 
     Set-WizardStep 2 'Bridge 已批准，正在自动查找本机办公 AI。'
@@ -158,7 +178,7 @@ function Invoke-AutomaticSetup {
                 Write-SetupLog "客户端 $id 有已记录的关联，保留现状并跳过自动创建。"
                 continue
             }
-            $currentBindings = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
+            $currentBindings = Invoke-AutomaticApi -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
             $clientBindings = @($currentBindings.bindings.psobject.Properties | Where-Object { [string]$_.Value -eq $id })
             if ($clientBindings.Count -gt 1) { throw "客户端 $id 已有关联多个 AID，未自动改绑。" }
             if ($clientBindings.Count -eq 1) {

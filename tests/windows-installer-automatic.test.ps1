@@ -18,6 +18,7 @@ function Set-WizardStep { }
 function Start-Sleep { $script:waits++ }
 function Show-WizardInput { 'person.agentid.cn' }
 function Find-AgentExecutable { param($Id, $ConfiguredPath) $script:executableSearches++; return $script:foundExecutable }
+function Initialize-WorkbuddyCdp { $script:desktopConfirmations++ }
 function Initialize-AutomaticAgent {
     param($Id, $Port)
     if ($Id -eq $script:failAgent) { throw '测试客户端尚未就绪' }
@@ -56,6 +57,24 @@ function Invoke-AunCommand {
 }
 function Invoke-RestMethod {
     param($Method, $Uri, $TimeoutSec, $Body, $ContentType)
+    if ($Uri -eq $script:failUri) {
+        $record = [Management.Automation.ErrorRecord]::new([Exception]::new('远程服务器返回错误: (400) 错误的请求。'), '测试接口失败', [Management.Automation.ErrorCategory]::InvalidOperation, $Uri)
+        $record.ErrorDetails = [Management.Automation.ErrorDetails]::new('{"error":"测试桌面启动失败详情"}')
+        throw $record
+    }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/health') { return @{ status = 'ready'; details = @{ transport = $script:workbuddyTransport } } }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/config') {
+        $script:configReads++
+        if ($Method -eq 'Patch') { $script:configPatches++ }
+        return @{ transport = $script:workbuddyTransport; executablePath = 'C:\WorkBuddy.exe' }
+    }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/stop') { $script:desktopStops++; return @{} }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/restart-desktop') {
+        $script:desktopRestarts++
+        $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
+        return @{}
+    }
+    if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/workbuddy/start') { $script:agentStarts++; return @{} }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/manager/config') {
         if ($Method -eq 'Patch') {
             $config = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
@@ -70,7 +89,7 @@ function Invoke-RestMethod {
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins' -and $script:agentStatus.Count) {
         $status = $script:agentStatus[$script:agentStatusIndex]
         if ($script:agentStatusIndex -lt $script:agentStatus.Count - 1) { $script:agentStatusIndex++ }
-        return @{ plugins = @(@{ id = 'qwenwork'; status = $status }) }
+        return @{ plugins = @(@{ id = $script:agentId; status = $status }) }
     }
     if ($Uri -eq 'http://127.0.0.1:53123/api/plugins/qwenwork/start') {
         $script:agentStarts++
@@ -89,7 +108,7 @@ function Reset-Fixture {
     $script:identities = @{}; $script:bindings = @{}; $script:approved = $false
     $script:registered = 0; $script:waits = 0; $script:scans = 0; $script:failAgent = ''; $script:wrongOwner = $false
 }
-$script:agentStarts = 0; $script:configReads = 0; $script:configPatches = 0; $script:executableSearches = 0; $script:foundExecutable = 'C:\QwenWorkCN.exe'; $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
+$script:agentId = 'qwenwork'; $script:agentStarts = 0; $script:configReads = 0; $script:configPatches = 0; $script:executableSearches = 0; $script:foundExecutable = 'C:\QwenWorkCN.exe'; $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
 & $automaticAgent -Id 'qwenwork' -Port 53123
 if ($script:agentStarts -ne 0 -or $script:configReads -ne 0 -or $script:executableSearches -ne 0) { throw '已就绪的办公客户端不应重复启动或更改配置' }
 $script:agentStatus = @('stopped', 'ready'); $script:agentStatusIndex = 0
@@ -99,6 +118,20 @@ $script:agentStatus = @('stopped', 'ready'); $script:agentStatusIndex = 0; $scri
 & $automaticAgent -Id 'qwenwork' -Port 53123
 if ($script:agentStarts -ne 2 -or $script:configPatches -ne 1) { throw '更新客户端路径后未重新启动插件' }
 '已就绪客户端保留配置、未就绪和路径更新后正常启动验证通过。'
+$script:agentId = 'workbuddy'; $script:agentStatus = @('ready'); $script:agentStatusIndex = 0
+$script:workbuddyTransport = 'cdp'; $script:desktopConfirmations = 0; $script:desktopStops = 0; $script:desktopRestarts = 0
+$script:configReads = 0; $script:agentStarts = 0; $script:executableSearches = 0
+& $automaticAgent -Id 'workbuddy' -Port 53123
+if ($script:desktopConfirmations -or $script:desktopStops -or $script:desktopRestarts -or $script:configReads -or $script:executableSearches -or $script:agentStarts) { throw '实际 CDP 已就绪时仍关闭桌面或改写配置。' }
+$script:workbuddyTransport = 'cli'; $script:foundExecutable = 'C:\WorkBuddy.exe'
+& $automaticAgent -Id 'workbuddy' -Port 53123
+if ($script:desktopConfirmations -ne 1 -or $script:desktopStops -ne 1 -or $script:desktopRestarts -ne 1 -or $script:agentStarts) { throw 'CLI 切换 CDP 时未确认并重启，或重启后又重复启动。' }
+$script:failUri = 'http://127.0.0.1:53123/api/plugins/workbuddy/restart-desktop'
+$detail = ''
+try { & $automaticAgent -Id 'workbuddy' -Port 53123 } catch { $detail = $_.Exception.Message }
+if ($detail -notmatch 'Post http://127.0.0.1:53123/api/plugins/workbuddy/restart-desktop' -or $detail -notmatch '测试桌面启动失败详情') { throw 'HTTP 失败没有保留请求接口和服务端错误详情。' }
+$script:failUri = ''
+'WorkBuddy 实际 CDP 复用、CLI 切换与接口错误详情验证通过。'
 $fixture = Join-Path $env:TMPDIR ('automatic-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $fixture | Out-Null
 try {

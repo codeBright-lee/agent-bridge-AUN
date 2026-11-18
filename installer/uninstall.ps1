@@ -156,8 +156,15 @@ function Remove-BridgePath {
     # Node.js 的递归删除支持长路径，并且不会沿目录链接删除其它位置的内容。
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     if ($node) {
-        & $node.Source -e 'require("node:fs").rmSync(process.argv[1],{recursive:true,force:true,maxRetries:3,retryDelay:200})' $Path
-        if ($LASTEXITCODE -ne 0) { throw "文件占用或权限不足，未能删除：$Path" }
+        if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path $env:LOCALAPPDATA ('mu-agent-bridge\temporary\' + [guid]::NewGuid().ToString('N')) }
+        New-Item -ItemType Directory -Force $env:TMPDIR | Out-Null
+        $scriptPath = Join-Path $env:TMPDIR ('uninstall-cleanup-' + [guid]::NewGuid().ToString('N') + '.cjs')
+        try {
+            # PowerShell 5.1 会丢失原生 -e 参数中的双引号，独立脚本避免重新解释 JavaScript。
+            [IO.File]::WriteAllText($scriptPath, 'try { require("node:fs").rmSync(process.argv[2], {recursive:true,force:true,maxRetries:3,retryDelay:200}); } catch (error) { console.log(error.stack || String(error)); process.exitCode = 1; }', [Text.UTF8Encoding]::new($false))
+            $output = @(& $node.Source $scriptPath $Path)
+            if ($LASTEXITCODE -ne 0) { throw "文件占用或权限不足，未能删除：$Path；$($output -join ' ')" }
+        } finally { if (Test-Path -LiteralPath $scriptPath) { Remove-Item -LiteralPath $scriptPath -Force } }
     } else {
         Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
     }
