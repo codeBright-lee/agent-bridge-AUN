@@ -1,26 +1,22 @@
-# Windows 自动配置安装器
+# Windows 自动配置 MSI 安装器
 
 目标平台：Windows 10/11 x64。
 
 ## 构建
 
-EXE 使用 Windows 自带的 .NET Framework C# 编译器，无需 WiX。先运行 `npm run build:packages`，用 `npm pack --pack-destination $env:TMPDIR` 生成候选包，再执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer-exe.ps1 -PackagePath <候选包路径> -SourceCommit <40位源码提交>`。构建必须设置本次 `TMPDIR`，默认产物为 `dist/installer/mu-agent-daemon-<版本>-安装维护.exe`。EXE 内嵌维护菜单、安装向导、自动配置脚本、卸载程序、候选 npm 包和版本/源码/SHA-256 清单，安装时验证完整性与实际安装版本；依赖与缺失的 Node.js 仍需联网下载。可用 `--extract-only <目录>` 解包核对，不执行安装。
-
-在 Windows 安装 WiX Toolset 5+ CLI，并确保 `wix.exe` 位于 PATH。需要 .NET 6 或更高运行时。
-
-在仓库根目录运行 `npm run build:installer`，输出为 `dist/installer/mu-agent-daemon.msi`。MSI 版本号比核心 npm 包的补丁版本高 1，以允许同一核心版本的安装器修订版覆盖升级。
+在 Windows 准备 WiX Toolset 5+ CLI（`wix.exe`）及 .NET 运行时。设置本次构建用的 `TMPDIR`，先运行 `npm run build:packages`，再用 `npm pack --pack-destination $env:TMPDIR` 生成候选包，最后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1 -PackagePath <候选包路径> -SourceCommit <40位源码提交>`。默认生成 `dist/installer/mu-agent-daemon-<安装器版本>-安装维护.msi`。安装器版本默认高于核心包补丁版本 1；MSI 内嵌本次核心包和包含版本、源码提交及 SHA-256 的清单，安装时核对完整性与实际安装版本。缺失的 Node.js 及客户端依赖仍需联网下载。
 
 ## 使用
 
-双击 Windows EXE 后可选择“安装 / 修复重装”“修改配置”或“卸载”。修改配置会打开本机 ABWeb 管理页；修复重装会复用已有后台和自动关联进度。成功安装后 EXE 会在 Windows“已安装的应用”登记修改、修复和卸载入口，并在 `%LOCALAPPDATA%\Programs\mu-agent-daemon` 保存维护程序。
+MSI 使用 Windows Installer 的标准维护流程。双击安装后会启动中文自动配置向导；再次运行 MSI 可选择“修改配置”“修复 / 重新安装”或“卸载”。修改配置打开本机 ABWeb 管理页，修复会复用已有后台和自动关联进度，快捷方式也会回到同一 MSI 维护入口。
 
-卸载默认移除 Bridge 后台、项目插件包、插件缓存、启动任务和命令入口，同时保留用户配置、会话数据及 AID 私钥。勾选“同时清除 Bridge 个人数据”后，还会清除 Bridge 配置、插件数据、日志、会话、`.mab` 凭据，以及 AUN 插件记录由本工程创建的 AID 本地密钥；网络上的 AID 注册不会删除，共享密钥库中未由本工程记录创建的身份不受影响。卸载不移除 WorkBuddy、千问办公等桌面客户端，也不会删除系统或用户已有的 Node.js。
+卸载默认移除 Bridge 后台、项目插件包、插件缓存、启动任务和命令入口，同时保留用户配置、会话数据及 AID 私钥。可单独勾选“清除 AID 与办公 Agent 的关联”：解除 WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ChatGPT、ZCode 和 Hermes 的本机关联，保留 AID、私钥和 Bridge 管理关联。也可勾选“同时清除 Bridge 个人数据”，清除 Bridge 配置、会话、日志、访问凭据及本工程记录创建的 AID 本地密钥；此选项同时解除办公 Agent 关联。网络身份注册、其它共享 AID 和办公客户端保留。卸载不会删除系统或用户已有的 Node.js。
 
-双击 MSI 安装，安装完成后启动中文图形配置向导；整个配置过程不需要在命令行窗口输入内容。未卸载时再次双击同一个 MSI 或覆盖升级也会启动向导，无需先卸载。也可以在开始菜单点击“mu-agent-daemon 配置向导”重新配置。卸载和静默安装时不启动向导。
+静默安装不会启动图形向导。卸载时的后台停止和项目文件清理错误会返回 MSI，阻止卸载成功状态，并写入 `%LOCALAPPDATA%\mu-agent-bridge\maintenance.log`。设置数据清理选项后卸载会先通过 AUN 插件正常解除关联，再删除数据。
 
 关闭主向导窗口会立即停止本次安装，并强制结束正在运行的 npm 安装进程树；已保存的关联和用户数据保留。再次打开时，会先结束同一用户、同一路径的旧向导及其安装子进程，再重新安装。旧 mab 后台仍在安装前停止并强制结束；不会按进程名批量关闭其它 PowerShell 或 Node.js 程序。
 
-MSI 只包含安装和配置向导，不内嵌 npm 包。每次运行向导都会联网下载最新发布的合并包 `mu-agent-daemon@latest`，优先使用最新版本；若 npm 同步延迟返回低于 `1.0.97` 的旧包，会自动补装最低修复版并复核结果。日志记录实际核心和插件版本。Node.js 仅在缺失或版本过低时下载，最低要求为 22.16.0；npm 安装启用 `--engine-strict`，最新包的依赖声明不兼容时中止安装。
+向导使用 MSI 中固定内嵌并经过 SHA-256 验证的合并包，不依赖 npm registry 同步时序。依赖和 Node.js 仅在本机缺失时下载；Node.js 最低要求为 22.16.0，npm 安装启用 `--engine-strict`。
 
 向导只要求填写你的 Owner AID。它自动生成 Bridge 身份并提交归属申请，持续等待远端验签后的新鲜 Owner 共识；批准前不扫描或创建办公 AI 身份。已有唯一 Bridge 时复用它；存在多个 Bridge 或 Owner 不一致时停止并说明原因。
 
@@ -34,7 +30,7 @@ Bridge 获批后关联桌面 Agent 管理员，自动检测已有适配器支持
 
 解绑时若该 AID 还有消息任务执行，会提示等待任务完成后重试，保证最终回复能够回传。绑定已成功解除后，关闭网络连接失败只记警告，不会将解绑误报为失败。
 
-卸载或升级替换旧版时会先按逆序请求本机 mab 停止所有插件，结束 mab 计划任务和后台进程；随后只移除 MSI 安装的启动器和快捷方式。npm 全局包、便携 Node.js、AID、EvolCore 数据和用户配置会保留。
+卸载或升级替换旧版时会先按逆序请求本机 mab 停止所有插件，结束并等待 mab 计划任务和后台进程，再移除本工程 npm 包及安装入口。桌面客户端、共享密钥库中未由本工程记录创建的 AID 和 EvolCore 数据保留。
 
 安装步骤日志保存在 `%LOCALAPPDATA%\mu-agent-bridge\setup.log`，失败后可查看具体步骤、错误位置和服务端错误详情。
 

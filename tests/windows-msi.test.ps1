@@ -1,76 +1,123 @@
-﻿# 使用独立产品标识和记录启动次数的向导，验证 MSI 生命周期，不运行真实配置向导。
+﻿# 使用独立产品与组件标识，验证内嵌文件、维护、升级和卸载自定义操作。
+param([switch]$Interactive)
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-$root = Split-Path $PSScriptRoot -Parent
-$testRoot = Join-Path $env:TEMP ('mab-msi-test-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $testRoot | Out-Null
-$name = Split-Path $testRoot -Leaf
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+if (-not $env:TMPDIR) { throw '请设置本次测试的 TMPDIR。' }
+$root = Join-Path $env:TMPDIR ('mab-msi-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $root | Out-Null
+$name = Split-Path $root -Leaf
 $installedRoot = Join-Path $env:LOCALAPPDATA $name
-$marker = Join-Path $installedRoot 'launches.log'
-$cleanupMarker = Join-Path $testRoot 'cleanups.log'
-$source = [IO.File]::ReadAllText((Join-Path $root 'installer\Product.wxs'))
-$source = $source.Replace('mu-agent-bridge', $name).Replace('28B171A4-6783-4AE7-ABCB-5A88BB740C83', [guid]::NewGuid().ToString()).Replace('A3783249-70FC-440B-A76D-C017DEB92095', [guid]::NewGuid().ToString())
-[IO.File]::WriteAllText((Join-Path $testRoot 'Product.wxs'), $source, [Text.Encoding]::UTF8)
-[IO.File]::WriteAllText((Join-Path $testRoot 'launch.vbs'), @'
+$marker = Join-Path $root 'operations.log'
+$wxs = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\Product.wxs'))
+$upgradeCode = [guid]::NewGuid().ToString()
+$componentCode = [guid]::NewGuid().ToString()
+$wxs = $wxs.Replace('mu-agent-bridge', $name).Replace('28B171A4-6783-4AE7-ABCB-5A88BB740C83', $upgradeCode).Replace('CA8D644B-5E40-4DB8-A234-45DC0CCCD140', $componentCode).Replace('Name="mu-agent-daemon"', ('Name="' + $name + '"')).Replace('Name="mu-agent-daemon 安装维护"', ('Name="' + $name + '"'))
+[IO.File]::WriteAllText((Join-Path $root 'Product.wxs'), $wxs, [Text.Encoding]::UTF8)
+$maintenance = @'
+param([string]$Operation = 'setup', [string]$RemoveUserData = '', [string]$RemoveBindings = '')
+Add-Content -LiteralPath 'MARKER_PATH' -Value "$Operation|data=$RemoveUserData|bindings=$RemoveBindings"
+'@
+$maintenance = $maintenance.Replace('MARKER_PATH', $marker.Replace("'", "''"))
+[IO.File]::WriteAllText((Join-Path $root 'msi-maintenance.ps1'), $maintenance, [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText((Join-Path $root 'launcher.ps1'), "param([switch]`$LibraryOnly)", [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText((Join-Path $root 'setup.ps1'), '# 测试占位文件', [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText((Join-Path $root 'automatic.ps1'), '# 测试占位文件', [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText((Join-Path $root 'uninstall.ps1'), ("Add-Content -LiteralPath '{0}' -Value 'stop'" -f $marker.Replace("'", "''")), [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText((Join-Path $root 'bundle.json'), '{"version":"1.0.0","sourceCommit":"' + ('a' * 40) + '","sha256":"' + ('b' * 64) + '"}', [Text.Encoding]::UTF8)
+[IO.File]::WriteAllBytes((Join-Path $root 'mu-agent-daemon.tgz'), [byte[]](0x1f, 0x8b, 0x08, 0x00))
+[IO.File]::WriteAllText((Join-Path $root 'launch.vbs'), @'
 Set shell = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
-logPath = fs.BuildPath(fs.GetParentFolderName(WScript.ScriptFullName), "launches.log")
-shell.Run "cmd.exe /c echo started>>""" & logPath & """", 0, False
+folder = fs.GetParentFolderName(WScript.ScriptFullName)
+operation = "setup"
+If WScript.Arguments.Count > 0 Then operation = WScript.Arguments(0)
+scriptPath = fs.BuildPath(folder, "msi-maintenance.ps1")
+shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ & scriptPath & """ -Operation " & operation, 0, False
 '@, [Text.Encoding]::ASCII)
-[IO.File]::WriteAllText((Join-Path $testRoot 'setup.ps1'), '# MSI 生命周期测试占位文件', [Text.Encoding]::UTF8)
-$cleanupPathLiteral = $cleanupMarker.Replace("'", "''")
-[IO.File]::WriteAllText((Join-Path $testRoot 'uninstall.ps1'), ("Add-Content -LiteralPath ''{0}'' cleanup" -f $cleanupPathLiteral), [Text.Encoding]::UTF8)
 $env:DOTNET_ROLL_FORWARD = 'Major'
 $installedMsi = $null
 
 function Invoke-TestMsi {
-    param([string]$Operation, [string]$Msi, [string]$Step, [switch]$Silent)
-    $log = Join-Path $testRoot ($Step + '.log')
-    $ui = if ($Silent) { '/qn' } else { '/qf' }
-    $process = Start-Process msiexec.exe -ArgumentList "$Operation `"$Msi`" $ui /norestart /l*v `"$log`"" -Wait -PassThru
+    param([string]$Operation, [string]$Msi, [string]$Step, [string]$Properties = '')
+    $log = Join-Path $root ($Step + '.log')
+    $arguments = "$Operation `"$Msi`" /qn /norestart /l*v `"$log`" $Properties"
+    $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
     if ($process.ExitCode -notin @(0, 3010)) { throw "MSI $Step 失败，退出码 $($process.ExitCode)，日志：$log" }
 }
 
-function Assert-LaunchCount {
-    param([int]$Expected, [string]$Step)
-    # 自定义操作异步启动 cmd，给记录文件留出写入时间。
-    $deadline = (Get-Date).AddSeconds(5)
-    do {
-        Start-Sleep -Milliseconds 200
-        $count = if (Test-Path $marker) { @(Get-Content $marker).Count } else { 0 }
-    } while ($count -lt $Expected -and (Get-Date) -lt $deadline)
-    if ($count -ne $Expected) { throw "$Step 应启动 $Expected 次，实际 $count 次。日志目录：$testRoot" }
-    Write-Output "$Step 验证通过（向导累计启动 $count 次）。"
+function Build-TestMsi {
+    param([string]$Version)
+    $destination = Join-Path $root "$Version.msi"
+    & wix.exe build (Join-Path $root 'Product.wxs') -arch x64 -d "ProductVersion=$Version" -d "SourceDir=$root" -o $destination
+    if ($LASTEXITCODE -ne 0) { throw "隔离 MSI $Version 构建失败。" }
+    return $destination
+}
+
+function Invoke-TestMsiUi {
+    param([string]$Msi, [string]$Step, [string[]]$Controls, [int]$ExpectedExit = 0)
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $process = Start-Process msiexec.exe -ArgumentList "/i `"$Msi`" /qf /norestart /l*v `"$(Join-Path $root ($Step + '.log'))`"" -PassThru
+    foreach ($name in $Controls) {
+        $deadline = (Get-Date).AddSeconds(40)
+        $control = $null
+        do {
+            $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+            foreach ($window in $windows) {
+                if ($window.Current.ProcessId -ne $process.Id) { continue }
+                $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name)
+                $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+                if ($control -and $control.Current.IsEnabled) { break }
+            }
+            if (-not $control) { Start-Sleep -Milliseconds 200 }
+        } while (-not $control -and (Get-Date) -lt $deadline)
+        if (-not $control) { throw "MSI 界面缺少控件：$Step / $name" }
+        if ($control.Current.ControlType -eq [Windows.Automation.ControlType]::CheckBox) {
+            ([Windows.Automation.TogglePattern]$control.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)).Toggle()
+        } else {
+            ([Windows.Automation.InvokePattern]$control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)).Invoke()
+        }
+    }
+    if (-not $process.WaitForExit(45000)) { throw "MSI 界面未退出：$Step" }
+    if ($process.ExitCode -ne $ExpectedExit) { throw "MSI 界面 $Step 退出码：$($process.ExitCode)" }
+    Start-Sleep -Milliseconds 700
 }
 
 try {
-    foreach ($version in @('1.0.0', '1.0.1')) {
-        & wix.exe build (Join-Path $testRoot 'Product.wxs') -arch x64 -d "ProductVersion=$version" -d "SourceDir=$testRoot" -o (Join-Path $testRoot "$version.msi")
-        if ($LASTEXITCODE -ne 0) { throw '隔离测试包构建失败。' }
-    }
-    $installedMsi = Join-Path $testRoot '1.0.0.msi'
-    Invoke-TestMsi /i $installedMsi '首次安装'
-    Assert-LaunchCount 1 '首次安装'
-    Invoke-TestMsi /i $installedMsi '第二次运行'
-    Assert-LaunchCount 2 '未卸载时第二次运行'
-    Invoke-TestMsi /fa $installedMsi '修复'
-    Assert-LaunchCount 3 '修复'
-    $installedMsi = Join-Path $testRoot '1.0.1.msi'
-    Invoke-TestMsi /i $installedMsi '升级'
-    Assert-LaunchCount 4 '覆盖升级'
-    if (@(Get-Content $cleanupMarker).Count -ne 1) { throw '覆盖升级时没有先清理旧版后台。' }
-    Invoke-TestMsi /i $installedMsi '升级后重复运行'
-    Assert-LaunchCount 5 '升级后重复运行'
-    Invoke-TestMsi /x $installedMsi '卸载'
+    $older = Build-TestMsi '1.0.0'
+    $newer = Build-TestMsi '1.0.1'
+    Invoke-TestMsi /i $older '首次安装'
+    $installedMsi = $older
+    Start-Sleep -Milliseconds 700
+    if (-not (Test-Path -LiteralPath (Join-Path $installedRoot 'mu-agent-daemon.tgz'))) { throw 'MSI 未安装内嵌后台包。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $installedRoot 'msi-maintenance.ps1'))) { throw 'MSI 未安装维护程序。' }
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.OpenDatabase($older, 0)
+    $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductCode''')
+    $view.Execute()
+    $productCode = $view.Fetch().StringData(1)
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode"
+    if (-not (Test-Path -LiteralPath $key)) { throw 'MSI ARP 卸载项没有登记。' }
+    Invoke-TestMsi /fa $older '修复'
+    Invoke-TestMsi /i $newer '覆盖升级'
+    $installedMsi = $newer
+    if (-not (Test-Path -LiteralPath (Join-Path $installedRoot 'launch.vbs'))) { throw '升级后安装入口缺失。' }
+    if ($Interactive) {
+        Invoke-TestMsiUi $newer '取消维护' @('取消') 1602
+        Invoke-TestMsiUi $newer '修改配置' @('修改配置', '完成')
+        Invoke-TestMsiUi $newer '交互修复' @('修复 / 重新安装（保留数据）', '完成')
+        Invoke-TestMsiUi $newer '清除关联卸载' @('卸载…', '清除 AID 与办公 Agent 的关联', '卸载', '完成')
+    } else { Invoke-TestMsi /x $newer '卸载' 'BRIDGE_REMOVE_BINDINGS=1' }
     $installedMsi = $null
-    Assert-LaunchCount 5 '卸载不启动向导'
-    if (@(Get-Content $cleanupMarker).Count -ne 2) { throw '卸载前没有执行后台清理操作。' }
-    if (Test-Path (Join-Path $installedRoot 'launch.vbs')) { throw '卸载后启动器仍存在。' }
-    $installedMsi = Join-Path $testRoot '1.0.1.msi'
-    Invoke-TestMsi /i $installedMsi '静默安装' -Silent
-    Assert-LaunchCount 5 '静默安装不启动向导'
-    Write-Output 'Windows MSI 生命周期验证通过。'
+    Start-Sleep -Milliseconds 700
+    if (Test-Path -LiteralPath $installedRoot) { throw 'MSI 卸载后仍残留安装目录。' }
+    if (Test-Path -LiteralPath $key) { throw 'MSI 卸载后仍残留 ARP 卸载项。' }
+    if (-not (Select-String -LiteralPath $marker -Pattern '^uninstall\|data=\|bindings=1$' -Quiet)) { throw '卸载选项没有传给 MSI 清理操作。' }
+    if (-not (Select-String -LiteralPath $marker -Pattern '^retire-exe\|' -Quiet)) { throw '安装后没有登记旧维护程序清理操作。' }
+    if (-not $Interactive -and (Select-String -LiteralPath $marker -Pattern '^setup\|' -Quiet)) { throw '静默安装错误启动了图形向导。' }
+    if ($Interactive -and -not (Select-String -LiteralPath $marker -Pattern '^modify\|' -Quiet)) { throw '修改配置没有执行正确的维护入口。' }
+    'Windows MSI 静默安装、内嵌文件、修复、升级和卸载验证通过。'
 } finally {
-    if ($installedMsi) { Invoke-TestMsi /x $installedMsi '清理测试包' -Silent }
-    Write-Output "测试日志保存在：$testRoot"
+    if ($installedMsi) { Invoke-TestMsi /x $installedMsi '清理测试包' }
+    Remove-Item Env:DOTNET_ROLL_FORWARD -ErrorAction SilentlyContinue
+    Write-Output "MSI 验证日志目录：$root"
 }

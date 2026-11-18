@@ -1,28 +1,115 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="mu-agent-daemon" Manufacturer="mu-agent-daemon" Version="$(var.ProductVersion)" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
+  <Package Name="mu-agent-daemon" Manufacturer="mu-agent-daemon" Version="$(var.ProductVersion)" Language="2052" Codepage="65001" UpgradeCode="28B171A4-6783-4AE7-ABCB-5A88BB740C83" Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 mu-agent-daemon。" />
     <MediaTemplate EmbedCab="yes" />
+    <Property Id="BRIDGE_REMOVE_DATA" Secure="yes" />
+    <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
+    <Property Id="ARPCOMMENTS" Value="Bridge 后台与办公 AI 连接；支持修改配置、修复重装及可选数据清理卸载。" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
-        <Component Id="Launcher" Guid="A3783249-70FC-440B-A76D-C017DEB92095">
+        <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
           <File Id="LaunchVbs" Source="$(var.SourceDir)\launch.vbs" />
           <File Id="SetupPs1" Source="$(var.SourceDir)\setup.ps1" />
           <File Id="AutomaticPs1" Source="$(var.SourceDir)\automatic.ps1" />
           <File Id="UninstallPs1" Source="$(var.SourceDir)\uninstall.ps1" />
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-daemon 配置向导" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" />
+          <File Id="LauncherPs1" Source="$(var.SourceDir)\launcher.ps1" />
+          <File Id="MaintenancePs1" Source="$(var.SourceDir)\msi-maintenance.ps1" />
+          <File Id="BundleJson" Source="$(var.SourceDir)\bundle.json" />
+          <File Id="DaemonPackage" Source="$(var.SourceDir)\mu-agent-daemon.tgz" />
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-daemon 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" Return="asyncNoWait" />
-    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]uninstall.ps1&quot; -StopOnly" Execute="deferred" Return="ignore" />
+    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot; modify" Return="asyncNoWait" />
+    <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]uninstall.ps1&quot; -StopOnly" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; -Operation uninstall -RemoveUserData &quot;[BRIDGE_REMOVE_DATA]&quot; -RemoveBindings &quot;[BRIDGE_REMOVE_BINDINGS]&quot;" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="RetireLegacyExe" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; -Operation retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
+    <UI>
+      <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
+      <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="Normal" />
+      <Dialog Id="InstallWelcomeDlg" Width="390" Height="240" Title="Bridge 安装">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 Bridge" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="安装后台及办公 AI 自动配置向导。安装后会等待 Bridge 归属批准，再自动查找和关联办公 AI。已有用户关联会保留。" />
+        <Control Id="Install" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="安装">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="290" Y="200" Width="75" Height="23" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="MaintenanceDlg" Width="390" Height="270" Title="Bridge 安装与维护">
+        <Control Id="Title" Type="Text" X="20" Y="18" Width="350" Height="30" Text="{\Heading}请选择维护操作" />
+        <Control Id="Modify" Type="PushButton" X="25" Y="65" Width="335" Height="30" Default="yes" Text="修改配置">
+          <Publish Property="BRIDGE_ACTION" Value="modify" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Repair" Type="PushButton" X="25" Y="110" Width="335" Height="30" Text="修复 / 重新安装（保留数据）">
+          <Publish Property="BRIDGE_ACTION" Value="repair" Order="1" />
+          <Publish Property="REINSTALL" Value="ALL" Order="2" />
+          <Publish Property="REINSTALLMODE" Value="amus" Order="3" />
+          <Publish Event="EndDialog" Value="Return" Order="4" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="25" Y="155" Width="335" Height="30" Text="卸载…">
+          <Publish Property="BRIDGE_ACTION" Value="remove" Order="1" />
+          <Publish Property="REMOVE" Value="ALL" Order="2" />
+          <Publish Event="NewDialog" Value="RemoveConfirmDlg" Order="3" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="285" Y="225" Width="75" Height="23" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="RemoveConfirmDlg" Width="420" Height="310" Title="卸载 Bridge">
+        <Control Id="Title" Type="Text" X="20" Y="18" Width="380" Height="30" Text="{\Heading}卸载与清理选项" />
+        <Control Id="Info" Type="Text" X="20" Y="58" Width="380" Height="42" Text="将移除 Bridge 后台、项目插件和启动入口。默认保留配置、会话、AID 私钥及关联，便于重新安装。" />
+        <Control Id="RemoveBindings" Type="CheckBox" X="22" Y="112" Width="375" Height="22" Property="BRIDGE_REMOVE_BINDINGS" CheckBoxValue="1" Text="清除 AID 与办公 Agent 的关联" />
+        <Control Id="BindingInfo" Type="Text" X="38" Y="138" Width="350" Height="32" Text="只解除本工程的办公 AI 关联，保留 AID 和私钥。Bridge 管理身份保留。" />
+        <Control Id="RemoveData" Type="CheckBox" X="22" Y="184" Width="375" Height="22" Property="BRIDGE_REMOVE_DATA" CheckBoxValue="1" Text="同时清除 Bridge 个人数据" />
+        <Control Id="DataInfo" Type="Text" X="38" Y="210" Width="350" Height="42" Text="删除配置、关联、会话、日志、凭据和本工程记录创建的 AID 本地密钥。其它共享 AID、网络身份注册和办公客户端保留。" />
+        <Control Id="Remove" Type="PushButton" X="225" Y="270" Width="75" Height="23" Text="卸载">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="310" Y="270" Width="75" Height="23" Default="yes" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="ProgressDlg" Width="390" Height="170" Title="Bridge" Modeless="yes">
+        <Control Id="Info" Type="Text" X="20" Y="30" Width="350" Height="35" TabSkip="no" Text="正在执行操作，请稍候。" />
+        <Control Id="Progress" Type="ProgressBar" X="20" Y="85" Width="350" Height="18" ProgressBlocks="yes">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+      <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="80" Text="操作已完成。安装或修复后，请继续完成自动配置向导。" />
+        <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="完成">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <Dialog Id="FailedDlg" Width="390" Height="190" Title="Bridge 操作未完成">
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="80" Text="操作未完成。请查看安装日志，以及用户目录下 mu-agent-bridge 中的 maintenance.log，修正后重新运行安装包。" />
+        <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="关闭">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+    </UI>
     <InstallUISequence>
-      <Custom Action="LaunchWizard" After="ExecuteAction" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE" />
+      <Show Dialog="InstallWelcomeDlg" Sequence="1250" Condition="NOT Installed AND NOT REMOVE" />
+      <Show Dialog="MaintenanceDlg" Sequence="1210" Condition="Installed AND NOT REMOVE AND NOT REINSTALL" />
+      <Show Dialog="RemoveConfirmDlg" Sequence="1220" Condition="Installed AND REMOVE=&quot;ALL&quot; AND BRIDGE_ACTION&lt;&gt;&quot;remove&quot;" />
+      <Show Dialog="ProgressDlg" Sequence="1290" />
+      <Custom Action="LaunchWizard" After="ExecuteAction" Condition="NOT REMOVE AND NOT UPGRADINGPRODUCTCODE AND BRIDGE_ACTION&lt;&gt;&quot;modify&quot;" />
+      <Custom Action="LaunchConfiguration" After="LaunchWizard" Condition="BRIDGE_ACTION=&quot;modify&quot; AND NOT REMOVE" />
+      <Show Dialog="FinishedDlg" OnExit="success" />
+      <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
+      <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
     <Feature Id="Main" Title="mu-agent-daemon" Level="1">
       <ComponentRef Id="Launcher" />

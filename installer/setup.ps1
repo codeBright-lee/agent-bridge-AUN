@@ -887,8 +887,8 @@ try {
         $bundle = Read-SetupJsonFile $bundleFile
         $bundlePackage = Join-Path $PSScriptRoot 'mu-agent-daemon.tgz'
         if ($bundle.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $bundlePackage -Algorithm SHA256).Hash -ine $bundle.sha256) { throw '内嵌后台包完整性校验失败。' }
-        Set-WizardStep 0 '正在安装本次 EXE 内嵌的已验证后台包。'
-        Write-SetupLog "步骤：安装 EXE 内嵌后台 $($bundle.version)，源码 $($bundle.sourceCommit)。"
+        Set-WizardStep 0 '正在安装本次安装器内嵌的已验证后台包。'
+        Write-SetupLog "步骤：安装内嵌后台 $($bundle.version)，源码 $($bundle.sourceCommit)。"
         $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source -PackagePath $bundlePackage
     } else { $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source }
     Write-SetupLog "npm 安装退出码：$npmExitCode。"
@@ -898,7 +898,7 @@ try {
     $bridgePackageFile = Join-Path $modulesRoot 'mu-agent-daemon\package.json'
     $installedPackage = Read-SetupJsonFile $bridgePackageFile
     if ($installedPackage.name -ne 'mu-agent-daemon') { throw 'npm 安装结果包名不匹配。' }
-    if ($bundle -and $installedPackage.version -ne $bundle.version) { throw '实际安装版本与 EXE 内嵌包版本不一致。' }
+    if ($bundle -and $installedPackage.version -ne $bundle.version) { throw '实际安装版本与内嵌包版本不一致。' }
     if ([version]$installedPackage.version -lt $minimumCoreVersion) {
         Write-SetupLog "npm latest 尚未同步（$($installedPackage.version)），自动补装最低修复版 $minimumCoreVersion。"
         $npmExitCode = Invoke-WizardNpmInstall $npmCommand.Source "$minimumCoreVersion"

@@ -11,6 +11,10 @@ $script:stoppedProcesses = @()
 $script:endedTask = $false
 $script:unregisteredTask = $false
 $script:failPlugin = 'qwenwork'
+$script:processHandle = [pscustomobject]@{ Id = 1234; HasExited = $false; Disposed = $false; Waited = $false }
+$script:processHandle | Add-Member ScriptMethod WaitForExit { param($Timeout) $this.Waited = $true; $this.HasExited = $true; return $true }
+$script:processHandle | Add-Member ScriptMethod Refresh { }
+$script:processHandle | Add-Member ScriptMethod Dispose { $this.Disposed = $true }
 
 function Get-Command { param($Name, $ErrorAction) return $null }
 function Get-ScheduledTask { param($TaskName, $ErrorAction) return [pscustomobject]@{ Actions = @([pscustomobject]@{ Execute = 'node.exe'; Arguments = '"C:\Users\molian\node_modules\mu-agent-bridge\dist\src-ts\cli.js" start' }) } }
@@ -34,13 +38,14 @@ function Invoke-RestMethod {
     if ($Uri -match "/$($script:failPlugin)/stop$") { throw '模拟插件关闭失败' }
 }
 function Stop-Process {
-    param([int]$Id, [switch]$Force, [string]$ErrorAction)
-    if (-not $Force) { throw 'mab 后台没有强制结束。' }
+    param($InputObject, [switch]$Force, [string]$ErrorAction)
+    if (-not $Force -or $InputObject.Id -ne 1234) { throw 'mab 后台没有强制结束。' }
     if ($script:requests.Count -ne 4) { throw '尚未尝试停止全部插件就结束了后台。' }
-    $script:stoppedProcesses += $Id
+    $script:stoppedProcesses += $InputObject.Id
+    $InputObject.HasExited = $true
 }
-function Get-Process { param([int]$Id, $ErrorAction) return $null }
-function Wait-Process { param([int]$Id, [int]$Timeout, $ErrorAction) }
+function Get-Process { param([int]$Id, $ErrorAction) return $script:processHandle }
+function Wait-Process { throw '卸载应等待已核验的进程句柄。' }
 
 try {
     . (Join-Path (Split-Path $PSScriptRoot -Parent) 'installer\uninstall.ps1') -LibraryOnly
@@ -58,6 +63,7 @@ try {
     )
     if (($script:requests -join "`n") -ne ($expected -join "`n")) { throw "插件停止请求顺序错误：$($script:requests -join ', ')" }
     if (($script:stoppedProcesses -join ',') -ne '1234') { throw 'mab 后台进程没有被结束。' }
+    if (-not $script:processHandle.Waited -or -not $script:processHandle.Disposed) { throw '没有等待并释放已结束的进程句柄。' }
     if (-not $script:endedTask -or -not $script:unregisteredTask) { throw '没有结束并删除 mab 计划任务。' }
     '卸载清理验证通过。'
 } finally {

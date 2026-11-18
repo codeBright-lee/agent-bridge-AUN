@@ -1,7 +1,8 @@
-﻿# MSI 升级只停止后台；完整卸载由维护窗口显式执行，默认保留用户数据和共享身份。
+﻿# MSI 升级只停止后台；完整卸载默认保留用户数据和共享身份。
 param(
     [switch]$RemoveUserData,
     [switch]$RemoveAids,
+    [switch]$RemoveBindings,
     [switch]$StopOnly,
     [switch]$LibraryOnly,
     [switch]$SkipRegistryCleanup
@@ -124,9 +125,19 @@ function Stop-MabForUninstall {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current) { continue }
         if ([string]$current.CommandLine -ne [string]$process.CommandLine) { throw "后台进程已发生变化，已停止卸载：$($process.ProcessId)" }
-        Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop
-        try { Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue } catch { }
-        if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) { throw "后台进程仍在运行，已停止卸载：$($process.ProcessId)" }
+        if ($process.CreationDate -and $current.CreationDate -ne $process.CreationDate) { throw "后台 PID 已被复用，已停止卸载：$($process.ProcessId)" }
+        $handle = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
+        if (-not $handle) { continue }
+        try {
+            # Windows 可在进程退出后暂时保留进程对象；对象存在不能代表进程仍在运行。
+            if ($handle.HasExited) { continue }
+            if ($current.CreationDate -and [math]::Abs(($handle.StartTime.ToUniversalTime() - $current.CreationDate.ToUniversalTime()).TotalSeconds) -gt 2) { throw '后台进程身份已变化，已停止卸载。' }
+            Stop-Process -InputObject $handle -Force -ErrorAction Stop
+            if (-not $handle.WaitForExit(15000)) { throw "后台进程未在 15 秒内退出，已停止卸载：$($process.ProcessId)" }
+            $handle.Refresh()
+            if (-not $handle.HasExited) { throw "后台进程仍在运行，已停止卸载：$($process.ProcessId)" }
+            Write-Output "后台进程已退出：$($process.ProcessId)。"
+        } finally { $handle.Dispose() }
     }
     if ($RemoveTask -and $Plan.OwnsTask) {
         try { Unregister-ScheduledTask -TaskName 'mab' -Confirm:$false -ErrorAction Stop }
@@ -178,9 +189,43 @@ function Remove-BridgeCreatedAids {
     }
 }
 
+function Remove-BridgeOfficeBindings {
+    param($Plan, [switch]$Online)
+    $path = Join-Path $Plan.State.Root 'aun\config.json'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $config = Read-UninstallJson $path
+    $office = @('workbuddy', 'qwenwork', 'doubao', 'dsh', 'dsh-chrome', 'chatgpt', 'zcode', 'hermes')
+    $entries = @($config.bindings.psobject.Properties | Where-Object { $_.Value -in $office })
+    if ($Online) {
+        # 后台可用时复用正常解绑，先撤销已发布能力；失败时停止卸载，保留重试条件。
+        $address = $Plan.State.Address
+        if ($address -and @($Plan.Processes.ProcessId) -contains [int]$address.pid) {
+            foreach ($entry in $entries) {
+                $body = @{ aid = $entry.Name } | ConvertTo-Json -Compress
+                $result = Invoke-RestMethod -Method Post -Uri ('http://127.0.0.1:{0}/api/plugins/aun/unbind' -f [int]$address.port) -ContentType 'application/json' -Body $body -TimeoutSec 30
+                if (-not $result.ok) { throw "解除关联失败：$($entry.Name)" }
+            }
+        }
+        return
+    }
+    foreach ($entry in $entries) {
+        $config.bindings.psobject.Properties.Remove($entry.Name)
+        if ($config.binding_times) { $config.binding_times.psobject.Properties.Remove($entry.Name) }
+        Write-Output "已清除办公 Agent 关联：$($entry.Name) -> $($entry.Value)。AID 和私钥保留。"
+    }
+    # 后台已停止，原子替换配置；保留身份清单、归属和其它管理关联。
+    $temporary = $path + '.' + [guid]::NewGuid().ToString('N') + '.new'
+    try {
+        [IO.File]::WriteAllText($temporary, ($config | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($temporary, $path, $null)
+    } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
+}
+
 function Invoke-BridgeUninstall {
-    param($Plan, [switch]$RemoveUserData, [switch]$RemoveAids)
+    param($Plan, [switch]$RemoveUserData, [switch]$RemoveAids, [switch]$RemoveBindings)
+    if ($RemoveBindings -or $RemoveUserData) { Remove-BridgeOfficeBindings $Plan -Online }
     Stop-MabForUninstall $Plan -RemoveTask
+    if ($RemoveBindings -and -not $RemoveUserData) { Remove-BridgeOfficeBindings $Plan }
     foreach ($entry in $Plan.Packages) {
         Remove-BridgePath $entry.Root
         Write-Output "已卸载：$($entry.Name)。"
@@ -204,6 +249,7 @@ function Invoke-BridgeUninstall {
         }
     }
     foreach ($name in @('npm', 'downloads')) { Remove-BridgePath (Join-Path $Plan.State.Root $name) }
+    Remove-BridgePath (Join-Path $Plan.LegacyDirectory 'nodejs')
     Remove-BridgePath (Join-Path $Plan.State.Root 'daemon-address.json')
     Remove-BridgePath (Join-Path $Plan.State.Root 'daemon.lock')
     if ($RemoveAids) { Remove-BridgeCreatedAids $Plan }
@@ -225,4 +271,4 @@ $ErrorActionPreference = 'Stop'
 $plan = New-BridgeUninstallPlan -StopOnly:$StopOnly
 if ($StopOnly) { Stop-MabForUninstall $plan; return }
 # “清除 Bridge 个人数据”同时清除本工程记录创建的 AID 本地密钥；共享密钥库中的其它身份保留。
-Invoke-BridgeUninstall $plan -RemoveUserData:$RemoveUserData -RemoveAids:($RemoveAids -or $RemoveUserData)
+Invoke-BridgeUninstall $plan -RemoveUserData:$RemoveUserData -RemoveAids:($RemoveAids -or $RemoveUserData) -RemoveBindings:$RemoveBindings

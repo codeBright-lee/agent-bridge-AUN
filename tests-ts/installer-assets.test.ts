@@ -41,8 +41,12 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(wxs, /LaunchWizard/);
   assert.match(wxs, /launch\.vbs/);
   assert.match(wxs, /Source="\$\(var\.SourceDir\)\\uninstall\.ps1"/);
-  assert.match(wxs, /<CustomAction Id="CleanupBridge"[^>]*Execute="deferred"[^>]*Return="ignore"/);
-  assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;"/);
+  assert.match(wxs, /<CustomAction Id="CleanupBridge"[^>]*Execute="deferred"[^>]*Return="check"/);
+  assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/);
+  assert.match(wxs, /<File Id="DaemonPackage" Source="\$\(var\.SourceDir\)\\mu-agent-daemon\.tgz"/);
+  assert.match(wxs, /Id="RemoveBindings" Type="CheckBox"[^>]*Property="BRIDGE_REMOVE_BINDINGS"/);
+  assert.match(wxs, /Id="RemoveData" Type="CheckBox"[^>]*Property="BRIDGE_REMOVE_DATA"/);
+  assert.match(wxs, /清除 AID 与办公 Agent 的关联/);
   assert.match(uninstall, /api\/plugins/);
   assert.match(uninstall, /Stop-Process/);
   assert.match(uninstall, /node_modules.*mu-agent-.*bridge.*daemon/);
@@ -53,7 +57,7 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(maintenance, /同时清除 Bridge 个人数据/);
   assert.match(maintenance, /UninstallString/);
   assert.match(maintenance, /ModifyPath/);
-  assert.match(launcher, /setup\.ps1/);
+  assert.match(launcher, /msi-maintenance\.ps1/);
   assert.match(launcher, /WindowStyle Hidden/);
   assert.match(build, /ProductVersion=\$installerVersion/);
   assert.match(build, /\$packageVersion\.Build \+ 1/);
@@ -112,8 +116,25 @@ test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async (
   const wxs = await readFile("installer/Product.wxs", "utf8");
   const condition = wxs.match(/<Custom Action="LaunchWizard"[^>]*Condition="([^"]+)"/);
   assert.ok(condition, "缺少启动向导的执行条件");
-  assert.equal(condition[1], "NOT REMOVE AND NOT UPGRADINGPRODUCTCODE");
-  assert.match(wxs, /<InstallUISequence>\s*<Custom Action="LaunchWizard" After="ExecuteAction"/);
+  assert.equal(condition[1], "NOT REMOVE AND NOT UPGRADINGPRODUCTCODE AND BRIDGE_ACTION&lt;&gt;&quot;modify&quot;");
+  assert.match(wxs, /<Custom Action="LaunchWizard" After="ExecuteAction"/);
+  assert.match(wxs, /<Dialog Id="MaintenanceDlg"/);
+  assert.match(wxs, /<Dialog Id="RemoveConfirmDlg"/);
+  assert.match(wxs, /<Custom Action="LaunchConfiguration" After="LaunchWizard" Condition="BRIDGE_ACTION=&quot;modify&quot; AND NOT REMOVE"/);
+});
+
+test("MSI 固定内嵌后台包并提供可选关联清理", async () => {
+  const build = await readFile("scripts/build-installer.ps1", "utf8");
+  const maintenance = await readFile("installer/msi-maintenance.ps1", "utf8");
+  const uninstall = await readFile("installer/uninstall.ps1", "utf8");
+  assert.match(build, /PackagePath/);
+  assert.match(build, /SourceCommit/);
+  assert.match(build, /Get-FileHash -LiteralPath \$packagePath -Algorithm SHA256/);
+  assert.match(build, /mu-agent-daemon-\$installerVersion-安装维护\.msi/);
+  assert.match(maintenance, /RemoveBindings = \(\$RemoveBindings -eq '1'\)/);
+  assert.match(uninstall, /function Remove-BridgeOfficeBindings/);
+  assert.match(uninstall, /api\/plugins\/aun\/unbind/);
+  assert.match(uninstall, /'workbuddy', 'qwenwork', 'doubao', 'dsh', 'dsh-chrome', 'chatgpt', 'zcode', 'hermes'/);
 });
 
 test("Windows 卸载时先停止插件再结束 mab 后台", { skip: process.platform !== "win32" }, async () => {
@@ -123,7 +144,7 @@ test("Windows 卸载时先停止插件再结束 mab 后台", { skip: process.pla
 
 test("Windows 卸载支持保留或清除 Bridge 个人数据", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-uninstall-options.test.ps1"]);
-  assert.match(stdout, /卸载数据保留与清除选项验证通过/);
+  assert.match(stdout, /卸载数据、关联保留与清除选项验证通过/);
 });
 
 test("Windows 登记修改、修复、卸载及开始菜单入口", { skip: process.platform !== "win32" }, async () => {
