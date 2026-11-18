@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,31 @@ import { promisify } from "node:util";
 import { updateCoreAtStartup } from "../src-ts/core-updater";
 
 const execFileAsync = promisify(execFile);
+
+for (const healthy of [true, false]) {
+  test(`桌面进程占用发布目录时仍可${healthy ? "升级并清理旧文件" : "回滚原文件"}`, async t => {
+    const value = await fixture();
+    const originalRm = fs.rm;
+    t.mock.method(fs, "rm", async (target: Parameters<typeof rm>[0], options: Parameters<typeof rm>[1]) => {
+      if ([join(value.packageRoot, "dist"), join(value.packageRoot, "dist", "src-ts")].includes(String(target))) {
+        throw Object.assign(new Error("目录被桌面进程占用"), { code: "EBUSY" });
+      }
+      return originalRm(target, options);
+    });
+    let checks = 0;
+    try {
+      const updated = await updateCoreAtStartup({ ...value,
+        npm: async args => args[0] === "view" ? '"1.1.0"' : stagePackage(args),
+        stopDaemon: async () => {}, startDaemon: async () => {}, waitForHealth: async () => healthy || ++checks > 1,
+      });
+      assert.equal(updated, healthy);
+      assert.equal(JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8")).version, healthy ? "1.1.0" : "1.0.0");
+      if (healthy) await assert.rejects(readFile(join(value.packageRoot, "dist", "obsolete.js")), { code: "ENOENT" });
+      else assert.equal(await readFile(join(value.packageRoot, "dist", "obsolete.js"), "utf8"), "旧发布文件");
+      assert.equal(await readFile(join(value.packageRoot, "local-config.json"), "utf8"), "保留本地配置");
+    } finally { t.mock.restoreAll(); await rm(value.root, { recursive: true, force: true }); }
+  });
+}
 
 async function fixture(directory = "测试目录/package", version = "1.0.0") {
   const root = await mkdtemp(join(tmpdir(), "mab-core-update-"));

@@ -21,7 +21,7 @@ const npmCli = join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'
 const json = file => fs.readFile(file, 'utf8').then(JSON.parse);
 const delay = ms => new Promise(done => setTimeout(done, ms));
 const report = { sourceCommit, startedAt: new Date().toISOString(), events: [], isolated: true, ok: false };
-let child, base;
+let child, base, directoryHolder;
 async function start() {
   await fs.rm(join(state, 'daemon-address.json'), { force: true });
   child = spawn(process.execPath, [join(packageRoot, 'dist/src-ts/cli.js'), 'start'], {
@@ -96,17 +96,25 @@ async function main() {
   assert.equal(await upgrade(oldUpdater, legacy, false), true); report.legacyFilesMatched = await checkFiles(legacy);
   assert.equal((await json(join(packageRoot, 'plugins/manager/plugin.json'))).version, rows.find(row => row.name === 'agent-bridge-manager').version);
   report.managerBundled = true;
+  directoryHolder = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
+    cwd: join(packageRoot, 'dist/src-ts'), windowsHide: true, stdio: 'ignore',
+  });
+  await new Promise((done, reject) => { directoryHolder.once('spawn', done); directoryHolder.once('error', reject); });
   const newUpdater = require(join(packages, 'installed/node_modules/mu-agent-daemon/dist/src-ts/core-updater.js')).updateCoreAtStartup;
   assert.equal(await upgrade(newUpdater, daemon, true), false);
   assert.equal((await json(join(packageRoot, 'package.json'))).name, 'mu-agent-bridge'); report.sameVersionRollback = true;
   assert.equal(await upgrade(newUpdater, daemon, false), true); report.daemonFilesMatched = await checkFiles(daemon);
   assert.equal((await json(join(packageRoot, 'package.json'))).name, 'mu-agent-daemon'); report.sameVersionMigration = true;
+  assert.equal(directoryHolder.exitCode, null); report.occupiedDirectoryPreserved = true;
   await stop(); await start(); report.restartVerified = true;
   assert.equal(await fs.readFile(join(packageRoot, 'local-config.json'), 'utf8'), '本地配置保留');
   assert.equal(await fs.readFile(join(state, 'sentinel.json'), 'utf8'), '用户数据保留'); report.userDataPreserved = true;
   report.ok = true;
 }
 main().catch(error => { report.error = error.message; process.exitCode = 1; }).finally(async () => {
+  if (directoryHolder && directoryHolder.exitCode === null) {
+    const exited = new Promise(done => directoryHolder.once('exit', done)); directoryHolder.kill(); await exited;
+  }
   try { await stop(); report.processStopped = true; } catch (error) { report.ok = false; report.cleanupError = error.message; process.exitCode = 1; }
   try { assert.equal((await fetch('http://127.0.0.1:26107/api/health').then(r => r.json())).status, 'ok'); report.onlineHealthy = true; }
   catch { report.ok = false; process.exitCode = 1; }

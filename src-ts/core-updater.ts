@@ -5,6 +5,15 @@ import { promisify } from "node:util";
 import { compareVersions } from "./version-manager";
 
 const execFileAsync = promisify(execFile);
+
+async function removePublishedEntry(target: string): Promise<void> {
+  try { await rm(target, { recursive: true, force: true }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EBUSY" || !(await lstat(target)).isDirectory()) throw error;
+    // 桌面进程可继承工作目录；保留被占用的目录，仍须清理全部旧发布文件。
+    for (const entry of await readdir(target)) await removePublishedEntry(join(target, entry));
+  }
+}
 export interface CoreUpdaterOptions {
   packageRoot: string;
   stateDir: string;
@@ -123,7 +132,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
       await options.stopDaemon();
       stopped = true;
       for (const entry of entries) {
-        await rm(join(packageRoot, entry), { recursive: true, force: true });
+        await removePublishedEntry(join(packageRoot, entry));
         await mkdir(dirname(join(packageRoot, entry)), { recursive: true });
         await cp(join(candidate, entry), join(packageRoot, entry), { recursive: true, verbatimSymlinks: true });
       }
@@ -138,7 +147,7 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
       keepBackup = true;
       await options.stopDaemon(startedPid);
       for (const entry of entries) {
-        await rm(join(packageRoot, entry), { recursive: true, force: true });
+        await removePublishedEntry(join(packageRoot, entry));
         if (previousEntries.has(entry)) await cp(join(backup, entry), join(packageRoot, entry), { recursive: true, verbatimSymlinks: true });
       }
       options.log?.("error", "daemon 自动升级失败，已恢复旧版本", { error: error instanceof Error ? error.message : String(error), version: metadata.version });
