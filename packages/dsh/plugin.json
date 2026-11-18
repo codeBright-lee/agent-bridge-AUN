@@ -1,6 +1,6 @@
 {
   "id": "dsh",
-  "version": "1.0.40-test.20261114.1",
+  "version": "1.0.41",
   "type": "agent",
   "displayName": "DeepSeek Harness",
   "entry": "dist/src-ts/plugins/dsh/index.js",

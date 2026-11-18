@@ -1,6 +1,6 @@
 {
   "id": "manager",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "displayName": "桌面 Agent 管理员",
   "type": "agent",
   "entry": "dist/src-ts/plugins/manager/index.js",
