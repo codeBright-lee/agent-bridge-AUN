@@ -105,10 +105,27 @@ try {
     Reset-Fixture
     $state = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
     if (-not $state.completed -or $script:registered -ne 4 -or $script:bindings.Count -ne 4 -or $script:waits -eq 0) { throw '未完成 Bridge 审批后自动创建三个客户端的闭环' }
+    if ($state.agents.workbuddy.aid -notmatch '^wb[0-9]{5}\.agentid\.cn$' -or $state.agents.qwenwork.aid -notmatch '^qw[0-9]{5}\.agentid\.cn$') { throw 'WorkBuddy 或千问办公没有使用指定 AID 命名。' }
     $original = $state | ConvertTo-Json -Depth 10
     $resumed = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'success')
     if ($script:registered -ne 4 -or ($resumed | ConvertTo-Json -Depth 10) -ne $original) { throw '重复运行创建了重复身份或改变了原映射' }
     '审批等待、自动创建关联与重复运行验证通过。'
+
+    Reset-Fixture
+    $script:bindings['wb12345.agentid.cn'] = 'workbuddy'
+    $script:bindings['qw54321.agentid.cn'] = 'qwenwork'
+    $state = Invoke-AutomaticSetup 53123 (Join-Path $fixture 'preserve-existing')
+    if (-not $state.completed -or $script:registered -ne 2) { throw '已有桌面 Agent 关联时仍创建了新 AID。' }
+    if ($script:bindings['wb12345.agentid.cn'] -ne 'workbuddy' -or $script:bindings['qw54321.agentid.cn'] -ne 'qwenwork') { throw '已有用户关联被改写。' }
+    if ($state.agents.workbuddy.status -ne 'preserved' -or $state.agents.qwenwork.status -ne 'preserved' -or $state.agents.dsh.status -ne 'bound') { throw '既有关联未记录为保留或未关联客户端未自动处理。' }
+    if ($script:bindings.Count -ne 4) { throw '已有 AID 之外出现意外关联。' }
+    '已有桌面 Agent 关联保留且不创建新 AID 验证通过。'
+
+    $script:bindings = @{ 'other.agentid.cn' = 'qwenwork' }
+    $failed = $false
+    try { Set-AutomaticBinding 'new-qwen.agentid.cn' 'qwenwork' 53123 } catch { $failed = $_.Exception.Message -match '保留现有关联' }
+    if (-not $failed -or $script:bindings['other.agentid.cn'] -ne 'qwenwork' -or $script:bindings.Count -ne 1) { throw '关联写入阶段没有阻止覆盖新出现的用户绑定。' }
+    '关联写入时阻止覆盖用户新增绑定验证通过。'
 
     Reset-Fixture
     $script:failAgent = 'qwenwork'

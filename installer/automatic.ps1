@@ -71,6 +71,9 @@ function Initialize-AutomaticAgent {
 function Set-AutomaticBinding {
     param([string]$Aid, [string]$Id, [int]$Port)
     $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
+    $clientBindings = @($bindings.bindings.psobject.Properties | Where-Object { [string]$_.Value -eq $Id })
+    if ($clientBindings.Count -gt 1) { throw "客户端 $Id 已有关联多个 AID，未自动改绑。" }
+    if ($clientBindings.Count -eq 1 -and $clientBindings[0].Name -ne $Aid) { throw "客户端 $Id 已关联 $($clientBindings[0].Name)，保留现有关联，未自动改绑。" }
     if ($bindings.bindings.$Aid -and $bindings.bindings.$Aid -ne $Id) { throw "身份 $Aid 已关联其它客户端，未自动改绑。" }
     if ($bindings.bindings.$Aid -ne $Id) {
         $body = @{ aid = $Aid } | ConvertTo-Json
@@ -78,6 +81,17 @@ function Set-AutomaticBinding {
     }
     $bindings = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
     if ($bindings.bindings.$Aid -ne $Id) { throw "身份 $Aid 的关联回读不一致。" }
+}
+
+function New-AutomaticAgentAid {
+    param([string]$Id)
+    $prefix = switch ($Id) {
+        'workbuddy' { 'wb' }
+        'qwenwork' { 'qw' }
+        default { $null }
+    }
+    if ($prefix) { return "$prefix$(Get-Random -Minimum 10000 -Maximum 100000).agentid.cn" }
+    return ($Id + '-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.agentid.cn')
 }
 
 function Get-AutomaticAgents {
@@ -134,11 +148,38 @@ function Invoke-AutomaticSetup {
     $agents = @(Get-AutomaticAgents $Port)
     Write-SetupLog "自动检测到办公 AI：$($agents.id -join '、')。"
     $failures = @()
+    $createdBindings = 0
+    $preservedBindings = 0
     foreach ($agent in $agents) {
         $id = [string]$agent.id
         try {
+            if ($state.agents.$id -and $state.agents.$id.status -eq 'preserved') {
+                $preservedBindings++
+                Write-SetupLog "客户端 $id 有已记录的关联，保留现状并跳过自动创建。"
+                continue
+            }
+            $currentBindings = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/plugins/aun/identities" -TimeoutSec 15
+            $clientBindings = @($currentBindings.bindings.psobject.Properties | Where-Object { [string]$_.Value -eq $id })
+            if ($clientBindings.Count -gt 1) { throw "客户端 $id 已有关联多个 AID，未自动改绑。" }
+            if ($clientBindings.Count -eq 1) {
+                $existingAid = [string]$clientBindings[0].Name
+                if (-not $state.agents.$id) {
+                    $entry = [pscustomobject]@{ aid = $existingAid; status = 'preserved' }
+                    $state.agents | Add-Member -MemberType NoteProperty -Name $id -Value $entry
+                } else {
+                    $entry = $state.agents.$id
+                    if ($entry.aid -ne $existingAid -or $entry.status -ne 'bound') {
+                        $entry.aid = $existingAid
+                        $entry.status = 'preserved'
+                    }
+                }
+                Save-AutomaticSetup $state $path
+                $preservedBindings++
+                Write-SetupLog "客户端 $id 已关联 AID $existingAid，保留现有关联并跳过自动创建。"
+                continue
+            }
             if (-not $state.agents.$id) {
-                $entry = [pscustomobject]@{ aid = ($id + '-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.agentid.cn'); status = 'planned' }
+                $entry = [pscustomobject]@{ aid = (New-AutomaticAgentAid $id); status = 'planned' }
                 $state.agents | Add-Member -MemberType NoteProperty -Name $id -Value $entry
                 Save-AutomaticSetup $state $path
             }
@@ -157,6 +198,7 @@ function Invoke-AutomaticSetup {
             Set-AutomaticBinding $entry.aid $id $Port
             $entry.status = 'bound'
             Save-AutomaticSetup $state $path
+            $createdBindings++
             Write-SetupLog "自动关联完成：$($entry.aid) -> $id，Owner 为 Bridge $($state.bridgeAid)。"
         } catch {
             $failures += "$id：$($_.Exception.Message)"
@@ -166,7 +208,7 @@ function Invoke-AutomaticSetup {
     $state.completed = $failures.Count -eq 0
     Save-AutomaticSetup $state $path
     if ($failures.Count) { throw "部分办公 AI 尚未完成；已完成项和待处理身份均已保存，重开向导可继续。$($failures -join '；')" }
-    $message = if ($agents.Count) { "自动配置完成：Bridge $($state.bridgeAid)，已关联 $($agents.Count) 个办公 AI。" } else { "Bridge $($state.bridgeAid) 已配置；未检测到已安装的办公 AI，安装客户端后重开向导即可自动关联。" }
+    $message = if ($agents.Count) { "自动配置完成：Bridge $($state.bridgeAid)，新关联 $createdBindings 个办公 AI，保留已有关联 $preservedBindings 个。" } else { "Bridge $($state.bridgeAid) 已配置；未检测到已安装的办公 AI，安装客户端后重开向导即可自动关联。" }
     Set-WizardStep 3 $message
     Write-SetupLog $message
     return $state

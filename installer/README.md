@@ -20,9 +20,9 @@ MSI 只包含安装和配置向导，不内嵌 npm 包。每次运行向导都�
 
 向导只要求填写你的 Owner AID。它自动生成 Bridge 身份并提交归属申请，持续等待远端验签后的新鲜 Owner 共识；批准前不扫描或创建办公 AI 身份。已有唯一 Bridge 时复用它；存在多个 Bridge 或 Owner 不一致时停止并说明原因。
 
-Bridge 获批后关联桌面 Agent 管理员，自动检测已有适配器支持的 WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ChatGPT、ZCode 和 Hermes。每个检测到的客户端使用独立新 AID，以 Bridge 为 Owner；复用现有 SDK 归属机制，由 Bridge 自动批准，核验后自动关联，不再显示手工 AID 表格。已有其它 AID 映射保留。未安装客户端不创建身份。客户端尚未就绪时记录原因并继续其它项。
+Bridge 获批后关联桌面 Agent 管理员，自动检测已有适配器支持的 WorkBuddy、千问办公、豆包、DSH、DSH Chrome、ChatGPT、ZCode 和 Hermes。尚未关联的客户端使用独立新 AID，以 Bridge 为 Owner；WorkBuddy 使用 `wb` 加 5 位随机数字，千问办公使用 `qw` 加 5 位随机数字，其它客户端沿用各自前缀。复用现有 SDK 归属机制，由 Bridge 自动批准，核验后自动关联，不再显示手工 AID 表格。检测到客户端已有用户 AID 关联时保留并跳过，不创建新身份、不改绑。未安装客户端不创建身份。客户端尚未就绪时记录原因并继续其它项。
 
-完成条件是所有检测到的客户端均完成 Owner 共识和关联回读，成功后自动退出。安装流程不发送模型验证任务。WorkBuddy 需要关闭旧进程并切换 CDP 时仍保留保存工作确认；已就绪的 CDP 客户端直接复用。
+完成条件是所有检测到的客户端均完成 Owner 共识和关联回读，或其已有用户关联已保留；成功后自动退出，并在结果中分别显示新关联与保留数量。安装流程不发送模型验证任务。WorkBuddy 需要关闭旧进程并切换 CDP 时仍保留保存工作确认；已就绪的 CDP 客户端直接复用。
 
 进度保存在后台 state 的 `installer-onboarding.json`。在发出创建请求前保存 AID，关闭等待窗口、网络失败或客户端失败后重开向导，均继续原身份，不重复注册。中断后缺少申请事件的下级身份通过既有同 Owner 修复命令恢复。Owner 变化或验签失败不会当作批准。日志保存在 `%LOCALAPPDATA%\mu-agent-bridge\setup.log`。
 

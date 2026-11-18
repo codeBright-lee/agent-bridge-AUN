@@ -134,6 +134,10 @@ test("先等待 Bridge 审批，再自动扫描和关联办公 AI", async () => 
   assert.ok(automatic.includes("if ($Id -ne 'workbuddy' -and $current.status -eq 'ready') {"));
   assert.ok(approve > 0 && detect > approve);
   assert.match(automatic, /'create', \$entry.aid, '--owner', \$state.bridgeAid/);
+  assert.match(automatic, /\$clientBindings = @\(\$currentBindings\.bindings\.psobject\.Properties \| Where-Object \{ \[string\]\$_.Value -eq \$id \}\)/);
+  assert.match(automatic, /function New-AutomaticAgentAid/);
+  assert.match(automatic, /'workbuddy' \{ 'wb' \}/);
+  assert.match(automatic, /'qwenwork' \{ 'qw' \}/);
   assert.match(automatic, /Wait-AutomaticOwner \$entry.aid \$state.bridgeAid/);
   assert.match(automatic, /Set-AutomaticBinding \$entry.aid \$id/);
   assert.match(automatic, /installer-onboarding.json/);
@@ -172,6 +176,8 @@ test("Windows 自动安装行为回归", { skip: process.platform !== "win32" },
   assert.match(stdout, /审批等待、自动创建关联与重复运行验证通过/);
   assert.match(stdout, /客户端失败后继续及原身份恢复验证通过/);
   assert.match(stdout, /Owner 变化停止验证通过/);
+  assert.match(stdout, /已有桌面 Agent 关联保留且不创建新 AID 验证通过/);
+  assert.match(stdout, /关联写入时阻止覆盖用户新增绑定验证通过/);
   assert.match(stdout, /已就绪客户端保留配置、未就绪和路径更新后正常启动验证通过/);
 });
 
