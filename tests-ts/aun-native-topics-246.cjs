@@ -339,7 +339,9 @@ async function main() {
     stage = "读取 daemon 已安装插件";
     const plugins = (await api("/api/plugins")).plugins;
     fail(Array.isArray(plugins), "daemon 插件清单无效");
-    for (const id of ["workbuddy", "doubao"]) {
+    const backendIds = (process.env.MAB_NATIVE_BACKENDS || "workbuddy,doubao").split(",").map(value => value.trim()).filter(Boolean);
+    assert.ok(backendIds.length && backendIds.every(id => ["workbuddy", "doubao"].includes(id)), "MAB_NATIVE_BACKENDS 只能包含 workbuddy 或 doubao");
+    for (const id of backendIds) {
       const record = plugins.find(item => item.id === id);
       fail(record && record.status === "ready", "必要桌面插件尚未安装或未就绪");
       await testBackend(record, aunPath);
