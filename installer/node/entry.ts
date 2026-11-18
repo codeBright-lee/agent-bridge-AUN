@@ -45,9 +45,15 @@ async function main(): Promise<void> {
         const address = await worker.address(); if (!address) throw new Error("后台未运行，请通过 MSI 的修复功能启动。");
         await open(context, `http://127.0.0.1:${address.port}/abweb/`); ui.status("已打开本机 ABWeb 管理页。"); ui.finish(`http://127.0.0.1:${address.port}/abweb/channels/aun#bridge-section`); return;
       }
+      ui.progress({ id: "backend", label: "后台安装与启动任务", status: "running", detail: "核验包内运行环境，启动后台并登记登录启动任务。" });
       const api = await worker.install();
-      await new AutomaticSetup(api, context, log, ui, (id, configured) => worker.findExecutable(id, configured)).run();
-      ui.finish(`http://127.0.0.1:${api.port}/abweb/channels/aun#bridge-section`);
+      ui.progress({ id: "backend", label: "后台安装与启动任务", status: "done", detail: "后台已就绪，启动任务已回读核验。" });
+      const associate = async () => {
+        const result = await new AutomaticSetup(api, context, log, ui, (id, configured) => worker.findExecutable(id, configured)).run();
+        ui.finish(`http://127.0.0.1:${api.port}/abweb/channels/aun#bridge-section`, !result.completed);
+      };
+      ui.allowRetry(associate);
+      await associate();
     });
     try { await open(context, url); }
     catch (error) { await ui.close(); throw new Error(`无法打开系统默认浏览器；安装未开始。日志：${log.file}`, { cause: error }); }

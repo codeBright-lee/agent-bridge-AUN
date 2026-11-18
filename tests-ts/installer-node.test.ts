@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { Script } from "node:vm";
+import { createContext, Script } from "node:vm";
 import test from "node:test";
-import { AutomaticSetup, newAgentAid, Wizard } from "../installer/node/automatic";
+import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
 import { Api, BridgeApi, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
 
@@ -13,9 +13,9 @@ async function fixture() {
   const root = await mkdtemp(join(process.env.TMPDIR, "node-installer-"));
   const context = paths(join(root, "安装目录"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), TMPDIR: root });
   const log = new Journal(context), controller = new AbortController();
-  const questions: string[] = [], messages: string[] = [];
-  const ui: Wizard = { signal: controller.signal, status: message => messages.push(message), async ask(message) { questions.push(message); return message.includes("WorkBuddy") ? "yes" : "owner.agentid.cn"; } };
-  return { root, context, log, controller, ui, questions, messages, close: () => rm(root, { recursive: true, force: true }) };
+  const questions: string[] = [], messages: string[] = [], steps: SetupStep[] = [];
+  const ui: Wizard = { signal: controller.signal, status: message => messages.push(message), progress: step => steps.push(step), async ask(message) { questions.push(message); return message.includes("WorkBuddy") ? "yes" : "owner.agentid.cn"; } };
+  return { root, context, log, controller, ui, questions, messages, steps, close: () => rm(root, { recursive: true, force: true }) };
 }
 class FakeApi implements Api {
   owners = new Map<string, string>();
@@ -68,7 +68,7 @@ test("Node 安装器保留用户已有关联，并且中断重试复用原计划
   const f = await fixture(), api = new FakeApi(); api.bindings["existing.agentid.cn"] = "workbuddy"; api.failure = "create";
   try {
     const setup = new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe");
-    await assert.rejects(setup.run(), /部分办公 AI 尚未完成/);
+    const partial = await setup.run(); assert.equal(partial.completed, false); assert.equal(partial.failures?.length, 1);
     const state = await readJson<any>(join(f.context.state, "installer-onboarding.json"));
     assert.equal(state.agents.workbuddy.aid, "existing.agentid.cn"); assert.equal(state.agents.workbuddy.status, "preserved");
     assert.equal(state.agents.qwenwork.status, "planned");
@@ -116,6 +116,19 @@ test("Node 接口错误保存 HTTP、URL、正文及底层错误，浏览器可�
     const html = await (await fetch(url)).text();
     new Script(html.match(/<script>([\s\S]*)<\/script>/)![1]);
     assert.match(html, /下载诊断日志/); assert.match(html, /复制错误详情/); assert.match(html, /跳过并完成/);
+    const elements = new Map<string, any>();
+    const element = () => ({ children: [] as any[], textContent: "", hidden: false, disabled: false, value: 0, max: 0, append(...nodes: any[]) { this.children.push(...nodes); }, replaceChildren() { this.children = []; }, removeAttribute() {}, focus() {} });
+    const browser = createContext({ location: { hash: "#token" }, document: { getElementById(id: string) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); }, createElement: element }, fetch: () => new Promise(() => {}), setInterval: () => 1 });
+    new Script(html.match(/<script>([\s\S]*)<\/script>/)![1]).runInContext(browser);
+    const view = { status: "安装完成", completed: true, partial: true, canRetry: true, steps: [{ id: "chatgpt", label: "ChatGPT", status: "failed", detail: "尚未关联", error: "HTTP 400 CDP 超时" }, { id: "doubao", label: "豆包", status: "done", detail: "已关联" }] };
+    browser.show(view);
+    assert.equal(elements.get("result").textContent, "安装完成，部分关联未完成");
+    assert.match(elements.get("counts").textContent, /已处理 2 \/ 2 项.*失败 1 项/);
+    assert.equal(elements.get("completed").hidden, false); assert.equal(elements.get("retry").hidden, false);
+    const errorDetails = elements.get("steps").children[0].children[1]; errorDetails.open = true;
+    browser.show(view); assert.equal(elements.get("steps").children[0].children[1], errorDetails);
+    browser.show({ ...view, partial: false, canRetry: false, steps: view.steps.map(step => ({ ...step, status: "done", error: undefined })) });
+    assert.equal(elements.get("result").textContent, "安装与自动配置已完成"); assert.equal(elements.get("retry").hidden, true);
     const headers = { "x-installer-token": url.hash.slice(1) };
     let state: any;
     for (let i = 0; i < 30; i++) { state = await (await fetch(new URL("/state", url), { headers })).json(); if (state.error) break; await pause(20); }
@@ -130,5 +143,83 @@ test("Node 进度支持中文路径和旧 PowerShell BOM，写入后无临时文
     const file = join(f.root, "中文目录", "progress.json"); await mkdir(join(f.root, "中文目录"));
     await writeFile(file, '\uFEFF{"schemaVersion":1}', "utf8"); assert.equal((await readJson<any>(file)).schemaVersion, 1);
     await saveJson(file, { aid: newAgentAid("workbuddy") }); assert.match((await readJson<any>(file)).aid, /^wb\d{5}/);
+  } finally { await f.close(); }
+});
+
+test("ChatGPT 连接失败仍继续豆包，完成页保留成功项并允许沿用原 AID 重试", async () => {
+  const f = await fixture();
+  class OfficeApi extends FakeApi {
+    chatgptFailed = true;
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      if (path === "/api/plugins") return { plugins: ["manager", "chatgpt", "doubao"].map(id => ({ id, displayName: id, status: id === "chatgpt" && this.chatgptFailed ? "failed" : "ready" })) } as T;
+      if (path === "/api/agents/availability") return { agents: ["chatgpt", "doubao"].map(id => ({ id, available: true })) } as T;
+      if (path === "/api/plugins/chatgpt/start") throw new Error('HTTP 400 {"error":"ChatGPT CDP 连接超时：fetch failed"}');
+      return super.request<T>(path, method, body);
+    }
+  }
+  const api = new OfficeApi(), ui = new InstallerUi(f.context, f.log);
+  let runs = 0, release: (() => void) | undefined;
+  const configure = async () => {
+    runs++;
+    if (runs === 2) await new Promise<void>(done => { release = done; });
+    const state = await new AutomaticSetup(api, f.context, f.log, ui, async () => "ChatGPT.exe").run();
+    ui.finish("http://127.0.0.1:26107/abweb/", !state.completed);
+  };
+  try {
+    ui.allowRetry(configure);
+    const url = new URL(await ui.start(configure)), headers = { "x-installer-token": url.hash.slice(1), "content-type": "application/json" };
+    let state: any;
+    const poll = async (condition: (value: any) => boolean) => {
+      for (let i = 0; i < 100; i++) {
+        state = await (await fetch(new URL("/state", url), { headers })).json();
+        if (state.question) await fetch(new URL("/answer", url), { method: "POST", headers, body: JSON.stringify({ id: state.question.id, value: "owner.agentid.cn" }) });
+        if (condition(state)) return;
+        await pause(20);
+      }
+      assert.fail("向导未在期限内返回预期状态：" + JSON.stringify(state));
+    };
+    await poll(s => s.completed && !s.running);
+    assert.equal(state.error, undefined); assert.equal(state.partial, true); assert.equal(state.canRetry, true);
+    assert.match(state.status, /关联失败 1 个/);
+    const failed = state.steps.find((s: SetupStep) => s.id === "chatgpt");
+    for (const detail of ["CDP", "9230", "HTTP 400", "fetch failed"]) assert.ok(failed.error.includes(detail), detail);
+    assert.equal(state.steps.find((s: SetupStep) => s.id === "doubao").status, "done");
+    const planned = (await readJson<any>(join(f.context.state, "installer-onboarding.json"))).agents.chatgpt.aid;
+    const doubaoCreates = api.created.filter(args => args[1].startsWith("doubao-")); assert.equal(doubaoCreates.length, 1);
+    api.chatgptFailed = false;
+    assert.equal((await fetch(new URL("/retry", url), { method: "POST", headers, body: "{}" })).status, 200);
+    assert.equal((await fetch(new URL("/retry", url), { method: "POST", headers, body: "{}" })).status, 409);
+    release!();
+    await poll(s => s.completed && !s.running);
+    assert.equal(state.partial, false); assert.equal(state.canRetry, false); assert.equal(runs, 2);
+    assert.equal(api.bindings[planned], "chatgpt"); assert.equal(api.created.filter(args => args[1].startsWith("doubao-")).length, 1);
+    assert.equal(state.steps.find((s: SetupStep) => s.id === "doubao").status, "preserved");
+    assert.equal((await fetch(new URL("/retry", url), { method: "POST", headers, body: "{}" })).status, 409);
+  } finally { release?.(); await ui.close(); await f.close(); }
+});
+
+test("页面只展示本次日志，历史错误仍留在原文件中", async () => {
+  const f = await fixture(); f.log.write("旧安装器报错：无法确认当前后台");
+  const log = new Journal(f.context), ui = new InstallerUi(f.context, log);
+  try {
+    const url = new URL(await ui.start(async () => { ui.status("本次安装已完成"); ui.finish("http://127.0.0.1:26107/abweb/"); }));
+    const headers = { "x-installer-token": url.hash.slice(1) };
+    let state: any;
+    for (let i = 0; i < 30; i++) { state = await (await fetch(new URL("/state", url), { headers })).json(); if (state.completed) break; await pause(20); }
+    assert.equal(state.completed, true); assert.match(state.log, /本次安装已完成/); assert.doesNotMatch(state.log, /旧安装器报错/);
+    assert.match(await readFile(log.file, "utf8"), /旧安装器报错/);
+  } finally { await ui.close(); await f.close(); }
+});
+
+test("办公处理期间 Owner 变化仍中止，不作为可跳过的客户端失败", async () => {
+  const f = await fixture(), api = new FakeApi();
+  const original = api.command.bind(api);
+  api.command = async (args: string[]) => {
+    if (args[0] === "create" && args[1].startsWith("qw")) api.failure = "owner";
+    return original(args);
+  };
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => "客户端.exe").run(), /Owner 声明已改变/);
+    assert.equal(api.created.some(args => args[1].startsWith("wb")), false);
   } finally { await f.close(); }
 });

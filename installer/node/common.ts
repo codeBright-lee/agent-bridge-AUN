@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir, release } from "node:os";
@@ -18,8 +18,9 @@ export function paths(install = resolve(__dirname, ".."), env = process.env): Pa
 }
 export class Journal {
   readonly file: string;
+  readonly offset: number;
   step = "准备";
-  constructor(readonly context: Paths) { this.file = join(context.local, "mu-agent-bridge", "maintenance.log"); mkdirSync(dirname(this.file), { recursive: true }); appendFileSync(this.file, "", "utf8"); }
+  constructor(readonly context: Paths) { this.file = join(context.local, "mu-agent-bridge", "maintenance.log"); mkdirSync(dirname(this.file), { recursive: true }); appendFileSync(this.file, "", "utf8"); this.offset = statSync(this.file).size; }
   write(message: string): void { appendFileSync(this.file, `${new Date().toISOString()} [${this.step}] ${message}\r\n`, "utf8"); }
   environment(): void { this.write(`Windows=${release()}；架构=${process.arch}；Node=${process.version}；运行程序=${process.execPath}；安装目录=${this.context.install}；状态目录=${this.context.state}`); }
   error(error: unknown): string { const detail = inspect(error, { depth: 6, colors: false }); this.write(detail); return `步骤：${this.step}\n${detail}\n\n完整日志：${this.file}`; }

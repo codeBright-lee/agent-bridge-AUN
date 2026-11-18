@@ -8,6 +8,18 @@ import { Journal, paths, pause, readJson, run, saveJson } from "../installer/nod
 import { WindowsBridge, WindowsProcess } from "../installer/node/windows";
 
 const available = process.platform === "win32" && !!process.env.MAB_INSTALLER_NATIVE_HELPER;
+test("Windows 安装器识别 Codex 版本目录中的桌面程序", { skip: !available }, async () => {
+  assert.ok(process.env.TMPDIR);
+  const root = await mkdtemp(join(process.env.TMPDIR, "node-codex-"));
+  try {
+    const executable = join(root, "OpenAI Codex", "app-2.0.0", "Codex.exe");
+    await mkdir(join(executable, ".."), { recursive: true }); await writeFile(executable, "仅供发现测试，不执行");
+    const context = paths(join(root, "install"), { USERPROFILE: root, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), TMPDIR: root });
+    context.host = process.env.MAB_INSTALLER_NATIVE_HELPER!;
+    assert.equal(await new WindowsBridge(context, new Journal(context)).findExecutable("chatgpt", executable), executable);
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+});
+
 test("Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出", { skip: !available }, async () => {
   assert.ok(process.env.TMPDIR);
   const root = await mkdtemp(join(process.env.TMPDIR, "node-process-"));

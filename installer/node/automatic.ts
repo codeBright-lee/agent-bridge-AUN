@@ -6,9 +6,12 @@ import { aidPattern, Api, Journal, officeIds, Paths, pause, readJson, saveJson }
 export interface Wizard {
   signal: AbortSignal;
   status(message: string): void;
+  progress(step: SetupStep): void;
   ask(message: string, initial?: string, confirm?: boolean): Promise<string>;
 }
-interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; agents: Record<string, { aid: string; status: string }>; completed: boolean; }
+export interface SetupStep { id: string; label: string; status: "pending" | "running" | "done" | "preserved" | "failed" | "skipped"; detail: string; error?: string; }
+interface Progress { schemaVersion: number; ownerAid: string; bridgeAid: string; agents: Record<string, { aid: string; status: string }>; completed: boolean; failures?: string[]; }
+class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
 export class AutomaticSetup {
   constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>) {}
@@ -20,10 +23,10 @@ export class AutomaticSetup {
       try { data = (await this.api.command<any>(["ownership", aid])).data; errors = 0; }
       catch (error) { if (++errors >= 5) throw error; this.log.write(`审批读取暂时失败：${String(error)}`); }
       if (data) {
-        if (data.type !== "agent" || data.declaredOwner !== owner) throw new Error(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
+        if (data.type !== "agent" || data.declaredOwner !== owner) throw new OwnershipError(`身份 ${aid} 的 Owner 声明已改变，已停止自动配置。`);
         const snapshot = data.ownership;
         if (snapshot.status === "consensus" && snapshot.owner_aid === owner && snapshot.cached === false) return;
-        if (snapshot.status !== "single_sided") throw new Error(`身份 ${aid} 尚未获得目标 Owner 批准：${JSON.stringify(snapshot)}`);
+        if (snapshot.status !== "single_sided") throw new OwnershipError(`身份 ${aid} 尚未获得目标 Owner 批准：${JSON.stringify(snapshot)}`);
       }
       if (timeout && Date.now() - started > timeout) throw new Error(`等待 ${aid} 的审批超时，重开向导可继续原身份。`);
       this.ui.status(`等待 Owner ${owner} 批准 ${aid}，批准后自动继续。`);
@@ -59,11 +62,19 @@ export class AutomaticSetup {
     } else if (executablePath && executablePath.toLowerCase() !== String(config.executablePath ?? "").toLowerCase()) {
       await this.api.request(`/api/plugins/${id}/config`, "PATCH", { executablePath }); needsStart = true;
     }
-    if (needsStart) await this.api.request(`/api/plugins/${id}/start`, "POST");
+    if (needsStart) {
+      this.log.write(`启动 ${id}：程序=${executablePath ?? config.executablePath ?? "后台自动查找"}；自动启动=${config.autoStart !== false}；CDP端口=${config.localCdpPort ?? (id === "chatgpt" ? 9230 : "默认")}。`);
+      try { await this.api.request(`/api/plugins/${id}/start`, "POST"); }
+      catch (error) {
+        if (id !== "chatgpt") throw error;
+        throw new Error(`ChatGPT（Codex）桌面连接未就绪。调试地址：http://127.0.0.1:${config.localCdpPort ?? 9230}/json；程序：${executablePath ?? config.executablePath ?? "后台自动查找"}。请检查客户端能否正常打开及 ABWeb 中的程序路径、CDP 配置；保存工作后再重试此项。其余办公 Agent 会继续配置。`, { cause: error });
+      }
+    }
     const actual = (await this.api.request<any>("/api/plugins")).plugins.find((p: any) => p.id === id);
     if (actual?.status !== "ready") throw new Error(`客户端 ${id} 尚未就绪：${actual?.message ?? actual?.status ?? "未返回状态"}`);
   }
   async run(): Promise<Progress> {
+    this.ui.progress({ id: "bridge", label: "Bridge 身份与审批", status: "running", detail: "准备创建或恢复身份，等待 Owner 批准。" });
     const file = join(this.context.state, "installer-onboarding.json");
     let state = await readJson<Progress | undefined>(file, undefined);
     if (state) {
@@ -83,6 +94,7 @@ export class AutomaticSetup {
       state = { schemaVersion: 1, ownerAid, bridgeAid, agents: {}, completed: false };
       await saveJson(file, state);
     }
+    state.completed = false; state.failures = []; await saveJson(file, state);
     this.log.step = "创建 Bridge 与审批";
     this.ui.status(`创建或恢复 Bridge：${state.bridgeAid}`);
     await this.api.command(["create", state.bridgeAid, "--owner", state.ownerAid]);
@@ -91,7 +103,9 @@ export class AutomaticSetup {
     await this.api.request("/api/plugins/manager/config", "PATCH", { allowedPeers: [...new Set([...(manager.allowedPeers ?? []), state.ownerAid])], allowedAgents: manager.allowedAgents ?? [] });
     await this.api.request("/api/plugins/manager/start", "POST");
     await this.bind(state.bridgeAid, "manager");
+    this.ui.progress({ id: "bridge", label: "Bridge 身份与审批", status: "done", detail: `${state.bridgeAid}；Owner 已批准，管理关联已核验。` });
     this.log.step = "自动查找办公 AI";
+    this.ui.progress({ id: "discovery", label: "查找办公 AI", status: "running", detail: "正在检查已安装的办公客户端。" });
     this.ui.status("Bridge 已批准，正在自动查找本机办公 AI。");
     const plugins = (await this.api.request<any>("/api/plugins")).plugins as any[];
     const available = (await this.api.request<any>("/api/agents/availability")).agents as any[];
@@ -101,10 +115,14 @@ export class AutomaticSetup {
       if (available.find(a => a.id === plugin.id)?.available || await this.findExecutable(plugin.id, config.executablePath) || plugin.id === "hermes" && existsSync(join(config.hermesHome ?? process.env.HERMES_HOME ?? join(this.context.local, "hermes"), "backend"))) detected.push(plugin);
     }
     this.log.write(`检测到：${detected.map(p => p.id).join("、") || "没有已安装的办公客户端"}`);
+    this.ui.progress({ id: "discovery", label: "查找办公 AI", status: "done", detail: `发现 ${detected.length} 个办公客户端。` });
+    for (const plugin of detected) this.ui.progress({ id: plugin.id, label: plugin.displayName, status: "pending", detail: "等待检查关联。" });
     let created = 0, preserved = 0; const failures: string[] = [];
     for (const plugin of detected.sort((a, b) => a.id.localeCompare(b.id))) {
       this.ui.signal.throwIfAborted();
       const id: string = plugin.id;
+      const report = (status: SetupStep["status"], detail: string, error?: string) => this.ui.progress({ id, label: plugin.displayName, status, detail, error });
+      report("running", "正在检查已有 AID 关联。");
       try {
         this.log.step = `自动关联 ${id}`;
         const { bindings = {} } = await this.api.request<any>("/api/plugins/aun/identities");
@@ -112,26 +130,34 @@ export class AutomaticSetup {
         if (existing.length > 1) throw new Error("客户端已关联多个 AID，未自动改绑。");
         if (existing.length === 1) {
           state.agents[id] = { aid: existing[0], status: "preserved" }; await saveJson(file, state);
-          preserved++; this.log.write(`保留已有关联：${existing[0]} -> ${id}`); continue;
+          preserved++; this.log.write(`保留已有关联：${existing[0]} -> ${id}`); report("preserved", `${existing[0]}；保留已有关联。`); continue;
         }
-        if (state.agents[id]?.status === "preserved") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); continue; }
+        if (state.agents[id]?.status === "preserved") { preserved++; this.log.write("保留用户取消关联后的现状，跳过自动创建。"); report("skipped", "用户已取消原关联，保持现状。" ); continue; }
         const entry = state.agents[id] ??= { aid: newAgentAid(id), status: "planned" };
         if (!aidPattern.test(entry.aid) || entry.aid === state.bridgeAid) throw new Error("客户端进度中的 AID 无效。");
         await saveJson(file, state);
         await this.owner(state.bridgeAid, state.ownerAid);
         this.ui.status(`自动创建并关联 ${plugin.displayName}：${entry.aid}`);
+        report("running", `${entry.aid}；正在连接桌面客户端。`);
         await this.initialize(id);
+        report("running", `${entry.aid}；正在创建身份，等待 Bridge 批准并关联。`);
         const result = await this.api.command<any>(["create", entry.aid, "--owner", state.bridgeAid]);
         if (result.data?.status === "等待 Owner 确认") await this.api.command(["repair-owner", entry.aid, "--owner", state.bridgeAid]);
         await this.owner(entry.aid, state.bridgeAid, 120_000);
         await this.bind(entry.aid, id);
         entry.status = "bound"; await saveJson(file, state); created++;
         this.log.write(`自动关联完成：${entry.aid} -> ${id}，Owner 为 Bridge ${state.bridgeAid}`);
-      } catch (error) { failures.push(`${id}：${this.log.error(error)}`); }
+        report("done", `${entry.aid}；已关联，Owner 为 Bridge。`);
+      } catch (error) {
+        this.ui.signal.throwIfAborted();
+        const detail = this.log.error(error);
+        report("failed", "本项关联未完成，原 AID 和其它成功项已保留。", detail);
+        if (error instanceof OwnershipError) throw error;
+        failures.push(`${plugin.displayName}：${detail}`);
+      }
     }
-    state.completed = failures.length === 0; await saveJson(file, state);
-    if (failures.length) throw new Error(`部分办公 AI 尚未完成；进度已保留，修复后重试可继续。\n${failures.join("\n\n")}`);
-    this.ui.status(`配置完成：Bridge ${state.bridgeAid}；新关联 ${created} 个，保留已有关联 ${preserved} 个。`);
+    state.completed = failures.length === 0; state.failures = failures; await saveJson(file, state);
+    this.ui.status(`${failures.length ? "安装完成，部分关联未完成" : "配置完成"}：Bridge ${state.bridgeAid}；新关联 ${created} 个，保留 ${preserved} 个，关联失败 ${failures.length} 个。${failures.length ? "可以直接完成，或重试未完成项。" : ""}`);
     return state;
   }
 }
