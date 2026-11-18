@@ -1,0 +1,107 @@
+{
+  "sourceCommit": "3ab57111a37fca1ed9162cde43880a1dfa25b1cd",
+  "version": "1.0.101-test.stop20261118.2",
+  "plugins": {
+    "chatgpt": {
+      "from": "1.0.18",
+      "test": "1.0.19-test.stop20261118.2"
+    },
+    "doubao": {
+      "from": "1.0.53",
+      "test": "1.0.54-test.stop20261118.2"
+    },
+    "dsh": {
+      "from": "1.0.41",
+      "test": "1.0.42-test.stop20261118.2"
+    },
+    "dsh-chrome": {
+      "from": "1.0.9",
+      "test": "1.0.10-test.stop20261118.2"
+    },
+    "qwenwork": {
+      "from": "1.0.39",
+      "test": "1.0.40-test.stop20261118.2"
+    },
+    "workbuddy": {
+      "from": "1.1.47",
+      "test": "1.1.48-test.stop20261118.2"
+    },
+    "zcode": {
+      "from": "1.0.21",
+      "test": "1.0.22-test.stop20261118.2"
+    }
+  },
+  "artifact": {
+    "filename": "mu-agent-daemon-1.0.101-test.stop20261118.2.tgz",
+    "integrity": "sha512-LdOzprIm2zD91KQyODPh5sJVPdAtCv+pMB8fc68UeEenRXapCTM/JI/bdZww5OKZlyG2Z97u/3aLaF3oWpdnAw==",
+    "shasum": "213d6697acca371d13d7969c5819b74a65497677",
+    "size": 823511
+  },
+  "realVerification": {
+    "sourceCommit": "3ab57111a37fca1ed9162cde43880a1dfa25b1cd",
+    "version": "1.0.101-test.stop20261118.2",
+    "startedAt": "2026-11-18T09:00:42.415Z",
+    "steps": [
+      {
+        "name": "初始启动停止并取消后续桌面队列",
+        "ok": true
+      },
+      {
+        "name": "显式启动、重载、停止后退出托管 exe",
+        "pids": [
+          10392,
+          25364
+        ],
+        "ok": true
+      },
+      {
+        "name": "停止后未自行恢复且原有用户进程保留",
+        "ok": true
+      }
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-18T09:00:59.970Z"
+  },
+  "finalState": {
+    "candidateDaemonExited": true,
+    "remainingTestProcesses": 0,
+    "officialPid": 11076,
+    "officialPort": 26107,
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.28",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.53",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.41",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.39",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.47",
+        "status": "ready"
+      }
+    ]
+  },
+  "localTests": {
+    "tests": 2149,
+    "pass": 2137,
+    "fail": 0,
+    "skipped": 12
+  },
+  "remoteDirectory": "C:\\Users\\molian\\mab-stop-7d5a20c-test",
+  "publishedToNpm": false,
+  "officialDaemonReplaced": false
+}
