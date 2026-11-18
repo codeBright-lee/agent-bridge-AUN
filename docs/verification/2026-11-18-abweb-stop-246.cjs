@@ -103,6 +103,7 @@ async function main() {
     await sleep(3000);
     assert.equal((await status()).find(p => p.id === 'workbuddy').status, 'disabled');
     assert.equal((await preserved()).filter(isTestDesktop).length, 0);
+    assert.ok(!output.includes('plugin failed: workbuddy'), '手动取消启动不应误报插件启动失败');
     result.steps.push({ name: '停止后未自行恢复且原有用户进程保留', ok: true });
     result.ok = true;
   } catch (error) {

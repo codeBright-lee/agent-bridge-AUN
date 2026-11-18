@@ -276,7 +276,10 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   try {
     for (const id of order) {
       try { await manager.start(id, { automatic: true }); if (manager.get(id)?.record.status === "ready") logger.info(`plugin ready: ${id}`); }
-      catch (error) { logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) }); }
+      catch (error) {
+        if (manager.get(id)?.record.status === "disabled") logger.info(`插件启动已取消：${id}`);
+        else logger.error(`plugin failed: ${id}`, { error: error instanceof Error ? error.message : String(error) });
+      }
     }
   } finally { manager.endInitialStartup(); }
   await checkAndUpgradePlugins(manager);
