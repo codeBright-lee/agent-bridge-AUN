@@ -41,8 +41,9 @@ main.binding-page { max-width: 760px; padding: 12px 16px 24px; }
 .aid-address input { width: 100%; min-width: 0; flex: 1; }
 .aid-address select, .binding-page .aid-address select { width: auto; }
 #bind-fields button { grid-column: 2; grid-row: 2; }
-#bound-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-#bound-actions p { margin: 0; }
+#bound-actions { margin: 12px 0; }
+.bound-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
+.bound-row p { margin: 0; }
 #bridge-feedback, #bridge-login { color: #54665d; font-size: 13px; }
 #bridge-feedback.error { color: #a83427; }
 #bridge-invitation { margin-top: 16px; max-width: 560px; }

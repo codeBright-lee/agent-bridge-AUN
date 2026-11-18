@@ -140,7 +140,6 @@
   const bindFields = find("#bind-fields");
   const bindButton = find("#bind");
   const boundActions = find("#bound-actions");
-  const unbindButton = find("#unbind");
   const invitationPanel = find("#bridge-invitation");
   const instructions = find("#bridge-instructions");
   const copyButton = find("#copy-instructions");
@@ -151,7 +150,7 @@
   const timeValue = value => typeof value === "number" ? value : Date.parse(value);
   let connectedManagers = [];
   let records = [];
-  let currentBinding;
+  let currentBindings = [];
   let managerReady = false;
   let managerAllowedPeers = [];
   let bridgeLoading;
@@ -213,26 +212,33 @@
     return Number.isFinite(value) ? value : 0;
   }
 
-  function boundRecord(aid) {
+  function boundRecords(aid) {
     const active = records.filter(record => record.bridgeAid === aid && record.bindingState === "bound");
     active.sort((a, b) => recordTime(b) - recordTime(a));
-    const record = active[0];
-    if (!record) return undefined;
-    const hasBindingAddedPeer = records.some(item => item.callerAid === record.callerAid && item.addedPeer === true);
-    return { ...record, independentPeer: record.independentPeer || managerAllowedPeers.includes(record.callerAid) && !hasBindingAddedPeer };
+    return active.map(record => {
+      const hasBindingAddedPeer = records.some(item => item.callerAid === record.callerAid && item.addedPeer === true);
+      return { ...record, independentPeer: record.independentPeer || managerAllowedPeers.includes(record.callerAid) && !hasBindingAddedPeer };
+    });
   }
 
   function renderBinding() {
     const aid = bridgeSelect.value;
     const available = connectedManagers.includes(aid);
-    currentBinding = available ? boundRecord(aid) : undefined;
-    if (invitationBridgeAid && (!available || currentBinding || invitationBridgeAid !== aid)) clearInvitation();
-    bindingState.textContent = available ? currentBinding ? "已绑定" : "未绑定" : "无可用 Bridge AID";
-    find("#bound-caller").textContent = currentBinding?.callerAid || "";
-    boundActions.hidden = !currentBinding;
-    bindFields.hidden = !available || Boolean(currentBinding);
+    currentBindings = available ? boundRecords(aid) : [];
+    if (invitationBridgeAid && (!available || invitationBridgeAid !== aid || currentBindings.some(record => record.callerAid === invitation?.expectedCallerAid))) clearInvitation();
+    bindingState.textContent = available ? currentBindings.length ? `已绑定（${currentBindings.length} 位管家）` : "未绑定" : "无可用 Bridge AID";
+    boundActions.replaceChildren();
+    for (const binding of currentBindings) {
+      const row = document.createElement("div"); row.className = "bound-row";
+      const label = document.createElement("p"); label.textContent = `上级管家：${binding.callerAid || "未知"}`;
+      const button = document.createElement("button"); button.type = "button"; button.textContent = "解绑"; button.disabled = bridgeBusy;
+      button.onclick = () => unbindBinding(binding);
+      row.append(label, button); boundActions.append(row);
+    }
+    boundActions.hidden = currentBindings.length === 0;
+    bindFields.hidden = !available;
+    bindButton.textContent = currentBindings.length ? "绑定新的管家" : "绑定";
     bindButton.disabled = !managerReady || bridgeBusy || Boolean(invitation && invitationBridgeAid === aid);
-    unbindButton.disabled = bridgeBusy;
     callerInput.disabled = bridgeBusy;
     callerDomain.disabled = bridgeBusy;
     bridgeSelect.disabled = bridgeBusy || connectedManagers.length < 2;
@@ -300,9 +306,9 @@
     try {
       await bridgeLoading;
       const latest = await command(["pair", "list", "--self", self]);
-      if (latest?.records?.some(record => record.bridgeAid === self && record.bindingState === "bound")) {
+      if (latest?.records?.some(record => record.bridgeAid === self && record.bindingState === "bound" && record.callerAid === caller)) {
         await load();
-        throw new Error("此 Bridge 已绑定，请先解绑后再更换上级管家。");
+        throw new Error("此管家已绑定，请先解绑后再生成重复邀请。");
       }
       for (const record of latest?.records || []) {
         if (record.bridgeAid === self && record.bindingState === "created") await managementCommand(["pair", "reject", record.invitationId]);
@@ -321,11 +327,10 @@
     finally { bridgeBusy = false; renderBinding(); }
   };
 
-  unbindButton.onclick = async () => {
-    if (bridgeBusy || !currentBinding) return;
-    const independent = currentBinding.independentPeer;
+  async function unbindBinding(binding) {
+    if (bridgeBusy) return;
+    const independent = binding.independentPeer;
     const warning = independent ? "该管家还有独立的来源授权，解绑不会移除该授权。" : "解绑后将拒绝新的 Bridge 调用。";
-    const binding = currentBinding;
     if (!window.confirm(`确认解绑 ${binding.callerAid} 与 ${binding.bridgeAid}？${warning}在途任务不会自动取消。${login.hidden ? "" : "将使用本机配置码完成管理登录后继续；远程访问请先通过管理登录入口配对。"}`)) return;
     bridgeBusy = true;
     feedback("");
@@ -341,7 +346,7 @@
       feedback(error instanceof Error ? error.message : String(error), true, "解绑失败");
     }
     finally { bridgeBusy = false; renderBinding(); }
-  };
+  }
 
   bridgeSelect.onchange = () => {
     clearInvitation();

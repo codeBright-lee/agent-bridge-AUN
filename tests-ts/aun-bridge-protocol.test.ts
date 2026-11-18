@@ -215,6 +215,34 @@ test("预授权 bind 幂等，解绑后同 AID 可重新绑定且旧邀请不可
   assert.deepEqual(state.manager.allowedPeers, [manual]);
 }, { restricted: true }));
 
+test("同一 Bridge 可绑定多个管家，逐条解绑只清理目标白名单并保留其它调用", () => fixture(async ({ create, receive, state, command }) => {
+  const first = await create();
+  await receive(first.command);
+  const firstBound = JSON.parse(state.sent.at(-1).payload.text);
+  const secondPeer = "second-steward.agentid.pub";
+  const created = await command(["create", "--self", bridge, "--caller", secondPeer]);
+  assert.equal(created.statusCode, 200, created.body.message);
+  await receive(created.body.data.command, { from: secondPeer });
+  const secondBound = JSON.parse(state.sent.at(-1).payload.text);
+  assert.equal(firstBound.status, "bound");
+  assert.equal(secondBound.status, "bound");
+  assert.deepEqual(state.manager.allowedPeers, [manual, peer, secondPeer]);
+  assert.equal((await command(["list"])).body.data.records.filter((item: any) => item.bindingState === "bound").length, 2);
+  await receive("/ablist --json");
+  await receive("/ablist --json", { from: secondPeer });
+  assert.deepEqual(state.chats, ["/ablist --json", "/ablist --json"]);
+  assert.equal((await command(["unbind", firstBound.bindingId])).statusCode, 200);
+  assert.deepEqual(state.manager.allowedPeers, [manual, secondPeer]);
+  state.chats.length = 0;
+  await receive("/ablist --json");
+  assert.deepEqual(state.chats, []);
+  await receive("/ablist --json", { from: secondPeer });
+  assert.deepEqual(state.chats, ["/ablist --json"]);
+  const records = (await command(["list"])).body.data.records;
+  assert.equal(records.find((item: any) => item.bindingId === firstBound.bindingId).bindingState, "revoked");
+  assert.equal(records.find((item: any) => item.bindingId === secondBound.bindingId).bindingState, "bound");
+}, { restricted: true }));
+
 test("预授权绑定前身份、关联、桌面范围或显式禁止变化均不自动授权", async () => {
   for (const change of ["owner", "association", "agents", "denied"]) await fixture(async ({ create, receive, state, plugin, command, root }) => {
     const created = await create();

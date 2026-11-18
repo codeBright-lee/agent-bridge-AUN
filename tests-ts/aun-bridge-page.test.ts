@@ -117,6 +117,14 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
 
 const pairRequests = (app: Awaited<ReturnType<typeof ui>>, verb: string) => app.requests.filter(item => item.body?.argv?.[0] === "pair" && item.body.argv[1] === verb);
 
+function unbindButton(app: Awaited<ReturnType<typeof ui>>, aid = caller): Element {
+  const row = app.nodes.get("#bound-actions")!.children.find(item => item.textContent.includes(aid));
+  assert.ok(row, `缺少管家绑定：${aid}`);
+  const button = row.querySelectorAll("button")[0];
+  assert.ok(button, `缺少解绑操作：${aid}`);
+  return button;
+}
+
 test("绑定页仅呈现 Bridge 绑定控件，不显示身份目录、EvolCore 账户、配置表单或绑定历史", async () => {
   const app = await ui();
   assert.equal(app.nodes.get("#settings-section")!.hidden, true);
@@ -132,11 +140,11 @@ test("绑定页仅呈现 Bridge 绑定控件，不显示身份目录、EvolCore 
   assert.equal(app.nodes.get("#binding-state")!.textContent, "未绑定");
 });
 
-test("已绑定的 Bridge 只显示一个绑定状态和解绑操作，旧记录不进入页面", async () => {
+test("已绑定的 Bridge 保留新增入口和单个状态汇总，旧记录不进入页面", async () => {
   const app = await ui({ records: [record("revoked", { callerAid: "old.agentid.cn", invitationId: "old-invite" }), record("bound"), record("expired", { invitationId: "expired-invite" })] });
-  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定");
-  assert.equal(app.nodes.get("#bound-caller")!.textContent, caller);
-  assert.equal(app.nodes.get("#bind-fields")!.hidden, true);
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定（1 位管家）");
+  assert.match(app.nodes.get("#bound-actions")!.textContent, /caller.agentid.cn/);
+  assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
   assert.equal(app.nodes.get("#bound-actions")!.hidden, false);
   const rendered = [...app.nodes.values()].map(node => node.textContent).join("\n");
   assert.doesNotMatch(rendered, /old.agentid.cn|old-invite|expired-invite|邀请 ID|Owner：/);
@@ -147,9 +155,9 @@ test("切换 Bridge AID 后状态只对应当前选择", async () => {
   const select = app.nodes.get("#bridge-aid")!;
   select.value = "second-bridge.agentid.cn";
   select.onchange?.();
-  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定");
-  assert.equal(app.nodes.get("#bound-caller")!.textContent, "second-caller.agentid.cn");
-  assert.equal(app.nodes.get("#bind-fields")!.hidden, true);
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定（1 位管家）");
+  assert.match(app.nodes.get("#bound-actions")!.textContent, /second-caller.agentid.cn/);
+  assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
   assert.equal(app.nodes.get("#bound-actions")!.hidden, false);
 });
 
@@ -172,7 +180,7 @@ test("未绑定时可创建一份绑定说明并复制给上级管家执行", as
 
 test("解绑只撤销当前 Bridge 的绑定，随后显示未绑定及绑定操作", async () => {
   const app = await ui({ records: [record("bound")] });
-  await app.nodes.get("#unbind")!.onclick?.();
+  await unbindButton(app).onclick?.();
   await tick();
   assert.deepEqual(pairRequests(app, "unbind")[0]?.body.argv, ["pair", "unbind", "binding-1"]);
   assert.equal(app.nodes.get("#binding-state")!.textContent, "未绑定");
@@ -186,7 +194,7 @@ test("解绑只撤销当前 Bridge 的绑定，随后显示未绑定及绑定操
 test("未登录时不在加载中配对，确认解绑后使用原生本机登录并继续", async () => {
   const app = await ui({ records: [record("bound")], token: null });
   assert.equal(app.requests.some(item => item.path === "/api/pair-code" || item.path === "/api/pair"), false);
-  await app.nodes.get("#unbind")!.onclick?.();
+  await unbindButton(app).onclick?.();
   assert.match(app.confirmations[0], /本机配置码.*登录/);
   assert.deepEqual(app.requests.find(item => item.path === "/api/pair")?.body, { code: "123456" });
   assert.equal(pairRequests(app, "unbind")[0]?.headers.authorization, "Bearer new-token");
@@ -213,11 +221,11 @@ test("已过期的管理会话在确认绑定后重新登录，一次提交完�
 
 test("解绑被管理鉴权拒绝后，轮询不会清除失败原因或伪装成已解绑", async () => {
   const app = await ui({ records: [record("bound")], httpFailure: 403 });
-  await app.nodes.get("#unbind")!.onclick?.();
+  await unbindButton(app).onclick?.();
   await app.poll();
   assert.match(app.nodes.get("#bridge-feedback")!.textContent, /管理会话已失效/);
   assert.equal(app.nodes.get("#bridge-login")!.hidden, false);
-  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定");
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定（1 位管家）");
 });
 
 test("解绑遇到尚未完成的轮询时等待旧快照，执行后读取最新绑定状态", async () => {
@@ -225,7 +233,7 @@ test("解绑遇到尚未完成的轮询时等待旧快照，执行后读取最�
   const pending = app.holdNextList();
   await app.poll();
   await pending.started;
-  const unbinding = app.nodes.get("#unbind")!.onclick?.();
+  const unbinding = unbindButton(app).onclick?.();
   await tick();
   pending.release();
   await unbinding;
@@ -236,7 +244,7 @@ test("解绑遇到尚未完成的轮询时等待旧快照，执行后读取最�
 
 test("解绑后的状态回读失败时不报告解绑完成", async () => {
   const app = await ui({ records: [record("bound")], refreshFailureAfterUnbind: true });
-  await app.nodes.get("#unbind")!.onclick?.();
+  await unbindButton(app).onclick?.();
   assert.equal(pairRequests(app, "unbind").length, 1);
   assert.match(app.nodes.get("#bridge-feedback")!.textContent, /最新状态读取失败/);
   assert.doesNotMatch(app.nodes.get("#bridge-feedback")!.textContent, /^已解绑/);
@@ -330,4 +338,48 @@ test("只更换域名也会隐藏旧说明，拼错的完整域名不能生成�
   assert.equal(pairRequests(app, "create").length, 1);
   assert.equal(pairRequests(app, "reject").length, 0);
   assert.match(app.nodes.get("#bridge-feedback")!.textContent, /AID 格式无效/);
+});
+
+
+test("多个有效管家全部显示，解绑一个后另一个和新增入口仍保留", async () => {
+  const secondCaller = "second.agentid.pub";
+  const app = await ui({ records: [record("bound"), record("bound", { invitationId: "invite-2", bindingId: "binding-2", callerAid: secondCaller }), record("revoked", { invitationId: "old", callerAid: "old.agentid.cn" }), record("bound", { invitationId: "other", bridgeAid: "second-bridge.agentid.cn", callerAid: "other.agentid.cn" })] });
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定（2 位管家）");
+  assert.equal(app.nodes.get("#bound-actions")!.querySelectorAll("button").length, 2);
+  assert.doesNotMatch(app.nodes.get("#bound-actions")!.textContent, /old.agentid.cn|other.agentid.cn/);
+  assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
+  assert.equal(app.nodes.get("#bind")!.textContent, "绑定新的管家");
+  await unbindButton(app, secondCaller).onclick?.();
+  assert.deepEqual(pairRequests(app, "unbind")[0]?.body.argv, ["pair", "unbind", "binding-2"]);
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定（1 位管家）");
+  assert.equal(app.records.find(item => item.bindingId === "binding-1")!.bindingState, "bound");
+  assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
+  assert.doesNotMatch(app.nodes.get("#bound-actions")!.textContent, /second.agentid.pub/);
+});
+
+test("已有绑定仍能为另一个管家生成说明，轮询不清除这份说明", async () => {
+  const app = await ui({ records: [record("bound")] });
+  app.nodes.get("#caller-aid")!.value = "second.agentid.pub";
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create").length, 1);
+  assert.equal(pairRequests(app, "unbind").length, 0);
+  await app.poll();
+  assert.equal(app.nodes.get("#bridge-invitation")!.hidden, false);
+  await app.nodes.get("#copy-instructions")!.onclick?.();
+  assert.match(app.copies.at(-1)!, /second.agentid.pub/);
+  const invitation = app.records.at(-1)!;
+  Object.assign(invitation, { callerAid: "second.agentid.pub", bindingState: "bound", bindingId: "binding-2" });
+  await app.poll();
+  assert.equal(app.nodes.get("#bridge-invitation")!.hidden, true);
+  assert.equal(app.nodes.get("#binding-state")!.textContent, "已绑定（2 位管家）");
+  assert.equal(app.nodes.get("#bind")!.disabled, false);
+});
+
+test("同一目标已绑定时不创建重复邀请，也不撤销其它未完成邀请", async () => {
+  const app = await ui({ records: [record("bound"), record("created", { invitationId: "new", callerAid: undefined, expectedCallerAid: "second.agentid.pub" })] });
+  app.nodes.get("#caller-aid")!.value = caller;
+  await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
+  assert.equal(pairRequests(app, "create").length, 0);
+  assert.equal(pairRequests(app, "reject").length, 0);
+  assert.match(app.nodes.get("#bridge-feedback")!.textContent, /此管家已绑定/);
 });
