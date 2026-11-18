@@ -1,0 +1,79 @@
+{
+  "sourceCommit": "c04079ce02fe385c0a63a988f1d115e3db028623",
+  "package": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.76-test.20261118.1",
+    "filename": "agent-bridge-aun-1.0.76-test.20261118.1.tgz",
+    "integrity": "sha512-Nd3wrt9movmuI3jzShPTktpVvRzkaqazzqw/xU8eu8MXB1ErQtMFe1bxEpZpgxBDC8jyScrdryVK0oycYKRLSg==",
+    "sha256": "228c9e54ec5ff5ea5578ee58e2f9405c221efc897ae4a9d1da589d151dea2bf1",
+    "installedDigest": {
+      "files": 1670,
+      "sha256": "d8a5a4cd591e63813f126ccff06e7ccfc8f80ff719084337181731925371c239"
+    }
+  },
+  "localValidation": {
+    "tests": 2137,
+    "passed": 2126,
+    "failed": 0,
+    "skipped": 11,
+    "nativeTests": 28,
+    "nativePassed": 28,
+    "nativeFailed": 0,
+    "packageFiles": 44,
+    "tarballBytes": 158398,
+    "buildPackagesPassed": true,
+    "packagePrecheckPassed": true,
+    "isolatedInstallPassed": true
+  },
+  "finalVerification": {
+    "sourceCommit": "c04079ce02fe385c0a63a988f1d115e3db028623",
+    "version": "1.0.76-test.20261118.1",
+    "aunReady": true,
+    "connected": true,
+    "bindingCount": 9,
+    "installedDigestMatches": true,
+    "rollbackCacheVerified": true,
+    "configUnchanged": true,
+    "daemonPidUnchanged": true,
+    "desktopHealth": {
+      "workbuddy": "ready",
+      "doubao": "ready"
+    },
+    "existingChatgptRediscovered": {
+      "beforeVersion": "1.0.18",
+      "beforeStatus": "failed",
+      "version": "1.0.17",
+      "status": "discovered"
+    },
+    "at": "2026-11-18T08:51:36.320Z"
+  },
+  "productionMenus": {
+    "version": "1.0.76-test.20261118.1",
+    "productionHostRouting": true,
+    "readOnlyMenus": true,
+    "desktopTasksSent": 0,
+    "providers": [
+      {
+        "provider": "workbuddy246.agentid.cn",
+        "agent": "workbuddy",
+        "result": "OWNER_KEY_UNAVAILABLE"
+      },
+      {
+        "provider": "doubao-0976f9f132da.agentid.cn",
+        "agent": "doubao",
+        "ownerVerified": true,
+        "result": "PASS",
+        "totalOptions": 50,
+        "nativeTopics": 50,
+        "detailsChecked": 2,
+        "mappingSha256": "aa929cd3bf6adefacd685f482ea266c0cf98b50009cfd018ed2f264da2193d09"
+      }
+    ],
+    "startedAt": "2026-11-18T08:49:40.222Z",
+    "finishedAt": "2026-11-18T08:49:48.288Z"
+  },
+  "npmPublished": false,
+  "appUiVerified": false,
+  "windowsEvolaiUiVerified": false,
+  "rollbackExecuted": false
+}

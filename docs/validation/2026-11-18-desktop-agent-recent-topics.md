@@ -2,6 +2,8 @@
 
 日期：2026-11-18（北京时间）。分支：`feat/desktop-agent-recent-topics`；工作区：`.worktrees/desktop-agent-recent-topics`。
 
+后续进展：功能已合并 main；用户随后要求部署供人工测试，AUN 测试候选已在 `.246` 上线，详见[人工测试候选部署记录](2026-11-18-desktop-agent-recent-topics-manual-246.md)。下文保留此前隔离验收时的结论，不代表后续在线部署状态。
+
 ## 结论
 
 AUN 最近会话投影、真实原生 ID 查询与精确 `switch/run` 续聊已实现并提交。本地回归全部通过；`.246` 豆包通过真实 AUN 加密通信与 CDP 的甲乙甲续聊。WorkBuddy 已通过目录、详情及甲乙两次续聊，第三次切回甲被现有桌面能力的忙状态检查拒绝，完整验收未通过。停止正式发布和在线替换。
