@@ -4,7 +4,7 @@
 
 ## 话题管理
 
-已通过准入的加密私聊首条消息登记话题，App 未发送的草稿不登记。话题名称、分类、四种业务状态、摘要版本、通信历史和删除墓碑保存在插件数据目录的 `threads.json`。沿用宿主的来源会话隔离；宿主公共目录只提供不透明绑定 ID，当前详情的 `agentSessionId` 返回 `null`，不将其冒充原生 ID。读取目录不会创建模型会话。
+已通过准入的加密私聊首条消息登记话题，App 未发送的草稿不登记。话题名称、分类、四种业务状态、摘要版本、通信历史和删除墓碑保存在插件数据目录的 `threads.json`。普通话题沿用宿主的来源会话隔离，目录和详情的 `agentSessionId` 返回 `null`；原生投影话题返回桌面 Agent 证实的真实会话 ID。读取目录不会创建模型会话。
 
 现有 Android 的 `topic` Menu 支持目录、详情、改名、分类、状态和软删除；摘要面板使用受限的 `cli.exec`，仅接受 `thread summary show/log`，不执行 shell。Menu 和聊天管理命令目前要求新鲜共识确认的 Owner，复用现有加密、token 和设备定向检查。
 
@@ -18,6 +18,18 @@ mab aun thread check-index --self agent.agentid.cn
 `mab aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。Owner 可在当前加密私聊直接发送 `/thread …`、字面文本 `ec thread …` 或 `mab aun thread …`，此时 `current` 指当前话题；宿主终端没有可信的当前话题，必须明确目标。这些入口不依赖 EvolCore 可执行程序。
 
 CLI 删除忙时返回 `TOPIC_BUSY`；Menu 删除退役旧执行代次，隔离旧排队及迟到输出。后续合法消息建立新上下文，旧摘要和通信记录仍保留。取消信号和输出隔离已测试，不能据此认定每种桌面后端都已停止底层计算。
+
+### 桌面 Agent 最近对话
+
+Owner 刷新 `topic` 目录时，AUN 通过当前绑定插件的 `agent/task/recent` 读取最多 50 条最近会话，并映射为稳定的 `thread-*` 话题。目标插件须同时具备 `recent/switch/run` 能力；缺少这些能力的普通 Agent 仍使用既有目录。部分目录、空目录或后端的当前可见范围均不会删除已知映射；读取失败明确报错。AUN 改名、分类、归档和删除墓碑继续生效，改绑后的旧投影不再可见。
+
+打开原生话题后发送文本，每轮都在同一队列内执行 `switch {sessionId}` → `run {task}`，验证两次返回的原生 ID，并将加密回复送回原 `thread_id`。既有远程 Ability 调用共享按插件、Provider 和调用者隔离的队列，避免两步之间被改选。原生话题拒绝入站附件；合法的结果 AUN FS 引用直接以加密附件回传。
+
+菜单读取与续聊均重新校验 Owner、绑定关联和生命周期；宿主启动前同步检查本地绑定与取消状态。Owner 共识读取为异步，外部 Owner 变化与宿主同步启动回调不具备原子事务。删除、重载或取消会隔离迟到输出，已经进入桌面插件内部的计算可能仍继续，队列等待真实宿主调用结束后释放。
+
+ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话题 Menu 展示原生目录，后续消息再更新客户端最近记录；不导入桌面完整历史正文。设计与只读源码调研见 [原生话题设计](../../../docs/superpowers/specs/2026-11-18-desktop-agent-recent-topics-design.md)，实施与验证进度见 [实施计划](../../../docs/superpowers/plans/2026-11-18-desktop-agent-recent-topics.md)。
+
+本地全量回归通过；`.246` 豆包已通过真实 AUN/CDP 甲乙甲续聊，WorkBuddy 切回原话题时仍有忙状态拒绝，APP/Windows UI 和生产宿主调度未验收，候选没有正式发布。证据见 [原生话题验收记录](../../../docs/validation/2026-11-18-desktop-agent-recent-topics.md)。
 
 当前缺口：真实历史分叉、fork-history 成功路径、retained subtasks、`/renew` 上下文续接、群话题、非 Owner 角色对照，以及 Android UI 实机验收。无分叉端口时返回空目录/明确错误，不将这些分支计为完整迁移完成。损坏存储明确失败，需要恢复备份；不会以空索引覆盖原数据。存储上限 64 MiB，本机会话目录读取上限 16 MiB，超限明确报错。
 

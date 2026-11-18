@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { PluginAbilityDefinition, PluginContext } from "../src-ts/plugin";
+import { AunNativeTopics } from "../src-ts/plugins/aun/native-topics";
+
+const context = { agentPlugin: "chatgpt", providerAid: "bridge.agentid.cn", callerAid: "peer.agentid.cn", association: "binding-1" };
+const paths = ["agent/task/recent", "agent/task/switch", "agent/task/run"];
+const definitions = (available: string[] = paths) => available.map(path => ({ path }) as PluginAbilityDefinition);
+
+function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown> } = {}) {
+  const calls: Array<{ path: string; params: unknown }> = [];
+  const invocations: Array<{ expiresAt?: number; beforeStart?: () => void }> = [];
+  const listed: Array<[string, string | undefined]> = [];
+  const plugin: PluginContext = {
+    dataDir: "/tmp",
+    logger: { info() {}, warn() {}, error() {} },
+    config: {},
+    http: { register() {}, unregister() {} },
+    callPlugin: async () => ({ text: "" }),
+    pluginStatus: () => "ready",
+    listPluginAbilities: async (id, providerAid) => { listed.push([id, providerAid]); return definitions(options.list ? await options.list() : options.available); },
+    callPluginAbility: async (_id, path, params, invocation) => {
+      calls.push({ path, params });
+      invocations.push(invocation ?? {});
+      return options.handle ? options.handle(path, params) : defaultResult(path, params);
+    },
+  };
+  return { topics: new AunNativeTopics(plugin), calls, listed, invocations };
+}
+
+function defaultResult(path: string, params: unknown): unknown {
+  if (path === "agent/task/recent") return {
+    sessions: [
+      { id: "s1", title: "第一话题", updatedAt: "2026-11-18T01:00:00Z" },
+      { id: "s1", title: "重复项", updatedAt: "2026-11-18T00:00:00Z" },
+      { id: "s2", title: "第二话题" },
+    ], scope: "all", complete: false, missingReasons: ["仅本地历史"], readAt: "2026-11-18T02:00:00Z",
+  };
+  if (path === "agent/task/switch") return { sessionId: (params as any).sessionId, title: "已选话题" };
+  if (path === "agent/task/run") return { sessionId: "s1", text: "已完成" };
+  throw new Error(`unexpected path ${path}`);
+}
+
+test("recent 校验所需能力、目录范围和会话结构，并按 ID 去重", async () => {
+  const f = fixture();
+  const page = await f.topics.recent(context, 50, new AbortController().signal);
+  assert.deepEqual(page, {
+    agentPlugin: "chatgpt", association: "binding-1",
+    sessions: [
+      { id: "s1", title: "第一话题", updatedAt: "2026-11-18T01:00:00Z" },
+      { id: "s2", title: "第二话题" },
+    ],
+    complete: false, missingReasons: ["仅本地历史"], readAt: "2026-11-18T02:00:00Z",
+  });
+  assert.deepEqual(f.listed, [["chatgpt", "bridge.agentid.cn"]]);
+});
+
+test("recent 拒绝缺少范围或超过请求数量的目录", async () => {
+  const withoutScope = fixture({ handle: async () => ({ sessions: [], complete: true, missingReasons: [], readAt: "now" }) });
+  await assert.rejects(withoutScope.topics.recent(context, 1, new AbortController().signal), /范围|结构/);
+  const tooMany = fixture({ handle: async () => ({
+    sessions: [{ id: "one", title: "一" }, { id: "two", title: "二" }], scope: "all", complete: true, missingReasons: [], readAt: "now",
+  }) });
+  await assert.rejects(tooMany.topics.recent(context, 1, new AbortController().signal), /数量|结构/);
+});
+
+test("run 为每个话题连续切换和发送，其它 Ability 调用不能插入两步之间", async () => {
+  let releaseFirst!: () => void;
+  const firstRun = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const order: string[] = [];
+  let active = "";
+  const f = fixture({ handle: async (path, params) => {
+    const target = (params as any).sessionId ?? (params as any).task;
+    order.push(`${path}:${target}`);
+    if (path === "agent/task/run" && (params as any).task === "A") await firstRun;
+    if (path === "agent/task/switch") { active = String(target); return { sessionId: active, title: active }; }
+    return { sessionId: active, text: "完成" };
+  } });
+  const runA = f.topics.run(context, "topic-a", "A", new AbortController().signal);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const runB = f.topics.run(context, "topic-b", "B", new AbortController().signal);
+  const callC = f.topics.call(context, "agent/task/switch", { sessionId: "topic-c" }, new AbortController().signal);
+  releaseFirst();
+  await Promise.all([runA, runB, callC]);
+  assert.deepEqual(order, [
+    "agent/task/switch:topic-a", "agent/task/run:A",
+    "agent/task/switch:topic-b", "agent/task/run:B",
+    "agent/task/switch:topic-c",
+  ]);
+});
+
+test("call 共享队列并保留宿主确认回调和过期时间", async () => {
+  const f = fixture();
+  let beforeStart = 0;
+  await f.topics.call(context, "agent/task/switch", { sessionId: "topic-a" }, new AbortController().signal, undefined, () => { beforeStart++; }, 1234567890);
+  assert.equal(f.invocations[0].expiresAt, 1234567890);
+  f.invocations[0].beforeStart?.();
+  assert.equal(beforeStart, 1);
+});
+
+test("call 保留宿主启动前拒绝的错误码", async () => {
+  const f = fixture({ handle: async () => { f.invocations.at(-1)?.beforeStart?.(); return {}; } });
+  await assert.rejects(f.topics.call(context, "agent/task/switch", { sessionId: "topic-a" }, new AbortController().signal,
+    undefined, () => { throw Object.assign(new Error("管理会话已失效"), { code: "confirmation_unavailable" }); }),
+  error => (error as { code?: string }).code === "confirmation_unavailable");
+});
+
+test("原生调用在宿主排队期间取消后，启动前回调拒绝实际执行", async () => {
+  let release!: () => void, enter!: () => void, finish!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  let executed = false;
+  const f = fixture({ handle: async (path, params) => {
+    enter();
+    await blocked;
+    try {
+      f.invocations.at(-1)?.beforeStart?.();
+      executed = true;
+      return defaultResult(path, params);
+    } finally { finish(); }
+  } });
+  const controller = new AbortController();
+  const running = f.topics.run(context, "s1", "执行", controller.signal);
+  void running.catch(() => undefined);
+  await entered;
+  controller.abort();
+  release();
+  await finished;
+  await assert.rejects(running);
+  assert.equal(executed, false);
+});
+
+test("能力发现期间授权变化时，不执行原生切换", async () => {
+  let release!: () => void, started!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  let authorized = true;
+  const f = fixture({ list: async () => { started(); await blocked; return paths; } });
+  const running = f.topics.run(context, "s1", "执行", new AbortController().signal, () => {
+    if (!authorized) throw new Error("Owner 已变化");
+  });
+  await entered;
+  authorized = false;
+  release();
+  await assert.rejects(running, /Owner 已变化/);
+  assert.deepEqual(f.calls, []);
+});
+
+test("宿主排队后绑定变化时，启动前同步 guard 拒绝原生任务", async () => {
+  let release!: () => void, entered!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let bound = true, executed = false;
+  const f = fixture({ handle: async (path, params) => {
+    entered();
+    await blocked;
+    f.invocations.at(-1)?.beforeStart?.();
+    executed = true;
+    return defaultResult(path, params);
+  } });
+  const running = f.topics.run(context, "s1", "执行", new AbortController().signal, undefined, () => {
+    if (!bound) throw Object.assign(new Error("Agent 绑定已变化"), { code: "provider_invalidated" });
+  });
+  await started;
+  bound = false;
+  release();
+  await assert.rejects(running, /绑定已变化/);
+  assert.equal(executed, false);
+});
+
+test("run 在切换结果 ID 不匹配时拒绝发送任务", async () => {
+  const f = fixture({ handle: async path => path === "agent/task/switch" ? { sessionId: "other", title: "其他话题" } : { sessionId: "topic-a", text: "不应执行" } });
+  await assert.rejects(f.topics.run(context, "topic-a", "执行", new AbortController().signal), /身份|话题/);
+  assert.deepEqual(f.calls.map(item => item.path), ["agent/task/switch"]);
+});
+
+test("run 校验任务返回 ID、正文及附件结构", async () => {
+  const f = fixture({ handle: async (path, params) => path === "agent/task/switch"
+    ? { sessionId: (params as any).sessionId, title: "话题" }
+    : { sessionId: "other", text: "错误会话的结果" } });
+  await assert.rejects(f.topics.run(context, "topic-a", "执行", new AbortController().signal), /身份|话题/);
+});
+
+test("run 接受契约内附件并拒绝超长正文、超量附件和未知字段", async () => {
+  const attachment = { owner_aid: "owner.agentid.cn", object_key: "docs/result.txt", filename: "result.txt", content_type: "text/plain", size_bytes: 1, sha256: "a".repeat(64) };
+  const success = fixture({ handle: async (path, params) => path === "agent/task/switch"
+    ? { sessionId: (params as any).sessionId, title: "话题" }
+    : { sessionId: "topic-a", text: "完成", attachments: [attachment] } });
+  const result = await success.topics.run(context, "topic-a", "执行", new AbortController().signal);
+  assert.deepEqual(result, { sessionId: "topic-a", text: "完成", attachments: [attachment] });
+  assert.deepEqual(success.calls[1].params, { task: "执行" });
+
+  for (const [invalid, message] of [
+    [{ sessionId: "topic-a", text: "x".repeat(60_001) }, /任务结果|大小/],
+    [{ sessionId: "topic-a", text: "完成", attachments: Array.from({ length: 9 }, () => attachment) }, /结构|大小|附件/],
+    [{ sessionId: "topic-a", text: "完成", attachments: [{ ...attachment, secret: "未知" }] }, /结构|大小|附件/],
+    [{ sessionId: "topic-a", text: "完成", extra: "未知" }, /结构|大小|附件/],
+  ]) {
+    const f = fixture({ handle: async (path, params) => path === "agent/task/switch"
+      ? { sessionId: (params as any).sessionId, title: "话题" } : invalid });
+    await assert.rejects(f.topics.run(context, "topic-a", "执行", new AbortController().signal), message as RegExp);
+  }
+});
+
+test("缺少 recent、switch 或 run 能力时用中文错误拒绝", async () => {
+  const f = fixture({ available: ["agent/task/recent", "agent/task/switch"] });
+  await assert.rejects(f.topics.recent(context, 50, new AbortController().signal), /缺少.*能力/);
+  assert.deepEqual(await f.topics.capabilities(context, new AbortController().signal), { recent: true, switch: true, run: false });
+});
+
+test("调用拒绝不完整上下文，guard 发现绑定变化后不发送任务", async () => {
+  const f = fixture();
+  await assert.rejects(f.topics.recent({ ...context, callerAid: undefined }, 50, new AbortController().signal), /Peer|调用者|对端/);
+  let checks = 0;
+  await assert.rejects(f.topics.run(context, "topic-a", "执行", new AbortController().signal, () => {
+    if (++checks === 3) throw new Error("绑定已变化");
+  }), /绑定已变化/);
+  assert.deepEqual(f.calls.map(item => item.path), ["agent/task/switch"]);
+});
+
+test("取消中的调用等原 Ability 完成后释放队列", async () => {
+  let finishSwitch!: () => void;
+  let switchStarted!: () => void;
+  const started = new Promise<void>(resolve => { switchStarted = resolve; });
+  const blocked = new Promise<void>(resolve => { finishSwitch = resolve; });
+  const order: string[] = [];
+  const f = fixture({ handle: async (path, params) => {
+    order.push(path);
+    if (path === "agent/task/switch" && (params as any).sessionId === "topic-a") {
+      switchStarted();
+      await blocked;
+    }
+    if (path === "agent/task/switch") return { sessionId: (params as any).sessionId, title: "话题" };
+    return { sessionId: "topic-a", text: "完成" };
+  } });
+  const controller = new AbortController();
+  const run = f.topics.run(context, "topic-a", "执行", controller.signal);
+  void run.catch(() => undefined);
+  await started;
+  controller.abort();
+  const queued = f.topics.call(context, "agent/task/switch", { sessionId: "topic-b" }, new AbortController().signal);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(order, ["agent/task/switch"]);
+  finishSwitch();
+  await assert.rejects(run);
+  await queued;
+  assert.deepEqual(order, ["agent/task/switch", "agent/task/switch"]);
+});

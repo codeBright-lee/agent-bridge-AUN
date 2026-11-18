@@ -1,3 +1,5 @@
+import type { SessionHistorySession } from "../../session-history";
+
 /** AUN 话题协议只在插件边界内实现，不依赖外部 Agent 的运行时。 */
 export const topicStatuses = ["pending", "in_progress", "completed", "archived"] as const;
 export type TopicStatus = typeof topicStatuses[number];
@@ -55,6 +57,8 @@ export interface ThreadRecord {
   name: string; nameUpdatedAt: number; label: string | null; topicStatus: TopicStatus;
   createdAt: number; lastActiveAt: number; generation: number; runtimeThreadId?: string;
   deleted: boolean; summaries: ThreadSummary[]; messages: ThreadHistoryMessage[];
+  nativeProjection?: true; agentPlugin?: string; agentSessionId?: string; agentSessionUpdatedAt?: number;
+  nativeAssociation?: string; nativeTitle?: string;
   renamePending?: boolean;
   retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[] }>;
 }
@@ -65,3 +69,7 @@ export interface ThreadFile {
 export interface ThreadBinding { source: string; agentPlugin: string; sessionId: string; updatedAt: string; name?: string; }
 export interface ThreadContext { self: string; peer?: string; threadId?: string; }
 export interface ThreadOperation { key?: string; guard?: () => void | Promise<void>; }
+export interface ThreadNativePage {
+  agentPlugin: string; association: string; sessions: SessionHistorySession[];
+  complete: boolean; missingReasons: string[]; readAt: string; nextCursor?: string;
+}

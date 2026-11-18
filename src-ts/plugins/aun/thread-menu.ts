@@ -14,7 +14,7 @@ export async function threadMenu(service: AunThreadService, request: Record<stri
     }
     if (name !== "topic") throw new AunThreadError("NOT_SUPPORTED", "不支持此话题菜单");
     const target = typeof args.target === "string" ? args.target.trim() : "";
-    if (request.type === "menu.options") return await service.options(context, args);
+    if (request.type === "menu.options") return await service.options(context, args, operation);
     if (request.type === "menu.action" && request.action === "fork") {
       if (typeof args.targetThreadId !== "string" || !args.targetThreadId.trim()) throw new AunThreadError("MISSING_VALUE", "缺少 args.targetThreadId");
       if (args.targetThreadId.length > 512 || /[\u0000-\u001f\u007f]/.test(args.targetThreadId)) throw new AunThreadError("INVALID_ARGS", "args.targetThreadId 无效");
