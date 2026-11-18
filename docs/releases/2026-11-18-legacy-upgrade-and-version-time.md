@@ -15,8 +15,8 @@
 - 四个 registry tarball 在隔离目录安装并加载，全部发布文件与冻结候选 SHA256 一致：daemon 和过渡包各 541 个文件、manager 11 个、abweb 12 个。
 - `.246` Windows 隔离测试用实际 npm `mu-agent-bridge@1.0.82` 包验证旧更新器升级到过渡包、失败回滚、过渡包迁移到同版本 daemon、迁移失败回滚、被子进程占用工作目录时升级及回滚、重启和用户数据保留。在线 `.246` 升至 daemon `1.0.100`，健康状态正常、15 个插件；manager `1.0.5` 和 abweb `1.0.28` 就绪。devproj 通过 AUN 读取 manager 状态和桌面目录，并完成一次指定 WorkBuddy 的真实文本调用。
 - `.246` 浏览器核对 abweb 版本管理列表：各 npm 包行显示最新版本对应的发布时间。
-- `.225` 原后台 `mu-agent-bridge@1.0.82` 在 5 分钟检查中发现 `1.0.100`，按原自动更新流程升级到旧包名过渡包；健康恢复后自动发现并启动内置 manager `1.0.5`。abweb 也由原插件更新器升至 `1.0.28`。manager 标记为可信，宿主兼容检查通过，未手工安装插件。
+- `.225` 原后台 `mu-agent-bridge@1.0.82` 在 5 分钟检查中自动升级，依次经过 `mu-agent-bridge@1.0.100` 过渡包并迁移为 `mu-agent-daemon@1.0.100`；安装目录沿用旧包路径。健康恢复后自动发现并启动内置 manager `1.0.5`。abweb 也由原插件更新器升至 `1.0.28`。manager 标记为可信，宿主 `mu-agent-bridge >=1.0.82` 兼容检查通过，未手工安装插件。
 
-`.225` 尚未配置 manager 的 `allowedPeers`，manager 健康状态为降级并拒绝所有调用。这是预期的 fail-closed 行为；升级不会自行授权任何 Peer。`.225` 当前核心目录仍沿用旧包名路径，运行包为过渡包 `mu-agent-bridge@1.0.100`。
+`.225` 尚未配置 manager 的 `allowedPeers`，manager 健康状态为降级并拒绝所有调用。这是预期的 fail-closed 行为；升级不会自行授权任何 Peer。
 
 附注标签 `mu-agent-daemon@1.0.100`、`mu-agent-bridge@1.0.100`、`agent-bridge-manager@1.0.5`、`agent-bridge-abweb@1.0.28` 均指向上述构建提交并已推送。

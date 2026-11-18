@@ -70,11 +70,18 @@
     },
     "225": {
       "initialCore": "mu-agent-bridge@1.0.82",
-      "automaticTransitionCore": "mu-agent-bridge@1.0.100",
+      "automaticTransitionCore": "mu-agent-daemon@1.0.100",
+      "automaticTransitionPath": [
+        "mu-agent-bridge@1.0.82",
+        "mu-agent-bridge@1.0.100",
+        "mu-agent-daemon@1.0.100"
+      ],
+      "installationDirectoryRetained": "mu-agent-bridge",
       "health": "ok",
       "managerVersion": "1.0.5",
       "managerTrusted": true,
       "managerCompatibility": true,
+      "managerCoreConstraint": ">=1.0.82",
       "managerHealth": "degraded",
       "managerHealthReason": "allowedPeers 未配置，按 fail-closed 拒绝调用",
       "abwebVersion": "1.0.28",
