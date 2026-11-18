@@ -1,0 +1,93 @@
+{
+  "sourceCommit": "4ff20ebbb460c26f1fbd6d4c991417bd89b41dd4",
+  "npmPublished": false,
+  "deployment": {
+    "sourceCommit": "4ff20ebbb460c26f1fbd6d4c991417bd89b41dd4",
+    "hashes": {
+      "index.html": "eb6932af6fd1e104d57dd5e056ab3d7150014bf80f5b6d51ddd28a91ff12b284",
+      "app.js": "2e755e89cbb4d30bdbb70762b0fe13fc18237a417fbb5dbb3d8a36b10b7c7a71",
+      "style.css": "011bf226854e30adb5cab4d5ad0639668da6693d96a5799f9676421c62b1c418"
+    },
+    "remote": "C:/Users/molian/mab-multiple-stewards-20261118"
+  },
+  "browser": {
+    "ok": true,
+    "view": {
+      "state": "已绑定（1 位管家）",
+      "button": "绑定新的管家",
+      "actions": "devproj.agentid.cn已绑定解绑",
+      "buttons": 1,
+      "ready": true
+    },
+    "table": {
+      "headers": [
+        "上级管家 AID",
+        "绑定状态",
+        "操作"
+      ],
+      "rows": [
+        [
+          "devproj.agentid.cn",
+          "已绑定",
+          "解绑"
+        ]
+      ],
+      "tableBottom": 297,
+      "formTop": 317
+    },
+    "narrow": {
+      "pageWidth": 390,
+      "contentWidth": 390,
+      "formTop": 325,
+      "tableBottom": 305
+    },
+    "source": "4ff20eb",
+    "readOnly": true
+  },
+  "host": {
+    "health": {
+      "status": "ok",
+      "plugins": 15
+    },
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.26",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.73",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.3",
+        "status": "ready"
+      }
+    ],
+    "managerAid": "bridge246-verify-1116-v2.agentid.cn",
+    "allowedPeers": [
+      "lihui7.agentid.cn",
+      "devproj.agentid.cn"
+    ]
+  },
+  "tests": {
+    "logicFull": {
+      "total": 2097,
+      "passed": 2088,
+      "skippedWindows": 9,
+      "failed": 0
+    },
+    "tableFocused": {
+      "total": 123,
+      "passed": 123,
+      "failed": 0
+    }
+  },
+  "limits": [
+    "未额外创建或解绑真实用户绑定",
+    "未重新验证WorkBuddy调用，后端协议未修改",
+    "仅部署AUN三个静态文件，未安装新的npm版本"
+  ]
+}
