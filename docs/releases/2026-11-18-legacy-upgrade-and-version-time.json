@@ -12,11 +12,17 @@
     },
     {
       "name": "mu-agent-bridge",
-      "previousVersion": "1.0.82",
+      "previousVersion": "1.0.86",
       "version": "1.0.100",
+      "previousIntegrity": "sha512-Vx0eOCKE7pt0OjMb1u3BZjNdO2CR+GeatTpU2ixT+zYoSQj8NeRPlI4GsMxpC+JchVgBmzQaX6a2q4NScGkEmA==",
       "integrity": "sha512-PPR9Dr/hfExyUogPA4EYbju5SvJJ8MRtTsaWrPM8YigMuREqv0WJ/nP7p+Hr3Hd/IsTdz1B92SToJXr/AjFBFg==",
       "files": 541,
-      "changedFilesComparedWithRegistryTarball": 329
+      "previousFiles": 509,
+      "changedFilesComparedWithRegistryTarball": 171,
+      "newFilesComparedWithRegistryTarball": 32,
+      "modifiedFilesComparedWithRegistryTarball": 139,
+      "removedFilesComparedWithRegistryTarball": 0,
+      "npmLatestBeforePublish": "1.0.82"
     },
     {
       "name": "agent-bridge-manager",

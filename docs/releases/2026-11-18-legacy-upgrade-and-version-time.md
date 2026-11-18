@@ -1,11 +1,11 @@
 # 旧版本后台升级兼容与插件更新时间发布
 
-源码提交：`540503832461fbe005ea7810bd65be30a69c6780`。通过同一源码发布 daemon `1.0.100`、旧 npm 包名过渡包 `mu-agent-bridge@1.0.100`、manager `1.0.5` 和 abweb `1.0.28`。旧包名过渡包让只查询 `mu-agent-bridge@latest` 的 `1.0.82` 后台获得兼容更新入口；manager 宿主下限调整为 `mu-agent-bridge >=1.0.82`。
+源码提交：`540503832461fbe005ea7810bd65be30a69c6780`。通过同一源码发布 daemon `1.0.100`、旧 npm 包名过渡包 `mu-agent-bridge@1.0.100`、manager `1.0.5` 和 abweb `1.0.28`。旧包名过渡包让只查询 `mu-agent-bridge@latest` 的 `1.0.82` 后台获得兼容更新入口；manager 宿主下限调整为 `mu-agent-bridge >=1.0.82`。旧包名上一正式发布标签是 `1.0.86`，本次发布前 npm 的 `latest` 仍为 `1.0.82`。
 
-| 包 | 发布前最新版本 | 新版本 | 文件数 | registry 完整性 |
+| 包 | 前一正式版 | 新版本 | 文件数 | registry 完整性 |
 | --- | --- | --- | ---: | --- |
 | `mu-agent-daemon` | `1.0.95` | `1.0.100` | 541 | `sha512-LT5Uy0RBU8A8cDCDvSRISdZJZXZNGxfAJ8VlDkCaC6ys6izhFuFVOTOVbEGOCR7tXpNkSr20fKzCdypXJ9qZYw==` |
-| `mu-agent-bridge` | `1.0.82` | `1.0.100` | 541 | `sha512-PPR9Dr/hfExyUogPA4EYbju5SvJJ8MRtTsaWrPM8YigMuREqv0WJ/nP7p+Hr3Hd/IsTdz1B92SToJXr/AjFBFg==` |
+| `mu-agent-bridge` | `1.0.86` | `1.0.100` | 541 | `sha512-PPR9Dr/hfExyUogPA4EYbju5SvJJ8MRtTsaWrPM8YigMuREqv0WJ/nP7p+Hr3Hd/IsTdz1B92SToJXr/AjFBFg==` |
 | `agent-bridge-manager` | `1.0.4` | `1.0.5` | 11 | `sha512-YM7R6D1xhpGrypdhrL/xShXqwBpBWRMgzcIBUlNJLO71oufhWc5ZWWWWsf+oViXjJ415rpAleNj5xWsYwsEnxg==` |
 | `agent-bridge-abweb` | `1.0.27` | `1.0.28` | 12 | `sha512-nxKIml/Hwxp5aLpFm0au0HzPehIFHb0Yg9GJa5xdebABufVCl12DYRu9PUrBd4mxBrWES6id5xp2s8C5ZzZW8g==` |
 
