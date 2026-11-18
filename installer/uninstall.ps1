@@ -251,19 +251,21 @@ function Invoke-BridgeUninstall {
         }
     }
     foreach ($name in @('npm', 'downloads')) { Remove-BridgePath (Join-Path $Plan.State.Root $name) }
-    Remove-BridgePath (Join-Path $Plan.LegacyDirectory 'nodejs')
     Remove-BridgePath (Join-Path $Plan.State.Root 'daemon-address.json')
     Remove-BridgePath (Join-Path $Plan.State.Root 'daemon.lock')
     if ($RemoveAids) { Remove-BridgeCreatedAids $Plan }
     if ($RemoveUserData) {
         Remove-BridgePath $Plan.State.Root
         Remove-BridgePath $Plan.UserDirectory
+        foreach ($name in @('setup.log', 'maintenance-error.log')) { Remove-BridgePath (Join-Path $Plan.LegacyDirectory $name) }
         Write-Output '已清除 Bridge 配置、插件数据、会话、日志和本地访问凭据。共享 AID 密钥库保留。'
     } else { Write-Output '已保留 Bridge 配置、会话和 AID，重装后可继续使用。' }
     if (-not $SkipRegistryCleanup) {
         Remove-BridgePath $Plan.Shortcut
         if (Test-Path -LiteralPath $Plan.RegistryKey) { Remove-Item -LiteralPath $Plan.RegistryKey -Recurse -Force -ErrorAction Stop }
     }
+    # 最后删除安装器下载的 Node.js，确保前面的长路径清理仍能使用它。
+    Remove-BridgePath (Join-Path $Plan.LegacyDirectory 'nodejs')
     Write-Output '后台、插件和启动入口已卸载。'
 }
 

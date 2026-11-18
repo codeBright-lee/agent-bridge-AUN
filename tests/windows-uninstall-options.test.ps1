@@ -23,6 +23,7 @@ try {
         New-Item -ItemType Directory -Force (Join-Path $state 'aun'), (Join-Path $aun 'AIDs\created.agentid.cn'), (Join-Path $aun 'AIDs\legacy-created.agentid.cn'), (Join-Path $aun 'AIDs\unrelated.agentid.cn'), (Join-Path $state 'npm'), (Join-Path $state 'downloads') | Out-Null
         New-Item -ItemType Directory -Force (Join-Path $localAppData 'mu-agent-bridge\nodejs') | Out-Null
         [IO.File]::WriteAllText((Join-Path $localAppData 'mu-agent-bridge\nodejs\node.exe'), 'test', [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $localAppData 'mu-agent-bridge\setup.log'), '测试安装日志', [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'aun\config.json'), (@{ created_aids = @('created.agentid.cn'); aun_path = $aun; identities = @('created.agentid.cn', 'office.agentid.cn'); bindings = @{ 'bridge.agentid.cn' = 'manager'; 'office.agentid.cn' = 'workbuddy'; 'other.agentid.cn' = 'custom-agent' }; binding_times = @{ 'office.agentid.cn' = '2026-11-18T00:00:00Z' }; ability_selections = @{ 'office.agentid.cn' = @('file.read') } } | ConvertTo-Json -Depth 8), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'created-aids.json'), (ConvertTo-Json -InputObject @('legacy-created.agentid.cn')), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'installer-onboarding.json'), (@{ agents = @{ workbuddy = @{ aid = 'created.agentid.cn'; status = 'bound' } } } | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8)
@@ -59,6 +60,7 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $profile '.mab\token.txt'))) { throw '默认卸载错误删除了用户凭据。' }
     if (Test-Path -LiteralPath (Join-Path $state 'npm')) { throw '默认卸载没有删除插件缓存。' }
     if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\nodejs')) { throw '默认卸载没有删除安装器下载的便携 Node.js。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log'))) { throw '默认保留数据卸载误删了安装日志。' }
     foreach ($path in @((Join-Path $script:prefix 'node_modules\mu-agent-daemon'), (Join-Path $script:prefix 'node_modules\agent-bridge-workbuddy'), (Join-Path $script:customPrefix 'node_modules\mu-agent-bridge'), (Join-Path $script:prefix 'mab.cmd'))) {
         if (Test-Path -LiteralPath $path) { throw "本工程包或命令没有清理：$path" }
     }
@@ -89,6 +91,7 @@ try {
     if (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn')) { throw '清除个人数据后仍保留旧清单中的 AID。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\unrelated.agentid.cn'))) { throw '清除个人数据误删了其它 AID。' }
     if (Test-Path -LiteralPath (Join-Path $profile '.mab')) { throw '清除个人数据后仍保留 .mab 用户目录。' }
+    if (Test-Path -LiteralPath (Join-Path $localAppData 'mu-agent-bridge\setup.log')) { throw '清除个人数据后仍保留旧安装日志。' }
     'Windows 卸载数据、关联保留与清除选项验证通过。'
 } finally {
     Remove-Item Function:Get-Command, Function:Get-ScheduledTask, Function:Get-CimInstance -ErrorAction SilentlyContinue

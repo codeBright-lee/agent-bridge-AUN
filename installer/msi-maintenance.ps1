@@ -36,6 +36,9 @@ try {
             }
         }
     }
+    if ($Operation -eq 'uninstall' -and $RemoveUserData -eq '1') {
+        [IO.File]::WriteAllText($log, '', [Text.UTF8Encoding]::new($false))
+    }
     Add-Content -LiteralPath $log -Encoding UTF8 -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Operation 已完成。"
 } catch {
     Add-Content -LiteralPath $log -Encoding UTF8 -Value ($_ | Out-String)

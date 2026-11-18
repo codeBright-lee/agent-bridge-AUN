@@ -147,6 +147,12 @@ test("Windows 卸载支持保留或清除 Bridge 个人数据", { skip: process.
   assert.match(stdout, /卸载数据、关联保留与清除选项验证通过/);
 });
 
+test("Windows MSI 维护入口保留清理参数并等待真实进程退出", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-msi-entry.test.ps1"]);
+  assert.match(stdout, /维护入口四组清理参数验证通过/);
+  assert.match(stdout, /真实进程退出等待验证通过/);
+});
+
 test("Windows 登记修改、修复、卸载及开始菜单入口", { skip: process.platform !== "win32" }, async () => {
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/windows-maintenance.test.ps1"]);
   assert.match(stdout, /安装维护入口验证通过/);
