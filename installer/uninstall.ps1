@@ -156,11 +156,18 @@ function Remove-BridgePath {
 function Remove-BridgeCreatedAids {
     param($Plan)
     $configPath = Join-Path $Plan.State.Root 'aun\config.json'
-    if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) { Write-Output '没有本工程创建的 AID 清单，跳过 AID 密钥清理。'; return }
-    $config = Read-UninstallJson $configPath
+    $config = if (Test-Path -LiteralPath $configPath -PathType Leaf) { Read-UninstallJson $configPath } else { @{} }
+    $aids = @($config.created_aids)
+    $legacyCreatedAids = Join-Path $Plan.State.Root 'created-aids.json'
+    if (Test-Path -LiteralPath $legacyCreatedAids -PathType Leaf) {
+        $legacy = Read-UninstallJson $legacyCreatedAids
+        if ($legacy -is [array]) { $aids += $legacy }
+    }
+    $aids = @($aids | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$' } | Select-Object -Unique)
+    if (-not $aids.Count) { Write-Output '没有本工程创建的 AID 清单，跳过 AID 密钥清理。'; return }
     $aunPath = if ($config.aun_path) { [IO.Path]::GetFullPath([string]$config.aun_path) } elseif ($env:AUN_HOME) { [IO.Path]::GetFullPath($env:AUN_HOME) } elseif ($env:EVOLCORE_HOME) { [IO.Path]::GetFullPath($env:EVOLCORE_HOME) } else { Join-Path $env:USERPROFILE '.evolcore' }
     $aidsRoot = [IO.Path]::GetFullPath((Join-Path $aunPath 'AIDs'))
-    foreach ($aid in @($config.created_aids | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$' } | Select-Object -Unique)) {
+    foreach ($aid in $aids) {
         $path = [IO.Path]::GetFullPath((Join-Path $aidsRoot $aid))
         if ([IO.Path]::GetDirectoryName($path) -ine $aidsRoot -or -not (Test-Path -LiteralPath $path -PathType Container)) { continue }
         Remove-BridgePath $path

@@ -20,8 +20,9 @@ try {
     function Get-ScheduledTask { return $null }
     function Get-CimInstance { return @() }
     function Write-TestFixture {
-        New-Item -ItemType Directory -Force (Join-Path $state 'aun'), (Join-Path $aun 'AIDs\created.agentid.cn'), (Join-Path $aun 'AIDs\unrelated.agentid.cn'), (Join-Path $state 'npm'), (Join-Path $state 'downloads') | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $state 'aun'), (Join-Path $aun 'AIDs\created.agentid.cn'), (Join-Path $aun 'AIDs\legacy-created.agentid.cn'), (Join-Path $aun 'AIDs\unrelated.agentid.cn'), (Join-Path $state 'npm'), (Join-Path $state 'downloads') | Out-Null
         [IO.File]::WriteAllText((Join-Path $state 'aun\config.json'), (@{ created_aids = @('created.agentid.cn'); aun_path = $aun } | ConvertTo-Json), [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $state 'created-aids.json'), (@('legacy-created.agentid.cn') | ConvertTo-Json), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'installer-onboarding.json'), (@{ agents = @{ workbuddy = @{ aid = 'created.agentid.cn'; status = 'bound' } } } | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'daemon-address.json'), '{}', [Text.Encoding]::UTF8)
         New-Item -ItemType Directory -Force (Join-Path $profile '.mab') | Out-Null
@@ -52,6 +53,7 @@ try {
     & $scriptPath -SkipRegistryCleanup | Out-Null
     if (-not (Test-Path -LiteralPath (Join-Path $state 'aun\config.json'))) { throw '默认卸载错误删除了 Bridge 配置。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\created.agentid.cn'))) { throw '默认卸载错误删除了 AID 私钥。' }
+    if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn'))) { throw '默认卸载错误删除了旧清单 AID 私钥。' }
     if (-not (Test-Path -LiteralPath (Join-Path $profile '.mab\token.txt'))) { throw '默认卸载错误删除了用户凭据。' }
     if (Test-Path -LiteralPath (Join-Path $state 'npm')) { throw '默认卸载没有删除插件缓存。' }
     foreach ($path in @((Join-Path $script:prefix 'node_modules\mu-agent-daemon'), (Join-Path $script:prefix 'node_modules\agent-bridge-workbuddy'), (Join-Path $script:customPrefix 'node_modules\mu-agent-bridge'), (Join-Path $script:prefix 'mab.cmd'))) {
@@ -67,6 +69,7 @@ try {
     & $scriptPath -RemoveUserData -SkipRegistryCleanup | Out-Null
     if (Test-Path -LiteralPath $state) { throw '清除个人数据后仍保留 Bridge 状态。' }
     if (Test-Path -LiteralPath (Join-Path $aun 'AIDs\created.agentid.cn')) { throw '清除个人数据后仍保留本工程创建的 AID。' }
+    if (Test-Path -LiteralPath (Join-Path $aun 'AIDs\legacy-created.agentid.cn')) { throw '清除个人数据后仍保留旧清单中的 AID。' }
     if (-not (Test-Path -LiteralPath (Join-Path $aun 'AIDs\unrelated.agentid.cn'))) { throw '清除个人数据误删了其它 AID。' }
     if (Test-Path -LiteralPath (Join-Path $profile '.mab')) { throw '清除个人数据后仍保留 .mab 用户目录。' }
     'Windows 卸载数据保留与清除选项验证通过。'
