@@ -29,6 +29,13 @@ function Get-BridgeMaintenanceState {
     return [pscustomobject]@{ Root = $state; Address = $address }
 }
 
+function Get-BridgeProgramsDirectory {
+    $directory = [Environment]::GetFolderPath('Programs')
+    if ($directory) { return $directory }
+    # 首次安装或用户目录尚未建立时，系统 API 可能返回空字符串。
+    return Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+}
+
 function Get-MabGlobalModules {
     $directories = @((Join-Path $env:APPDATA 'npm\node_modules'))
     $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
@@ -91,7 +98,7 @@ function New-BridgeUninstallPlan {
         InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon')
         LegacyDirectory = (Join-Path $env:LOCALAPPDATA 'mu-agent-bridge')
         RegistryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mu-agent-daemon'
-        Shortcut = (Join-Path ([Environment]::GetFolderPath('Programs')) 'mu-agent-daemon 安装维护.lnk')
+        Shortcut = (Join-Path (Get-BridgeProgramsDirectory) 'mu-agent-daemon 安装维护.lnk')
     }
 }
 

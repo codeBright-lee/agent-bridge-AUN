@@ -12,7 +12,7 @@ function Register-BridgeMaintenance {
         [string]$Executable, [string]$Version,
         [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\mu-agent-daemon'),
         [string]$RegistryKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mu-agent-daemon',
-        [string]$ProgramsDirectory = [Environment]::GetFolderPath('Programs')
+        [string]$ProgramsDirectory = (Get-BridgeProgramsDirectory)
     )
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw '找不到当前安装程序，无法注册卸载入口。' }
     New-Item -ItemType Directory -Force $InstallDirectory | Out-Null
