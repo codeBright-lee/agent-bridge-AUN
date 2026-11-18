@@ -22,7 +22,7 @@ try {
     function Write-TestFixture {
         New-Item -ItemType Directory -Force (Join-Path $state 'aun'), (Join-Path $aun 'AIDs\created.agentid.cn'), (Join-Path $aun 'AIDs\legacy-created.agentid.cn'), (Join-Path $aun 'AIDs\unrelated.agentid.cn'), (Join-Path $state 'npm'), (Join-Path $state 'downloads') | Out-Null
         [IO.File]::WriteAllText((Join-Path $state 'aun\config.json'), (@{ created_aids = @('created.agentid.cn'); aun_path = $aun } | ConvertTo-Json), [Text.Encoding]::UTF8)
-        [IO.File]::WriteAllText((Join-Path $state 'created-aids.json'), (@('legacy-created.agentid.cn') | ConvertTo-Json), [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $state 'created-aids.json'), (ConvertTo-Json -InputObject @('legacy-created.agentid.cn')), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'installer-onboarding.json'), (@{ agents = @{ workbuddy = @{ aid = 'created.agentid.cn'; status = 'bound' } } } | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText((Join-Path $state 'daemon-address.json'), '{}', [Text.Encoding]::UTF8)
         New-Item -ItemType Directory -Force (Join-Path $profile '.mab') | Out-Null
