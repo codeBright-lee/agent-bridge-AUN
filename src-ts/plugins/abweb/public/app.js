@@ -237,7 +237,8 @@
             const row = document.createElement("div");
             row.className = "version-row";
             const state = entry.state === "unpublished" ? "未发布" : entry.state;
-            row.textContent = `${entry.packageName} · 当前 ${entry.currentVersion} · ${entry.latestVersion ? `最新 ${entry.latestVersion}` : "最新版本未知"} · ${state}${entry.error ? ` · ${entry.error}` : ""}`;
+            const publishedAt = Date.parse(entry.latestPublishedAt);
+            row.textContent = `${entry.packageName} · 当前 ${entry.currentVersion} · ${entry.latestVersion ? `最新 ${entry.latestVersion}` : "最新版本未知"} · 最新更新时间：${Number.isFinite(publishedAt) ? new Date(publishedAt).toLocaleString() : "未知"} · ${state}${entry.error ? ` · ${entry.error}` : ""}`;
             return row;
         }));
         if (!entries.length)

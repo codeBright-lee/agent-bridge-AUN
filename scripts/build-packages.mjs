@@ -1,4 +1,4 @@
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const root = process.cwd();
@@ -55,3 +55,16 @@ for (const id of ids) {
   await cp(sourceSchema, targetSchema);
   await cp(join(root, "packages", id, "dist"), join(bundled, "dist"), { recursive: true });
 }
+
+// 保留旧 npm 更新地址，让已部署的旧后台先获得新版更新器及内置插件。
+const legacy = join(root, "dist", "packages", "legacy-bridge");
+await rm(legacy, { recursive: true, force: true });
+await mkdir(join(legacy, "dist"), { recursive: true });
+for (const entry of await readdir(join(root, "dist"))) {
+  if (["packages", "installer"].includes(entry)) continue;
+  await cp(join(root, "dist", entry), join(legacy, "dist", entry), { recursive: true });
+}
+await cp(join(root, "plugins"), join(legacy, "plugins"), { recursive: true });
+await cp(join(root, "README.md"), join(legacy, "README.md"));
+const metadata = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+await writeFile(join(legacy, "package.json"), JSON.stringify({ ...metadata, name: "mu-agent-bridge" }, null, 2) + "\n");

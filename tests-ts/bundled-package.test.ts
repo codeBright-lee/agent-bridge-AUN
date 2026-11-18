@@ -4,11 +4,33 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 import type { PluginAbility } from "../src-ts/plugin";
+import { satisfiesVersion } from "../src-ts/version-manager";
 
 const ids = ["hermes", "abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "dsh-chrome", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
 const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "dsh-chrome", "chatgpt"];
 const taskAbilityIds = [...abilityIds, "hermes"];
 const sharedTaskAbilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "hermes"];
+
+test("管理员宿主约束兼容旧后台识别的依赖键与 1.0.82 基线", async () => {
+  const meta = JSON.parse(await readFile("packages/manager/package.json", "utf8"));
+  const range = meta.agentBridge.requires["mu-agent-bridge"];
+  assert.equal(typeof range, "string");
+  assert.ok(satisfiesVersion("1.0.82", range));
+  assert.ok(satisfiesVersion("1.0.95", range));
+  assert.ok(!satisfiesVersion("1.0.81", range));
+});
+
+test("旧包名过渡产物包含当前后台、内置管理员且不递归打包自身", async () => {
+  const root = join(process.cwd(), "dist/packages/legacy-bridge");
+  const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  const core = JSON.parse(await readFile("package.json", "utf8"));
+  assert.equal(meta.name, "mu-agent-bridge");
+  assert.equal(meta.version, core.version);
+  assert.deepEqual(meta.dependencies, core.dependencies);
+  await access(join(root, "dist/src-ts/cli.js"));
+  await access(join(root, "plugins/manager/dist/src-ts/plugins/manager/index.js"));
+  await assert.rejects(access(join(root, "dist/packages/legacy-bridge")), { code: "ENOENT" });
+});
 
 function assertPublicAbilityDefinition(value: unknown, label: string): void {
   assert.ok(value && typeof value === "object" && !Array.isArray(value), `${label} 必须导出能力定义`);

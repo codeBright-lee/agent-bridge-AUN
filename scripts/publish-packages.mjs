@@ -6,10 +6,11 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant", "packages/manager"];
+roots.push("dist/packages/legacy-bridge");
 const bundledPluginIds = ["hermes", "abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "claude-cli", "personal-assistant", "manager"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
-const packageName = (root) => JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
+const packageName = (root) => root === "dist/packages/legacy-bridge" ? "mu-agent-bridge" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
 const selectedRoots = only ? roots.filter((root) => only === packageName(root)) : roots;
 if (!selectedRoots.length) throw new Error(`未知发布包：${only}`);
 const envText = await readFile(".env", "utf8").catch(() => "");
@@ -27,19 +28,20 @@ function npm(args, cwd, env = process.env) {
 }
 
 function checkPackage(root, env) {
+  const core = root === "." || root === "dist/packages/legacy-bridge";
   const meta = JSON.parse(execFileSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(require('./package.json')))"], { cwd: root, encoding: "utf8" }));
   // npm 11 输出数组，npm 12 输出以包名为键的对象，两种格式都要兼容。
   const raw = JSON.parse(npm(["pack", "--dry-run", "--json"], root, env));
   const pack = Array.isArray(raw) ? raw[0] : Object.values(raw)[0];
   const files = new Set(pack.files.map((file) => file.path));
-  const required = root === "."
+  const required = core
     ? ["dist/src-ts/cli.js", ...bundledPluginIds.flatMap((id) => {
       const manifest = JSON.parse(readFileSync(`${root}/plugins/${id}/plugin.json`, "utf8"));
       return [`plugins/${id}/plugin.json`, `plugins/${id}/config.schema.json`, `plugins/${id}/${manifest.entry}`];
     })]
     : [meta.main, meta.agentBridge.plugin.replace(/^\.\//, ""), "config.schema.json", ...(root === "packages/dsh" ? ["dist/src-ts/headless-account.patch.yml"] : []), ...(root === "packages/doubao" ? ["node_modules/yaml/package.json"] : [])];
   for (const file of required) if (!files.has(file)) throw new Error(`${meta.name} 缺少发布文件：${file}`);
-  for (const directory of root === "." ? bundledPluginIds.map(id => join("plugins", id)) : [root]) {
+  for (const directory of core ? bundledPluginIds.map(id => join(root, "plugins", id)) : [root]) {
     const metadata = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
     const manifest = JSON.parse(readFileSync(join(directory, metadata.agentBridge.plugin), "utf8"));
     const entry = load(resolve(directory, manifest.entry));

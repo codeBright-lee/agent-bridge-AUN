@@ -60,3 +60,23 @@ test("npm 无效返回不产生可升级版本", async () => {
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("更新时间使用最新版本的发布时间并随版本状态持久化", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mab-version-time-"));
+  try {
+    const publishedAt = "2026-11-18T03:00:00.000Z";
+    const manager = new VersionManager({ stateDir: root, npm: async args => {
+      assert.ok(args.includes("time"));
+      return JSON.stringify([{ version: "2.0.0", time: { "2.0.0": publishedAt, modified: "2026-11-19T00:00:00.000Z" } }]);
+    } });
+    assert.equal((await manager.checkPackage("demo", "1.0.0") as any).latestPublishedAt, publishedAt);
+    const restored = new VersionManager({ stateDir: root }); await restored.load();
+    assert.equal((restored.get("demo") as any).latestPublishedAt, publishedAt);
+    for (const time of [undefined, { modified: publishedAt }, { "2.0.0": "未知" }]) {
+      const legacy = new VersionManager({ stateDir: root, npm: async () => JSON.stringify({ version: "2.0.0", time }) });
+      const status = await legacy.checkPackage("demo", "1.0.0");
+      assert.equal(status.state, "update-available");
+      assert.equal((status as any).latestPublishedAt, undefined);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

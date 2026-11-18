@@ -256,3 +256,21 @@ test("显式新版更新器可迁移旧包目录，失败回滚原包身份和�
     } finally { await rm(value.root, { recursive: true, force: true }); }
   }
 });
+
+test("旧包过渡版本可迁移同版本 daemon，健康失败仍恢复旧包名", async () => {
+  for (const healthy of [true, false]) {
+    const value = await fixture("node_modules/mu-agent-bridge", "1.1.0");
+    await writeFile(join(value.packageRoot, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.1.0" }));
+    let checks = 0;
+    try {
+      const updated = await updateCoreAtStartup({ ...value,
+        npm: async args => args[0] === "view" ? '"1.1.0"' : stagePackage(args),
+        stopDaemon: async () => {}, startDaemon: async () => {}, waitForHealth: async () => healthy || ++checks > 1,
+      });
+      assert.equal(updated, healthy);
+      const metadata = JSON.parse(await readFile(join(value.packageRoot, "package.json"), "utf8"));
+      assert.equal(metadata.name, healthy ? "mu-agent-daemon" : "mu-agent-bridge");
+      assert.equal(metadata.version, "1.1.0");
+    } finally { await rm(value.root, { recursive: true, force: true }); }
+  }
+});

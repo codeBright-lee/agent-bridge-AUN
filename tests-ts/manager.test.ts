@@ -13,7 +13,7 @@ async function setup(overrides: Partial<RequestManagement> = {}) {
   const management: RequestManagement = {
     getCaller: async () => ({ channel: "aun", peerId: "owner.agentid.cn" }),
     listAgents: async () => [row("workbuddy"), row("hermes", false), row("codex-cli"), row("personal-assistant"), row("manager")],
-    callAgent: async (_id, task) => ({ text: task }),
+    callAgent: async (_id, task, _attachments) => ({ text: task }),
     listAunIdentities: async () => ({ aids: [] }), createAunIdentity: async input => input, bindAunIdentity: async input => input,
     runSessionCommand: async command => command, summarizeToday: async () => { throw Error("不得调用模型"); }, ...overrides,
   };
@@ -85,6 +85,7 @@ test("管理员会话查询仅接受无模型白名单语法", async () => {
   const calls: string[] = [];
   const { handle } = await setup({ runSessionCommand: async command => { calls.push(command); return command; } });
   for (const task of ["/absessions list workbuddy", "/absessions native-list workbuddy --page 2", "/absessions show abcdef123456.1", "/absessions today workbuddy", "/absessions last 4h"]) assert.match((await handle(task)).text, /sessions/);
+  assert.equal(calls.length, 5);
   const before = calls.length;
   for (const task of ["/absessions today --summary", "/absessions summary --from abcdef123456.1", "/absessions list codex-cli", "/absessions last 25h", "/absessions list\n/abcall workbuddy 任务"]) assert.match((await handle(task)).text, /不支持|用法/);
   assert.equal(calls.length, before);
@@ -122,6 +123,15 @@ test("旧后台缺少能力字段时明确显示未知，表格单元格支持�
   assert.match(table, /能力未知/);
   assert.ok(!table.includes("测试\n第二行"));
   assert.ok(!table.includes("桌面 | 测试"));
+});
+
+test("旧后台可执行管理文本命令，不静默丢弃附件或扩大历史查询范围", async () => {
+  const { plugin, handle } = await setup({ callAgent: async (_id, task) => ({ text: task }) });
+  assert.equal((await plugin.health()).status, "ready");
+  assert.equal(JSON.parse((await handle("/ablist --json")).text).bridgeAid, config.aid);
+  assert.equal((await handle("/abcall workbuddy 请返回兼容验证")).text, "请返回兼容验证");
+  assert.match((await handle("/abcall workbuddy 读取附件", { attachments: [{ kind: "file", filename: "验证.txt", contentType: "text/plain", data: new Uint8Array([97]) }] })).text, /旧版后台.*未派发/);
+  assert.match((await handle("/absessions today workbuddy")).text, /旧版后台.*未派发/);
 });
 
 test("上级通过能力参数指定生图桌面，bridge 只调用该桌面且保留正文和图片", async () => {

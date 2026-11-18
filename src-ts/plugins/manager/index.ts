@@ -6,7 +6,7 @@ import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from ".
 import { AID_PATTERN } from "../../aid-pattern";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.4", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.5", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
@@ -60,6 +60,10 @@ export class ManagerPlugin {
       const caller = await management.getCaller();
       if (caller.channel !== "aun" || !(this.context?.config.allowedPeers as string[]).includes(caller.peerId)) return { text: "当前来源未获授权。" };
       const text = request.task.trim();
+      // 旧宿主的双参数接口同时缺少附件透传和限定范围查询，不能静默忽略这些限制。
+      if (management.callAgent.length < 3 && (request.attachments?.length || text.startsWith("/absessions "))) {
+        return await help("旧版后台不支持管理员附件透传或限定范围的历史查询，请升级后台后重试；本次未派发任务。");
+      }
       const call = request.task.match(/^\/abcall[ \t]+([a-z][a-z0-9-]*)[ \t]([\s\S]+)$/);
       if (request.attachments?.length && !call) return await help("附件仅支持 /abcall <桌面ID> <消息正文> 透传。");
       if (text === "/abhelp") return await help();

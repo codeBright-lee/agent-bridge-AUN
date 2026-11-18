@@ -66,7 +66,9 @@ export async function updateCoreAtStartup(options: CoreUpdaterOptions): Promise<
     if (!["mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name ?? "") || !metadata.version) throw new Error("当前核心包信息无效");
     const rawVersion = await npm(["view", "mu-agent-daemon@latest", "version", "--json", "--registry=https://registry.npmjs.org"]);
     const latestVersion = (() => { try { return String(JSON.parse(rawVersion)); } catch { return rawVersion.replace(/^['\"]|['\"]$/g, ""); } })();
-    if (compareVersions(latestVersion, metadata.version) <= 0) {
+    const comparison = compareVersions(latestVersion, metadata.version);
+    // 旧包过渡版与正式 daemon 使用同一源码版本，允许仅迁移包名。
+    if (comparison < 0 || comparison === 0 && metadata.name === "mu-agent-daemon") {
       options.log?.("info", "当前核心版本不低于 npmjs 最新版本，保留当前版本", { currentVersion: metadata.version, latestVersion });
       return false;
     }

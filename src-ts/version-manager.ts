@@ -6,7 +6,7 @@ import semver from "semver";
 
 const execFileAsync = promisify(execFile);
 export type VersionState = "latest" | "update-available" | "unpublished" | "error";
-export interface PackageVersionStatus { packageName: string; currentVersion: string; latestVersion?: string; state: VersionState; error?: string; checkedAt: string; }
+export interface PackageVersionStatus { packageName: string; currentVersion: string; latestVersion?: string; latestPublishedAt?: string; state: VersionState; error?: string; checkedAt: string; }
 export interface VersionManagerOptions { stateDir: string; npm?: (args: string[]) => Promise<string>; }
 
 export function compareVersions(a: string, b: string): number {
@@ -42,12 +42,14 @@ export class VersionManager {
     let status: PackageVersionStatus;
     try {
       if (!parseVersion(currentVersion)) throw new Error("当前版本号无效");
-      const raw = await (this.options.npm ?? this.queryNpm)(["view", packageName, "version", "dist-tags", "--json"]);
+      const raw = await (this.options.npm ?? this.queryNpm)(["view", packageName, "version", "dist-tags", "time", "--json"]);
       const parsed: unknown = JSON.parse(raw);
-      const value = (Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed) as string | { version?: string; latest?: string } | null;
+      const value = (Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed) as string | { version?: string; latest?: string; time?: Record<string, unknown> } | null;
       const latestVersion = typeof value === "string" ? value : String(value?.version ?? value?.latest ?? "");
       if (!parseVersion(latestVersion)) throw new Error("npm 返回的版本号无效");
-      status = { packageName, currentVersion, latestVersion, state: compareVersions(latestVersion, currentVersion) > 0 ? "update-available" : "latest", checkedAt: new Date().toISOString() };
+      const publishedAt = typeof value === "object" && value?.time?.[latestVersion];
+      const latestPublishedAt = typeof publishedAt === "string" && Number.isFinite(Date.parse(publishedAt)) ? new Date(publishedAt).toISOString() : undefined;
+      status = { packageName, currentVersion, latestVersion, ...(latestPublishedAt ? { latestPublishedAt } : {}), state: compareVersions(latestVersion, currentVersion) > 0 ? "update-available" : "latest", checkedAt: new Date().toISOString() };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const unpublished = /npm\s+error\s+code\s+E404\b|404\s+Not Found/i.test(message);
