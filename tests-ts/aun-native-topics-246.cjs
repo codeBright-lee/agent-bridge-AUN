@@ -22,12 +22,13 @@ const daemon = "http://127.0.0.1:26107";
 const self = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
 const runId = randomUUID(), isolatedRoot = join(root, "native-topics-isolated"), resultPath = join(root, "native-topics-result.json");
 const hash = value => createHash("sha256").update(Buffer.isBuffer(value) ? value : String(value)).digest("hex");
-const report = { sourceCommit, mocked: false, self, owner, startedAt: new Date().toISOString(), backends: [], cleanup: [], warningCount: 0 };
+const report = { sourceCommit, mocked: false, hostAbilityRouting: "隔离上下文直调真实插件 handler", self, owner, startedAt: new Date().toISOString(), backends: [], cleanup: [], warningCount: 0 };
 const lifecycle = new AbortController(), pending = new Set(), controlIds = new Set(), threads = new Set(), receivedIds = new Set();
 let stage = "初始化", sdk, ownerStore, ownerClient, subscription, active, reportCreated = false, aunPath, encryptionSeed;
 const logger = { info() {}, warn() { report.warningCount++; }, error() { report.warningCount++; } };
 const isPort = value => Number.isInteger(value) && value > 0 && value <= 65535;
 const fail = (condition, message) => assert.ok(condition, message);
+const failureCategory = text => ["正在生成", "待确认", "不存在", "切换", "身份", "大小", "结构", "超时", "超过", "话题", "无效"].filter(value => String(text).includes(value));
 
 async function api(path) {
   const response = await fetch(`${daemon}${path}`, { signal: AbortSignal.timeout(15000) });
@@ -79,11 +80,18 @@ async function invoke(path, params, invocation = {}) {
   assert.equal((await state.backend.health()).status, "ready", "隔离桌面能力未就绪");
   if (invocation.expiresAt !== undefined) fail(invocation.expiresAt > Date.now(), "能力开始前已过期，未执行");
   invocation.beforeStart?.();
-  const result = await ability.handler(structuredClone(params), {
-    providerAid: self, callerAid: owner, path,
-    signal: AbortSignal.any([lifecycle.signal, AbortSignal.timeout(180000)]),
-    uploadAttachments: async () => { throw new Error("纯文本验收不允许上传附件"); },
-  });
+  let result;
+  try {
+    result = await ability.handler(structuredClone(params), {
+      providerAid: self, callerAid: owner, path,
+      signal: AbortSignal.any([lifecycle.signal, AbortSignal.timeout(180000)]),
+      uploadAttachments: async () => { throw new Error("纯文本验收不允许上传附件"); },
+    });
+  } catch (error) {
+    state.result.backendFailure = { path, code: typeof error.code === "string" ? error.code : "DESKTOP_FAILED",
+      categories: failureCategory(error.message), errorHash: hash(error.message) };
+    throw error;
+  }
   fail(active === state, "隔离插件实例已变化");
   const observed = { path, sessionId: result?.sessionId, textHash: typeof result?.text === "string" ? hash(result.text) : undefined };
   state.observed.push(observed);
@@ -123,6 +131,11 @@ async function chat(target, conversation, label) {
     assert.equal(raw.to, owner, "话题接收方不符");
     assert.equal(raw.encrypted, true, "话题回复必须加密");
     assert.equal(raw.payload.thread_id, target, "回复不能换话题");
+    if (!raw.payload.text?.includes(conversation.marker)) active.result.failedContinuation = {
+      label, responseHash: hash(raw.payload.text), errorReply: raw.payload.text?.startsWith("原生话题执行失败：") === true,
+      categories: failureCategory(raw.payload.text), calls: active.observed.slice(start).map(item => ({ path: item.path,
+        sessionMatched: item.sessionId === conversation.nativeId, textHash: item.textHash })),
+    };
     fail(typeof raw.payload.text === "string" && raw.payload.text.includes(conversation.marker), "切回后未保留本会话口令");
     const calls = active.observed.slice(start).filter(item => ["agent/task/switch", "agent/task/run"].includes(item.path));
     assert.deepEqual(calls.map(item => item.path), ["agent/task/switch", "agent/task/run"], "投影必须逐轮精确切换并续聊");
