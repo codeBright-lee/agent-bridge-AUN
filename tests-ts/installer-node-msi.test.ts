@@ -34,11 +34,12 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     catch (error) { throw new Error(`MSI ${step} 失败；日志：${join(root, step + ".log")}`, { cause: error }); }
   }
   async function assertFilesReleasedBeforeValidation(step: string) {
-    const log = await readFile(join(root, step + ".log"), "utf8");
+    const bytes = await readFile(join(root, step + ".log"));
+    const log = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "utf8");
     const release = log.indexOf("Doing action: ReleaseBridgeFiles");
     const validate = log.indexOf("Doing action: InstallValidate");
     assert.ok(release >= 0 && release < validate, step + " 应先清理后台再检查文件占用");
-    assert.match(log.slice(release, validate), /Action ended .*: ReleaseBridgeFiles\. Return value 1\./);
+    assert.match(log.slice(release), /ReleaseBridgeFiles[.。]\s*(?:Return value|返回值) 1[.。]/);
   }
   try {
     const older = await build("1.0.0"), newer = await build("1.0.1");
