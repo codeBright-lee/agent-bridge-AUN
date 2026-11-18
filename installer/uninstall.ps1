@@ -163,7 +163,8 @@ function Remove-BridgeCreatedAids {
         $legacyJson = [IO.File]::ReadAllText($legacyCreatedAids, [Text.Encoding]::UTF8)
         # PowerShell 会展开仅含一个元素的数组，先核验 JSON 根类型再收集身份。
         if (-not $legacyJson.TrimStart().StartsWith('[')) { throw '旧版 AID 创建清单格式错误，未清理身份密钥。' }
-        $aids += @($legacyJson | ConvertFrom-Json -ErrorAction Stop)
+        $legacy = ConvertFrom-Json -InputObject $legacyJson -ErrorAction Stop
+        foreach ($aid in $legacy) { $aids += $aid }
     }
     $aids = @($aids | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$' } | Select-Object -Unique)
     if (-not $aids.Count) { Write-Output '没有本工程创建的 AID 清单，跳过 AID 密钥清理。'; return }
