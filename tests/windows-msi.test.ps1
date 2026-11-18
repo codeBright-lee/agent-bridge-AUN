@@ -57,7 +57,7 @@ function Invoke-TestMsiUi {
     param([string]$Msi, [string]$Step, [string[]]$Controls, [int]$ExpectedExit = 0)
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     if (-not ('MsiTestNative' -as [type])) {
-        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MsiTestNative { [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); }'
+        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MsiTestNative { [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }'
     }
     $process = Start-Process msiexec.exe -ArgumentList "/i `"$Msi`" /qf /norestart /l*v `"$(Join-Path $root ($Step + '.log'))`"" -PassThru
     foreach ($name in $Controls) {
@@ -74,6 +74,9 @@ function Invoke-TestMsiUi {
             if (-not $control) { Start-Sleep -Milliseconds 200 }
         } while (-not $control -and (Get-Date) -lt $deadline)
         if (-not $control) { throw "MSI 界面缺少控件：$Step / $name" }
+        Write-Output "MSI 界面操作：$Step / $name"
+        [void][MsiTestNative]::SetForegroundWindow([intptr]$window.Current.NativeWindowHandle)
+        Start-Sleep -Milliseconds 500
         # 老版 Windows 的 MSI 控件未必公开 UIA 操作模式，使用原生按钮消息点击。
         $handle = [intptr]$control.Current.NativeWindowHandle
         if ($handle -eq [intptr]::Zero) { throw "MSI 控件没有窗口句柄：$name" }
