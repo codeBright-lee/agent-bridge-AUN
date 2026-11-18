@@ -1,0 +1,139 @@
+{
+  "sourceCommit": "15c950354328ff1f22b4d8d0bd882926a68077fc",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-18T04:52:01.920Z",
+  "backends": [
+    {
+      "id": "workbuddy",
+      "installedVersion": "1.1.47",
+      "checks": [
+        "独立桌面插件只连接现有 CDP；禁用自动启动和副作用配置",
+        "真实 new/run 创建两条独立测试会话并返回实际原生 ID",
+        "真实加密 Owner token、目录投影与详情原生 ID 一致"
+      ],
+      "initial": [
+        {
+          "label": "甲",
+          "nativeIdHash": "16c0681163fda6d6f82f8983b8b928ba5160d086ffd9a2a79dcc8a56179d0d21",
+          "promptHash": "f345a6d2ebeaf83f6607a7a824311b3b0abc89e47b68e5bd9eb65eb933e315a6",
+          "outputHash": "9a5829a5bab02bbaf656c3ff0a5d07bdc155e9c6fe39974b945dec41276b641d"
+        },
+        {
+          "label": "乙",
+          "nativeIdHash": "b96cc678068351da3aa11f3c5c7070879ed9d2805b15eaf827470a010050d3df",
+          "promptHash": "4bc115f34837609a64731b5b16519954ab9bd479c5b8ca60d761a9a4d61a160e",
+          "outputHash": "3fe87c2315b7f3d7f2721ee154fa789fc172931d3ef6dd76bd460af2d6fa3e32"
+        }
+      ],
+      "continuations": [
+        {
+          "label": "甲首次续聊",
+          "threadHash": "3d7b10a4deb68ab47361d3d8269b8013f2e76177f992f86e6a7b6b5b4c5628d3",
+          "nativeIdHash": "16c0681163fda6d6f82f8983b8b928ba5160d086ffd9a2a79dcc8a56179d0d21",
+          "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+          "outputHash": "9a5829a5bab02bbaf656c3ff0a5d07bdc155e9c6fe39974b945dec41276b641d",
+          "backendOutputHash": "9a5829a5bab02bbaf656c3ff0a5d07bdc155e9c6fe39974b945dec41276b641d",
+          "encrypted": true,
+          "threadMatched": true,
+          "nativeIdMatched": true
+        },
+        {
+          "label": "乙续聊",
+          "threadHash": "dad81d166cf1a8e2892866b044ea78436179269c07f932063d1973e34fbbeeca",
+          "nativeIdHash": "b96cc678068351da3aa11f3c5c7070879ed9d2805b15eaf827470a010050d3df",
+          "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+          "outputHash": "3fe87c2315b7f3d7f2721ee154fa789fc172931d3ef6dd76bd460af2d6fa3e32",
+          "backendOutputHash": "3fe87c2315b7f3d7f2721ee154fa789fc172931d3ef6dd76bd460af2d6fa3e32",
+          "encrypted": true,
+          "threadMatched": true,
+          "nativeIdMatched": true
+        }
+      ],
+      "ok": false,
+      "cdpPort": 64271,
+      "idleChecks": 5,
+      "idlePolls": 80,
+      "candidateVersion": "1.0.74",
+      "directoryCount": 5,
+      "testDirectoryCount": 2,
+      "backendFailure": {
+        "path": "agent/task/switch",
+        "code": "DESKTOP_FAILED",
+        "categories": [
+          "正在生成",
+          "待确认",
+          "切换"
+        ],
+        "errorHash": "1d9d0a7d9f43c104a4bcfd59f62a0574a8861e34bda3e8ba6d82869542f288c3",
+        "busy": {
+          "waiting": false,
+          "generating": false,
+          "conversationId": "current"
+        },
+        "pendingInteraction": "absent"
+      },
+      "failedContinuation": {
+        "label": "切回甲",
+        "responseHash": "04bd8a934352492eaee2e1660dc77516aad88e34128d596ec4b4974fb19c7b09",
+        "errorReply": true,
+        "categories": [
+          "正在生成",
+          "待确认",
+          "切换",
+          "话题"
+        ],
+        "calls": []
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "workbuddy",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "workbuddy",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "workbuddy",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "workbuddy",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 1,
+  "candidateEntrySha256": "f20ab0d7a9a95e25967c6a395971826c128d489a255abec4cb2d53f8f85f0178",
+  "identityIsolationVerified": true,
+  "ok": false,
+  "failure": {
+    "stage": "workbuddy 真实 AUN 甲乙甲续聊",
+    "code": "ERR_ASSERTION",
+    "check": "切回后未保留本会话口令",
+    "errorHash": "f63a19301a38172602a78f3b5885ad3bbcd288d15140e8749a67d1ceb9e7d5a4"
+  },
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-18T04:53:14.069Z"
+}

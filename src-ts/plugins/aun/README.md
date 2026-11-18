@@ -29,6 +29,8 @@ Owner 刷新 `topic` 目录时，AUN 通过当前绑定插件的 `agent/task/rec
 
 ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话题 Menu 展示原生目录，后续消息再更新客户端最近记录；不导入桌面完整历史正文。设计与只读源码调研见 [原生话题设计](../../../docs/superpowers/specs/2026-11-18-desktop-agent-recent-topics-design.md)，实施与验证进度见 [实施计划](../../../docs/superpowers/plans/2026-11-18-desktop-agent-recent-topics.md)。
 
+本地全量回归通过；`.246` 豆包已通过真实 AUN/CDP 甲乙甲续聊，WorkBuddy 切回原话题时仍有忙状态拒绝，APP/Windows UI 和生产宿主调度未验收，候选没有正式发布。证据见 [原生话题验收记录](../../../docs/validation/2026-11-18-desktop-agent-recent-topics.md)。
+
 当前缺口：真实历史分叉、fork-history 成功路径、retained subtasks、`/renew` 上下文续接、群话题、非 Owner 角色对照，以及 Android UI 实机验收。无分叉端口时返回空目录/明确错误，不将这些分支计为完整迁移完成。损坏存储明确失败，需要恢复备份；不会以空索引覆盖原数据。存储上限 64 MiB，本机会话目录读取上限 16 MiB，超限明确报错。
 
 基础候选已通过 `.246` 隔离真实 AUN 加密通信和 Claude CLI 的双话题切回、AUN 重载续聊、摘要两版回读、删除后新上下文及删除请求重放验证；完整本地回归 1845 通过、0 失败、7 项既有平台跳过。详情与原始结果见 [验收记录](../../../docs/verification/2026-11-12-aun-thread-246.md)。候选尚未替换在线版本或发布 npm，此证据不包含 Android UI。

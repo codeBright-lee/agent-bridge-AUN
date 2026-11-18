@@ -81,15 +81,15 @@ assert.deepEqual(calls.filter(call => call.path.endsWith("switch")).map(call => 
 - [x] 更新 AUN README、设计中的实施澄清及本计划：部分目录不会删除旧映射；任务调用锁处理交错；附件入站边界；取消仅保证输出隔离，不宣称原生执行已停止。
 - [x] 运行 `npm test`（包含 `build:packages`），检查失败和跳过的实际原因；只有最终完整结果作为本轮证据。
 - [x] 运行 AUN 包发布预检、`npm pack --dry-run`；隔离安装本地包并加载入口。只构建候选包，不发布 npm、不打正式标签、不合并主线。
-- [ ] 执行 `git diff --check`、检查修改路径与 ACP-APP 状态；代码和文档全部提交，保留提交号。
+- [x] 执行 `git diff --check`、检查修改路径与 ACP-APP 状态；实现代码已提交 `0ce4d96`，验收脚本与记录随后分批提交。
 
 ## 任务 5：`.246` 真机闭环（必须在代码提交后）
 
 - [x] 使用 `ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=7 -o StrictHostKeyChecking=yes -i ~/.ssh/id_ed25519_19216831_246_restore_20261023 molian@192.168.31.246 hostname` 探测；按工程规则核对可用密钥，不读私钥内容。
 - [x] 只读检查运行版本、桌面健康、测试 AID 和端口；沿用已有 `tests-ts/aun-thread-246.cjs` 的隔离测试方式，候选只部署至测试目录和测试身份，不覆盖在线服务配置。
 - [ ] 在隔离实例加载已提交的 AUN 候选，读取 WorkBuddy/豆包目录，核对真实原生 ID；对隔离测试对话执行两轮文本续聊并切换另一个测试话题，核对结果原生 ID 和消息 thread。
-- [ ] 记录真实 SDK 链路与 APP/Windows UI 实测的区别。没有可用 UI 控制或真实桌面时明确列为未验证；不以桩或本地编译替代。
-- [ ] 验收证据保存为 `docs/validation/2026-11-18-desktop-agent-recent-topics.md`；记录候选提交、实际版本、通过项、阻塞项和清理结果，不记录认证信息或真实敏感正文。文档验证后提交。
+- [x] 记录真实 SDK 链路与 APP/Windows UI 实测的区别。豆包真实闭环通过，WorkBuddy 切回被忙状态拒绝；APP/Windows UI 明确列为未验证。
+- [x] 验收证据保存为 `docs/validation/2026-11-18-desktop-agent-recent-topics.md`；记录候选提交、实际版本、通过项、阻塞项和清理结果，不记录认证信息或真实敏感正文。
 
 ## 本地验证记录
 

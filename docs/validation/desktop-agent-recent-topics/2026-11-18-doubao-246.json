@@ -1,0 +1,115 @@
+{
+  "sourceCommit": "eae41dbb08b897c67d92db634a3ae18b6761b1d1",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-18T04:55:45.376Z",
+  "backends": [
+    {
+      "id": "doubao",
+      "installedVersion": "1.0.53",
+      "checks": [
+        "独立桌面插件只连接现有 CDP；禁用自动启动和副作用配置",
+        "真实 new/run 创建两条独立测试会话并返回实际原生 ID",
+        "真实加密 Owner token、目录投影与详情原生 ID 一致",
+        "甲乙甲真实加密续聊；逐轮 switch/run 原生 ID 及回复 thread 一致"
+      ],
+      "initial": [
+        {
+          "label": "甲",
+          "nativeIdHash": "3c01508e26c785436cb89c3e9d217acf1a4be835ee9c911de0ff084f75ba3b1a",
+          "promptHash": "7cabe4a71a34cea4259cd83dfba08d13a5de3aaf5ab17ba0b0f6e6c3af76ea23",
+          "outputHash": "518faf786cecdcf2f871baed0cabca557953bb3d0a2d76fafa20e9e6c34978f5"
+        },
+        {
+          "label": "乙",
+          "nativeIdHash": "cfc8b5bbdff3df17d83d6bfacba69c177d6b2b2fbf265addd5132594fcbb7984",
+          "promptHash": "8b594e0594b49a5a8808572dfc2c48c4bda0052ddfb6d8db489970c42c063216",
+          "outputHash": "db13e201e4ac4198c5adfd02f6cff9e7b19bbe707894d172f4f5593beebe40cb"
+        }
+      ],
+      "continuations": [
+        {
+          "label": "甲首次续聊",
+          "threadHash": "9348b38be29b681d37678f9d0a9d91a2334331e46409b953edddf54fcda9380c",
+          "nativeIdHash": "3c01508e26c785436cb89c3e9d217acf1a4be835ee9c911de0ff084f75ba3b1a",
+          "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+          "outputHash": "518faf786cecdcf2f871baed0cabca557953bb3d0a2d76fafa20e9e6c34978f5",
+          "backendOutputHash": "518faf786cecdcf2f871baed0cabca557953bb3d0a2d76fafa20e9e6c34978f5",
+          "encrypted": true,
+          "threadMatched": true,
+          "nativeIdMatched": true
+        },
+        {
+          "label": "乙续聊",
+          "threadHash": "a227d58a889fbcf2fc6f3273b755c01aae17844409efab4683544f7bf5f8cde3",
+          "nativeIdHash": "cfc8b5bbdff3df17d83d6bfacba69c177d6b2b2fbf265addd5132594fcbb7984",
+          "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+          "outputHash": "db13e201e4ac4198c5adfd02f6cff9e7b19bbe707894d172f4f5593beebe40cb",
+          "backendOutputHash": "db13e201e4ac4198c5adfd02f6cff9e7b19bbe707894d172f4f5593beebe40cb",
+          "encrypted": true,
+          "threadMatched": true,
+          "nativeIdMatched": true
+        },
+        {
+          "label": "切回甲",
+          "threadHash": "9348b38be29b681d37678f9d0a9d91a2334331e46409b953edddf54fcda9380c",
+          "nativeIdHash": "3c01508e26c785436cb89c3e9d217acf1a4be835ee9c911de0ff084f75ba3b1a",
+          "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+          "outputHash": "518faf786cecdcf2f871baed0cabca557953bb3d0a2d76fafa20e9e6c34978f5",
+          "backendOutputHash": "518faf786cecdcf2f871baed0cabca557953bb3d0a2d76fafa20e9e6c34978f5",
+          "encrypted": true,
+          "threadMatched": true,
+          "nativeIdMatched": true
+        }
+      ],
+      "ok": true,
+      "cdpPort": 9227,
+      "candidateVersion": "1.0.74",
+      "directoryCount": 50,
+      "testDirectoryCount": 2
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "doubao",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "doubao",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "doubao",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "doubao",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "candidateEntrySha256": "f20ab0d7a9a95e25967c6a395971826c128d489a255abec4cb2d53f8f85f0178",
+  "identityIsolationVerified": true,
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-18T04:56:40.912Z"
+}
