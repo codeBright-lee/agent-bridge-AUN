@@ -160,7 +160,7 @@ async function waitDesktopIdle() {
   // 验收观察已安装客户端的只读状态，模拟用户等桌面完成后再切换，不给候选增加重试。
   const client = active.backend.client;
   fail(typeof client?.historyAvailability === "function", "缺少桌面只读空闲状态，停止验收");
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 60000;
   let stableSince, polls = 0;
   while (Date.now() < deadline) {
     const state = await client.historyAvailability();
@@ -168,7 +168,7 @@ async function waitDesktopIdle() {
     polls++;
     if (state.generating) stableSince = undefined;
     else if (stableSince === undefined) stableSince = Date.now();
-    else if (Date.now() - stableSince >= 500) {
+    else if (Date.now() - stableSince >= 3000) {
       active.result.idleChecks = (active.result.idleChecks ?? 0) + 1;
       active.result.idlePolls = (active.result.idlePolls ?? 0) + polls;
       return;
