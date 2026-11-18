@@ -1,0 +1,90 @@
+{
+  "sourceCommit": "540503832461fbe005ea7810bd65be30a69c6780",
+  "branch": "main",
+  "packages": [
+    {
+      "name": "mu-agent-daemon",
+      "previousVersion": "1.0.95",
+      "version": "1.0.100",
+      "integrity": "sha512-LT5Uy0RBU8A8cDCDvSRISdZJZXZNGxfAJ8VlDkCaC6ys6izhFuFVOTOVbEGOCR7tXpNkSr20fKzCdypXJ9qZYw==",
+      "files": 541,
+      "changedFilesComparedWithRegistryTarball": 110
+    },
+    {
+      "name": "mu-agent-bridge",
+      "previousVersion": "1.0.82",
+      "version": "1.0.100",
+      "integrity": "sha512-PPR9Dr/hfExyUogPA4EYbju5SvJJ8MRtTsaWrPM8YigMuREqv0WJ/nP7p+Hr3Hd/IsTdz1B92SToJXr/AjFBFg==",
+      "files": 541,
+      "changedFilesComparedWithRegistryTarball": 329
+    },
+    {
+      "name": "agent-bridge-manager",
+      "previousVersion": "1.0.4",
+      "version": "1.0.5",
+      "integrity": "sha512-YM7R6D1xhpGrypdhrL/xShXqwBpBWRMgzcIBUlNJLO71oufhWc5ZWWWWsf+oViXjJ415rpAleNj5xWsYwsEnxg==",
+      "files": 11,
+      "changedFilesComparedWithRegistryTarball": 4
+    },
+    {
+      "name": "agent-bridge-abweb",
+      "previousVersion": "1.0.27",
+      "version": "1.0.28",
+      "integrity": "sha512-nxKIml/Hwxp5aLpFm0au0HzPehIFHb0Yg9GJa5xdebABufVCl12DYRu9PUrBd4mxBrWES6id5xp2s8C5ZzZW8g==",
+      "files": 12,
+      "changedFilesComparedWithRegistryTarball": 5
+    }
+  ],
+  "localTests": {
+    "npmTest": {
+      "total": 2108,
+      "passed": 2097,
+      "failed": 0,
+      "skipped": 11
+    },
+    "packageBuild": true,
+    "releasePreflightPackages": 17,
+    "gitDiffCheck": true
+  },
+  "registryInstall": {
+    "ok": true,
+    "allFilesMatchedCandidate": true,
+    "loadedPackages": {
+      "mu-agent-daemon": 15,
+      "mu-agent-bridge": 15,
+      "agent-bridge-manager": 1,
+      "agent-bridge-abweb": 1
+    }
+  },
+  "hosts": {
+    "246": {
+      "onlineCoreVersion": "1.0.100",
+      "onlineHealth": "ok",
+      "onlinePluginCount": 15,
+      "managerVersion": "1.0.5",
+      "managerStatus": "ready",
+      "abwebVersion": "1.0.28",
+      "desktopDirectoryLockUpgradeAndRollback": true,
+      "realAunWorkbuddyCall": true,
+      "versionPublishTimesShownInBrowser": true
+    },
+    "225": {
+      "initialCore": "mu-agent-bridge@1.0.82",
+      "automaticTransitionCore": "mu-agent-bridge@1.0.100",
+      "health": "ok",
+      "managerVersion": "1.0.5",
+      "managerTrusted": true,
+      "managerCompatibility": true,
+      "managerHealth": "degraded",
+      "managerHealthReason": "allowedPeers 未配置，按 fail-closed 拒绝调用",
+      "abwebVersion": "1.0.28",
+      "managerWasManuallyInstalled": false
+    }
+  },
+  "tags": [
+    "mu-agent-daemon@1.0.100",
+    "mu-agent-bridge@1.0.100",
+    "agent-bridge-manager@1.0.5",
+    "agent-bridge-abweb@1.0.28"
+  ]
+}
