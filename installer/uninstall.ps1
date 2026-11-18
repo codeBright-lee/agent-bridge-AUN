@@ -215,9 +215,11 @@ function Remove-BridgeOfficeBindings {
     }
     # 后台已停止，原子替换配置；保留身份清单、归属和其它管理关联。
     $temporary = $path + '.' + [guid]::NewGuid().ToString('N') + '.new'
+    $backup = $temporary + '.previous'
     try {
         [IO.File]::WriteAllText($temporary, ($config | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
-        [IO.File]::Replace($temporary, $path, $null)
+        [IO.File]::Replace($temporary, $path, $backup)
+        Remove-Item -LiteralPath $backup -Force
     } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
 }
 
