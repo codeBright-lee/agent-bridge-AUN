@@ -33,16 +33,26 @@ test("Windows MSI 在没有 Node/PowerShell 的 PATH 中完成安装、修复、
     try { await execute(msiexec, [operation, file, "/qn", "/norestart", "/l*v", join(root, step + ".log"), ...properties], { env, timeout: 120_000 }); }
     catch (error) { throw new Error(`MSI ${step} 失败；日志：${join(root, step + ".log")}`, { cause: error }); }
   }
+  async function assertFilesReleasedBeforeValidation(step: string) {
+    const log = await readFile(join(root, step + ".log"), "utf8");
+    const release = log.indexOf("Doing action: ReleaseBridgeFiles");
+    const validate = log.indexOf("Doing action: InstallValidate");
+    assert.ok(release >= 0 && release < validate, step + " 应先清理后台再检查文件占用");
+    assert.match(log.slice(release, validate), /Action ended .*: ReleaseBridgeFiles\. Return value 1\./);
+  }
   try {
     const older = await build("1.0.0"), newer = await build("1.0.1");
     await msi("/i", older, "install"); installed = older;
     assert.ok(existsSync(join(install, "runtime", "node.exe")));
     const beforeRepair = (await readFile(marker, "utf8")).trim().split(/\r?\n/).length;
     await msi("/fa", older, "repair");
+    await assertFilesReleasedBeforeValidation("repair");
     const repairOperations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).slice(beforeRepair).map(line => JSON.parse(line) as string[]);
     assert.ok(repairOperations.some(args => args[0] === "stop"), "修复前先释放包内 Node 及后台文件");
     await msi("/i", newer, "upgrade"); installed = newer;
+    await assertFilesReleasedBeforeValidation("upgrade");
     await msi("/x", newer, "remove", "BRIDGE_REMOVE_BINDINGS=1", "BRIDGE_REMOVE_DATA=1"); installed = undefined;
+    await assertFilesReleasedBeforeValidation("remove");
     assert.equal(existsSync(join(install, "runtime", "node.exe")), false);
     const operations = (await readFile(marker, "utf8")).trim().split(/\r?\n/).map(line => JSON.parse(line) as string[]);
     assert.ok(operations.some(args => args[0] === "retire-exe"));

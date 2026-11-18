@@ -18,6 +18,8 @@
     </StandardDirectory>
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
+    <!-- 在 Windows 检查文件占用前释放 Bridge 文件。旧入口缺失时仍允许修复。 -->
+    <CustomAction Id="ReleaseBridgeFiles" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Return="ignore" />
     <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="check" />
     <!-- 修复前释放包内运行文件；入口本身缺失时仍允许 MSI 恢复文件，失败详情留在 MSI 日志。 -->
     <CustomAction Id="StopBridgeForRepair" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="ignore" />
@@ -34,6 +36,16 @@
         <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}安装 Bridge" />
         <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="安装后台及办公 AI 自动配置向导。安装后会等待 Bridge 归属批准，再自动查找和关联办公 AI。已有用户关联会保留。" />
         <Control Id="Install" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="安装">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="290" Y="200" Width="75" Height="23" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="UpgradeWelcomeDlg" Width="390" Height="240" Title="Bridge 升级">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="350" Height="30" Text="{\Heading}升级 Bridge" />
+        <Control Id="Info" Type="Text" X="20" Y="65" Width="350" Height="100" Text="已安装较早的 Bridge。升级会保留个人数据和 AID 关联。修改、修复或卸载已安装版本，可从开始菜单打开“mu-agent-daemon 安装维护”。" />
+        <Control Id="Upgrade" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="升级">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
         <Control Id="Cancel" Type="PushButton" X="290" Y="200" Width="75" Height="23" Cancel="yes" Text="取消">
@@ -81,8 +93,28 @@
           <Subscribe Event="SetProgress" Attribute="Progress" />
         </Control>
       </Dialog>
+      <Dialog Id="MsiRMFilesInUse" Width="390" Height="240" Title="Bridge 文件正在使用" KeepModeless="yes">
+        <Control Id="Info" Type="Text" X="20" Y="23" Width="350" Height="48" Text="以下程序仍占用安装文件。请保存工作并关闭列出的程序，再继续。暂时不能关闭时，可以取消本次操作。" />
+        <Control Id="List" Type="ListBox" X="20" Y="78" Width="350" Height="100" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+        <Control Id="Continue" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="继续">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="290" Y="200" Width="75" Height="23" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="FilesInUse" Width="390" Height="240" Title="Bridge 文件正在使用" KeepModeless="yes">
+        <Control Id="Info" Type="Text" X="20" Y="23" Width="350" Height="48" Text="以下程序仍占用安装文件。请保存工作并关闭列出的程序，再点击重试。" />
+        <Control Id="List" Type="ListBox" X="20" Y="78" Width="350" Height="100" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+        <Control Id="Retry" Type="PushButton" X="205" Y="200" Width="75" Height="23" Default="yes" Text="重试">
+          <Publish Event="EndDialog" Value="Retry" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="290" Y="200" Width="75" Height="23" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
       <Dialog Id="FinishedDlg" Width="390" Height="190" Title="Bridge">
-        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="80" Text="操作已完成。安装或修复后，请继续完成自动配置向导。" />
+        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="85" Text="操作已完成。安装或修复后，请查看浏览器中的自动配置进度。以后可从开始菜单打开“mu-agent-daemon 安装维护”，选择修改、修复或卸载。" />
         <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="完成">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
@@ -102,7 +134,8 @@
       </Dialog>
     </UI>
     <InstallUISequence>
-      <Show Dialog="InstallWelcomeDlg" Sequence="1250" Condition="NOT Installed AND NOT REMOVE" />
+      <Show Dialog="InstallWelcomeDlg" Sequence="1250" Condition="NOT Installed AND NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
+      <Show Dialog="UpgradeWelcomeDlg" Sequence="1260" Condition="NOT Installed AND NOT REMOVE AND WIX_UPGRADE_DETECTED" />
       <Show Dialog="MaintenanceDlg" Sequence="1210" Condition="Installed AND NOT REMOVE AND NOT REINSTALL" />
       <Show Dialog="RemoveConfirmDlg" Sequence="1220" Condition="Installed AND REMOVE=&quot;ALL&quot; AND BRIDGE_ACTION&lt;&gt;&quot;remove&quot;" />
       <Show Dialog="ProgressDlg" Sequence="1290" />
@@ -112,7 +145,8 @@
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND NOT REMOVE" />
+      <Custom Action="ReleaseBridgeFiles" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED OR (Installed AND (REINSTALL OR REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND REINSTALL AND NOT REMOVE" />
       <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
       <Custom Action="PrepareCleanupBridge" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
