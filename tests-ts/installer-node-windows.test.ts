@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Journal, paths, pause, readJson, run, saveJson } from "../installer/node/common";
+import { WindowsBridge, WindowsProcess } from "../installer/node/windows";
+
+const available = process.platform === "win32" && !!process.env.MAB_INSTALLER_NATIVE_HELPER;
+test("Windows 包内 Node 在空 PATH 中枚举并核验真实无业务进程，等待其退出", { skip: !available }, async () => {
+  assert.ok(process.env.TMPDIR);
+  const root = await mkdtemp(join(process.env.TMPDIR, "node-process-"));
+  const cli = join(root, "中文 目录", "node_modules", "mu-agent-daemon", "dist", "src-ts", "cli.js");
+  await mkdir(join(cli, ".."), { recursive: true });
+  await writeFile(cli, "setInterval(()=>{},1000);", "utf8");
+  await saveJson(join(cli, "..", "..", "..", "package.json"), { name: "mu-agent-daemon", version: "1.0.100" });
+  const child = spawn(process.execPath, [cli, "start"], { windowsHide: true, env: { ...process.env, PATH: "" }, stdio: "ignore" });
+  try {
+    await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+    let actual: WindowsProcess | undefined;
+    for (let i = 0; i < 20; i++) { actual = (JSON.parse(await run(process.env.MAB_INSTALLER_NATIVE_HELPER!, ["processes"])) as WindowsProcess[]).find(p => p.pid === child.pid); if (actual) break; await pause(100); }
+    assert.ok(actual); assert.ok(actual.command.includes("中文 目录"));
+    const exited = new Promise<void>(done => child.once("exit", () => done()));
+    await run(process.env.MAB_INSTALLER_NATIVE_HELPER!, ["stop", String(actual.pid), actual.created, actual.exe, actual.command]);
+    await exited;
+    assert.equal((JSON.parse(await run(process.env.MAB_INSTALLER_NATIVE_HELPER!, ["processes"])) as WindowsProcess[]).some(p => p.pid === actual!.pid && p.created === actual!.created), false);
+  } finally { child.kill(); await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+});
+
+test("Windows Node 卸载保留数据、仅解除关联及清除个人数据三种选择", { skip: !available }, async () => {
+  assert.ok(process.env.TMPDIR);
+  const previous = { APPDATA: process.env.APPDATA, PATH: process.env.PATH };
+  const root = await mkdtemp(join(process.env.TMPDIR, "node-uninstall-"));
+  try {
+    for (const [data, bindings] of [[false, false], [false, true], [true, false], [true, true]]) {
+      const fixture = join(root, `${data}-${bindings}`);
+      const context = paths(join(fixture, "install"), { USERPROFILE: fixture, LOCALAPPDATA: join(fixture, "Local"), APPDATA: join(fixture, "Roaming"), TMPDIR: fixture });
+      process.env.APPDATA = join(fixture, "Roaming"); process.env.PATH = "";
+      const log = new Journal(context);
+      const config = join(context.state, "aun", "config.json");
+      const aids = join(fixture, "shared-aids");
+      await saveJson(config, { aun_path: aids, created_aids: ["created.agentid.cn"], bindings: { "wb12345.agentid.cn": "workbuddy", "bridge.agentid.cn": "manager" }, binding_times: { "wb12345.agentid.cn": 123 } });
+      await mkdir(join(aids, "AIDs", "created.agentid.cn"), { recursive: true }); await mkdir(join(aids, "AIDs", "other.agentid.cn"));
+      const packageRoot = join(process.env.APPDATA!, "npm", "node_modules", "mu-agent-daemon");
+      await saveJson(join(packageRoot, "package.json"), { name: "mu-agent-daemon" });
+      await writeFile(join(process.env.APPDATA!, "npm", "mab.cmd"), ":: mu-agent-bridge-msi");
+      await saveJson(join(context.state, "workbuddy", "session.json"), { value: "保留的会话" });
+      class FixtureBridge extends WindowsBridge { async stop() {} async processes() { return []; } async address() { return undefined; } }
+      await new FixtureBridge(context, log).uninstall(data, bindings);
+      assert.equal(existsSync(packageRoot), false); assert.equal(existsSync(join(process.env.APPDATA!, "npm", "mab.cmd")), false);
+      assert.equal(existsSync(join(aids, "AIDs", "other.agentid.cn")), true);
+      assert.equal(existsSync(join(aids, "AIDs", "created.agentid.cn")), !data);
+      assert.equal(existsSync(join(context.state, "workbuddy", "session.json")), !data);
+      if (!data) { const actual = await readJson<any>(config); assert.equal(actual.bindings["bridge.agentid.cn"], "manager"); assert.equal(actual.bindings["wb12345.agentid.cn"], bindings ? undefined : "workbuddy"); }
+    }
+  } finally {
+    for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

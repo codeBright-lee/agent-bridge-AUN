@@ -5,30 +5,27 @@
     <MediaTemplate EmbedCab="yes" />
     <Property Id="BRIDGE_REMOVE_DATA" Secure="yes" />
     <Property Id="BRIDGE_REMOVE_BINDINGS" Secure="yes" />
+    <Property Id="MsiLogging" Value="voicewarmup" />
     <Property Id="ARPCOMMENTS" Value="Bridge 后台与办公 AI 连接；支持修改配置、修复重装及可选数据清理卸载。" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="mu-agent-bridge">
         <Component Id="Launcher" Guid="CA8D644B-5E40-4DB8-A234-45DC0CCCD140">
-          <File Id="LaunchVbs" Source="$(var.SourceDir)\launch.vbs" />
-          <File Id="SetupPs1" Source="$(var.SourceDir)\setup.ps1" />
-          <File Id="AutomaticPs1" Source="$(var.SourceDir)\automatic.ps1" />
-          <File Id="UninstallPs1" Source="$(var.SourceDir)\uninstall.ps1" />
-          <File Id="LauncherPs1" Source="$(var.SourceDir)\launcher.ps1" />
-          <File Id="MaintenancePs1" Source="$(var.SourceDir)\msi-maintenance.ps1" />
-          <File Id="BundleJson" Source="$(var.SourceDir)\bundle.json" />
-          <File Id="DaemonPackage" Source="$(var.SourceDir)\mu-agent-daemon.tgz" />
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="mu-agent-daemon 安装维护" Target="[SystemFolder]msiexec.exe" Arguments="/i [ProductCode]" />
           <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\mu-agent-bridge" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
-    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" Return="asyncNoWait" />
-    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot; modify" Return="asyncNoWait" />
-    <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]uninstall.ps1&quot; -StopOnly" Execute="deferred" Impersonate="yes" Return="check" />
-    <CustomAction Id="PrepareCleanupBridge" Property="CleanupBridge" Value="-Operation uninstall -RemoveUserData &quot;[BRIDGE_REMOVE_DATA]&quot; -RemoveBindings &quot;[BRIDGE_REMOVE_BINDINGS]&quot;" />
-    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; [CleanupBridge]" Execute="deferred" Impersonate="yes" Return="check" />
-    <CustomAction Id="RetireLegacyExe" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; -Operation retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch setup" Return="check" />
+    <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; --launch modify" Return="check" />
+    <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- 修复前释放包内运行文件；入口本身缺失时仍允许 MSI 恢复文件，失败详情留在 MSI 日志。 -->
+    <CustomAction Id="StopBridgeForRepair" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; stop" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="PrepareCleanupBridge" Property="CleanupBridge" Value="--remove-data=[BRIDGE_REMOVE_DATA] --remove-bindings=[BRIDGE_REMOVE_BINDINGS]" />
+    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; uninstall [CleanupBridge]" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="RetireLegacyExe" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]runtime\node.exe&quot; &quot;[INSTALLFOLDER]node\entry.js&quot; retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="OpenBridgeLogs" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]explorer.exe&quot; &quot;[LocalAppDataFolder]mu-agent-bridge&quot;" Return="ignore" />
+    <CustomAction Id="OpenMsiLog" Directory="SystemFolder" ExeCommand="&quot;[System64Folder]notepad.exe&quot; &quot;[MsiLogFileLocation]&quot;" Return="ignore" />
     <UI>
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
       <TextStyle Id="Heading" FaceName="Microsoft YaHei UI" Size="14" Bold="yes" />
@@ -90,9 +87,16 @@
           <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
-      <Dialog Id="FailedDlg" Width="390" Height="190" Title="Bridge 操作未完成">
-        <Control Id="Info" Type="Text" X="20" Y="35" Width="350" Height="80" Text="操作未完成。请查看安装日志，以及用户目录下 mu-agent-bridge 中的 maintenance.log，修正后重新运行安装包。" />
-        <Control Id="Finish" Type="PushButton" X="285" Y="145" Width="75" Height="23" Default="yes" Cancel="yes" Text="关闭">
+      <Dialog Id="FailedDlg" Width="520" Height="300" Title="Bridge 操作未完成">
+        <Control Id="Title" Type="Text" X="20" Y="18" Width="480" Height="30" Text="{\Heading}操作未完成" />
+        <Control Id="Info" Type="Text" X="20" Y="58" Width="475" Height="145" Text="安装器未能完成本次操作。MSI 日志包含失败动作、程序路径及 Windows 错误：&#xA;[MsiLogFileLocation]&#xA;&#xA;Node.js 维护入口的详细异常和执行步骤：&#xA;[LocalAppDataFolder]mu-agent-bridge\maintenance.log&#xA;&#xA;若尚未启动维护入口，请先查看 MSI 日志。" />
+        <Control Id="OpenMsiLog" Type="PushButton" X="80" Y="245" Width="120" Height="23" Text="打开安装日志">
+          <Publish Event="DoAction" Value="OpenMsiLog" />
+        </Control>
+        <Control Id="OpenLogs" Type="PushButton" X="215" Y="245" Width="120" Height="23" Text="打开日志目录">
+          <Publish Event="DoAction" Value="OpenBridgeLogs" />
+        </Control>
+        <Control Id="Finish" Type="PushButton" X="350" Y="245" Width="75" Height="23" Default="yes" Cancel="yes" Text="关闭">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
@@ -108,6 +112,7 @@
       <Show Dialog="FailedDlg" OnExit="error" />
     </InstallUISequence>
     <InstallExecuteSequence>
+      <Custom Action="StopBridgeForRepair" Before="InstallFiles" Condition="Installed AND NOT REMOVE" />
       <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
       <Custom Action="PrepareCleanupBridge" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
@@ -115,6 +120,7 @@
     </InstallExecuteSequence>
     <Feature Id="Main" Title="mu-agent-daemon" Level="1">
       <ComponentRef Id="Launcher" />
+      <ComponentGroupRef Id="NodePayload" />
     </Feature>
   </Package>
 </Wix>

@@ -39,11 +39,11 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(wxs, /Scope="perUser"/);
   assert.match(wxs, /On="uninstall"/);
   assert.match(wxs, /LaunchWizard/);
-  assert.match(wxs, /launch\.vbs/);
-  assert.match(wxs, /Source="\$\(var\.SourceDir\)\\uninstall\.ps1"/);
+  assert.match(wxs, /runtime\\node\.exe/);
+  assert.doesNotMatch(wxs, /powershell\.exe|wscript\.exe|\.ps1|\.vbs/);
   assert.match(wxs, /<CustomAction Id="CleanupBridge"[^>]*Execute="deferred"[^>]*Return="check"/);
   assert.match(wxs, /<Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/);
-  assert.match(wxs, /<File Id="DaemonPackage" Source="\$\(var\.SourceDir\)\\mu-agent-daemon\.tgz"/);
+  assert.match(wxs, /<ComponentGroupRef Id="NodePayload"/);
   assert.match(wxs, /Id="RemoveBindings" Type="CheckBox"[^>]*Property="BRIDGE_REMOVE_BINDINGS"/);
   assert.match(wxs, /Id="RemoveData" Type="CheckBox"[^>]*Property="BRIDGE_REMOVE_DATA"/);
   assert.match(wxs, /清除 AID 与办公 Agent 的关联/);
@@ -59,8 +59,8 @@ test("Windows 安装包包括中文向导、四类 Agent 和 per-user 卸载定�
   assert.match(maintenance, /ModifyPath/);
   assert.match(launcher, /msi-maintenance\.ps1/);
   assert.match(launcher, /WindowStyle Hidden/);
-  assert.match(build, /ProductVersion=\$installerVersion/);
-  assert.match(build, /\$packageVersion\.Build \+ 1/);
+  assert.match(build, /build-installer\.mjs/);
+  assert.match(build, /NativeHelperPath/);
   assert.match(setup, /22\.16\.0/);
   assert.match(setup, /\$activeNodeVersion -lt \[version\]'22\.16\.0'/);
   assert.match(setup, /node-v\$version-win-x64\.zip/);
@@ -124,17 +124,17 @@ test("MSI 重复安装时打开向导，卸载和静默运行时跳过", async (
 });
 
 test("MSI 固定内嵌后台包并提供可选关联清理", async () => {
-  const build = await readFile("scripts/build-installer.ps1", "utf8");
-  const maintenance = await readFile("installer/msi-maintenance.ps1", "utf8");
-  const uninstall = await readFile("installer/uninstall.ps1", "utf8");
-  assert.match(build, /PackagePath/);
-  assert.match(build, /SourceCommit/);
-  assert.match(build, /Get-FileHash -LiteralPath \$packagePath -Algorithm SHA256/);
-  assert.match(build, /mu-agent-daemon-\$installerVersion-安装维护\.msi/);
-  assert.match(maintenance, /RemoveBindings = \(\$RemoveBindings -eq '1'\)/);
-  assert.match(uninstall, /function Remove-BridgeOfficeBindings/);
+  const build = await readFile("scripts/build-installer.mjs", "utf8");
+  const maintenance = await readFile("installer/node/entry.ts", "utf8");
+  const uninstall = await readFile("installer/node/windows.ts", "utf8");
+  assert.match(build, /sourceCommit: options\["source-commit"\]/);
+  assert.match(build, /sha256: digest\(await readFile\(options.package\)\)/);
+  assert.match(build, /Bridge安装维护\.msi/);
+  assert.match(build, /--ignore-scripts/);
+  assert.match(maintenance, /argv.includes\("--remove-bindings=1"\)/);
+  assert.match(uninstall, /async uninstall\(removeData: boolean, removeBindings: boolean\)/);
   assert.match(uninstall, /api\/plugins\/aun\/unbind/);
-  assert.match(uninstall, /'workbuddy', 'qwenwork', 'doubao', 'dsh', 'dsh-chrome', 'chatgpt', 'zcode', 'hermes'/);
+  assert.match(uninstall, /officeIds.includes/);
 });
 
 test("Windows 卸载时先停止插件再结束 mab 后台", { skip: process.platform !== "win32" }, async () => {

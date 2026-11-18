@@ -9,5 +9,5 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["src-ts/**/*.ts", "tests-ts/**/*.ts"]
+  "include": ["src-ts/**/*.ts", "tests-ts/**/*.ts", "installer/node/**/*.ts"]
 }

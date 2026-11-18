@@ -1,0 +1,253 @@
+import { spawn } from "node:child_process";
+import { existsSync, openSync, closeSync } from "node:fs";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join, parse, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { aidPattern, BridgeApi, daemonEnvironment, Journal, officeIds, Paths, pause, readJson, run, saveJson, systemExe, verifyPayload } from "./common";
+
+export interface WindowsProcess { pid: number; created: string; exe: string; command: string; }
+const packageNames = ["mu-agent-bridge", "mu-agent-daemon", ...["aun", "abweb", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "chatgpt", "zcode", "hermes", "manager", "personal-assistant", "feishu", "codex-cli", "claude-cli"].map(id => `agent-bridge-${id}`)];
+const normalize = (file: string) => resolve(file).toLowerCase();
+export const tokens = (command: string) => [...command.matchAll(/"([^"]*)"|(\S+)/g)].map(match => match[1] ?? match[2]);
+export function bridgeCli(command: string): string | undefined {
+  const args = tokens(command);
+  if (args.length < 3 || !/^node\.exe$/i.test(basename(args[0])) || !["start", "--serve"].includes(args[2]) || !/[\\/]dist[\\/]src-ts[\\/]cli\.js$/i.test(args[1])) return undefined;
+  return resolve(args[1]);
+}
+const xml = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
+const unxml = (value: string) => value.replace(/&(lt|gt|quot|apos|amp);/g, (_m, key: string) => ({ lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" })[key]!);
+export class WindowsBridge {
+  constructor(readonly context: Paths, readonly log: Journal, readonly signal?: AbortSignal) {}
+  async processes(): Promise<Array<WindowsProcess & { cli: string }>> {
+    const result: Array<WindowsProcess & { cli: string }> = [];
+    for (const process of JSON.parse(await run(this.context.host, ["processes"])) as WindowsProcess[]) {
+      const cli = bridgeCli(process.command);
+      if (!cli) continue;
+      const metadata = await readJson<any>(resolve(cli, "..", "..", "..", "package.json"), {});
+      if (["mu-agent-daemon", "mu-agent-bridge"].includes(metadata.name)) result.push({ ...process, cli });
+    }
+    return result;
+  }
+  async address(): Promise<{ pid: number; port: number } | undefined> {
+    const address = await readJson<any>(join(this.context.state, "daemon-address.json"), undefined);
+    if (!address || !Number.isInteger(address.pid) || address.pid < 1 || !Number.isInteger(address.port) || address.port < 1 || address.port > 65535) return undefined;
+    return (await this.processes()).some(p => p.pid === address.pid) ? address : undefined;
+  }
+  async taskXml(): Promise<string | undefined> {
+    // 无任务时只会有其他本工程进程或旧安装路径；查询错误作为诊断保存。
+    try { return await run(systemExe("schtasks.exe"), ["/Query", "/TN", "mab", "/XML"]); }
+    catch (error) {
+      const csv = await run(systemExe("schtasks.exe"), ["/Query", "/FO", "CSV", "/NH"]);
+      if (/"\\mab"/i.test(csv)) throw error;
+      return undefined;
+    }
+  }
+  assertTask(content: string): void {
+    const command = unxml(content.match(/<Command>([\s\S]*?)<\/Command>/)?.[1] ?? "");
+    const args = unxml(content.match(/<Arguments>([\s\S]*?)<\/Arguments>/)?.[1] ?? "");
+    if ((content.match(/<Exec>/g) ?? []).length !== 1 || !(bridgeCli(`"${command}" ${args}`) || normalize(command) === normalize(this.context.node) && args === `"${join(this.context.install, "node", "entry.js")}" daemon`)) throw new Error("mab 任务不属于已核验的 Bridge 启动入口，未修改或删除。");
+  }
+  async changeTask(argv: string[]): Promise<void> {
+    try { await run(systemExe("schtasks.exe"), argv); }
+    catch (error) {
+      this.log.error(error); this.log.write("修改旧 mab 任务需要 Windows 管理员授权，等待 UAC 确认。");
+      await run(this.context.host, ["task-admin", ...argv], 15 * 60_000);
+    }
+  }
+  async registerTask(): Promise<void> {
+    const previous = await this.taskXml(); if (previous) this.assertTask(previous);
+    const sid = (await run(this.context.host, ["sid"])).trim();
+    if (!/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("无法确认 Windows 用户 SID，未登记启动任务。");
+    await mkdir(this.context.temp, { recursive: true });
+    const file = join(this.context.temp, `mab-task-${randomUUID()}.xml`);
+    const content = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${sid}</UserId></LogonTrigger></Triggers><Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings><Actions Context="Author"><Exec><Command>${xml(this.context.node)}</Command><Arguments>${xml(`"${join(this.context.install, "node", "entry.js")}" daemon`)}</Arguments><WorkingDirectory>${xml(this.context.install)}</WorkingDirectory></Exec></Actions></Task>`;
+    try {
+      await writeFile(file, "\uFEFF" + content, "utf16le");
+      await this.changeTask(["/Create", "/TN", "mab", "/XML", file, "/F"]);
+      const actual = await this.taskXml(); if (!actual) throw new Error("启动任务登记后无法回读。"); this.assertTask(actual);
+    } finally { await rm(file, { force: true }); }
+    await saveJson(join(this.context.user, "paths.json"), { node: this.context.node, cli: this.context.cli });
+    this.log.write("mab 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
+  }
+  async stop(removeTask = false): Promise<void> {
+    this.log.step = "停止旧后台";
+    const task = await this.taskXml(); if (task) this.assertTask(task);
+    const processes = await this.processes();
+    const address = await this.address();
+    if (address) {
+      try { await new BridgeApi(address.port).request("/api/shutdown", "POST", undefined, 5000); }
+      catch (error) { this.log.error(error); }
+    }
+    for (const old of processes) {
+      const deadline = Date.now() + (old.pid === address?.pid ? 30_000 : 0);
+      while (Date.now() < deadline && (await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await pause(300);
+      if ((await this.processes()).some(p => p.pid === old.pid && p.created === old.created)) await run(this.context.host, ["stop", String(old.pid), old.created, old.exe, old.command]);
+      this.log.write(`后台已停止：PID=${old.pid}；${old.cli}`);
+    }
+    if (removeTask && task) await this.changeTask(["/Delete", "/TN", "mab", "/F"]);
+  }
+  async start(): Promise<BridgeApi> {
+    this.signal?.throwIfAborted(); this.log.step = "启动包内后台";
+    const bundle = await verifyPayload(this.context);
+    await mkdir(this.context.temp, { recursive: true });
+    const output = join(this.context.local, "mu-agent-bridge", "daemon-startup.log");
+    const fd = openSync(output, "a");
+    const child = spawn(this.context.node, [this.context.cli, "start"], { env: daemonEnvironment(this.context), cwd: dirname(this.context.cli), detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
+    closeSync(fd);
+    let failure: unknown; child.once("error", error => { failure = error; }); child.unref();
+    const deadline = Date.now() + 180_000;
+    while (Date.now() < deadline) {
+      this.signal?.throwIfAborted();
+      if (failure || child.exitCode !== null) throw new Error(`后台启动失败，退出码=${child.exitCode}；日志：${output}`, { cause: failure });
+      const address = await readJson<any>(join(this.context.state, "daemon-address.json"), undefined);
+      if (address?.pid === child.pid) {
+        try {
+          const api = new BridgeApi(address.port, this.signal);
+          const plugins = await api.request<any>("/api/plugins", "GET", undefined, 2000);
+          const aun = plugins.plugins.find((p: any) => p.id === "aun");
+          if (["ready", "degraded"].includes(aun?.status)) { this.log.write(`后台 ${bundle.version} 已就绪；PID=${child.pid}；端口=${address.port}`); return api; }
+        } catch { /* 后台逐项加载插件，继续等待本次进程就绪。 */ }
+      }
+      await pause(500);
+    }
+    throw new Error(`后台在 180 秒内未就绪，具体插件异常见：${output}`);
+  }
+  async install(): Promise<BridgeApi> {
+    await verifyPayload(this.context);
+    const previousTask = await this.taskXml(); if (previousTask) this.assertTask(previousTask);
+    const pathsFile = join(this.context.user, "paths.json");
+    const previousPaths = existsSync(pathsFile) ? await readFile(pathsFile) : undefined;
+    await this.stop();
+    try {
+      const api = await this.start();
+      await this.registerTask();
+      const prefix = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
+      await mkdir(prefix, { recursive: true });
+      for (const name of ["mab.cmd", "agent-bridge.cmd"]) {
+        const file = join(prefix, name);
+        if (existsSync(file) && !/mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
+        await writeFile(file, `@echo off\r\n:: mu-agent-bridge-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
+      }
+      await run(this.context.host, ["path-add", prefix]);
+      return api;
+    } catch (error) {
+      await this.stop().catch(failure => this.log.error(failure));
+      if (previousPaths) await writeFile(pathsFile, previousPaths); else await rm(pathsFile, { force: true });
+      if (previousTask) {
+        const backup = join(this.context.temp, `mab-restore-${randomUUID()}.xml`);
+        try { await writeFile(backup, "\uFEFF" + previousTask.replace(/^\uFEFF/, ""), "utf16le"); await this.changeTask(["/Create", "/TN", "mab", "/XML", backup, "/F"]); await run(systemExe("schtasks.exe"), ["/Run", "/TN", "mab"]); }
+        finally { await rm(backup, { force: true }); }
+        this.log.write("新后台环境准备失败，已恢复旧启动任务和路径配置。");
+      }
+      throw error;
+    }
+  }
+  private async packages(): Promise<string[]> {
+    const roots = new Set([join(process.env.APPDATA ?? "", "npm", "node_modules")]);
+    const known = await readJson<any>(join(this.context.user, "paths.json"), {});
+    const candidates = [known.cli, ...(await this.processes()).map(p => p.cli)].filter((p): p is string => typeof p === "string");
+    for (const cli of candidates) if (/[\\/]node_modules[\\/]mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js$/i.test(cli)) roots.add(resolve(cli, "..", "..", "..", ".."));
+    for (const part of (process.env.PATH ?? "").split(";")) if (part) roots.add(join(part, "node_modules"));
+    const result: string[] = [];
+    for (const root of roots) for (const name of packageNames) {
+      const file = join(root, name);
+      if (normalize(file).startsWith(normalize(this.context.install) + "\\")) continue;
+      if (!existsSync(join(file, "package.json"))) continue;
+      const metadata = await readJson<any>(join(file, "package.json"));
+      if (metadata.name !== name) throw new Error(`包名与安装目录不一致，未删除：${file}`);
+      result.push(file);
+    }
+    return result;
+  }
+  async uninstall(removeData: boolean, removeBindings: boolean): Promise<void> {
+    this.log.step = "准备卸载";
+    const root = resolve(this.context.state), protectedRoots = [this.context.home, this.context.local, process.env.APPDATA, process.env.SystemRoot, parse(root).root].filter((p): p is string => !!p);
+    if (protectedRoots.some(p => normalize(p) === normalize(root))) throw new Error("Bridge 状态目录指向系统或用户根目录，已停止卸载。");
+    const packages = await this.packages();
+    const configPath = join(this.context.state, "aun", "config.json");
+    let config = await readJson<any>(configPath, {});
+    const bindings = Object.entries(config.bindings ?? {}).filter(([, id]) => officeIds.includes(String(id)));
+    const address = await this.address();
+    if ((removeData || removeBindings) && address) for (const [aid] of bindings) {
+      const result = await new BridgeApi(address.port).request<any>("/api/plugins/aun/unbind", "POST", { aid });
+      if (!result.ok) throw new Error(`解除关联失败：${aid}；${JSON.stringify(result)}`);
+    }
+    await this.stop(true); this.log.step = "清理项目文件";
+    config = await readJson<any>(configPath, {});
+    if (removeBindings || removeData) {
+      for (const [aid, id] of Object.entries(config.bindings ?? {})) if (officeIds.includes(String(id))) { delete config.bindings[aid]; if (config.binding_times) delete config.binding_times[aid]; this.log.write(`已清除关联：${aid} -> ${id}`); }
+      if (existsSync(configPath)) await saveJson(configPath, config);
+    }
+    for (const file of packages) {
+      await rm(file, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
+      const prefix = resolve(file, "..", "..");
+      for (const name of ["mab", "mab.cmd", "mab.ps1", "agent-bridge", "agent-bridge.cmd", "agent-bridge.ps1"]) {
+        const shim = join(prefix, name);
+        if (existsSync(shim) && /mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(shim, "utf8"))) await rm(shim, { force: true });
+      }
+      this.log.write(`已移除本工程包：${file}`);
+    }
+    const commands = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
+    for (const name of ["mab.cmd", "agent-bridge.cmd"]) {
+      const file = join(commands, name);
+      if (existsSync(file) && /mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) await rm(file, { force: true });
+    }
+    for (const name of ["npm", "downloads", "daemon-address.json", "daemon.lock"]) await rm(join(this.context.state, name), { recursive: true, force: true, maxRetries: 3 });
+    if (removeData) {
+      const legacy = await readJson<unknown>(join(this.context.state, "created-aids.json"), []);
+      if (!Array.isArray(legacy)) throw new Error("旧 AID 创建清单格式无效，未清理身份密钥。");
+      const aids = [...new Set([...(Array.isArray(config.created_aids) ? config.created_aids : []), ...legacy])].filter((aid): aid is string => typeof aid === "string" && aidPattern.test(aid));
+      const aidsRoot = resolve(config.aun_path ?? process.env.AUN_HOME ?? process.env.EVOLCORE_HOME ?? join(this.context.home, ".evolcore"), "AIDs");
+      for (const aid of aids) { await rm(join(aidsRoot, aid), { recursive: true, force: true, maxRetries: 3 }); this.log.write(`已清除本工程记录创建的 AID 本地密钥：${aid}`); }
+      await rm(this.context.state, { recursive: true, force: true, maxRetries: 3 });
+      await rm(this.context.user, { recursive: true, force: true, maxRetries: 3 });
+      for (const name of ["setup.log", "maintenance-error.log", "daemon-startup.log"]) await rm(join(this.context.local, "mu-agent-bridge", name), { force: true });
+      await writeFile(this.log.file, "", "utf8");
+      this.log.write("已清除 Bridge 个人数据；只保留本次卸载结果，不包含原数据。");
+    } else this.log.write("用户配置、会话、AID 私钥已保留。");
+    for (const name of ["nodejs"]) await rm(join(this.context.local, "mu-agent-bridge", name), { recursive: true, force: true, maxRetries: 3 });
+    this.log.write("后台、项目插件和启动入口清理已完成；MSI 将移除包内运行环境。");
+  }
+  async retireLegacy(): Promise<void> {
+    // MSI 自己维护标准卸载项；只移除旧 EXE 所登记的本工程入口。
+    const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\mu-agent-daemon";
+    const expected = join(this.context.local, "Programs", "mu-agent-daemon", "Maintenance.exe");
+    let registered: string;
+    try { registered = await run(systemExe("reg.exe"), ["query", key, "/v", "UninstallString"]); }
+    catch { return; }
+    if (!registered.toLowerCase().includes(expected.toLowerCase())) return;
+    await run(systemExe("reg.exe"), ["delete", key, "/f"]);
+    this.log.write("已移除旧 EXE 卸载入口。");
+  }
+  async findExecutable(id: string, configured?: string): Promise<string | undefined> {
+    const products: Record<string, { names: string[]; pattern: RegExp }> = {
+      workbuddy: { names: ["WorkBuddy.exe", "WorkBuddyAI.exe"], pattern: /workbuddy/i }, qwenwork: { names: ["QwenWorkCN.exe"], pattern: /qwen|qwwork|千问/i },
+      doubao: { names: ["Doubao.exe"], pattern: /doubao|豆包/i }, dsh: { names: ["DeepSeek Harness.exe"], pattern: /deepseek|harness|dsh/i },
+      chatgpt: { names: ["ChatGPT.exe"], pattern: /chatgpt/i }, zcode: { names: ["ZCode.exe"], pattern: /zcode/i },
+    };
+    const product = products[id]; if (!product) return undefined;
+    const roots: string[] = [];
+    if (configured) {
+      let directory = dirname(resolve(configured));
+      while (directory !== dirname(directory)) { if (product.pattern.test(basename(directory))) { roots.push(directory); break; } directory = dirname(directory); }
+      roots.push(dirname(resolve(configured)));
+    }
+    const apps = JSON.parse(await run(this.context.host, ["applications"])) as Array<{ DisplayName?: string; InstallLocation?: string; DisplayIcon?: string }>;
+    for (const app of apps) if (product.pattern.test(app.DisplayName ?? "")) {
+      if (app.InstallLocation) roots.push(app.InstallLocation.replace(/^"|"$/g, ""));
+      if (app.DisplayIcon) roots.push(dirname(app.DisplayIcon.replace(/,\s*-?\d+$/, "").replace(/^"|"$/g, "")));
+    }
+    roots.push(join(this.context.local, "Programs"), this.context.local, ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((p): p is string => !!p), "D:\\Programs", "D:\\DSH");
+    const search = async (directory: string, depth: number, inside: boolean): Promise<string | undefined> => {
+      const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+      entries.sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true }));
+      // 版本目录先于根目录，避免返回更新器或旧版启动器。
+      if (depth > 0) for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith(".") && (inside || product.pattern.test(entry.name) || /^(?:Programs|Program Files(?: \(x86\))?)$/i.test(entry.name))) {
+        const found = await search(join(directory, entry.name), depth - 1, inside || product.pattern.test(entry.name)); if (found) return found;
+      }
+      return inside ? entries.filter(e => e.isFile() && product.names.some(n => n.toLowerCase() === e.name.toLowerCase())).map(e => join(directory, e.name))[0] : undefined;
+    };
+    for (const root of [...new Set(roots)]) { const found = await search(root, 6, product.pattern.test(root) || !!configured && normalize(root) === normalize(dirname(configured))); if (found) return found; }
+    return undefined;
+  }
+}
