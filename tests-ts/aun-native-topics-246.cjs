@@ -3,7 +3,7 @@
 // health/config 不公开 CDP 端口时，先核验现有桌面进程端口，再设置 MAB_<插件名>_CDP_PORT。
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const { join, resolve } = require("node:path");
+const { dirname, join, resolve } = require("node:path");
 const { homedir } = require("node:os");
 const { randomUUID, createHash } = require("node:crypto");
 const { createServer } = require("node:http");
@@ -15,7 +15,8 @@ assert.match(sourceCommit || "", /^[a-f0-9]{40}$/, "需要完整源码提交");
 assert.ok(process.env.MAB_INSTALLED_AUN, "需要 MAB_INSTALLED_AUN");
 assert.ok(Number(process.versions.node.split(".")[0]) >= 22, "需要 Node.js 22 或更高版本");
 const candidate = join(root, "node_modules/agent-bridge-aun");
-process.env.NODE_PATH = [join(process.env.MAB_INSTALLED_AUN, "node_modules"), process.env.NODE_PATH].filter(Boolean).join(require("node:path").delimiter);
+const installedAun = resolve(process.env.MAB_INSTALLED_AUN), installedModules = dirname(installedAun);
+process.env.NODE_PATH = [installedModules, process.env.NODE_PATH].filter(Boolean).join(require("node:path").delimiter);
 Module._initPaths();
 const daemon = "http://127.0.0.1:26107";
 const self = "sdk31-246-100932.agentid.cn", owner = "209530905.agentid.cn";
@@ -262,11 +263,17 @@ async function main() {
     const entry = await fs.readFile(join(candidate, "dist/src-ts/plugins/aun/index.js"));
     report.candidateEntrySha256 = hash(entry);
     const { loadAunSdkPackage } = require(join(candidate, "dist/src-ts/plugins/aun/sdk-loader.js"));
-    sdk = await loadAunSdkPackage(join(process.env.MAB_INSTALLED_AUN, "node_modules/@agentunion/fastaun"));
+    sdk = await loadAunSdkPackage(join(installedModules, "@agentunion/fastaun"));
     const configValue = await api("/api/plugins/aun/config");
     const aunConfig = configValue.config ?? configValue;
+    if (aunConfig.bindings && typeof aunConfig.bindings === "object" && Object.hasOwn(aunConfig.bindings, self)) throw new Error("验收身份已在线绑定，拒绝向在线桌面后端发送测试消息");
     aunPath = typeof aunConfig.aun_path === "string" && aunConfig.aun_path.trim()
       ? aunConfig.aun_path : process.env.AUN_HOME?.trim() || process.env.EVOLCORE_HOME?.trim() || join(homedir(), ".evolcore");
+    let evolcoreAgentExists = true;
+    try { await fs.stat(join(aunPath, "agents", self)); }
+    catch (error) { if (error.code !== "ENOENT") throw error; evolcoreAgentExists = false; }
+    fail(!evolcoreAgentExists, "验收身份存在 EvolCore Agent 配置，停止隔离验收");
+    report.identityIsolationVerified = true;
     encryptionSeed = typeof aunConfig.encryption_seed === "string" && aunConfig.encryption_seed ? aunConfig.encryption_seed : "evol";
     ownerStore = new sdk.AIDStore({ aunPath, encryptionSeed, verifySsl: true, rootCaPath: join(aunPath, "CA/root/root.crt"), slotId: `native-owner-${runId}` });
     const loaded = ownerStore.load(owner);
