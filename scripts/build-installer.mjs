@@ -81,5 +81,5 @@ try {
   const fragmentPath = join(work, "NodePayload.wxs"); await writeFile(fragmentPath, fragment);
   await mkdir(dirname(destination), { recursive: true });
   await execute(options.wix ?? "wix.exe", ["build", join(root, "installer", "Product.wxs"), fragmentPath, "-arch", "x64", "-d", `ProductVersion=${version}`, "-o", destination], { ...process.env, DOTNET_ROLL_FORWARD: "Major" });
-  console.log(JSON.stringify({ file: destination, sha256: digest(await readFile(destination)), files: components.length, ...bundle }, null, 2));
+  console.log(JSON.stringify({ file: destination, msiSha256: digest(await readFile(destination)), files: components.length, ...bundle }, null, 2));
 } finally { await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
