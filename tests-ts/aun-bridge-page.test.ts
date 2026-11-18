@@ -150,6 +150,18 @@ test("已绑定的 Bridge 保留新增入口和单个状态汇总，旧记录不
   assert.doesNotMatch(rendered, /old.agentid.cn|old-invite|expired-invite|邀请 ID|Owner：/);
 });
 
+test("管家绑定表格逐行显示 AID、已绑定和解绑，新绑定表单位于表格下方", async () => {
+  const app = await ui({ records: [record("bound")] });
+  assert.match(app.html, /<table[^>]*>[\s\S]*?<th[^>]*>上级管家 AID<\/th>[\s\S]*?<th[^>]*>绑定状态<\/th>[\s\S]*?<th[^>]*>操作<\/th>[\s\S]*?<tbody id="bound-actions"/);
+  assert.ok(app.html.indexOf('id="bound-actions"') < app.html.indexOf('id="bind-fields"'));
+  const row = app.nodes.get("#bound-actions")!.children[0];
+  assert.equal(row.tagName, "tr");
+  assert.deepEqual(row.children.map(cell => cell.tagName), ["td", "td", "td"]);
+  assert.equal(row.children[0].textContent, caller);
+  assert.equal(row.children[1].textContent, "已绑定");
+  assert.equal(row.children[2].querySelectorAll("button")[0].textContent, "解绑");
+});
+
 test("切换 Bridge AID 后状态只对应当前选择", async () => {
   const app = await ui({ records: [record("bound", { bridgeAid: "second-bridge.agentid.cn", callerAid: "second-caller.agentid.cn" })] });
   const select = app.nodes.get("#bridge-aid")!;

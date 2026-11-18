@@ -229,13 +229,16 @@
     bindingState.textContent = available ? currentBindings.length ? `已绑定（${currentBindings.length} 位管家）` : "未绑定" : "无可用 Bridge AID";
     boundActions.replaceChildren();
     for (const binding of currentBindings) {
-      const row = document.createElement("div"); row.className = "bound-row";
-      const label = document.createElement("p"); label.textContent = `上级管家：${binding.callerAid || "未知"}`;
+      const row = document.createElement("tr");
+      const label = document.createElement("td"); label.textContent = binding.callerAid || "未知";
+      const status = document.createElement("td"); status.textContent = "已绑定";
+      const action = document.createElement("td");
       const button = document.createElement("button"); button.type = "button"; button.textContent = "解绑"; button.disabled = bridgeBusy;
       button.onclick = () => unbindBinding(binding);
-      row.append(label, button); boundActions.append(row);
+      action.append(button); row.append(label, status, action); boundActions.append(row);
     }
     boundActions.hidden = currentBindings.length === 0;
+    find("#binding-table").hidden = boundActions.hidden;
     bindFields.hidden = !available;
     bindButton.textContent = currentBindings.length ? "绑定新的管家" : "绑定";
     bindButton.disabled = !managerReady || bridgeBusy || Boolean(invitation && invitationBridgeAid === aid);

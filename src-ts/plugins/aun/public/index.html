@@ -16,13 +16,16 @@
         <label for="bridge-aid">Bridge AID</label>
         <select id="bridge-aid" name="self" required></select>
         <p id="binding-state" role="status">正在读取绑定状态</p>
+        <div id="binding-table" class="table-scroll" hidden>
+          <table><thead><tr><th scope="col">上级管家 AID</th><th scope="col">绑定状态</th><th scope="col">操作</th></tr></thead><tbody id="bound-actions"></tbody></table>
+        </div>
         <div id="bind-fields">
+          <h3>绑定新的管家</h3>
           <label for="caller-aid">上级管家 AID</label>
           <div class="aid-address"><input id="caller-aid" name="caller" required placeholder="名称，例如：devproj；也可粘贴完整 AID" autocomplete="off"><select id="caller-domain" aria-label="上级管家 AID 域名"></select></div>
           <button id="bind" type="submit">绑定</button>
         </div>
       </form>
-      <div id="bound-actions" hidden></div>
       <p id="bridge-feedback" aria-live="polite"></p>
       <p id="bridge-login" hidden>绑定和解绑需要管理登录；本机操作可在确认后登录并继续。远程访问请先<a href="/abweb#access-panel" target="_top">前往管理登录</a>。</p>
       <div id="bridge-invitation" hidden>
