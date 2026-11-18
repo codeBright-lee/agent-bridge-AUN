@@ -95,7 +95,7 @@ try {
     $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductCode''')
     $view.Execute()
     $productCode = $view.Fetch().StringData(1)
-    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode"
+    $key = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode"
     if (-not (Test-Path -LiteralPath $key)) { throw 'MSI ARP 卸载项没有登记。' }
     Invoke-TestMsi /fa $older '修复'
     Invoke-TestMsi /i $newer '覆盖升级'
@@ -110,7 +110,7 @@ try {
     $installedMsi = $null
     Start-Sleep -Milliseconds 700
     if (Test-Path -LiteralPath $installedRoot) { throw 'MSI 卸载后仍残留安装目录。' }
-    if (Test-Path -LiteralPath $key) { throw 'MSI 卸载后仍残留 ARP 卸载项。' }
+    if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$productCode")) { throw 'MSI 卸载后仍残留 ARP 卸载项。' }
     if (-not (Select-String -LiteralPath $marker -Pattern '^uninstall\|data=\|bindings=1$' -Quiet)) { throw '卸载选项没有传给 MSI 清理操作。' }
     if (-not (Select-String -LiteralPath $marker -Pattern '^retire-exe\|' -Quiet)) { throw '安装后没有登记旧维护程序清理操作。' }
     if (-not $Interactive -and (Select-String -LiteralPath $marker -Pattern '^setup\|' -Quiet)) { throw '静默安装错误启动了图形向导。' }

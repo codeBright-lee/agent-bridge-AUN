@@ -26,7 +26,8 @@
     <CustomAction Id="LaunchWizard" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot;" Return="asyncNoWait" />
     <CustomAction Id="LaunchConfiguration" Directory="INSTALLFOLDER" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLFOLDER]launch.vbs&quot; modify" Return="asyncNoWait" />
     <CustomAction Id="StopBridgeForUpgrade" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]uninstall.ps1&quot; -StopOnly" Execute="deferred" Impersonate="yes" Return="check" />
-    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; -Operation uninstall -RemoveUserData &quot;[BRIDGE_REMOVE_DATA]&quot; -RemoveBindings &quot;[BRIDGE_REMOVE_BINDINGS]&quot;" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="PrepareCleanupBridge" Property="CleanupBridge" Value="-Operation uninstall -RemoveUserData &quot;[BRIDGE_REMOVE_DATA]&quot; -RemoveBindings &quot;[BRIDGE_REMOVE_BINDINGS]&quot;" />
+    <CustomAction Id="CleanupBridge" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; [CleanupBridge]" Execute="deferred" Impersonate="yes" Return="check" />
     <CustomAction Id="RetireLegacyExe" Directory="INSTALLFOLDER" ExeCommand="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]msi-maintenance.ps1&quot; -Operation retire-exe" Execute="deferred" Impersonate="yes" Return="check" />
     <UI>
       <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
@@ -108,6 +109,7 @@
     </InstallUISequence>
     <InstallExecuteSequence>
       <Custom Action="StopBridgeForUpgrade" Before="CleanupBridge" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
+      <Custom Action="PrepareCleanupBridge" Before="CleanupBridge" Condition="REMOVE=&quot;ALL" AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="CleanupBridge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RetireLegacyExe" After="InstallFiles" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
