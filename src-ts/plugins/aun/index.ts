@@ -41,6 +41,7 @@ import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, t
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
+import { AunNativeTopics, type NativeTopicsContext } from "./native-topics";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -132,6 +133,7 @@ class AunCommandError extends Error {
 
 export class AunPlugin implements Plugin {
   private threads?: AunThreadService;
+  private nativeTopics?: AunNativeTopics;
   readonly manifest = manifest;
   private context?: PluginContext;
   private sdk?: AunSdk;
@@ -691,8 +693,33 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
     }
     this.store = this.newStore();
+    this.nativeTopics = new AunNativeTopics(context);
     this.threads = new AunThreadService(new AunThreadStore(join(context.dataDir, "threads.json")), {
       plugin: aid => this.bindings[aid],
+      association: aid => this.bindingTimes[aid] ?? "",
+      nativeRecent: async (threadContext, operation) => {
+        const { self, peer } = threadContext, agentPlugin = this.bindings[self], association = this.bindingTimes[self] ?? "";
+        const nativeTopics = this.nativeTopics, pluginContext = this.context;
+        if (!peer || !agentPlugin || !nativeTopics || !pluginContext
+          || !pluginContext.listPluginAbilities || !pluginContext.callPluginAbility || !this.clients.has(self)) return;
+        const guard = async () => {
+          await operation?.guard?.();
+          if (this.context !== pluginContext || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+            || !this.clients.has(self) || this.bindings[self] !== agentPlugin || (this.bindingTimes[self] ?? "") !== association
+            || await this.threadOwner(self) !== peer) throw new AunThreadError("NOT_ALLOWED", "原生话题目录期间 Owner 或身份关联已变化");
+        };
+        await guard();
+        const nativeContext = { agentPlugin, providerAid: self, callerAid: peer, association }, signal = AbortSignal.timeout(30_000);
+        const capabilities = await nativeTopics.capabilities(nativeContext, signal);
+        await guard();
+        if (!capabilities.recent || !capabilities.switch || !capabilities.run) return;
+        const startGuard = () => {
+          if (this.context !== pluginContext || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+            || !this.clients.has(self) || this.bindings[self] !== agentPlugin || (this.bindingTimes[self] ?? "") !== association
+            || pluginContext.pluginStatus(agentPlugin) !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "原生话题目录启动前身份关联已变化"), { code: "provider_invalidated" });
+        };
+        return nativeTopics.recent(nativeContext, 50, signal, guard, startGuard);
+      },
       ...(context.runtime?.controlUrl ? { bindings: async () => {
         const result = await this.controlPayload("/api/sessions", "GET", undefined, 16 * 1024 * 1024);
         if (!Array.isArray(result.sessions) || result.sessions.some((r: any) => !r || [r.source, r.agentPlugin, r.sessionId, r.updatedAt].some(v => typeof v !== "string"))) throw new AunThreadError("INVALID_STATE", "本机会话目录结构无效");
@@ -955,11 +982,11 @@ export class AunPlugin implements Plugin {
     catch (error) { this.context?.logger.warn("关闭 Owner 资料密钥库失败，继续清理", { error: safeError(error) }); }
     this.ownerStore = undefined;
     await this.abilityOperations?.interruptExecuting();
+    this.threads?.runtime.close();
     await Promise.allSettled(this.inboundMessages);
     await this.bridgeBindingWrites.catch(() => undefined);
     await Promise.allSettled(this.pendingMessages.values());
     this.menu = undefined;
-    this.threads?.runtime.close();
     this.threads = undefined;
     for (const { client } of this.clients.values()) await client.close();
     this.clients.clear();
@@ -1295,7 +1322,9 @@ export class AunPlugin implements Plugin {
             if ((this.abilityRevisions.get(confirmed.providerAid) ?? 0) !== revision || this.revokingAbilityAids.has(confirmed.providerAid) || !this.clients.has(confirmed.providerAid) || this.bindings[confirmed.providerAid] !== pluginId || this.abilityOwners[confirmed.providerAid] !== confirmed.executionTarget.ownerAid || (context.pluginVersion?.(pluginId) ?? "") !== confirmed.executionTarget.pluginVersion || context.pluginStatus(pluginId) !== "ready" || !this.abilitySelections[confirmed.providerAid]?.includes(confirmed.path) || this.abilityLedgers[confirmed.providerAid]?.[confirmed.path]?.definition_id !== confirmed.definitionId || (rules.length && !rules.includes("*") && !rules.includes(confirmed.authenticatedCaller))) throw Object.assign(new Error("Provider 发布、Owner policy 或执行目标已改变，本次能力没有执行"), { code: "provider_invalidated" });
             handlerAuthorized = true;
           };
-          const value = await context.callPluginAbility!(String(entry.executionTarget.pluginId), entry.path, entry.params, { providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, expiresAt: entry.expiresAt, beforeStart });
+          const value = await this.callPluginAbility(String(entry.executionTarget.pluginId), entry.path, entry.params, {
+            providerAid: entry.providerAid, callerAid: entry.authenticatedCaller, expiresAt: entry.expiresAt, beforeStart,
+          });
           result = { type: "ability", role: "result", ok: true, execution_state: "completed", result: value }; state = "succeeded";
         }
       } catch (error) {
@@ -2281,6 +2310,14 @@ export class AunPlugin implements Plugin {
       return;
     }
     if (raw && await this.onThreadText(raw, message, aid)) return;
+    if (raw && this.threads && message.threadId && this.directThreadMessage(raw, aid, message.peerId)) {
+      const nativeTopic = await this.nativeThread(aid, message.peerId, message.threadId);
+      if (nativeTopic !== undefined) {
+        if (nativeTopic) await this.processNativeThreadMessage(message, aid, agentPlugin, inboundId, nativeTopic);
+        else await this.sendText(aid, message.peerId, "原生话题已删除或绑定已变化，请刷新话题目录。", message.threadId, true);
+        return;
+      }
+    }
     if (message.threadId?.startsWith("main:") && raw && this.directThreadMessage(raw, aid, message.peerId)) {
       try { message.threadId = wireThread(aid, message.peerId, message.threadId); }
       catch { await this.sendText(aid, message.peerId, "INVALID_THREAD_REF：主话题与当前关系不匹配", undefined, true); return; }
@@ -2440,6 +2477,122 @@ export class AunPlugin implements Plugin {
     if (!client || !this.store) return "";
     const snapshot = await readAunOwnership(this.store, client, aid);
     return snapshot.ownership.status === "consensus" ? snapshot.ownership.owner_aid ?? "" : "";
+  }
+
+  private async nativeThread(aid: string, peer: string, threadId: string): Promise<ThreadRecord | null | undefined> {
+    if (!this.threads || !isTopicId(threadId)) return;
+    const records = (await this.threads.store.read()).records;
+    const record = records.find(item => item.self === aid && item.peer === peer && item.threadId === threadId && item.nativeProjection);
+    if (!record) return;
+    const owner = await this.threadOwner(aid);
+    if (record.deleted || owner !== peer || !this.acceptingMessages || !this.clients.has(aid)
+      || !record.agentPlugin || this.bindings[aid] !== record.agentPlugin
+      || (this.bindingTimes[aid] ?? "") !== record.nativeAssociation || !record.agentSessionId) return null;
+    return record;
+  }
+
+  private async processNativeThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+    if (message.attachments?.length || message.attachmentError) {
+      try { await this.sendText(aid, message.peerId, "原生话题不支持接收附件，请改用文本消息或在桌面端处理。", message.threadId, true); }
+      catch (error) { this.context?.logger.warn("AUN 原生话题附件拒绝回执发送失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
+      return;
+    }
+    if (!this.threads || !this.nativeTopics || !topic.agentPlugin || !topic.agentSessionId) return;
+    if (this.context?.pluginStatus(agentPlugin) !== "ready" || topic.agentPlugin !== agentPlugin) {
+      try { await this.sendText(aid, message.peerId, "原生话题关联的桌面 Agent 尚未就绪或已变化，请刷新话题目录。", message.threadId, true); }
+      catch (error) { this.context?.logger.warn("AUN 原生话题状态回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
+      return;
+    }
+    let lease: import("./thread-runtime").ThreadLease;
+    try { lease = this.threads.runtime.begin(topic); }
+    catch { return; }
+    const sourceKey = JSON.stringify([aid, message.peerId, message.threadId ?? ""]);
+    const pending = this.pendingMessages.get(sourceKey);
+    const executionSignal = lease.signal;
+    const context = this.context, nativeTopics = this.nativeTopics;
+    const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin!, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation! };
+    let failed = false, deliveryFailed = false;
+    const guard = async () => {
+      executionSignal.throwIfAborted();
+      if (!context || this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
+        || this.bindings[aid] !== topic.agentPlugin || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.context.pluginStatus(topic.agentPlugin!) !== "ready") throw new AunThreadError("NOT_ALLOWED", "原生话题执行期间身份关联或 Agent 状态已变化");
+      const current = await this.nativeThread(aid, message.peerId, topic.threadId);
+      if (!current || current.sessionId !== topic.sessionId || current.agentSessionId !== topic.agentSessionId
+        || current.agentPlugin !== topic.agentPlugin || current.nativeAssociation !== topic.nativeAssociation) throw new AunThreadError("INVALID_STATE", "原生话题已删除或绑定已变化，结果不会回传");
+      executionSignal.throwIfAborted();
+    };
+    const startGuard = () => {
+      executionSignal.throwIfAborted();
+      if (!context || this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
+        || this.bindings[aid] !== topic.agentPlugin || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.context.pluginStatus(topic.agentPlugin!) !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "原生话题启动前身份关联已变化"), { code: "provider_invalidated" });
+      executionSignal.throwIfAborted();
+    };
+    const current = abortable((pending ?? Promise.resolve()).catch(() => undefined), executionSignal).then(async () => {
+      executionSignal.throwIfAborted();
+      if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
+      await guard();
+      await this.threads!.append(topic, { msgId: message.messageId || inboundId, dir: "in", from: message.peerId, to: aid,
+        timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: message.text });
+      this.notifyTaskStatus(aid, message, message.messageId || inboundId, "started");
+      const result = await nativeTopics.run(nativeContext, topic.agentSessionId!, message.text, executionSignal, guard, startGuard);
+      await guard();
+      if (result.attachments?.length) {
+        const groups = new Map<string, Array<Record<string, unknown>>>();
+        for (const attachment of result.attachments) {
+          const type = typeof attachment.content_type === "string" && attachment.content_type.startsWith("image/") ? "image"
+            : typeof attachment.content_type === "string" && attachment.content_type.startsWith("video/") ? "video" : "file";
+          groups.set(type, [...(groups.get(type) ?? []), attachment]);
+        }
+        for (const [type, attachments] of groups) {
+          await guard();
+          executionSignal.throwIfAborted();
+          const receipt = await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: {
+            type, attachments, thread_id: topic.threadId, ...(message.messageId ? { ref_message_id: message.messageId } : {}),
+          } });
+          await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
+        }
+      }
+      await guard();
+      executionSignal.throwIfAborted();
+      if (result.text.trim()) await this.sendText(aid, message.peerId, result.text, topic.threadId, true, "markdown", topic);
+      else if (!result.attachments?.length) throw new Error("桌面 Agent 未返回文字或附件");
+      this.notifyTaskStatus(aid, message, message.messageId || inboundId, "completed");
+    });
+    this.pendingMessages.set(sourceKey, current);
+    this.pendingThreadSessions.set(sourceKey, topic.sessionId);
+    if (pending) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "queued");
+    try { await current; }
+    catch (error) {
+      if (executionSignal.aborted) return;
+      failed = true;
+      this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
+      const text = `原生话题执行失败：${safeError(errorDetails(error))}`;
+      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
+      catch (replyError) { deliveryFailed = true; this.context?.logger.warn("AUN 原生话题错误回复失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
+    } finally {
+      if (failed || deliveryFailed) this.notifyTaskStatus(aid, message, message.messageId || inboundId, "error");
+      lease.finish();
+      if (this.pendingMessages.get(sourceKey) === current) {
+        this.pendingMessages.delete(sourceKey);
+        this.pendingThreadSessions.delete(sourceKey);
+      }
+    }
+  }
+
+  private async callPluginAbility(pluginId: string, path: string, params: unknown, invocation: { providerAid: string; callerAid: string; expiresAt?: number; beforeStart?: () => void }): Promise<unknown> {
+    const context = this.context;
+    if (!context?.callPluginAbility) throw new Error("宿主不支持调用 Agent 能力");
+    const association = this.bindingTimes[invocation.providerAid] ?? "";
+    const nativeTopics = this.nativeTopics;
+    if (!nativeTopics) return context.callPluginAbility(pluginId, path, params, invocation);
+    const nativeContext: NativeTopicsContext = { agentPlugin: pluginId, providerAid: invocation.providerAid, callerAid: invocation.callerAid, association };
+    const guard = () => {
+      if (this.context !== context || !this.acceptingMessages || this.bindings[invocation.providerAid] !== pluginId
+        || (this.bindingTimes[invocation.providerAid] ?? "") !== association || context.pluginStatus(pluginId) !== "ready") throw Object.assign(new Error("Agent 能力调用期间绑定或通道状态已变化"), { code: "provider_invalidated" });
+    };
+    return nativeTopics.call(nativeContext, path, params, new AbortController().signal, guard, invocation.beforeStart, invocation.expiresAt, guard);
   }
 
   private async onThreadText(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string): Promise<boolean> {

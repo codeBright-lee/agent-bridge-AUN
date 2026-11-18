@@ -14,6 +14,12 @@ function validate(value: any): value is ThreadFile {
       && typeof r.name === "string" && !!r.name && number(r.nameUpdatedAt) && (r.label === null || typeof r.label === "string")
       && topicStatuses.includes(r.topicStatus) && [r.createdAt, r.lastActiveAt, r.generation].every(number)
       && typeof r.deleted === "boolean" && (r.runtimeThreadId === undefined || typeof r.runtimeThreadId === "string")
+      && (r.nativeProjection === undefined
+        ? [r.agentPlugin, r.agentSessionId, r.agentSessionUpdatedAt, r.nativeAssociation, r.nativeTitle].every(v => v === undefined)
+        : r.nativeProjection === true && typeof r.agentPlugin === "string" && !!r.agentPlugin
+          && typeof r.agentSessionId === "string" && !!r.agentSessionId && number(r.agentSessionUpdatedAt)
+          && typeof r.nativeAssociation === "string"
+          && (r.nativeTitle === undefined || typeof r.nativeTitle === "string"))
       && (r.renamePending === undefined || typeof r.renamePending === "boolean")
       && (r.retired === undefined || Array.isArray(r.retired) && r.retired.every((entry: any) => object(entry)
         && typeof entry.sessionId === "string" && typeof entry.name === "string" && number(entry.generation)
