@@ -306,6 +306,7 @@ for (const fileName of ["WorkBuddyAI.exe", "QwenWorkCN.exe", "DeepSeek Harness.e
       [join(root, "other", fileName), listener, []],
       [executable, "setInterval(() => {}, 60000)", ["--type=renderer"]],
       [executable, "setInterval(() => {}, 60000)", ["browser-extension-relay-worker"]],
+      [executable, "setInterval(() => {}, 60000)", []],
     ];
     for (const [file, script, extraArgs] of fixtures) {
       const child = spawn(file, script ? ["-e", script, "--", ...extraArgs] : [], { windowsHide: true, stdio: [script ? "ignore" : "pipe", "ignore", "ignore", "ipc"] });

@@ -349,7 +349,7 @@ export class DshPlugin {
       try { await this.startDesktop(error); }
       finally { this.autoStartAttempted = false; }
     }
-    if (process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client) {
+    if (this.manifest.id === "dsh" && process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client) {
       const executable = await findWindowsExecutable("DeepSeek Harness.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined);
       if (executable) await (this.context?.desktop ?? { retain: retainDesktop }).retain(executable, this.port);
     }

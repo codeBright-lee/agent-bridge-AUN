@@ -311,6 +311,19 @@ test("DSH Chrome 的网页 CDP 断开时不启动本机 DSH 桌面", async () =>
   }
 });
 
+test("DSH Chrome 在 Windows 连接正常时不查找或清理原生 DSH", async t => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  t.mock.method(DshCdpClient.prototype, "connect", async () => {});
+  t.mock.method(DshCdpClient.prototype, "connected", () => true);
+  t.mock.method(desktopLaunch, "findWindowsExecutable", async () => { assert.fail("网页插件不得查找原生 DSH"); });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const plugin = new DshChromePlugin();
+  try {
+    await plugin.activate({ config: {} });
+    assert.equal((await plugin.health()).status, "ready");
+  } finally { await plugin.deactivate(); Object.defineProperty(process, "platform", platform); }
+});
+
 test("DSH Chrome 在 Linux 默认启动带配置端口的独立 Chrome，保留中文输入环境", { skip: process.platform !== "linux" }, async () => {
   let connects = 0;
   const connect = mock.method(DshCdpClient.prototype, "connect", async () => {
