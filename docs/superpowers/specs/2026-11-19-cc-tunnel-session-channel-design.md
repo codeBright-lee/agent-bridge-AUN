@@ -43,6 +43,12 @@ Git 提交用于定位研究基线；工作区实际文件可能含未提交修�
 
 本次尝试读取 Claude 官方在线文档返回 HTTP 403，因此关于接口的结论以本机 CLI 帮助、已安装 SDK 类型和实际只读探测为依据。不同版本的兼容性仍需后续验收。
 
+### 2.3 `.239` Linux 平台验证
+
+2026-11-19 在本机 `192.168.31.239`（Ubuntu Linux x86_64，内核 `6.8.0-149-generic`，Node `v22.22.2`，Claude Code `2.1.318`）用独立 HOME、`CLAUDE_CONFIG_DIR` 和合成会话，对 SDK 与只读参考 `cc-aun-bridge` 做了 6 项 Linux 验证，全部通过。逐项结果和不能据此声称的范围见[Linux .239 验证说明](../../verification/2026-11-19-cc-tunnel-linux-239.md)。
+
+结论：历史读取、AUN 消息所用的 Node.js 文件接口，以及参考实现的 AF_UNIX 投递分支不局限于 Windows，Linux `.239` 已通过合成数据验证。该结论证明平台机制可运行，不代表尚未实现的 `cc-tunnel` 插件、真实终端收件、AUN 网络或 Android 展示已经完成闭环。
+
 ## 3. Claude 会话机制
 
 ### 3.1 必须分开的三种标识
@@ -65,6 +71,8 @@ Bridge 自身还有逻辑 `sessionId`。它与以上三类标识分别保存，�
 
 目录查找优先交给 SDK。项目目录必须使用核验后的真实路径，显式 `includeWorktrees: false`，首期排除后台程序会话；SDK 的 `includeProgrammatic` 默认是 `true`，不能依赖默认值实现“仅用户终端会话”。未知来源标记为未知，不能自动认定为用户终端。
 
+`listSessions` 与 `getSessionMessages` 读取的是主机本地 Claude 配置和项目记录，概念上与操作系统无关；Linux `.239` 的合成 JSONL 枚举和正文读取已通过。项目需在目标 Linux 主机安装并固定兼容的 Claude Agent SDK 版本，不能从开发机跨目录引用依赖。自定义 `CLAUDE_CONFIG_DIR` 的读历史与 `~/.claude/sessions` 下找活动终端是两件不同的事，须分别配置和验证。
+
 ### 3.3 恢复历史不等于连接现有终端
 
 本机 CLI 帮助说明：
@@ -83,6 +91,14 @@ Bridge 自身还有逻辑 `sessionId`。它与以上三类标识分别保存，�
 首期“实时”定义为**已写入会话记录的完整可见消息，随后同步到手机**，不承诺逐 token 显示。可选 Hooks 用于精确登记 `session_id`、`transcript_path`、`cwd`，以及在 `UserPromptSubmit`、`Stop`、`SessionEnd` 后触发刷新；不得等待网络发送阻塞 Claude 主回合。
 
 当前 SDK 类型还出现了 `MessageDisplay` 增量 Hook，但本轮没有验证其在目标 CLI 的行为，不能作为首期必需条件。后续只有完成版本、结束信号、去重和真机显示验证，才启用流式优化。
+
+### 3.5 Linux `.239` 结果
+
+`.239` 已使用独立配置根验证 SDK 目录与正文读取，并以隔离 AF_UNIX 服务端对真实参考 `deliver.ts` 执行本地投递；认证帧、消息帧、来源字段及外部消息包装均与预期一致。参考技能的 Unix 分支在 Linux 可执行，因此“从手机把文字写进本机 Claude 进程”的底层传输并非 Windows 专属。
+
+此项测试中的 socket 接收端是合成服务，不是 Claude Code 进程；测试只证明参考 sender 成功写出协议帧，未证明 Claude Code 接受该私有协议或已处理文字。Android 也没有连接，因此不能将结果描述为完整端到端等效。
+
+参考技能的 `sessionsDir()` 固定返回当前用户的 `~/.claude/sessions`。即使历史读取使用了自定义 `CLAUDE_CONFIG_DIR`，它也不会自动从自定义配置根发现运行会话；若首期要支持这个组合，需让配置根显式贯穿历史和运行登记适配，并用对应真实 Claude 实例验证。
 
 ## 4. 现有实现：可复用部分与缺口
 
