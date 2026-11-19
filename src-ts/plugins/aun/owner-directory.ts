@@ -92,7 +92,11 @@ function validate(directory: unknown, ownerAid: string): asserts directory is Di
   if (directory.personal_assistant !== undefined) validateContact(directory.personal_assistant);
   if (!Array.isArray(directory.entries) || !Array.isArray(directory.groups) || !Array.isArray(directory.blocked_aids)) throw new Error("Owner 名录缺少联系人、群组或屏蔽列表");
   if (directory.total !== directory.entries.length || directory.group_total !== directory.groups.length) throw new Error("Owner 名录数量与内容不一致");
-  if (typeof directory.content_digest !== "string" || digest(directory) !== directory.content_digest) throw new Error("Owner 名录摘要校验失败，未覆盖远端数据");
+  // Owner Storage 的文件是服务端权威快照。与 EvolCore 的读取规则一致：
+  // 只拒绝格式非法的摘要；服务端声明值与本地重算值不一致时仍可读取，
+  // 避免不同版本的摘要参与字段变化把整份名录永久挡住。下一次成功写回
+  // 时再按当前协议重算摘要。
+  if (typeof directory.content_digest !== "string" || !/^[a-f0-9]{64}$/i.test(directory.content_digest)) throw new Error("Owner 名录摘要格式无效");
 
   const ids = new Set<string>();
   for (const entry of directory.entries) {

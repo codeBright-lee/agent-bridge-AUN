@@ -184,7 +184,7 @@ for (const options of [{ verified: false }, { status: "single_sided" }, { status
   });
 }
 
-test("坏摘要和超大名录不会被当成空名录，也不会覆盖远端内容", async () => {
+test("非法摘要和超大名录不会被当成空名录，也不会覆盖远端内容", async () => {
   const f = await fixture();
   try {
     f.setBytes(Buffer.from('{"schema_version":2,"scope":"contacts","owner":{"aid":"owner.agentid.cn"},"entries":[],"groups":[],"blocked_aids":[],"total":0,"group_total":0,"content_digest":"bad"}'));
@@ -192,6 +192,27 @@ test("坏摘要和超大名录不会被当成空名录，也不会覆盖远端�
     f.setBytes(Buffer.alloc(128 * 1024 + 1));
     assert.equal((await f.run(["directory", "list"])).body.data.code, "OUTPUT_LIMIT");
     assert.ok(f.calls.every(item => item.action !== "write"));
+  } finally { await f.close(); }
+});
+
+test("服务端声明摘要与本地重算不一致时仍读取权威 contacts", async () => {
+  const f = await fixture();
+  try {
+    f.setBytes(Buffer.from(JSON.stringify({
+      schema_version: 2,
+      scope: "contacts",
+      owner: { aid: owner, name: "Owner" },
+      entries: [{ aid: contact, name: "测试联系人", owner_aid: owner, type: "agent", allow_pa_use: true }],
+      total: 1,
+      groups: [],
+      group_total: 0,
+      blocked_aids: [],
+      content_digest: "0".repeat(64),
+    })));
+    const result = await f.run(["directory", "list"]);
+    assert.equal(result.statusCode, 200, result.body.message);
+    assert.equal(result.body.ok, true);
+    assert.equal(result.body.data.total, 2);
   } finally { await f.close(); }
 });
 
