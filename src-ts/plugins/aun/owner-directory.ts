@@ -239,20 +239,22 @@ export class BridgeDirectoryError extends AunFsError {
   constructor(code: string, message: string, readonly details: Record<string, unknown> = {}) { super(code, message); }
 }
 
-function routeEntry(directory: Directory, aid: string, ownerAid: string, registering: boolean): Record<string, any> {
+type VerifiedBridgePurpose = "desktop-bridge";
+
+function routeEntry(directory: Directory, aid: string, ownerAid: string, registering: boolean, verifiedPurpose?: VerifiedBridgePurpose | void): Record<string, any> {
   if (directory.blocked_aids.some((item: Record<string, unknown>) => item.target_id === aid)) throw new BridgeDirectoryError("BRIDGE_BLOCKED", "该 Bridge 已被 Owner 屏蔽，未修改名录");
   const entry = directory.entries.find((item: Record<string, unknown>) => item.aid === aid);
   if (!entry) throw new BridgeDirectoryError("BRIDGE_NOT_REGISTERED", "Owner 名录中没有该 Bridge，请先同步已验签名片资料");
   if (entry.owner_aid !== ownerAid || registering && entry.allow_pa_use !== true) throw new BridgeDirectoryError("BRIDGE_OUT_OF_SCOPE", "Bridge 不在当前 Owner 的可用联系人范围内，未修改现有权限");
-  if (registering && entry.exttype !== "desktop-bridge") throw new BridgeDirectoryError("BRIDGE_PURPOSE_MISMATCH", "Bridge 名录尚未同步 desktop-bridge 用途，请先发布并同步名片");
+  if (registering && (verifiedPurpose ?? entry.exttype) !== "desktop-bridge") throw new BridgeDirectoryError("BRIDGE_PURPOSE_MISMATCH", "Bridge 名录尚未同步 desktop-bridge 用途，请先发布并同步名片");
   return entry;
 }
 
-export async function updateOwnerBridgeRoute(storage: DirectoryStorage, aid: string, ownerAid: string, aliases: readonly string[] | undefined, guard: () => void | Promise<void> = () => {}, now = Date.now()): Promise<Record<string, unknown>> {
+export async function updateOwnerBridgeRoute(storage: DirectoryStorage, aid: string, ownerAid: string, aliases: readonly string[] | undefined, guard: () => VerifiedBridgePurpose | void | Promise<VerifiedBridgePurpose | void> = () => {}, now = Date.now()): Promise<Record<string, unknown>> {
   if (!validAid(aid) || !validAid(ownerAid) || aid === ownerAid) throw new BridgeDirectoryError("INVALID_REQUEST", "需要不同且合法的 Bridge 与 Owner AID");
   const hostAliases = aliases === undefined ? undefined : normalizeBridgeHostAliases(aliases);
   for (let attempt = 0; attempt < 3; attempt++) {
-    await guard();
+    const verifiedPurpose = await guard();
     let metadata: Record<string, unknown>;
     try { metadata = await storage.stat(OWNER_CONTACTS_PATH, { owner: ownerAid, bucket: "default" }); }
     catch (error) { throw new BridgeDirectoryError(missing(error) ? "DIRECTORY_MISSING" : "DIRECTORY_READ_FAILED", `读取 Owner 名录版本失败：${error instanceof Error ? error.message : String(error)}`); }
@@ -267,7 +269,7 @@ export async function updateOwnerBridgeRoute(storage: DirectoryStorage, aid: str
       directory = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       validate(directory, ownerAid);
     } catch (error) { throw new BridgeDirectoryError("DIRECTORY_INVALID", `Owner 名录读取或校验失败：${error instanceof Error ? error.message : String(error)}`); }
-    const entry = routeEntry(directory, aid, ownerAid, hostAliases !== undefined);
+    const entry = routeEntry(directory, aid, ownerAid, hostAliases !== undefined, verifiedPurpose);
     if (hostAliases) {
       const blocked = new Set(directory.blocked_aids.map((item: Record<string, unknown>) => item.target_id));
       const candidates = directory.entries.filter((item: Record<string, any>) => item.aid !== aid && !blocked.has(item.aid)
@@ -277,7 +279,10 @@ export async function updateOwnerBridgeRoute(storage: DirectoryStorage, aid: str
     const previous = entry.bridge_route;
     const next = hostAliases ? { ...(record(previous) ? previous : {}), host_aliases: hostAliases } : undefined;
     const data = (changed: boolean) => ({ aid, ownerAid, hostAliases: hostAliases ?? [], changed, path: OWNER_CONTACTS_PATH, sourceRevision: directory.source_revision, contentDigest: directory.content_digest });
-    if (canonical(previous ?? null) === canonical(next ?? null)) { await guard(); return data(false); }
+    const purposeChanged = hostAliases && verifiedPurpose === "desktop-bridge" && entry.exttype !== verifiedPurpose;
+    if (!purposeChanged && canonical(previous ?? null) === canonical(next ?? null)) { await guard(); return data(false); }
+    // 只同步路由所需的验签用途，其余名片资料仍由资料变更事件同步。
+    if (purposeChanged) entry.exttype = verifiedPurpose;
     if (next) entry.bridge_route = next;
     else delete entry.bridge_route;
     directory.updated_at_ms = now;

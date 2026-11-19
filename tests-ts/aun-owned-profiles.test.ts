@@ -147,12 +147,13 @@ test("Owner 专用连接在 connect 前订阅且不接管聊天，关闭清理�
   const connections: string[] = [], unsubscribed: string[] = [];
   const f = directoryStorage();
   let currentOwner = owner;
+  let invalidDescription = false;
   const sdk = {
     AIDStore: class {
       list() { return { ok: true, data: { identities: [{ aid: owner }] } }; }
       load(target: string) { return { ok: target === owner, data: { aid: target } }; }
       async resolve(target: string) { return { ok: true, data: {
-        agent_md: { aid: target, content: `---\naid: ${target}\ntype: agent\nname: 新名称\ndescription: 桌面任务桥接\nexttype: desktop-bridge\ntags: [桌面, "246"]\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${target}\n---\n`, etag: event.etag, signature: { timestamp: 1793894400 }, verification: { status: "verified" } },
+        agent_md: { aid: target, content: `---\naid: ${target}\ntype: agent\nname: 新名称\ndescription: ${invalidDescription ? 42 : "桌面任务桥接"}\nexttype: desktop-bridge\ntags: [桌面, "246"]\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${target}\n---\n`, etag: event.etag, signature: { timestamp: 1793894400 }, verification: { status: "verified" } },
         ownership: { status: "consensus", sub_aid: target, owner_aid: currentOwner, cached: false },
       } }; }
       close() {}
@@ -180,6 +181,11 @@ test("Owner 专用连接在 connect 前订阅且不接管聊天，关闭清理�
     assert.deepEqual((await plugin.health()).details?.aids, []);
     assert.deepEqual((await plugin.health()).details?.ownerWatchAids, [owner]);
     const before = f.writes();
+    invalidDescription = true;
+    await assert.rejects(handlers.get("owned_agentmd.changed")!({ ...event, event_id: "invalid-description" }), /description 类型无效/);
+    assert.equal(f.writes(), before, "非法名片字段不能清理或覆盖原用途");
+    assert.equal(f.snapshot().entries[0].exttype, "desktop-bridge");
+    invalidDescription = false;
     currentOwner = "newowner.agentid.cn";
     await handlers.get("owned_agentmd.changed")!({ ...event, event_id: "after-transfer" });
     assert.equal(f.writes(), before, "归属转移后不能继续写旧 Owner 名录");

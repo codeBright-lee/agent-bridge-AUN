@@ -77,7 +77,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76-test.20261119.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.76-test.20261119.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -925,7 +925,10 @@ export class AunPlugin implements Plugin {
       if (!card.etag || !Number.isSafeInteger(signedAt) || signedAt < 0) throw new Error("已验证名片缺少有效 ETag 或签名时间");
       const document = parseDocument(card.content!.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)![1], { uniqueKeys: true }).toJS({ maxAliasCount: 0 });
       stage = "写入 Owner 名录";
-      const tags = Array.isArray(document.tags) && document.tags.every((tag: unknown) => typeof tag === "string") ? document.tags : undefined;
+      if (document.description !== undefined && typeof document.description !== "string") throw new Error("名片 description 类型无效");
+      if (document.exttype !== undefined && typeof document.exttype !== "string") throw new Error("名片 exttype 类型无效");
+      if (document.tags !== undefined && (!Array.isArray(document.tags) || document.tags.some((tag: unknown) => typeof tag !== "string"))) throw new Error("名片 tags 类型无效");
+      const tags = document.tags as string[] | undefined;
       await addOwnerContact(client.storage, event.aid, ownerAid, Date.now(), { name: typeof document.name === "string" ? document.name : undefined, type: verified.type, signedAt, etag: card.etag,
         description: typeof document.description === "string" ? document.description : undefined,
         exttype: typeof document.exttype === "string" ? document.exttype : undefined,
@@ -1802,8 +1805,9 @@ export class AunPlugin implements Plugin {
         try { verified = await readAunOwnership(this.store!, ownerConnection, query.aid!); }
         catch (error) { throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", `Bridge 当前归属核验失败：${safeError(error)}`); }
         if (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== query.selfAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "Bridge 当前归属未确认或不属于 --self Owner");
-        if (query.action === "register") verifyBridgeCandidate(query.aid!, query.selfAid, verified);
+        const purpose = query.action === "register" ? verifyBridgeCandidate(query.aid!, query.selfAid, verified).purpose : undefined;
         guard();
+        return purpose;
       };
       const route = await updateOwnerBridgeRoute(ownerConnection.storage, query.aid!, query.selfAid, query.aliases, verifyTarget);
       return { message: query.action === "register" ? "Bridge 主机路由已登记" : "Bridge 主机路由已撤销", data: { ...route, bridgeAid: query.aid!, action: query.action } };
@@ -1821,8 +1825,11 @@ export class AunPlugin implements Plugin {
     verifyBridgeCandidate(entry.aid, ownerAid, verified);
     const latest = await readOwnerDirectory(ownerConnection.storage, ownerAid);
     if (latest.content_digest !== directory.content_digest) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Owner 名录已变化，请重新解析当前路由");
+    // 声明摘要可能由不同版本生成，重新匹配实际条目以确认该别名仍指向已核验的目标。
+    const latestEntry = resolveBridgeDirectory(latest, ownerAid, query.hostAlias!);
+    if (latestEntry.aid !== entry.aid) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Bridge 路由已变化，请重新解析当前路由");
     guard();
-    return { message: `Bridge 路由已解析：${entry.aid}`, data: { ...bridgeResolutionData(directory, entry.aid, ownerAid, query.hostAlias!), bridge: entry } };
+    return { message: `Bridge 路由已解析：${entry.aid}`, data: { ...bridgeResolutionData(latest, entry.aid, ownerAid, query.hostAlias!), bridge: latestEntry } };
   }
 
   private async directoryCommand(args: string[]): Promise<{ message: string; data?: unknown }> {

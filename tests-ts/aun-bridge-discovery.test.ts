@@ -37,6 +37,7 @@ function bridgeEntry(aid = bridge, aliases = ["246"]): Record<string, any> {
 function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
   const value = directory(entries), calls: Array<{ action: string; aid?: string }> = [];
   let authenticated = true, targetOwner = owner, purpose = "desktop-bridge", readFailure = false;
+  let afterTargetRead: (() => void) | undefined;
   let version = 1, conflicts = 0, writeTimeout = false;
   const storage = {
     async stat(_path: string, options: Record<string, unknown>) { calls.push({ action: "stat", aid: String(options.owner) }); return { version }; },
@@ -69,6 +70,7 @@ function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
   internal.store = {
     async resolve(aid: string) {
       calls.push({ action: "resolve", aid });
+      if (aid === bridge) afterTargetRead?.();
       const currentOwner = aid === self ? owner : targetOwner;
       return { ok: true, data: {
         agent_md: { aid, verification: { status: "verified" }, content: `---\naid: ${aid}\ntype: agent\nexttype: ${aid === self ? "caller" : purpose}\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${aid}\n---\n` },
@@ -81,6 +83,7 @@ function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
     change(change: (value: Record<string, any>) => void) { change(value); value.content_digest = digest(value); },
     ownership(next: string) { targetOwner = next; },
     purpose(next: string) { purpose = next; },
+    afterTargetRead(hook: () => void) { afterTargetRead = hook; },
     deny() { authenticated = false; },
     unreadable() { readFailure = true; },
     conflict() { conflicts = 1; },
@@ -145,6 +148,15 @@ test("Bridge CLI 读取完整跨页名录，只核验唯一目标且不发送聊
   assert.equal(f.calls.filter(call => call.action === "message").length, 0);
 });
 
+test("Bridge 路由已改指其他 AID 时，即使名录声明摘要未变也不返回旧目标", async () => {
+  const f = commandFixture();
+  f.afterTargetRead(() => { f.value.entries[0] = bridgeEntry("bridge-other.agentid.cn"); });
+  const result = await f.run();
+  assert.equal(result.body.ok, false);
+  assert.equal(result.body.data.code, "DIRECTORY_CHANGED");
+  assert.equal(f.calls.filter(call => call.action === "message").length, 0);
+});
+
 test("Bridge CLI 多候选、屏蔽、范围和用途变化时不猜测目标", async t => {
   for (const [label, change, code] of [
     ["多候选", (f: ReturnType<typeof commandFixture>) => f.change(value => { value.entries.push(bridgeEntry("bridge-other.agentid.cn")); value.total++; }), "BRIDGE_AMBIGUOUS"],
@@ -186,9 +198,9 @@ test("Bridge CLI 读取失败与零匹配分开报告，并保留管理鉴权", 
   assert.deepEqual(unauthenticated.calls, []);
 });
 
-test("Bridge CLI 使用已连接 Owner 写入，CAS 重试保留并发联系人且重复登记幂等", async () => {
+test("Bridge 首次登记同时写入已验签用途及别名，CAS 重试保留并发联系人且重复登记幂等", async () => {
   const f = commandFixture();
-  f.change(value => { delete value.entries[0].bridge_route; value.entries[0].remark = "手工备注"; value.entries[0].unknown_field = "保留"; });
+  f.change(value => { delete value.entries[0].bridge_route; delete value.entries[0].exttype; value.entries[0].remark = "手工备注"; value.entries[0].unknown_field = "保留"; });
   f.conflict();
   const command = ["register", bridge, "--alias", "２４６", "--alias", "办公电脑246", "--self", owner];
   const result = await f.run(command);
@@ -196,14 +208,17 @@ test("Bridge CLI 使用已连接 Owner 写入，CAS 重试保留并发联系人�
   assert.equal(result.body.data.changed, true);
   assert.equal(f.value.entries[0].remark, "手工备注");
   assert.equal(f.value.entries[0].unknown_field, "保留");
+  assert.equal(f.value.entries[0].exttype, "desktop-bridge");
   assert.equal(f.value.entries[1].aid, "concurrent.agentid.cn");
   assert.deepEqual(f.value.entries[0].bridge_route.host_aliases, ["246", "办公电脑246"]);
   assert.ok(f.calls.filter(call => call.action === "write").every(call => call.aid === owner));
   const writes = f.calls.filter(call => call.action === "write").length;
   assert.equal(writes, 2);
+  assert.equal((await f.run()).body.data.aid, bridge);
   const again = await f.run(command);
   assert.equal(again.body.data.changed, false);
   assert.equal(f.calls.filter(call => call.action === "write").length, writes);
+  f.change(value => { value.entries[0].allow_pa_use = false; });
   const revoked = await f.run(["unregister", bridge, "--self", owner]);
   assert.equal(revoked.body.ok, true, revoked.body.message);
   assert.equal(f.value.entries.length, 2);
@@ -223,6 +238,7 @@ test("Bridge 登记不借用普通本端身份、不开放范围且不复活屏�
   for (const [label, commandSelf, change, code] of [
     ["普通本端", self, (_f: ReturnType<typeof commandFixture>) => {}, "BRIDGE_OWNERSHIP_UNCONFIRMED"],
     ["关闭范围", owner, (f: ReturnType<typeof commandFixture>) => f.change(value => { value.entries[0].allow_pa_use = false; }), "BRIDGE_OUT_OF_SCOPE"],
+    ["名片用途不符", owner, (f: ReturnType<typeof commandFixture>) => f.purpose("general-agent"), "BRIDGE_PURPOSE_MISMATCH"],
     ["屏蔽", owner, (f: ReturnType<typeof commandFixture>) => f.change(value => { value.entries = []; value.total = 0; value.blocked_aids = [{ target_type: "aid", target_id: bridge }]; }), "BRIDGE_BLOCKED"],
   ] as const) await t.test(label, async () => {
     const f = commandFixture(); change(f);
