@@ -31,6 +31,7 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
   const directory = await mkdtemp(join(process.env.TMPDIR, "mab-workbuddy-script-"));
   try {
     const payloadRoot = await fixture(directory);
+    await writeFile(join(payloadRoot, "script-files.json"), JSON.stringify([{ path: "stale-entry", sha256: "0".repeat(64) }]));
     const outputDirectory = join(directory, "output");
     const args = [builder, "--payload", payloadRoot, "--output-dir", outputDirectory, ...buildArgs];
     const { stdout } = await execute(process.execPath, args);
@@ -52,6 +53,17 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     assert.match(entries, /runtime\/node\.exe/);
     assert.match(entries, /node\/entry\.js/);
     assert.match(entries, /node\/console\.js/);
+    const extractedRoot = join(directory, "extracted");
+    await mkdir(extractedRoot);
+    await execute("7z", ["x", "-y", `-o${extractedRoot}`, result.payload]);
+    const manifest = JSON.parse(await readFile(join(extractedRoot, "script-files.json"), "utf8"));
+    assert.ok(Array.isArray(manifest));
+    assert.ok(manifest.length >= 5);
+    assert.ok(manifest.every((file: { path: string }) => file.path !== "script-files.json"));
+    for (const file of manifest) {
+      const actualHash = createHash("sha256").update(await readFile(join(extractedRoot, file.path))).digest("hex");
+      assert.equal(actualHash, file.sha256, `载荷清单哈希不匹配：${file.path}`);
+    }
     const { stdout: bundleText } = await execute("7z", ["x", "-so", result.payload, "bundle.json"]);
     const bundle = JSON.parse(bundleText);
     assert.equal(bundle.sourceCommit, buildArgs[1]);

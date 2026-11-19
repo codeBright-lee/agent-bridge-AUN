@@ -61,6 +61,7 @@ try {
       const name = relative ? relative + "/" + entry.name : entry.name;
       if (entry.isDirectory()) count += await countFiles(join(directory, entry.name), name);
       else {
+        if (name === "script-files.json") continue;
         manifest.push({ path: name, sha256: createHash("sha256").update(await readFile(join(directory, entry.name))).digest("hex") });
         count++;
       }
