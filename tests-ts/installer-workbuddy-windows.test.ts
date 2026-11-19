@@ -26,7 +26,7 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     await writeFile(join(payload, "windows-host.exe"), "仅供文件校验，不运行");
     await writeFile(join(payload, "node", "entry.js"), "require('node:fs').appendFileSync(process.env.MAB_SCRIPT_TRACE,JSON.stringify(process.argv.slice(2))+'\\n');if(process.argv[2]==='automatic')process.exitCode=Number(process.env.MAB_SCRIPT_RESULT||0);if(process.argv[2]==='stop')process.exitCode=Number(process.env.MAB_SCRIPT_STOP_RESULT||0);");
     const sourceCommit = "1".repeat(40);
-    await writeFile(join(payload, "bundle.json"), JSON.stringify({ version: "1.0.100", installerVersion: "1.0.106", sourceCommit, nodeVersion: process.versions.node, nativeSha256: digest(await readFile(join(payload, "windows-host.exe"))) }));
+    await writeFile(join(payload, "bundle.json"), JSON.stringify({ version: "1.0.100", installerVersion: "1.0.106", packaging: "script", sourceCommit, nodeVersion: process.versions.node, nativeSha256: digest(await readFile(join(payload, "windows-host.exe"))) }));
     const files = ["runtime/node.exe", "node/entry.js", "bundle.json", "windows-host.exe", "app/node_modules/mu-agent-daemon/package.json", chinesePath];
     await writeFile(join(payload, "script-files.json"), JSON.stringify(await Promise.all(files.map(async path => ({ path, sha256: digest(await readFile(join(payload, path))) })))));
     const archive = join(directory, "1.0.106-WorkBuddy-Payload.zip");

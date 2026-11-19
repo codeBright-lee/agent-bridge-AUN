@@ -98,7 +98,7 @@ async function main() {
   await status(`WorkBuddy Node.js 安装入口启动：版本 ${expectedVersion}；运行时 ${process.version}；源码 ${expectedSourceCommit}。`);
   if (await hashFile(payloadPath) !== expectedPayloadSha256) throw new Error(`载荷 SHA-256 校验失败：${payloadPath}`);
 
-  const temporaryRoot = await mkdtemp(join(tmpdir(), `mab-workbuddy-${randomUUID()}-`));
+  const temporaryRoot = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), `mab-workbuddy-${randomUUID()}-`));
   try {
     await status("正在解压并校验安装载荷。");
     await expandArchive(payloadPath, temporaryRoot);
@@ -118,6 +118,12 @@ async function main() {
     if (await hashFile(helper) !== bundle.nativeSha256) throw new Error("Windows 系统辅助程序完整性校验失败。");
     const manifest = JSON.parse(await readFile(join(temporaryRoot, "script-files.json"), "utf8"));
     if (!Array.isArray(manifest) || manifest.length < 5) throw new Error("载荷文件校验清单无效。");
+    const seenPaths = new Set();
+    for (const file of manifest) {
+      if (!file || typeof file.path !== "string" || !/^[a-f0-9]{64}$/.test(file.sha256) || seenPaths.has(file.path)) throw new Error("载荷文件校验清单包含重复或无效项目。");
+      seenPaths.add(file.path);
+      if (await hashFile(containedPath(temporaryRoot, file.path)) !== file.sha256) throw new Error(`载荷文件校验失败：${file.path}`);
+    }
     await runCaptured(node, [entry, "self-test"], "安装载荷自检");
     if (config.preview) { await status("预览验证通过，未停止后台、复制文件或开始自动关联。"); return 0; }
 
@@ -137,10 +143,8 @@ async function main() {
     await status("正在复制已校验的运行环境和后台文件。");
     for (const name of await readdir(temporaryRoot)) await cp(join(temporaryRoot, name), join(installRoot, name), { recursive: true, force: true });
     for (const file of manifest) {
-      const source = containedPath(temporaryRoot, file.path);
       const destination = containedPath(installRoot, file.path);
       if (await hashFile(destination) !== file.sha256) throw new Error(`安装文件校验失败：${file.path}；尚未开始自动关联。`);
-      await readFile(source);
     }
 
     const installedNode = join(installRoot, "runtime", "node.exe");
