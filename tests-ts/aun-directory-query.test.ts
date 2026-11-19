@@ -122,6 +122,19 @@ test("my-agent-team 排除固定身份与屏蔽项，保留顺序、残留成员
   assert.equal(entries[49].aid, residuals[48]);
 });
 
+test("顶层身份块与联系人重复时不改变联系人顺序或补出 owned 归属", () => {
+  const data = directory();
+  data.personal_assistant = { aid: other, name: "顶层旧名称" };
+  data.entries[0].name = "同名联系人";
+  data.entries[2].name = "同名联系人";
+  delete (data.entries[2] as Record<string, unknown>).ownership_status;
+  const result = queryOwnerDirectory(data, parseDirectoryCommand(["info", "同名联系人"]), self, owner);
+  const entries = result.data.entries as Array<Record<string, unknown>>;
+  assert.deepEqual(entries.map(entry => entry.aid), [bridge, other]);
+  assert.equal(entries[1].ownershipVerified, false);
+  assert.equal(entries[1].ownerAid, "other-owner.agentid.cn");
+});
+
 test("blocked 合并 Owner 与本地屏蔽并标记来源，不把屏蔽对象混入 list", () => {
   const data = directory();
   data.blocked_aids.push({ target_type: "aid", target_id: bridge });

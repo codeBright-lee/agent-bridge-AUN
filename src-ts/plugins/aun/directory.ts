@@ -332,15 +332,17 @@ function blockedSet(directory: Record<string, any>, local?: DirectoryLocalState)
 function entriesFromDirectory(directory: Record<string, any>, ownerAid: string, local?: DirectoryLocalState, includeBlocked = false): Array<Record<string, any>> {
   const entries: Array<Record<string, any>> = [];
   const blocked = includeBlocked ? new Set<string>() : blockedSet(directory, local);
-  for (const raw of [directory.owner, directory.personal_assistant, ...(Array.isArray(directory.entries) ? directory.entries : [])]) {
+  const contacts = Array.isArray(directory.entries) ? directory.entries : [];
+  const known = new Set(contacts.map(entry => entry?.aid));
+  // 身份块只补不在 entries 中的成员；不能给重复联系人补出未经核验的 owned 状态。
+  for (const raw of [directory.owner, directory.personal_assistant]) {
+    if (!raw || typeof raw !== "object" || typeof raw.aid !== "string" || known.has(raw.aid) || blocked.has(raw.aid)) continue;
+    known.add(raw.aid);
+    entries.push({ ...raw, owner_aid: raw.owner_aid ?? ownerAid, ownership_status: "owned" });
+  }
+  for (const raw of contacts) {
     if (!raw || typeof raw !== "object" || typeof raw.aid !== "string" || blocked.has(raw.aid)) continue;
-    const existing = entries.findIndex(entry => entry.aid === raw.aid);
-    // 身份块没有 owner_aid/type；补充的内部归属只用于筛选，不覆盖 Owner 手工资料。
-    const normalized = existing < 0 && (raw === directory.owner || raw === directory.personal_assistant)
-      ? { ...raw, owner_aid: raw.owner_aid ?? ownerAid, ownership_status: "owned" }
-      : { ...raw };
-    if (existing < 0) entries.push(normalized);
-    else entries[existing] = { ...entries[existing], ...normalized };
+    entries.push({ ...raw });
   }
   return entries;
 }
