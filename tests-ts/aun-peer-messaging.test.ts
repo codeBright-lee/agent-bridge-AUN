@@ -130,6 +130,21 @@ test("AID 级状态收集必须使用认证设备来源且禁止定向设备参�
   } finally { await f.cleanup(); }
 });
 
+test("重开账本恢复过期收集时保留已有认证回包并完成收集，无回包仍未知", async () => {
+  const f = await fixture();
+  try {
+    const statusCall = { ...call, call_id: "status-restore", operation_id: "status-restore-op", ability_path: "device/status", definition_id: "device-status-v1", ttl: 5, params: { action: "read" } };
+    await f.store.send({ ...input, targetDeviceId: undefined, payload: statusCall }, async () => ({ status: "sent" }));
+    await f.store.send({ ...input, targetDeviceId: undefined, payload: { ...statusCall, call_id: "status-empty", operation_id: "status-empty-op" } }, async () => ({ status: "sent" }));
+    assert.equal(await f.store.accept(input.selfAid, event({ ...statusCall, role: "result", ok: true, execution_state: "completed", result: { online: true } })), true);
+    const restored = await AunPeerMessagingStore.open(f.file, { now: () => 6000 });
+    const completed = await restored.query({ ...input, requestId: statusCall.call_id });
+    assert.equal(completed.status, "completed");
+    assert.equal(completed.replies?.length, 1);
+    assert.equal((await restored.query({ ...input, requestId: "status-empty" })).status, "unknown");
+  } finally { await f.cleanup(); }
+});
+
 test("短等待返回真实业务回包，SDK同步回执的completed不能冒充执行结果", async () => {
   const f = await fixture();
   try {

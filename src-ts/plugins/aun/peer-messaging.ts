@@ -86,7 +86,10 @@ export class AunPeerMessagingStore {
       if (!isObject(value) || !validId(value.requestId) || !isAid(value.selfAid) || !isAid(value.peerAid) || !isObject(value.payload)
         || !["pending", "unknown", "completed", "failed"].includes(String(value.status)) || !Number.isSafeInteger(value.createdAt) || !Number.isSafeInteger(value.expiresAt)) throw new Error("AUN 消息账本记录无效，已停止发送");
       const entry = value as unknown as AunPeerMessageRecord;
-      if (entry.status === "pending" && entry.expiresAt <= store.now()) { value = { ...entry, status: "unknown" }; recoveredPending = true; }
+      if (entry.status === "pending" && entry.expiresAt <= store.now()) {
+        value = { ...entry, status: isAunCollectionRequest(entry.payload) && entry.replies?.length ? "completed" : "unknown" };
+        recoveredPending = true;
+      }
       const recovered = value as unknown as AunPeerMessageRecord;
       if (store.entries.has(key(recovered.selfAid, recovered.requestId))) throw new Error("AUN 消息账本含重复请求");
       store.entries.set(key(recovered.selfAid, recovered.requestId), recovered);
