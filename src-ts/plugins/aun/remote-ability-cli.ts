@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import Ajv from "ajv";
 import type { AunFsReader } from "../../plugin";
-import type { AunPeerMessageRecord, AunPeerMessagingPort } from "./peer-messaging";
+import { AID_PATTERN } from "../../aid-pattern";
+import { isAunCollectionRequest, type AunPeerMessageRecord, type AunPeerMessagingPort } from "./peer-messaging";
 
 type JsonObject = Record<string, unknown>;
 type RemoteAction = "list" | "info" | "discover" | "devices" | "call" | "result";
@@ -28,7 +29,7 @@ export const AUN_REMOTE_ABILITY_USAGE = [
   "mab aun ability remote call <ProviderAID> <path> [--params '<JSON对象>' | --params-file <文件>] [--device-id <id>] [--discovery <id>] [--timeout 60s] [--dry-run]",
   "mab aun ability remote call --plan <plan-id>",
   "mab aun ability remote result <原request-id> [--wait 30s]",
-  "所有命令可选 --self <本工程已连接AID> --format json；发现和调用的许可由 Provider 判断。",
+  "所有命令可选 --self <本工程已连接AID> --json；发现和调用的许可由 Provider 判断。",
 ].join("\n");
 const optionNames: Record<RemoteAction, string[]> = {
   list: ["path", "search", "page", "limit", "full", "refresh", "usage", "discovery"],
@@ -38,7 +39,7 @@ const optionNames: Record<RemoteAction, string[]> = {
   result: ["wait"],
 };
 const isObject = (value: unknown): value is JsonObject => !!value && typeof value === "object" && !Array.isArray(value);
-const aidPattern = /^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*){2,}$/;
+const aidPattern = AID_PATTERN;
 const pathPattern = /^[a-z][a-z0-9._-]*(?:\/[a-z][a-z0-9._-]*)+$/;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 function ensure(condition: unknown, code: string, message: string, data: JsonObject = {}): asserts condition {
@@ -58,6 +59,7 @@ function checkPath(value: unknown): asserts value is string {
 /** 接受 ability remote、remote 或子命令参数；身份选择交给 AUN 的认证管理入口。 */
 export function parseRemoteAbilityCommand(input: readonly string[]): RemoteAbilityCommand {
   let argv = [...input];
+  if (argv[0] === "aun") argv = argv.slice(1);
   if (argv[0] === "ability") argv = argv.slice(1);
   if (argv[0] === "remote") argv = argv.slice(1);
   const action = argv.shift() as RemoteAction;
@@ -69,8 +71,8 @@ export function parseRemoteAbilityCommand(input: readonly string[]): RemoteAbili
     ensure(typeof arg === "string" && !arg.includes("\0"), "ARGUMENT_INVALID", "命令参数无效");
     if (!arg.startsWith("-")) { positional.push(arg); continue; }
     const name = arg.slice(2);
-    ensure(arg.startsWith("--") && [...optionNames[action], "self", "format"].includes(name) && !Object.hasOwn(options, name), "ARGUMENT_INVALID", `未知或重复参数：${arg}`);
-    if (["refresh", "usage", "full", "dry-run"].includes(name)) options[name] = true;
+    ensure(arg.startsWith("--") && [...optionNames[action], "self", "format", "json"].includes(name) && !Object.hasOwn(options, name), "ARGUMENT_INVALID", `未知或重复参数：${arg}`);
+    if (["refresh", "usage", "full", "dry-run", "json"].includes(name)) options[name] = true;
     else {
       ensure(argv[i + 1] && !argv[i + 1].startsWith("--"), "ARGUMENT_INVALID", `${arg} 缺少值`);
       options[name] = argv[++i];
@@ -80,7 +82,7 @@ export function parseRemoteAbilityCommand(input: readonly string[]): RemoteAbili
   ensure(!selfAid || selfAid.length <= 256 && aidPattern.test(selfAid), "ARGUMENT_INVALID", "--self 必须是本工程已连接的合法 AID");
   ensure(!options.format || options.format === "json", "ARGUMENT_INVALID", "仅支持 --format json");
   if (action === "call" && options.plan) {
-    ensure(positional.length === 0 && Object.keys(options).every(key => ["plan", "format", "self"].includes(key)) && idPattern.test(String(options.plan)), "ARGUMENT_INVALID", "--plan 不能与调用参数混用");
+    ensure(positional.length === 0 && Object.keys(options).every(key => ["plan", "format", "json", "self"].includes(key)) && idPattern.test(String(options.plan)), "ARGUMENT_INVALID", "--plan 不能与调用参数混用");
     return { action, selfAid, options };
   }
   const optionalPath = ["list", "discover", "devices"].includes(action);
@@ -318,15 +320,15 @@ export class AunRemoteAbilityService {
   async execute(input: RemoteAbilityCommand | readonly string[], signal?: AbortSignal): Promise<RemoteAbilityResponse> {
     try {
       const command = Array.isArray(input) ? parseRemoteAbilityCommand(input) : input as RemoteAbilityCommand;
-      signal?.throwIfAborted();
       ensure(!command.selfAid || command.selfAid === this.options.selfAid, "IDENTITY_MISMATCH", "命令身份与已认证连接不一致");
       if (command.action === "result") return await this.result(command, signal);
+      signal?.throwIfAborted();
       if (command.action === "call" && command.options.plan) {
         const plan = (await this.state()).plans.find(row => row.id === command.options.plan);
         ensure(plan && plan.expiresAt > this.now(), "PLAN_EXPIRED", "调用计划不存在或已过期");
         return await this.dispatch(plan, signal);
       }
-      const snapshot = await this.snapshot(command);
+      const snapshot = await this.snapshot(command.action === "discover" ? { ...command, options: { ...command.options, refresh: true } } : command);
       if (command.action === "discover") return await this.discover(command, snapshot.directory, signal);
       if (command.action === "devices") return response({ provider_aid: snapshot.provider, discovery_id: snapshot.id, ability_path: command.abilityPath, devices: this.devices(snapshot, command.abilityPath!) });
       if (command.action === "list") {
@@ -360,7 +362,7 @@ export class AunRemoteAbilityService {
     try { params = JSON.parse(String(raw)); } catch { throw new AunRemoteAbilityError("PARAMS_INVALID", "--params 必须是完整 JSON 对象"); }
     ensure(isObject(params), "PARAMS_INVALID", "能力参数必须是 JSON 对象");
     this.validate(contract.definition.params_schema, params, "PARAMS_INVALID");
-    const collection = row.path === "device/status" && params.action === "read";
+    const collection = isAunCollectionRequest({ type: "ability", ability_path: row.path, params });
     const candidates = row.devices ?? [], selected = command.options["device-id"] as string | undefined;
     if (collection) ensure(!selected && params.device_id === undefined && params.deviceId === undefined, "ABILITY_DEVICE_NOT_ALLOWED", "device/status 的 read 按 AID 收集设备，不指定目标设备");
     else {
@@ -396,6 +398,10 @@ export class AunRemoteAbilityService {
       state.calls.push(call); return call;
     });
     if (claimed.requestId !== requestId) return this.query(claimed, 0, signal);
+    if (signal?.aborted) {
+      call.sent = false; await this.saveCall(call);
+      return response({ ...this.base(call), code: "ABORTED", stage: "send", next_action: { action: "stop", resend_allowed: false } }, false, "调用已取消，未发送请求");
+    }
     const started = Date.now();
     try {
       const record = await this.options.peerMessaging.send({ selfAid: call.selfAid, peerAid: call.provider, requestId, payload: call.payload, targetDeviceId: call.deviceId, ttlSeconds: plan.ttl, waitMs: Math.min(plan.timeout * 1000, 30_000) });
@@ -480,7 +486,7 @@ export class AunRemoteAbilityService {
     const deadline = Date.now() + waitMs;
     let record: AunPeerMessageRecord;
     for (;;) {
-      signal?.throwIfAborted();
+      if (signal?.aborted) return this.pending(call, undefined, "WAIT_ABORTED", "等待已取消，原请求不会重发");
       try { record = await this.options.peerMessaging.query({ selfAid: call.selfAid, peerAid: call.provider, requestId: call.requestId }); }
       catch (error) { return this.pending(call, undefined, "EXECUTION_UNKNOWN", error instanceof Error ? error.message : "原请求查询失败"); }
       if (record.status !== "pending" || !call.collection && call.path !== "protocol/discover" && record.response?.role === "result" || Date.now() >= deadline) break;

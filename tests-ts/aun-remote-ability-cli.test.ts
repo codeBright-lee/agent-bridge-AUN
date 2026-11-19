@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { AunRemoteAbilityService, parseRemoteAbilityCommand } from "../src-ts/plugins/aun/remote-ability-cli";
-import type { AunPeerMessageRecord, AunPeerMessageRequest, AunPeerMessagingPort } from "../src-ts/plugins/aun/peer-messaging";
+import { AunPeerMessagingStore, type AunPeerMessageRecord, type AunPeerMessageRequest, type AunPeerMessagingPort } from "../src-ts/plugins/aun/peer-messaging";
 
 type ObjectValue = Record<string, any>;
 const provider = "provider.agentid.cn";
@@ -82,6 +82,8 @@ test("Ability CLI 严格区分命令选项与路径，不接受重复设备或�
   assert.throws(() => command("discover", provider, "--window", "31s"), /时限/);
   assert.throws(() => command("result", "call-one", "--wait", "61s"), /时限/);
   assert.throws(() => command("call", provider, "protocol/discover"), /discover/);
+  assert.equal(command("list", "provider.cn", "--self", "caller.cn", "--json").providerAid, "provider.cn");
+  assert.throws(() => command("list", "Provider.cn"), /Provider AID/);
 });
 
 test("list 只读取 L1，按关键词过滤后分页并将目录版本与 wire 分开", async () => {
@@ -311,4 +313,51 @@ test("不匹配的 publisher、契约和成功结果 schema 均显式失败", as
     assert.equal(wrongContract.data.code, "CONTRACT_CHANGED");
     assert.equal(f.sends.length, 1);
   } finally { await f.cleanup(); }
+});
+
+test("取消原请求等待时仍保留 sent 状态，不把已发送请求报告成未发送", async () => {
+  const f = await fixture({ rows: [capability({ devices: ["one"] })] });
+  try {
+    const called = await f.service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}'));
+    const controller = new AbortController(); controller.abort();
+    const stopped = await f.create().execute(command("result", String(called.data.request_id), "--wait", "1s"), controller.signal);
+    assert.equal(stopped.ok, false);
+    assert.equal(stopped.data.code, "WAIT_ABORTED");
+    assert.equal(stopped.data.sent, true);
+    assert.equal((stopped.data.next_action as ObjectValue).resend_allowed, false);
+    assert.equal(f.sends.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("独立 Ability CLI 与真实消息账本结合完成加密定向和窗口收集", async () => {
+  assert.ok(process.env.TMPDIR);
+  const dataDir = await mkdtemp(join(process.env.TMPDIR, "aun-ability-store-"));
+  let now = 1_800_000_000_000;
+  try {
+    const store = await AunPeerMessagingStore.open(join(dataDir, "messages.json"), { now: () => now });
+    const sent: ObjectValue[] = [];
+    const port: AunPeerMessagingPort = {
+      send: input => store.send(input, async sdkParams => {
+        sent.push(sdkParams);
+        assert.equal(sdkParams.encrypt, true);
+        const devices = input.payload.ability_path === "device/status" ? ["one", "two"] : ["one"];
+        for (const sender_device_id of devices) {
+          assert.equal(await store.accept(selfAid, { encrypted: true, from: provider, to: selfAid, sender_device_id, payload: result(input) }), true);
+        }
+        now += (input.ttlSeconds ?? 60) * 1000;
+        return { status: "sent" };
+      }), query: input => store.query(input),
+    };
+    const rows = [capability({ devices: ["one"] }), capability({ path: "device/status" })];
+    const service = new AunRemoteAbilityService({ selfAid, dataDir, peerMessaging: port, now: () => now,
+      readAunFile: async (_provider, path) => JSON.stringify(path.endsWith("index.json") ? index(rows) : definition({ path: path.endsWith("device.json") ? "device/status" : abilityPath })) });
+    rows[1].detail_ref = `${provider}:/ability/device.json`;
+    const direct = await service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}'));
+    assert.equal(direct.ok, true);
+    assert.equal(sent[0].device_id, "one");
+    const collected = await service.execute(command("call", provider, "device/status", "--params", '{"action":"read"}', "--timeout", "1s"));
+    assert.equal(collected.ok, true);
+    assert.equal(sent[1].device_id, undefined);
+    assert.deepEqual((collected.data.results as ObjectValue[]).map(row => row.device_id), ["one", "two"]);
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
