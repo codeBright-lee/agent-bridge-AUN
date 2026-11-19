@@ -44,6 +44,8 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     assert.ok(script.startsWith("#!/usr/bin/env node"));
     assert.ok(script.includes(`const expectedPayloadSha256 = "${payloadHash}"`));
     assert.ok(script.includes("await runInherited(installedNode, automaticArgs)"));
+    assert.match(script, /System\.IO\.Compression\.ZipFile\]::ExtractToDirectory/);
+    assert.doesNotMatch(script, /Expand-Archive/);
     const { stdout: help } = await execute(process.execPath, [result.script, "--help"]);
     assert.match(help, /--no-autostart/);
     assert.match(help, /确认系统没有遗留 mab 任务/);
