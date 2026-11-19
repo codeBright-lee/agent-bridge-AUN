@@ -54,7 +54,7 @@ test("TTL超时与发送不确定不重试，最晚启动时间之后仍接收�
   const f = await fixture();
   try {
     let sends = 0;
-    await assert.rejects(f.store.send(input, async () => { sends++; throw Object.assign(new Error("连接中断"), { code: "ECONNRESET" }); }), (error: any) => error.code === "ECONNRESET" && /AUN 消息发送失败.*ECONNRESET/.test(error.message));
+    await assert.rejects(f.store.send(input, async () => { sends++; throw Object.assign(new Error("连接中断"), { code: "ECONNRESET" }); }), (error: any) => error.code === "ECONNRESET" && error.requestId === input.payload.call_id && error.selfAid === input.selfAid && error.peerAid === input.peerAid && error.status === "unknown" && /AUN 消息发送失败.*ECONNRESET/.test(error.message));
     assert.equal((await f.store.query({ ...input, requestId: "c-one" })).status, "unknown");
     await f.store.send(input, async () => { sends++; });
     assert.equal(sends, 1);
@@ -88,6 +88,45 @@ test("Discover广播聚合整个窗口，派活回复仅记本地历史不冒充
     const status = await f.store.query({ ...input, requestId: task.requestId });
     assert.equal(status.status, "pending");
     assert.equal(status.replies?.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("device/status action=read 按规范聚合多个认证设备，窗口结束才完成", async () => {
+  const f = await fixture();
+  try {
+    const statusCall = { ...call, call_id: "status-all", operation_id: "status-op", ability_path: "device/status", definition_id: "device-status-v1", ttl: 5, params: { action: "read" } };
+    await f.store.send({ ...input, targetDeviceId: undefined, payload: statusCall }, async () => ({ status: "sent" }));
+    const response = (device: string, online: boolean) => ({
+      type: "ability", role: "result", call_id: statusCall.call_id, operation_id: statusCall.operation_id,
+      ability_path: statusCall.ability_path, definition_id: statusCall.definition_id, ok: true,
+      execution_state: "completed", result: { device, online },
+    });
+    assert.equal(await f.store.accept(input.selfAid, event(response("desktop-one", true), { sender_device_id: "desktop-one" })), true);
+    assert.equal((await f.store.query({ ...input, requestId: statusCall.call_id })).status, "pending");
+    assert.equal(await f.store.accept(input.selfAid, event(response("desktop-two", false), { sender_device_id: "desktop-two" })), true);
+    const pending = await f.store.query({ ...input, requestId: statusCall.call_id });
+    assert.equal(pending.status, "pending");
+    assert.equal(pending.replies?.length, 2);
+    f.now(6000);
+    const completed = await f.store.query({ ...input, requestId: statusCall.call_id });
+    assert.equal(completed.status, "completed");
+    assert.equal(completed.replies?.length, 2);
+    assert.equal(await f.store.accept(input.selfAid, event(response("desktop-three", true), { sender_device_id: "desktop-three" })), false);
+  } finally { await f.cleanup(); }
+});
+
+test("AID 级状态收集必须使用认证设备来源且禁止定向设备参数", async () => {
+  const f = await fixture();
+  try {
+    const statusCall = { ...call, call_id: "status-auth", operation_id: "status-auth-op", ability_path: "device/status", definition_id: "device-status-v1", ttl: 5, params: { action: "read" } };
+    await assert.rejects(f.store.send({ ...input, payload: statusCall }, async () => ({ status: "sent" })), /请求标识、TTL 或设备无效/);
+    await f.store.send({ ...input, targetDeviceId: undefined, payload: statusCall }, async () => ({ status: "sent" }));
+    const response = { type: "ability", role: "result", call_id: statusCall.call_id, operation_id: statusCall.operation_id,
+      ability_path: statusCall.ability_path, definition_id: statusCall.definition_id, ok: true, execution_state: "completed", result: { online: true } };
+    assert.equal(await f.store.accept(input.selfAid, event(response, { sender_device_id: undefined })), false);
+    assert.equal((await f.store.query({ ...input, requestId: statusCall.call_id })).replies, undefined);
+    f.now(6000);
+    assert.equal((await f.store.query({ ...input, requestId: statusCall.call_id })).status, "unknown");
   } finally { await f.cleanup(); }
 });
 

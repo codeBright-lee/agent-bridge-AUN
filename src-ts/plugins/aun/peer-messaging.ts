@@ -38,7 +38,10 @@ const isObject = (value: unknown): value is JsonObject => !!value && typeof valu
 const isAid = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$/.test(value);
 const validId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
 const key = (selfAid: string, requestId: string) => `${selfAid}\n${requestId}`;
-const discovery = (payload: JsonObject) => payload.type === "ability" && payload.ability_path === "protocol/discover";
+/** 这两类请求都按 AID 级窗口收集各认证设备的回包，不能被首个结果结束。 */
+export const isAunCollectionRequest = (payload: JsonObject): boolean => payload.type === "ability"
+  && (payload.ability_path === "protocol/discover" || payload.ability_path === "device/status"
+    && isObject(payload.params) && payload.params.action === "read");
 const successfulDeliveryStatuses = new Set(["accepted", "sent", "delivered", "duplicate"]);
 function errorCode(error: unknown): string | undefined {
   const seen = new Set<unknown>();
@@ -112,10 +115,13 @@ export class AunPeerMessagingStore {
   async send(input: AunPeerMessageRequest, send: (params: JsonObject) => Promise<unknown>): Promise<AunPeerMessageRecord> {
     if (!isAid(input.selfAid) || !isAid(input.peerAid) || !isObject(input.payload)) throw new Error("AUN 消息身份或正文无效");
     const payload = JSON.parse(JSON.stringify(input.payload)) as JsonObject;
+    const requestId = input.requestId ?? (typeof payload.request_id === "string" ? payload.request_id : typeof payload.call_id === "string" ? payload.call_id : `task-${randomUUID()}`);
+    // 遵循通用消息关联约定；已有显式 requestId 的旧调用保持原 payload，避免改变既有派活契约。
+    if (input.requestId === undefined && payload.type === "text" && payload.request_id === undefined) payload.request_id = requestId;
     if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) throw new Error("AUN 消息正文超过 128 KiB");
-    const requestId = input.requestId ?? (typeof payload.call_id === "string" ? payload.call_id : `task-${randomUUID()}`);
     const ttl = input.ttlSeconds ?? (typeof payload.ttl === "number" ? payload.ttl : 300);
-    if (!validId(requestId) || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > (payload.type === "ability" ? 3600 : 86400) || (input.targetDeviceId !== undefined && !validId(input.targetDeviceId))) throw new Error("AUN 请求标识、TTL 或设备无效");
+    if (!validId(requestId) || payload.type === "text" && payload.request_id !== undefined && payload.request_id !== requestId
+      || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > (payload.type === "ability" ? 3600 : 86400) || (input.targetDeviceId !== undefined && !validId(input.targetDeviceId)) || isAunCollectionRequest(payload) && input.targetDeviceId !== undefined) throw new Error("AUN 请求标识、TTL 或设备无效");
     const prepared = await this.serial(async () => {
       const existing = this.entries.get(key(input.selfAid, requestId)) ?? [...this.entries.values()].find(item => item.selfAid === input.selfAid && item.peerAid === input.peerAid && payload.operation_id && item.payload.operation_id === payload.operation_id);
       if (existing) {
@@ -148,8 +154,14 @@ export class AunPeerMessagingStore {
           if (current.status !== "pending") return;
           const next = new Map(this.entries); next.set(key(input.selfAid, requestId), { ...current, status: "unknown" }); await this.persist(next);
         });
-        const failure = new Error(`AUN 消息发送失败，状态未知：${errorDetails(error)}`, { cause: error }) as Error & { code?: string };
+        const failure = new Error(`AUN 消息发送失败，状态未知：${errorDetails(error)}`, { cause: error }) as Error & {
+          code?: string; requestId?: string; selfAid?: string; peerAid?: string; status?: "unknown";
+        };
         failure.code = errorCode(error);
+        failure.requestId = requestId;
+        failure.selfAid = input.selfAid;
+        failure.peerAid = input.peerAid;
+        failure.status = "unknown";
         throw failure;
       }
     }
@@ -175,7 +187,7 @@ export class AunPeerMessagingStore {
       if (!current || current.peerAid !== input.peerAid) throw new Error("本地 AUN 请求不存在或不属于该对端");
       if (current.status === "pending" && this.now() >= current.expiresAt) {
         const next = new Map(this.entries);
-        const entry = { ...current, status: discovery(current.payload) && current.replies?.length ? "completed" as const : "unknown" as const };
+        const entry = { ...current, status: isAunCollectionRequest(current.payload) && current.replies?.length ? "completed" as const : "unknown" as const };
         next.set(key(input.selfAid, input.requestId), entry); await this.persist(next); return structuredClone(entry);
       }
       return structuredClone(current);
@@ -190,21 +202,22 @@ export class AunPeerMessagingStore {
       if (!isAid(peerAid) || (envelope?.from !== undefined && envelope.from !== peerAid) || envelope?.to !== undefined && envelope.to !== selfAid || envelope?.group_id !== undefined || envelope?.group_aid !== undefined || envelope?.chat_type === "group") return false;
       const payload = value.payload;
       const senderDeviceId = typeof value.sender_device_id === "string" ? value.sender_device_id : undefined;
-      const requestId = payload.type === "ability" && ["result", "ack"].includes(String(payload.role)) ? payload.call_id : payload.thread_id;
-      if (typeof requestId !== "string") return false;
-      const current = this.entries.get(key(selfAid, requestId));
-      if (!current || current.peerAid !== peerAid || current.status === "completed" || current.status === "failed" || discovery(current.payload) && this.now() >= current.expiresAt || (current.targetDeviceId && current.targetDeviceId !== senderDeviceId)) return false;
+      const hintedRequestId = payload.type === "ability" && ["result", "ack"].includes(String(payload.role)) ? payload.call_id : payload.request_id ?? payload.thread_id;
+      if (typeof hintedRequestId !== "string") return false;
+      const current = this.entries.get(key(selfAid, hintedRequestId));
+      if (!current || current.peerAid !== peerAid || current.status === "completed" || current.status === "failed" || isAunCollectionRequest(current.payload) && this.now() >= current.expiresAt || (current.targetDeviceId && current.targetDeviceId !== senderDeviceId)) return false;
+      const requestId = current.requestId;
       const expected = current.payload;
       if (expected.type === "ability") {
         if (payload.type !== "ability" || !["result", "ack"].includes(String(payload.role)) || ["call_id", "operation_id", "ability_path", "definition_id"].some(field => expected[field] !== payload[field])) return false;
-        if (typeof payload.execution_state !== "string" || discovery(expected) && (!senderDeviceId || payload.role !== "result")) return false;
+        if (typeof payload.execution_state !== "string" || isAunCollectionRequest(expected) && (!senderDeviceId || payload.role !== "result")) return false;
         if (payload.role === "ack" ? !["pending", "pending_confirmation", "executing", "accepted"].includes(payload.execution_state) || payload.result !== undefined || payload.ok === false : typeof payload.ok !== "boolean") return false;
-      } else if (expected.type !== "text" || payload.type !== "text" || typeof payload.text !== "string") return false;
+      } else if (expected.type !== "text" || payload.type !== "text" || typeof payload.text !== "string" || expected.thread_id !== payload.thread_id) return false;
       if (Buffer.byteLength(JSON.stringify(payload)) > AunPeerMessagingStore.maxMessageBytes) return false;
       const replies = current.replies ?? [];
       if (replies.some(reply => reply.senderDeviceId === senderDeviceId && canonical(reply.payload) === canonical(payload))) return true;
       if (replies.length >= 64) return false;
-      const terminal = expected.type === "ability" && !discovery(expected) && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(payload.execution_state));
+      const terminal = expected.type === "ability" && !isAunCollectionRequest(expected) && !["pending", "pending_confirmation", "executing", "accepted"].includes(String(payload.execution_state));
       const entry: AunPeerMessageRecord = { ...current, response: payload, replies: [...replies, { payload, senderDeviceId, receivedAt: this.now() }],
         status: terminal ? payload.ok === true && ["completed", "succeeded"].includes(String(payload.execution_state)) ? "completed" : payload.ok === false ? "failed" : "unknown" : current.status };
       const next = new Map(this.entries); next.set(key(selfAid, requestId), entry); await this.persist(next); return true;
