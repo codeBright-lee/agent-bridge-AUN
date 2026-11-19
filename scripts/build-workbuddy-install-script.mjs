@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -72,14 +73,15 @@ try {
 
   const outputDirectory = resolve(options["output-dir"] ?? join(root, "dist", "installer"));
   const version = bundle.installerVersion;
-  archive = join(outputDirectory, `${version}-WorkBuddy-Payload.tar.gz`);
+  archive = join(outputDirectory, `${version}-WorkBuddy-Payload.zip`);
   scriptFile = join(outputDirectory, `${version}-WorkBuddy-Install.ps1`);
   if (existsSync(archive) || existsSync(scriptFile)) throw new Error(`目标文件已存在，不覆盖：${archive} 或 ${scriptFile}`);
   await mkdir(outputDirectory, { recursive: true });
-  await writeFile(archive, "", { flag: "wx" });
+  const archiveWork = join(temporary, "WorkBuddy-Payload.zip");
+  try { await run("7z", ["a", "-tzip", "-mx=5", archiveWork, "*"], { cwd: payloadRoot, maxBuffer: 8 * 1024 * 1024 }); }
+  catch (error) { throw new Error(`压缩载荷失败：请确认构建机已安装 7-Zip（7z 命令）。${error.message}`, { cause: error }); }
+  await copyFile(archiveWork, archive, constants.COPYFILE_EXCL);
   archiveCreated = true;
-  try { await run(process.platform === "win32" ? "tar.exe" : "tar", ["-czf", archive, "-C", payloadRoot, "."], { maxBuffer: 8 * 1024 * 1024 }); }
-  catch (error) { throw new Error(`压缩载荷失败：${error.message}`, { cause: error }); }
   const payloadSha256 = createHash("sha256").update(await readFile(archive)).digest("hex");
   const template = await readFile(join(root, "installer", "workbuddy-install.template.ps1"), "utf8");
   const script = template

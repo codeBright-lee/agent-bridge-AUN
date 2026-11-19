@@ -31,7 +31,7 @@ function Write-InstallStatus {
 try {
     if ($OwnerAid -and $OwnerAid -notmatch '^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)+$') { throw 'Owner AID 格式无效，尚未安装或创建身份。' }
     if (-not (Test-Path -LiteralPath $payloadPath -PathType Leaf)) {
-        throw "找不到安装载荷：$payloadPath。请将 .ps1 与同版本载荷 .tar.gz 放在同一目录。"
+        throw "找不到安装载荷：$payloadPath。请将 .ps1 与同版本载荷 .zip 放在同一目录。"
     }
 
     $actualPayloadSha256 = (Get-FileHash -LiteralPath $payloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -42,9 +42,7 @@ try {
     New-Item -ItemType Directory -Path $localRoot -Force | Out-Null
     Write-InstallStatus "已核验安装载荷：版本 $expectedVersion；源码 $expectedSourceCommit。"
     New-Item -ItemType Directory -Path $temporaryRoot -Force | Out-Null
-    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
-    & $tar '-xzf' $payloadPath '-C' $temporaryRoot
-    if ($LASTEXITCODE -ne 0) { throw "解压安装载荷失败，tar.exe 退出代码：$LASTEXITCODE。" }
+    Expand-Archive -LiteralPath $payloadPath -DestinationPath $temporaryRoot -Force
 
     $node = Join-Path $temporaryRoot 'runtime\node.exe'
     $entry = Join-Path $temporaryRoot 'node\entry.js'

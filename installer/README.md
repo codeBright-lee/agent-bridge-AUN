@@ -22,7 +22,7 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 
 ### WorkBuddy 直接安装脚本
 
-此安装方式生成 `.ps1` 和配套 `.tar.gz`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷后，先停止 Bridge，再将 Node.js 和后台依赖复制到 `%LOCALAPPDATA%\mu-agent-bridge`，保留状态目录、日志和原 MSI 注册的维护入口。Bridge 审批、办公 AI 自动发现与关联继续使用现有 TypeScript 安装流程。脚本应与同版本载荷放在同一目录。
+此安装方式生成 `.ps1` 和配套 `.zip`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷后，先停止 Bridge，再将 Node.js 和后台依赖复制到 `%LOCALAPPDATA%\mu-agent-bridge`，保留状态目录、日志和原 MSI 注册的维护入口。Bridge 审批、办公 AI 自动发现与关联继续使用现有 TypeScript 安装流程。脚本应与同版本载荷放在同一目录。
 
 在 Linux 构建环境可直接从已验收 MSI 提取并生成脚本：
 
@@ -30,7 +30,7 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装维护.msi> --source-commit <本次脚本源码提交> --installer-version <脚本版本> --output-dir <输出目录>
 ```
 
-构建前运行 `npm run build`。该命令需要 `msiextract` 和 `tar`；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。客户机使用 Windows 10/11 x64 自带的 Windows PowerShell 与 `tar.exe`，不需预装 Node.js、npm 或 TypeScript。
+构建前运行 `npm run build`。该命令需要 `msiextract` 和 7-Zip；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。Windows 10/11 客户机使用自带的 Windows PowerShell `Expand-Archive` 解压，不需预装 Node.js、npm、TypeScript 或 7-Zip。
 
 生成后先以 `-Preview` 验证载荷、自带运行环境及自检；它不停止后台或改动正式安装。WorkBuddy 通过以下命令直接执行，终端会逐项显示进度、最终 Bridge AID 和各办公 AI 的结果：
 

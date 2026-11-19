@@ -44,12 +44,12 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     assert.ok(script.includes(`$expectedPayloadSha256 = '${payloadHash}'`));
     assert.ok(script.includes("$installedNode $installedEntry '--launch' 'setup'"));
     assert.ok(script.includes("$expectedSourceCommit = '2222222222222222222222222222222222222222'"));
-    assert.doesNotMatch(script, /msiexec\.exe|Bridge安装维护\.msi|__INSTALLER_|__PAYLOAD_/);
-    const { stdout: entries } = await execute("tar", ["-tzf", result.payload]);
+    assert.doesNotMatch(script, /msiexec\.exe|Bridge安装维护\.msi|tar\.exe|__INSTALLER_|__PAYLOAD_/);
+    const { stdout: entries } = await execute("7z", ["l", "-ba", result.payload]);
     assert.match(entries, /runtime\/node\.exe/);
     assert.match(entries, /node\/entry\.js/);
     assert.match(entries, /node\/console\.js/);
-    const { stdout: bundleText } = await execute("tar", ["-xOzf", result.payload, "./bundle.json"]);
+    const { stdout: bundleText } = await execute("7z", ["x", "-so", result.payload, "bundle.json"]);
     const bundle = JSON.parse(bundleText);
     assert.equal(bundle.sourceCommit, buildArgs[1]);
     assert.equal(bundle.payloadSourceCommit, "dcae52e72d714325a86a3ffc1de894756a784d04");
