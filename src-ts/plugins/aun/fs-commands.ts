@@ -1,18 +1,18 @@
-import { AunFsError, type AunFsRequest } from "./fs";
+import { AunFsError, MAX_AUN_FS_CLI_CAT_BYTES, type AunFsRequest } from "./fs";
 
-export const AUN_FS_USAGE = "用法：mab fs <ls|stat|lstat|cat|cp|mv|rm|mkdir|ln|chmod|setfacl|getfacl|token|find|df|link|mount|approve|reject|umount|unmount> [参数...] [--as <aid>] [--json]";
+export const AUN_FS_USAGE = "用法：mab fs <ls|stat|lstat|cat|cp|mv|rm|mkdir|ln|chmod|setfacl|getfacl|token|find|df|link|mount|approve|reject|umount|unmount> [参数...] [--as <aid>] [--json]\ncat 支持 --authoritative 和 --max-bytes <n>；预算默认及最高 131072 字节，超限不返回截断正文。";
 export const AUN_FS_READ_COMMANDS = new Set(["ls", "stat", "lstat", "cat", "find", "df"]);
 
 export function parseAunFsCommand(argv: string[]): { request: AunFsRequest; asAid?: string } {
   const [command, ...args] = argv;
   const fields: Record<string, string> = {
-    "--as": "asAid", "--page": "page", "--page-size": "pageSize", "--name": "name", "--type": "nodeType", "--size": "size", "--mtime": "mtime",
+    "--as": "asAid", "--page": "page", "--page-size": "pageSize", "--name": "name", "--pattern": "name", "--type": "nodeType", "--node-type": "nodeType", "--size": "size", "--mtime": "mtime",
     "--token": "token", "--expires-at": "expiresAt", "--max-reads": "maxReads", "--allowed-aids": "allowedAids", "--expire-in-seconds": "expireInSeconds",
-    "--source": "source", "--volume": "volumeId", "--source-bucket": "sourceBucket", "--mount-id": "mountId", "--request-id": "requestId", "--allow-roles": "allowRoles", "--max-uses": "maxUses",
+    "--source": "source", "--volume": "volumeId", "--source-bucket": "sourceBucket", "--mount-id": "mountId", "--request-id": "requestId", "--allow-roles": "allowRoles", "--max-uses": "maxUses", "--max-bytes": "maxBytes",
   };
   const flags: Record<string, string> = { "-r": "recursive", "--recursive": "recursive", "-p": "parents", "--parents": "parents", "-L": "followSymlinks", "--follow": "followSymlinks", "--follow-symlinks": "followSymlinks", "--overwrite": "overwrite", "--force": "overwrite", "--authoritative": "authoritative", "--readonly": "readonly", "--require-approval": "requireApproval" };
   const allowed: Record<string, string[]> = {
-    ls: ["page", "token"], stat: ["followSymlinks", "token"], lstat: ["token"], cat: ["authoritative", "token"], cp: ["recursive", "followSymlinks", "overwrite"], mv: ["overwrite"], rm: ["recursive"], mkdir: ["parents"], ln: ["overwrite"],
+    ls: ["page", "pageSize", "token"], stat: ["followSymlinks", "token"], lstat: ["token"], cat: ["authoritative", "token", "maxBytes"], cp: ["recursive", "followSymlinks", "overwrite"], mv: ["overwrite"], rm: ["recursive"], mkdir: ["parents"], ln: ["overwrite"],
     chmod: ["allowRoles"], setfacl: ["expiresAt", "maxUses"], getfacl: [], token: ["token", "expiresAt", "maxReads", "allowedAids"], find: ["name", "nodeType", "size", "mtime", "page", "pageSize", "token"], df: [], link: ["expireInSeconds", "allowedAids"],
     mount: ["source", "volumeId", "sourceBucket", "readonly", "requireApproval", "expiresAt"], approve: ["mountId", "requestId"], reject: ["mountId", "requestId"], umount: [], unmount: [],
   };
@@ -41,7 +41,7 @@ export function parseAunFsCommand(argv: string[]): { request: AunFsRequest; asAi
     if (fields[arg]) {
       value = args[++index];
       if (typeof value !== "string" || !value || value.startsWith("--")) throw new AunFsError("INVALID_REQUEST", `${arg} 需要参数`);
-      if (["page", "pageSize", "expiresAt", "maxReads", "maxUses", "expireInSeconds"].includes(field)) {
+      if (["page", "pageSize", "expiresAt", "maxReads", "maxUses", "expireInSeconds", "maxBytes"].includes(field)) {
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) throw new AunFsError("INVALID_REQUEST", `${arg} 需要正整数`);
         value = Number(value);
       } else if (["allowRoles", "allowedAids"].includes(field)) {
@@ -52,6 +52,11 @@ export function parseAunFsCommand(argv: string[]): { request: AunFsRequest; asAi
     if (field === "asAid") asAid = String(value);
     else Object.assign(request, { [field]: value });
   }
+  if (command === "cat") {
+    request.maxBytes ??= MAX_AUN_FS_CLI_CAT_BYTES;
+    if (request.maxBytes > MAX_AUN_FS_CLI_CAT_BYTES) throw new AunFsError("INVALID_REQUEST", `--max-bytes 必须是 1 到 ${MAX_AUN_FS_CLI_CAT_BYTES} 的整数`);
+  }
+  if (request.authoritative && request.token) throw new AunFsError("INVALID_REQUEST", "--authoritative 不能与 --token 同时使用");
   if (["cp", "mv"].includes(command)) {
     if (positional.length !== 2) throw new AunFsError("INVALID_REQUEST", `${command} 需要来源和目标路径`);
     [request.source, request.destination] = positional;

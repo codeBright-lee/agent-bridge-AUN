@@ -76,7 +76,7 @@ test("FS argv 使用结构化请求并拒绝未知参数", () => {
 });
 
 test("FS argv 保留读取令牌、群角色 ACL 和两种挂载结构", () => {
-  assert.deepEqual(parseAunFsCommand(["cat", `${remote}:/readme.txt`, "--token", "临时授权"]).request, { command: "cat", path: `${remote}:/readme.txt`, token: "临时授权" });
+  assert.deepEqual(parseAunFsCommand(["cat", `${remote}:/readme.txt`, "--token", "临时授权"]).request, { command: "cat", path: `${remote}:/readme.txt`, token: "临时授权", maxBytes: 128 * 1024 });
   assert.deepEqual(parseAunFsCommand(["setfacl", `${remote}:/docs`, "-m", "role:member:r"]).request, { command: "setfacl", path: `${remote}:/docs`, action: "set", granteeAid: "role:member", perms: "r" });
   assert.deepEqual(parseAunFsCommand(["setfacl", `${remote}:/docs`, "-x", "role:admin"]).request, { command: "setfacl", path: `${remote}:/docs`, action: "remove", granteeAid: "role:admin" });
   assert.deepEqual(parseAunFsCommand(["mount", `${local}:/mounts/docs`, "--volume", "vol-one", "--readonly"]).request, { command: "mount", path: `${local}:/mounts/docs`, volumeId: "vol-one", readonly: true });
@@ -203,6 +203,18 @@ test("宿主 AUN reader 保留不存在语义并执行大小与超时上限", as
   });
 });
 
+test("宿主 AUN reader 保留 256 KiB 文本接口，较小预算在读正文前生效", async () => {
+  await fixture(async ({ plugin, state }) => {
+    state.privateRead = "x".repeat(256 * 1024);
+    state.nodeSize = Buffer.byteLength(state.privateRead);
+    const result = await plugin.readAunFile(remote, "/ability/index.json");
+    assert.equal(result.length, 256 * 1024);
+    state.calls.length = 0;
+    await assert.rejects(plugin.readAunFile(remote, "/ability/index.json", { maxBytes: 64 }), /预算|大小/);
+    assert.equal(state.calls.some((call: { method: string }) => call.method === "readBytes"), false);
+  });
+});
+
 test("AUN FS 管理命令拒绝缺少宿主管理身份的请求", async () => {
   await fixture(async ({ command, state }) => {
     state.actor = undefined;
@@ -216,11 +228,11 @@ test("Owner CLI 可获取新签发的令牌且接口不重复序列化大正文"
     const issued = await command(["token", "issue", `${local}:/docs/readme.txt`]);
     assert.equal(issued.body.data.data.token, "owner-only-token");
     assert.deepEqual(state.calls[0], { method: "issueToken", path: "/docs/readme.txt", options: { owner: local, bucket: "default" } });
-    state.privateRead = "x".repeat(220 * 1024);
+    state.privateRead = "x".repeat(100 * 1024);
     state.nodeSize = Buffer.byteLength(state.privateRead);
     const large = await command(["cat", `${remote}:/large.txt`]);
     assert.equal(large.statusCode, 200);
-    assert.equal(large.body.data.text.length, 220 * 1024);
+    assert.equal(large.body.data.text.length, 100 * 1024);
     assert.equal(large.body.message, "AUN FS 操作完成");
   });
 });

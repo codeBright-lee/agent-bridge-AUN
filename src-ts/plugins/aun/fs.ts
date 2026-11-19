@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { AID_PATTERN } from "../../aid-pattern";
 
 const MAX_TEXT_BYTES = 256 * 1024;
+export const MAX_AUN_FS_CLI_CAT_BYTES = 128 * 1024;
 const MAX_BINARY_BYTES = 64 * 1024;
 const MAX_ITEMS = 512;
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096;
@@ -102,6 +103,8 @@ export interface AunFsRequest {
   maxReads?: number;
   allowedAids?: string[];
   expireInSeconds?: number;
+  /** CLI 限制为 128 KiB，内部文件读取可显式使用最多 256 KiB。 */
+  maxBytes?: number;
 }
 export interface AunFsResult {
   command: string;
@@ -112,6 +115,7 @@ export interface AunFsResult {
   text?: string;
   binary?: { size: number; sha256: string };
   data?: unknown;
+  raw?: unknown;
 }
 
 export class AunFsError extends Error {
@@ -166,6 +170,9 @@ function checkRequest(request: AunFsRequest, command: string, backend: AunFsBack
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) throw new AunFsError("INVALID_REQUEST", `FS 参数 ${field} 必须是正整数`);
   }
   if (request.pageSize !== undefined && request.pageSize > MAX_ITEMS) throw new AunFsError("INVALID_REQUEST", "FS pageSize 不能超过 512");
+  if (request.maxBytes !== undefined && (!Number.isSafeInteger(request.maxBytes) || request.maxBytes < 1 || request.maxBytes > MAX_TEXT_BYTES)) throw new AunFsError("INVALID_REQUEST", `FS maxBytes 必须是 1 到 ${MAX_TEXT_BYTES} 的整数`);
+  if (request.maxBytes !== undefined && command !== "cat") throw new AunFsError("INVALID_REQUEST", "FS maxBytes 仅适用于 cat");
+  if (command === "cat" && request.authoritative && request.token !== undefined) throw new AunFsError("INVALID_REQUEST", "authoritative 读取不能与 Storage token 同时使用");
   if (command === "chmod" && backend === "personal" && !["public", "private"].includes(request.visibility ?? "")) throw new AunFsError("INVALID_REQUEST", "chmod 可见性必须是 public 或 private");
   if (command === "setfacl") {
     const grantee = request.granteeAid;
@@ -235,6 +242,9 @@ export async function readAunFsBytes(storage: AunFsStorage, path: string, option
 }
 
 export async function readAuthoritativeAunFsBytes(storage: AunFsStorage, path: string, options: { owner: string; maxBytes: number; token?: string }): Promise<Uint8Array> {
+  if (!AID.test(options.owner) || parseAunFsPath(`${options.owner}:${path}`).path !== path) throw new AunFsError("INVALID_PATH", "authoritative 读取路径无效");
+  if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1 || options.maxBytes > 32 * 1024 * 1024) throw new AunFsError("INVALID_REQUEST", "FS 读取预算无效");
+  if (options.token !== undefined) throw new AunFsError("INVALID_REQUEST", "authoritative 读取不能与 Storage token 同时使用");
   if (!storage.lowlevel?.call) unsupported("当前 AUN SDK 不支持 authoritative 读取");
   const raw = record(await storage.lowlevel.call("storage.get_object", compact({ owner_aid: options.owner, bucket: DEFAULT_BUCKET, object_key: path.slice(1), consistency: "authoritative", token: options.token })));
   if (raw.exists === false || raw.found === false) throw new AunFsError("NOT_FOUND", "AUN FS 对象不存在");
@@ -244,6 +254,7 @@ export async function readAuthoritativeAunFsBytes(storage: AunFsStorage, path: s
   if (typeof content !== "string") throw new AunFsError("INVALID_RESPONSE", "authoritative 读取缺少对象内容");
   if (content.length > Math.ceil(options.maxBytes / 3) * 4 || typeof raw.size_bytes === "number" && raw.size_bytes > options.maxBytes) throw new AunFsError("OUTPUT_LIMIT", "authoritative 读取超过输出预算");
   const data = new Uint8Array(Buffer.from(content, "base64"));
+  if (data.byteLength > options.maxBytes) throw new AunFsError("OUTPUT_LIMIT", "authoritative 读取超过输出预算");
   if (Buffer.from(data).toString("base64") !== content) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取内容编码无效");
   if (!Number.isSafeInteger(raw.size_bytes) || raw.size_bytes !== data.byteLength) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取大小不一致");
   if (typeof raw.sha256 !== "string" || raw.sha256 !== digest(data)) throw new AunFsError("INVALID_RESPONSE", "authoritative 读取哈希不一致");
@@ -256,7 +267,7 @@ async function callPersonal(client: AunFsClient, method: keyof AunFsStorage, par
   return Reflect.apply(fn, storage, [...args, options(parsed, extra)]);
 }
 
-async function readAnonymous(aid: string, path: string): Promise<Uint8Array> {
+async function readAnonymous(aid: string, path: string, maxBytes: number): Promise<Uint8Array> {
   let url = new URL(`https://${aid}`);
   url.pathname = path.split("/").map(segment => encodeURIComponent(segment)).join("/");
   const signal = AbortSignal.timeout(15_000);
@@ -285,7 +296,7 @@ async function readAnonymous(aid: string, path: string): Promise<Uint8Array> {
         const item = await reader.read();
         if (item.done) break;
         size += item.value.byteLength;
-        if (size > MAX_TEXT_BYTES) throw new AunFsError("OUTPUT_LIMIT", "公开 FS 文本输出超过 256 KiB");
+        if (size > maxBytes) throw new AunFsError("OUTPUT_LIMIT", "公开 FS 文本输出超过读取预算");
         chunks.push(item.value);
       }
     } finally { await reader.cancel(); }
@@ -308,18 +319,24 @@ async function executeAunFsRequest(client: AunFsClient, context: AunFsContext, r
   if (parsed.backend === "group" && request.token) unsupported("group.fs 不支持个人 Storage token");
 
   if (command === "cat") {
+    const maxBytes = request.maxBytes ?? MAX_AUN_FS_CLI_CAT_BYTES;
     if (parsed.backend === "group") unsupported("当前 AUN SDK 的 group.fs 不支持直接读取文件");
-    if (context.access === "public") {
-      if (request.authoritative) unsupported("公开 FS 不支持 authoritative 读取");
-      if (request.token) unsupported("匿名公开 FS 读取不支持 Storage token");
-      return bytesResult(command, parsed.backend, target, await readAnonymous(parsed.aid, parsed.path));
+    let data: Uint8Array;
+    try {
+      if (context.access === "public") {
+        if (request.authoritative) unsupported("公开 FS 不支持 authoritative 读取");
+        if (request.token) unsupported("匿名公开 FS 读取不支持 Storage token");
+        data = await readAnonymous(parsed.aid, parsed.path, maxBytes);
+      } else {
+        if (!storage) unsupported("当前 AUN SDK 不支持 Storage 读取");
+        data = request.authoritative
+          ? await readAuthoritativeAunFsBytes(storage, parsed.path, { owner: parsed.aid, maxBytes })
+          : await readAunFsBytes(storage, parsed.path, { owner: parsed.aid, bucket: DEFAULT_BUCKET, token: request.token, maxBytes });
+      }
+    } catch (error) {
+      if (error instanceof AunFsError && error.code === "OUTPUT_LIMIT") throw new AunFsError("FS_CAT_TOO_LARGE", `FS 文件超过 ${maxBytes} 字节的完整读取预算`);
+      throw error;
     }
-    if (request.authoritative) {
-      if (!storage) unsupported("当前 AUN SDK 不支持 Storage 读取");
-      return bytesResult(command, parsed.backend, target, await readAuthoritativeAunFsBytes(storage, parsed.path, { owner: parsed.aid, token: request.token, maxBytes: MAX_TEXT_BYTES }));
-    }
-    if (!storage) unsupported("当前 AUN SDK 不支持 Storage 读取");
-    const data = await readAunFsBytes(storage, parsed.path, { owner: parsed.aid, bucket: DEFAULT_BUCKET, token: request.token, maxBytes: MAX_TEXT_BYTES });
     return bytesResult(command, parsed.backend, target, data);
   }
   if (command === "ls" || command === "stat" || command === "lstat" || command === "find" || command === "df" || command === "getfacl") {
@@ -329,7 +346,7 @@ async function executeAunFsRequest(client: AunFsClient, context: AunFsContext, r
       if (command === "ls") value = await requireMethod(group, "ls")(target, { page: request.page ?? 1, size: request.pageSize ?? MAX_ITEMS });
       else if (command === "stat") value = await requireMethod(group, request.followSymlinks ? "stat" : "lstat")(target);
       else if (command === "lstat") value = await requireMethod(group, "lstat")(target);
-      else if (command === "find") value = await requireMethod(group, "find")(target, { name: request.name, node_type: request.nodeType, size: request.size, mtime: request.mtime, page: request.page ?? 1, page_size: request.pageSize ?? MAX_ITEMS });
+      else if (command === "find") value = await requireMethod(group, "find")(target, { name: request.name, pattern: request.name, type: request.nodeType, size: request.size, mtime: request.mtime, page: request.page ?? 1, page_size: request.pageSize ?? MAX_ITEMS });
       else if (command === "df") value = await requireMethod(group, "df")(target);
       else value = await requireMethod(group, "getAcl")(target);
     } else {
@@ -342,7 +359,7 @@ async function executeAunFsRequest(client: AunFsClient, context: AunFsContext, r
       else value = await callPersonal(client, "listAcl", parsed, [path]);
     }
     if (["ls", "find"].includes(command)) {
-      return { ...result, items: ensureItems(value) };
+      return { ...result, items: ensureItems(value), ...(Array.isArray(value) ? {} : { raw: value }) };
     }
     return { ...result, node: value };
   }
