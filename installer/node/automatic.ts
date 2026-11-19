@@ -15,6 +15,18 @@ class OwnershipError extends Error {}
 export function newAgentAid(id: string): string { return `${id === "workbuddy" ? "wb" + randomInt(10000, 100000) : id === "qwenwork" ? "qw" + randomInt(10000, 100000) : id + "-" + randomUUID().replace(/-/g, "").slice(0, 12)}.agentid.cn`; }
 export class AutomaticSetup {
   constructor(readonly api: Api, readonly context: Paths, readonly log: Journal, readonly ui: Wizard, readonly findExecutable: (id: string, configured?: string) => Promise<string | undefined>) {}
+  private async identities(stage: string): Promise<{ bindings?: Record<string, string> }> {
+    const path = "/api/plugins/aun/identities", started = Date.now();
+    this.log.write(`读取 AUN 身份关联开始：阶段=${stage}；接口=GET ${path}`);
+    try {
+      const result = await this.api.request<{ bindings?: Record<string, string> }>(path);
+      this.log.write(`读取 AUN 身份关联完成：阶段=${stage}；耗时=${Date.now() - started}ms；关联数=${Object.keys(result.bindings ?? {}).length}`);
+      return result;
+    } catch (error) {
+      this.log.write(`读取 AUN 身份关联失败：阶段=${stage}；耗时=${Date.now() - started}ms；错误类型=${error instanceof Error ? error.name : typeof error}`);
+      throw error;
+    }
+  }
   async owner(aid: string, owner: string, timeout = 0): Promise<void> {
     const started = Date.now(); let errors = 0;
     for (;;) {
@@ -34,12 +46,12 @@ export class AutomaticSetup {
     }
   }
   async bind(aid: string, id: string): Promise<void> {
-    const { bindings = {} } = await this.api.request<any>("/api/plugins/aun/identities");
+    const { bindings = {} } = await this.identities(`关联 ${id} 前检查`);
     const existing = Object.keys(bindings).filter(a => bindings[a] === id);
     if (existing.length > 1 || existing.length === 1 && existing[0] !== aid) throw new Error(`客户端 ${id} 已有其它用户关联，保留现状：${existing.join("、")}`);
     if (bindings[aid] && bindings[aid] !== id) throw new Error(`身份 ${aid} 已关联其它客户端，未自动改绑。`);
     if (bindings[aid] !== id) await this.api.request(`/api/plugins/${id}/aid`, "PATCH", { aid });
-    const actual = await this.api.request<any>("/api/plugins/aun/identities");
+    const actual = await this.identities(`关联 ${id} 后核验`);
     if (actual.bindings?.[aid] !== id) throw new Error(`身份 ${aid} 的关联回读不一致。`);
   }
   async initialize(id: string): Promise<void> {
@@ -125,7 +137,7 @@ export class AutomaticSetup {
       report("running", "正在检查已有 AID 关联。");
       try {
         this.log.step = `自动关联 ${id}`;
-        const { bindings = {} } = await this.api.request<any>("/api/plugins/aun/identities");
+        const { bindings = {} } = await this.identities(`自动关联 ${id} 前检查`);
         const existing = Object.keys(bindings).filter(a => bindings[a] === id);
         if (existing.length > 1) throw new Error("客户端已关联多个 AID，未自动改绑。");
         if (existing.length === 1) {

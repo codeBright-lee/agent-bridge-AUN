@@ -172,6 +172,23 @@ test("Node 关联写入前重新回读已有绑定，保留等待期间的用户
   } finally { await f.close(); }
 });
 
+test("Node 安装器记录 AUN 身份接口的阶段和超时类型，不记录错误正文", async () => {
+  const f = await fixture();
+  const api = new class extends FakeApi {
+    async request<T = any>(path: string, method = "GET", body?: any): Promise<T> {
+      if (path === "/api/plugins/aun/identities") throw Object.assign(new Error("sensitive response body"), { name: "TimeoutError" });
+      return super.request<T>(path, method, body);
+    }
+  }();
+  try {
+    await assert.rejects(new AutomaticSetup(api, f.context, f.log, f.ui, async () => undefined).bind("wb12345.agentid.cn", "workbuddy"), /sensitive response body/);
+    const log = await readFile(f.log.file, "utf8");
+    assert.match(log, /读取 AUN 身份关联开始：阶段=关联 workbuddy 前检查；接口=GET \/api\/plugins\/aun\/identities/);
+    assert.match(log, /读取 AUN 身份关联失败：阶段=关联 workbuddy 前检查；耗时=\d+ms；错误类型=TimeoutError/);
+    assert.doesNotMatch(log, /sensitive response body/);
+  } finally { await f.close(); }
+});
+
 test("Node WorkBuddy 需要切换时保留确认，并且重启后不重复启动", async () => {
   const f = await fixture(), api = new FakeApi(); api.workbuddyTransport = "cli";
   try {

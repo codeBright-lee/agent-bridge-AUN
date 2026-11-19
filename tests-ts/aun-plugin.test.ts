@@ -1275,10 +1275,11 @@ test("AUN 插件直接从本地 keystore 连接 AID，不调用 EvolCore CLI", a
 test("AUN 设置页及身份接口由插件注册并随停用注销", async () => {
   const root = await mkdtemp(join(tmpdir(), "aun-management-"));
   const routes = new Map<string, any>();
+  const logs: Array<{ message: string; fields?: Record<string, unknown> }> = [];
   const sdk = { AIDStore: class { list() { return { ok: true, data: { identities: [{ aid: "external.agentid.cn" }] } }; } load(aid: string) { return { ok: true, data: { aid } }; } close() {} }, AUNClient: class { on() { return { unsubscribe() {} }; } async connect() {} async close() {} } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async () => undefined } });
   try {
-    await plugin.activate({ dataDir: root, config: { owner_aid: "owner.agentid.cn", bindings: { "external.agentid.cn": "qwenwork" } }, logger: { info() {}, warn() {}, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
+    await plugin.activate({ dataDir: root, config: { owner_aid: "owner.agentid.cn", bindings: { "external.agentid.cn": "qwenwork" } }, logger: { info(message, fields) { logs.push({ message, fields }); }, warn(message, fields) { logs.push({ message, fields }); }, error() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready", http: {
       register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); return () => routes.delete(`${route.method} ${route.path}`); }, unregister() {},
     } });
     assert.ok(routes.has("GET /abweb/channels/aun"));
@@ -1292,6 +1293,13 @@ test("AUN 设置页及身份接口由插件注册并随停用注销", async () =
     await routes.get("GET /api/plugins/aun/identities")({}, response);
     assert.deepEqual(JSON.parse(response.body).groups.evolcore, ["external.agentid.cn"]);
     assert.deepEqual(JSON.parse(response.body).bindingTimes, {});
+    const identityLogs = logs.filter(({ message }) => message.startsWith("AUN 身份列表"));
+    assert.deepEqual(identityLogs.map(({ message }) => message), ["AUN 身份列表请求开始", "AUN 身份列表阶段开始", "AUN 身份列表阶段完成", "AUN 身份列表请求完成"]);
+    const requestId = identityLogs[0].fields?.requestId;
+    assert.ok(typeof requestId === "string");
+    assert.ok(identityLogs.every(({ fields }) => fields?.requestId === requestId));
+    assert.equal(identityLogs[2].fields?.stage, "本地密钥库枚举");
+    assert.equal(identityLogs[2].fields?.identityCount, 1);
     await routes.get("POST /api/plugins/aun/settings")((async function* () { yield Buffer.from(JSON.stringify({ allow_from: "peer.agentid.cn", aun_path: "" })); })(), response);
     const saved = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
     assert.equal(saved.owner_aid, "owner.agentid.cn");

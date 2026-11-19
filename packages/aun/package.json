@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-aun",
-  "version": "1.0.76-test.20261118.1",
+  "version": "1.0.76-test.20261119.1",
   "description": "mu-agent-daemon 的 AUN 通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

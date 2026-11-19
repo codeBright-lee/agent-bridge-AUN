@@ -77,7 +77,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76-test.20261118.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.76-test.20261119.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -373,15 +373,7 @@ export class AunPlugin implements Plugin {
   };
 
   readonly identity: ChannelIdentity = {
-    list: async () => {
-      const own = new Set([...this.createdAids, ...this.legacyCreatedAids]);
-      const known = new Set([...this.clients.keys(), ...this.listStoreAids()]);
-      return {
-        evolcore: [...known].filter((aid) => !own.has(aid)).sort(),
-        muAgentBridge: [...known].filter((aid) => own.has(aid)).sort(),
-        localMuAgentBridge: [...own].filter((aid) => !known.has(aid)).sort(),
-      };
-    },
+    list: async () => this.listIdentityGroups().groups,
     create: async (aid, owner) => {
       if (!aidPattern.test(aid) || !aidPattern.test(owner)) throw new Error("需要有效的 AID 和 Owner AID");
       if (!this.isBridgeAid(aid) && this.listStoreAids().includes(aid)) throw new Error("EvolCore 来源身份不能由本工程创建或连接，请使用新的 AID");
@@ -1103,17 +1095,51 @@ export class AunPlugin implements Plugin {
     }
   };
 
-  private listStoreAids(): string[] {
-    const result = this.store?.list();
-    if (!result?.ok || !Array.isArray(result.data?.identities)) return [];
-    return [...new Set(result.data.identities.filter((item) => item && typeof item.aid === "string" && aidPattern.test(item.aid)).map((item) => item.aid))].sort();
+  private listStoreAids(requestId?: string): string[] {
+    const started = Date.now();
+    if (requestId) this.context?.logger.info("AUN 身份列表阶段开始", { requestId, stage: "本地密钥库枚举" });
+    try {
+      const result = this.store?.list();
+      const aids = !result?.ok || !Array.isArray(result.data?.identities)
+        ? []
+        : [...new Set(result.data.identities.filter((item) => item && typeof item.aid === "string" && aidPattern.test(item.aid)).map((item) => item.aid))].sort();
+      if (requestId) this.context?.logger.info("AUN 身份列表阶段完成", { requestId, stage: "本地密钥库枚举", elapsedMs: Date.now() - started, identityCount: aids.length, storeAvailable: Boolean(this.store) });
+      return aids;
+    } catch (error) {
+      if (requestId) this.context?.logger.warn("AUN 身份列表阶段失败", { requestId, stage: "本地密钥库枚举", elapsedMs: Date.now() - started, error: safeError(error) });
+      throw error;
+    }
+  }
+
+  private listIdentityGroups(requestId?: string): { groups: { evolcore: string[]; muAgentBridge: string[]; localMuAgentBridge: string[] }; storeAids: string[] } {
+    const storeAids = this.listStoreAids(requestId);
+    const own = new Set([...this.createdAids, ...this.legacyCreatedAids]);
+    const known = new Set([...this.clients.keys(), ...storeAids]);
+    return {
+      groups: {
+        evolcore: [...known].filter((aid) => !own.has(aid)).sort(),
+        muAgentBridge: [...known].filter((aid) => own.has(aid)).sort(),
+        localMuAgentBridge: [...own].filter((aid) => !known.has(aid)).sort(),
+      },
+      storeAids,
+    };
   }
 
   private listIdentities: PluginHttpHandler = async (_request, response) => {
-    const groups = await this.identity.list();
-    const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
-    const localAids = this.listStoreAids().filter((aid) => !connected.has(aid));
-    this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
+    const requestId = randomUUID(), started = Date.now();
+    let stage = "身份聚合";
+    this.context?.logger.info("AUN 身份列表请求开始", { requestId, method: "GET", path: "/api/plugins/aun/identities" });
+    try {
+      const { groups, storeAids } = this.listIdentityGroups(requestId);
+      const connected = new Set([...groups.evolcore, ...groups.muAgentBridge]);
+      const localAids = storeAids.filter((aid) => !connected.has(aid));
+      stage = "响应返回";
+      this.json(response, 200, { groups, localAids, bindings: this.bindings, bindingTimes: this.bindingTimes });
+      this.context?.logger.info("AUN 身份列表请求完成", { requestId, elapsedMs: Date.now() - started, identityCount: storeAids.length, bindingCount: Object.keys(this.bindings).length });
+    } catch (error) {
+      this.context?.logger.warn("AUN 身份列表请求失败", { requestId, stage, elapsedMs: Date.now() - started, error: safeError(error) });
+      throw error;
+    }
   };
 
   private async abilityDefinitions(aid: string): Promise<PluginAbilityDefinition[]> {
