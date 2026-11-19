@@ -56,6 +56,45 @@
     "verified": false,
     "reason": "devproj 由 EvolCore 管理且不安装 mab；本轮未执行外部会话到 WorkBuddy 的真实闭环"
   },
+  "cleanStateRetest": {
+    "ownerReportedAt": "2026-11-19T08:48:14+00:00",
+    "ownerReportedOldSkillsRemoved": true,
+    "externalSkillDirectoriesChecked": false,
+    "bindingCheckedAt": "2026-11-19T08:49:37.837Z",
+    "callerAid": "devproj.agentid.cn",
+    "currentBridgeAid": "bridge246-verify-1116-v2.agentid.cn",
+    "bindingState": "revoked",
+    "revokedAt": 1795077952969,
+    "activeBindingsForDevproj": 0,
+    "onlineHasNewBridgeCommand": false,
+    "startedAt": "2026-11-19T08:51:29.567Z",
+    "completedAt": "2026-11-19T08:51:33.813Z",
+    "candidateTarballUnchanged": true,
+    "isolated": [
+      {
+        "selfAid": "sdk31-246-100932.agentid.cn",
+        "health": "ready",
+        "command": { "exitCode": 2, "code": "DIRECTORY_READ_FAILED", "sdkCode": "EACCES" },
+        "desktopInvocations": 0,
+        "stopped": true
+      },
+      {
+        "selfAid": "209530905.agentid.cn",
+        "health": "ready",
+        "command": { "exitCode": 2, "code": "DIRECTORY_INVALID" },
+        "desktopInvocations": 0,
+        "stopped": true
+      }
+    ],
+    "onlineUnchanged": true,
+    "onlineEntrySha256": "35b43261e705f5b285d18bb68821b3f94f87351c82f19af341dcf35eb2890aad",
+    "onlineManifestSha256": "185d8127a21c54b59e29dc8b4a498b10ccb11ef52b838cfd57421cd63a51fe4b",
+    "cleanupCheckedAt": "2026-11-19T08:52:35.400Z",
+    "isolatedDirectoryRemoved": true,
+    "bindingsRestored": false,
+    "newSkillsInstalled": false,
+    "verdict": "blocked-at-real-owner-directory"
+  },
   "npmPublished": false,
   "verdict": "blocked-at-real-owner-directory"
 }

@@ -36,3 +36,18 @@ mab aun bridge resolve --host 246 --self 209530905.agentid.cn --json
 本轮验证确认候选包能够在没有 EvolCore 的独立环境中加载并提供 `mab aun` 命令；Bridge 到 WorkBuddy 的真实闭环仍被 Owner 名录权限/摘要问题阻断。需先修复或重新生成 Owner Storage 的 `contacts.json` 摘要，再重新执行定向解析和 WorkBuddy 只读调用。
 
 机器可读证据见同名 JSON 文件。
+
+## 解绑并删除旧技能后的复测
+
+Owner 于 16:48 告知：原 Bridge 已解绑，两个桌面 AI 管家 AID 的旧技能已删除。技能删除按 Owner 的说明记录，本轮没有访问这些外部 Agent 的技能目录，也没有恢复旧绑定或登记新技能。
+
+16:49 的 `.246` 只读核对确认，`devproj.agentid.cn` 的最新绑定为 `revoked`，撤销时间为 16:45:52.969；该 Caller 没有 `bound`、`pending` 或 `applying` 记录。当前管理身份为 `bridge246-verify-1116-v2.agentid.cn`，不是方案中作为示例的 `bridge246.agentid.cn`，实际发现不能硬编码示例 AID。线上 AUN 版本仍为 `1.0.76-test.20261118.1`，但其命令清单尚不含新的 `bridge`、`message`、`ability`，不能仅凭版本号认定线上已经部署本轮候选代码。
+
+16:51:29–16:51:33 使用与前次 SHA-256 完全相同的候选 tarball，在新的独立目录重新安装并运行原只读验收脚本：
+
+- 两个隔离实例均为 `ready`，命令路由包含新增的 `bridge`、`message`、`ability`。
+- `sdk31-246-100932.agentid.cn` 仍返回 `DIRECTORY_READ_FAILED/EACCES`，退出码为 2。
+- `209530905.agentid.cn` 仍返回 `DIRECTORY_INVALID`，提示 Owner 名录摘要校验失败，退出码为 2。
+- 桌面调用次数为 0；测试前后的在线绑定、配置修订号、插件入口和清单摘要一致。隔离实例已关闭，16:52 再次核对 `devproj` 的有效绑定数为 0，并删除本轮远端隔离目录。
+
+本次结果说明解绑和旧技能清理未消除名录读取与摘要校验阻断。尚未取得新的 Bridge 路由或外部管家到 WorkBuddy 的闭环，不能把旧绑定或旧技能作为本轮成功证据。后续需核对名录生成方和读取方的摘要契约及真实 Storage 权限，校验通过后再登记当前实际 Bridge 的路由并重新验收。
