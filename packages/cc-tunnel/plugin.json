@@ -1,0 +1,14 @@
+{
+  "id": "cc-tunnel",
+  "version": "1.0.0",
+  "type": "agent",
+  "displayName": "Claude Code 通道",
+  "entry": "dist/src-ts/plugins/cc-tunnel/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json"
+}

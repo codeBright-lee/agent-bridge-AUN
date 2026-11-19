@@ -1,0 +1,40 @@
+{
+  "name": "agent-bridge-cc-tunnel",
+  "version": "1.0.0",
+  "description": "mu-agent-daemon 的 Claude Code 电脑会话只读通道插件。",
+  "keywords": [
+    "mu-agent-bridge-plugin",
+    "mu-agent-bridge-agent",
+    "claude-code",
+    "session-history"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git",
+    "directory": "packages/cc-tunnel"
+  },
+  "main": "dist/src-ts/plugins/cc-tunnel/index.js",
+  "files": [
+    "dist/",
+    "plugin.json",
+    "config.schema.json",
+    "README.md"
+  ],
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.300"
+  },
+  "agentBridge": {
+    "plugin": "./plugin.json",
+    "type": "agent",
+    "requires": {
+      "mu-agent-daemon": ">=1.0.100"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
