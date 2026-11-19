@@ -1,0 +1,61 @@
+{
+  "date": "2026-11-19",
+  "sourceCommit": "f39f5797e6bee39d7c84f5355930aa274fd3a85b",
+  "host": "molian@192.168.31.246",
+  "hostname": "DESKTOP-HANKUMD",
+  "candidate": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.76-test.20261118.1",
+    "tarballSha256": "ccac014c7e9db7bcab93d50014c2835868cc870a7cfb671d2806f87c779b9c73"
+  },
+  "local": {
+    "buildPackages": true,
+    "npmTest": { "tests": 2261, "passed": 2242, "skipped": 19, "failed": 0 },
+    "diffCheck": true
+  },
+  "isolated": {
+    "sdkSlot": "mab-bridge-246-test-20261119",
+    "identities": [
+      {
+        "selfAid": "sdk31-246-100932.agentid.cn",
+        "health": "ready",
+        "desktopInvocations": 0,
+        "command": { "exitCode": 2, "code": "DIRECTORY_READ_FAILED", "sdkCode": "EACCES" }
+      },
+      {
+        "selfAid": "209530905.agentid.cn",
+        "health": "ready",
+        "desktopInvocations": 0,
+        "command": { "exitCode": 2, "code": "DIRECTORY_INVALID" }
+      }
+    ],
+    "ownerDirectory": {
+      "sourceAid": "209530905.agentid.cn",
+      "ownerAid": "lihui7.agentid.cn",
+      "ownership": "consensus",
+      "contacts": 74,
+      "groups": 2,
+      "bytes": 18084,
+      "bytesSha256": "5c43af6570cf57da7b58d9d2631b972fb34f06bf2a928299507d08f58b287a10",
+      "declaredDigest": "a77ed99a8e53a01673ffad5e5707662a1e22e421cebd7e153340e33008d71184",
+      "recomputedDigest": "2655e9a1ffa48d2ebb2e01533cd7ba603e62116beab80921accde42da0104417",
+      "digestMatches": false,
+      "storageWrites": 0
+    }
+  },
+  "onlineAfter": {
+    "daemonHealth": "ok",
+    "daemonPid": 11076,
+    "aunHealth": "ready",
+    "aunVersion": "1.0.76-test.20261118.1",
+    "configRevision": "dc6dbb52c31443ecd7ba2ac913878002f59f0441ae242cba7f7239a7d0f66e64",
+    "isolatedDirectoryRemoved": true,
+    "unchanged": true
+  },
+  "externalDevprojClosure": {
+    "verified": false,
+    "reason": "devproj 由 EvolCore 管理且不安装 mab；本轮未执行外部会话到 WorkBuddy 的真实闭环"
+  },
+  "npmPublished": false,
+  "verdict": "blocked-at-real-owner-directory"
+}
