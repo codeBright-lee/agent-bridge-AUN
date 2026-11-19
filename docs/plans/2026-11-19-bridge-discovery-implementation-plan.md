@@ -152,11 +152,11 @@ git diff --check
 | 二：名录等价 | 对应固定输入的匹配、范围、分页、字段及错误语义一致 | 已完成；提交 `d6200de`、`3340b5b`、`05f5fc1`，本地回归通过 |
 | 三：资料读取 | 任意远端验签名片、相关 FS 和话题差异补齐且回归通过 | 已完成；提交 `8921e88`、`75e8d2b`、`4ef3bf0`，本地回归通过 |
 | 四：本工程调用 | 消息及 Ability CLI 的实际功能、认证、关联、未知状态验证完成 | 已完成；提交 `8faa4a3`、`a7e43a9`、`505b50c`、`9d6e026`、`6e825ee`、`3dc129f`、`0eb136e`，本地回归通过 |
-| 真机 | .246 与外部无 mab 的 devproj 分别完成真实闭环 | 部分完成：`.246` 候选安装/入口/真实 SDK 健康通过；Owner 名录读取被 `EACCES`/`DIRECTORY_INVALID` 阻断，外部 devproj 闭环未验收 |
+| 真机 | .246 与外部无 mab 的 devproj 分别完成真实闭环 | 部分完成：`.246` 候选 `1.0.76-test.20261119.2` 在隔离实例加载成功，Owner 名录读取成功并精确拒绝未登记路由（`BRIDGE_NOT_REGISTERED`）；当前 manager AID 与 Owner 名录目标 AID 归属不同，外部 devproj 闭环未验收 |
 | npm 发布 | 用户实际要求发布且满足全部门槛 | 未执行 |
 
 ### 9.1 2026-11-19 实施复核
 
-阶段一至四的代码已由多 Agent 分工完成并合入 `main`。最终本地验证为 `npm test` 2249 个测试（2230 通过、19 跳过、0 失败），`npm run build:packages` 和 `git diff --check` 均通过。`.246` 仅加载同一提交构建的隔离候选，不替换在线实例；真实 Owner 名录错误和外部 `devproj` 未验收仍是交付边界，详见 `docs/verification/2026-11-19-bridge-discovery.md`。
+阶段一至四的代码已由多 Agent 分工完成并合入 `main`。当前本地验证为 `npm test` 2288 个测试（2264 通过、24 跳过、0 失败），`npm run build:packages` 和 `git diff --check` 均通过。`.246` 已加载提交 `bd2033b` 对应的隔离候选，Owner 名录读取成功但 `bridge246.agentid.cn` 尚未登记 `desktop-bridge` 与 `246` 路由，因此返回 `BRIDGE_NOT_REGISTERED`；线上实例、绑定和桌面调用均未改变。实时共识显示 `.246` 的接收管理 AID `bridge246-verify-1116-v2.agentid.cn` 归属 `bridge246.agentid.cn`，与 `lihui7` 名录中的 `bridge246.agentid.cn` 是不同 AID 层级。外部 `devproj` 闭环仍未验收，详见 `docs/verification/2026-11-19-bridge-discovery.md`。
 
 阶段完成时更新本表和勾选项，并在同一相关提交中记录验证命令及结果。不得把部分阶段完成写成整套功能已交付。
