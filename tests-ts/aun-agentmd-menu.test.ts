@@ -161,6 +161,7 @@ test("mab 动态 CLI 发现名片命令，执行 get/set 并返回远端确认�
   const f = await fixture();
   const plugin = new AunPlugin({ sdk: f.sdk }) as any;
   plugin.context = { managementActor: () => "local" };
+  plugin.store = { downloadAgentMd: async () => ({ ok: true, data: { aid, content: f.content, etag: f.etag, verification: { status: "verified" } } }) };
   plugin.agentMdPort = () => f.port;
   const server = createServer((request, response) => {
     if (request.url === "/api/plugins") {
