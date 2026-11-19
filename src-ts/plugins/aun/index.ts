@@ -23,14 +23,16 @@ import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAcc
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
-import { addOwnerContact, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
-import { AUN_DIRECTORY_USAGE, parseDirectoryCommand, queryOwnerDirectory } from "./directory";
+import { addOwnerContact, BridgeDirectoryError, readOwnerDirectory, updateOwnerBridgeRoute, type OwnerDirectorySyncResult } from "./owner-directory";
+import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
+import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate } from "./bridge-discovery";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
 import { AunMenu } from "./menu";
 import { AgentMdMenu, type AgentMdMenuPort } from "./agentmd-menu";
 import { parseAgentMdCommand } from "./agentmd-command";
+import { readRemoteAgentMd, type RemoteAgentMdStore } from "./agentmd-remote";
 import { parseNaturalProfileCommand } from "./agentmd-natural";
 import { abilityApprovalMenu, AbilityApprovalMenuError } from "./ability-approval-menu";
 import { AunThreadStore } from "./thread-store";
@@ -42,6 +44,8 @@ import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
 import { AunNativeTopics, type NativeTopicsContext } from "./native-topics";
+import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
+import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 
 export interface AunSdk {
   validateAgentMdDocument?: (content: string, options?: { expectedAid?: string; validateOwnership?: boolean }) => { payload: string; frontmatter: Record<string, unknown> };
@@ -50,6 +54,7 @@ export interface AunSdk {
     load(aid: string): { ok: boolean; data?: { aid: unknown }; error?: { message?: string } };
     list(): { ok: boolean; data?: { identities?: Array<{ aid: string }> }; error?: { message?: string } };
     resolve?: AunOwnershipStore["resolve"];
+    downloadAgentMd?: RemoteAgentMdStore["downloadAgentMd"];
     uploadAgentMd?(aid: string, content: string, options?: { sourceGuard?: () => void }): Promise<{ ok: boolean; error?: { code?: string; message?: string } }>;
     close(): void | Promise<void>;
   };
@@ -110,7 +115,7 @@ const aunRootFingerprint = "DD:09:E9:FD:31:6C:42:DC:7D:F3:5C:98:9C:2C:76:3A:A1:8
 const cliCommands = [
   { name: "pair", summary: "授权邀请、解绑或查询上级管家绑定", usage: "mab aun pair create --self <BridgeAID> --caller <上级管家AID> [--json] | list [--self <BridgeAID>] | approve <邀请ID> | reject <邀请ID> | unbind <绑定ID或邀请ID> | revoke <绑定ID> | skill <绑定ID> [--json]" },
   { name: "thread", summary: "管理 AUN 话题、历史与摘要", usage: AUN_THREAD_USAGE },
-  { name: "agentmd", summary: "读取或发布能力介绍与名片", usage: "mab aun agentmd get <aid> | set <aid> <name|description|version|tags|exttype|body> <值> | put <aid> <完整Markdown> [--json]" },
+  { name: "agentmd", summary: "验签读取任意远端名片，或发布本机已连接身份的名片", usage: "mab aun agentmd get <任意远端AID> | set <本机已连接AID> <name|description|version|tags|exttype|body> <值> | put <本机已连接AID> <完整Markdown> [--json]" },
   { name: "status", summary: "查看 AUN 通道状态", usage: "mab aun status" },
   { name: "ownership", summary: "核验本机 Bridge 身份的实时 Owner 审批状态", usage: "mab aun ownership <aid> [--json]" },
   { name: "list", summary: "查看已连接 AID 和 Agent 关联", usage: "mab aun list" },
@@ -122,6 +127,9 @@ const cliCommands = [
   { name: "disable", summary: "禁用 AID：解除关联并停止连接，保留本地密钥", usage: "mab aun disable <aid> [--json]", examples: ["mab aun disable legacy_aid.agentid.cn"] },
   { name: "enable", summary: "解除对 AID 的禁用，允许重新连接", usage: "mab aun enable <aid> [--json]", examples: ["mab aun enable old.agentid.cn"] },
   { name: "directory", summary: "只读查询当前身份的 Owner 名录", usage: AUN_DIRECTORY_USAGE },
+  { name: "bridge", summary: "登记或精确解析 Owner 管理的桌面 Bridge", usage: AUN_BRIDGE_USAGE },
+  { name: "message", summary: "通过本工程 AUN 身份发送或查询已落账消息", usage: AUN_MESSAGE_USAGE },
+  { name: "ability", summary: "发现、核验和调用远端 AUN Ability", usage: AUN_REMOTE_ABILITY_USAGE },
   { name: "repair-owner", summary: "显式修复旧 AID 的同 Owner 归属及名录", usage: "mab aun repair-owner <已连接 AID> --owner <Owner AID> [--json]" },
   { name: "repair-old-aids", summary: "检查并修复已关联桌面 Agent 的旧 AID", usage: "mab aun repair-old-aids [--json]" },
   { name: "fs", summary: "使用当前 AUN 连接访问原生文件系统", usage: AUN_FS_USAGE, examples: ["mab fs stat remote.agentid.cn:/readme.txt --as local.agentid.cn --json", "mab aun fs cat remote.agentid.cn:/readme.txt --as local.agentid.cn"] },
@@ -206,12 +214,15 @@ export class AunPlugin implements Plugin {
     let timer: NodeJS.Timeout | undefined;
     try {
       const result = await Promise.race([
-        this.executeFs({ command: "cat", path: target }, connection.aid, "authorized"),
+        this.executeFs({ command: "cat", path: target, maxBytes }, connection.aid, "authorized"),
         new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new AunFsError("TIMEOUT", "AUN 文件读取超时")), timeoutMs); }),
       ]);
       if (typeof result.text !== "string") throw new AunFsError("INVALID_RESPONSE", "AUN 文件不是 UTF-8 文本");
       if (Buffer.byteLength(result.text) > maxBytes) throw new AunFsError("OUTPUT_LIMIT", "AUN 文件超过读取大小上限");
       return result.text;
+    } catch (error) {
+      if (error instanceof AunFsError && error.code === "FS_CAT_TOO_LARGE") throw new AunFsError("OUTPUT_LIMIT", "AUN 文件超过读取大小上限");
+      throw error;
     } finally { if (timer) clearTimeout(timer); }
   };
 
@@ -266,23 +277,25 @@ export class AunPlugin implements Plugin {
     },
   }, request => this.context?.managementActor?.(request));
 
-  private peerConnection(selfAid: string): { client: InstanceType<AunSdk["AUNClient"]>; store: AunPeerMessagingStore } {
+  private peerConnection(selfAid: string, localCli = false): { client: InstanceType<AunSdk["AUNClient"]>; store: AunPeerMessagingStore; binding?: string; bindingTime?: string } {
     const { client } = this.fsConnection(selfAid);
-    if (this.bindings[selfAid] !== "personal-assistant") throw new Error("AUN 对端消息仅允许当前绑定个人助理的身份发送或查询");
+    if (localCli ? !this.isBridgeAid(selfAid) : this.bindings[selfAid] !== "personal-assistant") throw new Error(localCli
+      ? "AUN 管理命令仅允许本工程创建并连接的身份发送或查询" : "AUN 对端消息仅允许当前绑定个人助理的身份发送或查询");
     if (!this.acceptingMessages || !this.peerMessages) throw new Error("AUN 对端消息账本未就绪，已停止发送或查询");
-    return { client, store: this.peerMessages };
+    return { client, store: this.peerMessages, binding: this.bindings[selfAid], bindingTime: this.bindingTimes[selfAid] };
   }
 
-  readonly aunPeerMessaging: AunPeerMessagingPort = {
+  /** 内部端口保留个人助理绑定要求；CLI 端口只在已认证的管理入口使用。 */
+  private createPeerMessagingPort(localCli = false): AunPeerMessagingPort { return {
     send: async input => {
-      const { client, store } = this.peerConnection(input.selfAid);
+      const { client, store, binding, bindingTime } = this.peerConnection(input.selfAid, localCli);
       const result = await store.send(input, params => client.call("message.send", params));
-      const current = this.peerConnection(input.selfAid);
-      if (current.client !== client || current.store !== store) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
+      const current = this.peerConnection(input.selfAid, localCli);
+      if (current.client !== client || current.store !== store || current.binding !== binding || current.bindingTime !== bindingTime) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
       return result;
     },
     query: async input => {
-      const { client, store } = this.peerConnection(input.selfAid);
+      const { client, store, binding, bindingTime } = this.peerConnection(input.selfAid, localCli);
       const record = await store.query(input);
       if (input.attachmentOutput === true) {
         try {
@@ -302,11 +315,14 @@ export class AunPlugin implements Plugin {
           throw new AgentOperationError("AUN_ABILITY_ATTACHMENT_READ_FAILED", "读取并校验 AUN FS 附件", new Error(reason));
         }
       }
-      const current = this.peerConnection(input.selfAid);
-      if (current.client !== client || current.store !== store) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
+      const current = this.peerConnection(input.selfAid, localCli);
+      if (current.client !== client || current.store !== store || current.binding !== binding || current.bindingTime !== bindingTime) throw new Error("AUN 对端消息身份已改变，旧操作结果已失效");
       return record;
     },
-  };
+  }; }
+
+  readonly aunPeerMessaging: AunPeerMessagingPort = this.createPeerMessagingPort();
+  private readonly cliPeerMessaging: AunPeerMessagingPort = this.createPeerMessagingPort(true);
 
   readonly aunManagement: AunManagement = {
     list: async () => {
@@ -917,7 +933,11 @@ export class AunPlugin implements Plugin {
       if (!card.etag || !Number.isSafeInteger(signedAt) || signedAt < 0) throw new Error("已验证名片缺少有效 ETag 或签名时间");
       const document = parseDocument(card.content!.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)![1], { uniqueKeys: true }).toJS({ maxAliasCount: 0 });
       stage = "写入 Owner 名录";
-      await addOwnerContact(client.storage, event.aid, ownerAid, Date.now(), { name: typeof document.name === "string" ? document.name : undefined, type: verified.type, signedAt, etag: card.etag });
+      const tags = Array.isArray(document.tags) && document.tags.every((tag: unknown) => typeof tag === "string") ? document.tags : undefined;
+      await addOwnerContact(client.storage, event.aid, ownerAid, Date.now(), { name: typeof document.name === "string" ? document.name : undefined, type: verified.type, signedAt, etag: card.etag,
+        description: typeof document.description === "string" ? document.description : undefined,
+        exttype: typeof document.exttype === "string" ? document.exttype : undefined,
+        tags });
       this.context?.logger.info("Owner 名片资料已同步", { ownerAid, aid: event.aid, eventId: event.event_id, etag: card.etag });
     } catch (error) {
       this.context?.logger.warn("Owner 名片资料同步失败，将重试", { ownerAid, aid: event.aid, eventId: event.event_id, stage, error: safeError(error) });
@@ -1605,12 +1625,12 @@ export class AunPlugin implements Plugin {
       }
       const command = input.argv[0];
       const legacyLocalCommand = !this.context?.managementActor && ["directory", "repair-owner", "repair-old-aids"].includes(command) && isLoopback(request.socket?.remoteAddress);
-      if (["pair", "fs", "directory", "repair-owner", "repair-old-aids", "agentmd", "thread", "ownership"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
+      if (["pair", "fs", "directory", "bridge", "message", "ability", "repair-owner", "repair-old-aids", "agentmd", "thread", "ownership"].includes(command) && !this.context?.managementActor?.(request) && !legacyLocalCommand) throw new AunCommandError("AUN 绑定、文件、话题、名片、名录、Bridge、消息、能力及归属命令需要本机或已认证的管理身份", 403, { code: "MANAGEMENT_AUTH_REQUIRED" });
       const result = command === "pair" ? await this.pairCommand(input.argv.slice(1), request, controller.signal) : await this.executeCommand(input.argv, controller.signal);
       const batchFailed = command === "repair-old-aids" && !!result.data && typeof result.data === "object" && Number((result.data as Record<string, unknown>).failed) > 0;
       this.commandResult(response, batchFailed ? 502 : 200, !batchFailed, result.message, result.data);
     } catch (error) {
-      const failure = error instanceof AunCommandError ? error : error instanceof AunThreadError ? new AunCommandError(error.message, 400, { code: error.code }) : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code, ...(error.sdkCode === undefined ? {} : { sdkCode: error.sdkCode }) }) : new AunCommandError(safeError(error), 502);
+      const failure = error instanceof AunCommandError ? error : error instanceof BridgeDirectoryError || error instanceof DirectoryQueryError ? new AunCommandError(error.message, 400, { code: error.code, ...error.details }) : error instanceof AunThreadError ? new AunCommandError(error.message, 400, { code: error.code }) : error instanceof AunFsError ? new AunCommandError(safeError(error), 400, { code: error.code, ...(error.sdkCode === undefined ? {} : { sdkCode: error.sdkCode }) }) : new AunCommandError(safeError(error), 502);
       this.commandResult(response, failure.statusCode, false, failure.message, failure.data);
     } finally { if (typeof response.off === "function") response.off("close", onClose); }
   };
@@ -1643,6 +1663,21 @@ export class AunPlugin implements Plugin {
       if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: cliCommands.find(item => item.name === "agentmd")!.usage };
       const [verb, aid, ...values] = args;
       if (!aidPattern.test(aid ?? "")) throw new AunCommandError("需要有效的目标 AID");
+      if (verb === "get") {
+        if (values.length) throw new AunCommandError("用法：mab aun agentmd get <任意远端AID>", 400, { code: "INVALID_ARGUMENT" });
+        const store = this.store;
+        if (!store) throw new AunCommandError("AUN 身份存储尚未就绪，请先启动 AUN 插件", 409, { code: "AUN_NOT_READY" });
+        try {
+          signal?.throwIfAborted();
+          const data = await readRemoteAgentMd(store, aid);
+          signal?.throwIfAborted();
+          if (this.store !== store) throw new AunCommandError("读取期间 AUN 身份存储已改变，请重新查询", 409, { code: "CONNECTION_CHANGED" });
+          return { message: data.content, data };
+        } catch (error) {
+          if (error instanceof AunCommandError) throw error;
+          throw new AunCommandError(safeError(error), 502, { code: typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "REMOTE_READ_FAILED" });
+        }
+      }
       const port = this.agentMdPort(aid);
       let data: unknown;
       try { data = await this.agentMdMenu.local(aid, verb, values, { ...port, current: () => !signal?.aborted && port.current() }); }
@@ -1650,6 +1685,9 @@ export class AunPlugin implements Plugin {
       return { message: verb === "get" ? String((data as { content: string }).content) : "名片已发布并通过远端读回确认", data };
     }
     if (command === "directory") return this.directoryCommand(args);
+    if (command === "bridge") return this.bridgeCommand(args, signal);
+    if (command === "message") return this.messageCommand(args, signal);
+    if (command === "ability") return this.remoteAbilityCommand(args, signal);
     if (command === "repair-owner") return this.repairOwnerCommand(args);
     if (command === "repair-old-aids") return this.repairOldAidsCommand(args, signal);
     if (command === "fs") {
@@ -1720,6 +1758,47 @@ export class AunPlugin implements Plugin {
     throw new AunCommandError(`AUN 命令参数无效：${command}`);
   }
 
+  private async bridgeCommand(args: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
+    if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_BRIDGE_USAGE };
+    const query = parseBridgeCommand(args);
+    const ownerConnection = this.ownerClients.get(query.selfAid)?.client ?? this.clients.get(query.selfAid)?.client;
+    if (!ownerConnection?.storage) throw new AunFsError("INVALID_REQUEST", "--self 必须选择当前已连接且可写 Owner Storage 的 AID");
+    const guard = () => {
+      signal?.throwIfAborted();
+      if (!this.acceptingMessages || (this.ownerClients.get(query.selfAid)?.client ?? this.clients.get(query.selfAid)?.client) !== ownerConnection) throw new AunFsError("CONNECTION_CHANGED", "Bridge 操作期间 Owner 连接已改变，请重新查询");
+    };
+    guard();
+    if (!this.store) throw new AunFsError("AUN_NOT_READY", "AUN 身份存储尚未就绪，请先启动 AUN 插件");
+    if (query.action === "register" || query.action === "unregister") {
+      const verifyTarget = async () => {
+        guard();
+        let verified;
+        try { verified = await readAunOwnership(this.store!, ownerConnection, query.aid!); }
+        catch (error) { throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", `Bridge 当前归属核验失败：${safeError(error)}`); }
+        if (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== query.selfAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "Bridge 当前归属未确认或不属于 --self Owner");
+        if (query.action === "register") verifyBridgeCandidate(query.aid!, query.selfAid, verified);
+        guard();
+      };
+      const route = await updateOwnerBridgeRoute(ownerConnection.storage, query.aid!, query.selfAid, query.aliases, verifyTarget);
+      return { message: query.action === "register" ? "Bridge 主机路由已登记" : "Bridge 主机路由已撤销", data: { ...route, bridgeAid: query.aid!, action: query.action } };
+    }
+    const selfVerified = await readAunOwnership(this.store, ownerConnection, query.selfAid);
+    const ownerAid = selfVerified.ownership.status === "consensus" ? selfVerified.ownership.owner_aid
+      : ["human", "agent"].includes(selfVerified.type) && ["unbound", "not_applicable"].includes(selfVerified.ownership.status) && !selfVerified.declaredOwner ? query.selfAid : undefined;
+    if (!ownerAid) throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", "本端的 Owner 归属尚未确认");
+    guard();
+    const directory = await readOwnerDirectory(ownerConnection.storage, ownerAid);
+    const entry = resolveBridgeDirectory(directory, ownerAid, query.hostAlias!);
+    let verified;
+    try { verified = await readAunOwnership(this.store, ownerConnection, entry.aid); }
+    catch (error) { throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", `Bridge 当前归属核验失败：${safeError(error)}`); }
+    verifyBridgeCandidate(entry.aid, ownerAid, verified);
+    const latest = await readOwnerDirectory(ownerConnection.storage, ownerAid);
+    if (latest.content_digest !== directory.content_digest) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Owner 名录已变化，请重新解析当前路由");
+    guard();
+    return { message: `Bridge 路由已解析：${entry.aid}`, data: { ...bridgeResolutionData(directory, entry.aid, ownerAid, query.hostAlias!), bridge: entry } };
+  }
+
   private async directoryCommand(args: string[]): Promise<{ message: string; data?: unknown }> {
     if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_DIRECTORY_USAGE };
     const query = parseDirectoryCommand(args);
@@ -1732,7 +1811,70 @@ export class AunPlugin implements Plugin {
       : ["human", "agent"].includes(verified.type) && ["unbound", "not_applicable"].includes(verified.ownership.status) && !verified.declaredOwner ? aid : undefined;
     if (!ownerAid) throw new AunFsError("OWNERSHIP_PENDING", `Owner 归属尚未确认（${verified.ownership.status}），请由合法 Owner 确认或显式执行 mab aun repair-owner`);
     if (!client.storage) throw new AunFsError("UNSUPPORTED", "AUN SDK 未提供名录读取所需的 Storage");
-    return queryOwnerDirectory(await readOwnerDirectory(client.storage, ownerAid), query, aid, ownerAid);
+    if (query.action === "refresh") {
+      const data = await refreshDirectorySnapshot(this.context!.dataDir, aid, () => readOwnerDirectory(client.storage!, ownerAid));
+      return { message: "Owner 名录已拉取并更新本工程快照", data: { selfAid: aid, ownerAid, ...data } };
+    }
+    const local = await readDirectoryLocalState(this.context!.dataDir, aid);
+    return queryOwnerDirectory(await readOwnerDirectory(client.storage, ownerAid), query, aid, ownerAid, local);
+  }
+
+  private cliMessagingContext(selfAid: string, signal?: AbortSignal): { port: AunPeerMessagingPort; guard: () => void } {
+    const context = this.context;
+    const initial = this.peerConnection(selfAid, true);
+    const guard = () => {
+      signal?.throwIfAborted();
+      const current = this.peerConnection(selfAid, true);
+      if (context !== this.context || current.client !== initial.client || current.store !== initial.store
+        || current.binding !== initial.binding || current.bindingTime !== initial.bindingTime) throw new AunCommandError("命令期间 AUN 身份连接或关联已改变", 409, { code: "CONNECTION_CHANGED" });
+    };
+    return { guard, port: {
+      send: async input => { guard(); return this.cliPeerMessaging.send(input); },
+      query: async input => { guard(); return this.cliPeerMessaging.query(input); },
+    } };
+  }
+
+  private async messageCommand(args: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
+    if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0])) return { message: AUN_MESSAGE_USAGE };
+    try {
+      const query = parseMessageCommand(args);
+      const { port } = this.cliMessagingContext(query.selfAid, signal);
+      const data = await executeMessageCommand(query, port);
+      return { message: query.action === "send" ? "消息已落账；业务结果以原请求查询为准" : "已查询原消息请求", data };
+    } catch (error) {
+      if (error instanceof AunCommandError) throw error;
+      const details = error as { code?: unknown; requestId?: unknown; selfAid?: unknown; peerAid?: unknown; status?: unknown };
+      const requestId = typeof details?.requestId === "string" ? details.requestId : undefined;
+      throw new AunCommandError(safeError(error), requestId ? 502 : 400, {
+        code: typeof details?.code === "string" ? details.code : "MESSAGE_REQUEST_FAILED",
+        ...(requestId ? { requestId, selfAid: details.selfAid, peerAid: details.peerAid, status: "unknown", sent: null,
+          next_action: { action: "query", requestId, resend_allowed: false } } : {}),
+      });
+    }
+  }
+
+  private async remoteAbilityCommand(args: string[], signal?: AbortSignal): Promise<{ message: string; data?: unknown }> {
+    if (!args.length || args.length === 1 && ["help", "--help"].includes(args[0]) || args.length === 2 && args[0] === "remote" && ["help", "--help"].includes(args[1])) return { message: AUN_REMOTE_ABILITY_USAGE };
+    try {
+      if (args[0] !== "remote") throw new AunCommandError(AUN_REMOTE_ABILITY_USAGE, 400, { code: "ARGUMENT_INVALID" });
+      const query = parseRemoteAbilityCommand(args);
+      const { aid } = this.fsConnection(query.selfAid);
+      const { port, guard } = this.cliMessagingContext(aid, signal);
+      const service = new AunRemoteAbilityService({ selfAid: aid, dataDir: this.context!.dataDir, peerMessaging: port,
+        readAunFile: async (provider, path, options) => {
+          guard();
+          const result = await this.readAunFile(provider, path, options);
+          guard();
+          return result;
+        } });
+      const result = await service.execute(query, signal);
+      if (!result.ok) throw new AunCommandError(result.message, result.data.sent === false ? 400 : 409, result.data);
+      return { message: result.message, data: result.data };
+    } catch (error) {
+      if (error instanceof AunCommandError) throw error;
+      const details = error as { code?: unknown };
+      throw new AunCommandError(safeError(error), 400, { code: typeof details?.code === "string" ? details.code : "REMOTE_ABILITY_FAILED", sent: false });
+    }
   }
 
   private async repairOwnerCommand(args: string[]): Promise<{ message: string; data: unknown }> {
