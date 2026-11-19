@@ -48,9 +48,9 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-uninstall-exe.ps1 -OutputPath <输出目录>\WorkBuddy-Uninstall.exe
 ```
 
-构建产物是可双击运行的 Windows 图形程序，不需要 WorkBuddy、Node.js 命令行或大模型参与执行。它会核验 `%LOCALAPPDATA%\mu-agent-bridge` 的 `packaging=script` 标记和后台包名，再调用安装目录自带的卸载实现。确认窗口默认保留用户配置、会话和 AID 私钥；可勾选清除 Bridge 创建的办公 Agent 关联、清除本工程用户数据及本工程创建的 AID 私钥，或删除 EXE 同目录下与安装载荷版本相同的 WorkBuddy 安装脚本和载荷 ZIP。卸载日志保留在 `%LOCALAPPDATA%\workbuddy-uninstall.log`。
+构建产物是可双击运行的 Windows 图形程序，不需要 WorkBuddy、Node.js 命令行或大模型参与执行。它会核验 `%LOCALAPPDATA%\mu-agent-bridge` 的 MSI 清单或 `packaging=script` 标记、后台包名及版本，再调用安装目录自带的卸载实现。确认窗口默认保留用户配置、会话和 AID 私钥；可勾选清除 Bridge 创建的办公 Agent 关联、清除本工程用户数据及本工程创建的 AID 私钥，或删除 EXE 同目录下与安装载荷版本相同的 WorkBuddy 安装脚本和载荷 ZIP。卸载日志保留在 `%LOCALAPPDATA%\workbuddy-uninstall.log`。
 
-将生成的 `WorkBuddy-Uninstall.exe` 复制到 WorkBuddy 安装脚本所在目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启 WorkBuddy。
+将生成的 `WorkBuddy-Uninstall.exe` 放在桌面等方便找到的位置。需要同时删除同版本安装脚本和载荷 ZIP 时，再把它们放在 EXE 同一目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启 WorkBuddy。
 
 ## 用户流程与诊断
 

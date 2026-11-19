@@ -16,6 +16,11 @@ internal sealed class BundleInfo
     [DataMember] public string installerVersion { get; set; }
     [DataMember] public string sourceCommit { get; set; }
     [DataMember] public string packaging { get; set; }
+    [DataMember] public string sha256 { get; set; }
+    [DataMember] public string nodeVersion { get; set; }
+    [DataMember] public string nodeArchiveSha256 { get; set; }
+    [DataMember] public string nativeSourceSha256 { get; set; }
+    [DataMember] public string nativeSha256 { get; set; }
 }
 
 [DataContract]
@@ -42,7 +47,12 @@ internal static class WorkBuddyUninstall
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--self-test") return 0;
+        if (args.Length == 1 && args[0] == "--self-test") return RunSelfTest();
+        if (args.Length == 1 && args[0] == "--verify-install")
+        {
+            try { VerifyInstall(); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         form = new Form { Text = "Agent Bridge WorkBuddy 卸载", StartPosition = FormStartPosition.CenterScreen, MinimumSize = new Size(620, 510), Size = new Size(700, 580), Font = new Font("Microsoft YaHei UI", 9F) };
@@ -99,6 +109,73 @@ internal static class WorkBuddyUninstall
         using (var stream = File.OpenRead(path)) return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
     }
 
+    private static void ValidateBundle(BundleInfo bundle, PackageInfo package)
+    {
+        if (bundle == null || package == null ||
+            !Regex.IsMatch(bundle.installerVersion ?? "", @"^\d+\.\d+\.\d+$") ||
+            !Regex.IsMatch(bundle.version ?? "", @"^\d+\.\d+\.\d+$") ||
+            !Regex.IsMatch(bundle.sourceCommit ?? "", @"^[a-fA-F0-9]{40}$") ||
+            package.name != "mu-agent-daemon" ||
+            !Regex.IsMatch(package.version ?? "", @"^\d+\.\d+\.\d+$") ||
+            package.version != bundle.version)
+            throw new InvalidOperationException("安装清单与后台包名、版本或源码提交不匹配。");
+
+        if (bundle.packaging == "script") return;
+        if (!String.IsNullOrEmpty(bundle.packaging))
+            throw new InvalidOperationException("安装清单标记了不支持的载荷类型。");
+
+        // MSI 清单由构建器生成，不带 packaging 字段，但包含这些载荷校验值。
+        if (!Regex.IsMatch(bundle.sha256 ?? "", @"^[a-fA-F0-9]{64}$") ||
+            !Regex.IsMatch(bundle.nodeVersion ?? "", @"^\d+\.\d+\.\d+$") ||
+            !Regex.IsMatch(bundle.nodeArchiveSha256 ?? "", @"^[a-fA-F0-9]{64}$") ||
+            !Regex.IsMatch(bundle.nativeSourceSha256 ?? "", @"^[a-fA-F0-9]{64}$") ||
+            !Regex.IsMatch(bundle.nativeSha256 ?? "", @"^[a-fA-F0-9]{64}$"))
+            throw new InvalidOperationException("安装清单既不是 WorkBuddy 脚本载荷，也不符合 MSI 载荷格式。");
+    }
+
+    private static BundleInfo CreateSelfTestBundle(bool script)
+    {
+        return new BundleInfo
+        {
+            version = "1.0.100",
+            installerVersion = "1.0.104",
+            sourceCommit = new string('a', 40),
+            packaging = script ? "script" : null,
+            sha256 = new string('b', 64),
+            nodeVersion = "22.16.0",
+            nodeArchiveSha256 = new string('c', 64),
+            nativeSourceSha256 = new string('d', 64),
+            nativeSha256 = new string('e', 64)
+        };
+    }
+
+    private static int RunSelfTest()
+    {
+        var package = new PackageInfo { name = "mu-agent-daemon", version = "1.0.100" };
+        ValidateBundle(CreateSelfTestBundle(false), package);
+        ValidateBundle(CreateSelfTestBundle(true), package);
+
+        var unsupported = CreateSelfTestBundle(false);
+        unsupported.packaging = "msi";
+        ExpectInvalidBundle(unsupported, package);
+
+        var mismatched = CreateSelfTestBundle(false);
+        mismatched.version = "1.0.99";
+        ExpectInvalidBundle(mismatched, package);
+
+        var incompleteMsi = CreateSelfTestBundle(false);
+        incompleteMsi.nativeSha256 = "";
+        ExpectInvalidBundle(incompleteMsi, package);
+        return 0;
+    }
+
+    private static void ExpectInvalidBundle(BundleInfo bundle, PackageInfo package)
+    {
+        try { ValidateBundle(bundle, package); }
+        catch (InvalidOperationException) { return; }
+        throw new InvalidOperationException("卸载器自检失败：错误安装清单未被拒绝。");
+    }
+
     private static BundleInfo VerifyInstall()
     {
         if (String.IsNullOrWhiteSpace(Local) || !Path.IsPathRooted(Local)) throw new InvalidOperationException("无法确认当前用户的 LOCALAPPDATA 路径。");
@@ -106,8 +183,7 @@ internal static class WorkBuddyUninstall
         if ((File.GetAttributes(InstallRoot) & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("安装目录是链接或重解析点，已停止清理。");
         var bundle = ReadBundle();
         var package = ReadJson<PackageInfo>(Path.Combine(InstallRoot, "app", "node_modules", "mu-agent-daemon", "package.json"));
-        if (!Regex.IsMatch(bundle.installerVersion ?? "", @"^\d+\.\d+\.\d+$") || bundle.packaging != "script" || package.name != "mu-agent-daemon" || !Regex.IsMatch(package.version ?? "", @"^\d+\.\d+\.\d+$"))
-            throw new InvalidOperationException("安装目录未通过 WorkBuddy 脚本载荷核验，未执行任何清理。");
+        ValidateBundle(bundle, package);
         if (!File.Exists(Path.Combine(InstallRoot, "runtime", "node.exe")) || !File.Exists(Path.Combine(InstallRoot, "node", "entry.js")))
             throw new InvalidOperationException("安装目录缺少卸载所需的运行环境，未删除任何文件。");
         return bundle;
