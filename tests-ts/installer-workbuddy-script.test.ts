@@ -1,42 +1,94 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
+import { ConsoleWizard } from "../installer/node/console";
+import { Journal, paths } from "../installer/node/common";
 
 const execute = promisify(execFile);
 const builder = join(process.cwd(), "scripts", "build-workbuddy-install-script.mjs");
+const buildArgs = ["--source-commit", "2222222222222222222222222222222222222222", "--installer-version", "1.0.106"];
 
-test("WorkBuddy 安装脚本绑定 MSI 版本和摘要，预览不会调用安装程序", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "mab-workbuddy-script-"));
+async function fixture(directory: string): Promise<string> {
+  const root = join(directory, "payload");
+  const packageDirectory = join(root, "app", "node_modules", "mu-agent-daemon");
+  await mkdir(join(root, "runtime"), { recursive: true });
+  await mkdir(join(root, "node"), { recursive: true });
+  await mkdir(packageDirectory, { recursive: true });
+  await writeFile(join(root, "bundle.json"), JSON.stringify({ version: "1.0.100", installerVersion: "1.0.105", sourceCommit: "dcae52e72d714325a86a3ffc1de894756a784d04", nativeSourceSha256: createHash("sha256").update(await readFile("installer/WindowsHost.cpp")).digest("hex"), nativeSha256: createHash("sha256").update("host fixture").digest("hex") }));
+  await writeFile(join(packageDirectory, "package.json"), JSON.stringify({ name: "mu-agent-daemon", version: "1.0.100" }));
+  await writeFile(join(root, "runtime", "node.exe"), "node fixture");
+  await writeFile(join(root, "node", "entry.js"), "entry fixture");
+  await writeFile(join(root, "windows-host.exe"), "host fixture");
+  return root;
+}
+
+test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装器", async () => {
+  assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");
+  const directory = await mkdtemp(join(process.env.TMPDIR, "mab-workbuddy-script-"));
   try {
-    const msi = join(directory, "1.0.105-Bridge安装维护.msi");
-    const output = join(directory, "generated.ps1");
-    const contents = Buffer.from("msi fixture bytes");
-    const sha256 = createHash("sha256").update(contents).digest("hex");
-    await writeFile(msi, contents);
-    await execute(process.execPath, [builder, "--msi", msi, "--output", output]);
-    const script = await readFile(output, "utf8");
+    const payloadRoot = await fixture(directory);
+    const outputDirectory = join(directory, "output");
+    const args = [builder, "--payload", payloadRoot, "--output-dir", outputDirectory, ...buildArgs];
+    const { stdout } = await execute(process.execPath, args);
+    const result = JSON.parse(stdout);
+    const script = await readFile(result.script, "utf8");
+    const payload = await readFile(result.payload);
+    const payloadHash = createHash("sha256").update(payload).digest("hex");
+    assert.equal(result.installerVersion, "1.0.106");
+    assert.ok(result.files >= 10);
     assert.ok(script.startsWith("\uFEFF"));
-    assert.match(script, /\$expectedVersion = '1\.0\.105'/);
-    assert.ok(script.includes(`$expectedSha256 = '${sha256}'`));
-    assert.match(script, /if \(\$Preview\)[\s\S]*?exit 0/);
-    assert.match(script, /Start-Process -FilePath \$msiexec[\s\S]*?-Wait/);
-    assert.doesNotMatch(script, /__MSI_/);
+    assert.ok(script.includes(`$expectedPayloadSha256 = '${payloadHash}'`));
+    assert.ok(script.includes("$installedNode $installedEntry '--launch' 'setup'"));
+    assert.ok(script.includes("$expectedSourceCommit = '2222222222222222222222222222222222222222'"));
+    assert.doesNotMatch(script, /msiexec\.exe|Bridge安装维护\.msi|__INSTALLER_|__PAYLOAD_/);
+    const { stdout: entries } = await execute("tar", ["-tzf", result.payload]);
+    assert.match(entries, /runtime\/node\.exe/);
+    assert.match(entries, /node\/entry\.js/);
+    assert.match(entries, /node\/console\.js/);
+    const { stdout: bundleText } = await execute("tar", ["-xOzf", result.payload, "./bundle.json"]);
+    const bundle = JSON.parse(bundleText);
+    assert.equal(bundle.sourceCommit, buildArgs[1]);
+    assert.equal(bundle.payloadSourceCommit, "dcae52e72d714325a86a3ffc1de894756a784d04");
+    assert.equal(bundle.packaging, "script");
+    await assert.rejects(execute(process.execPath, args), /目标文件已存在/);
+    assert.equal(await readFile(result.script, "utf8"), script);
+    assert.deepEqual(await readFile(result.payload), payload);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-test("WorkBuddy 安装脚本生成器拒绝非本工程命名的 MSI", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "mab-workbuddy-script-invalid-"));
+test("WorkBuddy 直接安装脚本拒绝载荷后台版本不一致", async () => {
+  assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");
+  const directory = await mkdtemp(join(process.env.TMPDIR, "mab-workbuddy-script-invalid-"));
   try {
-    const msi = join(directory, "installer.msi");
-    await writeFile(msi, "msi fixture bytes");
-    await assert.rejects(execute(process.execPath, [builder, "--msi", msi, "--output", join(directory, "out.ps1")]), /MSI 文件名须为/);
+    const payloadRoot = await fixture(directory);
+    await writeFile(join(payloadRoot, "app", "node_modules", "mu-agent-daemon", "package.json"), JSON.stringify({ name: "mu-agent-daemon", version: "1.0.101" }));
+    await assert.rejects(execute(process.execPath, [builder, "--payload", payloadRoot, "--output-dir", join(directory, "output"), ...buildArgs]), /载荷清单、后台包名或版本不匹配/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("WorkBuddy 控制台安装使用指定 Owner，未明确允许时拒绝重启调用方", async () => {
+  assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");
+  const directory = await mkdtemp(join(process.env.TMPDIR, "mab-workbuddy-console-"));
+  try {
+    const log = new Journal(paths(join(directory, "install"), { USERPROFILE: directory, LOCALAPPDATA: directory }));
+    const output: string[] = [];
+    const wizard = new ConsoleWizard(log, "owner.agentid.cn", false, value => output.push(value));
+    assert.equal(await wizard.ask("Owner", "default.agentid.cn"), "owner.agentid.cn");
+    assert.equal(await wizard.ask("重启", "", true), "");
+    wizard.progress({ id: "workbuddy", label: "WorkBuddy", status: "failed", detail: "未允许重启" });
+    assert.equal(JSON.parse(output.at(-1)!).status, "failed");
+    const interactiveRequired = new ConsoleWizard(log, undefined, false, () => {});
+    await assert.rejects(interactiveRequired.ask("Owner", "default.agentid.cn"), /通过 -OwnerAid 指定/);
+    const allowed = new ConsoleWizard(log, "owner.agentid.cn", true, () => {});
+    assert.equal(await allowed.ask("重启", "", true), "yes");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

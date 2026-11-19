@@ -20,15 +20,27 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 
 可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包。全部 npm 依赖在构建机准备，禁止客户安装时临时下载运行依赖。构建器核验辅助程序源码及二进制哈希，并将后台版本、源码提交和运行环境哈希写入 `bundle.json`。同名安装包已存在时停止，不覆盖已交付版本。
 
-### WorkBuddy 启动脚本
+### WorkBuddy 直接安装脚本
 
-如需从 WorkBuddy 执行现有 MSI，可单独生成 PowerShell 启动脚本；此命令只生成 `.ps1`，不会构建或替换 EXE/MSI。脚本固定校验 MSI 文件名中的版本和 SHA-256，需与对应 MSI 放在同一目录。运行后会显示标准 Windows 安装界面，并将详细日志写入 `%LOCALAPPDATA%\mu-agent-bridge`。
+此安装方式生成 `.ps1` 和配套 `.tar.gz`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷后，先停止 Bridge，再将 Node.js 和后台依赖复制到 `%LOCALAPPDATA%\mu-agent-bridge`，保留状态目录、日志和原 MSI 注册的维护入口。Bridge 审批、办公 AI 自动发现与关联继续使用现有 TypeScript 安装流程。脚本应与同版本载荷放在同一目录。
+
+在 Linux 构建环境可直接从已验收 MSI 提取并生成脚本：
 
 ```text
-node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装维护.msi> --output <WorkBuddy安装脚本.ps1>
+node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装维护.msi> --source-commit <本次脚本源码提交> --installer-version <脚本版本> --output-dir <输出目录>
 ```
 
-先用 `-Preview` 只验证 MSI 名称和完整性，不会启动安装。WorkBuddy 可通过 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <脚本路径>` 启动正式安装。脚本等待 Windows Installer 退出并回报退出代码；AID 输入、Bridge 审批和自动关联继续由现有 MSI 向导处理。
+构建前运行 `npm run build`。该命令需要 `msiextract` 和 `tar`；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。客户机使用 Windows 10/11 x64 自带的 Windows PowerShell 与 `tar.exe`，不需预装 Node.js、npm 或 TypeScript。
+
+生成后先以 `-Preview` 验证载荷、自带运行环境及自检；它不停止后台或改动正式安装。WorkBuddy 通过以下命令直接执行，终端会逐项显示进度、最终 Bridge AID 和各办公 AI 的结果：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File <脚本路径> -OwnerAid <自己的Owner-AID>
+```
+
+首次须填写 Owner AID，并在自己的 Owner 端批准 Bridge。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `-AllowWorkbuddyRestart` 时，该项记为失败，其它项目继续。退出代码 `0` 表示完成，`2` 表示后台安装完成但部分办公 AI 关联未完成，`1` 表示安装中断。AI 管家绑定留到以后在 ABWeb 完成。
+
+省略 `-OwnerAid` 或传入 `-Interactive` 则打开浏览器向导。脚本日志位于 `%LOCALAPPDATA%\mu-agent-bridge\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
 
 ## 用户流程与诊断
 

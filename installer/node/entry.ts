@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AutomaticSetup } from "./automatic";
-import { Journal, open, paths, run, verifyPayload } from "./common";
+import { aidPattern, Journal, open, paths, readJson, run, verifyPayload } from "./common";
 import { closeExistingUi, InstallerUi } from "./ui";
 import { WindowsBridge } from "./windows";
+import { ConsoleWizard } from "./console";
 
 async function main(): Promise<void> {
   const context = paths(), log = new Journal(context);
@@ -37,6 +38,33 @@ async function main(): Promise<void> {
       return;
     }
     if (operation === "self-test") { const bundle = await verifyPayload(context); log.write(`自检通过：后台 ${bundle.version}，安装器 ${bundle.installerVersion}，源码 ${bundle.sourceCommit}`); return; }
+    if (operation === "automatic-check") {
+      const ownerIndex = argv.indexOf("--owner");
+      const owner = ownerIndex < 0 ? undefined : argv[ownerIndex + 1];
+      if (!owner || owner.startsWith("--")) throw new Error("首次自动安装请通过 --owner 提供 Owner AID。");
+      const previous = await readJson<any>(join(context.state, "installer-onboarding.json"), undefined);
+      if (previous && (previous.schemaVersion !== 1 || !aidPattern.test(previous.ownerAid ?? "") || !aidPattern.test(previous.bridgeAid ?? "") || !previous.agents || Array.isArray(previous.agents))) throw new Error("自动安装进度文件无效，已保留原文件并停止。");
+      if (previous?.ownerAid && owner !== previous.ownerAid) throw new Error("输入的 Owner 与原安装进度不同，未停止后台或转移归属。");
+      console.log("Owner AID 与已有安装进度核对通过。");
+      return;
+    }
+    if (operation === "automatic") {
+      const ownerIndex = argv.indexOf("--owner");
+      const owner = ownerIndex < 0 ? undefined : argv[ownerIndex + 1];
+      if (ownerIndex >= 0 && (!owner || owner.startsWith("--"))) throw new Error("--owner 后必须提供 Owner AID。");
+      const wizard = new ConsoleWizard(log, owner, argv.includes("--allow-workbuddy-restart"));
+      const previous = await readJson<any>(join(context.state, "installer-onboarding.json"), undefined);
+      if (owner && previous?.ownerAid && owner !== previous.ownerAid) throw new Error("输入的 Owner 与原安装进度不同，未停止后台或转移归属。");
+      if (!owner && !previous) throw new Error("首次自动安装请通过 --owner 提供 Owner AID。");
+      process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有进度保留。")));
+      const worker = new WindowsBridge(context, log, wizard.signal);
+      wizard.status("正在准备后台和登录启动任务。");
+      const api = await worker.install();
+      const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured)).run();
+      console.log(JSON.stringify({ type: "result", completed: result.completed, bridgeAid: result.bridgeAid, agents: result.agents, failures: result.failures, logPath: log.file }));
+      process.exitCode = result.completed ? 0 : 2;
+      return;
+    }
     if (!["setup", "modify"].includes(operation)) throw new Error(`未知维护操作：${operation}`);
     const ui = new InstallerUi(context, log);
     const worker = new WindowsBridge(context, log, ui.signal);
@@ -60,6 +88,7 @@ async function main(): Promise<void> {
     process.send?.({ ok: true });
   } catch (error) {
     const message = log.error(error);
+    if (["automatic", "automatic-check"].includes(operation)) console.error(message);
     process.send?.({ ok: false, error: message });
     if (["setup", "modify"].includes(operation)) await run(context.host, ["error", message]).catch(() => undefined);
     process.exitCode = 1;

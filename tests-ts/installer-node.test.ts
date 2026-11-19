@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createContext, Script } from "node:vm";
@@ -7,6 +8,9 @@ import test from "node:test";
 import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
 import { Api, BridgeApi, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
+import { promisify } from "node:util";
+
+const execute = promisify(execFile);
 
 async function fixture() {
   assert.ok(process.env.TMPDIR, "测试必须使用会话 TMPDIR");
@@ -61,6 +65,19 @@ test("Node 安装器先批准 Bridge，办公 AID 使用 Bridge 为 Owner，重�
     assert.equal(f.questions.length, 1);
     assert.equal(api.calls.some(([path]) => path.includes("restart-desktop")), false);
     await setup.run(); assert.equal(api.created.filter(a => !a[1].startsWith("bridge-")).length, 2);
+  } finally { await f.close(); }
+});
+
+test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", async () => {
+  const f = await fixture();
+  try {
+    const entry = join(process.cwd(), "dist", "installer", "node", "entry.js");
+    const progress = join(f.context.state, "installer-onboarding.json");
+    await saveJson(progress, { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {}, completed: true });
+    const env = { ...process.env, USERPROFILE: f.context.home, LOCALAPPDATA: f.context.local, APPDATA: join(f.root, "Roaming") };
+    await execute(process.execPath, [entry, "automatic-check", "--owner", "owner.agentid.cn"], { env });
+    await assert.rejects(execute(process.execPath, [entry, "automatic-check", "--owner", "other.agentid.cn"], { env }), (error: any) => /输入的 Owner 与原安装进度不同/.test(error.stderr));
+    assert.deepEqual(await readJson<any>(progress), { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {}, completed: true });
   } finally { await f.close(); }
 });
 
