@@ -80,7 +80,7 @@ async function expandArchive(archive, destination) {
   const windows = process.env.SystemRoot ?? process.env.WINDIR ?? "C:\\Windows";
   const powershell = join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const quote = value => `'${value.replaceAll("'", "''")}'`;
-  const command = `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';Expand-Archive -LiteralPath ${quote(archive)} -DestinationPath ${quote(destination)} -Force`;
+  const command = `Add-Type -AssemblyName System.IO.Compression.FileSystem;[System.IO.Compression.ZipFile]::ExtractToDirectory(${quote(archive)},${quote(destination)})`;
   try {
     await execute(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { windowsHide: true, timeout: 300_000, maxBuffer: 8 * 1024 * 1024 });
   } catch (error) {

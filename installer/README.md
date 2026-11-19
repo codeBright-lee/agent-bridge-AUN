@@ -30,7 +30,7 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装维护.msi> --source-commit <本次脚本源码提交> --installer-version <脚本版本> --output-dir <输出目录>
 ```
 
-构建前运行 `npm run build`。该命令需要 `msiextract` 和 7-Zip；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。客户机需在 WorkBuddy 命令环境中提供 Node.js 22.16 或更高版本；无需 npm、TypeScript 或 7-Zip。Windows 自带的 `Expand-Archive` 只用于解压 ZIP。
+构建前运行 `npm run build`。该命令需要 `msiextract` 和 7-Zip；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。客户机需在 WorkBuddy 命令环境中提供 Node.js 22.16 或更高版本；无需 npm、TypeScript 或 7-Zip。脚本通过 Windows 自带的 `System.IO.Compression.ZipFile` 两参数接口解压载荷，以兼容 Windows PowerShell 5.1。
 
 生成后先以 `--preview` 验证载荷和自检；它不停止后台或覆盖安装文件。正式执行时，将下面这段指令直接粘贴到 WorkBuddy 对话中并替换脚本路径与 Owner AID；WorkBuddy 应在本机终端运行该命令，实时显示最终 Bridge AID 和各办公 AI 的关联进度：
 
