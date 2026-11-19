@@ -8,6 +8,7 @@ import test from "node:test";
 import { AutomaticSetup, newAgentAid, SetupStep, Wizard } from "../installer/node/automatic";
 import { Api, BridgeApi, Journal, paths, pause, readJson, saveJson } from "../installer/node/common";
 import { InstallerUi } from "../installer/node/ui";
+import { WindowsBridge } from "../installer/node/windows";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -78,6 +79,42 @@ test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", a
     await execute(process.execPath, [entry, "automatic-check", "--owner", "owner.agentid.cn"], { env });
     await assert.rejects(execute(process.execPath, [entry, "automatic-check", "--owner", "other.agentid.cn"], { env }), (error: any) => /输入的 Owner 与原安装进度不同/.test(error.stderr));
     assert.deepEqual(await readJson<any>(progress), { schemaVersion: 1, ownerAid: "owner.agentid.cn", bridgeAid: "bridge.agentid.cn", agents: {}, completed: true });
+  } finally { await f.close(); }
+});
+
+test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍登记登录任务", async () => {
+  const f = await fixture();
+  try {
+    await mkdir(join(f.context.install, "app", "node_modules", "mu-agent-daemon", "dist", "src-ts"), { recursive: true });
+    await mkdir(join(f.context.install, "runtime"), { recursive: true });
+    await mkdir(join(f.context.install, "node"), { recursive: true });
+    await writeFile(join(f.context.install, "bundle.json"), JSON.stringify({ version: "1.0.100" }));
+    await writeFile(join(f.context.install, "app", "node_modules", "mu-agent-daemon", "package.json"), JSON.stringify({ name: "mu-agent-daemon", version: "1.0.100" }));
+    await writeFile(f.context.node, "node fixture");
+    await writeFile(f.context.host, "host fixture");
+
+    class TestWindowsBridge extends WindowsBridge {
+      taskQueries = 0;
+      registrations = 0;
+      denyTaskQuery = true;
+      async taskXml(): Promise<string | undefined> { this.taskQueries++; if (this.denyTaskQuery) throw new Error("schtasks.exe 被测试策略拦截"); return undefined; }
+      async processes(): Promise<Array<any>> { return []; }
+      async address(): Promise<undefined> { return undefined; }
+      async start(): Promise<BridgeApi> { return {} as BridgeApi; }
+      async registerTask(): Promise<void> { this.registrations++; }
+      async addPath(): Promise<void> {}
+    }
+
+    const bridge = new TestWindowsBridge(f.context, f.log);
+    await bridge.install(false);
+    assert.equal(bridge.taskQueries, 0);
+    assert.equal(bridge.registrations, 0);
+    assert.match(await readFile(f.log.file, "utf8"), /跳过登录启动任务/);
+
+    bridge.denyTaskQuery = false;
+    await bridge.install();
+    assert.equal(bridge.taskQueries, 2);
+    assert.equal(bridge.registrations, 1);
   } finally { await f.close(); }
 });
 

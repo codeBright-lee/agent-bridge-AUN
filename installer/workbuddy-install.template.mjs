@@ -19,14 +19,15 @@ const local = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
 const installRoot = join(local, "mu-agent-bridge");
 const logFile = join(installRoot, "workbuddy-install.log");
 const payloadPath = join(root, payloadName);
-const help = `用法：node "${process.argv[1]}" --owner <Owner-AID> [--preview] [--allow-workbuddy-restart]`;
+const help = `用法：node "${process.argv[1]}" --owner <Owner-AID> [--preview] [--allow-workbuddy-restart] [--no-autostart]\n--no-autostart 跳过 mab 登录启动任务；仅用于旧版已完整卸载或确认系统没有遗留 mab 任务的情况。`;
 
 function options(argv) {
-  const result = { preview: false, allowWorkbuddyRestart: false };
+  const result = { preview: false, allowWorkbuddyRestart: false, noAutostart: false };
   for (let index = 0; index < argv.length; index++) {
     const value = argv[index];
     if (value === "--preview") result.preview = true;
     else if (value === "--allow-workbuddy-restart") result.allowWorkbuddyRestart = true;
+    else if (value === "--no-autostart") result.noAutostart = true;
     else if (value === "--owner") result.ownerAid = argv[++index];
     else if (value === "--help" || value === "-h") result.help = true;
     else throw new Error(`不支持的参数：${value}。\n${help}`);
@@ -131,13 +132,18 @@ async function main() {
     await runCaptured(node, [entry, "automatic-check", "--owner", config.ownerAid], "Owner AID 核对");
     const oldNode = join(installRoot, "runtime", "node.exe");
     const oldEntry = join(installRoot, "node", "entry.js");
-    try {
-      await readFile(oldNode);
-      await readFile(oldEntry);
-      await status("正在停止 Bridge 后台并释放安装文件。");
-      await runCaptured(oldNode, [oldEntry, "stop"], "停止旧后台");
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+    if (config.noAutostart) {
+      await status("正在停止 Bridge 后台；按 --no-autostart 跳过计划任务查询和修改。");
+      await runCaptured(node, [entry, "stop", "--no-autostart"], "停止 Bridge 后台");
+    } else {
+      try {
+        await readFile(oldNode);
+        await readFile(oldEntry);
+        await status("正在停止 Bridge 后台并释放安装文件。");
+        await runCaptured(oldNode, [oldEntry, "stop"], "停止旧后台");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
     }
 
     await status("正在复制已校验的运行环境和后台文件。");
@@ -153,10 +159,11 @@ async function main() {
     await status("正在配置 Bridge 并自动关联办公 AI；下方会逐项显示进度。");
     const automaticArgs = [installedEntry, "automatic", "--owner", config.ownerAid];
     if (config.allowWorkbuddyRestart) automaticArgs.push("--allow-workbuddy-restart");
+    if (config.noAutostart) automaticArgs.push("--no-autostart");
     const code = await runInherited(installedNode, automaticArgs);
     if (code === 2) { await status("安装完成，部分办公 AI 关联未完成；已保留成功项，可重新运行脚本继续。"); return 2; }
     if (code !== 0) throw new Error(`自动关联未完成，Node.js 退出代码：${code}。`);
-    await status("安装与办公 AI 自动关联已完成；以后可在 ABWeb 绑定 AI 管家。");
+    await status(`安装与办公 AI 自动关联已完成；${config.noAutostart ? "未登记登录启动任务" : "Bridge 将在登录后自动启动"}；以后可在 ABWeb 绑定 AI 管家。`);
     return 0;
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);

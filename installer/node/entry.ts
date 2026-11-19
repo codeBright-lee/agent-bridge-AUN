@@ -27,7 +27,7 @@ async function main(): Promise<void> {
       return;
     }
     if (operation === "retire-exe") { await windows.retireLegacy(); return; }
-    if (operation === "stop") { await closeExistingUi(context); await windows.stop(); return; }
+    if (operation === "stop") { await closeExistingUi(context); await windows.stop(false, !argv.includes("--no-autostart")); return; }
     if (operation === "uninstall") { await closeExistingUi(context); await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
     if (operation === "daemon") { await windows.start(); return; }
     if (operation === "cli") {
@@ -58,8 +58,9 @@ async function main(): Promise<void> {
       if (!owner && !previous) throw new Error("首次自动安装请通过 --owner 提供 Owner AID。");
       process.once("SIGINT", () => wizard.controller.abort(new Error("安装已中断，已有进度保留。")));
       const worker = new WindowsBridge(context, log, wizard.signal);
-      wizard.status("正在准备后台和登录启动任务。");
-      const api = await worker.install();
+      const registerAutostart = !argv.includes("--no-autostart");
+      wizard.status(registerAutostart ? "正在准备后台和登录启动任务。" : "正在准备后台；按要求跳过登录启动任务。");
+      const api = await worker.install(registerAutostart);
       const result = await new AutomaticSetup(api, context, log, wizard, (id, configured) => worker.findExecutable(id, configured)).run();
       console.log(JSON.stringify({ type: "result", completed: result.completed, bridgeAid: result.bridgeAid, agents: result.agents, failures: result.failures, logPath: log.file }));
       process.exitCode = result.completed ? 0 : 2;

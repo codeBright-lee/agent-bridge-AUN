@@ -38,7 +38,7 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\1.0.107-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
 ```
 
-首次须提供 Owner AID，并在 Owner 端批准 Bridge。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `--allow-workbuddy-restart` 时，该项记为失败，其它项目继续。退出代码 `0` 表示完成，`2` 表示后台安装完成但部分办公 AI 关联未完成，`1` 表示安装中断。AI 管家绑定留到以后在 ABWeb 完成。
+首次须提供 Owner AID，并在 Owner 端批准 Bridge。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `--allow-workbuddy-restart` 时，该项记为失败，其它项目继续。默认会登记 `mab` 登录启动任务；若 WorkBuddy 安全策略拦截 `schtasks.exe`，可在旧版已完整卸载或确认系统没有遗留 `mab` 任务时添加 `--no-autostart`，跳过计划任务查询、修改和登记。该模式不会清理既有计划任务，Bridge 仅在本次运行期间启动。退出代码 `0` 表示完成，`2` 表示后台安装完成但部分办公 AI 关联未完成，`1` 表示安装中断。AI 管家绑定留到以后在 ABWeb 完成。
 
 脚本日志位于 `%LOCALAPPDATA%\mu-agent-bridge\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
 

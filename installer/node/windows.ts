@@ -69,9 +69,9 @@ export class WindowsBridge {
     await saveJson(join(this.context.user, "paths.json"), { node: this.context.node, cli: this.context.cli });
     this.log.write("mab 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
   }
-  async stop(removeTask = false): Promise<void> {
+  async stop(removeTask = false, inspectTask = true): Promise<void> {
     this.log.step = "停止旧后台";
-    const task = await this.taskXml(); if (task) this.assertTask(task);
+    const task = inspectTask ? await this.taskXml() : undefined; if (task) this.assertTask(task);
     const processes = await this.processes();
     const address = await this.address();
     if (address) {
@@ -112,15 +112,16 @@ export class WindowsBridge {
     }
     throw new Error(`后台在 180 秒内未就绪，具体插件异常见：${output}`);
   }
-  async install(): Promise<BridgeApi> {
+  async install(registerAutostart = true): Promise<BridgeApi> {
     await verifyPayload(this.context);
-    const previousTask = await this.taskXml(); if (previousTask) this.assertTask(previousTask);
+    const previousTask = registerAutostart ? await this.taskXml() : undefined; if (previousTask) this.assertTask(previousTask);
     const pathsFile = join(this.context.user, "paths.json");
     const previousPaths = existsSync(pathsFile) ? await readFile(pathsFile) : undefined;
-    await this.stop();
+    await this.stop(false, registerAutostart);
     try {
       const api = await this.start();
-      await this.registerTask();
+      if (registerAutostart) await this.registerTask();
+      else this.log.write("已按 --no-autostart 跳过登录启动任务；后台仅在本次运行期间启动。");
       const prefix = join(process.env.APPDATA ?? join(this.context.home, "AppData", "Roaming"), "npm");
       await mkdir(prefix, { recursive: true });
       for (const name of ["mab.cmd", "agent-bridge.cmd"]) {
@@ -128,10 +129,10 @@ export class WindowsBridge {
         if (existsSync(file) && !/mu-agent-(?:bridge|daemon)[\\/]dist[\\/]src-ts[\\/]cli\.js|mu-agent-bridge-msi/.test(await readFile(file, "utf8"))) throw new Error(`命令入口不属于本工程，未覆盖：${file}`);
         await writeFile(file, `@echo off\r\n:: mu-agent-bridge-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
       }
-      await run(this.context.host, ["path-add", prefix]);
+      await this.addPath(prefix);
       return api;
     } catch (error) {
-      await this.stop().catch(failure => this.log.error(failure));
+      await this.stop(false, registerAutostart).catch(failure => this.log.error(failure));
       if (previousPaths) await writeFile(pathsFile, previousPaths); else await rm(pathsFile, { force: true });
       if (previousTask) {
         const backup = join(this.context.temp, `mab-restore-${randomUUID()}.xml`);
@@ -142,6 +143,7 @@ export class WindowsBridge {
       throw error;
     }
   }
+  async addPath(prefix: string): Promise<void> { await run(this.context.host, ["path-add", prefix]); }
   private async packages(): Promise<string[]> {
     const roots = new Set([join(process.env.APPDATA ?? "", "npm", "node_modules")]);
     const known = await readJson<any>(join(this.context.user, "paths.json"), {});
