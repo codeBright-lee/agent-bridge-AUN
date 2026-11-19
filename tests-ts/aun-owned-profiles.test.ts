@@ -41,6 +41,20 @@ function directoryStorage() {
   };
 }
 
+test("名片资料刷新同步用途字段，缺失用途时清理旧投影", async () => {
+  const f = directoryStorage();
+  await addOwnerContact(f.storage, aid, owner);
+  const profile = { name: "工作助手", type: "agent", signedAt: 1793894400, etag: '"v1"', description: "代码阅读", exttype: "desktop-bridge", tags: ["代码", "246"] };
+  await addOwnerContact(f.storage, aid, owner, Date.now(), profile);
+  assert.equal(f.snapshot().entries[0].description, profile.description);
+  assert.equal(f.snapshot().entries[0].exttype, profile.exttype);
+  assert.deepEqual(f.snapshot().entries[0].tags, profile.tags);
+  await addOwnerContact(f.storage, aid, owner, Date.now(), { name: profile.name, type: profile.type, signedAt: 1793894401, etag: '"v2"' });
+  assert.equal("description" in f.snapshot().entries[0], false);
+  assert.equal("exttype" in f.snapshot().entries[0], false);
+  assert.equal("tags" in f.snapshot().entries[0], false);
+});
+
 test("名片资料刷新保留名称、备注及权限，重复 ETag 不写入", async () => {
   const f = directoryStorage();
   await addOwnerContact(f.storage, aid, owner);
@@ -60,13 +74,14 @@ test("名片资料刷新保留名称、备注及权限，重复 ETag 不写入",
 test("名片更新不覆盖手工备注和拒绝权限，不复活屏蔽联系人", async () => {
   const f = directoryStorage();
   await addOwnerContact(f.storage, aid, owner);
-  f.change(value => Object.assign(value.entries[0], { name: "我的助手", remark: "手工备注", allow_pa_use: false, extra: "保留" }));
+  f.change(value => Object.assign(value.entries[0], { name: "我的助手", remark: "手工备注", allow_pa_use: false, extra: "保留", bridge_route: { host_aliases: ["246"], custom_route_note: "保留" } }));
   const profile = { name: "公开名片名称", type: "agent", signedAt: 1793894400, etag: '"v1"' };
   await addOwnerContact(f.storage, aid, owner, Date.now(), profile);
   assert.equal(f.snapshot().entries[0].name, "我的助手");
   assert.equal(f.snapshot().entries[0].remark, "手工备注");
   assert.equal(f.snapshot().entries[0].allow_pa_use, false);
   assert.equal(f.snapshot().entries[0].extra, "保留");
+  assert.deepEqual(f.snapshot().entries[0].bridge_route, { host_aliases: ["246"], custom_route_note: "保留" });
   f.change(value => { value.entries = []; value.total = 0; value.blocked_aids = [{ target_type: "aid", target_id: aid }]; });
   const before = f.writes();
   await addOwnerContact(f.storage, aid, owner, Date.now(), profile);
@@ -137,7 +152,7 @@ test("Owner 专用连接在 connect 前订阅且不接管聊天，关闭清理�
       list() { return { ok: true, data: { identities: [{ aid: owner }] } }; }
       load(target: string) { return { ok: target === owner, data: { aid: target } }; }
       async resolve(target: string) { return { ok: true, data: {
-        agent_md: { aid: target, content: `---\naid: ${target}\ntype: agent\nname: 新名称\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${target}\n---\n`, etag: event.etag, signature: { timestamp: 1793894400 }, verification: { status: "verified" } },
+        agent_md: { aid: target, content: `---\naid: ${target}\ntype: agent\nname: 新名称\ndescription: 桌面任务桥接\nexttype: desktop-bridge\ntags: [桌面, "246"]\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${target}\n---\n`, etag: event.etag, signature: { timestamp: 1793894400 }, verification: { status: "verified" } },
         ownership: { status: "consensus", sub_aid: target, owner_aid: currentOwner, cached: false },
       } }; }
       close() {}
@@ -159,6 +174,9 @@ test("Owner 专用连接在 connect 前订阅且不接管聊天，关闭清理�
     assert.equal(handlers.has("message.received"), false);
     await handlers.get("owned_agentmd.changed")!(event);
     assert.equal(f.snapshot().entries[0].agent_md_etag, event.etag);
+    assert.equal(f.snapshot().entries[0].description, "桌面任务桥接");
+    assert.equal(f.snapshot().entries[0].exttype, "desktop-bridge");
+    assert.deepEqual(f.snapshot().entries[0].tags, ["桌面", "246"]);
     assert.deepEqual((await plugin.health()).details?.aids, []);
     assert.deepEqual((await plugin.health()).details?.ownerWatchAids, [owner]);
     const before = f.writes();
