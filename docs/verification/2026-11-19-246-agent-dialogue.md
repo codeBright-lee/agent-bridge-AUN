@@ -39,6 +39,10 @@ sha512-M9aNNhbMj3Ye+lLAyWOk6pR6wslCOvUz6G8QB06K91ZgZJ6WbYPPTKGIkkQCeorK4HU4JjUvj
 
 最小兼容修复只扩展输入框选择器，保留旧标记、唯一可见编辑器检查和原生任务身份校验。新增回归先在旧实现中因等待输入框超时失败；修复后相关专项 26 项通过。候选版本为 `1.0.40-test.20261119.1`，仅供 `.246` 验证，不发布 npm。
 
+源码提交 `bf1ad98` 对应的候选已上传至 `.246` 临时目录，并在 `%TEMP%\mab-qwen-isolated-bf1ad98` 实际安装、加载；未替换在线 `1.0.39`。远程 SHA512 与下方记录相同，包、插件清单、运行时版本均为 `1.0.40-test.20261119.1`。
+
+14:54 的候选只读验收确认：现有 `9228` CDP 连接正常，新输入框就绪；`auth.getLocalIdentityStatus` 返回 `active`，随后读取当前任务的 `chats.get` 返回 `IDENTITY_OWNER_MISMATCH`。这将故障进一步定位到原生任务所属身份与当前身份不符，而不是 CDP 断线或输入框仍未识别。测试消息尚未提交；没有绕过原生身份校验、改写任务归属或自动切换账号。需要用户在桌面确认当前账号及可访问任务后继续验收。
+
 本轮完整 `npm test`（包含 `build:packages`）为 2261 项，2243 通过、18 项 Windows 专项在 Linux 跳过、0 失败。包内文件仅包含 `dist/`、包清单、插件清单、配置 schema 和 README；本机隔离安装、入口加载及包/清单/运行时版本一致性检查通过。候选 tarball 完整性为：
 
 ```text
@@ -51,3 +55,16 @@ sha512-kk1FI8+HPXEz/8v9pgXh747IfGaqYla3DxjTEO7dZvzSETklTc07O9q3g5HKF4DGt5HAzZFBP
 - DSH Chrome `9232` 无监听；Windows 尚无自动启动 Chrome 实现，不能当作 AUN 路由中断。未为本次检查擅自扩展支持平台或关闭用户浏览器。
 - 本轮未发布 npm，未升级其它主机，没有修改 EvolCore 或 ACP-APP。
 - 当前不是全部验收通过；WorkBuddy 挂起、千问授权和 ZCode 模型配置需要分别处理后，再以真实加密校验码回包验收。
+
+## 最后核对与后续条件
+
+14:54 再次只读检查，WorkBuddy PID `9504` 仍为 56/56 线程挂起，`64271` HTTP 超时；ZCode `9231` 能响应，但工作区依然 `inert`，并显示没有可用模型及团队套餐未分配；DSH Chrome `9232` 仍为 `ECONNREFUSED`。没有将这些插件的 `ready` 记录计为通信成功。
+
+后续顺序：
+
+1. 确认 WorkBuddy 是否由用户主动挂起；恢复现有进程后，用会话准备恢复候选完成真实 Peer 往返。不默认关闭或重启桌面。
+2. 千问确认原生任务访问权限，并由 Owner 批准已有 `devproj` 聊天申请；候选通过原生身份检查后，再进行在线测试升级和真实 Peer 往返。
+3. ZCode 由用户配置可用模型、处理或保留草稿后，再进行隔离会话验收。
+4. DSH Chrome 当前为 Linux 专用插件；此 Windows 绑定不能以反复重启桌面的方式修复，需使用受支持的 Linux Provider 或另行实现 Windows 适配。
+
+WorkBuddy 与千问候选均已完成远程隔离包加载，但尚未完成对应的真实对话闭环；按发布门槛停止在线替换及 npm 发布。上述检查不影响此前已经收到正确回包的 Hermes、PA246 和管理 AID。
