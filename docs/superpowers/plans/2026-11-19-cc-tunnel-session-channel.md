@@ -24,7 +24,7 @@ Worktree：`.worktrees/cc-tunnel-session-channel`
 
 每个阶段完成后先运行该阶段专项测试、必要构建和 `git diff --check`，再只提交本阶段相关文件。提交说明使用中文。提交后的下一阶段从前一提交继续；不得将多阶段改动攒成一个提交。
 
-当前分支进度：阶段 0 至 3 已完成并分别提交；阶段 4 正在补齐说明与完整包验收；阶段 5 尚未开始。
+当前分支进度：阶段 0 至 4 已完成并分别提交；阶段 5 待 `.246` 真实 Claude、AUN 与 Android 闭环验收。
 
 ### 0. 计划基线
 
@@ -62,7 +62,7 @@ Worktree：`.worktrees/cc-tunnel-session-channel`
 ### 4. 安装包与本地集成验收
 
 - 完善中文使用说明、配置迁移/默认值、插件清单及包构建产物；不加入未完成的原终端注入能力。
-- 验证：所有相关专项测试、`npm run build:packages`、`npm test`、包 dry-run 与隔离安装/加载、`git diff --check`。若耗时测试未通过，不进入部署。
+- 验证：所有相关专项测试、`npm run build:packages`、`npm test`（2274 通过、24 跳过、0 失败）、包 dry-run 与隔离安装/加载、`git diff --check` 均已通过；未进入部署。
 - 提交：`完善 cc-tunnel 安装与配置说明`。
 
 ### 5. `.246` 真实闭环与发布准备
