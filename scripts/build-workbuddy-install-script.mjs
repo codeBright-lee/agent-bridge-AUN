@@ -74,7 +74,7 @@ try {
   const outputDirectory = resolve(options["output-dir"] ?? join(root, "dist", "installer"));
   const version = bundle.installerVersion;
   archive = join(outputDirectory, `${version}-WorkBuddy-Payload.zip`);
-  scriptFile = join(outputDirectory, `${version}-WorkBuddy-Install.ps1`);
+  scriptFile = join(outputDirectory, `${version}-WorkBuddy-Install.mjs`);
   if (existsSync(archive) || existsSync(scriptFile)) throw new Error(`目标文件已存在，不覆盖：${archive} 或 ${scriptFile}`);
   await mkdir(outputDirectory, { recursive: true });
   const archiveWork = join(temporary, "WorkBuddy-Payload.zip");
@@ -83,7 +83,7 @@ try {
   await copyFile(archiveWork, archive, constants.COPYFILE_EXCL);
   archiveCreated = true;
   const payloadSha256 = createHash("sha256").update(await readFile(archive)).digest("hex");
-  const template = await readFile(join(root, "installer", "workbuddy-install.template.ps1"), "utf8");
+  const template = await readFile(join(root, "installer", "workbuddy-install.template.mjs"), "utf8");
   const script = template
     .replaceAll("__INSTALLER_VERSION__", version)
     .replaceAll("__SOURCE_COMMIT__", bundle.sourceCommit)

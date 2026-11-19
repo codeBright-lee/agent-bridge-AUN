@@ -10,7 +10,7 @@ import test from "node:test";
 const execute = promisify(execFile);
 const digest = (contents: Buffer | string) => createHash("sha256").update(contents).digest("hex");
 
-test("Windows PowerShell 脚本在空 PATH 验证、部署及回传部分失败，预览不启动业务入口", { skip: process.platform !== "win32" }, async () => {
+test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部分失败", { skip: process.platform !== "win32" }, async () => {
   assert.ok(process.env.TMPDIR);
   const directory = await mkdtemp(join(process.env.TMPDIR, "workbuddy-script-real-"));
   try {
@@ -34,34 +34,33 @@ test("Windows PowerShell 脚本在空 PATH 验证、部署及回传部分失败�
     const powershell = join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
     const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
     await execute(powershell, ["-NoProfile", "-Command", `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory(${literal(payload)}, ${literal(archive)}, [System.IO.Compression.CompressionLevel]::Optimal, $false)`]);
-    const template = await readFile(join("installer", "workbuddy-install.template.ps1"), "utf8");
+    const template = await readFile(join("installer", "workbuddy-install.template.mjs"), "utf8");
     const hash = digest(await readFile(archive));
-    const script = join(directory, "中文 安装脚本.ps1");
+    const script = join(directory, "中文 安装脚本.mjs");
     await writeFile(script, template.replaceAll("__INSTALLER_VERSION__", "1.0.106").replaceAll("__SOURCE_COMMIT__", sourceCommit).replaceAll("__PAYLOAD_SHA256__", hash).replaceAll("__PAYLOAD_NAME__", "1.0.106-WorkBuddy-Payload.zip"));
     const local = join(directory, "Local"), trace = join(directory, "trace.jsonl");
     const environment = { ...process.env, PATH: "", LOCALAPPDATA: local, USERPROFILE: directory, APPDATA: join(directory, "Roaming"), MAB_SCRIPT_TRACE: trace, TMPDIR: directory };
-    const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
-    const preview = await execute(powershell, [...args, "-Preview"], { env: environment });
+    const preview = await execute(process.execPath, [script, "--preview"], { env: environment });
     assert.match(preview.stdout, /预览验证通过/);
     assert.equal(existsSync(join(local, "mu-agent-bridge", "runtime", "node.exe")), false);
     assert.deepEqual((await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [["self-test"]]);
-    await execute(powershell, [...args, "-OwnerAid", "owner.agentid.cn"], { env: environment });
+    await execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: environment });
     const calls = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(calls.at(-1), ["automatic", "--owner", "owner.agentid.cn"]);
     const installed = join(local, "mu-agent-bridge");
     assert.ok(existsSync(join(installed, "runtime", "node.exe")));
     assert.equal(await readFile(join(installed, chinesePath), "utf8"), "校验中文文件名与内容");
-    await assert.rejects(execute(powershell, [...args, "-OwnerAid", "owner.agentid.cn"], { env: { ...environment, MAB_SCRIPT_RESULT: "2" } }), (error: any) => error.code === 2 && /部分办公 AI 关联未完成/.test(error.stdout));
+    await assert.rejects(execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: { ...environment, MAB_SCRIPT_RESULT: "2" } }), (error: any) => error.code === 2 && /部分办公 AI 关联未完成/.test(error.stdout));
     const packageFile = join(installed, "app", "node_modules", "mu-agent-daemon", "package.json");
     await writeFile(packageFile, "需要重新安装的文件");
     const preserved = join(installed, "personal-fixture.json");
     await writeFile(preserved, "保留的用户文件");
     const before = await readFile(trace, "utf8");
-    await assert.rejects(execute(powershell, [...args, "-OwnerAid", "owner.agentid.cn"], { env: { ...environment, MAB_SCRIPT_STOP_RESULT: "5" } }), /停止旧后台失败/);
+    await assert.rejects(execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: { ...environment, MAB_SCRIPT_STOP_RESULT: "5" } }), (error: any) => /停止旧后台失败/.test(error.stderr));
     assert.equal(await readFile(packageFile, "utf8"), "需要重新安装的文件");
     const after = (await readFile(trace, "utf8")).slice(before.length).trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(after, [["self-test"], ["automatic-check", "--owner", "owner.agentid.cn"], ["stop"]]);
-    await execute(powershell, [...args, "-OwnerAid", "owner.agentid.cn"], { env: environment });
+    await execute(process.execPath, [script, "--owner", "owner.agentid.cn"], { env: environment });
     assert.equal(JSON.parse(await readFile(packageFile, "utf8")).name, "mu-agent-daemon");
     assert.equal(await readFile(preserved, "utf8"), "保留的用户文件");
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }

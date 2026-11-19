@@ -20,9 +20,9 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 
 可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包。全部 npm 依赖在构建机准备，禁止客户安装时临时下载运行依赖。构建器核验辅助程序源码及二进制哈希，并将后台版本、源码提交和运行环境哈希写入 `bundle.json`。同名安装包已存在时停止，不覆盖已交付版本。
 
-### WorkBuddy 直接安装脚本
+### WorkBuddy 对话安装脚本
 
-此安装方式生成 `.ps1` 和配套 `.zip`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷后，先停止 Bridge，再将 Node.js 和后台依赖复制到 `%LOCALAPPDATA%\mu-agent-bridge`，保留状态目录、日志和原 MSI 注册的维护入口。Bridge 审批、办公 AI 自动发现与关联继续使用现有 TypeScript 安装流程。脚本应与同版本载荷放在同一目录。
+此安装方式生成可由 WorkBuddy 的 Node.js 直接运行的 `.mjs` 和配套 `.zip`，不会生成 EXE 或 MSI，也不会调用 `msiexec`。脚本校验完整载荷和 Owner 进度后，停止 Bridge、复制后台运行文件，再运行现有 TypeScript 自动配置流程；状态目录、AID、关联、日志和原 MSI 维护入口保留。脚本与载荷必须放在同一目录。
 
 在 Linux 构建环境可直接从已验收 MSI 提取并生成脚本：
 
@@ -30,17 +30,17 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装维护.msi> --source-commit <本次脚本源码提交> --installer-version <脚本版本> --output-dir <输出目录>
 ```
 
-构建前运行 `npm run build`。该命令需要 `msiextract` 和 7-Zip；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。Windows 10/11 客户机使用自带的 Windows PowerShell `Expand-Archive` 解压，不需预装 Node.js、npm、TypeScript 或 7-Zip。
+构建前运行 `npm run build`。该命令需要 `msiextract` 和 7-Zip；如载荷已提取，可改用 `--payload <载荷根目录>`。生成器校验辅助程序源码、后台包名和版本，换入本次编译的安装器并记录独立脚本版本。客户机需在 WorkBuddy 命令环境中提供 Node.js 22.16 或更高版本；无需 npm、TypeScript 或 7-Zip。Windows 自带的 `Expand-Archive` 只用于解压 ZIP。
 
-生成后先以 `-Preview` 验证载荷、自带运行环境及自检；它不停止后台或改动正式安装。WorkBuddy 通过以下命令直接执行，终端会逐项显示进度、最终 Bridge AID 和各办公 AI 的结果：
+生成后先以 `--preview` 验证载荷和自检；它不停止后台或覆盖安装文件。正式执行时，将下面这段指令直接粘贴到 WorkBuddy 对话中并替换脚本路径与 Owner AID；WorkBuddy 应在本机终端运行该命令，实时显示最终 Bridge AID 和各办公 AI 的关联进度：
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File <脚本路径> -OwnerAid <自己的Owner-AID>
+```text
+请在本机使用 Node.js 运行这个 Agent Bridge 安装脚本，Owner AID 是 <自己的Owner-AID>。运行命令：node "<桌面路径>\\1.0.107-WorkBuddy-Install.mjs" --owner <自己的Owner-AID>。保留已有 AID 与办公 Agent 关联；不要自动重启或关闭 WorkBuddy。等待 Bridge 获得 Owner 批准后，继续自动查找并关联办公 AI。完成后汇报 Bridge AID、各办公 AI 结果和日志路径。
 ```
 
-首次须填写 Owner AID，并在自己的 Owner 端批准 Bridge。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `-AllowWorkbuddyRestart` 时，该项记为失败，其它项目继续。退出代码 `0` 表示完成，`2` 表示后台安装完成但部分办公 AI 关联未完成，`1` 表示安装中断。AI 管家绑定留到以后在 ABWeb 完成。
+首次须提供 Owner AID，并在 Owner 端批准 Bridge。已有进度与关联保留，失败重试复用原 AID。默认不自动关闭 WorkBuddy；需要切换 CDP 而用户未显式传入 `--allow-workbuddy-restart` 时，该项记为失败，其它项目继续。退出代码 `0` 表示完成，`2` 表示后台安装完成但部分办公 AI 关联未完成，`1` 表示安装中断。AI 管家绑定留到以后在 ABWeb 完成。
 
-省略 `-OwnerAid` 或传入 `-Interactive` 则打开浏览器向导。脚本日志位于 `%LOCALAPPDATA%\mu-agent-bridge\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
+脚本日志位于 `%LOCALAPPDATA%\mu-agent-bridge\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
 
 ## 用户流程与诊断
 

@@ -40,11 +40,11 @@ test("WorkBuddy 直接安装脚本绑定完整载荷哈希并调用内嵌安装�
     const payloadHash = createHash("sha256").update(payload).digest("hex");
     assert.equal(result.installerVersion, "1.0.106");
     assert.ok(result.files >= 10);
-    assert.ok(script.startsWith("\uFEFF"));
-    assert.ok(script.includes(`$expectedPayloadSha256 = '${payloadHash}'`));
-    assert.ok(script.includes("$installedNode $installedEntry '--launch' 'setup'"));
-    assert.ok(script.includes("$expectedSourceCommit = '2222222222222222222222222222222222222222'"));
-    assert.doesNotMatch(script, /msiexec\.exe|Bridge安装维护\.msi|tar\.exe|__INSTALLER_|__PAYLOAD_/);
+    assert.ok(script.startsWith("#!/usr/bin/env node"));
+    assert.ok(script.includes(`const expectedPayloadSha256 = "${payloadHash}"`));
+    assert.ok(script.includes("await runInherited(installedNode, automaticArgs)"));
+    assert.ok(script.includes('const expectedSourceCommit = "2222222222222222222222222222222222222222"'));
+    assert.doesNotMatch(script, /\.ps1|msiexec\.exe|Bridge安装维护\.msi|__INSTALLER_|__PAYLOAD_/);
     const { stdout: entries } = await execute("7z", ["l", "-ba", result.payload]);
     assert.match(entries, /runtime\/node\.exe/);
     assert.match(entries, /node\/entry\.js/);
