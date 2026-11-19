@@ -27,7 +27,7 @@ async function main(): Promise<void> {
       return;
     }
     if (operation === "retire-exe") { await windows.retireLegacy(); return; }
-    if (operation === "stop") { await closeExistingUi(context); await windows.stop(false, !argv.includes("--no-autostart")); return; }
+    if (operation === "stop") { await closeExistingUi(context); await windows.stop(false, argv.includes("--no-autostart") ? false : undefined); return; }
     if (operation === "uninstall") { await closeExistingUi(context); await windows.uninstall(argv.includes("--remove-data=1"), argv.includes("--remove-bindings=1")); return; }
     if (operation === "daemon") { await windows.start(); return; }
     if (operation === "cli") {

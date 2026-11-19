@@ -69,9 +69,10 @@ export class WindowsBridge {
     await saveJson(join(this.context.user, "paths.json"), { node: this.context.node, cli: this.context.cli });
     this.log.write("mab 启动任务已指向包内 Node.js 与后台，用户登录后自动启动。");
   }
-  async stop(removeTask = false, inspectTask = true): Promise<void> {
+  async stop(removeTask = false, inspectTask?: boolean): Promise<void> {
     this.log.step = "停止旧后台";
-    const task = inspectTask ? await this.taskXml() : undefined; if (task) this.assertTask(task);
+    const inspect = inspectTask ?? (await readJson<any>(join(this.context.user, "paths.json"), {})).autostart !== false;
+    const task = inspect ? await this.taskXml() : undefined; if (task) this.assertTask(task);
     const processes = await this.processes();
     const address = await this.address();
     if (address) {
@@ -130,6 +131,7 @@ export class WindowsBridge {
         await writeFile(file, `@echo off\r\n:: mu-agent-bridge-msi\r\n"${this.context.node}" "${join(this.context.install, "node", "entry.js")}" cli %*\r\n`, "utf8");
       }
       await this.addPath(prefix);
+      await saveJson(pathsFile, { node: this.context.node, cli: this.context.cli, autostart: registerAutostart });
       return api;
     } catch (error) {
       await this.stop(false, registerAutostart).catch(failure => this.log.error(failure));

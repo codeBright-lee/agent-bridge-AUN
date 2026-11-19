@@ -66,6 +66,6 @@ test("WorkBuddy Node 脚本在 Windows 验证、部署中文文件并回传部�
     const beforeNoAutostart = await readFile(trace, "utf8");
     await execute(process.execPath, [script, "--owner", "owner.agentid.cn", "--no-autostart"], { env: environment });
     const noAutostartCalls = (await readFile(trace, "utf8")).slice(beforeNoAutostart.length).trim().split("\n").map(line => JSON.parse(line));
-    assert.deepEqual(noAutostartCalls, [["stop", "--no-autostart"], ["self-test"], ["automatic", "--owner", "owner.agentid.cn", "--no-autostart"]]);
+    assert.deepEqual(noAutostartCalls, [["self-test"], ["automatic-check", "--owner", "owner.agentid.cn"], ["stop", "--no-autostart"], ["self-test"], ["automatic", "--owner", "owner.agentid.cn", "--no-autostart"]]);
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3 }); }
 });

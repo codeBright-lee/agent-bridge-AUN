@@ -84,6 +84,8 @@ test("脚本安装在停止旧后台前核对用户指定 Owner 与原进度", a
 
 test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍登记登录任务", async () => {
   const f = await fixture();
+  const previousAppData = process.env.APPDATA;
+  process.env.APPDATA = join(f.root, "Roaming");
   try {
     await mkdir(join(f.context.install, "app", "node_modules", "mu-agent-daemon", "dist", "src-ts"), { recursive: true });
     await mkdir(join(f.context.install, "runtime"), { recursive: true });
@@ -97,10 +99,11 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
       taskQueries = 0;
       registrations = 0;
       denyTaskQuery = true;
+      failStart = false;
       async taskXml(): Promise<string | undefined> { this.taskQueries++; if (this.denyTaskQuery) throw new Error("schtasks.exe 被测试策略拦截"); return undefined; }
       async processes(): Promise<Array<any>> { return []; }
       async address(): Promise<undefined> { return undefined; }
-      async start(): Promise<BridgeApi> { return {} as BridgeApi; }
+      async start(): Promise<BridgeApi> { if (this.failStart) throw new Error("模拟后台启动失败"); return {} as BridgeApi; }
       async registerTask(): Promise<void> { this.registrations++; }
       async addPath(): Promise<void> {}
     }
@@ -110,12 +113,32 @@ test("WorkBuddy 无自启安装跳过所有计划任务操作，默认安装仍�
     assert.equal(bridge.taskQueries, 0);
     assert.equal(bridge.registrations, 0);
     assert.match(await readFile(f.log.file, "utf8"), /跳过登录启动任务/);
+    const pathsFile = join(f.context.user, "paths.json");
+    const previousPaths = await readFile(pathsFile, "utf8");
+    assert.equal(JSON.parse(previousPaths).autostart, false);
+    await bridge.stop();
+    await bridge.stop(true);
+    assert.equal(bridge.taskQueries, 0);
+
+    bridge.failStart = true;
+    await assert.rejects(bridge.install(false), /模拟后台启动失败/);
+    assert.equal(bridge.taskQueries, 0);
+    assert.equal(await readFile(pathsFile, "utf8"), previousPaths);
+    bridge.failStart = false;
+
+    await assert.rejects(bridge.install(), /schtasks.exe 被测试策略拦截/);
+    assert.equal(bridge.taskQueries, 1);
+    assert.equal(bridge.registrations, 0);
 
     bridge.denyTaskQuery = false;
     await bridge.install();
-    assert.equal(bridge.taskQueries, 2);
+    assert.equal(bridge.taskQueries, 3);
     assert.equal(bridge.registrations, 1);
-  } finally { await f.close(); }
+    assert.equal((await readJson<any>(pathsFile)).autostart, true);
+  } finally {
+    if (previousAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = previousAppData;
+    await f.close();
+  }
 });
 
 test("Node 安装器保留用户已有关联，并且中断重试复用原计划 AID", async () => {
