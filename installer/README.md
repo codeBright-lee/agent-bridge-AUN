@@ -42,6 +42,16 @@ node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装
 
 脚本日志位于 `%LOCALAPPDATA%\mu-agent-bridge\workbuddy-install.log`，自动配置详情位于同目录 `maintenance.log`。
 
+卸载时，在 Windows 构建机生成独立清理 EXE：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-workbuddy-uninstall-exe.ps1 -OutputPath <输出目录>\WorkBuddy-Uninstall.exe
+```
+
+构建产物是可双击运行的 Windows 图形程序，不需要 WorkBuddy、Node.js 命令行或大模型参与执行。它会核验 `%LOCALAPPDATA%\mu-agent-bridge` 的 `packaging=script` 标记和后台包名，再调用安装目录自带的卸载实现。确认窗口默认保留用户配置、会话和 AID 私钥；可勾选清除 Bridge 创建的办公 Agent 关联、清除本工程用户数据及本工程创建的 AID 私钥，或删除 EXE 同目录下与安装载荷版本相同的 WorkBuddy 安装脚本和载荷 ZIP。卸载日志保留在 `%LOCALAPPDATA%\workbuddy-uninstall.log`。
+
+将生成的 `WorkBuddy-Uninstall.exe` 复制到 WorkBuddy 安装脚本所在目录。用户双击 EXE，检查预览和清理选项，再点击“卸载并清理”并确认；程序不会卸载、退出或重启 WorkBuddy。
+
 ## 用户流程与诊断
 
 首次运行 MSI 后打开本机浏览器向导：输入 Owner AID，创建或恢复 Bridge，等待 Owner 批准后自动发现办公 AI。办公 AID 的 Owner 为 Bridge；WorkBuddy 使用 `wb` 加五位随机数字，千问办公使用 `qw` 加五位随机数字。已有关联保留，中断后使用原进度继续。绑定 AI 管家是完成后的可选操作，可以跳过，以后到 ABWeb 绑定。
