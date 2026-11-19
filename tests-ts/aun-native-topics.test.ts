@@ -4,7 +4,7 @@ import type { PluginAbilityDefinition, PluginContext } from "../src-ts/plugin";
 import { AunNativeTopics } from "../src-ts/plugins/aun/native-topics";
 
 const context = { agentPlugin: "chatgpt", providerAid: "bridge.agentid.cn", callerAid: "peer.agentid.cn", association: "binding-1" };
-const paths = ["agent/task/recent", "agent/task/switch", "agent/task/run"];
+const paths = ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/run"];
 const definitions = (available: string[] = paths) => available.map(path => ({ path }) as PluginAbilityDefinition);
 
 function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown> } = {}) {
@@ -37,6 +37,7 @@ function defaultResult(path: string, params: unknown): unknown {
     ], scope: "all", complete: false, missingReasons: ["仅本地历史"], readAt: "2026-11-18T02:00:00Z",
   };
   if (path === "agent/task/switch") return { sessionId: (params as any).sessionId, title: "已选话题" };
+  if (path === "agent/task/read") return { session: { id: (params as any).sessionId, title: "只读会话" }, turns: [{ id: "m1", role: "user", text: "电脑输入" }, { id: "m2", role: "assistant", text: "回答" }], nextCursor: "next-page", scope: "project:abc", complete: false, missingReasons: [], readAt: "2026-11-19T00:00:00Z" };
   if (path === "agent/task/run") return { sessionId: "s1", text: "已完成" };
   throw new Error(`unexpected path ${path}`);
 }
@@ -53,6 +54,22 @@ test("recent 校验所需能力、目录范围和会话结构，并按 ID 去重
     complete: false, missingReasons: ["仅本地历史"], readAt: "2026-11-18T02:00:00Z",
   });
   assert.deepEqual(f.listed, [["chatgpt", "bridge.agentid.cn"]]);
+});
+
+test("read 只读取精确会话并校验消息角色、范围与分页游标", async () => {
+  const f = fixture();
+  const result = await f.topics.read(context, "native-session", 2, "cursor-in", new AbortController().signal);
+  assert.deepEqual(result, {
+    sessionId: "native-session", session: { id: "native-session", title: "只读会话" },
+    turns: [{ id: "m1", role: "user", text: "电脑输入" }, { id: "m2", role: "assistant", text: "回答" }],
+    nextCursor: "next-page", complete: false, missingReasons: [], readAt: "2026-11-19T00:00:00Z",
+  });
+  assert.deepEqual(f.calls[0], { path: "agent/task/read", params: { sessionId: "native-session", limit: 2, cursor: "cursor-in" } });
+
+  const wrongId = fixture({ handle: async () => ({ session: { id: "other", title: "另一个会话" }, turns: [], scope: "scope", complete: true, missingReasons: [], readAt: "now" }) });
+  await assert.rejects(wrongId.topics.read(context, "native-session", 2, undefined, new AbortController().signal), /身份|结构/);
+  const invalidRole = fixture({ handle: async () => ({ session: { id: "native-session", title: "会话" }, turns: [{ role: "system", text: "内容" }], scope: "scope", complete: true, missingReasons: [], readAt: "now" }) });
+  await assert.rejects(invalidRole.topics.read(context, "native-session", 2, undefined, new AbortController().signal), /消息结构/);
 });
 
 test("recent 拒绝缺少范围或超过请求数量的目录", async () => {
@@ -206,7 +223,7 @@ test("run 接受契约内附件并拒绝超长正文、超量附件和未知字�
 test("缺少 recent、switch 或 run 能力时用中文错误拒绝", async () => {
   const f = fixture({ available: ["agent/task/recent", "agent/task/switch"] });
   await assert.rejects(f.topics.recent(context, 50, new AbortController().signal), /缺少.*能力/);
-  assert.deepEqual(await f.topics.capabilities(context, new AbortController().signal), { recent: true, switch: true, run: false });
+  assert.deepEqual(await f.topics.capabilities(context, new AbortController().signal), { recent: true, read: false, switch: true, run: false });
 });
 
 test("调用拒绝不完整上下文，guard 发现绑定变化后不发送任务", async () => {

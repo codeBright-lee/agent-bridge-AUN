@@ -34,7 +34,8 @@ export class CcTunnelPlugin implements Plugin {
         context.signal.throwIfAborted();
         const result = await this.requireReader().listSessions({ limit: positive(args.limit, 20, 50) });
         context.signal.throwIfAborted();
-        return { ...result, scope: this.requireReader().scope };
+        const { supported: _supported, ...page } = result;
+        return { ...page, scope: this.requireReader().scope };
       },
     },
     {
@@ -45,7 +46,8 @@ export class CcTunnelPlugin implements Plugin {
         context.signal.throwIfAborted();
         const result = await this.requireReader().readSession({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) });
         context.signal.throwIfAborted();
-        return { ...result, scope: this.requireReader().scope };
+        const { supported: _supported, ...page } = result;
+        return { ...page, scope: this.requireReader().scope };
       },
     },
   ];

@@ -1,4 +1,5 @@
 import type { PluginAbilityDefinition, PluginContext } from "../../plugin";
+import type { SessionHistoryTurn } from "../../session-history";
 import { AID_PATTERN } from "../../aid-pattern";
 import { abortable } from "../../agent";
 import { parseAunAttachment } from "./attachments";
@@ -17,7 +18,16 @@ export interface NativeTaskResult {
   attachments?: Array<Record<string, unknown>>;
 }
 
-export interface NativeTopicCapabilities { recent: boolean; switch: boolean; run: boolean; }
+export interface NativeTopicCapabilities { recent: boolean; read: boolean; switch: boolean; run: boolean; }
+export interface NativeReadResult {
+  sessionId: string;
+  session: { id: string; title: string; updatedAt?: string };
+  turns: SessionHistoryTurn[];
+  nextCursor?: string;
+  complete: boolean;
+  missingReasons: string[];
+  readAt: string;
+}
 export type NativeTopicsGuard = () => void | Promise<void>;
 
 const requiredTaskPaths = ["agent/task/recent", "agent/task/switch", "agent/task/run"] as const;
@@ -35,17 +45,18 @@ export class AunNativeTopics {
   async capabilities(ctx: NativeTopicsContext, signal: AbortSignal): Promise<NativeTopicCapabilities> {
     const snapshot = this.snapshot(ctx);
     signal.throwIfAborted();
-    if (!this.context.listPluginAbilities || !this.context.callPluginAbility) return { recent: false, switch: false, run: false };
+    if (!this.context.listPluginAbilities || !this.context.callPluginAbility) return { recent: false, read: false, switch: false, run: false };
     const abilities = await this.list(snapshot, ctx, signal);
-    return { recent: abilities.has("agent/task/recent"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
+    return { recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
   }
 
-  async recent(ctx: NativeTopicsContext, limit = 50, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void): Promise<ThreadNativePage> {
+  async recent(ctx: NativeTopicsContext, limit = 50, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void,
+    required: readonly string[] = requiredTaskPaths): Promise<ThreadNativePage> {
     const snapshot = this.snapshot(ctx);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("最近任务数量必须为 1 至 50");
     return this.serial(snapshot, signal, async () => {
       await this.guarded(ctx, snapshot, signal, guard);
-      const abilities = await this.require(snapshot, ctx, signal, requiredTaskPaths);
+      const abilities = await this.require(snapshot, ctx, signal, required);
       await this.guarded(ctx, snapshot, signal, guard);
       const page = await this.invoke(ctx, snapshot, signal, "agent/task/recent", { limit }, abilities, undefined, undefined, startGuard);
       await this.guarded(ctx, snapshot, signal, guard);
@@ -67,6 +78,22 @@ export class AunNativeTopics {
       const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.taskResult(result, sessionId);
+    });
+  }
+
+  async read(ctx: NativeTopicsContext, sessionId: string, limit: number, cursor: string | undefined, signal: AbortSignal,
+    guard?: NativeTopicsGuard, startGuard?: () => void): Promise<NativeReadResult> {
+    const snapshot = this.snapshot(ctx);
+    if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("会话历史数量必须为 1 至 100");
+    if (cursor !== undefined && (!validText(cursor, 4096) || /[\u0000-\u001f\u007f]/.test(cursor))) throw new Error("会话历史游标无效");
+    return this.serial(snapshot, signal, async () => {
+      await this.guarded(ctx, snapshot, signal, guard);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/read", {
+        sessionId, limit, ...(cursor === undefined ? {} : { cursor }),
+      }, await this.require(snapshot, ctx, signal, ["agent/task/read"]), undefined, undefined, startGuard);
+      await this.guarded(ctx, snapshot, signal, guard);
+      return this.readResult(result, snapshot, sessionId, limit);
     });
   }
 
@@ -143,6 +170,30 @@ export class AunNativeTopics {
     if (missing.length) throw new Error(`桌面 Agent 缺少所需能力：${missing.join("、")}`);
     if (!this.context.callPluginAbility) throw new Error("AUN 宿主不支持调用桌面 Agent 能力");
     return paths;
+  }
+
+  private readResult(value: unknown, snapshot: NativeTopicsContext, sessionId: string, limit: number): NativeReadResult {
+    if (!record(value) || !exactKeys(value, ["session", "turns", "nextCursor", "scope", "complete", "missingReasons", "readAt"])
+      || !record(value.session) || !exactKeys(value.session, ["id", "title", "updatedAt"])
+      || value.session.id !== sessionId || typeof value.session.title !== "string"
+      || value.session.updatedAt !== undefined && typeof value.session.updatedAt !== "string"
+      || !Array.isArray(value.turns) || value.turns.length > limit
+      || value.nextCursor !== undefined && typeof value.nextCursor !== "string"
+      || typeof value.complete !== "boolean" || !Array.isArray(value.missingReasons)
+      || value.missingReasons.some(item => typeof item !== "string") || typeof value.readAt !== "string" || typeof value.scope !== "string") {
+      throw new Error("桌面 Agent 会话历史结构、身份或数量无效");
+    }
+    const turns = value.turns.map(item => {
+      if (!record(item) || !exactKeys(item, ["id", "role", "text", "time"])
+        || (item.role !== "user" && item.role !== "assistant") || typeof item.text !== "string" || !item.text || item.text.length > 60_000
+        || item.id !== undefined && typeof item.id !== "string" || item.time !== undefined && typeof item.time !== "string") throw new Error("桌面 Agent 会话历史消息结构无效");
+      return { role: item.role as "user" | "assistant", text: item.text, ...(item.id === undefined ? {} : { id: item.id }), ...(item.time === undefined ? {} : { time: item.time }) };
+    });
+    return {
+      sessionId, session: { id: sessionId, title: value.session.title, ...(value.session.updatedAt === undefined ? {} : { updatedAt: value.session.updatedAt }) }, turns,
+      ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }), complete: value.complete,
+      missingReasons: value.missingReasons, readAt: value.readAt,
+    };
   }
 
   private async invoke(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal,

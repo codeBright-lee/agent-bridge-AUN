@@ -43,7 +43,7 @@ import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, t
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
-import { AunNativeTopics, type NativeTopicsContext } from "./native-topics";
+import { AunNativeTopics, type NativeReadResult, type NativeTopicsContext } from "./native-topics";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 
@@ -720,13 +720,14 @@ export class AunPlugin implements Plugin {
         const nativeContext = { agentPlugin, providerAid: self, callerAid: peer, association }, signal = AbortSignal.timeout(30_000);
         const capabilities = await nativeTopics.capabilities(nativeContext, signal);
         await guard();
-        if (!capabilities.recent || !capabilities.switch || !capabilities.run) return;
+        const readOnly = agentPlugin === "cc-tunnel" && capabilities.recent && capabilities.read;
+        if ((!capabilities.recent || !capabilities.switch || !capabilities.run) && !readOnly) return;
         const startGuard = () => {
           if (this.context !== pluginContext || this.nativeTopics !== nativeTopics || !this.acceptingMessages
             || !this.clients.has(self) || this.bindings[self] !== agentPlugin || (this.bindingTimes[self] ?? "") !== association
             || pluginContext.pluginStatus(agentPlugin) !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "原生话题目录启动前身份关联已变化"), { code: "provider_invalidated" });
         };
-        return nativeTopics.recent(nativeContext, 50, signal, guard, startGuard);
+        return nativeTopics.recent(nativeContext, 50, signal, guard, startGuard, readOnly ? ["agent/task/recent"] : undefined);
       },
       ...(context.runtime?.controlUrl ? { bindings: async () => {
         const result = await this.controlPayload("/api/sessions", "GET", undefined, 16 * 1024 * 1024);
@@ -2666,6 +2667,10 @@ export class AunPlugin implements Plugin {
   }
 
   private async processNativeThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+    if (agentPlugin === "cc-tunnel" && topic.agentPlugin === "cc-tunnel") {
+      await this.processCcTunnelMessage(message, aid, inboundId, topic);
+      return;
+    }
     if (message.attachments?.length || message.attachmentError) {
       try { await this.sendText(aid, message.peerId, "原生话题不支持接收附件，请改用文本消息或在桌面端处理。", message.threadId, true); }
       catch (error) { this.context?.logger.warn("AUN 原生话题附件拒绝回执发送失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
@@ -2752,6 +2757,84 @@ export class AunPlugin implements Plugin {
         this.pendingMessages.delete(sourceKey);
         this.pendingThreadSessions.delete(sourceKey);
       }
+    }
+  }
+
+  private async processCcTunnelMessage(message: NormalizedAunMessage, aid: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+    if (message.attachments?.length || message.attachmentError) {
+      try { await this.sendText(aid, message.peerId, "Claude 会话通道是只读查看模式，不支持附件输入。", message.threadId, true); }
+      catch (error) { this.context?.logger.warn("cc-tunnel 附件拒绝回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
+      return;
+    }
+    const text = message.text.trim();
+    const status = /^\/cc[ \t]+status$/i.test(text);
+    const history = text.match(/^\/cc[ \t]+history(?:[ \t]+(\d{1,3}))?(?:[ \t]+([A-Za-z0-9_-]{1,4096}))?$/i);
+    const context = this.context, nativeTopics = this.nativeTopics;
+    if (!context || !nativeTopics || !topic.agentPlugin || !topic.agentSessionId || !topic.nativeAssociation) return;
+    const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation };
+    const controller = new AbortController();
+    const guard = async () => {
+      controller.signal.throwIfAborted();
+      if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
+        || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话查看期间身份关联或通道状态已变化");
+      const current = await this.nativeThread(aid, message.peerId, topic.threadId);
+      if (!current || current.sessionId !== topic.sessionId || current.agentSessionId !== topic.agentSessionId) throw new AunThreadError("INVALID_STATE", "Claude 会话话题已删除或绑定已变化");
+    };
+    try {
+      await guard();
+      if (status) {
+        await this.sendText(aid, message.peerId, [
+          "Claude 会话状态",
+          `原生会话：${topic.agentSessionId}`,
+          `话题：${topic.name}`,
+          "模式：只读查看",
+          "提示：使用 /cc history [数量] 读取已落盘的用户输入和 Claude 回答。",
+        ].join("\n"), topic.threadId, true, "markdown", topic);
+        return;
+      }
+      if (history) {
+        const limit = history[1] === undefined ? 20 : Number(history[1]);
+        const result = await nativeTopics.read(nativeContext, topic.agentSessionId, limit, history[2], controller.signal, guard, guard);
+        await guard();
+        await this.sendCcHistory(aid, message.peerId, topic, result);
+        return;
+      }
+      await this.sendText(aid, message.peerId, "Claude 会话通道当前为只读查看模式；普通文本不会发送到电脑端。使用 /cc history [数量] 查看历史，或 /cc status 查看状态。", message.threadId, true, "markdown", topic);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      this.context?.logger.warn("cc-tunnel 只读查询失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
+      try { await this.sendText(aid, message.peerId, `Claude 会话查看失败：${safeError(errorDetails(error))}`, message.threadId, true, "markdown", topic); }
+      catch (replyError) { this.context?.logger.warn("cc-tunnel 错误回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
+    }
+  }
+
+  private async sendCcHistory(aid: string, peer: string, topic: ThreadRecord, result: NativeReadResult): Promise<void> {
+    if (!result.turns.length) {
+      await this.sendText(aid, peer, "Claude 会话当前没有可见的用户输入或回答。", topic.threadId, true, "markdown", topic);
+      return;
+    }
+    const entries: string[] = [];
+    for (const turn of result.turns) {
+      const label = turn.role === "user" ? "电脑输入" : "Claude 回答";
+      const time = turn.time ? ` · ${turn.time}` : "";
+      const parts = splitUtf8(turn.text, 8_800);
+      for (const [index, part] of parts.entries()) entries.push(`${label} · 历史同步${time}${parts.length > 1 ? ` · 正文分片 ${index + 1}/${parts.length}` : ""}\n${part}`);
+    }
+    const chunks: string[] = [];
+    let current = "";
+    for (const entry of entries) {
+      if (current && Buffer.byteLength(current, "utf8") + Buffer.byteLength(entry, "utf8") + 2 > 11_500) { chunks.push(current); current = ""; }
+      current += `${current ? "\n\n" : ""}${entry}`;
+    }
+    if (current) chunks.push(current);
+    for (const [index, chunk] of chunks.entries()) await this.sendText(aid, peer,
+      chunks.length > 1 ? `历史分片 ${index + 1}/${chunks.length}\n\n${chunk}` : chunk, topic.threadId, true, "markdown", topic);
+    if (!result.complete || result.nextCursor) {
+      const detail = result.nextCursor
+        ? `历史仍有后续内容。下一页命令：/cc history 20 ${result.nextCursor}`
+        : `历史读取不完整：${result.missingReasons.join("；")}`;
+      await this.sendText(aid, peer, detail, topic.threadId, true, "markdown", topic);
     }
   }
 
@@ -3302,6 +3385,17 @@ function safeError(error: unknown): string {
 
 function isLoopback(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
+function splitUtf8(value: string, maxBytes: number): string[] {
+  const chunks: string[] = [];
+  let current = "";
+  for (const character of value) {
+    if (current && Buffer.byteLength(current + character, "utf8") > maxBytes) { chunks.push(current); current = ""; }
+    current += character;
+  }
+  if (current || !chunks.length) chunks.push(current);
+  return chunks;
 }
 
 function fsOutput(result: AunFsResult, management = false): AunFsResult {

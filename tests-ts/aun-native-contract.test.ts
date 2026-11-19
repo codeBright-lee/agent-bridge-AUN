@@ -10,7 +10,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
-const abilityPaths = ["agent/task/recent", "agent/task/switch", "agent/task/run"];
+const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/run"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
   auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"],
@@ -22,7 +22,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { available?: string[]; withoutBindingTime?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -30,6 +30,7 @@ async function fixture(options: { available?: string[]; withoutBindingTime?: boo
   const warnings: string[] = [];
   let receive!: (raw: unknown) => Promise<void>;
   let bindingTime = "binding-v1";
+  const pluginId = options.pluginId ?? "workbuddy";
   let selected = "";
   const sessions = [
     { id: "native-a", title: "原生任务甲", updatedAt: "2026-11-17T10:00:00.000Z" },
@@ -60,17 +61,20 @@ async function fixture(options: { available?: string[]; withoutBindingTime?: boo
     await message.reply(`普通回复：${message.text}`);
   } } });
   const activate = () => plugin.activate({ dataDir: root, config: {
-    created_aids: [self], bindings: { [self]: "workbuddy" }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
+    created_aids: [self], bindings: { [self]: pluginId }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
   }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: () => "ready", pluginVersion: () => "1.0.0",
   callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => definitions.filter(definition => !options.available || options.available.includes(definition.path)),
-  callPluginAbility: async (pluginId: string, path: string, rawParams: unknown, invocation: any) => {
-    assert.equal(pluginId, "workbuddy");
+  callPluginAbility: async (targetPluginId: string, path: string, rawParams: unknown, invocation: any) => {
+    assert.equal(targetPluginId, pluginId);
     const params = rawParams as Record<string, unknown>;
     abilityCalls.push({ path, params, callerAid: invocation.callerAid });
     await options.beforeAbilityStart?.(path);
     invocation.beforeStart?.();
     if (path === "agent/task/recent") return { scope: "sidebar", sessions, complete: true, missingReasons: [], readAt: new Date().toISOString() };
+    if (path === "agent/task/read") return { session: { id: params.sessionId, title: "电脑会话" }, turns: [
+      { id: "u-1", role: "user", text: "电脑端输入内容" }, { id: "a-1", role: "assistant", text: "Claude 端回答内容" },
+    ], scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString() };
     if (path === "agent/task/switch") {
       selected = String(params.sessionId);
       await options.beforeSwitch?.();
@@ -162,6 +166,31 @@ test("没有原生任务能力的普通 Agent 仍可读取既有话题目录", a
     assert.equal(directory.data.length, 1);
     assert.equal(directory.data[0].agentSessionId, null);
     assert.deepEqual(f.abilityCalls, []);
+  } finally { await f.close(); }
+});
+
+test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普通输入", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read"] });
+  try {
+    const token = await f.token();
+    const directory = await f.options(token);
+    assert.equal(directory.data.length, 2);
+    const topic = directory.data[0];
+    assert.equal((await f.query(token, topic.value)).data.agentSessionId, "native-a");
+
+    await f.raw({ type: "text", text: "/cc status", thread_id: topic.value });
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("只读查看") && item.payload.thread_id === topic.value && item.encrypt === true));
+    await f.raw({ type: "text", text: "/cc history 2", thread_id: topic.value });
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/task/read").map(call => call.params), [{ sessionId: "native-a", limit: 2 }]);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("电脑端输入内容") && item.payload.thread_id === topic.value && item.encrypt === true));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("Claude 端回答内容") && item.payload.thread_id === topic.value && item.encrypt === true));
+
+    const callsBeforeText = f.abilityCalls.length;
+    await f.raw({ type: "text", text: "请继续写代码", thread_id: topic.value });
+    assert.equal(f.abilityCalls.length, callsBeforeText);
+    assert.deepEqual(f.abilityCalls.filter(call => call.path.endsWith("/switch") || call.path.endsWith("/run")), []);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("普通文本不会发送到电脑端") && item.payload.thread_id === topic.value && item.encrypt === true));
   } finally { await f.close(); }
 });
 
