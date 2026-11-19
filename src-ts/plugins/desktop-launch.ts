@@ -229,7 +229,7 @@ export function errorHasCode(error: unknown, code: string): boolean {
   return false;
 }
 
-/** 清理同一用户、同一安装路径的桌面进程；千问还需接管无参数的单实例主进程。 */
+/** 清理同一用户、同一安装路径的主进程，包括没有 CDP 参数的旧单实例。 */
 export async function terminateWindowsDesktop(executable: string, keepPort?: number, platform = process.platform, run: WindowsDiscoveryRunner = execFileAsync as WindowsDiscoveryRunner): Promise<number[]> {
   if (platform !== "win32") return [];
   if (keepPort !== undefined && (!Number.isInteger(keepPort) || keepPort < 1 || keepPort > 65535)) throw new Error("要保留的桌面 CDP 端口无效");
@@ -240,8 +240,13 @@ $ProgressPreference = 'SilentlyContinue'
 $target = '${resolve(executable).replace(/'/g, "''")}'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $all = @(Get-CimInstance Win32_Process)
-$isQwen = [IO.Path]::GetFileName($target) -ieq 'QwenWorkCN.exe'
-$processes = @($all | Where-Object { $_.ExecutablePath -ieq $target -and (($isQwen -and $_.CommandLine -notmatch '(?i)--type=|browser-extension-relay-worker') -or (-not $isQwen -and $_.CommandLine -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")')) } | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
+$escapedTarget = [regex]::Escape($target)
+$processes = @($all | Where-Object {
+  $command = [string]$_.CommandLine
+  $_.ExecutablePath -ieq $target -and $command -and
+    ($command -match '(?i)(?:^|[\\s"])--remote-debugging-(?:port|address)(?:=|\\s|")' -or $command.Trim() -match ('^"?' + $escapedTarget + '"?\\s*$')) -and
+    $command -notmatch '(?i)(?:^|[\\s"])--type(?:=|\\s|")|browser-extension-relay-worker'
+} | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid })
 $ids = @($processes.ProcessId)
 $roots = @($processes | Where-Object { $ids -notcontains $_.ParentProcessId })
 ${keepPort === undefined ? "" : `

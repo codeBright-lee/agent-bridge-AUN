@@ -1239,7 +1239,7 @@ test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
     connections++;
     if (connections === 1) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   });
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => { profiles.push(args[3]); });
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => { profiles.push(args[2]); });
   const preparePort = mock.method(desktopLaunch, "prepareDesktopPort", async (path: string, port: number) => {
     assert.equal(path, executable);
     assert.equal(port, 9227);
@@ -1251,7 +1251,7 @@ test("豆包启动只使用并保留持久化登录状态副本", async (t) => {
     await plugin.activate({ config: { executablePath: executable }, dataDir });
     assert.deepEqual(profiles, [join(dataDir, "desktop-profile")]);
     assert.equal(preparePort.mock.callCount(), 1);
-    assert.equal(restart.mock.calls[0].arguments[2][0], "--remote-debugging-port=9230");
+    assert.equal(restart.mock.calls[0].arguments[1][0], "--remote-debugging-port=9230");
   } finally {
     await plugin.deactivate();
     restart.mock.restore();
@@ -1303,11 +1303,11 @@ test("豆包普通任务 CDP 端口拒绝连接时恢复桥接实例并继续原
   });
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   const terminateOwned = mock.method(desktopLaunch, "terminateOwnedProcess", async () => undefined);
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
-    assert.equal(args[0], undefined, "不得接管人工进程");
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    assert.equal(args[0], executable);
     restarted = true; connected = true;
-    args[6]?.({ pid: 12345, exitCode: null, signalCode: null, unref() {} });
-    await args[4]();
+    args[5]?.({ pid: 12345, exitCode: null, signalCode: null, unref() {} });
+    await args[3]();
   });
   const complete = mock.method(DoubaoCdpClient.prototype, "complete", async (_text: string, _signal?: AbortSignal, _attachments?: any, conversationId?: string) => {
     assert.ok(connected);
@@ -1358,8 +1358,8 @@ test("豆包首次启动先迁移已有登录状态且只启动一个持久化�
     connections++;
     if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
   });
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
-    profiles.push(args[3]);
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    profiles.push(args[2]);
   });
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   Object.defineProperty(process, "platform", { value: "win32" });
@@ -1401,8 +1401,8 @@ test("豆包已有持久化登录状态时不再复制默认目录", async (t) =
     connections++;
     if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
   });
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
-    profiles.push(args[3]);
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    profiles.push(args[2]);
   });
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   const copy = mock.method(fsPromises, "cp", async () => {
@@ -1447,8 +1447,8 @@ test("豆包首次迁移登录文件被占用时使用原有备份读取实现",
     connections++;
     if (connections === 1) throw Object.assign(new Error("CDP 未连接"), { code: "ECONNREFUSED" });
   });
-  const restart = mock.method(desktopLaunch, "restartOwnedAndWait", async (...args: any[]) => {
-    profiles.push(args[3]);
+  const restart = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
+    profiles.push(args[2]);
   });
   const prepare = mock.method(desktopLaunch, "prepareDesktopPort", async (_path: string, port: number) => port);
   const copy = mock.method(fsPromises, "cp", async () => {

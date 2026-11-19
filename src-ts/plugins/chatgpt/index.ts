@@ -5,7 +5,8 @@ import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQue
 import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
-import { findChatgptExecutable, launchManagedAndWait, prepareDesktopPort, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { findChatgptExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createChatgptAbilities } from "./ability";
@@ -79,7 +80,7 @@ export class ChatgptPlugin {
     };
   }
 
-  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
+  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     const config = context.config;
@@ -128,18 +129,21 @@ export class ChatgptPlugin {
       ? await findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined)
       : undefined;
     const desktopProfile = join(context.dataDir ?? join(homedir(), ".agent-bridge", "chatgpt"), "desktop-profile");
+    const desktop = context.desktop;
     let activePort = port(config.localCdpPort, 9230);
-    const desktopArgs = () => [`--remote-debugging-port=${activePort}`];
     const startupTimeoutMs = typeof config.startupTimeoutMs === "number" ? config.startupTimeoutMs : 30_000;
     this.reconnect = async () => {
       try { await this.client!.connect(); }
       catch (first) {
         if (!desktopExecutable) throw first;
-        activePort = await prepareDesktopPort(desktopExecutable, activePort);
-        this.client!.setPort?.(activePort);
-        await restartOwnedAndWait(this.ownedProcess, desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, context.signal);
+        await (desktop ?? { recover: recoverDesktop }).recover({
+          executable: desktopExecutable, preferredPort: activePort, ownedProcess: this.ownedProcess, profileDirectory: desktopProfile,
+          args: port => [`--remote-debugging-port=${port}`], beforeLaunch: port => { activePort = port; this.client!.setPort?.(port); },
+          connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
+          onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
+        });
       }
-      if (desktopExecutable) await terminateWindowsDesktop(desktopExecutable, activePort);
+      if (desktopExecutable) await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
     };
     this.sessionOperations = this.client.createSession ? ["new"] : [];
     let connected = false;
@@ -152,9 +156,12 @@ export class ChatgptPlugin {
         : error;
       if (desktopExecutable) {
         try {
-          activePort = await prepareDesktopPort(desktopExecutable, activePort);
-          this.client.setPort?.(activePort);
-          await launchManagedAndWait(desktopExecutable, desktopArgs(), desktopProfile, () => this.client!.connect(), startupTimeoutMs, child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, undefined, context.signal);
+          await (desktop ?? { recover: recoverDesktop }).recover({
+            executable: desktopExecutable, preferredPort: activePort, profileDirectory: desktopProfile,
+            args: port => [`--remote-debugging-port=${port}`], beforeLaunch: port => { activePort = port; this.client!.setPort?.(port); },
+            connect: () => this.client!.connect(), timeoutMs: startupTimeoutMs,
+            onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
+          });
           this.failure = undefined;
           connected = true;
         } catch (launchError) { connectionError = launchError; }
@@ -165,7 +172,7 @@ export class ChatgptPlugin {
         if (!this.store.sessions.length) throw connectionError;
       }
     }
-    if (connected && desktopExecutable) await terminateWindowsDesktop(desktopExecutable, activePort);
+    if (connected && desktopExecutable) await (desktop ?? { retain: retainDesktop }).retain(desktopExecutable, activePort);
   }
 
   async deactivate(_reason: "stop" | "reload" | "uninstall" = "stop", options?: PluginDeactivateOptions): Promise<void> {

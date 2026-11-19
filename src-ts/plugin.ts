@@ -4,6 +4,7 @@ import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summ
 import type { SessionHistoryProvider } from "./session-history";
 import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
+import type { DesktopRuntime } from "./plugins/desktop-runtime";
 
 export interface AgentAbility {
   id: string;
@@ -88,6 +89,8 @@ export interface PluginContext {
   readonly signal?: AbortSignal;
   /** 宿主跨插件重载保留实际启动的进程归属，不接管用户已有进程。 */
   readonly registerDesktopProcess?: (process: ManagedDesktopProcess) => void;
+  /** 后台统一串行恢复桌面进程，插件只提供连接与启动参数。 */
+  readonly desktop?: DesktopRuntime;
   readonly logger: PluginLogger;
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;

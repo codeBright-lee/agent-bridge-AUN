@@ -12,7 +12,8 @@ import { WorkbuddyCdpClient, WORKBUDDY_MAX_WAIT_MS, type WorkbuddyClient } from 
 import { callCli, findCli } from "./cli-client";
 import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
-import { errorHasCode, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { errorHasCode, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
@@ -24,7 +25,7 @@ export const workbuddyManifest = {
 
 export interface WorkbuddyPluginOptions { client?: WorkbuddyClient; executablePath?: string; cdpPort?: number; expertSelection?: boolean; replyTimeoutLimitMs?: number }
 type Transport = "auto" | "cli" | "cdp";
-type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess"> & Partial<Pick<PluginContext, "dataDir">>;
+type WorkbuddyActivationContext = Pick<PluginContext, "config" | "logger" | "runtime" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir">>;
 
 export function extractExpertQuery(task: string): string | undefined {
   const text = task.normalize("NFKC");
@@ -110,6 +111,7 @@ export class WorkbuddyPlugin {
   private activeExpert?: string | null;
   private startupSignal?: AbortSignal;
   private registerDesktopProcess?: PluginContext["registerDesktopProcess"];
+  private desktop?: PluginContext["desktop"];
   sessionOperations: readonly string[] = [];
   sessionHistory?: SessionHistoryProvider;
 
@@ -140,6 +142,7 @@ export class WorkbuddyPlugin {
     this.sessionDataDir = context.dataDir;
     this.startupSignal = context.signal;
     this.registerDesktopProcess = context.registerDesktopProcess;
+    this.desktop = context.desktop;
     this.dailyPointsDataDir = context.dataDir;
     this.dailyPointsLogger = context.logger;
     let savedBinding: { sessionId: string; conversationId: string; expert?: string | null } | undefined;
@@ -646,21 +649,26 @@ export class WorkbuddyPlugin {
       catch (first) {
         if (config.autoStart === false || this.options.client) throw first;
         if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 WorkBuddy.exe，请配置 executablePath"));
-        if (process.platform === "win32") {
-          activePort = await prepareDesktopPort(executable, activePort, process.platform, terminateWindowsDesktop, forceNewPort);
-          this.activeCdpPort = activePort;
-          (this.client as WorkbuddyCdpClient).setPort(activePort);
-          if (dataDir) {
-            await mkdir(dataDir, { recursive: true });
-            const path = join(dataDir, "desktop-cdp.json");
-            await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port: activePort }), { mode: 0o600 });
-            await rename(`${path}.tmp`, path);
-          }
-        }
-        logger.info(`WorkBuddy CDP ${activePort} 不可用，启动唯一桥接实例`);
-        await launchManagedAndWait(executable, [`--remote-debugging-port=${activePort}`], profile, () => this.client!.connect(), timeoutMs, child => { this.process = child; }, launch, this.startupSignal);
+        await (this.desktop ?? { recover: recoverDesktop }).recover({
+          executable, preferredPort: activePort, forceNewPort, ownedProcess: this.process, profileDirectory: profile,
+          args: port => [`--remote-debugging-port=${port}`],
+          beforeLaunch: async port => {
+            activePort = port;
+            this.activeCdpPort = port;
+            if (process.platform === "win32") (this.client as WorkbuddyCdpClient).setPort(port);
+            if (dataDir) {
+              await mkdir(dataDir, { recursive: true });
+              const path = join(dataDir, "desktop-cdp.json");
+              await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
+              await rename(`${path}.tmp`, path);
+            }
+            logger.info(`WorkBuddy CDP ${port} 不可用，启动唯一桥接实例`);
+          },
+          connect: () => this.client!.connect(), timeoutMs, launch,
+          onProcess: child => { this.process = child; }, signal: this.startupSignal,
+        });
       }
-      if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await terminateWindowsDesktop(executable, activePort);
+      if (process.platform === "win32" && config.autoStart !== false && executable && !this.options.client) await (this.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
     };
     this.reconnect = async () => {
       try { await this.client!.connect(); }

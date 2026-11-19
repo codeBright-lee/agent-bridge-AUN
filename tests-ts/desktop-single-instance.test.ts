@@ -65,7 +65,12 @@ for (const entry of cases) {
       const plugin = entry.create();
       try {
         const activation = plugin.activate({ config: { executablePath: process.execPath, cdpPort: 19398, localCdpPort: 19398, dailyPoints: false, transport: "cdp", autoStart: mode !== "disabled" }, dataDir, logger: { info() {}, warn() {}, error() {} } } as any);
-        if (mode === "unknown-owner" || mode === "cleanup-failed") await assert.rejects(activation, mode === "unknown-owner" ? /无法确认有效 CDP/ : /旧桌面无法退出/);
+        if (mode === "unknown-owner" || mode === "cleanup-failed") {
+          if (entry.name === "千问办公" && mode === "cleanup-failed") {
+            await activation;
+            assert.equal((await (plugin as any).health()).status, "degraded");
+          } else await assert.rejects(activation, mode === "unknown-owner" ? /无法确认有效 CDP/ : /旧桌面无法退出/);
+        }
         else await activation;
         if (mode === "restart" || mode === "nested" || mode === "occupied") {
           assert.deepEqual(calls.map(call => call[0]), ["prepare", "launch", "cleanup"]);

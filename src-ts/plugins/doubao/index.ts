@@ -8,7 +8,8 @@ import { DoubaoCdpClient, type DoubaoClient } from "./cdp-client";
 import { DoubaoSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
 import { resolveRuntimePort, type ModelProviderRequest, type PluginContext, type PluginDeactivateOptions } from "../../plugin";
-import { findWindowsExecutable, prepareDesktopPort, restartOwnedAndWait, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { homedir } from "node:os";
 import { readSharedSkill } from "../personal-assistant/skill-files";
 import { createDoubaoAbilities } from "./ability";
@@ -213,12 +214,14 @@ export class DoubaoPlugin {
   private sandboxRecoveryPorts?: Readonly<Record<string, number>>;
   private startupSignal?: AbortSignal;
   private registerDesktopProcess?: PluginContext["registerDesktopProcess"];
-  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
+  private desktop?: PluginContext["desktop"];
+  async activate(context: { config: Readonly<Record<string, unknown>>; dataDir?: string; signal?: AbortSignal; registerDesktopProcess?: PluginContext["registerDesktopProcess"]; desktop?: PluginContext["desktop"]; logger?: { warn?(message: string): void }; http?: { register(route: { method: string; path: string; handler: (request: any, response: any) => Promise<void> }): (() => void) | void }; runtime?: { ports?: Readonly<Record<string, number>> } }): Promise<void> {
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     this.sandboxRecoveryConfig = context.config;
     this.startupSignal = context.signal;
     this.registerDesktopProcess = context.registerDesktopProcess;
+    this.desktop = context.desktop;
     this.sandboxRecoveryPorts = context.runtime?.ports;
     this.dataDir = context.dataDir;
     this.activeCdpPort = resolveRuntimePort(context.config, context.runtime, "doubao", "DOUBAO_CDP_PORT", 9227);
@@ -259,19 +262,25 @@ export class DoubaoPlugin {
           if (!errorDetails(first).includes("ECONNREFUSED") && !/豆包 CDP \/json HTTP [45]\d{2}/.test(errorDetails(first))) throw first;
           executable = await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
           if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 Doubao.exe，请配置 executablePath"));
-          const port = await prepareDesktopPort(executable, this.activeCdpPort);
-          this.activeCdpPort = port;
-          (this.client as DoubaoCdpClient).setPort(port);
-          this.sandboxRecoveryPorts = { ...context.runtime?.ports, doubao: port };
           const profile = join(this.dataDir ?? join(homedir(), ".agent-bridge", "doubao"), "desktop-profile");
-          await ensureDoubaoLoginState(profile);
-          context.logger?.warn?.(`正在使用持久化登录目录启动豆包：${profile}，等待 CDP ${port}`);
-          await restartOwnedAndWait(this.ownedProcess, executable, [`--remote-debugging-port=${port}`], profile, () => this.client!.connect(), typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000, child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, context.signal);
+          await (context.desktop ?? { recover: recoverDesktop }).recover({
+            executable, preferredPort: this.activeCdpPort, ownedProcess: this.ownedProcess, profileDirectory: profile,
+            args: port => [`--remote-debugging-port=${port}`],
+            beforeLaunch: async port => {
+              this.activeCdpPort = port;
+              (this.client as DoubaoCdpClient).setPort(port);
+              this.sandboxRecoveryPorts = { ...context.runtime?.ports, doubao: port };
+              await ensureDoubaoLoginState(profile);
+              context.logger?.warn?.(`正在使用持久化登录目录启动豆包：${profile}，等待 CDP ${port}`);
+            },
+            connect: () => this.client!.connect(), timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 30_000,
+            onProcess: child => { this.ownedProcess = child; if (child) context.registerDesktopProcess?.(child); }, signal: context.signal,
+          });
         } else throw first;
       }
       if (context.config.autoStart !== false && !this.injectedClient && process.platform === "win32") {
         executable ??= await findWindowsExecutable("Doubao.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-        if (executable) await terminateWindowsDesktop(executable, this.activeCdpPort);
+        if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, this.activeCdpPort);
       }
     };
     try {
@@ -350,12 +359,19 @@ export class DoubaoPlugin {
       const executable = await findWindowsExecutable("Doubao.exe", typeof this.sandboxRecoveryConfig?.executablePath === "string" ? this.sandboxRecoveryConfig.executablePath : undefined);
       if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "恢复沙盒运行时", new Error("未找到 Doubao.exe，无法恢复沙盒运行时"));
       const port = resolveRuntimePort(this.sandboxRecoveryConfig ?? {}, { ports: this.sandboxRecoveryPorts }, "doubao", "DOUBAO_CDP_PORT", 9227);
-      await terminateOwnedProcess(this.ownedProcess).catch(() => undefined);
-      this.ownedProcess = undefined;
-      await terminateWindowsDesktop(executable);
       const runtimeRoot = join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Doubao", "User Data");
-      await quarantineDoubaoSandboxRuntime(runtimeRoot);
-      await restartOwnedAndWait(undefined, executable, [`--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), 30_000, child => { this.ownedProcess = child; if (child) this.registerDesktopProcess?.(child); }, this.startupSignal);
+      await (this.desktop ?? { recover: recoverDesktop }).recover({
+        executable, preferredPort: port, ownedProcess: this.ownedProcess, forceRestart: true,
+        args: port => [`--remote-debugging-port=${port}`],
+        beforeLaunch: async port => {
+          this.activeCdpPort = port;
+          (this.client as DoubaoCdpClient).setPort(port);
+          this.sandboxRecoveryPorts = { ...this.sandboxRecoveryPorts, doubao: port };
+          await quarantineDoubaoSandboxRuntime(runtimeRoot);
+        },
+        connect: () => this.client!.connect(), timeoutMs: 30_000,
+        onProcess: child => { this.ownedProcess = child; if (child) this.registerDesktopProcess?.(child); }, signal: this.startupSignal,
+      });
     })().finally(() => { this.sandboxRecovery = undefined; });
     return this.sandboxRecovery;
   }

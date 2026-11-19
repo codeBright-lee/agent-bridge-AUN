@@ -41,7 +41,8 @@ test("千问定时状态检查不启动桌面，收到任务时才按需启动",
   } finally { await plugin.deactivate("stop"); }
 });
 
-test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async () => {
+test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async t => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });
   let connected = true;
@@ -85,7 +86,8 @@ test("DSH 定时恢复只更新状态，收到任务时才启动桌面", async (
   }
 });
 
-for (const failure of [new Error("DSH CDP /json HTTP 404"), ...["ECONNRESET", "UND_ERR_SOCKET"].map(code => Object.assign(new Error(code), { cause: { code } }))]) test(`DSH 默认端口被占用后切换端口并在重载后恢复：${failure.message}`, async () => {
+for (const failure of [new Error("DSH CDP /json HTTP 404"), ...["ECONNRESET", "UND_ERR_SOCKET"].map(code => Object.assign(new Error(code), { cause: { code } }))]) test(`DSH 默认端口被占用后切换端口并在重载后恢复：${failure.message}`, async t => {
+  t.mock.method(desktopLaunch, "terminateWindowsDesktop", async () => []);
   const dataDir = await mkdtemp(join(tmpdir(), "dsh-cdp-port-"));
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });
@@ -100,7 +102,7 @@ for (const failure of [new Error("DSH CDP /json HTTP 404"), ...["ECONNRESET", "U
   const setPort = mock.method(DshCdpClient.prototype, "setPort", (port: number) => { selectedPort = port; });
   const find = mock.method(desktopLaunch, "findWindowsExecutable", async () => executable);
   const running = mock.method(desktopLaunch, "isWindowsExecutableRunning", async () => false);
-  const select = mock.method(desktopLaunch, "selectDesktopPort", async () => 9333);
+  const select = mock.method(desktopLaunch, "prepareDesktopPort", async () => 9333);
   const launch = mock.method(desktopLaunch, "launchManagedAndWait", async (...args: any[]) => {
     launches++;
     assert.deepEqual(args[1], ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9333"]);

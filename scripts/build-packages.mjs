@@ -40,6 +40,7 @@ for (const id of ids) {
   }
   if (["hermes", "aun", "workbuddy", "zcode", "qwenwork", "dsh", "dsh-chrome", "doubao", "chatgpt", "personal-assistant", "claude-cli", "codex-cli"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
   if (["doubao", "qwenwork", "workbuddy", "zcode", "chatgpt", "dsh", "dsh-chrome"].includes(id)) await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
+  if (["doubao", "qwenwork", "workbuddy", "zcode", "chatgpt", "dsh", "dsh-chrome"].includes(id)) await cp(join(compiled, "plugins", "desktop-runtime.js"), join(target, "plugins", "desktop-runtime.js"));
   if (id === "qwenwork" || id === "chatgpt") await cp(join(compiled, "plugins", "cdp-draft.js"), join(target, "plugins", "cdp-draft.js"));
   if (id === "abweb") await cp(join(root, "src-ts", "plugins", "abweb", "public"), join(target, "plugins", id, "public"), { recursive: true });
 

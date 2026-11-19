@@ -26,6 +26,7 @@ import { terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProc
 import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
 import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
+import { DesktopProcessManager } from "./desktop-process-manager";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
@@ -41,7 +42,7 @@ export function configRevision(config: Record<string, unknown>): string {
     : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
   return createHash("sha256").update(JSON.stringify(canonical(config))).digest("hex");
 }
-interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; abilityContext?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
+interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
@@ -67,6 +68,7 @@ export class PluginManager {
   private stopPendingDesktopStarts = false;
   private readonly manuallyStopped = new Set<string>();
   private readonly desktopProcesses = new Map<string, { instance: Plugin; process: ManagedDesktopProcess }>();
+  private readonly desktopManager = new DesktopProcessManager();
   private readonly publisherLookups = new Map<string, Promise<string | undefined>>();
   private readonly pendingPublisherLookups = new Set<Promise<void>>();
   readonly versions: VersionManager;
@@ -380,6 +382,7 @@ export class PluginManager {
     }
     if (loaded.instance) {
       try { await loaded.instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
+      loaded.desktopCancellation?.abort(new AgentError("插件已重载，旧桌面恢复调用已取消"));
       this.unregisterHttpRoutes(id); loaded.instance = undefined;
     }
     if (path.has(id)) { const reason = `插件存在循环依赖：${[...path, id].join(" -> ")}`; loaded.record.status = "failed"; loaded.record.error = reason; throw new AgentError(reason); }
@@ -398,6 +401,7 @@ export class PluginManager {
       instance = await this.load(loaded.record);
       startupSignal.throwIfAborted();
       const cancellation = loaded.cancellation = new AbortController();
+      const desktopCancellation = loaded.desktopCancellation = new AbortController();
       const abilityContext = loaded.abilityContext = new AbortController();
       loaded.tasks = new Set();
       const http = loaded.http = this.createHttpRegistry(id);
@@ -424,10 +428,15 @@ export class PluginManager {
         return result;
       };
       startupSignal.throwIfAborted();
+      const pluginSignal = AbortSignal.any([startupSignal, cancellation.signal]);
       await instance.activate({
         dataDir,
-        signal: AbortSignal.any([startupSignal, cancellation.signal]),
+        signal: pluginSignal,
         registerDesktopProcess: child => { this.desktopProcesses.set(id, { instance: instance!, process: child }); },
+        desktop: this.desktopManager.forPlugin(AbortSignal.any([pluginSignal, desktopCancellation.signal]), child => {
+          if (child) this.desktopProcesses.set(id, { instance: instance!, process: child });
+          else if (this.desktopProcesses.get(id)?.instance === instance) this.desktopProcesses.delete(id);
+        }),
         config,
         logger: pluginLogger,
         http,
@@ -708,6 +717,7 @@ export class PluginManager {
         loaded.http?.unregister();
         this.unregisterHttpRoutes(id);
         if (deadline) loaded.cancellation?.abort(new AgentError("插件已停止，旧实例调用已取消"));
+        loaded.desktopCancellation?.abort(new AgentError("插件已停止，旧桌面恢复调用已取消"));
         if (deadline || reason === "reload") loaded.instance = undefined;
       }
       loaded.instance = undefined;

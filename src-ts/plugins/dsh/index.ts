@@ -5,7 +5,8 @@ import { DshAgent } from "../../dsh-agent";
 import { resolveDshPaths } from "../../dsh-paths";
 import type { ModelProviderRequest, PluginContext, PluginHealth, PluginDeactivateOptions } from "../../plugin";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, isWindowsExecutableRunning, launchManagedAndWait, selectDesktopPort, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-runtime";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -35,6 +36,7 @@ type DshPluginContext = {
   runtime?: PluginContext["runtime"];
   signal?: AbortSignal;
   registerDesktopProcess?: PluginContext["registerDesktopProcess"];
+  desktop?: DesktopRuntime;
 };
 
 export class DshPlugin {
@@ -347,6 +349,10 @@ export class DshPlugin {
       try { await this.startDesktop(error); }
       finally { this.autoStartAttempted = false; }
     }
+    if (process.platform === "win32" && this.options.autoStart !== false && this.context?.config.autoStart !== false && !this.options.client) {
+      const executable = await findWindowsExecutable("DeepSeek Harness.exe", typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined);
+      if (executable) await (this.context?.desktop ?? { retain: retainDesktop }).retain(executable, this.port);
+    }
   }
 
   protected async startDesktop(error: unknown): Promise<void> {
@@ -354,21 +360,26 @@ export class DshPlugin {
     const executablePath = typeof this.context?.config.executablePath === "string" ? this.context.config.executablePath : undefined;
     const executable = await findWindowsExecutable("DeepSeek Harness.exe", executablePath);
     if (!executable) throw new AgentOperationError("DESKTOP_EXECUTABLE_NOT_FOUND", "启动桌面程序", new Error("未找到 DeepSeek Harness.exe，无法启动 DSH CDP 桌面"));
-    if (await isWindowsExecutableRunning(executable)) throw new Error("DeepSeek Harness 已运行但未开放 CDP 端口；为避免重复唤起窗口，请关闭该桌面后由桥接重新启动");
     const timeoutMs = typeof this.context?.config.startupTimeoutMs === "number" ? this.context.config.startupTimeoutMs : 30_000;
     const preferredPort = this.preferredPort;
-    const port = await selectDesktopPort(preferredPort);
-    if (port !== preferredPort) this.context?.logger?.info?.("DSH 默认 CDP 端口不可用，已切换空闲端口", { preferredPort, port });
-    this.port = port;
-    this.client!.setPort?.(port);
-    if (this.context?.dataDir) {
-      const path = join(this.context.dataDir, "desktop-cdp.json");
-      await mkdir(this.context.dataDir, { recursive: true });
-      await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
-      await rename(`${path}.tmp`, path);
-    }
-    this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port });
-    await launchManagedAndWait(executable, ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`], undefined, () => this.client!.connect(), timeoutMs, child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); }, undefined, this.context?.signal);
+    await (this.context?.desktop ?? { recover: recoverDesktop }).recover({
+      executable, preferredPort, ownedProcess: this.ownedProcess,
+      args: port => ["--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
+      beforeLaunch: async port => {
+        this.port = port;
+        this.client!.setPort?.(port);
+        if (this.context?.dataDir) {
+          const path = join(this.context.dataDir, "desktop-cdp.json");
+          await mkdir(this.context.dataDir, { recursive: true });
+          await writeFile(`${path}.tmp`, JSON.stringify({ preferredPort, port }), { mode: 0o600 });
+          await rename(`${path}.tmp`, path);
+        }
+        this.context?.logger?.info?.("DSH CDP 端口不可用，正在启动带调试参数的桌面", { executable, port });
+      },
+      connect: () => this.client!.connect(), timeoutMs,
+      onProcess: child => { this.ownedProcess = child; if (child) this.context?.registerDesktopProcess?.(child); },
+      signal: this.context?.signal,
+    });
   }
 
 }

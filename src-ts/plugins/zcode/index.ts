@@ -6,7 +6,8 @@ import { resolveRuntimePort, type PluginAbility, type PluginContext, type Plugin
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
-import { errorHasCode, findWindowsExecutable, launchManagedAndWait, prepareDesktopPort, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { errorHasCode, findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { createZcodeAbilities } from "./ability";
 
 export const zcodeManifest = {
@@ -59,12 +60,17 @@ export class ZcodePlugin {
           context.logger.info("正在启动 ZCode 并等待 CDP", { executable, port: activePort });
           const env = { ...process.env };
           delete env.ELECTRON_RUN_AS_NODE;
-          activePort = await prepareDesktopPort(executable, activePort);
-          client.setPort?.(activePort);
           try {
-            await launchManagedAndWait(executable, [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${activePort}`], undefined, connect, typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000, child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
-              (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), context.signal);
+            await (context.desktop ?? { recover: recoverDesktop }).recover({
+              executable, preferredPort: activePort,
+              args: port => [...args, "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${port}`],
+              beforeLaunch: port => { activePort = port; client.setPort?.(port); }, connect,
+              timeoutMs: typeof context.config.startupTimeoutMs === "number" ? context.config.startupTimeoutMs : 60_000,
+              onProcess: child => { this.process = child; if (child) context.registerDesktopProcess?.(child); },
+              launch: (file, argv) => spawn(file, argv, { env, detached: true, stdio: "ignore", windowsHide: false }), signal: context.signal,
+            });
           } catch (cause) {
+            if (cause instanceof Error && cause.message.startsWith("桌面恢复前")) throw cause;
             const code = (cause as NodeJS.ErrnoException).code ?? ((cause as { cause?: NodeJS.ErrnoException }).cause?.code);
             if (code === "ENOENT" || code === "EACCES") throw new Error(`无法启动 ZCode：${cause instanceof Error ? cause.message : String(cause)}`, { cause });
             throw new Error(`ZCode 已启动，但 CDP ${activePort} 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效`, { cause });
@@ -72,7 +78,7 @@ export class ZcodePlugin {
         }
         if (context.config.autoStart !== false && process.platform === "win32") {
           executable ??= await findWindowsExecutable("ZCode.exe", typeof context.config.executablePath === "string" ? context.config.executablePath : undefined);
-          if (executable) await terminateWindowsDesktop(executable, activePort);
+          if (executable) await (context.desktop ?? { retain: retainDesktop }).retain(executable, activePort);
         }
       };
     }

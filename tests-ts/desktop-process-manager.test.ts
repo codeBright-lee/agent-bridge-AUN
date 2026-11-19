@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DesktopProcessManager } from "../src-ts/desktop-process-manager";
+import * as runtime from "../src-ts/plugins/desktop-runtime";
+import * as desktop from "../src-ts/plugins/desktop-launch";
+import type { DesktopRecoveryRequest } from "../src-ts/plugins/desktop-runtime";
+
+function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+function request(executable = "client.exe"): DesktopRecoveryRequest<string> {
+  return { executable, preferredPort: 9226, args: port => [`--remote-debugging-port=${port}`], connect: async () => { throw new Error("CDP 未开放"); }, timeoutMs: 1000, onProcess() {} };
+}
+
+test("后台串行恢复同一桌面，排队消息复用已恢复连接", async t => {
+  const manager = new DesktopProcessManager();
+  const host = manager.forPlugin(new AbortController().signal, () => {});
+  const entered = deferred<void>();
+  const resume = deferred<void>();
+  let ready = false, launches = 0;
+  t.mock.method(runtime, "recoverDesktop", async () => { launches++; entered.resolve(undefined); await resume.promise; ready = true; return "连接已恢复"; });
+  const options = { ...request(), connect: async () => { if (!ready) throw new Error("CDP 未开放"); return "复用连接"; } };
+  const first = host.recover(options);
+  await entered.promise;
+  const second = host.recover(options);
+  resume.resolve(undefined);
+  assert.deepEqual(await Promise.all([first, second]), ["连接已恢复", "复用连接"]);
+  assert.equal(launches, 1);
+});
+
+test("已连接桌面不重启，明确沙盒修复才强制重启", async t => {
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  const recover = t.mock.method(runtime, "recoverDesktop", async () => "新连接");
+  const options = { ...request(), connect: async () => "旧连接" };
+  assert.equal(await host.recover(options), "旧连接");
+  assert.equal(await host.recover({ ...options, forceRestart: true }), "新连接");
+  assert.equal(recover.mock.callCount(), 1);
+});
+
+test("不同安装路径可以独立恢复，同一路径清理也必须等待恢复结束", async t => {
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, () => {});
+  const entered = deferred<void>();
+  const resume = deferred<void>();
+  const calls: string[] = [];
+  t.mock.method(runtime, "recoverDesktop", async (options: DesktopRecoveryRequest<string>) => { if (options.executable === "a.exe") { entered.resolve(undefined); await resume.promise; } calls.push(options.executable); return "已恢复"; });
+  t.mock.method(runtime, "retainDesktop", async () => { calls.push("保留连接"); });
+  const first = host.recover(request("a.exe"));
+  await entered.promise;
+  const retain = host.retain("a.exe", 9226);
+  await host.recover(request("b.exe"));
+  assert.deepEqual(calls, ["b.exe"]);
+  resume.resolve(undefined);
+  await Promise.all([first, retain]);
+  assert.deepEqual(calls, ["b.exe", "a.exe", "保留连接"]);
+});
+
+test("停止排队插件后不再清理或启动，前次失败不阻塞后续恢复", async t => {
+  const manager = new DesktopProcessManager();
+  const controller = new AbortController();
+  const firstHost = manager.forPlugin(new AbortController().signal, () => {});
+  const secondHost = manager.forPlugin(controller.signal, () => {});
+  const entered = deferred<void>();
+  const resume = deferred<void>();
+  let count = 0;
+  t.mock.method(runtime, "recoverDesktop", async () => { if (++count === 1) { entered.resolve(undefined); await resume.promise; throw new Error("首次恢复失败"); } return "已恢复"; });
+  const first = firstHost.recover(request());
+  const firstRejected = assert.rejects(first, /首次恢复失败/);
+  await entered.promise;
+  const second = secondHost.recover(request());
+  const secondRejected = assert.rejects(second, /已停止/);
+  controller.abort(new Error("已停止"));
+  resume.resolve(undefined);
+  await Promise.all([firstRejected, secondRejected]);
+  assert.equal(count, 1);
+  await firstHost.recover(request());
+  assert.equal(count, 2);
+});
+
+test("后台停止时取消连接探测，不继续进入清理和启动", async t => {
+  const controller = new AbortController();
+  const host = new DesktopProcessManager().forPlugin(controller.signal, () => {});
+  const entered = deferred<void>();
+  const recover = t.mock.method(runtime, "recoverDesktop", async () => "不应启动");
+  const pending = host.recover({ ...request(), connect: () => { entered.resolve(undefined); return new Promise<string>(() => {}); } });
+  const rejected = assert.rejects(pending, /已停止/);
+  await entered.promise;
+  controller.abort(new Error("已停止"));
+  await rejected;
+  assert.equal(recover.mock.callCount(), 0);
+});
+
+test("共享恢复失败或取消时不启动新进程，成功时登记后台归属并保留用户目录", async t => {
+  const calls: string[] = [];
+  const child = { pid: 12345, exitCode: null, signalCode: null, unref() {} };
+  t.mock.method(desktop, "prepareDesktopPort", async () => { calls.push("清理旧实例"); return 19399; });
+  t.mock.method(desktop, "launchManagedAndWait", async (file: string, args: string[], profile: string | undefined, connect: () => Promise<string>, _timeout: number, onProcess: (value: typeof child) => void) => {
+    calls.push("启动"); assert.equal(file, "client.exe"); assert.deepEqual(args, ["--remote-debugging-port=19399"]); assert.equal(profile, "原登录目录"); onProcess(child); return connect();
+  });
+  const tracked: unknown[] = [];
+  const host = new DesktopProcessManager().forPlugin(new AbortController().signal, value => tracked.push(value));
+  let ready = false;
+  const options = { ...request(), profileDirectory: "原登录目录", beforeLaunch: (port: number) => { assert.equal(port, 19399); calls.push("配置端口"); ready = true; }, connect: async () => { if (!ready) throw new Error("CDP 未开放"); return "已连接"; } };
+  assert.equal(await host.recover(options), "已连接");
+  assert.deepEqual(calls, ["清理旧实例", "配置端口", "启动"]);
+  assert.deepEqual(tracked, [child]);
+  t.mock.method(desktop, "prepareDesktopPort", async () => { throw new Error("旧进程拒绝退出"); });
+  await assert.rejects(host.recover({ ...options, forceRestart: true }), /旧进程拒绝退出/);
+  assert.deepEqual(calls, ["清理旧实例", "配置端口", "启动"]);
+  const signal = AbortSignal.abort(new Error("已取消"));
+  await assert.rejects(host.recover({ ...options, signal }), /已取消/);
+});
