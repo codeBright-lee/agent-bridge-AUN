@@ -20,6 +20,16 @@ node scripts/build-installer.mjs --package <后台.tgz> --source-commit <40位�
 
 可选 `--node-archive` 指定官方 `node-v22.16.0-win-x64.zip`；构建器核验固定 SHA-256 后解包。全部 npm 依赖在构建机准备，禁止客户安装时临时下载运行依赖。构建器核验辅助程序源码及二进制哈希，并将后台版本、源码提交和运行环境哈希写入 `bundle.json`。同名安装包已存在时停止，不覆盖已交付版本。
 
+### WorkBuddy 启动脚本
+
+如需从 WorkBuddy 执行现有 MSI，可单独生成 PowerShell 启动脚本；此命令只生成 `.ps1`，不会构建或替换 EXE/MSI。脚本固定校验 MSI 文件名中的版本和 SHA-256，需与对应 MSI 放在同一目录。运行后会显示标准 Windows 安装界面，并将详细日志写入 `%LOCALAPPDATA%\mu-agent-bridge`。
+
+```text
+node scripts/build-workbuddy-install-script.mjs --msi <现有版本-Bridge安装维护.msi> --output <WorkBuddy安装脚本.ps1>
+```
+
+先用 `-Preview` 只验证 MSI 名称和完整性，不会启动安装。WorkBuddy 可通过 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <脚本路径>` 启动正式安装。脚本等待 Windows Installer 退出并回报退出代码；AID 输入、Bridge 审批和自动关联继续由现有 MSI 向导处理。
+
 ## 用户流程与诊断
 
 首次运行 MSI 后打开本机浏览器向导：输入 Owner AID，创建或恢复 Bridge，等待 Owner 批准后自动发现办公 AI。办公 AID 的 Owner 为 Bridge；WorkBuddy 使用 `wb` 加五位随机数字，千问办公使用 `qw` 加五位随机数字。已有关联保留，中断后使用原进度继续。绑定 AI 管家是完成后的可选操作，可以跳过，以后到 ABWeb 绑定。
