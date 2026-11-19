@@ -18,12 +18,24 @@ export interface NativeTaskResult {
   attachments?: Array<Record<string, unknown>>;
 }
 
-export interface NativeTopicCapabilities { recent: boolean; read: boolean; switch: boolean; run: boolean; }
+export interface NativeTopicCapabilities { recent: boolean; read: boolean; changes: boolean; switch: boolean; run: boolean; }
 export interface NativeReadResult {
   sessionId: string;
   session: { id: string; title: string; updatedAt?: string };
   turns: SessionHistoryTurn[];
   nextCursor?: string;
+  complete: boolean;
+  missingReasons: string[];
+  readAt: string;
+}
+export interface NativeChangesResult {
+  sessionId: string;
+  session: { id: string; title: string; updatedAt?: string };
+  changes: Array<{ sourceId: string; blockIndex: number; role: "user" | "assistant"; text: string; time?: string }>;
+  cursor: string;
+  hasMore: boolean;
+  resetRequired: boolean;
+  truncatedBefore: boolean;
   complete: boolean;
   missingReasons: string[];
   readAt: string;
@@ -45,9 +57,9 @@ export class AunNativeTopics {
   async capabilities(ctx: NativeTopicsContext, signal: AbortSignal): Promise<NativeTopicCapabilities> {
     const snapshot = this.snapshot(ctx);
     signal.throwIfAborted();
-    if (!this.context.listPluginAbilities || !this.context.callPluginAbility) return { recent: false, read: false, switch: false, run: false };
+    if (!this.context.listPluginAbilities || !this.context.callPluginAbility) return { recent: false, read: false, changes: false, switch: false, run: false };
     const abilities = await this.list(snapshot, ctx, signal);
-    return { recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
+    return { recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
   }
 
   async recent(ctx: NativeTopicsContext, limit = 50, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void,
@@ -94,6 +106,22 @@ export class AunNativeTopics {
       }, await this.require(snapshot, ctx, signal, ["agent/task/read"]), undefined, undefined, startGuard);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.readResult(result, snapshot, sessionId, limit);
+    });
+  }
+
+  async changes(ctx: NativeTopicsContext, sessionId: string, limit: number, cursor: string | undefined, signal: AbortSignal,
+    guard?: NativeTopicsGuard, startGuard?: () => void): Promise<NativeChangesResult> {
+    const snapshot = this.snapshot(ctx);
+    if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("会话增量数量必须为 1 至 100");
+    if (cursor !== undefined && (!validText(cursor, 4096) || /[\u0000-\u001f\u007f]/.test(cursor))) throw new Error("会话增量游标无效");
+    return this.serial(snapshot, signal, async () => {
+      await this.guarded(ctx, snapshot, signal, guard);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/session/changes", {
+        sessionId, limit, ...(cursor === undefined ? {} : { cursor }),
+      }, await this.require(snapshot, ctx, signal, ["agent/session/changes"]), undefined, undefined, startGuard);
+      await this.guarded(ctx, snapshot, signal, guard);
+      return this.changesResult(result, snapshot, sessionId, limit);
     });
   }
 
@@ -194,6 +222,29 @@ export class AunNativeTopics {
       ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }), complete: value.complete,
       missingReasons: value.missingReasons, readAt: value.readAt,
     };
+  }
+
+  private changesResult(value: unknown, snapshot: NativeTopicsContext, sessionId: string, limit: number): NativeChangesResult {
+    if (!record(value) || !exactKeys(value, ["session", "changes", "cursor", "hasMore", "resetRequired", "truncatedBefore", "scope", "complete", "missingReasons", "readAt"])
+      || !record(value.session) || !exactKeys(value.session, ["id", "title", "updatedAt"])
+      || value.session.id !== sessionId || typeof value.session.title !== "string"
+      || value.session.updatedAt !== undefined && typeof value.session.updatedAt !== "string"
+      || !Array.isArray(value.changes) || value.changes.length > limit || typeof value.cursor !== "string" || value.cursor.length > 4096
+      || typeof value.hasMore !== "boolean" || typeof value.resetRequired !== "boolean" || typeof value.truncatedBefore !== "boolean"
+      || typeof value.scope !== "string" || typeof value.complete !== "boolean" || !Array.isArray(value.missingReasons)
+      || value.missingReasons.some(item => typeof item !== "string") || typeof value.readAt !== "string") throw new Error("桌面 Agent 会话增量结构、身份或数量无效");
+    const changes = value.changes.map(item => {
+      if (!record(item) || !exactKeys(item, ["sourceId", "blockIndex", "role", "text", "time"])
+        || typeof item.sourceId !== "string" || !item.sourceId || item.sourceId.length > 512
+        || typeof item.blockIndex !== "number" || !Number.isSafeInteger(item.blockIndex) || item.blockIndex < 0
+        || (item.role !== "user" && item.role !== "assistant") || typeof item.text !== "string" || !item.text || item.text.length > 60_000
+        || item.time !== undefined && typeof item.time !== "string") throw new Error("桌面 Agent 会话增量消息结构无效");
+      return { sourceId: item.sourceId, blockIndex: item.blockIndex as number, role: item.role as "user" | "assistant", text: item.text,
+        ...(item.time === undefined ? {} : { time: item.time }) };
+    });
+    return { sessionId, session: { id: sessionId, title: value.session.title, ...(value.session.updatedAt === undefined ? {} : { updatedAt: value.session.updatedAt }) }, changes,
+      cursor: value.cursor, hasMore: value.hasMore, resetRequired: value.resetRequired, truncatedBefore: value.truncatedBefore, complete: value.complete,
+      missingReasons: value.missingReasons, readAt: value.readAt };
   }
 
   private async invoke(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal,

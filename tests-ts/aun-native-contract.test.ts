@@ -10,7 +10,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
-const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/task/switch", "agent/task/run"];
+const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
   auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"],
@@ -22,7 +22,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -75,6 +75,9 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     if (path === "agent/task/read") return { session: { id: params.sessionId, title: "电脑会话" }, turns: [
       { id: "u-1", role: "user", text: "电脑端输入内容" }, { id: "a-1", role: "assistant", text: "Claude 端回答内容" },
     ], scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString() };
+    if (path === "agent/session/changes") return { session: { id: params.sessionId, title: "电脑会话" }, changes: params.cursor && !options.repeatChanges ? [] : [
+      { sourceId: "u-1", blockIndex: 0, role: "user", text: "电脑端输入内容" }, { sourceId: "a-1", blockIndex: 0, role: "assistant", text: "Claude 端回答内容" },
+    ], cursor: "changes-cursor", hasMore: false, resetRequired: false, truncatedBefore: false, scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString() };
     if (path === "agent/task/switch") {
       selected = String(params.sessionId);
       await options.beforeSwitch?.();
@@ -170,7 +173,7 @@ test("没有原生任务能力的普通 Agent 仍可读取既有话题目录", a
 });
 
 test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普通输入", async () => {
-  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read"] });
+  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read", "agent/session/changes"] });
   try {
     const token = await f.token();
     const directory = await f.options(token);
@@ -191,6 +194,93 @@ test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普�
     assert.deepEqual(f.abilityCalls.filter(call => call.path.endsWith("/switch") || call.path.endsWith("/run")), []);
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("普通文本不会发送到电脑端") && item.payload.thread_id === topic.value && item.encrypt === true));
+
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("镜像已开启") && item.payload.thread_id === topic.value && item.encrypt === true));
+    const mirrored = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value);
+    assert.equal(mirrored.length, 2);
+    await f.raw({ type: "text", text: "/cc mirror status", thread_id: topic.value });
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("Claude 会话镜像：已开启") && item.payload.thread_id === topic.value));
+    await f.raw({ type: "text", text: "/cc mirror off", thread_id: topic.value });
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("镜像已关闭") && item.payload.thread_id === topic.value && item.encrypt === true));
+  } finally { await f.close(); }
+});
+
+test("Claude 镜像发送结果未知后暂停，不自动重发；显式 reset 后可重新开启", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read", "agent/session/changes"] });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0];
+    const plugin = f.plugin as any;
+    const sendText = plugin.sendText.bind(f.plugin);
+    let mirrorAttempts = 0;
+    plugin.sendText = async (...args: any[]) => {
+      if (typeof args[2] === "string" && args[2].includes("实时镜像")) { mirrorAttempts++; throw new Error("投递回执未知"); }
+      return sendText(...args);
+    };
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    assert.equal(mirrorAttempts, 1);
+    let entry = plugin.ccMirrorStore.list()[0];
+    assert.equal(entry.enabled, false);
+    assert.equal(entry.unknownSourceId, "u-1:0:0");
+    assert.equal(entry.inFlightSourceId, undefined);
+
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    assert.equal(mirrorAttempts, 1);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("仍处于暂停状态") && item.payload.thread_id === topic.value));
+
+    await f.raw({ type: "text", text: "/cc mirror reset", thread_id: topic.value });
+    entry = plugin.ccMirrorStore.list()[0];
+    assert.equal(entry.unknownSourceId, undefined);
+    assert.equal(entry.enabled, false);
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    assert.equal(mirrorAttempts, 1);
+    assert.equal(plugin.ccMirrorStore.list()[0].enabled, true);
+  } finally { await f.close(); }
+});
+
+test("Claude 镜像按源消息分片去重，并在重启恢复时将未确认项暂停", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read", "agent/session/changes"], repeatChanges: true });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0];
+    const plugin = f.plugin as any;
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    let mirrored = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value);
+    assert.equal(mirrored.length, 2);
+    assert.ok(mirrored.every(item => item.encrypt === true));
+
+    await plugin.pollCcMirrors();
+    mirrored = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value);
+    assert.equal(mirrored.length, 2);
+
+    const store = plugin.ccMirrorStore;
+    const current = store.list()[0];
+    await store.put({ ...current, inFlightSourceId: "crash-pending:0:0" });
+    await plugin.pollCcMirrors();
+    const recovered = store.get(current.key);
+    assert.equal(recovered.enabled, false);
+    assert.equal(recovered.unknownSourceId, "crash-pending:0:0");
+    assert.equal(recovered.inFlightSourceId, undefined);
+    mirrored = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value);
+    assert.equal(mirrored.length, 2);
+  } finally { await f.close(); }
+});
+
+test("Claude 镜像遇到 AUN 绑定代次变化后停止同步", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read", "agent/session/changes"], repeatChanges: true });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0];
+    const plugin = f.plugin as any;
+    await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
+    const initialCount = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value).length;
+    assert.equal(initialCount, 2);
+
+    await f.changeBinding();
+    await plugin.pollCcMirrors();
+    const entry = plugin.ccMirrorStore.list()[0];
+    assert.equal(entry.enabled, false);
+    assert.equal(entry.pauseReason, "authorization_changed");
+    const afterRebindCount = f.sent.filter(item => item.payload?.text?.includes("实时镜像") && item.payload.thread_id === topic.value).length;
+    assert.equal(afterRebindCount, initialCount);
   } finally { await f.close(); }
 });
 

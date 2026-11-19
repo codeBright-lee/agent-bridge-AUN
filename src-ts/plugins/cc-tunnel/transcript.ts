@@ -5,9 +5,18 @@ type RecordValue = Record<string, unknown>;
 
 export interface ClaudeTranscript {
   turns: SessionHistoryTurn[];
+  changes: ClaudeTranscriptChange[];
   revision: string;
   complete: boolean;
   missingReasons: string[];
+}
+
+export interface ClaudeTranscriptChange {
+  sourceId: string;
+  blockIndex: number;
+  role: "user" | "assistant";
+  text: string;
+  time?: string;
 }
 
 function isRecord(value: unknown): value is RecordValue {
@@ -18,6 +27,7 @@ function isRecord(value: unknown): value is RecordValue {
 export function projectClaudeTranscript(value: unknown): ClaudeTranscript {
   if (!Array.isArray(value)) throw new Error("Claude SDK 会话正文不是数组");
   const turns: SessionHistoryTurn[] = [];
+  const changes: ClaudeTranscriptChange[] = [];
   const missingReasons: string[] = [];
   const seen = new Set<string>();
   const revisionRows: unknown[] = [];
@@ -40,13 +50,22 @@ export function projectClaudeTranscript(value: unknown): ClaudeTranscript {
     }
 
     const blocks: string[] = typeof item.message.content === "string" ? [item.message.content] : [];
-    for (const block of Array.isArray(item.message.content) ? item.message.content : []) {
+    const messageChanges: ClaudeTranscriptChange[] = [];
+    if (typeof item.message.content === "string" && item.message.content) {
+      messageChanges.push({ sourceId: item.uuid, blockIndex: 0, role: item.type as "user" | "assistant", text: item.message.content,
+        ...(typeof item.timestamp === "string" ? { time: item.timestamp } : {}) });
+    }
+    for (const [blockIndex, block] of (Array.isArray(item.message.content) ? item.message.content : []).entries()) {
       if (!isRecord(block)) {
         missingReasons.push("消息包含无法识别的内容块");
         continue;
       }
       if (block.type === "text" && typeof block.text === "string") {
-        if (block.text) blocks.push(block.text);
+        if (block.text) {
+          blocks.push(block.text);
+          messageChanges.push({ sourceId: item.uuid, blockIndex, role: item.type as "user" | "assistant", text: block.text,
+            ...(typeof item.timestamp === "string" ? { time: item.timestamp } : {}) });
+        }
       } else if (block.type !== "tool_use" && block.type !== "tool_result" && block.type !== "thinking"
         && block.type !== "redacted_thinking" && block.type !== "image" && block.type !== "document") {
         missingReasons.push("消息包含未知内容类型");
@@ -58,10 +77,12 @@ export function projectClaudeTranscript(value: unknown): ClaudeTranscript {
       missingReasons.push("单条消息超过 60,000 字符上限，已完整跳过");
       continue;
     }
-    turns.push({ id: item.uuid, role: item.type as "user" | "assistant", text });
+    turns.push({ id: item.uuid, role: item.type as "user" | "assistant", text,
+      ...(typeof item.timestamp === "string" ? { time: item.timestamp } : {}) });
+    changes.push(...messageChanges);
     revisionRows.push([item.uuid, text]);
   }
 
   const revision = createHash("sha256").update(JSON.stringify(revisionRows)).digest("hex");
-  return { turns, revision, complete: missingReasons.length === 0, missingReasons: [...new Set(missingReasons)] };
+  return { turns, changes, revision, complete: missingReasons.length === 0, missingReasons: [...new Set(missingReasons)] };
 }

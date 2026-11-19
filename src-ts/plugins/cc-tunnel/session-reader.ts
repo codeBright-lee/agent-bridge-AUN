@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SessionHistoryPage, SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadPage, SessionHistoryReadQuery, SessionHistorySession } from "../../session-history";
-import { projectClaudeTranscript } from "./transcript";
+import { projectClaudeTranscript, type ClaudeTranscriptChange } from "./transcript";
 
 interface ClaudeSdkSession {
   sessionId: string;
@@ -18,6 +18,18 @@ interface ClaudeSdk {
   getSessionMessages(sessionId: string, options: { dir: string }): Promise<unknown[]>;
 }
 type Cursor = { kind: "list" | "read"; scope: string; revision: string; offset: number; sessionId?: string };
+type ChangesCursor = { kind: "changes"; scope: string; sessionId: string; anchor: string | null; fingerprint: string };
+export interface ClaudeSessionChangesPage {
+  session: SessionHistorySession;
+  changes: ClaudeTranscriptChange[];
+  cursor: string;
+  hasMore: boolean;
+  resetRequired: boolean;
+  truncatedBefore: boolean;
+  complete: boolean;
+  missingReasons: string[];
+  readAt: string;
+}
 export type ClaudeSdkLoader = () => Promise<ClaudeSdk>;
 
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<ClaudeSdk>;
@@ -47,6 +59,21 @@ function decodeCursor(value: string | undefined, kind: Cursor["kind"], scope: st
 }
 
 function encodeCursor(cursor: Cursor): string { return Buffer.from(JSON.stringify(cursor)).toString("base64url"); }
+function decodeChangesCursor(value: string, scope: string, sessionId: string): ChangesCursor {
+  if (value.length > 4096) throw new Error("Claude 增量游标超出长度限制");
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as ChangesCursor;
+    if (!parsed || parsed.kind !== "changes" || parsed.scope !== scope || parsed.sessionId !== sessionId
+      || parsed.anchor !== null && typeof parsed.anchor !== "string"
+      || !/^[a-f0-9]{64}$/.test(parsed.fingerprint)) throw new Error();
+    return parsed;
+  } catch { throw new Error("Claude 增量游标无效或不属于当前会话范围"); }
+}
+function encodeChangesCursor(cursor: ChangesCursor): string { return Buffer.from(JSON.stringify(cursor)).toString("base64url"); }
+function changeKey(change: ClaudeTranscriptChange): string { return JSON.stringify([change.sourceId, change.blockIndex]); }
+function changesFingerprint(changes: ClaudeTranscriptChange[]): string {
+  return createHash("sha256").update(JSON.stringify(changes.map(change => [change.sourceId, change.blockIndex, change.role, change.text]))).digest("hex");
+}
 function validLimit(value: number, max: number): number {
   if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`分页数量必须为 1 至 ${max}`);
   return value;
@@ -129,6 +156,41 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     if (nextCursor) missingReasons.push("会话历史仍有后续分页");
     const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
     return { supported: true, session, turns, ...(nextCursor ? { nextCursor } : {}), complete: missingReasons.length === 0, missingReasons, readAt: new Date().toISOString() };
+  }
+
+  async readChanges(query: { sessionId: string; cursor?: string; limit: number }): Promise<ClaudeSessionChangesPage> {
+    const limit = validLimit(query.limit, MAX_PAGE);
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.sessionId)) throw new Error("Claude 会话 ID 格式无效");
+    const cursor = query.cursor === undefined ? undefined : decodeChangesCursor(query.cursor, this.scope, query.sessionId);
+    const discovered = await this.discover();
+    const matches = discovered.sessions.filter(session => session.id === query.sessionId);
+    if (matches.length !== 1) throw new Error(matches.length ? "Claude 会话在多个白名单项目中重复，拒绝猜测项目" : "Claude 会话不存在于当前项目白名单");
+    const sdk = await this.loadSdk();
+    const transcript = projectClaudeTranscript(await sdk.getSessionMessages(query.sessionId, { dir: matches[0].project }));
+    const changes = transcript.changes;
+    const missingReasons = [...new Set([...discovered.missingReasons, ...transcript.missingReasons])];
+    const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
+    if (!cursor) {
+      const start = Math.max(0, changes.length - limit);
+      const page = changes.slice(start);
+      if (start > 0) missingReasons.push(`首次镜像仅返回最近 ${limit} 条文字块`);
+      const anchor = page.length ? changeKey(page.at(-1)!) : null;
+      return { session, changes: page, cursor: encodeChangesCursor({ kind: "changes", scope: this.scope, sessionId: query.sessionId, anchor, fingerprint: changesFingerprint(changes.slice(0, anchor === null ? 0 : changes.length)) }), hasMore: false, resetRequired: false, truncatedBefore: start > 0, complete: missingReasons.length === 0 && start === 0, missingReasons, readAt: new Date().toISOString() };
+    }
+
+    const anchorIndex = cursor.anchor === null ? -1 : changes.findIndex(change => changeKey(change) === cursor.anchor);
+    if (cursor.anchor !== null && anchorIndex < 0
+      || changesFingerprint(changes.slice(0, anchorIndex + 1)) !== cursor.fingerprint) {
+      return { session, changes: [], cursor: "", hasMore: false, resetRequired: true, truncatedBefore: false, complete: false,
+        missingReasons: [...missingReasons, "Claude 会话在同步锚点前发生分支、压缩或截断，需显式重建镜像"], readAt: new Date().toISOString() };
+    }
+    const pending = changes.slice(anchorIndex + 1);
+    const page = pending.slice(0, limit);
+    const nextIndex = anchorIndex + page.length;
+    const nextAnchor = nextIndex < 0 ? null : changeKey(changes[nextIndex]);
+    const nextCursor = encodeChangesCursor({ kind: "changes", scope: this.scope, sessionId: query.sessionId, anchor: nextAnchor, fingerprint: changesFingerprint(changes.slice(0, nextIndex + 1)) });
+    return { session, changes: page, cursor: nextCursor, hasMore: pending.length > page.length, resetRequired: false, truncatedBefore: false,
+      complete: missingReasons.length === 0 && pending.length <= page.length, missingReasons, readAt: new Date().toISOString() };
   }
 
   private async discover(): Promise<{ sessions: Array<SessionHistorySession & { project: string }>; revision: string; missingReasons: string[] }> {

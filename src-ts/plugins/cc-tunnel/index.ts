@@ -12,6 +12,7 @@ export const manifest: PluginManifest = {
 
 const sessionIdSchema = { type: "string", minLength: 1, maxLength: 512 };
 const pageFields = { scope: { type: "string" }, complete: { type: "boolean" }, missingReasons: { type: "array", items: { type: "string" } }, readAt: { type: "string" }, nextCursor: { type: "string", maxLength: 4096 } };
+const changeSchema = { type: "object", required: ["sourceId", "blockIndex", "role", "text"], properties: { sourceId: { type: "string", minLength: 1, maxLength: 512 }, blockIndex: { type: "integer", minimum: 0 }, role: { type: "string", enum: ["user", "assistant"] }, text: { type: "string", minLength: 1, maxLength: 60_000 }, time: { type: "string" } }, additionalProperties: false };
 
 function record(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 function input(value: unknown, allowed: string[]): Record<string, unknown> {
@@ -48,6 +49,17 @@ export class CcTunnelPlugin implements Plugin {
         context.signal.throwIfAborted();
         const { supported: _supported, ...page } = result;
         return { ...page, scope: this.requireReader().scope };
+      },
+    },
+    {
+      definition: { path: "agent/session/changes", name: "读取 Claude 会话增量", summary: "按稳定源消息锚点读取已落盘的用户与助理文字增量；历史锚点变化时要求显式重建，不自动重发旧分支。", contract_revision: "1", params_schema: { type: "object", required: ["sessionId"], properties: { sessionId: sessionIdSchema, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false }, result_schema: { type: "object", required: ["session", "changes", "cursor", "hasMore", "resetRequired", "truncatedBefore", "scope", "complete", "missingReasons", "readAt"], properties: { session: { type: "object", required: ["id", "title"], properties: { id: sessionIdSchema, title: { type: "string", maxLength: 4096 }, updatedAt: { type: "string" } }, additionalProperties: false }, changes: { type: "array", maxItems: 100, items: changeSchema }, cursor: { type: "string", maxLength: 4096 }, hasMore: { type: "boolean" }, resetRequired: { type: "boolean" }, truncatedBefore: { type: "boolean" }, scope: { type: "string" }, complete: { type: "boolean" }, missingReasons: { type: "array", items: { type: "string" } }, readAt: { type: "string" } }, additionalProperties: false }, effects: ["state.read", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+      handler: async (value, context) => {
+        const args = input(value, ["sessionId", "limit", "cursor"]);
+        if (typeof args.sessionId !== "string" || !args.sessionId.trim() || /[\u0000-\u001f\u007f]/.test(args.sessionId)) throw new Error("Claude 会话 ID 无效");
+        context.signal.throwIfAborted();
+        const result = await this.requireReader().readChanges({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) });
+        context.signal.throwIfAborted();
+        return { ...result, scope: this.requireReader().scope };
       },
     },
   ];

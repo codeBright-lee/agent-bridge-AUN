@@ -25,6 +25,13 @@ test("Claude 文字投影只保留主线程 user/assistant text 并标记未知�
     { id: "u1", role: "user", text: "同一句\n重复" },
     { id: "a1", role: "assistant", text: "回答\n继续" },
   ]);
+  assert.deepEqual(result.changes, [
+    { sourceId: "plain", blockIndex: 0, role: "user", text: "纯文本用户消息" },
+    { sourceId: "u1", blockIndex: 0, role: "user", text: "同一句" },
+    { sourceId: "u1", blockIndex: 1, role: "user", text: "重复" },
+    { sourceId: "a1", blockIndex: 1, role: "assistant", text: "回答" },
+    { sourceId: "a1", blockIndex: 2, role: "assistant", text: "继续" },
+  ]);
   assert.equal(result.complete, false);
   assert.match(result.missingReasons.join(" "), /未知内容/);
   assert.equal(result.revision.length, 64);
@@ -76,6 +83,49 @@ test("Claude 读取器在白名单项目中分页并使过期游标失效", asyn
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("Claude 增量游标允许追加、分页并在锚点前缀变化时要求重建", async () => {
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-changes-"));
+  const project = join(root, "project"), configDir = join(root, "claude");
+  await mkdir(project); await mkdir(configDir);
+  const row = (uuid: string, text: string) => ({ type: "assistant", uuid, parent_tool_use_id: null, parent_agent_id: null, message: { content: [{ type: "text", text }] } });
+  let rows = [row("m1", "相同正文"), row("m2", "相同正文"), row("m3", "第三条")];
+  const sdk = {
+    async listSessions() { return [{ sessionId, summary: "增量会话", lastModified: 1000, cwd: project }]; },
+    async getSessionMessages() { return rows; },
+  };
+  const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = configDir;
+  try {
+    const reader = await ClaudeSessionReader.create({ projects: [project], claudeConfigDir: configDir }, async () => sdk);
+    const initial = await reader.readChanges({ sessionId, limit: 2 });
+    assert.deepEqual(initial.changes.map(change => change.sourceId), ["m2", "m3"]);
+    assert.equal(initial.truncatedBefore, true);
+    assert.equal(initial.complete, false);
+
+    const unchanged = await reader.readChanges({ sessionId, limit: 2, cursor: initial.cursor });
+    assert.deepEqual(unchanged.changes, []);
+    assert.equal(unchanged.resetRequired, false);
+
+    rows = [...rows, row("m4", "追加一"), row("m5", "追加二"), row("m6", "追加三")];
+    const page = await reader.readChanges({ sessionId, limit: 2, cursor: initial.cursor });
+    assert.deepEqual(page.changes.map(change => change.sourceId), ["m4", "m5"]);
+    assert.equal(page.hasMore, true);
+    const rest = await reader.readChanges({ sessionId, limit: 2, cursor: page.cursor });
+    assert.deepEqual(rest.changes.map(change => change.sourceId), ["m6"]);
+    assert.equal(rest.hasMore, false);
+
+    rows[0] = row("m1", "分支改写旧内容");
+    const changed = await reader.readChanges({ sessionId, limit: 2, cursor: rest.cursor });
+    assert.equal(changed.resetRequired, true);
+    assert.deepEqual(changed.changes, []);
+    assert.match(changed.missingReasons.join(" "), /显式重建/);
+  } finally {
+    if (priorConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = priorConfigDir;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Claude 会话插件只声明 recent/read，聊天入口不执行任务", async () => {
   const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-plugin-"));
   const project = join(root, "project");
@@ -90,7 +140,7 @@ test("Claude 会话插件只声明 recent/read，聊天入口不执行任务", a
   try {
     await plugin.activate({ dataDir: root, config: { projects: [project] }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     assert.equal(loaded, 1);
-    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/task/recent", "agent/task/read"]);
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/task/recent", "agent/task/read", "agent/session/changes"]);
     assert.equal((await plugin.handle({ task: "请修改代码", sessionId: "session" } as AgentRequest)).text.includes("只读模式"), true);
     assert.deepEqual(await plugin.health(), { status: "ready", message: "Claude 会话只读能力可用", details: { scope: plugin.sessionHistory.scope, writable: false } });
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
