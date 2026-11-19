@@ -17,7 +17,7 @@ try {
     [IO.File]::WriteAllText($stagedSource, $source, [Text.UTF8Encoding]::new($false))
     $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
     $compiler = Join-Path $framework 'csc.exe'
-    & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$destination" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll $stagedSource
+    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$destination" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll $stagedSource
     if ($LASTEXITCODE -ne 0) { throw 'WorkBuddy 卸载 EXE 编译失败。' }
     Write-Host "WorkBuddy 卸载程序已生成：$destination"
     Get-FileHash -LiteralPath $destination -Algorithm SHA256
