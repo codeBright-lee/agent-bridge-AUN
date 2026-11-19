@@ -112,7 +112,7 @@ export function parseRemoteAbilityCommand(input: readonly string[]): RemoteAbili
 }
 
 interface Capability extends JsonObject { path: string; definition_id: string; detail_ref: string; devices?: string[] }
-interface Directory extends JsonObject { schema: string; publisher: string; capabilities: Capability[]; skill_ref?: string }
+interface Directory extends JsonObject { schema?: string; publisher: string; capabilities: Capability[]; skill_ref?: string }
 interface Definition extends Capability { params_schema: JsonObject; result_schema: JsonObject }
 interface Contract { definition: Definition; release?: JsonObject; usage?: JsonObject }
 interface Snapshot { id: string; selfAid: string; provider: string; source: "published" | "online"; fetchedAt: number; expiresAt: number; directory: Directory; capabilities: Capability[] }
@@ -164,7 +164,7 @@ function failure(error: unknown, base: JsonObject = {}): RemoteAbilityResponse {
   } };
 }
 const response = (data: JsonObject, ok = true, message = "远端能力查询完成"): RemoteAbilityResponse => ({ ok, message, data });
-const isNotFound = (error: unknown): boolean => isObject(error) && (["ENOENT", "NOT_FOUND", "OBJECT_NOT_FOUND", "STORAGE_NOT_FOUND"].includes(String(error.code)) || error.status === 404);
+const isNotFound = (error: unknown): boolean => isObject(error) && (["ENOENT", "NOT_FOUND", "OBJECT_NOT_FOUND", "STORAGE_NOT_FOUND", "FS_NOT_FOUND"].includes(String(error.code)) || error.status === 404);
 
 /** 完全使用本工程的文件读取端口和加密请求账本，不加载 EvolCore 或其他插件。 */
 export class AunRemoteAbilityService {
@@ -230,7 +230,8 @@ export class AunRemoteAbilityService {
       ensure(snapshot.expiresAt > this.now(), "DISCOVERY_EXPIRED", "发现证据已过期，请显式重新发现");
       return snapshot;
     }
-    const cached = state.snapshots.filter(item => item.provider === provider && item.source === "published" && item.expiresAt > this.now()).at(-1);
+    const cached = state.snapshots.filter(item => item.provider === provider && item.expiresAt > this.now()).reverse()
+      .sort((a, b) => Number(b.source === "online") - Number(a.source === "online") || b.fetchedAt - a.fetchedAt)[0];
     if (cached && !command.options.refresh) return cached;
     let directory: Directory;
     try { directory = parseDirectory(await this.json(provider, "/.well-known/ability/index.json"), provider); }
@@ -307,9 +308,14 @@ export class AunRemoteAbilityService {
     if (search) rows = rows.filter(row => [row.path, row.name, row.summary, row.description].some(value => typeof value === "string" && value.normalize("NFKC").toLocaleLowerCase().includes(search)));
     const page = Number(command.options.page ?? 1), limit = Number(command.options.limit ?? 20), offset = (page - 1) * limit;
     const selected = rows.slice(offset, offset + limit);
-    return { provider_aid: snapshot.provider, discovery_id: snapshot.id, source: snapshot.source, directory_schema: snapshot.directory.schema, fetched_at: snapshot.fetchedAt, expires_at: snapshot.expiresAt,
+    const nextPage = offset + selected.length < rows.length ? page + 1 : null;
+    const searchOption = command.options.search ? ` --search '${String(command.options.search).replaceAll("'", "'\\''")}'` : "";
+    const directory = Object.fromEntries(Object.entries(snapshot.directory).filter(([key]) => key !== "capabilities"));
+    return { subject_aid: snapshot.provider, provider_aid: snapshot.provider, discovery_id: snapshot.id, source: snapshot.source, directory_schema: snapshot.directory.schema, directory, fetched_at: snapshot.fetchedAt, expires_at: snapshot.expiresAt,
+      stale: snapshot.expiresAt <= this.now(), view: command.options.full ? "full" : "compact",
       capabilities: command.options.full ? selected : selected.map(row => ({ path: row.path, name: row.name, summary: row.summary ?? row.description, definition_id: row.definition_id, release_id: row.release_id, device_count: row.devices?.length ?? 0, effects: row.effects, auth_required: row.auth_required, require_confirm: row.require_confirm })),
-      total: rows.length, page, limit, has_more: offset + selected.length < rows.length };
+      total: rows.length, page, limit, has_more: nextPage !== null, pagination: { page, limit, total: rows.length, returned: selected.length, next_page: nextPage,
+        next_command: nextPage ? `mab aun ability remote list ${snapshot.provider}${command.abilityPath ? ` ${command.abilityPath}` : ""} --discovery ${snapshot.id} --page ${nextPage} --limit ${limit}${command.options.full ? " --full" : ""}${searchOption} --json` : null } };
   }
   private async usage(provider: string, reference: unknown): Promise<JsonObject | undefined> {
     if (!reference) return undefined;
@@ -329,22 +335,28 @@ export class AunRemoteAbilityService {
         ensure(plan && plan.expiresAt > this.now(), "PLAN_EXPIRED", "调用计划不存在或已过期");
         return await this.dispatch(plan, signal);
       }
-      const snapshot = await this.snapshot(command.action === "discover" ? { ...command, options: { ...command.options, refresh: true } } : command);
-      if (command.action === "discover") return await this.discover(command, snapshot.directory, signal);
+      if (command.action === "discover") {
+        let directory: Directory;
+        try { directory = (await this.snapshot({ ...command, options: { ...command.options, refresh: true } })).directory; }
+        catch (error) { if (!isNotFound(error)) throw error; directory = { publisher: command.providerAid!, capabilities: [], unpublished: true }; }
+        return await this.discover(command, directory, signal);
+      }
+      const snapshot = await this.snapshot(command);
       if (command.action === "devices") return response({ provider_aid: snapshot.provider, discovery_id: snapshot.id, ability_path: command.abilityPath, devices: this.devices(snapshot, command.abilityPath!) });
       if (command.action === "list") {
         const data = this.view(snapshot, command);
-        if (command.options.usage) data.usage = await this.usage(snapshot.provider, snapshot.directory.skill_ref);
-        if (command.options.full) data.directory = snapshot.directory;
+        if (command.options.usage && snapshot.directory.skill_ref) data.usage = { untrusted: true, reference: snapshot.directory.skill_ref, content: await this.usage(snapshot.provider, snapshot.directory.skill_ref) };
         return response(data);
       }
       const row = this.select(snapshot, command), contract = await this.contract(snapshot, row);
       if (command.action === "info") {
-        const data: JsonObject = { provider_aid: snapshot.provider, discovery_id: snapshot.id, definition: contract.definition, release: contract.release,
+        const data: JsonObject = { provider_aid: snapshot.provider, discovery_id: snapshot.id, source: snapshot.source, fetched_at: snapshot.fetchedAt, expires_at: snapshot.expiresAt,
+          definition: contract.definition, definition_id: contract.definition.definition_id, detail_ref: row.detail_ref, release: contract.release,
           devices: this.devices(snapshot, command.abilityPath!), call_permission: { allowed: true, scope: "caller_validation_only", provider_authorized: false } };
         if (command.options.usage) {
-          data.usage = contract.usage ?? await this.usage(snapshot.provider, row.usage_ref ?? snapshot.directory.skill_ref);
-          if (isObject(data.usage) && data.usage.schema === "aun.ability.usage.v1") this.validateUsage(data.usage, contract.definition);
+          const usage = contract.usage ?? await this.usage(snapshot.provider, row.usage_ref ?? snapshot.directory.skill_ref);
+          if (isObject(usage) && usage.schema === "aun.ability.usage.v1") this.validateUsage(usage, contract.definition);
+          if (usage) data.usage = { untrusted: true, reference: contract.usage ? row.detail_ref : row.usage_ref ?? snapshot.directory.skill_ref, content: usage };
         }
         if (command.options.full) data.capability = row;
         return response(data);

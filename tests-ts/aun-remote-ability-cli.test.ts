@@ -120,7 +120,8 @@ test("info 只读取所选 L3，并优先返回已校验 release 的内嵌 usage
   try {
     const reply = await f.service.execute(command("info", provider, abilityPath, "--usage"));
     assert.equal(reply.ok, true);
-    assert.deepEqual(reply.data.usage, usage);
+    assert.equal((reply.data.usage as ObjectValue).untrusted, true);
+    assert.deepEqual((reply.data.usage as ObjectValue).content, usage);
     assert.deepEqual(f.reads, ["/.well-known/ability/index.json", "/ability/status.json"]);
   } finally { await f.cleanup(); }
 });
@@ -175,13 +176,44 @@ test("call 复用发现的唯一设备并经专用端口定向，成功结果须
   const f = await fixture();
   try {
     const found = await f.service.execute(command("discover", provider));
-    const reply = await f.service.execute(command("call", provider, abilityPath, "--discovery", String(found.data.discovery_id), "--params", '{"action":"read"}'));
+    const reply = await f.service.execute(command("call", provider, abilityPath, "--params", '{"action":"read"}'));
     assert.equal(reply.ok, true);
     assert.equal(reply.data.business_ok, true);
     assert.equal(reply.data.result_validated, true);
     assert.equal(f.sends[1].targetDeviceId, "desktop-one");
     assert.equal(f.sends[1].payload.device_id, undefined);
     assert.deepEqual(reply.data.result, { online: true });
+  } finally { await f.cleanup(); }
+});
+
+test("公开索引尚未发布时仍可显式在线发现，随后 info 复用有效在线证据", async () => {
+  const f = await fixture({ files: { "/.well-known/ability/index.json": Object.assign(new Error("尚未发布"), { code: "FS_NOT_FOUND" }) } });
+  try {
+    const found = await f.service.execute(command("discover", provider, abilityPath));
+    assert.equal(found.ok, true);
+    assert.equal(found.data.directory_schema, undefined);
+    const info = await f.service.execute(command("info", provider, abilityPath));
+    assert.equal(info.ok, true);
+    assert.deepEqual((info.data.devices as ObjectValue[]).map(row => row.device_id), ["desktop-one"]);
+    assert.equal(info.data.discovery_id, found.data.discovery_id);
+    assert.equal(f.sends.length, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("在线新路径可读取契约，已发布同路径的不同版本仍要求刷新", async () => {
+  const f = await fixture({ onSend(input, record) {
+    if (input.payload.ability_path === "protocol/discover") record.replies = [{ senderDeviceId: "one", receivedAt: record.createdAt,
+      payload: result(input, { result: { spec_version: "aid-ability/2", capabilities: [capability({ path: "status/detail" })] } }) }];
+  }, files: { "/ability/status.json": definition({ path: "status/detail" }) } });
+  try {
+    assert.equal((await f.service.execute(command("discover", provider))).ok, true);
+    const info = await f.service.execute(command("info", provider, "status/detail"));
+    assert.equal(info.ok, true);
+    assert.equal((info.data.definition as ObjectValue).path, "status/detail");
+    f.files["/.well-known/ability/index.json"] = index([capability({ path: "status/detail", definition_id: "older-v1" })]);
+    assert.equal((await f.service.execute(command("discover", provider))).ok, true);
+    const changed = await f.service.execute(command("info", provider, "status/detail"));
+    assert.equal(changed.data.code, "CONTRACT_CHANGED");
   } finally { await f.cleanup(); }
 });
 
