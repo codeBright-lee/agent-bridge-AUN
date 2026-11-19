@@ -364,9 +364,9 @@ export class WorkbuddyPlugin {
       const target = (await client.listConversations!()).find(item => item.id === sessionId);
       if (!target) throw new Error("WorkBuddy 目标任务不存在于当前可见目录，未新建任务");
       context.signal.throwIfAborted();
-      await client.activateConversation!(sessionId, true);
+      await client.activateConversation!(sessionId, true, { signal: context.signal });
       context.signal.throwIfAborted();
-      if (await client.conversationId!() !== sessionId) throw new Error("WorkBuddy 切换后任务身份校验失败");
+      if (await client.conversationId!({ signal: context.signal }) !== sessionId) throw new Error("WorkBuddy 切换后任务身份校验失败");
       await this.abilityTaskState();
       const bindingId = this.abilityBindings.get(sessionId) ?? `ability:${randomUUID()}`;
       const expert = [...this.sessionBindings.values()].find(binding => binding.conversationId === sessionId)?.expert ?? null;
@@ -374,11 +374,11 @@ export class WorkbuddyPlugin {
       this.abilityBindings.set(sessionId, bindingId);
       return { sessionId, title: target.title };
     }
-    const before = await client.conversationId!();
+    const before = await client.conversationId!({ signal: context.signal });
     const bindingId = `ability:${randomUUID()}`;
-    await this.createSession(bindingId, undefined, context.signal);
+    await this.createSession(bindingId, undefined, { signal: context.signal });
     context.signal.throwIfAborted();
-    const nativeId = await client.conversationId!();
+    const nativeId = await client.conversationId!({ signal: context.signal });
     if (nativeId) {
       if (nativeId === before) throw new Error("WorkBuddy 新任务身份未变化，拒绝复用旧任务");
       await this.bindHistorySession(bindingId, nativeId);
@@ -403,21 +403,21 @@ export class WorkbuddyPlugin {
     const client = await this.abilityTaskState(bindingId);
     let expectedNativeId: string | undefined;
     if (pending?.sessionId === selectedId) {
-      if (this.activeSessionId !== bindingId || await client.conversationId!() !== undefined || await client.blankTaskToken?.() !== pending.token) throw new Error("WorkBuddy 空白任务绑定已失效，未发送消息");
+      if (this.activeSessionId !== bindingId || await client.conversationId!(request) !== undefined || await client.blankTaskToken?.() !== pending.token) throw new Error("WorkBuddy 空白任务绑定已失效，未发送消息");
       this.desktopSessionValid = true;
     } else {
       if (pending) throw new Error("WorkBuddy 当前空白任务已绑定其他任务，未发送消息");
       if (!(await client.listConversations!()).some(item => item.id === selectedId)) throw new Error("WorkBuddy 目标任务不存在于当前可见目录，未新建任务");
       expectedNativeId = selectedId;
-      if (await client.conversationId!() !== selectedId) this.desktopSessionValid = false;
+      if (await client.conversationId!(request) !== selectedId) this.desktopSessionValid = false;
       context.signal.throwIfAborted();
-      await this.ensureSession(bindingId, true);
-      if (await client.conversationId!() !== selectedId) throw new Error("WorkBuddy 发送前目标任务身份校验失败");
+      await this.ensureSession(bindingId, true, request);
+      if (await client.conversationId!(request) !== selectedId) throw new Error("WorkBuddy 发送前目标任务身份校验失败");
     }
     context.signal.throwIfAborted();
     try {
       const response = await this.complete({ ...request, sessionId: bindingId }, false, pending?.sessionId === selectedId ? pending.token : undefined, true);
-      const nativeId = await client.conversationId!();
+      const nativeId = await client.conversationId!(request);
       if (!nativeId || expectedNativeId && nativeId !== expectedNativeId || response.sessionId && response.sessionId !== nativeId) throw new Error("WorkBuddy 回复后任务身份变化，未接受其他任务结果");
       await this.synchronizeSession();
       this.abilityBindings.set(nativeId, bindingId);
@@ -477,7 +477,7 @@ export class WorkbuddyPlugin {
     if (!this.client.connected()) throw new Error("WorkBuddy CDP 未连接");
     return this.enqueue(async () => {
       if (this.knownSessions.has(sessionId)) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
-      await this.createSession(sessionId, request.name);
+      await this.createSession(sessionId, request.name, request);
       return { text: "WorkBuddy 已创建新会话", sessionId };
     });
   }
@@ -501,7 +501,7 @@ export class WorkbuddyPlugin {
       if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
-      if (!usesCli) await this.ensureSession(request.sessionId, modelRequest);
+      if (!usesCli) await this.ensureSession(request.sessionId, modelRequest, request);
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
@@ -531,13 +531,13 @@ export class WorkbuddyPlugin {
     }
   }
 
-  private async ensureSession(sessionId?: string, modelRequest = false): Promise<void> {
+  private async ensureSession(sessionId?: string, modelRequest = false, request?: Pick<AgentRequest, "signal" | "onMessage">): Promise<void> {
     if (this.pendingAbilityTask && this.pendingAbilityTask.bindingId !== sessionId) throw new Error("WorkBuddy 当前空白任务已绑定远程任务，未接管该首页");
     if (!sessionId) return;
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
     if (!this.client.createTask) throw new Error("WorkBuddy 客户端不支持新建会话");
     if (this.activeSessionId === sessionId && this.desktopSessionValid) {
-      if (this.activeDesktopConversationId && await this.client.conversationId?.() !== this.activeDesktopConversationId) {
+      if (this.activeDesktopConversationId && await this.client.conversationId?.(request) !== this.activeDesktopConversationId) {
         this.desktopSessionValid = false;
         throw new Error("WorkBuddy 桌面任务已切换，请先创建新会话");
       }
@@ -551,7 +551,7 @@ export class WorkbuddyPlugin {
         throw new Error("WorkBuddy 会话缺少桌面任务标识，无法安全恢复上下文；请确认后使用 /new 创建新会话");
       }
       if (!this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
-      await this.client.activateConversation(conversationId, modelRequest);
+      await this.client.activateConversation(conversationId, modelRequest, request);
       this.activeSessionId = sessionId;
       this.activeDesktopConversationId = conversationId;
       this.activeExpert = binding?.expert;
@@ -560,10 +560,10 @@ export class WorkbuddyPlugin {
       this.recoverableConversationId = undefined;
       return;
     }
-    await this.createSession(sessionId);
+    await this.createSession(sessionId, undefined, request);
   }
 
-  private async createSession(sessionId: string, name?: string, signal?: AbortSignal): Promise<void> {
+  private async createSession(sessionId: string, name?: string, request?: Pick<AgentRequest, "signal" | "onMessage">): Promise<void> {
     await this.releaseStaleAbilityTask();
     if (this.pendingAbilityTask && this.pendingAbilityTask.bindingId !== sessionId) throw new Error("WorkBuddy 当前空白任务已绑定远程任务，未接管该首页");
     // 点击失败时桌面可能已经切换，保留逻辑绑定但禁止向未知任务续发。
@@ -573,8 +573,8 @@ export class WorkbuddyPlugin {
     this.knownSessions.add(sessionId);
     await this.persistKnownSessions();
     try {
-      signal?.throwIfAborted();
-      await this.client!.createTask!(name);
+      request?.signal?.throwIfAborted();
+      await this.client!.createTask!(name, request);
     } catch (error) {
       this.knownSessions.delete(sessionId);
       try { await this.persistKnownSessions(); }

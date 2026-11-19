@@ -49,6 +49,21 @@ async function fixture(config: Record<string, unknown> = { transport: "cdp", dai
   };
 }
 
+test("WorkBuddy Ability 切换准备传递原取消信号，恢复取消后不再切换", async () => {
+  const f = await fixture();
+  const controller = new AbortController();
+  f.client.activateConversation = async (_id: string, _busy?: boolean, request?: Pick<AgentRequest, "signal" | "onMessage">) => {
+    assert.equal(request?.signal, controller.signal);
+    controller.abort(new Error("验收取消准备恢复"));
+    request.signal!.throwIfAborted();
+  };
+  try {
+    await assert.rejects(f.call("switch", { sessionId: "task-old" }, undefined, undefined, controller.signal), /验收取消准备恢复/);
+    assert.deepEqual(f.changes, []);
+    assert.deepEqual(f.sent, []);
+  } finally { await f.close(); }
+});
+
 test("WorkBuddy 注册任务管理能力，recent/read 只读且标明原生历史范围", async () => {
   const f = await fixture();
   try {

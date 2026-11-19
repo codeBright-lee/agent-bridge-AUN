@@ -10,13 +10,23 @@
 
 ## 实施步骤
 
-- [ ] 在 `tests-ts/workbuddy-cdp-recovery.test.ts` 补充准备阶段超时、点击已执行但回包丢失、页面重载导致记录丢失、重连失败、取消、普通 JS 错误及发送不重放测试；先确认新增用例失败。
-- [ ] 在 `src-ts/plugins/workbuddy/cdp-client.ts` 复用页面 Promise 槽位，加入仅用于准备操作的重连、重试上限、阶段错误和恢复提示。
-- [ ] 在 `src-ts/plugins/workbuddy/index.ts` 将请求取消信号和提示回调传给准备调用；保留逻辑会话和原生任务绑定。
-- [ ] 运行 WorkBuddy、ZCode 相关回归、完整 `npm test`（含包构建）、包预检及 `git diff --check`；仅提交本轮文件。
+- [x] 在 `tests-ts/workbuddy-prepare-recovery.test.ts` 及任务能力测试 补充准备阶段超时、点击已执行但回包丢失、页面重载导致记录丢失、重连失败、取消、普通 JS 错误及发送不重放测试；先确认新增用例失败。
+- [x] 在 `src-ts/plugins/workbuddy/cdp-client.ts` 复用页面 Promise 槽位，加入仅用于准备操作的重连、重试上限、阶段错误和恢复提示。
+- [x] 在 `src-ts/plugins/workbuddy/index.ts` 将请求取消信号和提示回调传给准备调用；保留逻辑会话和原生任务绑定。
+- [x] 运行 WorkBuddy、ZCode 相关回归、完整 `npm test`（含包构建）、包预检及 `git diff --check`；仅提交本轮文件。
 - [ ] 先提交，再在 .246 隔离安装 test 候选验收。正式运行环境不直接覆盖源码；不发布 npm。
 - [ ] 读取 .246 的实际关联，用 devproj.agentid.cn 对其它关联 Agent 发送独立话题短消息；豆包与 DSH 不发任务。收到匹配校验码才算通过，失败时区分 AUN、会话准备、桌面执行和回传。
 
 ## 真机保护
 
 已有用户任务、草稿、待确认操作和桌面进程先保留。无法在不破坏现场的前提下完成时，记录具体阻碍；不能用 ready 状态代替通信成功。进程被挂起时，CDP 重连本身无法恢复执行，不能承诺软件重试一定成功。
+
+## 本地验证与当前真机结果
+
+- 新增准备阶段恢复、点击不重放、记录丢失、三次恢复失败、取消、普通页面异常及轮询首次读取回归；均先确认旧实现失败，再完成修复。
+- 审查补充新建恢复错误码透传、Ability 取消信号透传两项用例，修复前 31 项中 2 项失败；修复后完整测试通过。
+- `npm test` 使用独立会话 `TMPDIR`：2260 项，2242 通过、18 跳过、0 失败。首次未设置 `TMPDIR` 的运行有 42 项环境前置检查失败，补齐环境重跑，不修改无关测试。
+- `npm run publish:packages -- --only=agent-bridge-workbuddy` 仅预检通过，未发布；`git diff --check` 通过。
+- devproj 已实际收到 Hermes、PA246 的加密校验码回复。WorkBuddy 仍是挂起主进程造成 CDP 无响应；千问被现有显式联系人策略拒绝，已给 Owner 发出准入申请；ZCode 在模型设置页，提示没有可用模型、团队套餐未分配，保留现场等待用户处理。
+- 额外发现已关联的 DSH Chrome 在 Windows 上 CDP 9232 未启动，其启动实现仅支持 Linux，需独立检查；管理员实际返回中文状态，首次验收误把英文 `bridge` 当匹配条件，不能将其记为通信故障。
+- 尚未解除 WorkBuddy 挂起、修改联系人策略、替换正式插件、重启桌面或发布 npm。后续按用户对三个现场问题的答复继续真机闭环。
