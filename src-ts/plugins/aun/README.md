@@ -23,9 +23,11 @@ CLI 删除忙时返回 `TOPIC_BUSY`；Menu 删除退役旧执行代次，隔离�
 
 Owner 刷新 `topic` 目录时，AUN 通过当前绑定插件的 `agent/task/recent` 读取最多 50 条最近会话，并映射为稳定的 `thread-*` 话题。目标插件须同时具备 `recent/switch/run` 能力；缺少这些能力的普通 Agent 仍使用既有目录。部分目录、空目录或后端的当前可见范围均不会删除已知映射；读取失败明确报错。AUN 改名、分类、归档和删除墓碑继续生效，改绑后的旧投影不再可见。
 
-绑定 `cc-tunnel` 且声明 `agent/task/recent`、`agent/task/read` 的 AID 可以进入原生话题目录，不要求 `switch/run`。目录只列出 Claude 通道配置白名单中的会话；话题详情中的 `agentSessionId` 是经插件校验的 Claude 原生会话 ID。
+绑定 `cc-tunnel` 且声明 `agent/task/recent`、`agent/task/read` 的 AID 可以进入原生话题目录，不要求 `switch/run`。目录只列出 Claude 通道配置白名单中的会话；话题详情中的 `agentSessionId` 是经插件校验的 Claude 原生会话 ID。增量镜像另要求 `agent/session/changes`。
 
 在这类话题中，Owner 可发送 `/cc status` 查看只读状态，或发送 `/cc history [数量]` 读取已落盘的用户输入和 Claude 回答。历史正文会用“电脑输入”“Claude 回答”标记并沿用 AUN 话题加密发送；工具参数、工具结果、思考和系统记录不会外发。普通文本不会启动模型、切换会话或写入电脑端，只返回查看模式说明。历史游标会在响应中给出下一页命令；会话链变化、解绑、撤权或插件停用会使旧话题停止读取。
+
+Owner 可在对应话题中执行 `/cc mirror on|off|status` 控制持久增量镜像。默认关闭；首次开启同步最近 20 条可见源消息，之后 AUN 每 2 秒检查一次 Claude 已落盘的文字增量。投递按源消息 UUID、文字块序号与正文分片去重，所有镜像正文强制加密。发送回执未知时不自动重试；锚点或身份关联变化时停镜。`/cc mirror reset` 会明确跳到当前末尾并保持暂停，可能跳过未同步内容，需核对后再执行 `on`。
 
 打开原生话题后发送文本，每轮都在同一队列内执行 `switch {sessionId}` → `run {task}`，验证两次返回的原生 ID，并将加密回复送回原 `thread_id`。既有远程 Ability 调用共享按插件、Provider 和调用者隔离的队列，避免两步之间被改选。原生话题拒绝入站附件；合法的结果 AUN FS 引用直接以加密附件回传。
 

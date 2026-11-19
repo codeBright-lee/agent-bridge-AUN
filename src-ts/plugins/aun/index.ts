@@ -990,7 +990,6 @@ export class AunPlugin implements Plugin {
     this.ownedProfileTimer = undefined;
     if (this.ccMirrorTimer) clearInterval(this.ccMirrorTimer);
     this.ccMirrorTimer = undefined;
-    await this.ccMirrorPoll.catch(() => undefined);
     this.ccMirrorStore = undefined;
     this.ownerProof.clear();
     this.abilityApprovalViews.clear();
@@ -1010,6 +1009,7 @@ export class AunPlugin implements Plugin {
     await this.abilityOperations?.interruptExecuting();
     this.threads?.runtime.close();
     await Promise.allSettled(this.inboundMessages);
+    await this.ccMirrorPoll.catch(() => undefined);
     await this.bridgeBindingWrites.catch(() => undefined);
     await Promise.allSettled(this.pendingMessages.values());
     this.menu = undefined;
