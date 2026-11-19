@@ -273,7 +273,8 @@ export class AunRemoteAbilityService {
     ensure(isObject(value.params_schema) && isObject(value.result_schema) && Array.isArray(value.effects) && value.effects.every(item => typeof item === "string")
       && typeof value.auth_required === "boolean" && typeof value.require_confirm === "boolean" && Array.isArray(value.allowed_modes) && value.allowed_modes.includes("explicit"), "CONTRACT_INVALID", "能力契约缺少 schema、授权、确认或显式模式字段");
     const published = snapshot.directory.capabilities.filter(candidate => candidate.path === row.path && candidate.definition_id === row.definition_id);
-    ensure(snapshot.source !== "online" || published.length > 0, "CONTRACT_CHANGED", "在线能力的契约尚未出现在当前发布目录");
+    const publishedPath = snapshot.directory.capabilities.some(candidate => candidate.path === row.path);
+    ensure(snapshot.source !== "online" || !publishedPath || published.length > 0, "CONTRACT_CHANGED", "在线能力与当前发布目录的契约不一致");
     for (const candidate of [row, ...published]) {
       ensure(candidate.definition_id === row.definition_id, "CONTRACT_CHANGED", "在线能力与当前目录的契约不一致");
       if (candidate.release_id !== undefined && row.release_id !== undefined) ensure(candidate.release_id === row.release_id, "CONTRACT_CHANGED", "在线能力与目录的 release_id 不一致");
