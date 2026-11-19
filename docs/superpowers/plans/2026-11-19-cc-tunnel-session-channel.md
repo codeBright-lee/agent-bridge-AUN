@@ -24,7 +24,7 @@ Worktree：`.worktrees/cc-tunnel-session-channel`
 
 每个阶段完成后先运行该阶段专项测试、必要构建和 `git diff --check`，再只提交本阶段相关文件。提交说明使用中文。提交后的下一阶段从前一提交继续；不得将多阶段改动攒成一个提交。
 
-当前分支进度：阶段 0 至 4 已完成并分别提交；阶段 5 待 `.246` 真实 Claude、AUN 与 Android 闭环验收。
+当前分支进度：阶段 0 至 4 已完成并分别提交；阶段 5 已完成 `.246` 只读前置核对，真实闭环等待专用 AUN 测试身份、获准项目和 Android 测试端点。
 
 ### 0. 计划基线
 
@@ -68,6 +68,7 @@ Worktree：`.worktrees/cc-tunnel-session-channel`
 ### 5. `.246` 真实闭环与发布准备
 
 - 先核对 `.246` 的目标系统、Claude Code/SDK 可用性、专用测试 AID、Android 在线端和允许的测试工程；缺一项即记录缺项，不用模拟替代。
+- 2026-11-19 只读核对确认 `.246` 为 Windows 10 Enterprise LTSC 2024（24H2，build 26100），Node `v24.22.1`、Claude Code `2.1.319`，Agent Bridge 与 AUN 在线；当前运行身份未见专用 `cc-tunnel` 测试 AID，ACP-APP Android 端点和获准项目路径未提供。未安装或改动远端插件。详见[前置核对记录](../../verification/2026-11-19-cc-tunnel-246-prerequisites.md)。
 - 部署已提交版本，在两条不同 Claude 原生会话中分别启动镜像，验证历史、电脑新输入/回答、Android 同话题展示、长代码块、会话隔离、插件重启和断网恢复。
 - 核实撤销项目范围、解绑/Owner 变化和原会话退出时不会继续读取或错误路由；检查发送回执未知时不会自动重复。
 - 保存真实验收证据。发布另按仓库门槛申请并完成版本比较、回归、打包检查、隔离安装、npm 发布和发布追溯；本计划本身不执行发布。
