@@ -306,6 +306,7 @@ export class AunThreadService {
         ...(latest(r) ? { summarySnippet: latest(r)!.content!.replace(/\n/g, " ").slice(0, 100) } : {}) }));
       return { threads, totalMsgCount: threads.reduce((sum, r) => sum + r.msgTotal, 0),
         total: filtered.length, page, limit, hasMore: start + limit < filtered.length, peer, selfAid: context.self,
+        sort: options.sort ?? "recent", ...(options.status === undefined ? {} : { status: options.status }),
         peerKnown: !!all.length, peerTopicCount: all.filter(r => isTopicId(r.threadId)).length, hasMainChat: all.some(r => !isTopicId(r.threadId)), indexState: "ok" };
     }
     if (command === "create") {
@@ -323,11 +324,12 @@ export class AunThreadService {
     const record = this.find(file, context, ref, command === "history" || command.startsWith("summary "));
     if (command === "show") return { ...publicThread(record), running: !!this.runtime.count(record) };
     if (command === "history") {
-      const matches = record.messages.filter(m => (options.before === undefined || m.timestamp < Number(options.before))
-        && (options.after === undefined || m.timestamp > Number(options.after)) && (!options.direction || options.direction === "all" || m.dir === options.direction))
+      const matches = record.messages.filter(m => (options.before === undefined || m.timestamp <= Number(options.before))
+        && (options.after === undefined || m.timestamp >= Number(options.after)) && (!options.direction || options.direction === "all" || m.dir === options.direction))
         .sort((a, b) => a.timestamp - b.timestamp);
-      const messages = matches.slice(-Number(options.limit ?? 20));
-      return { count: messages.length, total: matches.length, messages, peer: record.peer, threadId: isTopicId(record.threadId) ? record.threadId : "" };
+      const messages = matches.slice(-Number(options.limit ?? 50));
+      return { count: messages.length, total: matches.length, messages, peer: record.peer,
+        threadId: isTopicId(record.threadId) ? record.threadId : ref.startsWith("main:") ? mainTopicId(context.self, record.peer) : "" };
     }
     if (command === "summary show" || command === "summary log") return { thread: publicThread(record), currentSummary: latest(record),
       ...(command === "summary log" ? { summaries: record.summaries.filter(s => s.content !== null) } : {}) };
