@@ -55,6 +55,18 @@ mab aun pair unbind <绑定ID或邀请ID> --json
 
 解绑保留原先独立手工管理授权；devproj 已有这类授权时，解绑成功不等于彻底禁止它访问。若移除的是最后一个流程 Peer，manager 会停止，页面提示先配置真实管理来源并恢复服务，再创建新邀请；不写空名单或通配符。
 
+## 旧绑定技能清理验证（2026-11-19）
+
+源码提交 `010c86594c5a5d62e7efb51c6081eb2f6cb8225c` 保留原解绑事务，在 `unbind` / `revoke` 回包和旧绑定状态通知中附加通用 `cleanupInstruction`。网页原“解绑”完成后展示清理文本及复制按钮；切换 Bridge 或管家输入时清空旧文本。清理按双端 AID、旧 bindingId 和稳定技能名定位，要求原管家通过自身已有工具执行并报告结果；未生成绑定编号的旧申请不生成虚构清理目标。
+
+已提交主线加本轮文件的独立快照通过完整 `npm test`（包含 `npm run build:packages`）：2263 项、2244 通过、19 跳过、0 失败；AUN 页面和协议专项 60/60 通过，AUN 打包预检、48 个包文件清单、隔离安装加载及 `git diff --check` 通过。19 个跳过项为既有 Windows 专项及托管 TMPDIR 限制下的跨文件系统场景。主工作区另一轮完整测试受并行千问布局改动影响，出现一项 `qwenwork-native-task-state.test.ts` 失败，故使用与本次提交逐文件一致的隔离快照验收，没有把其他任务的未提交代码放入候选包。
+
+对应 AUN 候选包在 `.246` 的 `C:\Users\molian\aun-bridge-unbind-010c865` 全新目录安装，Windows 入口及版本核对通过，同一页面和协议专项 60/60 通过；本地和远端 tarball SHA256 均为 `ea5363349eb4d28c3228efb983af70dfffa47e1ba42111494c638e101acdbcb5`。这是隔离验证，协议用例使用测试传输，不等同于真实 AUN 清理闭环；未替换在线包、重启在线后台或发布 npm。
+
+真实状态通过 `.246` 原 `pair list` 接口核对：`bridge246.agentid.cn` ↔ `devproj.agentid.cn` 的 `c5c99b30-d823-41d5-825c-71c35b56933b` 已为 `revoked`，无需重复解绑。本机原技能 `bridge-desktop-78e464c11998bc9a1669cfb9b735b4f6` 的连接资料仍完全匹配。
+
+本轮已向 devproj 主话题发出清理对话（消息 `m-d645873890b04a3eb78f78a0b36aa734`）。devproj 实际回复其接收会话为 visitor/readonly，技能命令也被旧托管入口拒绝，明确未执行清理；当前 Owner 任务使用正式 `ec skill remove` 同样返回“本机级技能仅限 daemonowner 删除”。随后只读回查技能仍存在。尚需宿主正式授权的管理任务完成删除、启用项清理及 devproj 索引刷新；未改权限、未绕过拒绝、未将送达或 Bridge 已解绑记为上级技能已清除。
+
 ## 你可以这样验证
 
 先在执行 SKILL 的会话里让管家核对，发送：
