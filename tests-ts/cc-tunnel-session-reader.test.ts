@@ -87,8 +87,8 @@ test("Claude 增量游标允许追加、分页并在锚点前缀变化时要求�
   const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-changes-"));
   const project = join(root, "project"), configDir = join(root, "claude");
   await mkdir(project); await mkdir(configDir);
-  const row = (uuid: string, text: string) => ({ type: "assistant", uuid, parent_tool_use_id: null, parent_agent_id: null, message: { content: [{ type: "text", text }] } });
-  let rows = [row("m1", "相同正文"), row("m2", "相同正文"), row("m3", "第三条")];
+  const row = (uuid: string, text: string | string[]) => ({ type: "assistant", uuid, parent_tool_use_id: null, parent_agent_id: null, message: { content: (Array.isArray(text) ? text : [text]).map(value => ({ type: "text", text: value })) } });
+  let rows = [row("m1", "相同正文"), row("m2", ["重复正文第一块", "重复正文第二块"]), row("m3", "第三条")];
   const sdk = {
     async listSessions() { return [{ sessionId, summary: "增量会话", lastModified: 1000, cwd: project }]; },
     async getSessionMessages() { return rows; },
@@ -98,7 +98,7 @@ test("Claude 增量游标允许追加、分页并在锚点前缀变化时要求�
   try {
     const reader = await ClaudeSessionReader.create({ projects: [project], claudeConfigDir: configDir }, async () => sdk);
     const initial = await reader.readChanges({ sessionId, limit: 2 });
-    assert.deepEqual(initial.changes.map(change => change.sourceId), ["m2", "m3"]);
+    assert.deepEqual(initial.changes.map(change => [change.sourceId, change.blockIndex]), [["m2", 0], ["m2", 1], ["m3", 0]]);
     assert.equal(initial.truncatedBefore, true);
     assert.equal(initial.complete, false);
 
@@ -126,7 +126,7 @@ test("Claude 增量游标允许追加、分页并在锚点前缀变化时要求�
   }
 });
 
-test("Claude 会话插件只声明 recent/read，聊天入口不执行任务", async () => {
+test("Claude 会话插件只声明 recent/read/changes，聊天入口不执行任务", async () => {
   const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-plugin-"));
   const project = join(root, "project");
   const configDir = join(root, "claude");

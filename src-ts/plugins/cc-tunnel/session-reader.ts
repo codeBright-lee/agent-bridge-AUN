@@ -171,11 +171,19 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     const missingReasons = [...new Set([...discovered.missingReasons, ...transcript.missingReasons])];
     const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
     if (!cursor) {
-      const start = Math.max(0, changes.length - limit);
-      const page = changes.slice(start);
-      if (start > 0) missingReasons.push(`首次镜像仅返回最近 ${limit} 条文字块`);
+      const messageIds = [...new Set(changes.map(change => change.sourceId))];
+      const selectedIds = new Set(messageIds.slice(-limit));
+      const start = changes.findIndex(change => selectedIds.has(change.sourceId));
+      let page = start < 0 ? [] : changes.slice(start).filter(change => selectedIds.has(change.sourceId));
+      let truncatedBefore = messageIds.length > limit;
+      if (page.length > MAX_PAGE) {
+        page = page.slice(-MAX_PAGE);
+        truncatedBefore = true;
+        missingReasons.push(`首次镜像文字块超过 ${MAX_PAGE} 条上限，已限制为最近 ${MAX_PAGE} 条文字块`);
+      }
+      if (messageIds.length > limit) missingReasons.push(`首次镜像仅返回最近 ${limit} 条消息`);
       const anchor = page.length ? changeKey(page.at(-1)!) : null;
-      return { session, changes: page, cursor: encodeChangesCursor({ kind: "changes", scope: this.scope, sessionId: query.sessionId, anchor, fingerprint: changesFingerprint(changes.slice(0, anchor === null ? 0 : changes.length)) }), hasMore: false, resetRequired: false, truncatedBefore: start > 0, complete: missingReasons.length === 0 && start === 0, missingReasons, readAt: new Date().toISOString() };
+      return { session, changes: page, cursor: encodeChangesCursor({ kind: "changes", scope: this.scope, sessionId: query.sessionId, anchor, fingerprint: changesFingerprint(changes.slice(0, anchor === null ? 0 : changes.length)) }), hasMore: false, resetRequired: false, truncatedBefore, complete: missingReasons.length === 0 && !truncatedBefore, missingReasons, readAt: new Date().toISOString() };
     }
 
     const anchorIndex = cursor.anchor === null ? -1 : changes.findIndex(change => changeKey(change) === cursor.anchor);
