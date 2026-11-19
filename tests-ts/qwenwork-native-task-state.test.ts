@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QwenCdpClient, inputSelector } from "../src-ts/plugins/qwenwork/cdp-client";
 
 function nativeTaskPage(modernEditor = false) {
@@ -8,7 +10,7 @@ function nativeTaskPage(modernEditor = false) {
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;
   let onQuery: (() => void) | undefined;
   const listeners = new Set<() => void>();
-  const visible = { getClientRects: () => [1], closest: () => null };
+  const visible = { getClientRects: () => [1], closest: (_selector?: string): object | null => null };
   const editor = { ...visible, innerText: "", focus() {}, __reactFiberTest: {} as any };
   const update = (id?: string, subId = "native-sub") => {
     active = id; sub = subId;
@@ -69,6 +71,50 @@ test("千问新版输入框移除旧类名后仍按原生任务身份准备会�
   assert.equal(page.queries.find(query => query.path === "chats.get")?.input.id, "native-chat");
   page.setEditors([page.editor, { ...page.editor }]);
   await assert.rejects(page.client.currentSessionId(), /编辑器|唯一/);
+});
+
+test("千问新版首页预分配标识不当成旧任务，仍检查当前身份", async () => {
+  const page = nativeTaskPage(true);
+  const query = page.editor.closest;
+  page.editor.closest = (selector?: string) => selector === '[data-slot="composer"][data-appearance="hero"]' ? {} : query();
+  page.editor.__reactFiberTest.return = { memoizedProps: { homepage: true, artifactNewTask: true }, return: null };
+  assert.equal(await page.client.currentSessionId(), undefined);
+  assert.equal(page.queries.some(query => query.path === "chats.get"), false);
+  assert.ok(page.queries.some(query => query.path === "auth.checkLocalIdentityScope"));
+  assert.ok(await page.client.blankTaskToken());
+});
+
+test("千问首页标记不足或已有消息时不跳过旧任务身份检查", async () => {
+  for (const flags of [{ homepage: true }, { artifactNewTask: true }, { homepage: true, artifactNewTask: true }]) {
+    const page = nativeTaskPage(true);
+    page.editor.closest = (selector?: string) => selector === '[data-slot="composer"][data-appearance="hero"]' ? {} : null;
+    page.editor.__reactFiberTest.return = { memoizedProps: flags, return: null };
+    if (flags.homepage && flags.artifactNewTask) page.setMessages([{}]);
+    page.client.queryHistory = async () => { throw new Error("IDENTITY_OWNER_MISMATCH"); };
+    await assert.rejects(page.client.currentSessionId(), /IDENTITY_OWNER_MISMATCH/);
+  }
+});
+
+const layoutSamples = JSON.parse(readFileSync(join(process.cwd(), "tests-ts/fixtures/desktop-layouts.json"), "utf8")) as {
+  samples: Array<{ agent: string; desktopVersion?: string; userAgent?: string; nativeHomeContext?: { homepage: boolean; artifactNewTask: boolean }; controls: Array<{ selector: string }> }>;
+};
+for (const sample of layoutSamples.samples.filter(sample => sample.agent === "qwenwork")) {
+  test(`千问已保存布局回归：${sample.desktopVersion ?? sample.userAgent ?? "旧版类名"}`, async () => {
+    const modern = sample.controls.some(control => control.selector.includes("data-voice-input-target"));
+    const page = nativeTaskPage(modern);
+    if (sample.nativeHomeContext) {
+      page.editor.closest = selector => selector === '[data-slot="composer"][data-appearance="hero"]' ? {} : null;
+      page.editor.__reactFiberTest.return = { memoizedProps: sample.nativeHomeContext, return: null };
+    }
+    await page.client.waitForInputReady();
+    assert.equal(await page.client.currentSessionId(), sample.nativeHomeContext ? undefined : "native-chat");
+  });
+}
+
+test("千问 inert 的旧编辑器不参与当前布局选择", async () => {
+  const page = nativeTaskPage(true);
+  page.setEditors([{ ...page.editor, closest: selector => selector === "[inert]" ? {} : null }, page.editor]);
+  assert.equal(await page.client.currentSessionId(), "native-chat");
 });
 
 test("千问任务上下文必须与原生子会话匹配，查询期间切换时拒绝身份", async () => {

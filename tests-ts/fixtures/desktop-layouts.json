@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 1,
+  "samples": [
+    {
+      "agent": "qwenwork",
+      "desktopVersion": null,
+      "source": "旧版选择器回归基线，未保存桌面版本号",
+      "verification": "仅代码基线",
+      "controls": [
+        {
+          "selector": ".chat-input-editor-text[contenteditable=\"true\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "class": "chat-input-editor-text",
+                "contenteditable": "true"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "agent": "qwenwork",
+      "desktopVersion": "2.0.2-26111211",
+      "source": ".246 更新前只读布局采样",
+      "verification": "仅控件采样，未证明本轮真实对话成功",
+      "controls": [
+        {
+          "selector": "[data-voice-input-target=\"chat-input\"][role=\"textbox\"][contenteditable=\"true\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "role": "textbox",
+                "aria-label": "描述任务，输入/调用技能",
+                "contenteditable": "true",
+                "data-voice-input-target": "chat-input"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "agent": "qwenwork",
+      "desktopVersion": "2.1.0-26111801",
+      "checkedAt": "2026-11-19T07:30:59.093Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) QwenWorkCN/2.1.0 Chrome/140.0.7339.249 Electron/38.8.6 Safari/537.36",
+      "controls": [
+        {
+          "selector": ".chat-input-editor-text[contenteditable=\"true\"]",
+          "matches": []
+        },
+        {
+          "selector": "[data-voice-input-target=\"chat-input\"][role=\"textbox\"][contenteditable=\"true\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "role": "textbox",
+                "aria-label": "描述任务，输入/调用技能",
+                "contenteditable": "true",
+                "data-voice-input-target": "chat-input"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "[data-slot=\"composer\"][data-appearance=\"hero\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "data-slot": "composer",
+                "data-appearance": "hero"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "button[aria-label=\"发送消息\"]",
+          "matches": [
+            {
+              "tag": "BUTTON",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "aria-label": "发送消息",
+                "data-slot": "icon-button"
+              }
+            }
+          ]
+        }
+      ],
+      "native": {
+        "electronTRPC": true,
+        "doubaoStable": false,
+        "doubaoLegacy": false
+      },
+      "source": ".246 只读布局采样",
+      "verification": "仅控件采样，未证明本轮真实对话成功",
+      "nativeHomeContext": {
+        "homepage": true,
+        "artifactNewTask": true,
+        "preallocatedIds": true,
+        "messages": 0
+      }
+    },
+    {
+      "agent": "workbuddy",
+      "desktopVersion": "5.11.3",
+      "checkedAt": "2026-11-19T07:30:59.105Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) WorkBuddy/5.11.3 Chrome/138.0.7204.251 Electron/37.10.3 Safari/537.36",
+      "controls": [
+        {
+          "selector": "[data-slate-editor][contenteditable=\"true\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "role": "textbox",
+                "data-slate-editor": "true",
+                "contenteditable": "true"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "button[aria-label=\"发送\"]",
+          "matches": [
+            {
+              "tag": "BUTTON",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "aria-label": "发送"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "[data-conversation-id]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {}
+            },
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "role": "button"
+              }
+            },
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {}
+            }
+          ]
+        }
+      ],
+      "native": {
+        "electronTRPC": false,
+        "doubaoStable": false,
+        "doubaoLegacy": false
+      },
+      "source": ".246 只读布局采样",
+      "verification": "仅控件采样，未证明本轮真实对话成功"
+    },
+    {
+      "agent": "doubao",
+      "desktopVersion": "2.35.8",
+      "checkedAt": "2026-11-19T07:30:59.115Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.35.8",
+      "controls": [
+        {
+          "selector": "[data-testid=\"chat_input_input\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "data-testid": "chat_input_input"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "[data-testid=\"create_conversation_button\"] [role=\"button\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "role": "button"
+              }
+            }
+          ]
+        }
+      ],
+      "native": {
+        "electronTRPC": false,
+        "doubaoStable": false,
+        "doubaoLegacy": true
+      },
+      "source": ".246 只读布局采样",
+      "verification": "仅控件采样，未证明本轮真实对话成功"
+    },
+    {
+      "agent": "dsh",
+      "desktopVersion": "0.2.1-rc.3",
+      "checkedAt": "2026-11-19T07:30:59.505Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) @deepseek-ai/dsh-desktop/0.2.1-rc.3 Chrome/152.0.7977.130 Electron/44.7.0 Safari/537.36",
+      "controls": [
+        {
+          "selector": "[data-composer-input][contenteditable=\"true\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "contenteditable": "true",
+                "role": "textbox",
+                "aria-label": "发消息或创建任务, / 调用指令, @ 文件或对话"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "[data-conversation-content][data-conversation-session]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {}
+            }
+          ]
+        },
+        {
+          "selector": "[data-composer-seat]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {}
+            }
+          ]
+        }
+      ],
+      "native": {
+        "electronTRPC": false,
+        "doubaoStable": false,
+        "doubaoLegacy": false
+      },
+      "source": ".246 只读布局采样",
+      "verification": "仅控件采样，未证明本轮真实对话成功"
+    },
+    {
+      "agent": "zcode",
+      "desktopVersion": "3.16.3",
+      "checkedAt": "2026-11-19T07:30:59.593Z",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ZCode/3.16.3 Chrome/146.0.7680.80 Electron/41.0.3 Safari/537.36",
+      "controls": [
+        {
+          "selector": "[data-testid=\"v4-pane-shell-workspace-main\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": true,
+              "attributes": {
+                "data-testid": "v4-pane-shell-workspace-main"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "[data-testid=\"v4-composer-input\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": true,
+              "attributes": {
+                "contenteditable": "true",
+                "data-testid": "v4-composer-input",
+                "role": "textbox"
+              }
+            }
+          ]
+        },
+        {
+          "selector": "[data-testid=\"v4-composer-send\"]",
+          "matches": [
+            {
+              "tag": "BUTTON",
+              "visible": true,
+              "blocked": true,
+              "attributes": {
+                "data-slot": "tooltip-trigger",
+                "data-testid": "v4-composer-send",
+                "aria-label": "发送"
+              }
+            }
+          ]
+        }
+      ],
+      "native": {
+        "electronTRPC": false,
+        "doubaoStable": false,
+        "doubaoLegacy": false
+      },
+      "source": ".246 只读布局采样",
+      "verification": "仅控件采样，未证明本轮真实对话成功"
+    },
+    {
+      "agent": "chatgpt",
+      "error": "fetch failed",
+      "code": "ECONNREFUSED",
+      "source": "现有回归样本，未连接桌面",
+      "verification": "仅代码基线，桌面版本未知",
+      "controls": [
+        {
+          "selector": "[data-codex-composer=\"true\"][contenteditable=\"true\"]",
+          "matches": [
+            {
+              "tag": "DIV",
+              "visible": true,
+              "blocked": false,
+              "attributes": {
+                "data-codex-composer": "true",
+                "contenteditable": "true"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

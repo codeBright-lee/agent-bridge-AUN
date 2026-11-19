@@ -8,25 +8,28 @@ export const assistantMessageSelector = '[data-message-id][data-part-type="text"
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
 
 const visibleEditorExpression = `(() => {
-  const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]'));
+  const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]'));
   if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
   return editors[0];
 })()`;
 
 // 新版千问的 URL 和输入框外观都不代表任务身份，只读取唯一可见编辑器的原生上下文。
 const taskStateExpression = `(() => {
-  const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]');
+  const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]');
   const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(visible);
   if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
   const editor = editors[0];
   const registry = globalThis.__agentBridgeQwenEditors ??= { editors: new WeakMap(), sequence: 0 };
   if (!registry.editors.has(editor)) registry.editors.set(editor, ++registry.sequence);
   const chats = new Set(), subs = new Set();
+  let homepage = false, newTask = false;
   const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
   let fiber = key ? editor[key] : null;
   // shortcut: 超过 256 层的 React 上下文拒绝使用，客户端结构更深时再提高上限。
   for (let depth = 0; fiber && depth < 256; depth++, fiber = fiber.return) {
     const props = fiber.memoizedProps ?? {};
+    homepage ||= props.homepage === true;
+    newTask ||= props.artifactNewTask === true;
     for (const [name, values] of [['chatId', chats], ['subChatId', subs]]) {
       const value = props[name];
       if (value == null || value === '') continue;
@@ -35,8 +38,11 @@ const taskStateExpression = `(() => {
     }
   }
   if (fiber || chats.size > 1 || subs.size > 1 || Boolean(chats.size) !== Boolean(subs.size)) throw new Error('千问任务上下文存在歧义，不能确认任务身份');
+  const messages = document.querySelectorAll('[data-message-id]').length;
+  // 新首页预分配的 ID 尚未落库，必须同时确认原生首页属性、当前编辑器布局及无消息。
+  if (homepage && newTask && !messages && editor.closest('[data-slot="composer"][data-appearance="hero"]')) { chats.clear(); subs.clear(); }
   return { url: location.href, editor: registry.editors.get(editor), chatId: [...chats][0] ?? null, subChatId: [...subs][0] ?? null,
-    messages: document.querySelectorAll('[data-message-id]').length, input: editor.innerText,
+    messages, input: editor.innerText,
     generating: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) };
 })()`;
 
