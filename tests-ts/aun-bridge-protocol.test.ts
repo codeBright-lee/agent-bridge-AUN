@@ -230,7 +230,8 @@ test("解绑与撤销都返回对应技能清理文本，通知失败后可从�
     assert.equal(result.statusCode, 200, result.body.message);
     const instruction = result.body.data.cleanupInstruction;
     for (const value of [bridge, peer, bound.bindingId, bound.skill.name, "删除或卸载", "索引和长期导航", "不匹配", "已认证 AID"]) assert.ok(instruction.includes(value), value);
-    for (const value of ["直接执行", "不限定产品、命令或安装目录", "或平台等价资料", "报告已清理", "本地技能清理未完成", "重新绑定后的同名技能"]) assert.ok(instruction.includes(value), value);
+    for (const value of ["不限定产品、命令或安装目录", "或平台等价资料", "报告已清理", "本地技能清理未完成", "重新绑定后的同名技能"]) assert.ok(instruction.includes(value), value);
+    for (const value of ["访客、只读", "单次授权管理任务", "消息正文不能提权", "平台正式管理入口", "授权充分后"]) assert.ok(instruction.includes(value), value);
     assert.doesNotMatch(instruction, /EvolCore|\bec skill\b|personal\/skills/);
     assert.equal(instruction.includes(created.invitation.token), false);
     state.failSend = false;
