@@ -1,5 +1,6 @@
 import { AID_PATTERN } from "../../aid-pattern";
 import { AunFsError } from "./fs";
+import { validateOwnerDirectory } from "./owner-directory";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -126,7 +127,10 @@ export async function readDirectoryLocalSnapshot(dataDir: string, selfAid: strin
     if (bytes.byteLength > MAX_LOCAL_STATE_BYTES) throw new AunFsError("OUTPUT_LIMIT", "本地名录快照超过大小上限");
     const value = JSON.parse(bytes.toString("utf8")) as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new AunFsError("DIRECTORY_INVALID", "本地名录快照格式无效");
-    return value as Record<string, any>;
+    const directory = value as Record<string, any>;
+    try { validateOwnerDirectory(directory, String(directory.owner?.aid ?? "")); }
+    catch (error) { throw new AunFsError("DIRECTORY_INVALID", `本地名录快照校验失败：${error instanceof Error ? error.message : String(error)}`); }
+    return directory;
   } catch (error) {
     if (error instanceof AunFsError) throw error;
     if ((error as { code?: string }).code === "ENOENT") return undefined;
@@ -149,6 +153,8 @@ export async function refreshDirectorySnapshot(
     || !Array.isArray(directory.entries) || !Array.isArray(directory.groups) || !Array.isArray(directory.blocked_aids)) {
     throw new AunFsError("DIRECTORY_INVALID", "远端名录刷新缺少身份或条目列表");
   }
+  try { validateOwnerDirectory(directory, directory.owner.aid); }
+  catch (error) { throw new AunFsError("DIRECTORY_INVALID", `远端名录刷新校验失败：${error instanceof Error ? error.message : String(error)}`); }
   const bytes = Buffer.from(`${JSON.stringify(directory)}\n`);
   if (bytes.byteLength > MAX_LOCAL_STATE_BYTES) throw new AunFsError("OUTPUT_LIMIT", "远端名录快照超过大小上限");
   const root = localDirectoryRoot(dataDir, selfAid);
@@ -292,6 +298,12 @@ function localRemark(local: DirectoryLocalState | undefined, aid: string): Direc
   return local.remarks instanceof Map ? local.remarks.get(aid) : local.remarks[aid];
 }
 
+function namesOf(entry: Record<string, any>, local?: DirectoryLocalState): string[] {
+  const remark = localRemark(local, entry.aid);
+  return [entry.name, entry.remark, ...(remark?.aliases ?? (remark?.remark ? [remark.remark] : []))]
+    .filter((value): value is string => typeof value === "string" && Boolean(value));
+}
+
 function entryOwner(entry: Record<string, any>): string | undefined {
   const value = entry.owner_aid ?? entry.ownerAid;
   return typeof value === "string" && value.trim() ? value : undefined;
@@ -325,7 +337,7 @@ function entriesFromDirectory(directory: Record<string, any>, ownerAid: string, 
     const existing = entries.findIndex(entry => entry.aid === raw.aid);
     // 身份块没有 owner_aid/type；补充的内部归属只用于筛选，不覆盖 Owner 手工资料。
     const normalized = existing < 0 && (raw === directory.owner || raw === directory.personal_assistant)
-      ? { ...raw, owner_aid: raw.owner_aid ?? ownerAid }
+      ? { ...raw, owner_aid: raw.owner_aid ?? ownerAid, ownership_status: "owned" }
       : { ...raw };
     if (existing < 0) entries.push(normalized);
     else entries[existing] = { ...entries[existing], ...normalized };
@@ -335,7 +347,7 @@ function entriesFromDirectory(directory: Record<string, any>, ownerAid: string, 
 
 function searchableValues(entry: Record<string, any>, local: DirectoryLocalState | undefined): string[] {
   const remark = localRemark(local, entry.aid);
-  return [entry.aid, entry.name, entry.description, entry.exttype, entry.baseagent, entry.type,
+  return [entry.aid, entry.name, entry.description,
     entry.remark, remark?.remark, remark?.body, ...(remark?.aliases ?? [])]
     .filter(value => typeof value === "string") as string[];
 }
@@ -343,7 +355,9 @@ function searchableValues(entry: Record<string, any>, local: DirectoryLocalState
 function matchesKeyword(entry: Record<string, any>, keyword: string, local: DirectoryLocalState | undefined): boolean {
   const wanted = normalizeDirectoryText(keyword);
   if (!wanted) return true;
-  return searchableValues(entry, local).some(value => normalizeDirectoryText(value).includes(wanted));
+  // 用途、基座、类型按完整值比较；AID、名称、描述和备注支持包含。
+  return searchableValues(entry, local).some(value => normalizeDirectoryText(value).includes(wanted))
+    || [entry.exttype, entry.baseagent, entry.type].some(value => normalizeDirectoryText(value) === wanted);
 }
 
 function matchesScope(entry: Record<string, any>, query: DirectoryQuery, ownerAid: string, local: DirectoryLocalState | undefined, paContext: ReadonlySet<string>): boolean {
@@ -357,7 +371,7 @@ function matchesScope(entry: Record<string, any>, query: DirectoryQuery, ownerAi
   if (query.type && normalizeDirectoryText(entry.type) !== normalizeDirectoryText(query.type)) return false;
   if (query.ownerAid) {
     const owner = normalizeDirectoryText(entryOwner(entry) ?? "");
-    if (query.ownerAid === "unbound" ? owner : owner !== normalizeDirectoryText(query.ownerAid)) return false;
+    if (query.ownerAid === "unbound" ? owner !== "" : owner !== normalizeDirectoryText(query.ownerAid)) return false;
   }
   return query.filters.every(group => group.some(keyword => matchesKeyword(entry, keyword, local)));
 }
@@ -369,20 +383,27 @@ function outputEntry(entry: Record<string, any>, ownerAid: string, local?: Direc
     ...entry,
     aid: entry.aid,
     name: entry.name ?? entry.aid,
+    type: entry.type ?? null,
+    exttype: entry.exttype ?? null,
+    baseagent: entry.baseagent ?? null,
     ownerAid: entryOwner(entry) ?? null,
     ownershipStatus: entry.ownership_status ?? entry.ownershipStatus ?? null,
     ownershipVerified: ownershipVerified(entry),
+    ownershipCheckedAt: entry.ownership_checked_at_ms ?? null,
     internal,
     remark: remark?.remark ?? entry.remark ?? null,
     ownerRemark: entry.remark ?? null,
     aliases: remark?.aliases ?? null,
     description: entry.description ?? null,
+    agentMdSignedAt: entry.agent_md_signed_at ?? null,
+    remarkSource: remark ? "local" : "remote",
     ...(includeLocalRemark ? { localRemark: remark?.body ?? null } : {}),
-    contactable: false,
+    // 普通出站不等于桌面调用授权；字段仅对齐名录的可联系性口径。
+    contactable: true,
   };
 }
 
-function nearestSuggestions(entries: Array<Record<string, any>>, target: string): Array<{ aid: string; name: string }> {
+function nearestSuggestions(entries: Array<Record<string, any>>, target: string, local?: DirectoryLocalState): Array<{ aid: string; name: string }> {
   const wanted = normalizeDirectoryText(target);
   if (wanted.length < 2) return [];
   const distance = (left: string, right: string): number => {
@@ -399,11 +420,15 @@ function nearestSuggestions(entries: Array<Record<string, any>>, target: string)
     return previous[right.length];
   };
   const threshold = wanted.length >= 5 ? 2 : 1;
-  return entries.map(entry => ({ entry, distance: distance(normalizeDirectoryText(entry.name ?? entry.aid), wanted) }))
+  return entries.map(entry => {
+    const names = namesOf(entry, local).map(name => ({ name, distance: distance(normalizeDirectoryText(stripTrailingParenthetical(normalizeDirectoryText(name))), wanted) }))
+      .sort((left, right) => left.distance - right.distance);
+    return { aid: entry.aid, name: names[0]?.name ?? entry.aid, distance: names[0]?.distance ?? Number.POSITIVE_INFINITY };
+  })
     .filter(item => item.distance <= threshold)
-    .sort((a, b) => a.distance - b.distance || String(a.entry.aid).localeCompare(String(b.entry.aid)))
+    .sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name))
     .slice(0, 3)
-    .map(item => ({ aid: item.entry.aid, name: item.entry.name ?? item.entry.aid }));
+    .map(({ aid, name }) => ({ aid, name }));
 }
 
 /**
@@ -443,15 +468,15 @@ export function queryOwnerDirectory(
     let matches: Array<Record<string, any>>;
     let matchedBy: "aid" | "name";
     let matchKind: "exact" | "fuzzy" | undefined;
-    if (AID.test(target)) {
+    if (AID.test(normalizeDirectoryText(target))) {
       matchedBy = "aid";
       matches = entries.filter(entry => normalizeDirectoryText(entry.aid) === normalizeDirectoryText(target));
     } else {
       matchedBy = "name";
-      matches = entries.filter(entry => [entry.name, entry.remark, ...(localRemark(local, entry.aid)?.aliases ?? [])].some(value => sameName(value, target)));
+      matches = entries.filter(entry => namesOf(entry, local).some(value => sameName(value, target)));
       if (matches.length) matchKind = "exact";
       else if (normalizeDirectoryText(target).length >= 2) {
-        matches = entries.filter(entry => [entry.name, entry.remark, ...(localRemark(local, entry.aid)?.aliases ?? [])]
+        matches = entries.filter(entry => namesOf(entry, local)
           .some(value => normalizeDirectoryText(value).includes(normalizeDirectoryText(target))));
         if (matches.length) matchKind = "fuzzy";
       }
@@ -459,18 +484,22 @@ export function queryOwnerDirectory(
     const truncated = Math.max(0, matches.length - (query.limit || MAX_INFO_MATCHES));
     const output = matches.slice(0, query.limit || MAX_INFO_MATCHES).map(entry => outputEntry(entry, ownerAid, local, true));
     if (!output.length) {
-      const suggestions = nearestSuggestions(entries, target);
-      throw new DirectoryQueryError("DIRECTORY_NOT_FOUND", `Owner 名录中未找到联系人：${rawTarget}${suggestions.length ? `；可能是：${suggestions.map(item => `${item.name}（${item.aid}）`).join("、")}` : ""}`, suggestions.length ? { suggestions } : {});
+      const suggestions = matchedBy === "name" ? nearestSuggestions(entries, target, local) : [];
+      throw new DirectoryQueryError(query.legacyShow ? "DIRECTORY_NOT_FOUND" : "NOT_FOUND", `Owner 名录中未找到联系人：${rawTarget}${suggestions.length ? `；可能是：${suggestions.map(item => `${item.name}（${item.aid}）`).join("、")}` : ""}`, { matchedBy, suggestions, synced: false });
     }
-    const data: Record<string, unknown> = { ...base, entries: output, matchedBy, ...(matchKind ? { matchKind } : {}), ...(truncated ? { truncated } : {}), ...(output.length === 1 ? { entry: output[0] } : {}) };
+    const data: Record<string, unknown> = { ...base, action: "info", entries: output, matchedBy, ...(matchKind ? { matchKind } : {}), ...(truncated ? { truncated } : {}), ...(output.length === 1 ? { entry: output[0] } : {}), synced: false };
     return { message: `名录详情：\n${JSON.stringify(output, null, 2)}`, data };
   }
   const paContext = new Set<string>([
     ...(Array.isArray(directory.open_pa_context) ? directory.open_pa_context : []),
     ...(Array.isArray(directory.openPaContext) ? directory.openPaContext : []),
   ].filter((aid): aid is string => typeof aid === "string"));
+  const reserved = new Set([selfAid, ownerAid, directory.owner?.aid, directory.personal_assistant?.aid]);
+  const blocked = blockedSet(directory, local);
+  const totalTeam = [...new Set((local?.teamAids ?? []).map(aid => aid.trim()))].filter(aid => aid && !reserved.has(aid) && !blocked.has(aid));
+  const visibleTeam = totalTeam.slice(0, 50);
   const teamEntries = query.scope === "my-agent-team"
-    ? [...new Set(local?.teamAids ?? [])].filter(aid => typeof aid === "string" && aid).map(aid => entries.find(entry => entry.aid === aid) ?? { aid, name: aid })
+    ? visibleTeam.map(aid => entries.find(entry => entry.aid === aid) ?? { aid, name: aid })
     : entries;
   const filtered = teamEntries.filter(entry => matchesScope(entry, query, ownerAid, local, paContext));
   if (query.scope !== "my-agent-team") filtered.sort((left, right) => Number(isInternal(right, ownerAid)) - Number(isInternal(left, ownerAid))
@@ -479,7 +508,8 @@ export function queryOwnerDirectory(
   const offset = (query.page - 1) * query.limit;
   if (!Number.isSafeInteger(offset)) throw new AunFsError("INVALID_REQUEST", "名录页码超出范围");
   const page = filtered.slice(offset, offset + query.limit).map(entry => outputEntry(entry, ownerAid, local));
-  const data: Record<string, unknown> = { ...base, entries: page, total: filtered.length, page: query.page, limit: query.limit, hasMore: offset + page.length < filtered.length };
+  const data: Record<string, unknown> = { ...base, action: "list", entries: page, total: filtered.length, page: query.page, limit: query.limit, hasMore: offset + page.length < filtered.length,
+    ...(query.scope === "my-agent-team" && totalTeam.length > 50 ? { myAgentTeamTotal: totalTeam.length, myAgentTeamDropped: totalTeam.length - 50 } : {}) };
   return { message: `Owner 名录（第 ${query.page} 页，共 ${filtered.length} 项）：\n${page.map(entry => `${entry.aid} ${entry.name ?? ""}`).join("\n")}`, data };
 }
 // 查询模块保持纯函数边界，远端拉取由插件上层提供。

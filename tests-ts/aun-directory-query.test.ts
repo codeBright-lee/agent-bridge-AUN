@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
   parseDirectoryCommand,
   queryOwnerDirectory,
+  DirectoryQueryError,
   refreshDirectorySnapshot,
   readDirectoryLocalSnapshot,
   readDirectoryLocalState,
@@ -20,11 +20,11 @@ const bridge = "bridge246.agentid.cn";
 const other = "other.agentid.cn";
 
 function directory() {
-  return {
+  const result = {
     schema_version: 2,
     scope: "contacts",
     owner: { aid: owner, name: "Owner" },
-    personal_assistant: { aid: "pa.agentid.cn", name: "个人助理" },
+    personal_assistant: { aid: "assistant.agentid.cn", name: "个人助理" },
     entries: [
       { aid: bridge, name: "Ｂｒｉｄｇｅ\u200b ２４６", type: "agent", exttype: "desktop-bridge", description: "246 主机桌面桥", owner_aid: owner, ownership_status: "owned" },
       { aid: "workbuddy246.agentid.cn", name: "WorkBuddy 246", type: "agent", exttype: "desktop-agent", description: "桌面助手", owner_aid: owner, ownership_status: "owned" },
@@ -37,6 +37,10 @@ function directory() {
     open_pa_context: [bridge],
     blocked_aids: [{ target_type: "aid", target_id: "blocked.agentid.cn" }],
   };
+  const canonical = (value: unknown): string => Array.isArray(value) ? `[${value.map(canonical).join(",")}]`
+    : value && typeof value === "object" ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}` : JSON.stringify(value);
+  const { owner: ownerIdentity, personal_assistant, entries, groups, blocked_aids } = result;
+  return { ...result, content_digest: createHash("sha256").update(canonical({ owner: ownerIdentity, personal_assistant, entries, groups, blocked_aids })).digest("hex") };
 }
 
 test("directory parser 支持别名、重复 filter、范围和过滤后分页", () => {
@@ -74,6 +78,9 @@ test("directory info 优先 AID 和归一精确名称，模糊多结果保留 ma
   const aid = queryOwnerDirectory(directory(), parseDirectoryCommand(["info", `@${bridge}`]), self, owner, local);
   assert.equal((aid.data.entry as Record<string, unknown>).aid, bridge);
   assert.equal(aid.data.matchedBy, "aid");
+  assert.equal(aid.data.action, "info");
+  assert.equal(aid.data.synced, false);
+  assert.equal((aid.data.entry as Record<string, unknown>).contactable, true);
 
   const exact = queryOwnerDirectory(directory(), parseDirectoryCommand(["info", "bridge 246"]), self, owner, local);
   assert.equal(exact.data.matchedBy, "name");
@@ -83,7 +90,36 @@ test("directory info 优先 AID 和归一精确名称，模糊多结果保留 ma
   const fuzzy = queryOwnerDirectory(directory(), parseDirectoryCommand(["info", "bridge", "--limit", "1"]), self, owner, local);
   assert.equal(fuzzy.data.matchKind, "fuzzy");
   assert.equal(fuzzy.data.truncated, 1);
-  assert.throws(() => queryOwnerDirectory(directory(), parseDirectoryCommand(["info", "不存在"]), self, owner), (error: unknown) => error instanceof AunFsError && error.code === "DIRECTORY_NOT_FOUND");
+  assert.throws(() => queryOwnerDirectory(directory(), parseDirectoryCommand(["info", "不存在"]), self, owner), (error: unknown) => error instanceof AunFsError && error.code === "NOT_FOUND");
+  assert.throws(() => queryOwnerDirectory(directory(), parseDirectoryCommand(["show", "不存在"]), self, owner), (error: unknown) => error instanceof AunFsError && error.code === "DIRECTORY_NOT_FOUND");
+});
+
+test("info 支持本地备注名回退，并在错字时提供结构化相近候选", () => {
+  const local = { remarks: { [bridge]: { remark: "办公桥", body: "查询正文不充当姓名" } } };
+  const hit = queryOwnerDirectory(directory(), parseDirectoryCommand(["info", "办公桥"]), self, owner, local);
+  assert.equal((hit.data.entry as Record<string, unknown>).aid, bridge);
+  assert.equal(hit.data.matchKind, "exact");
+  assert.throws(() => queryOwnerDirectory(directory(), parseDirectoryCommand(["info", "办公乔"]), self, owner, local), (error: unknown) => {
+    assert.ok(error instanceof DirectoryQueryError);
+    assert.equal(error.code, "NOT_FOUND");
+    assert.deepEqual(error.details.suggestions, [{ aid: bridge, name: "办公桥" }]);
+    return true;
+  });
+});
+
+test("my-agent-team 排除固定身份与屏蔽项，保留顺序、残留成员和50人截断信息", () => {
+  const residuals = Array.from({ length: 52 }, (_, index) => `team-${index}.agentid.cn`);
+  const local = { teamAids: [owner, self, "assistant.agentid.cn", bridge, "blocked.agentid.cn", ...residuals], blockedAids: ["blocked.agentid.cn"] };
+  const result = queryOwnerDirectory(directory(), parseDirectoryCommand(["list", "--scope", "my-agent-team", "--limit", "100"]), self, owner, local);
+  assert.equal(result.data.action, "list");
+  assert.equal(result.data.total, 50);
+  assert.equal(result.data.myAgentTeamTotal, 53);
+  assert.equal(result.data.myAgentTeamDropped, 3);
+  const entries = result.data.entries as Array<Record<string, unknown>>;
+  assert.equal(entries[0].aid, bridge);
+  assert.equal(entries[1].aid, residuals[0]);
+  assert.equal(entries[1].ownerAid, null);
+  assert.equal(entries[49].aid, residuals[48]);
 });
 
 test("blocked 合并 Owner 与本地屏蔽并标记来源，不把屏蔽对象混入 list", () => {
@@ -99,7 +135,8 @@ test("blocked 合并 Owner 与本地屏蔽并标记来源，不把屏蔽对象�
 });
 
 test("refresh 只在真实 pull 成功后原子保存快照，保留本工程本地状态", async () => {
-  const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "mab-directory-query-"));
+  assert.ok(process.env.TMPDIR, "专项测试需要当前会话 TMPDIR");
+  const root = await mkdtemp(join(process.env.TMPDIR, "mab-directory-query-"));
   try {
     await writeDirectoryLocalState(root, self, { teamAids: [bridge], blockedAids: [other], remarks: { [bridge]: { body: "桌面桥" } } });
     let pulls = 0;
