@@ -41,6 +41,14 @@ Claude Code 电脑会话通道并非 Windows 专属。Linux `.239` 上已验证 
 
 手机文字写入 Claude 会话使用本机进程间通信。参考实现按平台分支：Windows 使用命名管道，Unix 使用 AF_UNIX。`.239` 验证了 Unix 分支。两者都依赖 Claude 本机的运行会话登记和私有令牌/帧协议，因此操作系统可传输不等于 Claude 版本长期兼容；实际终端收件与后续回答必须按目标版本分别闭环测试。
 
+## Codex 源码对照（非 `.239` 运行测试）
+
+本机 `codex-cli 0.169.0` 与 GitHub `openai/codex` 的 `rust-v0.169.0` 源码版本对应。Git 克隆遇到 GitHub TLS/API 限制后，改用官方版本源码归档并解压到 `~/github-src/codex` 供只读检查；归档不含 `.git` 元数据。没有读取本机 Codex rollout、会话索引或数据库正文，也没有启动 Codex 推理或执行 `app-server` RPC。
+
+源码显示默认数据根为 `~/.codex`，`CODEX_HOME` 可覆盖；持久线程正文按日期写在 `sessions/YYYY/MM/DD/rollout-*.jsonl`，归档目录为 `archived_sessions/`。线程状态另使用 `state_5.sqlite`，分页历史投影使用 `thread_history_1.sqlite`。app-server v2 有 `thread/list` 与 `thread/read` 历史接口，`thread/resume` 则负责恢复线程运行时。这个设计同样有“持久历史”和“当前运行实例”之分，适合将 Codex 通道建立在 app-server JSON-RPC 上进行后续验证。
+
+源码检查不是 `.239` 的 Codex 实测：本轮没有用隔离 CODEX_HOME 生成合成线程，没有验证另一 app-server 进程能否观察用户终端尚未落盘的活动，也没有验证恢复后输入是否送达用户原终端。Codex 的通道能力和 Linux 可用性仍待专门的合成与真机测试，不能把本说明里的 Claude Linux 测试结果外推到 Codex。
+
 ## 限制与待验收项
 
 - 本次 AF_UNIX 服务端是合成接收器，只确认发送端连接并写出预期字节；没有验证真实 Claude Code 终端处理消息。

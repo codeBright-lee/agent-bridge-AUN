@@ -26,6 +26,7 @@
 | 参考工程已安装 Claude Agent SDK | `0.3.300`，包内 `claudeCodeVersion=2.1.300` | 核对公开类型并运行只读会话 API |
 | Agent Bridge 的 AUN SDK | `@agentunion/fastaun=0.5.31` | 现有发送与身份能力基线 |
 | 参考技能的 AUN SDK | `@agentunion/fastaun=0.5.38` | 说明两套 SDK 不能未经验证直接互换 |
+| Codex CLI 与官方源码 | 本机 `codex-cli 0.169.0`；GitHub `openai/codex` 的 `rust-v0.169.0` 源码归档解压到 `~/github-src/codex`（归档不含 `.git` 元数据） | 核对 rollout 持久化、SQLite 历史索引和 app-server 线程协议；没有读取本机 Codex 会话正文 |
 
 Git 提交用于定位研究基线；工作区实际文件可能含未提交修改。本轮不回退或提交已有的其他工作区改动。
 
@@ -99,6 +100,18 @@ Bridge 自身还有逻辑 `sessionId`。它与以上三类标识分别保存，�
 此项测试中的 socket 接收端是合成服务，不是 Claude Code 进程；测试只证明参考 sender 成功写出协议帧，未证明 Claude Code 接受该私有协议或已处理文字。Android 也没有连接，因此不能将结果描述为完整端到端等效。
 
 参考技能的 `sessionsDir()` 固定返回当前用户的 `~/.claude/sessions`。即使历史读取使用了自定义 `CLAUDE_CONFIG_DIR`，它也不会自动从自定义配置根发现运行会话；若首期要支持这个组合，需让配置根显式贯穿历史和运行登记适配，并用对应真实 Claude 实例验证。
+
+### 3.6 Codex 会话对照（官方源码 `rust-v0.169.0`）
+
+Codex 也把本地会话保存为可恢复的持久线程，但它的实现和 Claude Agent SDK 不同：默认配置根为 `~/.codex`，可用 `CODEX_HOME` 覆盖；rollout 正文位于 `sessions/YYYY/MM/DD/rollout-<时间>-<threadId>.jsonl`，归档另有 `archived_sessions/`。SQLite 保存线程索引与分页历史投影，源码中的数据库名包括 `state_5.sqlite` 和 `thread_history_1.sqlite`；rollout 仍是读取历史的来源，SQLite 文件布局属于实现细节，不应由插件直接写入。
+
+Codex 的标识也要拆开：`thread.id` 是线程 UUIDv7，`session_id` 是同一会话树中多个线程共用的 ID，分叉线程另有 `forked_from_id`。跨端话题应稳定映射原生 `thread.id`，不使用 rollout 路径、SQLite 行号或会话树 `session_id` 代替具体线程 ID。
+
+官方 app-server v2 协议提供更合适的只读候选接口：`thread/list` 枚举并分页本地持久线程，`thread/read` 可返回线程元数据；请求 `includeTurns=true` 时读取回放记录，分页历史优先使用 `thread/turns/list` 与 `thread/items/list`。`thread/loaded/list` 只表示当前 app-server 进程已加载的线程，不等于全部本地历史。源码同时支持 stdio、Unix socket 与 WebSocket 传输，因此未来的 Codex 适配可优先研究 app-server JSON-RPC，而不是自行解析内部数据库。
+
+`thread/resume` 会把持久线程加载/恢复到发起请求的 app-server 运行时；协议只保证当目标线程已在该 server 中运行时重新加入它。另起一个 app-server 后调用 resume，不能据此认定接入了用户原终端的内存运行实例。只读桥接应先评估能否连接 Codex App 正在使用的 app-server；若只能启动独立 server，应把它视为“读取已落盘历史、可能建立另一运行实例”，并单独验证增量时效和写入行为。不要为了读取而调用 `thread/resume` 或启动新的 `codex --resume`。
+
+因此，Codex 与 Claude 都有本机会话持久化，也都能恢复逻辑会话；Codex 的开源 app-server 提供正式的线程枚举/读取协议，Claude 此处采用公开 Agent SDK 读取历史并另行适配私有运行登记/投递。两者的历史读取不自动等于连接现有终端，也都不能仅凭本地保存文件承诺实时镜像。Codex 本轮仅做源码检查，未用合成 Codex rollout 验证协议调用，也未在 `.239` 做 Codex 真机测试。
 
 ## 4. 现有实现：可复用部分与缺口
 
@@ -278,7 +291,7 @@ Claude 正在工作时遵从其已验证的入队行为，不通过终端按键�
 
 ### 阶段 C：原会话双向通信
 
-隔离私有投递层，完成原生 UUID 到运行实例的精确映射、状态关联、PID 复用防护，以及手机输入的镜像去重。缺版本/平台证据时保持查看模式。Codex 有自己的会话存储与进程接口，可沿用镜像架构，但不在本次 Claude 研究中承诺支持。
+隔离 Claude 私有投递层，完成原生 UUID 到运行实例的精确映射、状态关联、PID 复用防护，以及手机输入的镜像去重。缺版本/平台证据时保持查看模式。Codex 可复用镜像架构，但需另建基于 rollout/app-server 的适配与真机验收，不属于本次 Claude 插件范围。
 
 ### 真机与发布
 
@@ -321,5 +334,8 @@ Linux、Windows 私有注入分别验收；`.246` 的 Windows 成功不代替 Li
 | ACP-APP | `evol/lib/services/topic_menu_service.dart` | 话题目录、详情与专用分叉历史请求 |
 | ACP-APP | `evol/lib/services/p2p_fork_history_store.dart` | 分叉来源与历史快照约束 |
 | ACP-APP | `evol/lib/services/session_probe_service.dart` | Session 菜单探测与关系范围缓存 |
+| Codex | [GitHub `rust-v0.169.0`](https://github.com/openai/codex/tree/rust-v0.169.0/codex-rs) 中 `utils/home-dir/src/lib.rs`、`rollout/src/recorder.rs`、`state/src/sqlite.rs` | 配置根、rollout 路径和 SQLite 数据库名称 |
+| Codex | `app-server-protocol/src/protocol/common.rs`、`app-server-protocol/src/protocol/v2/thread.rs`、`thread_data.rs` | `thread/list`、`thread/read`、`thread/resume` 契约和线程标识 |
+| Codex | `app-server/src/request_processors/thread_processor.rs`、`thread-store/src/local/read_thread.rs` | app-server 历史读取与运行时线程状态合并 |
 
 后续实施优先解决阶段 A、B，使“不修改现有 Android App 也能阅读电脑会话”形成可验收交付，再推进原会话写入。
