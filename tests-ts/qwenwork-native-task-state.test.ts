@@ -3,7 +3,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { QwenCdpClient, inputSelector } from "../src-ts/plugins/qwenwork/cdp-client";
 
-function nativeTaskPage() {
+function nativeTaskPage(modernEditor = false) {
   const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;
   let onQuery: (() => void) | undefined;
@@ -22,10 +22,13 @@ function nativeTaskPage() {
     sent = true; editor.innerText = "";
   } };
   let editors = [editor], messages: any[] = [], rows: any[] = [];
+  const editorMatches = (selector: string) => selector.split(",").map(value => value.trim()).includes(modernEditor
+    ? '[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]'
+    : '.chat-input-editor-text[contenteditable="true"]');
   const document = {
     hidden: false,
-    querySelector: (selector: string) => selector === inputSelector ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? send : null,
-    querySelectorAll: (selector: string) => selector === inputSelector ? editors : selector.includes("data-message-id") ? sent ? [message] : messages : selector === "[data-chat-id]" ? rows : [],
+    querySelector: (selector: string) => editorMatches(selector) ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? send : null,
+    querySelectorAll: (selector: string) => editorMatches(selector) ? editors : selector.includes("data-message-id") ? sent ? [message] : messages : selector === "[data-chat-id]" ? rows : [],
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
     removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
   };
@@ -57,6 +60,15 @@ test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 
   assert.equal(page.queries.find(query => query.path === "chats.get")?.input.id, "native-chat");
   assert.deepEqual(page.queries.find(query => query.path === "chats.get")?.input.expectedScope, { identityKey: "identity", identityVersion: 1, activationId: "activation" });
   assert.ok(page.queries.some(query => query.path === "auth.checkLocalIdentityScope"));
+});
+
+test("千问新版输入框移除旧类名后仍按原生任务身份准备会话", async () => {
+  const page = nativeTaskPage(true);
+  await page.client.waitForInputReady();
+  assert.equal(await page.client.currentSessionId(), "native-chat");
+  assert.equal(page.queries.find(query => query.path === "chats.get")?.input.id, "native-chat");
+  page.setEditors([page.editor, { ...page.editor }]);
+  await assert.rejects(page.client.currentSessionId(), /编辑器|唯一/);
 });
 
 test("千问任务上下文必须与原生子会话匹配，查询期间切换时拒绝身份", async () => {

@@ -5,7 +5,7 @@ import { AgentOperationError } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
-export const inputSelector = '.chat-input-editor-text[contenteditable="true"]';
+export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
 
 const visibleEditorExpression = `(() => {
   const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]'));
