@@ -193,6 +193,9 @@ test("预授权 bind 幂等，解绑后同 AID 可重新绑定且旧邀请不可
   const unbound = await command(["unbind", bound.bindingId, "--json"]);
   assert.equal(unbound.statusCode, 200, unbound.body.message);
   assert.equal(unbound.body.data.status ?? unbound.body.data.state, "revoked");
+  const cleanupInstruction = unbound.body.data.cleanupInstruction;
+  for (const value of [bridge, peer, bound.bindingId, bound.skill.name, "references/connection.json", "删除或卸载", "免绑定的新发现流程"]) assert.ok(cleanupInstruction.includes(value), value);
+  assert.ok(unbound.body.message.includes(cleanupInstruction));
   assert.deepEqual(state.manager.allowedPeers, [manual]);
   const second = await create();
   await receive(second.command);
@@ -209,11 +212,44 @@ test("预授权 bind 幂等，解绑后同 AID 可重新绑定且旧邀请不可
   assert.equal(old.status, "revoked");
   assert.equal(old.skill, undefined);
   assert.match(old.nextAction, /停止.*旧技能/);
+  assert.equal(old.cleanupInstruction, cleanupInstruction);
+  for (const value of [bridge, peer, bound.bindingId, bound.skill.name]) assert.ok(old.nextAction.includes(value), value);
   await receive("/ablist --json");
   assert.deepEqual(state.chats, ["/ablist --json"]);
   assert.equal((await command(["unbind", rebound.bindingId])).statusCode, 200);
   assert.deepEqual(state.manager.allowedPeers, [manual]);
 }, { restricted: true }));
+
+test("解绑与撤销都返回对应技能清理文本，通知失败后可从状态恢复相同文本", async () => {
+  for (const verb of ["unbind", "revoke"]) await fixture(async ({ create, receive, state, command }) => {
+    const created = await create();
+    await receive(created.command);
+    const bound = JSON.parse(state.sent.at(-1).payload.text);
+    state.failSend = true;
+    const result = await command([verb, bound.bindingId]);
+    assert.equal(result.statusCode, 200, result.body.message);
+    const instruction = result.body.data.cleanupInstruction;
+    for (const value of [bridge, peer, bound.bindingId, bound.skill.name, "删除或卸载", "索引和长期导航", "不匹配", "已认证 AID"]) assert.ok(instruction.includes(value), value);
+    for (const value of ["直接执行", "不限定产品、命令或安装目录", "或平台等价资料", "报告已清理", "本地技能清理未完成", "重新绑定后的同名技能"]) assert.ok(instruction.includes(value), value);
+    assert.doesNotMatch(instruction, /EvolCore|\bec skill\b|personal\/skills/);
+    assert.equal(instruction.includes(created.invitation.token), false);
+    state.failSend = false;
+    await receive(`/bridge status ${bound.bindingId}`);
+    const recovered = JSON.parse(state.sent.at(-1).payload.text);
+    assert.equal(recovered.status, "revoked");
+    assert.equal(recovered.cleanupInstruction, instruction);
+    assert.ok(recovered.nextAction.includes(instruction));
+  });
+});
+
+test("未批准的旧申请可解绑，不生成不存在的技能清理目标", () => fixture(async ({ request, command }) => {
+  const created = await request();
+  const result = await command(["unbind", created.invitation.invitationId]);
+  assert.equal(result.statusCode, 200, result.body.message);
+  assert.equal(result.body.data.bindingState, "revoked");
+  assert.equal(result.body.data.bindingId, undefined);
+  assert.equal(result.body.data.cleanupInstruction, undefined);
+}));
 
 test("同一 Bridge 可绑定多个管家，逐条解绑只清理目标白名单并保留其它调用", () => fixture(async ({ create, receive, state, command }) => {
   const first = await create();

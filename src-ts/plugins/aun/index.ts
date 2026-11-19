@@ -42,7 +42,7 @@ import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv } from "./thread-c
 import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
-import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
+import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
 import { AunNativeTopics, type NativeTopicsContext } from "./native-topics";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
@@ -2242,7 +2242,11 @@ export class AunPlugin implements Plugin {
       }
       await this.notifyBinding(result);
       const managerStopped = ["disabled", "stopped"].includes(String(this.context?.pluginStatus("manager")));
-      return { message: result.state === "bound" ? "Bridge 已授权，等待调用端持久登记" : result.state === "revoked" ? `已解绑，请停止旧技能调用；重新绑定需生成新邀请，已有独立手工授权和已进入桌面的任务不受影响${managerStopped ? "。manager 已停止，请通过原管理入口配置真实管理来源并恢复后再重新绑定" : ""}` : "邀请已拒绝", data: { ...result, ...(verb === "unbind" ? { managerStopped } : {}) } };
+      const cleanupInstruction = result.state === "revoked" && result.callerAid && result.bindingId ? bridgeSkillRemovalGuidance(result) : undefined;
+      const message = result.state === "bound" ? "Bridge 已授权，等待调用端持久登记" : result.state === "revoked"
+        ? `已解绑，请停止旧技能调用；已有独立手工授权和已进入桌面的任务不受影响${managerStopped ? "。manager 已停止，请通过原管理入口配置真实管理来源并恢复服务" : ""}${cleanupInstruction ? `\n\n请将以下清理说明交给上级管家：\n${cleanupInstruction}` : ""}`
+        : "邀请已拒绝";
+      return { message, data: { ...result, ...(verb === "unbind" ? { managerStopped } : {}), ...(cleanupInstruction ? { cleanupInstruction } : {}) } };
     };
     return ["create", "approve", "reject", "revoke", "unbind"].includes(verb) ? this.bindingWrite(run) : run();
   }
@@ -2254,14 +2258,16 @@ export class AunPlugin implements Plugin {
   }
 
   private async bindingResult(record: BridgeBindingRecord): Promise<Record<string, unknown>> {
+    const cleanupInstruction = ["revoked", "invalidated"].includes(record.state) && record.callerAid && record.bindingId
+      ? bridgeSkillRemovalGuidance(record) : undefined;
     const nextAction = record.state === "bound"
       ? `Bridge 已授权，无需人工允许，不发送或猜测 confirm，不创建定时轮询。使用本回包 skill 的三文件材料继续：通过 AUN 查询 /abhelp 和 /ablist --json，把真实目录保存到安装快照。${BRIDGE_SKILL_SETUP_GUIDANCE} 新会话验证发现与真实调用后，按 connection.json 的 ready 命令报告；ready 只记录自报就绪。解绑重绑遇到同名技能时，按 SKILL.md 核对同一 AID 组合与旧绑定已为 revoked/invalidated 后才替换旧材料。`
       : record.state === "revoked" || record.state === "invalidated"
-        ? "绑定已解绑或失效，立即停止旧技能调用；不要恢复白名单。需要重新绑定时，由本机生成新邀请；已有独立手工授权和已进入桌面的任务不受影响。"
+        ? `${cleanupInstruction ?? "绑定已解绑或失效，立即停止旧技能调用；不要恢复白名单。"} 已有独立手工授权和已进入桌面的任务不受影响。`
         : record.state === "pending" && !record.preauthorized
           ? "这是旧式邀请，等待本机管理员通过原 approve 流程批准；不猜测 confirm，不创建定时轮询，不重复申请。"
           : "本次尚未完成绑定，请报告真实状态并暂停，不调用桌面、不猜测 confirm、不创建定时轮询；失败重试或重新邀请由本机管理员处理。";
-    return { kind: "bridge.binding.result", status: record.state, ...record, nextAction, ...(record.state === "bound" ? { skill: await this.bindingStore().skill(record.invitationId) } : {}) };
+    return { kind: "bridge.binding.result", status: record.state, ...record, nextAction, ...(cleanupInstruction ? { cleanupInstruction } : {}), ...(record.state === "bound" ? { skill: await this.bindingStore().skill(record.invitationId) } : {}) };
   }
 
   private async runtimeMenuSnapshot(aid: string): Promise<import("./runtime-menu").RuntimeMenuSnapshot> {

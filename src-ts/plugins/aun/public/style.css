@@ -48,9 +48,10 @@ main.binding-page { max-width: 760px; padding: 12px 16px 24px; }
 #binding-table th:nth-child(n+2), #binding-table td:nth-child(n+2) { width: 90px; white-space: nowrap; }
 #bridge-feedback, #bridge-login { color: #54665d; font-size: 13px; }
 #bridge-feedback.error { color: #a83427; }
-#bridge-invitation { margin-top: 16px; max-width: 560px; }
+#bridge-invitation, #bridge-unbind-instructions { margin-top: 16px; max-width: 560px; }
 #bridge-instructions { display: block; }
-#copy-instructions { margin-top: 8px; }
+#bridge-unbind-text { display: block; }
+#copy-instructions, #copy-unbind-instructions { margin-top: 8px; }
 [hidden] { display: none !important; }
 @media (max-width: 620px) {
   main.binding-page { padding: 10px 12px 20px; }

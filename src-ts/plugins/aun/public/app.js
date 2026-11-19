@@ -137,6 +137,9 @@
   const invitationPanel = find("#bridge-invitation");
   const instructions = find("#bridge-instructions");
   const copyButton = find("#copy-instructions");
+  const unbindInstructionPanel = find("#bridge-unbind-instructions");
+  const unbindInstructions = find("#bridge-unbind-text");
+  const copyUnbindButton = find("#copy-unbind-instructions");
   const login = find("#bridge-login");
   const loginExpiry = localStorage.getItem("mab-login-expires-at");
   if (!localStorage.getItem("mab-login-token") || loginExpiry && Number(loginExpiry) <= Date.now()) login.hidden = false;
@@ -330,6 +333,8 @@
     const warning = independent ? "该管家还有独立的来源授权，解绑不会移除该授权。" : "解绑后将拒绝新的 Bridge 调用。";
     if (!window.confirm(`确认解绑 ${binding.callerAid} 与 ${binding.bridgeAid}？${warning}在途任务不会自动取消。${login.hidden ? "" : "将使用本机配置码完成管理登录后继续；远程访问请先通过管理登录入口配对。"}`)) return;
     bridgeBusy = true;
+    unbindInstructionPanel.hidden = true;
+    unbindInstructions.value = "";
     feedback("");
     renderBinding();
     try {
@@ -337,6 +342,9 @@
       const result = await managementCommand(["pair", "unbind", binding.bindingId || binding.invitationId]);
       if (!await load()) throw new Error("解绑请求已执行，但最新状态读取失败，请刷新核实。");
       if (records.some(record => record.invitationId === binding.invitationId && record.bindingState === "bound")) throw new Error("后台仍返回已绑定，解绑结果未确认，请刷新核实。");
+      if (typeof result?.cleanupInstruction !== "string" || !result.cleanupInstruction) throw new Error("解绑已执行，但后台未返回上级管家的技能清理说明，请检查绑定状态并联系管理员。");
+      unbindInstructions.value = result.cleanupInstruction;
+      unbindInstructionPanel.hidden = false;
       feedback(result?.managerStopped === true ? "已解绑；manager 已停止，请查看日志并恢复服务。" : "已解绑。", false, "解绑完成");
     } catch (error) {
       await load();
@@ -347,6 +355,8 @@
 
   bridgeSelect.onchange = () => {
     clearInvitation();
+    unbindInstructionPanel.hidden = true;
+    unbindInstructions.value = "";
     callerInput.value = "";
     feedback("");
     renderBinding();
@@ -355,6 +365,8 @@
   callerInput.oninput = callerDomain.onchange = () => {
     const caller = callerAid();
     if (invitation && invitation.expectedCallerAid !== caller) clearInvitation();
+    unbindInstructionPanel.hidden = true;
+    unbindInstructions.value = "";
     feedback("");
     renderBinding();
   };
@@ -369,6 +381,15 @@
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(instructions.value);
       else { instructions.focus(); instructions.select(); if (!document.execCommand?.("copy")) throw new Error("已选中文本，请手动复制。"); }
       feedback("绑定说明已复制。", false, "复制完成");
+    } catch (error) { feedback(error instanceof Error ? error.message : String(error), true, "复制失败"); }
+  };
+
+  copyUnbindButton.onclick = async () => {
+    if (!unbindInstructions.value) return;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(unbindInstructions.value);
+      else { unbindInstructions.focus(); unbindInstructions.select(); if (!document.execCommand?.("copy")) throw new Error("已选中文本，请手动复制。"); }
+      feedback("技能清理说明已复制，可交给对应的上级管家执行。", false, "复制完成");
     } catch (error) { feedback(error instanceof Error ? error.message : String(error), true, "复制失败"); }
   };
 

@@ -35,7 +35,7 @@ const record = (bindingState: string, extra = {}) => ({ id: "invite-1", invitati
 async function ui(options: { records?: any[]; connected?: string[]; managerStatus?: string; failure?: string; httpFailure?: number; token?: string | null; tokenExpiry?: number; refreshFailureAfterUnbind?: boolean; confirmed?: boolean; clipboard?: boolean } = {}) {
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
-  for (const id of ["#bound-actions", "#bridge-invitation", "#bridge-login"]) nodes.get(id)!.hidden = true;
+  for (const id of ["#bound-actions", "#bridge-invitation", "#bridge-unbind-instructions", "#bridge-login"]) nodes.get(id)!.hidden = true;
   const bridgeForm = nodes.get("#bridge-form")!;
   bridgeForm.elements.self = nodes.get("#bridge-aid")!;
   bridgeForm.elements.caller = nodes.get("#caller-aid")!;
@@ -92,7 +92,7 @@ async function ui(options: { records?: any[]; connected?: string[]; managerStatu
         }
         const value = argv[0] === "status" ? { details: { aids: options.connected || [bridge, "workbuddy.agentid.cn", "second-bridge.agentid.cn"] } }
           : argv[1] === "list" ? { records }
-          : argv[1] === "unbind" ? {} : {};
+          : argv[1] === "unbind" ? { managerStopped: false, cleanupInstruction: `清理 ${bridge} / ${caller} / ${records.find(item => item.bindingId === argv[2])?.bindingId} 的技能 bridge-desktop-test，使用免绑定的新发现流程。` } : {};
         if (argv[1] === "unbind") {
           const active = records.find(item => item.bindingId === argv[2]);
           if (active) active.bindingState = "revoked";
@@ -195,9 +195,21 @@ test("解绑只撤销当前 Bridge 的绑定，随后显示未绑定及绑定操
   await unbindButton(app).onclick?.();
   await tick();
   assert.deepEqual(pairRequests(app, "unbind")[0]?.body.argv, ["pair", "unbind", "binding-1"]);
+  assert.equal(app.nodes.get("#bridge-unbind-instructions")!.hidden, false);
+  assert.match(app.nodes.get("#bridge-unbind-text")!.value, /bridge\.agentid\.cn.*caller\.agentid\.cn.*binding-1.*bridge-desktop-test.*免绑定/);
+  await app.nodes.get("#copy-unbind-instructions")!.onclick?.();
+  assert.equal(app.copies.at(-1), app.nodes.get("#bridge-unbind-text")!.value);
   assert.equal(app.nodes.get("#binding-state")!.textContent, "未绑定");
   assert.equal(app.nodes.get("#bind-fields")!.hidden, false);
   assert.equal(app.nodes.get("#bound-actions")!.hidden, true);
+  await app.poll();
+  assert.equal(app.nodes.get("#bridge-unbind-instructions")!.hidden, false);
+  app.nodes.get("#bridge-aid")!.value = "second-bridge.agentid.cn";
+  app.nodes.get("#bridge-aid")!.onchange?.();
+  assert.equal(app.nodes.get("#bridge-unbind-instructions")!.hidden, true);
+  assert.equal(app.nodes.get("#bridge-unbind-text")!.value, "");
+  app.nodes.get("#bridge-aid")!.value = bridge;
+  app.nodes.get("#bridge-aid")!.onchange?.();
   app.nodes.get("#caller-aid")!.value = "another.agentid.cn";
   await app.nodes.get("#bridge-form")!.onsubmit?.({ preventDefault() {} });
   assert.equal(pairRequests(app, "create")[0]?.body.argv.at(-1), "another.agentid.cn");

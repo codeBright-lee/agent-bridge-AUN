@@ -140,6 +140,22 @@ export function bridgeSkillName(callerAid: string, bridgeAid: string): string {
   return `bridge-desktop-${createHash("sha256").update(JSON.stringify([callerAid, bridgeAid])).digest("hex").slice(0, 32)}`;
 }
 
+export function bridgeSkillRemovalGuidance(record: Pick<BridgeBindingPublicRecord, "bridgeAid" | "callerAid" | "bindingId">): string {
+  if (!record.callerAid || !record.bindingId) throw failure("BINDING_INVALID", "解绑技能清理信息不完整");
+  const name = bridgeSkillName(record.callerAid, record.bridgeAid);
+  return [
+    "请在你自己的环境中直接执行以下旧 Bridge 绑定清理，并报告实际结果：",
+    `Bridge AID：${record.bridgeAid}`,
+    `本管家 AID：${record.callerAid}`,
+    `旧 bindingId：${record.bindingId}`,
+    `技能名：${name}`,
+    `本说明通用于不同管家平台，不限定产品、命令或安装目录。先核对当前 Agent 的已认证 AID 为 ${record.callerAid}，再通过所在平台的技能管理接口或已有文件工具定位技能 ${name}，读取 references/connection.json 或等价的持久连接资料，确认 bridgeAid、callerAid、bindingId 与以上三项完全一致。`,
+    "确认匹配后，在当前已有权限内直接删除或卸载旧绑定生成的 skill，并清除其配套资料（SKILL.md、references/connection.json、references/catalog.json 或平台等价资料），清理该技能专属的启用项、索引和长期导航。仅清除此旧绑定产生的内容，保留其他 Bridge、其他 AID 组合、重新绑定后的同名技能及手工技能。身份或绑定编号不匹配、或无法确认具体目标时，停止修改并报告实际状态。",
+    "执行后回读技能列表及索引和长期导航，报告已清理的技能名和资料范围。若此前已清理，核实文件或登记项、启用项及索引和导航中都没有该旧技能入口后报告已清理；权限不足或仍有残留时明确报告本地技能清理未完成及具体原因。",
+    "此旧绑定已撤销或失效，立即停止旧技能调用。后续如需使用 Bridge，请按当前环境免绑定的新发现流程调用，无需为此重新绑定或恢复旧技能。",
+  ].join("\n");
+}
+
 export class BridgeBindingStore {
   readonly path: string;
   private records: BindingRecord[] = [];
