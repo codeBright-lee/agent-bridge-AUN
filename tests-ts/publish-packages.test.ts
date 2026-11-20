@@ -13,7 +13,7 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
   const bin = join(root, "bin");
   const packageRoot = join(root, "packages", "personal-assistant");
   try {
-    const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant", "manager"];
+    const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "cc-tunnel", "personal-assistant", "manager"];
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.0.0" }));
     for (const id of ids) {
       const directory = join(root, "packages", id); await mkdir(directory, { recursive: true });
@@ -30,6 +30,8 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
     assert.match(result.stdout, /agent-bridge-pa@1.0.0：打包预检通过/);
     const hermes = await execFileAsync(process.execPath, [script, "--only=agent-bridge-hermes"], { cwd: root, env });
     assert.match(hermes.stdout, /agent-bridge-hermes@1.0.0：打包预检通过/);
+    const ccTunnel = await execFileAsync(process.execPath, [script, "--only=agent-bridge-cc-tunnel"], { cwd: root, env });
+    assert.match(ccTunnel.stdout, /agent-bridge-cc-tunnel@1.0.0：打包预检通过/);
     await assert.rejects(execFileAsync(process.execPath, [script, "--only=agent-bridge-personal-assistant"], { cwd: root, env }), /未知发布包/);
     await writeFile(join(packageRoot, "index.js"), "throw new Error('入口加载失败');");
     await assert.rejects(execFileAsync(process.execPath, [script, "--only=agent-bridge-pa"], { cwd: root, env }), /入口加载失败/);

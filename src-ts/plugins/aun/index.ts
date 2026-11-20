@@ -45,7 +45,8 @@ import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, t
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
-import { AunNativeTopics, type NativeTopicsContext } from "./native-topics";
+import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext } from "./native-topics";
+import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
 
@@ -79,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.77", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -181,6 +182,10 @@ export class AunPlugin implements Plugin {
   private ownedProfiles?: OwnedProfileSync;
   private ownedProfileTimer?: ReturnType<typeof setInterval>;
   private ownedProfileRetry?: Promise<void>;
+  private ccMirrorStore?: CcTunnelMirrorStore;
+  private ccMirrorTimer?: ReturnType<typeof setInterval>;
+  private ccMirrorPoll: Promise<void> = Promise.resolve();
+  private ccMirrorPolling = false;
   private readonly identities = new Set<string>();
   private readonly legacyCreatedAids = new Set<string>();
   private readonly createdAids = new Set<string>();
@@ -736,6 +741,10 @@ export class AunPlugin implements Plugin {
       context.logger.error("AUN 对端消息账本不可读，已停止对端发送与查询；普通聊天仍可用", { error: safeError(error) });
     }
     this.store = this.newStore();
+    try { this.ccMirrorStore = await CcTunnelMirrorStore.open(join(context.dataDir, "cc-tunnel-mirror.json")); }
+    catch (error) { this.ccMirrorStore = undefined; context.logger.error("Claude 镜像账本不可用，已停用自动同步", { error: safeError(error) }); }
+    this.ccMirrorTimer = setInterval(() => { void this.pollCcMirrors(); }, 2_000);
+    this.ccMirrorTimer.unref?.();
     this.nativeTopics = new AunNativeTopics(context);
     this.threads = new AunThreadService(new AunThreadStore(join(context.dataDir, "threads.json")), {
       plugin: aid => this.bindings[aid],
@@ -755,13 +764,14 @@ export class AunPlugin implements Plugin {
         const nativeContext = { agentPlugin, providerAid: self, callerAid: peer, association }, signal = AbortSignal.timeout(30_000);
         const capabilities = await nativeTopics.capabilities(nativeContext, signal);
         await guard();
-        if (!capabilities.recent || !capabilities.switch || !capabilities.run) return;
+        const readOnly = agentPlugin === "cc-tunnel" && capabilities.recent && capabilities.read;
+        if ((!capabilities.recent || !capabilities.switch || !capabilities.run) && !readOnly) return;
         const startGuard = () => {
           if (this.context !== pluginContext || this.nativeTopics !== nativeTopics || !this.acceptingMessages
             || !this.clients.has(self) || this.bindings[self] !== agentPlugin || (this.bindingTimes[self] ?? "") !== association
             || pluginContext.pluginStatus(agentPlugin) !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "原生话题目录启动前身份关联已变化"), { code: "provider_invalidated" });
         };
-        return nativeTopics.recent(nativeContext, 50, signal, guard, startGuard);
+        return nativeTopics.recent(nativeContext, 50, signal, guard, startGuard, readOnly ? ["agent/task/recent"] : undefined);
       },
       ...(context.runtime?.controlUrl ? { bindings: async () => {
         const result = await this.controlPayload("/api/sessions", "GET", undefined, 16 * 1024 * 1024);
@@ -1067,6 +1077,9 @@ export class AunPlugin implements Plugin {
     this.agentMdMenu.clear();
     if (this.ownedProfileTimer) clearInterval(this.ownedProfileTimer);
     this.ownedProfileTimer = undefined;
+    if (this.ccMirrorTimer) clearInterval(this.ccMirrorTimer);
+    this.ccMirrorTimer = undefined;
+    this.ccMirrorStore = undefined;
     this.ownerProof.clear();
     this.abilityApprovalViews.clear();
     for (const { subscription, ownedSubscription } of this.clients.values()) { subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); }
@@ -1087,6 +1100,7 @@ export class AunPlugin implements Plugin {
     await this.abilityOperations?.interruptExecuting();
     this.threads?.runtime.close();
     await Promise.allSettled(this.inboundMessages);
+    await this.ccMirrorPoll.catch(() => undefined);
     await this.bridgeBindingWrites.catch(() => undefined);
     await Promise.allSettled(this.pendingMessages.values());
     this.menu = undefined;
@@ -2571,6 +2585,11 @@ export class AunPlugin implements Plugin {
     }
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
+    if (agentPlugin === "cc-tunnel") this.context?.logger.info("Claude 通道入站路由", {
+      traceId: inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "",
+      encrypted: raw?.encrypted === true, recipientMatches: raw?.to === aid,
+      direct: Boolean(raw && this.directThreadMessage(raw, aid, message.peerId)), version: manifest.version,
+    });
     if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
     if (await this.onBridgeControl(raw!, message, aid)) return;
     if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId, raw)) return;
@@ -2793,6 +2812,10 @@ export class AunPlugin implements Plugin {
   }
 
   private async processNativeThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+    if (agentPlugin === "cc-tunnel" && topic.agentPlugin === "cc-tunnel" && /^\/cc(?:\s|$)/i.test(message.text.trim())) {
+      await this.processCcTunnelMessage(message, aid, inboundId, topic);
+      return;
+    }
     if (message.attachments?.length || message.attachmentError) {
       try { await this.sendText(aid, message.peerId, "原生话题不支持接收附件，请改用文本消息或在桌面端处理。", message.threadId, true); }
       catch (error) { this.context?.logger.warn("AUN 原生话题附件拒绝回执发送失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
@@ -2879,6 +2902,236 @@ export class AunPlugin implements Plugin {
         this.pendingMessages.delete(sourceKey);
         this.pendingThreadSessions.delete(sourceKey);
       }
+    }
+  }
+
+  private async processCcTunnelMessage(message: NormalizedAunMessage, aid: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+    if (message.attachments?.length || message.attachmentError) {
+      try { await this.sendText(aid, message.peerId, "Claude Code 通道当前只接收文字消息，附件未转发到电脑会话。", message.threadId, true); }
+      catch (error) { this.context?.logger.warn("cc-tunnel 附件拒绝回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
+      return;
+    }
+    const text = message.text.trim();
+    const status = /^\/cc[ \t]+status$/i.test(text);
+    const history = text.match(/^\/cc[ \t]+history(?:[ \t]+(\d{1,3}))?(?:[ \t]+([A-Za-z0-9_-]{1,4096}))?$/i);
+    const mirror = text.match(/^\/cc[ \t]+mirror[ \t]+(on|off|status|reset)$/i);
+    const context = this.context, nativeTopics = this.nativeTopics;
+    if (!context || !nativeTopics || !topic.agentPlugin || !topic.agentSessionId || !topic.nativeAssociation) return;
+    const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation };
+    const controller = new AbortController();
+    const startGuard = () => {
+      controller.signal.throwIfAborted();
+      if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
+        || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话启动前身份关联或通道状态已变化");
+      controller.signal.throwIfAborted();
+    };
+    const guard = async () => {
+      controller.signal.throwIfAborted();
+      if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
+        || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话查看期间身份关联或通道状态已变化");
+      const current = await this.nativeThread(aid, message.peerId, topic.threadId);
+      if (!current || current.sessionId !== topic.sessionId || current.agentSessionId !== topic.agentSessionId) throw new AunThreadError("INVALID_STATE", "Claude 会话话题已删除或绑定已变化");
+    };
+    try {
+      await guard();
+      if (status) {
+        await this.sendText(aid, message.peerId, [
+          "Claude 会话状态",
+          `原生会话：${topic.agentSessionId}`,
+          `话题：${topic.name}`,
+          "模式：双向会话",
+          "提示：发送普通文字可继续当前电脑上的 Claude Code 会话。",
+        ].join("\n"), topic.threadId, true, "markdown", topic);
+        return;
+      }
+      if (mirror) {
+        await this.handleCcMirrorCommand(aid, message.peerId, topic, mirror[1].toLowerCase() as "on" | "off" | "status" | "reset", nativeTopics, nativeContext, guard);
+        return;
+      }
+      if (history) {
+        const limit = history[1] === undefined ? 20 : Number(history[1]);
+        const result = await nativeTopics.read(nativeContext, topic.agentSessionId, limit, history[2], controller.signal, guard, guard);
+        await guard();
+        await this.sendCcHistory(aid, message.peerId, topic, result);
+        return;
+      }
+      await this.sendText(aid, message.peerId, "未知 Claude 通道命令。可使用 /cc status、/cc history 或 /cc mirror。", message.threadId, true, "markdown", topic);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      this.context?.logger.warn("cc-tunnel 只读查询失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
+      try { await this.sendText(aid, message.peerId, `Claude 会话查看失败：${safeError(errorDetails(error))}`, message.threadId, true, "markdown", topic); }
+      catch (replyError) { this.context?.logger.warn("cc-tunnel 错误回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
+    }
+  }
+
+  private async handleCcMirrorCommand(aid: string, peer: string, topic: ThreadRecord, action: "on" | "off" | "status" | "reset",
+    nativeTopics: AunNativeTopics, nativeContext: NativeTopicsContext, guard: () => Promise<void>): Promise<void> {
+    const store = this.ccMirrorStore;
+    if (!store) throw new Error("Claude 镜像账本不可用，当前未开启同步");
+    const key = ccMirrorKey(aid, peer, topic.threadId);
+    const current = store.get(key);
+    if (action === "status") {
+      const state = current?.resetRequired ? "暂停：Claude 历史链已变化，需重建"
+        : current?.pauseReason === "authorization_changed" ? "暂停：Owner 或身份关联已变化"
+          : current?.unknownSourceId || current?.inFlightSourceId ? "暂停：发送回执未知"
+          : current?.enabled ? "已开启" : "未开启";
+      await this.sendText(aid, peer, `Claude 会话镜像：${state}\n已记录源消息分片：${current?.seen.length ?? 0}\n使用 /cc mirror on|off 控制，异常恢复使用 /cc mirror reset。`, topic.threadId, true, "markdown", topic);
+      return;
+    }
+    if (action === "reset") {
+      const baseline = await nativeTopics.changes(nativeContext, topic.agentSessionId!, 20, undefined, AbortSignal.timeout(30_000), guard, guard);
+      await guard();
+      await store.put({
+        key, aid, peer, threadId: topic.threadId, sessionId: topic.agentSessionId!, association: topic.nativeAssociation!,
+        enabled: false, cursor: baseline.cursor, seen: current?.seen ?? [], resetRequired: false, updatedAt: Date.now(),
+      });
+      await this.sendText(aid, peer, "Claude 会话镜像已重建并暂停。游标已移至当前末尾，未确认及当前未同步内容不会补发；核对后可用 /cc mirror on 重新开启。", topic.threadId, true, "markdown", topic);
+      return;
+    }
+    if (action === "on" && (current?.unknownSourceId || current?.inFlightSourceId || current?.resetRequired || current?.pauseReason === "authorization_changed")) {
+      await this.sendText(aid, peer, "Claude 会话镜像仍处于暂停状态；不会自动重发或越过异常。确认后使用 /cc mirror reset 重建游标，再用 /cc mirror on 开启。", topic.threadId, true, "markdown", topic);
+      return;
+    }
+    if (action === "on") {
+      const capabilities = await nativeTopics.capabilities(nativeContext, AbortSignal.timeout(30_000));
+      await guard();
+      if (!capabilities.changes) throw new Error("Claude 会话通道缺少 agent/session/changes 能力，无法安全开启增量镜像");
+    }
+    const entry: CcMirrorEntry = {
+      key, aid, peer, threadId: topic.threadId, sessionId: topic.agentSessionId!, association: topic.nativeAssociation!,
+      enabled: action === "on", ...(current?.cursor ? { cursor: current.cursor } : {}),
+      seen: current?.seen ?? [], updatedAt: Date.now(), ...(current?.unknownSourceId ? { unknownSourceId: current.unknownSourceId, pauseReason: current.pauseReason } : {}),
+      ...(current?.resetRequired ? { resetRequired: true, pauseReason: current.pauseReason } : {}),
+    };
+    await store.put(entry);
+    await this.sendText(aid, peer, action === "on" ? "Claude 会话镜像已开启；后续已落盘文字会同步到当前话题。" : "Claude 会话镜像已关闭；历史仍可用 /cc history 主动读取。", topic.threadId, true, "markdown", topic);
+    if (action === "on") await this.pollCcMirrors();
+  }
+
+  private pollCcMirrors(): Promise<void> {
+    if (this.ccMirrorPolling) return this.ccMirrorPoll;
+    this.ccMirrorPolling = true;
+    this.ccMirrorPoll = this.ccMirrorPoll.catch(() => undefined).then(async () => {
+      const store = this.ccMirrorStore, context = this.context, nativeTopics = this.nativeTopics;
+      if (!store || !context || !nativeTopics) return;
+      for (const entry of store.list()) {
+        if (entry.inFlightSourceId) {
+          entry.enabled = false; entry.unknownSourceId = entry.inFlightSourceId; entry.inFlightSourceId = undefined;
+          entry.pauseReason = "delivery_unknown"; entry.updatedAt = Date.now(); await store.put(entry); continue;
+        }
+        if (!entry.enabled || entry.unknownSourceId || entry.resetRequired) continue;
+        try { await this.pollCcMirror(entry, store, context, nativeTopics); }
+        catch (error) { context.logger.warn("Claude 会话镜像轮询失败", { threadId: entry.threadId, error: safeError(errorDetails(error)) }); }
+      }
+    }).finally(() => { this.ccMirrorPolling = false; });
+    return this.ccMirrorPoll;
+  }
+
+  private async pollCcMirror(entry: CcMirrorEntry, store: CcTunnelMirrorStore, context: PluginContext, nativeTopics: AunNativeTopics): Promise<void> {
+    if (!this.clients.has(entry.aid)) return;
+    const pause = async (reason: "source_changed" | "authorization_changed") => {
+      entry.enabled = false; entry.resetRequired = reason === "source_changed"; entry.pauseReason = reason;
+      entry.inFlightSourceId = undefined; entry.updatedAt = Date.now(); await store.put(entry);
+    };
+    if (this.bindings[entry.aid] !== "cc-tunnel" || (this.bindingTimes[entry.aid] ?? "") !== entry.association) {
+      await pause("authorization_changed"); return;
+    }
+    const owner = await this.threadOwner(entry.aid);
+    if (owner !== entry.peer) { await pause("authorization_changed"); return; }
+    const topic = await this.nativeThread(entry.aid, entry.peer, entry.threadId);
+    if (!topic || topic.agentSessionId !== entry.sessionId || topic.nativeAssociation !== entry.association) {
+      await pause("authorization_changed"); return;
+    }
+    const signal = AbortSignal.timeout(30_000);
+    const nativeContext: NativeTopicsContext = { agentPlugin: "cc-tunnel", providerAid: entry.aid, callerAid: entry.peer, association: entry.association };
+    const guard = async () => {
+      signal.throwIfAborted();
+      if (this.context !== context || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+        || !this.clients.has(entry.aid) || this.bindings[entry.aid] !== "cc-tunnel" || (this.bindingTimes[entry.aid] ?? "") !== entry.association) {
+        await pause("authorization_changed"); throw new AunThreadError("NOT_ALLOWED", "Claude 镜像期间身份关联或授权已变化");
+      }
+      if (context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话通道尚未就绪");
+      if (await this.threadOwner(entry.aid) !== entry.peer) {
+        await pause("authorization_changed"); throw new AunThreadError("NOT_ALLOWED", "Claude 镜像 Owner 已变化");
+      }
+      const current = await this.nativeThread(entry.aid, entry.peer, entry.threadId);
+      if (!current || current.agentSessionId !== entry.sessionId || current.nativeAssociation !== entry.association) {
+        await pause("authorization_changed"); throw new AunThreadError("NOT_ALLOWED", "Claude 镜像话题或身份关联已变化");
+      }
+    };
+    const startGuard = () => {
+      if (this.context !== context || this.nativeTopics !== nativeTopics || !this.acceptingMessages || !this.clients.has(entry.aid)
+        || this.bindings[entry.aid] !== "cc-tunnel" || (this.bindingTimes[entry.aid] ?? "") !== entry.association
+        || context.pluginStatus("cc-tunnel") !== "ready") throw Object.assign(new AunThreadError("NOT_ALLOWED", "Claude 镜像启动前身份关联或通道状态已变化"), { code: "provider_invalidated" });
+    };
+    let result: NativeChangesResult;
+    try { result = await nativeTopics.changes(nativeContext, entry.sessionId, 100, entry.cursor, signal, guard, startGuard); }
+    catch (error) {
+      if (/游标无效|当前会话范围|游标超出/.test(safeError(errorDetails(error)))) {
+        await pause("source_changed");
+      }
+      throw error;
+    }
+    if (result.resetRequired) {
+      entry.enabled = false; entry.resetRequired = true; entry.pauseReason = "source_changed"; entry.updatedAt = Date.now(); await store.put(entry);
+      throw new Error("Claude 会话同步锚点已失效，需要显式重建镜像");
+    }
+    for (const change of result.changes) {
+      const parts = splitUtf8(change.text, 8_800);
+      for (const [partIndex, part] of parts.entries()) {
+        const sourceId = `${change.sourceId}:${change.blockIndex}:${partIndex}`;
+        if (entry.seen.includes(sourceId)) continue;
+        await guard();
+        const label = change.role === "user" ? "电脑输入" : "Claude 回答";
+        const splitLabel = parts.length > 1 ? ` · 正文分片 ${partIndex + 1}/${parts.length}` : "";
+        const text = `${label} · 实时镜像${change.time ? ` · ${change.time}` : ""}${splitLabel}\n${part}`;
+        // 发送前持久化 in-flight，进程在发送后退出时恢复为“结果未知”而不会自动重发。
+        entry.inFlightSourceId = sourceId; entry.updatedAt = Date.now(); await store.put(entry);
+        await guard();
+        try { await this.sendText(entry.aid, entry.peer, text, entry.threadId, true, "markdown", topic); }
+        catch (error) {
+          entry.enabled = false; entry.unknownSourceId = sourceId; entry.pauseReason = "delivery_unknown"; entry.inFlightSourceId = undefined; entry.updatedAt = Date.now(); await store.put(entry); throw error;
+        }
+        entry.seen.push(sourceId);
+        if (entry.seen.length > 10_000) entry.seen.splice(0, entry.seen.length - 10_000);
+        entry.inFlightSourceId = undefined;
+        entry.updatedAt = Date.now();
+        await store.put(entry);
+      }
+    }
+    entry.cursor = result.cursor;
+    entry.updatedAt = Date.now();
+    await store.put(entry);
+  }
+
+  private async sendCcHistory(aid: string, peer: string, topic: ThreadRecord, result: NativeReadResult): Promise<void> {
+    if (!result.turns.length) {
+      await this.sendText(aid, peer, "Claude 会话当前没有可见的用户输入或回答。", topic.threadId, true, "markdown", topic);
+      return;
+    }
+    const entries: string[] = [];
+    for (const turn of result.turns) {
+      const label = turn.role === "user" ? "电脑输入" : "Claude 回答";
+      const time = turn.time ? ` · ${turn.time}` : "";
+      const parts = splitUtf8(turn.text, 8_800);
+      for (const [index, part] of parts.entries()) entries.push(`${label} · 历史同步${time}${parts.length > 1 ? ` · 正文分片 ${index + 1}/${parts.length}` : ""}\n${part}`);
+    }
+    const chunks: string[] = [];
+    let current = "";
+    for (const entry of entries) {
+      if (current && Buffer.byteLength(current, "utf8") + Buffer.byteLength(entry, "utf8") + 2 > 11_500) { chunks.push(current); current = ""; }
+      current += `${current ? "\n\n" : ""}${entry}`;
+    }
+    if (current) chunks.push(current);
+    for (const [index, chunk] of chunks.entries()) await this.sendText(aid, peer,
+      chunks.length > 1 ? `历史分片 ${index + 1}/${chunks.length}\n\n${chunk}` : chunk, topic.threadId, true, "markdown", topic);
+    if (!result.complete || result.nextCursor) {
+      const detail = result.nextCursor
+        ? `历史仍有后续内容。下一页命令：/cc history 20 ${result.nextCursor}`
+        : `历史读取不完整：${result.missingReasons.join("；")}`;
+      await this.sendText(aid, peer, detail, topic.threadId, true, "markdown", topic);
     }
   }
 
@@ -3219,6 +3472,11 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN Agent 未就绪提示发送失败", { aid, agentPlugin, error: safeError(error) }); }
       return;
     }
+    if (agentPlugin === "cc-tunnel" && (message.attachments?.length || message.attachmentError)) {
+      try { await this.sendText(aid, message.peerId, "Claude Code 通道当前只接收文字消息，附件未转发到电脑会话。", message.threadId, true); }
+      catch (error) { this.context?.logger.warn("cc-tunnel 附件拒绝回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
+      return;
+    }
     try {
       if (message.attachmentError) throw new Error(message.attachmentError);
       if (message.attachments?.length) {
@@ -3238,8 +3496,9 @@ export class AunPlugin implements Plugin {
       return;
     }
     const messageSignal = signal;
+    const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${modelText}` : modelText;
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: modelText, threadId: topic?.runtimeThreadId ?? message.threadId,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: taskText, threadId: topic?.runtimeThreadId ?? message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {
@@ -3247,7 +3506,7 @@ export class AunPlugin implements Plugin {
         signal?.throwIfAborted();
         if (!text.trim()) return;
         try {
-          await this.sendText(aid, message.peerId, text, message.threadId, false, "markdown", topic);
+          await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic);
           this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
         } catch (error) {
           deliveryFailed = true;
@@ -3429,6 +3688,17 @@ function safeError(error: unknown): string {
 
 function isLoopback(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
+function splitUtf8(value: string, maxBytes: number): string[] {
+  const chunks: string[] = [];
+  let current = "";
+  for (const character of value) {
+    if (current && Buffer.byteLength(current + character, "utf8") > maxBytes) { chunks.push(current); current = ""; }
+    current += character;
+  }
+  if (current || !chunks.length) chunks.push(current);
+  return chunks;
 }
 
 function fsOutput(result: AunFsResult, management = false): AunFsResult {

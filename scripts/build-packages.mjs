@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
-const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant", "manager"];
+const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "cc-tunnel", "personal-assistant", "manager"];
 
 for (const id of ids) {
   const target = join(root, "packages", id, "dist", "src-ts");
@@ -35,6 +35,10 @@ for (const id of ids) {
   if (id === "manager") await cp(join(compiled, "desktop-agents.js"), join(target, "desktop-agents.js"));
   // AID 形态校验与 EvolCore 共用同一口径，凡是引用它的包都要带上该模块。
   if (["aun", "manager", "personal-assistant"].includes(id)) await cp(join(compiled, "aid-pattern.js"), join(target, "aid-pattern.js"));
+  if (id === "aun") {
+    await mkdir(join(target, "desktop-layouts"), { recursive: true });
+    await cp(join(compiled, "desktop-layouts", "profile.js"), join(target, "desktop-layouts", "profile.js"));
+  }
   await cp(join(compiled, "plugins", id), join(target, "plugins", id), { recursive: true });
   if (id === "doubao") {
     const sharedSkillModule = join(target, "plugins", "personal-assistant");

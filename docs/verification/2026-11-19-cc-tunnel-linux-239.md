@@ -2,11 +2,13 @@
 
 日期：2026-11-19（北京时间）
 
+> 时点说明：本文记录研究阶段的 Linux 合成验证。验证当时 `cc-tunnel` 插件尚未实现；后续实现状态见[设计文档](../superpowers/specs/2026-11-19-cc-tunnel-session-channel-design.md)和[实施计划](../superpowers/plans/2026-11-19-cc-tunnel-session-channel.md)。
+
 ## 结论
 
 Claude Code 电脑会话通道并非 Windows 专属。Linux `.239` 上已验证 Claude Agent SDK 可读取合成会话记录，且 `cc-aun-bridge` 只读参考实现可以通过 Linux AF_UNIX socket 写出会话投递帧。这支持在 Linux 上实现相同的历史读取与通道传输机制。
 
-本次没有运行 `cc-tunnel`（插件尚未实现），没有连接真实 Claude 终端、AUN 或 Android。测试证明底层平台机制可运行，不证明手机已能看到真实电脑会话，也不证明真实 Claude 终端会接受该私有投递协议。
+本次没有运行 `cc-tunnel`（验证当时插件尚未实现），没有连接真实 Claude 终端、AUN 或 Android。测试证明底层平台机制可运行，不证明手机已能看到真实电脑会话，也不证明真实 Claude 终端会接受该私有投递协议。
 
 ## `.239` 环境
 
@@ -57,9 +59,9 @@ Claude Code 电脑会话通道并非 Windows 专属。Linux `.239` 上已验证 
 - 没有运行 Windows 测试，不能据此作出 Windows 与 Linux 的完整比较或宣称 Windows 闭环通过。
 - 参考实现的 `sessionsDir()` 固定使用当前用户的 `~/.claude/sessions`。SDK 读取自定义 `CLAUDE_CONFIG_DIR` 中的历史已经通过，但活动终端发现不会自动跟随该变量；自定义根下的双向通信需要先实现显式配置与路径验证。
 - `cc-aun-bridge` 的运行登记、对端令牌和 socket 协议是 Claude 本地私有接口。CLI 或 Claude Code 更新后必须重新检查真实终端的登记格式与收件行为。
-- 本工程目前没有 `cc-tunnel` 插件或 AUN 只读投影；本次是在 Linux 主机验证 SDK 和只读参考代码，不是本工程产品验收。
+- 本次研究时本工程尚无 `cc-tunnel` 插件或 AUN 只读投影；本次是在 Linux 主机验证 SDK 和只读参考代码，不是本工程产品验收。
 
-后续应在 `.239` 的隔离测试用户与专用 Claude 项目中验证“真实终端产生文字 → 插件读取并通过 AUN 镜像到 Android”；双向阶段再验证“Android 发消息 → 精确原生会话收到 → 原终端回答 → 同一话题回流”。这两项在插件实现后单独验收，不能用本次合成 socket 测试代替。
+本工程后续已实现只读历史和 AUN 增量镜像，但尚未在 `.239` 完成真实 Claude、AUN 与 Android 闭环。若将 Linux 纳入真机验收，应在 `.239` 隔离测试用户与专用 Claude 项目中验证“会话记录落盘 → 插件读取 → AUN 镜像 → Android 同话题显示”；手机写入原终端仍属于独立的双向阶段，需另做真实终端收件验收。本次合成 socket 测试不能代替这些闭环。
 
 ## 关联设计
 
