@@ -1,6 +1,6 @@
 # AI 管家自动发现 Bridge 并调用桌面 Agent 的方案
 
-日期：2026-11-20（北京时间）。状态：按最新 EvolCore `cc-aun-bridge` 与 Owner 名录实现复核后，Bridge 关联 `manager` 时自动发布标准 `name/description`，主机定位使用名录中的标准名称或可选备注；不要求 `exttype`，不增加联系人扩展字段。开发实现与本地验证进行中，外部 devproj 和 `.246` 真机闭环仍待验收。
+日期：2026-11-20（北京时间）。状态：Bridge 关联 `manager` 后自动发布标准 `name/description`，已完成本地验证与 `.246` 真实签名发布验证；不要求 `exttype`，不增加联系人扩展字段。Owner contacts 实测尚未同步新资料，定向解析与外部 devproj 闭环未通过验收。详见 [真机记录](../verification/2026-11-20-bridge-auto-agentmd-246.md)。
 
 ## 1. 结论
 
