@@ -5,11 +5,13 @@ import type { SessionHistoryProvider, SessionHistoryQuery, SessionHistoryReadQue
 import type { PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth, PluginLogger } from "../../plugin";
 import { ChatgptCdpClient, type ChatgptClient, type SshOptions } from "./cdp-client";
 import { ChatgptSessionStore, formatSessions, type ChatgptSession } from "./session-store";
-import { findChatgptExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findChatgptExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createChatgptAbilities } from "./ability";
+import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
+import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/profile";
 
 export const chatgptManifest = {
   id: "chatgpt",
@@ -19,7 +21,7 @@ export const chatgptManifest = {
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process" as const,
-  capabilities: ["chat", "health", "model-provider"],
+  capabilities: ["chat", "health", "model-provider", "desktop-layouts"],
   configSchema: "config.schema.json",
 };
 
@@ -33,6 +35,31 @@ function port(value: unknown, fallback: number): number {
 
 export class ChatgptPlugin {
   readonly manifest = chatgptManifest;
+  private layouts?: DesktopLayoutsContext;
+  private runningLayoutIdentity?: LayoutIdentity;
+  private layoutExecutable?: string;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "new-session", "resume-session", "attachment"],
+    versions: async signal => {
+      signal?.throwIfAborted();
+      const executable = process.platform === "win32" && !this.remote ? await findChatgptExecutable(this.layoutExecutable) : undefined;
+      const version = executable ? await readWindowsExecutableVersion(executable) : undefined;
+      return { running: this.runningLayoutIdentity, ...(version ? { installed: { pluginId: "chatgpt", desktopVersion: version, platform: "win32" as const, channel: "stable", language: "zh-CN" } } : {}) };
+    },
+    inspect: async signal => {
+      if (this.remote || !this.client?.connected()) return { state: "disconnected" };
+      if (this.queuedOperations) return { state: "busy" };
+      return this.enqueue(async () => {
+        const identity = await this.client?.desktopIdentity?.(); this.runningLayoutIdentity = identity;
+        const controls = await this.client?.captureLayout?.(signal);
+        return identity && controls ? { state: "idle", identity, controls } : { state: "disconnected" };
+      });
+    },
+    probe: async (profile, operation, signal) => {
+      if (this.queuedOperations || !this.client?.probeLayout) return { ok: false, reason: "ChatGPT 当前忙或不支持布局探测", controls: {} };
+      return this.enqueue(() => this.client!.probeLayout!(profile, operation, signal));
+    },
+  };
   private readonly taskAbilities = new AgentTaskAbilities({
     scope: action => action === "recent" ? "sidebar" : "current",
     execute: async (context, action, work) => {
@@ -80,7 +107,10 @@ export class ChatgptPlugin {
     };
   }
 
-  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir">>): Promise<void> {
+  async activate(context: Pick<PluginContext, "config" | "logger" | "signal" | "registerDesktopProcess" | "desktop"> & Partial<Pick<PluginContext, "dataDir" | "desktopLayouts">>): Promise<void> {
+    this.layouts = context.desktopLayouts;
+    this.layoutExecutable = typeof context.config.executablePath === "string" ? context.config.executablePath : undefined;
+    this.runningLayoutIdentity = undefined;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
     const config = context.config;
@@ -124,6 +154,16 @@ export class ChatgptPlugin {
       connectionTimeoutMs: typeof config.startupTimeoutMs === "number" && config.startupTimeoutMs > 0 ? config.startupTimeoutMs : 30_000,
       ssh,
     });
+    if (this.layouts && !this.options.client && !this.remote) {
+      const direct = this.client.direct.bind(this.client);
+      this.client.direct = async (...args) => {
+        const operation: LayoutOperation = args[2]?.length ? "attachment" : "chat";
+        const selected = await this.prepareLayout(operation, args[3]);
+        const response = await direct(...args);
+        if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
+        return response;
+      };
+    }
     const autoStartDesktop = !ssh && config.autoStart !== false && !this.options.client && process.platform === "win32";
     const desktopExecutable = autoStartDesktop
       ? await findChatgptExecutable(typeof config.executablePath === "string" ? config.executablePath : undefined)
@@ -180,6 +220,9 @@ export class ChatgptPlugin {
     await this.queue;
     this.taskAbilities.reset();
     this.pendingAbilityTask = undefined;
+    this.layouts = undefined;
+    this.runningLayoutIdentity = undefined;
+    this.layoutExecutable = undefined;
     await this.store?.drain();
     this.client?.close();
     if (_reason === "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
@@ -258,6 +301,7 @@ export class ChatgptPlugin {
   private async createSession(sessionId: string, name?: string): Promise<void> {
     await this.rejectReservedAbilityBlank();
     if (!this.client?.createSession || !this.client.listSessions || !this.store) throw new Error("ChatGPT 当前传输不支持隔离任务会话");
+    const selected = await this.prepareLayout("new-session");
     const existing = new Set((await this.client.listSessions()).map(item => JSON.stringify([item.host, item.id])));
     const created = await this.client.createSession(name);
     if (created) {
@@ -268,7 +312,26 @@ export class ChatgptPlugin {
       delete this.store.bindings[sessionId];
       this.store.pendingBindings[sessionId] = [...existing];
     }
+    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
     this.persist();
+  }
+
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+    const client = this.client;
+    if (!this.layouts || !client?.desktopIdentity || await this.layouts.enabled?.() === false || this.remote) { client?.setLayoutProfile?.(undefined); return; }
+    const identity = await client.desktopIdentity(); this.runningLayoutIdentity = identity;
+    if (!identity) throw new Error("无法确认 ChatGPT 桌面运行版本，未提交任务");
+    const result = await this.layouts.resolve(identity, signal);
+    if (result.status === "disabled") { client.setLayoutProfile?.(undefined); return; }
+    for (const candidate of result.candidates) {
+      if ((await client.probeLayout?.(candidate.profile, operation, signal))?.ok) {
+        client.setLayoutProfile?.(candidate.profile);
+        return { identity, hash: candidate.sha256 };
+      }
+    }
+    client.setLayoutProfile?.(undefined);
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    throw new AgentOperationError(result.guidance === "upgrade-required" ? "DESKTOP_VERSION_UPGRADE_REQUIRED" : result.guidance === "adaptation-pending" ? "DESKTOP_VERSION_ADAPTATION_PENDING" : "LAYOUT_COMPATIBILITY_UNCONFIRMED", "检查 ChatGPT 布局", new Error(result.guidance === "upgrade-required" ? `请升级 ChatGPT 桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `ChatGPT 布局不可用：${result.errorCode ?? "控件或原生会话检查未通过"}`));
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
