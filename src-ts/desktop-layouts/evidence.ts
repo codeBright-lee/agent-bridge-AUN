@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { LayoutIdentity, LayoutOperation, LayoutVerification } from "./profile";
+import { parseLayoutVerification } from "./records";
 
 interface PeerExecution {
   pluginId: string; peerAid: string; peerRequestId: string;
@@ -57,8 +58,8 @@ export class LayoutEvidenceLedger {
       const data = await readFile(join(this.stateDir, "desktop-layouts", "evidence.json"));
       if (data.length > 1024 * 1024) throw new Error("布局验收账本超过大小限制");
       const parsed = JSON.parse(data.toString("utf8"));
-      if (parsed.schema !== 1 || !Array.isArray(parsed.records) || parsed.records.length > 512) throw new Error("布局验收账本无效");
-      this.records = parsed.records;
+      if (!parsed || parsed.schema !== 1 || Object.keys(parsed).some(key => !["schema", "records"].includes(key)) || !Array.isArray(parsed.records) || parsed.records.length > 512) throw new Error("布局验收账本无效");
+      this.records = parsed.records.map((record: unknown) => parseLayoutVerification(record, this.now()));
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; this.records = []; }
     return this.records!;
   }

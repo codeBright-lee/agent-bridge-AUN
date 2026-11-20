@@ -129,3 +129,18 @@ test("插件管理器只向声明 desktop-layouts 的插件注入入口", async 
     await manager.stop("qwenwork"); await manager.stop("ordinary");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("维护待办重启后仍在管理状态中，非法诊断不落盘", async () => {
+  const root = await mkdtemp(join(tempBase!, "desktop-layout-maintenance-"));
+  const service = new DesktopLayoutService({ stateDir: root });
+  try {
+    await service.saveConfig({ publisherEnabled: true }, (await service.getConfigState()).revision);
+    const diagnostic = { identity, kind: "adaptation-needed" as const, profileHashes: [], missingControls: ["input"], errorCode: "LAYOUT_PROBE_FAILED" };
+    await service.publicationHost.receiveDiagnostic(diagnostic);
+    await assert.rejects(service.publicationHost.receiveDiagnostic({ ...diagnostic, extra: "未知字段" } as any), /未知字段/);
+    service.close();
+    const restarted = new PluginManager({ pluginsDir: join(root, "plugins"), stateDir: root });
+    try { assert.deepEqual((await restarted.desktopLayoutState()).maintenance, [diagnostic]); }
+    finally { restarted.desktopLayouts.close(); }
+  } finally { service.close(); await rm(root, { recursive: true, force: true }); }
+});

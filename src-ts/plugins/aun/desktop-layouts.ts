@@ -26,7 +26,7 @@ export interface AunDesktopLayoutsPort {
 export interface LayoutNotificationRequest { requestId: string; ownerAid: string; diagnostic: LayoutDiagnostic; }
 export interface LayoutNotificationConnection {
   selfAid: string; guard(): Promise<void>;
-  send(request: { selfAid: string; peerAid: string; requestId: string; payload: Record<string, unknown> }): Promise<AunPeerMessageRecord>;
+  send(request: { selfAid: string; peerAid: string; requestId: string; payload: Record<string, unknown> }, signal?: AbortSignal): Promise<AunPeerMessageRecord>;
   query(request: { selfAid: string; peerAid: string; requestId: string }): Promise<AunPeerMessageRecord>;
 }
 export const DESKTOP_LAYOUT_INDEX_PATH = "/bridge/desktop-layouts/v1/index.json";
@@ -158,8 +158,8 @@ export class AunDesktopLayouts implements AunDesktopLayoutsPort {
     await connection.guard(); signal?.throwIfAborted();
     const payload = { type: "text", request_id: request.requestId, layout_diagnostic: request.diagnostic,
       text: `桌面布局适配通知：${request.diagnostic.identity.pluginId} ${request.diagnostic.identity.desktopVersion}；状态：${request.diagnostic.kind}；错误码：${request.diagnostic.errorCode}。`, format: "plain" };
-    const result = await connection.send({ selfAid: connection.selfAid, peerAid: request.ownerAid, requestId: request.requestId, payload });
-    await connection.guard();
+    const result = await connection.send({ selfAid: connection.selfAid, peerAid: request.ownerAid, requestId: request.requestId, payload }, signal);
+    signal?.throwIfAborted(); await connection.guard();
     return this.notificationResult(result);
   }
 
@@ -167,9 +167,9 @@ export class AunDesktopLayouts implements AunDesktopLayoutsPort {
     if (!this.options.authorizeNotification) throw unavailable(signal);
     signal?.throwIfAborted();
     const { request, connection } = await this.options.authorizeNotification(requestId);
-    await connection.guard();
+    await connection.guard(); signal?.throwIfAborted();
     const result = await connection.query({ selfAid: connection.selfAid, peerAid: request.ownerAid, requestId });
-    await connection.guard();
+    signal?.throwIfAborted(); await connection.guard();
     return this.notificationResult(result);
   }
   private notificationResult(record: AunPeerMessageRecord): { requestId: string; status: string } {

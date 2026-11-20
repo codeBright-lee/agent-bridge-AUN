@@ -162,10 +162,10 @@ export class AunPlugin implements Plugin {
     const selfAid = ids[0], entry = this.clients.get(selfAid)!, store = this.peerMessages, bindingTime = this.bindingTimes[selfAid];
     const guard = async () => {
       await authorized.guard();
-      if (this.context?.desktopLayoutPublication !== host || !this.acceptingMessages || this.peerMessages !== store || this.clients.get(selfAid) !== entry || this.bindingTimes[selfAid] !== bindingTime || this.bindings[selfAid] !== authorized.request.diagnostic.identity.pluginId) throw new Error("布局通知关联 AID 已变化");
+      if (this.context?.desktopLayoutPublication !== host || !this.acceptingMessages || this.peerMessages !== store || this.clients.get(selfAid) !== entry || this.bindingTimes[selfAid] !== bindingTime || this.bindings[selfAid] !== authorized.request.diagnostic.identity.pluginId) throw Object.assign(new Error("布局通知关联 AID 已变化"), { code: "LAYOUT_BINDING_CHANGED" });
     };
     return { request: authorized.request, connection: { selfAid, guard,
-      send: input => store.send(input, params => entry.client.call("message.send", params)),
+      send: (input, signal) => store.send(input, async params => { signal?.throwIfAborted(); await guard(); signal?.throwIfAborted(); return entry.client.call("message.send", params); }),
       query: input => store.query(input),
     } };
   } });

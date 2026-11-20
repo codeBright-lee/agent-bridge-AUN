@@ -66,6 +66,7 @@
     const line = (text: string): HTMLParagraphElement => { const p = document.createElement("p"); p.textContent = text; panel.append(p); return p; };
     for (const item of state.versions ?? []) line(`${item.pluginId} 桌面程序：安装 ${item.versions.installed?.desktopVersion ?? "未知"}，运行 ${item.versions.running?.desktopVersion ?? "未连接"}`);
     for (const item of state.statuses ?? []) line(`${item.pluginId}：${item.diagnostic.kind}；${item.diagnostic.errorCode}；最近检查 ${new Date(item.updatedAt).toLocaleString()}`);
+    for (const item of state.maintenance ?? []) line(`适配待办 ${item.identity.pluginId} ${item.identity.desktopVersion}：${item.errorCode}`);
     for (const item of state.publications ?? []) {
       line(`${item.pluginId} ${item.identity.desktopVersion}：${layoutNames[item.stage] ?? item.stage}${item.errorCode ? `（${item.errorCode}）` : ""}${item.retry ? `；下次重试 ${new Date(item.retry.nextAttemptAt).toLocaleString()}，截止 ${new Date(item.retry.deadlineAt).toLocaleString()}` : ""}`);
       if (item.stage === "awaiting-verification") {

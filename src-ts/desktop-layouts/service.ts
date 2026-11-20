@@ -17,6 +17,7 @@ import {
 import { DesktopLayoutPublisher, type LayoutPublishRecord } from "./publisher";
 import { LayoutEvidenceLedger } from "./evidence";
 import { LayoutNotifications } from "./notifications";
+import { parseLayoutDiagnostic } from "./records";
 import type { ChannelMessage } from "../channel";
 import { sha256 } from "./profile";
 import { classifyLayoutVersion, compareDesktopVersion } from "./profile";
@@ -98,9 +99,6 @@ interface Binding {
 }
 
 const EMPTY_CONFIG: DesktopLayoutConfig = { publisherEnabled: false };
-const DIAGNOSTIC_KINDS = new Set<LayoutDiagnostic["kind"]>([
-  "compatible-new-version", "adaptation-needed", "known-version-regression", "version-unknown",
-]);
 
 function configRevision(value: DesktopLayoutConfig): string {
   return createHash("sha256").update(JSON.stringify({
@@ -126,19 +124,7 @@ function validateConfig(value: unknown): DesktopLayoutConfig {
 }
 
 function validateDiagnostic(value: LayoutDiagnostic, pluginId: string): LayoutDiagnostic {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("桌面布局诊断必须是对象");
-  const input = value as unknown as Record<string, unknown>;
-  const allowed = new Set(["identity", "kind", "latestVerifiedVersion", "profileHashes", "missingControls", "errorCode"]);
-  if (Object.keys(input).some(key => !allowed.has(key))) throw new Error("桌面布局诊断包含未知字段");
-  if (!input.identity || typeof input.identity !== "object" || Array.isArray(input.identity)) throw new Error("桌面布局诊断缺少身份");
-  const identity = parseLayoutIdentity(input.identity);
-  if (identity.pluginId !== pluginId) throw new Error("桌面布局诊断只能报告自身插件");
-  if (!DIAGNOSTIC_KINDS.has(input.kind as LayoutDiagnostic["kind"])) throw new Error("桌面布局诊断类型无效");
-  if (input.latestVerifiedVersion !== undefined && (typeof input.latestVerifiedVersion !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(input.latestVerifiedVersion))) throw new Error("桌面布局已验证版本无效");
-  if (!Array.isArray(input.profileHashes) || input.profileHashes.length > 3 || input.profileHashes.some(hash => typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash))) throw new Error("桌面布局诊断哈希无效");
-  if (!Array.isArray(input.missingControls) || input.missingControls.length > 32 || input.missingControls.some(name => typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name))) throw new Error("桌面布局缺失控件无效");
-  if (typeof input.errorCode !== "string" || !/^[A-Z0-9_]{1,64}$/.test(input.errorCode)) throw new Error("桌面布局错误码无效");
-  return structuredClone(value);
+  return parseLayoutDiagnostic(value, pluginId);
 }
 
 export class DesktopLayoutService {
@@ -222,9 +208,9 @@ export class DesktopLayoutService {
     return [...this.statuses.values()].map(status => ({ ...status, diagnostic: structuredClone(status.diagnostic) }));
   }
 
-  async stateSnapshot(): Promise<{ statuses: DesktopLayoutStatus[]; versions: Array<{ pluginId: string; versions: DesktopLayoutVersions }> }> {
+  async stateSnapshot(): Promise<{ statuses: DesktopLayoutStatus[]; versions: Array<{ pluginId: string; versions: DesktopLayoutVersions }>; maintenance: LayoutDiagnostic[] }> {
     await this.loadSnapshot();
-    return { statuses: this.snapshot(), versions: this.versionSnapshot() };
+    return { statuses: this.snapshot(), versions: this.versionSnapshot(), maintenance: this.maintenanceState() };
   }
 
   async publisherState(): Promise<LayoutPublishRecord[]> { return (await this.getPublisher()).state(); }
@@ -242,8 +228,12 @@ export class DesktopLayoutService {
   readonly publicationHost: DesktopLayoutPublicationHost = { receiveDiagnostic: async diagnostic => {
     if (this.closed || !(await this.loadConfig()).publisherEnabled) return;
     const checked = validateDiagnostic(diagnostic, diagnostic?.identity?.pluginId);
+    await this.loadSnapshot();
     const key = JSON.stringify(checked.identity);
-    if (this.maintenance.size < 128 || this.maintenance.has(key)) this.maintenance.set(key, checked);
+    if (this.maintenance.size < 128 || this.maintenance.has(key)) {
+      this.maintenance.set(key, checked);
+      await this.saveStatuses();
+    }
   }, notification: async requestId => {
     const record = await this.notifications.authorize(requestId);
     const request = { requestId: record.requestId, ownerAid: record.ownerAid, diagnostic: record.diagnostic };
@@ -373,6 +363,7 @@ export class DesktopLayoutService {
 
   close(): void {
     this.closed = true;
+    this.notifications.close();
     this.invalidatePublisher();
     this.invalidateBindings();
   }
@@ -426,6 +417,7 @@ export class DesktopLayoutService {
   }
 
   private invalidateSynchronizers(): void {
+    this.notifications.invalidate();
     this.invalidatePublisher();
     for (const binding of this.bindings.values()) {
       binding.generation.abort(new DOMException("桌面布局配置已变更", "AbortError"));
@@ -471,6 +463,7 @@ export class DesktopLayoutService {
       const snapshot = {
         statuses: [...this.statuses.values()],
         versions: [...this.versions].map(([pluginId, versions]) => ({ pluginId, versions })),
+        maintenance: this.maintenanceState(),
       };
       try { await writeFile(temporary, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 }); await rename(temporary, target); }
       finally { await rm(temporary, { force: true }); }
@@ -484,7 +477,7 @@ export class DesktopLayoutService {
       let value: unknown;
       try {
         const bytes = await readFile(path);
-        if (bytes.byteLength > 128 * 1024) throw new Error("桌面布局状态文件过大");
+        if (bytes.byteLength > 512 * 1024) throw new Error("桌面布局状态文件过大");
         value = JSON.parse(bytes.toString("utf8"));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -492,7 +485,8 @@ export class DesktopLayoutService {
       }
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("桌面布局状态文件无效");
       const record = value as Record<string, unknown>;
-      if (Object.keys(record).some(key => key !== "statuses" && key !== "versions") || !Array.isArray(record.statuses) || record.statuses.length > LAYOUT_PLUGIN_IDS.length || !Array.isArray(record.versions) || record.versions.length > LAYOUT_PLUGIN_IDS.length) throw new Error("桌面布局状态文件无效");
+      if (Object.keys(record).some(key => !["statuses", "versions", "maintenance"].includes(key)) || !Array.isArray(record.statuses) || record.statuses.length > LAYOUT_PLUGIN_IDS.length || !Array.isArray(record.versions) || record.versions.length > LAYOUT_PLUGIN_IDS.length
+        || record.maintenance !== undefined && (!Array.isArray(record.maintenance) || record.maintenance.length > 128)) throw new Error("桌面布局状态文件无效");
       const loadedStatuses = new Map<string, DesktopLayoutStatus>();
       for (const entry of record.statuses) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("桌面布局诊断状态无效");
@@ -518,6 +512,10 @@ export class DesktopLayoutService {
       }
       for (const [pluginId, status] of loadedStatuses) this.statuses.set(pluginId, status);
       for (const [pluginId, versions] of loadedVersions) this.versions.set(pluginId, versions);
+      for (const value of (record.maintenance ?? []) as unknown[]) {
+        const diagnostic = parseLayoutDiagnostic(value);
+        this.maintenance.set(JSON.stringify(diagnostic.identity), diagnostic);
+      }
     })();
     await this.snapshotLoad;
   }

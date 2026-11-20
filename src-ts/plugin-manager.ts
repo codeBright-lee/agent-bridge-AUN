@@ -97,7 +97,7 @@ export class PluginManager {
   async desktopLayoutState(): Promise<Record<string, unknown>> {
     const config = await this.desktopLayouts.getConfigState();
     const state = await this.desktopLayouts.stateSnapshot();
-    return { config: config.config, revision: config.revision, statuses: state.statuses, versions: state.versions, publications: await this.desktopLayouts.publisherState(), notifications: await this.desktopLayouts.notifications.state() };
+    return { config: config.config, revision: config.revision, statuses: state.statuses, versions: state.versions, maintenance: state.maintenance, publications: await this.desktopLayouts.publisherState(), notifications: await this.desktopLayouts.notifications.state() };
   }
   async saveDesktopLayoutConfig(expectedRevision: string, changes: unknown): Promise<Record<string, unknown>> {
     const result = await this.desktopLayouts.saveConfig(changes, expectedRevision);
