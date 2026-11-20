@@ -12,7 +12,7 @@
 
 ## 现状与执行边界
 
-- 工作在 `main`。用户已明确要求主线工作，不为本计划创建分支或 worktree。执行前重新检查工作区，只提交本任务文件；不能覆盖其他终端正在修改的 ABWeb、AUN 或安装器文件。
+- 按用户 2026-11-20 的最新指令，在独立 worktree `.worktrees/fs-desktop-layout-profiles`、分支 `feat/fs-desktop-layout-profiles` 工作，验收后再合并。执行前重新检查工作区，只提交本任务文件；不能覆盖其他终端正在修改的 ABWeb、AUN 或安装器文件。
 - `bb91d5f` 已修复千问首页预分配任务 ID 并保存六个桌面适配器布局样本；这不是动态布局加载器。`.246` 的千问 `2.1.0-26111801` 仅证明布局读取和首页身份校验通过，尚未证明本轮 Peer 通信通过。
 - `PluginContext.readAunFile` 当前只允许个人助理使用；`AunPlugin.readAunFile` 通过已连接身份读取授权文件，不能当作公开读取的证明。新增受限布局入口，不放宽原入口。
 - `src-ts/plugins/aun/fs.ts` 已有公开读取、重定向校验、大小限制和 ACL 操作；公开读取中的 429/5xx 目前归为 `ACCESS_DENIED`，必须保留真实状态再判断是否重试。
@@ -227,9 +227,9 @@ schema 字段、版本与 SHA-256 校验统一在共享模块完成。`schema` �
 
 文件：新建 `src-ts/desktop-layouts/service.ts`、`tests-ts/desktop-layout-service.test.ts`；修改 `src-ts/plugin.ts`、`plugin-manager.ts`、`cli.ts`、`tests-ts/plugin-manager.test.ts`、`tests-ts/control-server.test.ts`。
 
-- [ ] 写失败测试：插件只能请求自身 plugin ID 的布局，不能指定发布身份、任意路径或通知接收人；普通 Agent 未声明桌面布局能力时不注入入口；停止/重载后旧调用失效。
-- [ ] 在 `plugin.ts` 定义可选 `PluginContext.desktopLayouts`：`resolve(identity, signal)` 返回精确/兼容 profile 候选及同步状态，`report(diagnostic, signal)` 只接受固定诊断字段；来源插件由宿主绑定，拒绝伪造身份。不把 `publish` 注入这个对象。
-- [ ] 在 `Plugin` 定义可选桌面布局适配器：提供当前安装/运行版本、可支持的操作列表，以及空闲时只读 `inspect`/`probe`；业务任务和采集共用各插件已有互斥范围，不能只读到 idle 后无锁插入正在启动的任务。无 CDP 连接返回等待状态，不调用 autoStart。
+- [x] 写失败测试：插件只能请求自身 plugin ID 的布局，不能指定发布身份、任意路径或通知接收人；普通 Agent 未声明桌面布局能力时不注入入口；停止/重载后旧调用失效。
+- [x] 在 `plugin.ts` 定义可选 `PluginContext.desktopLayouts`：`resolve(identity, signal)` 返回精确/兼容 profile 候选及同步状态，`report(diagnostic, signal)` 只接受固定诊断字段；来源插件由宿主绑定，拒绝伪造身份。不把 `publish` 注入这个对象。
+- [x] 在 `Plugin` 定义可选桌面布局适配器：提供当前安装/运行版本、可支持的操作列表，以及空闲时只读 `inspect`/`probe`；业务任务和采集共用各插件已有互斥范围，不能只读到 idle 后无锁插入正在启动的任务。无 CDP 连接返回等待状态，不调用 autoStart。此项完成宿主契约，具体插件依任务 5、8 接入。
 - [ ] 宿主在 `stateDir/desktop-layouts/config.json` 原子保存 `layoutPublisherAid`、`layoutOwnerAid`、`publisherEnabled`；暴露读取与条件修改方法给现有认证管理路由。配置改变时使旧来源缓存引用失效、取消旧同步/通知任务，磁盘审计记录保留。
 - [ ] 在现有 daemon 调度和关闭流程注册布局 tick 与取消；五分钟 tick 本身不调用桌面 health/chatHeartbeat，不启动客户端，不重复轮询 busy 页面。管理状态从已记录快照读取，ABWeb 刷新不能触发 CDP 探测。
 - [ ] 运行 `npm run build && node --test dist/tests-ts/desktop-layout-service.test.js dist/tests-ts/plugin-manager.test.js dist/tests-ts/control-server.test.js`；核对手动停止、启动队列取消和旧插件无新能力时仍能工作，提交：`接入宿主桌面布局服务与权限边界`。

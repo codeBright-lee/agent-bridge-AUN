@@ -1,0 +1,394 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { isValidAid } from "../aid-pattern";
+import type { AunDesktopLayoutsPort } from "../plugins/aun/desktop-layouts";
+import {
+  LAYOUT_PLUGIN_IDS, parseLayoutIdentity,
+  type LayoutDiagnostic,
+  type LayoutIdentity,
+  type LayoutOperation,
+  type LayoutProbe,
+  type LayoutProfile,
+  type LayoutRetry,
+} from "./profile";
+import {
+  DesktopLayoutSynchronizer,
+  type CachedLayoutCandidate,
+  type LayoutSyncResult,
+} from "./sync";
+
+export const DESKTOP_LAYOUTS_CAPABILITY = "desktop-layouts" as const;
+
+export interface DesktopLayoutConfig {
+  layoutPublisherAid?: string;
+  layoutOwnerAid?: string;
+  publisherEnabled: boolean;
+}
+
+export interface DesktopLayoutResolution {
+  status: LayoutSyncResult["status"] | "disabled";
+  candidates: CachedLayoutCandidate[];
+  indexRevision?: number;
+  retry?: LayoutRetry;
+  errorCode?: string;
+}
+
+export interface DesktopLayoutsContext {
+  resolve(identity: LayoutIdentity, signal?: AbortSignal): Promise<DesktopLayoutResolution>;
+  report(diagnostic: LayoutDiagnostic, signal?: AbortSignal): Promise<void>;
+}
+
+export interface DesktopLayoutVersions {
+  installed?: LayoutIdentity;
+  running?: LayoutIdentity;
+}
+
+export type DesktopLayoutInspection = { state: "disconnected" | "busy" }
+  | { state: "idle"; identity: LayoutIdentity; controls: LayoutProfile["controls"] };
+
+export interface DesktopLayoutAdapter {
+  readonly operations: readonly LayoutOperation[];
+  /** 仅读取已记录的运行版本及安装元数据；不连接、启动或探测页面。 */
+  versions(signal?: AbortSignal): Promise<DesktopLayoutVersions>;
+  /** 必须在业务任务共用的互斥范围内检查空闲并采集；忙或未连接时立即返回等待状态。 */
+  inspect(signal?: AbortSignal): Promise<DesktopLayoutInspection>;
+  /** 在相同互斥范围内只读验证控件和原生身份，不输入、点击或切换会话。 */
+  probe(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
+}
+
+export interface DesktopLayoutStatus {
+  pluginId: string;
+  updatedAt: number;
+  diagnostic: LayoutDiagnostic;
+  reportCount: number;
+}
+
+interface Binding {
+  pluginId: string;
+  active: boolean;
+  synchronizer?: DesktopLayoutSynchronizer;
+  dataDir: string;
+  publisherAid?: string;
+  generation: AbortController;
+  adapter?: DesktopLayoutAdapter;
+  context: DesktopLayoutsContext;
+}
+
+const EMPTY_CONFIG: DesktopLayoutConfig = { publisherEnabled: false };
+const DIAGNOSTIC_KINDS = new Set<LayoutDiagnostic["kind"]>([
+  "compatible-new-version", "adaptation-needed", "known-version-regression", "version-unknown",
+]);
+
+function configRevision(value: DesktopLayoutConfig): string {
+  return createHash("sha256").update(JSON.stringify({
+    layoutOwnerAid: value.layoutOwnerAid ?? null,
+    layoutPublisherAid: value.layoutPublisherAid ?? null,
+    publisherEnabled: value.publisherEnabled,
+  })).digest("hex");
+}
+
+function validateConfig(value: unknown): DesktopLayoutConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("桌面布局配置必须是对象");
+  const input = value as Record<string, unknown>;
+  if (Object.keys(input).some(key => !["layoutPublisherAid", "layoutOwnerAid", "publisherEnabled"].includes(key))) throw new Error("桌面布局配置包含未知字段");
+  if (input.publisherEnabled !== undefined && typeof input.publisherEnabled !== "boolean") throw new Error("桌面布局 publisherEnabled 必须是布尔值");
+  for (const key of ["layoutPublisherAid", "layoutOwnerAid"] as const) {
+    if (input[key] !== undefined && input[key] !== null && !isValidAid(input[key])) throw new Error(`桌面布局 ${key} 必须是有效 AID`);
+  }
+  return {
+    publisherEnabled: input.publisherEnabled ?? EMPTY_CONFIG.publisherEnabled,
+    ...(input.layoutPublisherAid ? { layoutPublisherAid: input.layoutPublisherAid as string } : {}),
+    ...(input.layoutOwnerAid ? { layoutOwnerAid: input.layoutOwnerAid as string } : {}),
+  };
+}
+
+function validateDiagnostic(value: LayoutDiagnostic, pluginId: string): LayoutDiagnostic {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("桌面布局诊断必须是对象");
+  const input = value as unknown as Record<string, unknown>;
+  const allowed = new Set(["identity", "kind", "latestVerifiedVersion", "profileHashes", "missingControls", "errorCode"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) throw new Error("桌面布局诊断包含未知字段");
+  if (!input.identity || typeof input.identity !== "object" || Array.isArray(input.identity)) throw new Error("桌面布局诊断缺少身份");
+  const identity = parseLayoutIdentity(input.identity);
+  if (identity.pluginId !== pluginId) throw new Error("桌面布局诊断只能报告自身插件");
+  if (!DIAGNOSTIC_KINDS.has(input.kind as LayoutDiagnostic["kind"])) throw new Error("桌面布局诊断类型无效");
+  if (input.latestVerifiedVersion !== undefined && (typeof input.latestVerifiedVersion !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(input.latestVerifiedVersion))) throw new Error("桌面布局已验证版本无效");
+  if (!Array.isArray(input.profileHashes) || input.profileHashes.length > 3 || input.profileHashes.some(hash => typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash))) throw new Error("桌面布局诊断哈希无效");
+  if (!Array.isArray(input.missingControls) || input.missingControls.length > 32 || input.missingControls.some(name => typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name))) throw new Error("桌面布局缺失控件无效");
+  if (typeof input.errorCode !== "string" || !/^[A-Z0-9_]{1,64}$/.test(input.errorCode)) throw new Error("桌面布局错误码无效");
+  return structuredClone(value);
+}
+
+export class DesktopLayoutService {
+  private readonly bindings = new Map<string, Binding>();
+  private readonly statuses = new Map<string, DesktopLayoutStatus>();
+  private configPromise?: Promise<DesktopLayoutConfig>;
+  private statusPromise?: Promise<void>;
+  private snapshotLoad?: Promise<void>;
+  private configWrite: Promise<unknown> = Promise.resolve();
+  private closed = false;
+  private ticking?: Promise<void>;
+  private readonly versions = new Map<string, DesktopLayoutVersions>();
+
+  constructor(private readonly options: {
+    stateDir: string;
+    port?: () => AunDesktopLayoutsPort | undefined;
+    now?: () => number;
+  }) {}
+
+  async getConfig(): Promise<DesktopLayoutConfig> {
+    const value = await this.loadConfig();
+    return structuredClone(value);
+  }
+
+  async getConfigState(): Promise<{ config: DesktopLayoutConfig; revision: string }> {
+    const config = await this.getConfig();
+    return { config, revision: configRevision(config) };
+  }
+
+  saveConfig(changes: unknown, expectedRevision: string): Promise<{ config: DesktopLayoutConfig; revision: string }> {
+    const pending = this.configWrite.catch(() => {}).then(() => this.writeConfig(changes, expectedRevision));
+    this.configWrite = pending;
+    return pending;
+  }
+
+  private async writeConfig(changes: unknown, expectedRevision: string): Promise<{ config: DesktopLayoutConfig; revision: string }> {
+    if (typeof expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(expectedRevision)) throw new Error("桌面布局配置条件更新需要有效版本");
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) throw new Error("桌面布局配置变更必须是对象");
+    const previous = await this.loadConfig();
+    if (expectedRevision !== undefined && expectedRevision !== configRevision(previous)) throw Object.assign(new Error("桌面布局配置已变更，请重新读取后再保存"), { statusCode: 409 });
+    const next = validateConfig({ ...previous, ...(changes as Record<string, unknown>) });
+    await this.saveConfigFile(next);
+    if (configRevision(next) !== configRevision(previous)) this.invalidateSynchronizers();
+    const revision = configRevision(next);
+    return { config: structuredClone(next), revision };
+  }
+
+  snapshot(): DesktopLayoutStatus[] {
+    return [...this.statuses.values()].map(status => ({ ...status, diagnostic: structuredClone(status.diagnostic) }));
+  }
+
+  async stateSnapshot(): Promise<{ statuses: DesktopLayoutStatus[]; versions: Array<{ pluginId: string; versions: DesktopLayoutVersions }> }> {
+    await this.loadSnapshot();
+    return { statuses: this.snapshot(), versions: this.versionSnapshot() };
+  }
+
+  bind(pluginId: string, dataDir: string, adapter?: DesktopLayoutAdapter): { context: DesktopLayoutsContext; revoke: () => void } {
+    if (this.closed) throw new Error("桌面布局服务已关闭");
+    if (!LAYOUT_PLUGIN_IDS.includes(pluginId as typeof LAYOUT_PLUGIN_IDS[number])) throw new Error("桌面布局插件 ID 无效");
+    const previous = this.bindings.get(pluginId);
+    previous?.generation.abort(new DOMException("桌面布局入口已重新绑定", "AbortError"));
+    previous?.synchronizer?.cancelAll();
+    previous && (previous.active = false);
+    const binding: Binding = {
+      pluginId,
+      active: true,
+      dataDir,
+      generation: new AbortController(),
+      adapter,
+      context: undefined as unknown as DesktopLayoutsContext,
+    };
+    const ensureActive = (identity?: LayoutIdentity): void => {
+      if (!binding.active || this.bindings.get(pluginId) !== binding) throw new Error("插件已停止，旧桌面布局调用已失效");
+      if (identity && identity.pluginId !== pluginId) throw new Error("桌面布局只能请求自身 plugin ID");
+    };
+    binding.context = {
+      resolve: async (identity, signal) => {
+        identity = parseLayoutIdentity(identity);
+        ensureActive(identity);
+        signal?.throwIfAborted();
+        const config = await this.loadConfig();
+        ensureActive(identity);
+        if (!config.layoutPublisherAid) return { status: "disabled", candidates: [], errorCode: "LAYOUT_SYNC_DISABLED" };
+        const generation = binding.generation;
+        const combined = signal ? AbortSignal.any([signal, generation.signal]) : generation.signal;
+        if (!binding.synchronizer || binding.publisherAid !== config.layoutPublisherAid) {
+          binding.synchronizer?.cancelAll();
+          binding.publisherAid = config.layoutPublisherAid;
+          binding.synchronizer = new DesktopLayoutSynchronizer({
+            dataDir: binding.dataDir,
+            publisherAid: config.layoutPublisherAid,
+            readPublic: async (_publisherAid, path, maxBytes, readSignal) => {
+              if (readSignal?.aborted) throw readSignal.reason ?? new DOMException("桌面布局操作已取消", "AbortError");
+              const current = await this.loadConfig();
+              if (current.layoutPublisherAid !== config.layoutPublisherAid) throw Object.assign(new Error("桌面布局来源已变更"), { code: "LAYOUT_SOURCE_CHANGED" });
+              const port = this.options.port?.();
+              if (!port) throw Object.assign(new Error("AUN 布局端口未就绪"), { code: "LAYOUT_PORT_UNAVAILABLE" });
+              const bytes = await port.readPublic(config.layoutPublisherAid!, path, maxBytes, readSignal);
+              readSignal?.throwIfAborted();
+              return bytes;
+            },
+            now: this.options.now,
+          });
+        }
+        const result = await binding.synchronizer.resolve(identity, combined);
+        combined.throwIfAborted();
+        ensureActive(identity);
+        return result;
+      },
+      report: async (diagnostic, signal) => {
+        ensureActive();
+        if (signal?.aborted) throw signal.reason ?? new DOMException("桌面布局诊断已取消", "AbortError");
+        const checked = validateDiagnostic(diagnostic, pluginId);
+        await this.loadSnapshot();
+        ensureActive(checked.identity);
+        signal?.throwIfAborted();
+        const now = this.options.now?.() ?? Date.now();
+        const previous = this.statuses.get(pluginId);
+        this.statuses.set(pluginId, { pluginId, updatedAt: now, diagnostic: checked, reportCount: (previous?.reportCount ?? 0) + 1 });
+        await this.saveStatuses();
+        ensureActive(diagnostic.identity);
+      },
+    };
+    this.bindings.set(pluginId, binding);
+    return { context: binding.context, revoke: () => this.revoke(pluginId, binding) };
+  }
+
+  close(): void {
+    this.closed = true;
+    this.invalidateBindings();
+  }
+
+  /** AUN 停止或重载时中止旧 I/O，桌面插件保留可重新解析的窄入口。 */
+  invalidatePort(): void {
+    this.invalidateSynchronizers();
+  }
+
+  /** 五分钟调度只扫描安装元数据；采集发布由后续发布服务负责。 */
+  tick(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.ticking ??= this.scanVersions().finally(() => { this.ticking = undefined; });
+    return this.ticking;
+  }
+
+  versionSnapshot(): Array<{ pluginId: string; versions: DesktopLayoutVersions }> {
+    return [...this.versions].map(([pluginId, versions]) => ({ pluginId, versions: structuredClone(versions) }));
+  }
+
+  private async scanVersions(): Promise<void> {
+    await this.loadSnapshot();
+    const config = await this.loadConfig();
+    if (this.closed || !config.publisherEnabled) return;
+    for (const binding of this.bindings.values()) {
+      if (!binding.active || !binding.adapter) continue;
+      const generation = binding.generation;
+      const versions = await binding.adapter.versions(generation.signal);
+      if (!binding.active || generation.signal.aborted || this.closed) continue;
+      for (const identity of [versions.installed, versions.running]) {
+        if (identity && parseLayoutIdentity(identity).pluginId !== binding.pluginId) throw new Error("桌面布局版本元数据来源插件不匹配");
+      }
+      this.versions.set(binding.pluginId, structuredClone(versions));
+    }
+    await this.saveStatuses();
+  }
+
+  private revoke(pluginId: string, binding: Binding): void {
+    if (this.bindings.get(pluginId) !== binding) return;
+    binding.active = false;
+    binding.generation.abort(new DOMException("旧桌面布局调用已失效", "AbortError"));
+    binding.synchronizer?.cancelAll();
+    this.bindings.delete(pluginId);
+  }
+
+  private invalidateBindings(): void {
+    for (const [pluginId, binding] of this.bindings) this.revoke(pluginId, binding);
+  }
+
+  private invalidateSynchronizers(): void {
+    for (const binding of this.bindings.values()) {
+      binding.generation.abort(new DOMException("桌面布局配置已变更", "AbortError"));
+      binding.generation = new AbortController();
+      binding.synchronizer?.cancelAll();
+      binding.synchronizer = undefined;
+      binding.publisherAid = undefined;
+    }
+  }
+
+  private async loadConfig(): Promise<DesktopLayoutConfig> {
+    this.configPromise ??= (async () => {
+      try {
+        const value = JSON.parse(await readFile(join(this.options.stateDir, "desktop-layouts", "config.json"), "utf8"));
+        return validateConfig(value);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error instanceof Error && error.message.includes("桌面布局") ? error : new Error("桌面布局配置无法读取");
+        return { ...EMPTY_CONFIG };
+      }
+    })();
+    return this.configPromise;
+  }
+
+  private async saveConfigFile(config: DesktopLayoutConfig): Promise<void> {
+    const dir = join(this.options.stateDir, "desktop-layouts");
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, "config.json");
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try { await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 }); await rename(temporary, target); }
+    finally { await rm(temporary, { force: true }); }
+    this.configPromise = Promise.resolve(structuredClone(config));
+  }
+
+  private async saveStatuses(): Promise<void> {
+    this.statusPromise = (this.statusPromise ?? Promise.resolve()).catch(() => {}).then(async () => {
+      await this.loadSnapshot();
+      const dir = join(this.options.stateDir, "desktop-layouts");
+      await mkdir(dir, { recursive: true });
+      const target = join(dir, "status.json");
+      const temporary = `${target}.${randomUUID()}.tmp`;
+      const snapshot = {
+        statuses: [...this.statuses.values()],
+        versions: [...this.versions].map(([pluginId, versions]) => ({ pluginId, versions })),
+      };
+      try { await writeFile(temporary, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 }); await rename(temporary, target); }
+      finally { await rm(temporary, { force: true }); }
+    });
+    await this.statusPromise;
+  }
+
+  private async loadSnapshot(): Promise<void> {
+    this.snapshotLoad ??= (async () => {
+      const path = join(this.options.stateDir, "desktop-layouts", "status.json");
+      let value: unknown;
+      try {
+        const bytes = await readFile(path);
+        if (bytes.byteLength > 128 * 1024) throw new Error("桌面布局状态文件过大");
+        value = JSON.parse(bytes.toString("utf8"));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error instanceof Error && error.message.startsWith("桌面布局") ? error : new Error("桌面布局状态文件无法读取");
+      }
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("桌面布局状态文件无效");
+      const record = value as Record<string, unknown>;
+      if (Object.keys(record).some(key => key !== "statuses" && key !== "versions") || !Array.isArray(record.statuses) || record.statuses.length > LAYOUT_PLUGIN_IDS.length || !Array.isArray(record.versions) || record.versions.length > LAYOUT_PLUGIN_IDS.length) throw new Error("桌面布局状态文件无效");
+      const loadedStatuses = new Map<string, DesktopLayoutStatus>();
+      for (const entry of record.statuses) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("桌面布局诊断状态无效");
+        const item = entry as Record<string, unknown>;
+        if (Object.keys(item).some(key => !["pluginId", "updatedAt", "diagnostic", "reportCount"].includes(key))
+          || typeof item.pluginId !== "string" || !LAYOUT_PLUGIN_IDS.includes(item.pluginId as typeof LAYOUT_PLUGIN_IDS[number])
+          || loadedStatuses.has(item.pluginId) || typeof item.updatedAt !== "number" || !Number.isFinite(item.updatedAt) || item.updatedAt < 0
+          || !Number.isSafeInteger(item.reportCount) || (item.reportCount as number) < 1) throw new Error("桌面布局诊断状态无效");
+        const diagnostic = validateDiagnostic(item.diagnostic as LayoutDiagnostic, item.pluginId);
+        loadedStatuses.set(item.pluginId, { pluginId: item.pluginId, updatedAt: item.updatedAt, diagnostic, reportCount: item.reportCount as number });
+      }
+      const loadedVersions = new Map<string, DesktopLayoutVersions>();
+      for (const entry of record.versions) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("桌面布局版本快照无效");
+        const item = entry as Record<string, unknown>;
+        if (Object.keys(item).some(key => key !== "pluginId" && key !== "versions") || typeof item.pluginId !== "string"
+          || !LAYOUT_PLUGIN_IDS.includes(item.pluginId as typeof LAYOUT_PLUGIN_IDS[number]) || loadedVersions.has(item.pluginId)
+          || !item.versions || typeof item.versions !== "object" || Array.isArray(item.versions)) throw new Error("桌面布局版本快照无效");
+        const versions = item.versions as Record<string, unknown>;
+        if (Object.keys(versions).some(key => key !== "installed" && key !== "running")) throw new Error("桌面布局版本快照无效");
+        for (const identity of [versions.installed, versions.running]) if (identity !== undefined && parseLayoutIdentity(identity).pluginId !== item.pluginId) throw new Error("桌面布局版本快照身份不匹配");
+        loadedVersions.set(item.pluginId, structuredClone(versions) as DesktopLayoutVersions);
+      }
+      for (const [pluginId, status] of loadedStatuses) this.statuses.set(pluginId, status);
+      for (const [pluginId, versions] of loadedVersions) this.versions.set(pluginId, versions);
+    })();
+    await this.snapshotLoad;
+  }
+}
+
+export function isDesktopLayoutsCapability(capabilities: readonly string[]): boolean {
+  return capabilities.includes(DESKTOP_LAYOUTS_CAPABILITY);
+}

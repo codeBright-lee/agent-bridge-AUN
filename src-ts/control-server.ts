@@ -164,6 +164,13 @@ export class ControlServer {
         await adapter.handle(req, res); return;
       }
       if (method === "GET" && url.pathname === "/api/health") return this.json(res, 200, { status: "ok", plugins: this.options.manager.list().length });
+      if (parts[0] === "api" && parts[1] === "desktop-layouts" && !isLoopback(req.socket.remoteAddress) && !authorized) return this.json(res, 401, { error: "桌面布局管理仅允许本机或已认证调用方" });
+      if (method === "GET" && url.pathname === "/api/desktop-layouts") return this.json(res, 200, await this.options.manager.desktopLayoutState());
+      if (method === "PATCH" && url.pathname === "/api/desktop-layouts/config") {
+        const body = await this.body(req, 64 * 1024) as { _expectedRevision?: unknown; _changes?: unknown };
+        if (!body || Object.keys(body).some(key => !["_expectedRevision", "_changes"].includes(key)) || typeof body._expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(body._expectedRevision) || !body._changes || typeof body._changes !== "object" || Array.isArray(body._changes)) throw new Error("桌面布局配置条件更新需要有效版本及变更对象");
+        return this.json(res, 200, { ok: true, ...(await this.options.manager.saveDesktopLayoutConfig(body._expectedRevision, body._changes)) });
+      }
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-daemon") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(plugin.packageName ?? `agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "GET" && url.pathname === "/api/model-providers") return this.json(res, 200, { providers: this.options.manager.listModelProviders() });
       if (method === "GET" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.updatePolicy());

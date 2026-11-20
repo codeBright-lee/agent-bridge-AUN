@@ -6,6 +6,7 @@ import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
 import type { AunDesktopLayoutsPort } from "./plugins/aun/desktop-layouts";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import type { DesktopRuntime } from "./plugins/desktop-runtime";
+import type { DesktopLayoutsContext, DesktopLayoutAdapter } from "./desktop-layouts/service";
 
 export interface AgentAbility {
   id: string;
@@ -92,6 +93,8 @@ export interface PluginContext {
   readonly registerDesktopProcess?: (process: ManagedDesktopProcess) => void;
   /** 后台统一串行恢复桌面进程，插件只提供连接与启动参数。 */
   readonly desktop?: DesktopRuntime;
+  /** 仅对明确声明 desktop-layouts 能力的桌面插件注入。 */
+  readonly desktopLayouts?: DesktopLayoutsContext;
   readonly logger: PluginLogger;
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;
@@ -155,6 +158,8 @@ export interface Plugin {
   readonly sessionHistory?: SessionHistoryProvider;
   /** 宿主专用：读取 AUN 公开布局并执行经授权操作，不注入普通插件上下文。 */
   readonly aunDesktopLayouts?: AunDesktopLayoutsPort;
+  /** 由插件自身实现的布局元数据和只读探测适配器。 */
+  readonly desktopLayoutAdapter?: DesktopLayoutAdapter;
   activate(context: PluginContext): Promise<void>;
   deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void>;
   health(): Promise<PluginHealth>;

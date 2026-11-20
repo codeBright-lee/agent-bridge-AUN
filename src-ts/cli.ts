@@ -289,11 +289,17 @@ async function serve(daemonLock: () => Promise<void>): Promise<number> {
   updateTimer.unref?.();
   const coreUpdateTimer = setInterval(scheduleCoreUpdateCheck, intervalMs);
   coreUpdateTimer.unref?.();
+  const layoutTimer = setInterval(() => {
+    void manager.desktopLayouts.tick().catch(error => logger.warn("桌面布局扫描失败", { error: error instanceof Error ? error.message : String(error) }));
+  }, 300_000);
+  layoutTimer.unref?.();
 
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
+    clearInterval(layoutTimer);
+    manager.desktopLayouts.close();
     for (const plugin of manager.list().reverse()) {
       try { await manager.stop(plugin.id); } catch (error) { logger.warn(`plugin stop failed: ${plugin.id}`, { error: String(error) }); }
     }

@@ -27,6 +27,7 @@ import { findExecutable as findWorkbuddyExecutable } from "./plugins/workbuddy";
 import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
 import { DesktopProcessManager } from "./desktop-process-manager";
+import { DesktopLayoutService, isDesktopLayoutsCapability } from "./desktop-layouts/service";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
@@ -42,7 +43,7 @@ export function configRevision(config: Record<string, unknown>): string {
     : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
   return createHash("sha256").update(JSON.stringify(canonical(config))).digest("hex");
 }
-interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
+interface Loaded { record: PluginRecord; instance?: Plugin; cancellation?: AbortController; desktopCancellation?: AbortController; abilityContext?: AbortController; revokeDesktopLayouts?: () => void; tasks?: Set<Promise<unknown>>; http?: PluginHttpRegistry; }
 interface HttpRoute { pluginId: string; method: string; path: string; handler: PluginHttpHandler; }
 interface IssuedManagement { pluginId: string; instance: Plugin; active: boolean; }
 const logger: PluginLogger = { info() {}, warn() {}, error() {} };
@@ -75,13 +76,23 @@ export class PluginManager {
   readonly logs: LogStore;
   readonly sessions: ChannelSessions;
   readonly sessionManagement: SessionManagement;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); }
+  readonly desktopLayouts: DesktopLayoutService;
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); this.desktopLayouts = new DesktopLayoutService({ stateDir: options.stateDir, port: () => { const aun = this.plugins.get("aun"); return aun?.record.status === "ready" ? aun.instance?.aunDesktopLayouts : undefined; } }); }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   setControlUrl(url: string): void { this.controlUrl = url; }
   beginInitialStartup(): void { this.initialStartup = true; this.stopPendingDesktopStarts = false; }
   endInitialStartup(): void { this.initialStartup = false; this.stopPendingDesktopStarts = false; }
   async updatePolicy(): Promise<UpdatePolicy> { try { const value = JSON.parse(await readFile(join(this.options.stateDir, "update-policy.json"), "utf8")); return isUpdatePolicy(value) ? value : { mode: "auto-install" }; } catch { return { mode: "auto-install" }; } }
   async saveUpdatePolicy(policy: UpdatePolicy): Promise<void> { if (!isUpdatePolicy(policy)) throw new AgentError("更新策略无效"); await mkdir(this.options.stateDir, { recursive: true }); await writeFile(join(this.options.stateDir, "update-policy.json"), JSON.stringify(policy, null, 2)); this.log("info", `插件更新策略已设置：${policy.mode}`, undefined, "升级策略"); }
+  async desktopLayoutState(): Promise<Record<string, unknown>> {
+    const config = await this.desktopLayouts.getConfigState();
+    const state = await this.desktopLayouts.stateSnapshot();
+    return { config: config.config, revision: config.revision, statuses: state.statuses, versions: state.versions };
+  }
+  async saveDesktopLayoutConfig(expectedRevision: string, changes: unknown): Promise<Record<string, unknown>> {
+    const result = await this.desktopLayouts.saveConfig(changes, expectedRevision);
+    return { config: result.config, revision: result.revision };
+  }
   async pluginTrust(): Promise<{ config: PluginTrustConfig; providers: Array<{ name: string; decision: TrustDecision | "inherit"; trusted: boolean }>; entries: PluginTrustEntry[] }> {
     await this.loadPluginTrust();
     const entries = this.list().filter((record) => record.packageName).map((record) => ({
@@ -381,6 +392,8 @@ export class PluginManager {
       if (!checkHealth || (await loaded.instance.health()).status === "ready") { startupSignal.throwIfAborted(); return; }
     }
     if (loaded.instance) {
+      loaded.revokeDesktopLayouts?.();
+      if (id === "aun") this.desktopLayouts.invalidatePort();
       try { await loaded.instance.deactivate("reload", this.upgrades.has(id) ? { preserveDesktop: true } : undefined); } catch (error) { this.log("warn", `插件恢复前清理失败：${id}`, { error: error instanceof Error ? error.message : String(error) }, "插件生命周期"); }
       loaded.desktopCancellation?.abort(new AgentError("插件已重载，旧桌面恢复调用已取消"));
       this.unregisterHttpRoutes(id); loaded.instance = undefined;
@@ -407,6 +420,9 @@ export class PluginManager {
       const http = loaded.http = this.createHttpRegistry(id);
       const dataDir = join(this.options.stateDir, id); await mkdir(dataDir, { recursive: true });
       const config = await this.config(id);
+      const layoutBinding = loaded.record.type === "agent" && isDesktopLayoutsCapability(loaded.record.capabilities)
+        ? this.desktopLayouts.bind(id, dataDir, instance.desktopLayoutAdapter) : undefined;
+      loaded.revokeDesktopLayouts = layoutBinding?.revoke;
       const pluginLogger: PluginLogger = {
         info: (message, fields) => { this.log("info", message, fields, id); this.options.logger?.info(message, fields); if (fields?.direction && typeof fields.text === "string") this.recordMessage(id, fields.direction as MessageRecord["direction"], fields.text, typeof fields.peer === "string" ? fields.peer : undefined, typeof fields.agentAid === "string" ? fields.agentAid : undefined); },
         warn: (message, fields) => { this.log("warn", message, fields, id); (this.options.logger ?? logger).warn(message, fields); },
@@ -437,6 +453,7 @@ export class PluginManager {
           if (child) this.desktopProcesses.set(id, { instance: instance!, process: child });
           else if (this.desktopProcesses.get(id)?.instance === instance) this.desktopProcesses.delete(id);
         }),
+        ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
         config,
         logger: pluginLogger,
         http,
@@ -643,6 +660,7 @@ export class PluginManager {
       loaded.instance = instance; loaded.record.status = "ready"; loaded.record.error = undefined;
       this.log("info", `插件已启动：${id}`, { version: loaded.record.version }, "插件生命周期");
     } catch (error) {
+      loaded.revokeDesktopLayouts?.();
       const cancelled = startupSignal.aborted || this.manuallyStopped.has(id);
       if (instance) {
         try { await instance.deactivate(cancelled ? "stop" : "reload", !cancelled && this.upgrades.has(id) ? { preserveDesktop: true } : undefined); }
@@ -676,6 +694,8 @@ export class PluginManager {
       }
     }
     const loaded = this.plugins.get(id); if (!loaded) throw new AgentError(`unknown plugin: ${id}`);
+    loaded.revokeDesktopLayouts?.();
+    if (id === "aun") this.desktopLayouts.invalidatePort();
     const starting = this.starts.get(id);
     if (starting) {
       starting.controller.abort(new AgentError("ABWeb 已停止该插件启动"));

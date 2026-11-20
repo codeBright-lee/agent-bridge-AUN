@@ -150,6 +150,41 @@ test("control server exposes dynamic model provider status without plugin config
   } finally { await server.stop(); }
 });
 
+test("桌面布局状态接口沿用后台认证并按版本条件更新配置", async () => {
+  const calls: unknown[][] = [];
+  const manager = {
+    desktopLayoutState: async () => ({ config: { publisherEnabled: false }, revision: "a".repeat(64), statuses: [], versions: [] }),
+    saveDesktopLayoutConfig: async (...args: unknown[]) => { calls.push(args); return { config: { publisherEnabled: true }, revision: "b".repeat(64) }; },
+  } as any;
+  const server = new ControlServer({ manager, host: "127.0.0.1", port: 0, token: "layout-secret" });
+  const address = await server.start();
+  try {
+    const base = `http://${address.host}:${address.port}`;
+    const state = await fetch(`${base}/api/desktop-layouts`);
+    assert.equal(state.status, 200);
+    assert.equal((await state.json()).revision, "a".repeat(64));
+    const saved = await fetch(`${base}/api/desktop-layouts/config`, {
+      method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer layout-secret" },
+      body: JSON.stringify({ _expectedRevision: "a".repeat(64), _changes: { publisherEnabled: true } }),
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(calls, [["a".repeat(64), { publisherEnabled: true }]]);
+    const remote: any = { statusCode: 0, setHeader() {}, end() {} };
+    await (server as any).handle({ method: "PATCH", url: "/api/desktop-layouts/config", headers: { "content-type": "application/json" }, socket: { remoteAddress: "192.168.31.246" } }, remote);
+    assert.equal(remote.statusCode, 401);
+  } finally { await server.stop(); }
+});
+
+test("未配置后台令牌时远程布局访问仍需认证", async () => {
+  const manager = { desktopLayoutState: async () => { throw new Error("未认证时不能读取"); } } as any;
+  const server = new ControlServer({ manager });
+  for (const [method, url] of [["GET", "/api/desktop-layouts"], ["PATCH", "/api/desktop-layouts/config"]]) {
+    const response: any = { statusCode: 0, setHeader() {}, end() {} };
+    await (server as any).handle({ method, url, headers: {}, socket: { remoteAddress: "192.168.31.246" } }, response);
+    assert.equal(response.statusCode, 401);
+  }
+});
+
 test("信任管理 API 支持查询、变更和拒绝无效配置", async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-trust-api-"));
   const previous = process.env.AGENT_BRIDGE_TRUSTED_PACKAGES;
