@@ -8,7 +8,7 @@ import { ClaudeRunningSessionBridge, type ClaudeProcessPort } from "./running-se
 import { ClaudeSessionReader, type ClaudeSdkLoader } from "./session-reader";
 
 export const manifest: PluginManifest = {
-  id: "cc-tunnel", version: "1.0.1", displayName: "Claude Code 通道", type: "agent",
+  id: "cc-tunnel", version: "1.0.2", displayName: "Claude Code 通道", type: "agent",
   entry: "dist/src-ts/plugins/cc-tunnel/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };

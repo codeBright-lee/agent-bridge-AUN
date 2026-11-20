@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-cc-tunnel",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "mu-agent-daemon 的 Claude Code 原终端会话双向通道插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

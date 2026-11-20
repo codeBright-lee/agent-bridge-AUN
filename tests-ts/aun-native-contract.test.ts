@@ -22,7 +22,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -53,6 +53,7 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     async close() {}
     async call(_method: string, params: Record<string, any>) {
       sent.push(params);
+      if (options.failEncrypted && params.encrypt) throw Object.assign(new Error("测试加密连接不可用"), { name: "E2EEError" });
       return { status: "delivered", message_id: randomUUID() };
     }
   } } as unknown as AunSdk;
@@ -213,11 +214,26 @@ test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件",
   try {
     const threadId = "thread-1794473502577-6332-0e1d";
     await f.raw({ type: "text", text: "请直接回答", thread_id: threadId });
-    assert.deepEqual(f.ingressCalls, ["\u001ecc-tunnel-peer:" + owner + "\n请直接回答"]);
+    await f.raw({ type: "text", text: "同一话题中的后续消息", thread_id: threadId });
+    assert.deepEqual(f.ingressCalls, [
+      "\u001ecc-tunnel-peer:" + owner + "\n请直接回答",
+      "\u001ecc-tunnel-peer:" + owner + "\n同一话题中的后续消息",
+    ]);
     assert.ok(f.sent.some(item => item.payload?.thread_id === threadId && item.encrypt === true));
     await f.raw({ type: "text", text: "带附件", thread_id: threadId, attachments: [{ owner_aid: owner, object_key: "sample.txt", filename: "sample.txt", content_type: "text/plain", size_bytes: 1 }] });
-    assert.equal(f.ingressCalls.length, 1);
+    assert.equal(f.ingressCalls.length, 2);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("只接收文字")));
+  } finally { await f.close(); }
+});
+
+test("cc-tunnel 普通聊天加密发送失败时不得降级明文或重复发送", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", failEncrypted: true });
+  try {
+    await f.raw({ type: "text", text: "检查加密回传", thread_id: "main:" + [self, owner].sort().join(":") });
+    assert.deepEqual(f.ingressCalls, ["\u001ecc-tunnel-peer:" + owner + "\n检查加密回传"]);
+    assert.equal(f.sent.length, 1);
+    assert.equal(f.sent[0].encrypt, true);
+    assert.ok(f.warnings.includes("AUN 消息处理失败"));
   } finally { await f.close(); }
 });
 

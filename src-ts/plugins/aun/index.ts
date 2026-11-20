@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.77", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2559,6 +2559,11 @@ export class AunPlugin implements Plugin {
     }
     const message = normalizeAunMessage(payload, aid, typeof this.config.allow_from === "string" ? this.config.allow_from : undefined);
     if (!message) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, stage: "消息校验", reason: "消息格式、白名单或系统事件不符合任务条件" }); return; }
+    if (agentPlugin === "cc-tunnel") this.context?.logger.info("Claude 通道入站路由", {
+      traceId: inboundId, aid, peer: message.peerId, threadId: message.threadId ?? "",
+      encrypted: raw?.encrypted === true, recipientMatches: raw?.to === aid,
+      direct: Boolean(raw && this.directThreadMessage(raw, aid, message.peerId)), version: manifest.version,
+    });
     if (!this.seen.add(message.messageId ? `${aid}:${message.messageId}` : "")) { this.context?.logger.warn("AUN 入站消息已忽略", { traceId: inboundId, aid, messageId: message.messageId ?? "", stage: "去重", reason: "重复消息" }); return; }
     if (await this.onBridgeControl(raw!, message, aid)) return;
     if (agentPlugin === "manager" && !await this.bridgeDispatchAllowed(aid, message.peerId, raw)) return;
@@ -3467,7 +3472,7 @@ export class AunPlugin implements Plugin {
         signal?.throwIfAborted();
         if (!text.trim()) return;
         try {
-          await this.sendText(aid, message.peerId, text, message.threadId, false, "markdown", topic);
+          await this.sendText(aid, message.peerId, text, message.threadId, agentPlugin === "cc-tunnel", "markdown", topic);
           this.context?.logger.info("AUN 文本已发送", { ...trace, stage: "发送文本消息" });
         } catch (error) {
           deliveryFailed = true;
