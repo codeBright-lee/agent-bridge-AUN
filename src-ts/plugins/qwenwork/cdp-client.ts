@@ -215,14 +215,24 @@ export class QwenCdpClient implements QwenClient {
     return state;
   }
 
-  private async waitForAssignedTask(previous: TaskState, reservationToken: string): Promise<TaskState> {
+  private async waitForAssignedTask(previous: TaskState, reservationToken: string, submittedText: string): Promise<TaskState> {
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 10_000);
     while (Date.now() < deadline) {
       const candidate = await this.evaluate(`(() => {
         const state = ${taskStateExpression};
         const reservation = globalThis.__agentBridgeQwenBlankTask;
-        if (state.url !== ${JSON.stringify(previous.url)} || state.editor !== ${previous.editor}
-          || reservation?.token !== ${JSON.stringify(reservationToken)} || reservation.editor !== [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor)) {
+        const reservedEditor = reservation?.editor;
+        const editorReplaced = state.editor !== ${previous.editor};
+        const oldEditorVisible = reservedEditor?.getClientRects?.().length > 0 && getComputedStyle(reservedEditor).visibility !== 'hidden'
+          && !reservedEditor.closest('[inert],[hidden],[aria-hidden="true"]');
+        const submittedMessage = [...document.querySelectorAll('[data-message-id][data-conversation-user-text="true"],[data-message-id] [data-role="user"] [data-slot="session-user-text"]')]
+          .some(message => message.innerText.trim() === ${JSON.stringify(submittedText.trim())});
+        // 新版首页提交后会卸载旧输入框；凭据未被用户操作撤销且新页面包含本次原文时才接受替换。
+        const replacementConfirmed = !oldEditorVisible && submittedMessage;
+        const currentEditor = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor);
+        if (state.url !== ${JSON.stringify(previous.url)}
+          || reservation?.token !== ${JSON.stringify(reservationToken)}
+          || (editorReplaced ? !replacementConfirmed : reservedEditor !== currentEditor)) {
           throw new Error('千问首轮原生任务页面、编辑器或空白绑定已失效，任务可能已提交，请勿重复发送');
         }
         return state;
@@ -469,12 +479,12 @@ export class QwenCdpClient implements QwenClient {
         try { await this.cleanupAttachments(addedIds, this.taskGuard(task)); } catch { /* 清理失败不能覆盖原错。 */ }
         throw error;
       }
-      const session = expectedBlankTaskToken ? await this.waitForAssignedTask(task, expectedBlankTaskToken) : await this.readTaskState();
+      const session = expectedBlankTaskToken ? await this.waitForAssignedTask(task, expectedBlankTaskToken, text) : await this.readTaskState();
       const sessionUrl = session.url;
       if (expectedBlankTaskToken) {
         const bound = await this.evaluate(`(() => {
           const reservation = globalThis.__agentBridgeQwenBlankTask;
-          if (reservation?.token !== ${JSON.stringify(expectedBlankTaskToken)} || !${this.taskGuard(session)} || ${session.editor} !== ${task.editor}) throw new Error('千问首轮空白页绑定已失效，任务可能已提交，请勿重复发送');
+          if (reservation?.token !== ${JSON.stringify(expectedBlankTaskToken)} || !${this.taskGuard(session)}) throw new Error('千问首轮空白页绑定已失效，任务可能已提交，请勿重复发送');
           reservation.clear();
           return ${JSON.stringify(session.chatId)};
         })()`);
