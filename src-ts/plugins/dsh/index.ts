@@ -19,7 +19,7 @@ import type { LayoutIdentity } from "../../desktop-layouts/profile";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.42",
+  version: "1.0.43-test.20261120.1",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",

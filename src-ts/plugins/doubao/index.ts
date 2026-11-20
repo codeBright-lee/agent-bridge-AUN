@@ -26,7 +26,7 @@ export async function quarantineDoubaoSandboxRuntime(root = join(process.env.LOC
 
 export const doubaoManifest = {
   id: "doubao",
-  version: "1.0.54",
+  version: "1.0.55-test.20261120.1",
   displayName: "豆包",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -164,11 +164,12 @@ export class DoubaoPlugin {
     for (const candidate of result.candidates) {
       if ((await client.probeLayout?.(candidate.profile, operation, signal))?.ok) {
         client.setLayoutProfile?.(candidate.profile);
+        if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
         return { identity, hash: candidate.sha256 };
       }
     }
     client.setLayoutProfile?.(undefined);
-    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
     throw new AgentOperationError(result.guidance === "upgrade-required" ? "DESKTOP_VERSION_UPGRADE_REQUIRED" : result.guidance === "adaptation-pending" ? "DESKTOP_VERSION_ADAPTATION_PENDING" : "LAYOUT_COMPATIBILITY_UNCONFIRMED", "检查豆包布局", new Error(result.guidance === "upgrade-required" ? `请升级豆包桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `豆包布局暂不可用：${result.errorCode ?? "控件或原生页面检查未通过"}`));
   }
   private async createLayoutSession(name?: string, signal?: AbortSignal): Promise<void> {

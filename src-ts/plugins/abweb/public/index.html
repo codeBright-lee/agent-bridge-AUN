@@ -12,7 +12,7 @@
     <section id="access-panel" class="access" hidden><label for="pair-code">管理登录配置码</label><input id="pair-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="运行 mab pair 获取"><button id="pair-code-button" type="button">获取本机配置码</button><button id="pair-button" type="button">配对登录</button><p>批准、拒绝和撤销历史绑定需要管理登录。本机可点击获取配置码；远程访问时，请在后台所在电脑运行 <code>mab pair</code> 获取。</p><p id="pair-status" role="status"></p></section>
     <nav class="tabs" role="tablist" aria-label="管理视图"><button id="settings-tab" type="button" role="tab" aria-selected="true" aria-controls="settings-panel">插件设置</button><button id="messages-tab" type="button" role="tab" aria-selected="false" aria-controls="messages-panel">通信记录</button><button id="logs-tab" type="button" role="tab" aria-selected="false" aria-controls="logs-panel">运行日志</button></nav>
     <div id="settings-panel" role="tabpanel" aria-labelledby="settings-tab">
-    <section><details id="desktop-layout-settings"><summary><h2>桌面布局兼容</h2></summary>
+    <section><details id="desktop-layout-settings" open><summary><h2>桌面布局兼容</h2></summary>
       <p class="muted">统一设置布局来源。读取端仅下载公开布局；发布端需使用已有授权身份，候选通过真实会话验收后才上传。</p>
       <form id="desktop-layout-form"><label for="layout-publisher">布局发布者 AID</label><input id="layout-publisher" placeholder="lihui7.agentid.cn">
       <label for="layout-owner">维护者 AID</label><input id="layout-owner" placeholder="lihui7.agentid.cn">

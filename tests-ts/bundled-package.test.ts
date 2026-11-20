@@ -84,6 +84,7 @@ test("桌面独立包携带受限布局运行时且不捆绑宿主 schema 服务
     await assert.rejects(access(join("packages", id, "dist/src-ts/desktop-layouts/service.js")), { code: "ENOENT" });
     await assert.rejects(access(join("packages", id, "dist/src-ts/desktop-layouts/profile.js")), { code: "ENOENT" });
   }
+  await assert.rejects(access(join("packages", "aun", "dist/src-ts/desktop-layouts/profile.js")), { code: "ENOENT" });
 });
 
 test("五个桌面插件的安装清单声明模型来源能力", async () => {

@@ -32,7 +32,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.40",
+  version: "1.0.41-test.20261120.1",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -91,7 +91,7 @@ function validModelSessionId(value: unknown): value is string {
 export class QwenworkPlugin implements QwenworkPluginContract {
   readonly manifest = qwenworkManifest;
   readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
-    operations: ["chat", "new-session", "resume-session", "attachment", "interaction", "history"],
+    operations: ["chat", "new-session", "resume-session", "attachment"],
     versions: signal => this.layoutVersionSnapshot(signal),
     inspect: signal => this.inspectLayout(signal),
     probe: (profile, operation, signal) => this.probeLayoutWhenIdle(profile, operation, signal),
@@ -283,9 +283,9 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       failures.push({ hash: candidate.sha256, missing: Object.entries(probe.controls).filter(([, value]) => value.matches !== 1 || !value.visible || value.blocked).map(([name]) => name), reason: probe.reason });
     }
     client.setLayoutProfile?.(undefined);
-    const exact = resolved.candidates.some(candidate => candidate.entry.identity.desktopVersion === identity.desktopVersion);
+    const exact = resolved.candidates.some(candidate => candidate.source !== "builtin" && candidate.entry.identity.desktopVersion === identity.desktopVersion);
     const missingControls = [...new Set(failures.flatMap(item => item.missing))].slice(0, 32);
-    await this.reportLayout({ identity, kind: exact ? "known-version-regression" : "adaptation-needed", latestVerifiedVersion: resolved.candidates[0]?.entry.identity.desktopVersion, profileHashes: failures.map(item => item.hash).slice(0, 3), missingControls, errorCode: "LAYOUT_PROBE_FAILED" }, signal);
+    await this.reportLayout({ identity, kind: exact ? "known-version-regression" : resolved.newVersion ? "adaptation-needed" : "version-unknown", latestVerifiedVersion: resolved.latestVerifiedVersion, profileHashes: failures.map(item => item.hash).slice(0, 3), missingControls, errorCode: "LAYOUT_PROBE_FAILED" }, signal);
     throw new AgentOperationError("QWEN_LAYOUT_PROBE_FAILED", "检查千问桌面布局兼容性", new Error(resolved.guidance === "upgrade-required" ? `当前千问桌面版本布局不兼容，请升级桌面程序至 ${resolved.latestVerifiedVersion ?? "最新已验证版本"}` : failures.map(item => item.reason).join("；") || "布局控件未通过只读检查"));
   }
 

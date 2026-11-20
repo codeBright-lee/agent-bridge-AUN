@@ -141,10 +141,14 @@ export class DshCdpClient implements DshDesktopClient {
     const result = await this.layouts.resolve(identity, signal);
     if (result.status === "disabled") { this.layoutProfile = undefined; return; }
     for (const candidate of result.candidates) {
-      if ((await this.probeLayout(candidate.profile, operation, signal)).ok) { this.layoutProfile = structuredClone(candidate.profile); return { identity, hash: candidate.sha256 }; }
+      if ((await this.probeLayout(candidate.profile, operation, signal)).ok) {
+        this.layoutProfile = structuredClone(candidate.profile);
+        if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
+        return { identity, hash: candidate.sha256 };
+      }
     }
     this.layoutProfile = undefined;
-    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
     throw new Error(result.guidance === "upgrade-required" ? `请升级 DSH 桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `DSH 布局未通过兼容检查：${result.errorCode ?? "控件或原生会话不符"}`);
   }
   private port: number;

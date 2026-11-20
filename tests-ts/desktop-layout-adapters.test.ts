@@ -7,6 +7,26 @@ import type { DesktopLayoutResolution } from "../src-ts/desktop-layouts/service"
 import type { LayoutDiagnostic, LayoutIdentity, LayoutProfile, LayoutProbe } from "../src-ts/desktop-layouts/profile";
 import { qwenRunningVersion } from "../src-ts/plugins/qwenwork/cdp-client";
 import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
+import { ChatgptPlugin } from "../src-ts/plugins/chatgpt";
+import { DoubaoPlugin } from "../src-ts/plugins/doubao";
+import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
+import { builtinLayoutCandidates } from "../src-ts/desktop-layouts/builtin";
+
+test("桌面内置候选失败不冒充已知版本回归，新版兼容成功产生诊断", async () => {
+  for (const [pluginId, create] of [["chatgpt", () => new ChatgptPlugin()], ["doubao", () => new DoubaoPlugin()], ["dsh", () => new DshCdpClient()]] as const) {
+    for (const compatible of [false, true]) {
+      const adapter = create() as any, identity = { pluginId, desktopVersion: "9.0.0", platform: "win32" as const, channel: "stable", language: "zh-CN" };
+      const reports: LayoutDiagnostic[] = [];
+      const layouts = { resolve: async () => ({ status: "synced", candidates: builtinLayoutCandidates(identity), newVersion: compatible, latestVerifiedVersion: "8.0.0" }), report: async (value: LayoutDiagnostic) => { reports.push(value); } };
+      const client = { desktopIdentity: async () => identity, probeLayout: async () => ({ ok: compatible }), setLayoutProfile() {} };
+      if (pluginId === "dsh") { adapter.setDesktopLayouts(layouts); adapter.desktopIdentity = client.desktopIdentity; adapter.probeLayout = client.probeLayout; }
+      else { adapter.client = client; adapter.layouts = layouts; }
+      if (compatible) await adapter.prepareLayout("chat");
+      else await assert.rejects(adapter.prepareLayout("chat"));
+      assert.equal(reports.at(-1)?.kind, compatible ? "compatible-new-version" : "version-unknown", pluginId);
+    }
+  }
+});
 
 test("千问运行版本保留页面安装目录的完整构建号，并拒绝与 UA 不符的版本", () => {
   assert.equal(qwenRunningVersion("Windows NT QwenWorkCN/2.1.0", "file:///C:/Programs/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), "2.1.0-26111801");

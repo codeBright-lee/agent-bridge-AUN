@@ -20,7 +20,7 @@ import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
 
 export const workbuddyManifest = {
-  id: "workbuddy", version: "1.1.48", displayName: "WorkBuddy", type: "agent" as const,
+  id: "workbuddy", version: "1.1.49-test.20261120.1", displayName: "WorkBuddy", type: "agent" as const,
   entry: "dist/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health", "model-provider", "desktop-layouts"], configSchema: "config.schema.json",
 };
@@ -547,7 +547,7 @@ export class WorkbuddyPlugin {
           }
           if (!selected) {
             this.client.setLayoutProfile?.(undefined);
-            await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, request.signal);
+            await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, request.signal);
             throw new Error(result.guidance === "upgrade-required" ? "请升级 WorkBuddy 桌面程序后重试" : "WorkBuddy 布局未通过只读兼容检查，未输入或发送消息");
           }
           if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", profileHashes: [selected.hash], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, request.signal);

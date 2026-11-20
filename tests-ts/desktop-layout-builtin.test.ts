@@ -35,6 +35,9 @@ test("远端暂不可读时仍提供内置只读候选，保留同步错误且�
     assert.equal(result.guidance, "sync-pending");
     await binding.context.applied!(identity, result.candidates[0].sha256, "chat");
     assert.equal((await service.stateSnapshot()).statuses[0].diagnostic.errorCode, "LAYOUT_BUILTIN_COMPATIBLE");
+    await binding.context.report({ identity, kind: "compatible-new-version", profileHashes: [result.candidates[0].sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" });
+    await binding.context.applied!(identity, result.candidates[0].sha256, "chat");
+    assert.equal((await service.stateSnapshot()).statuses[0].diagnostic.kind, "compatible-new-version", "内置候选应用不能覆盖已确认的新版兼容诊断");
     assert.deepEqual(await service.publisherState(), []);
     const restarted = new DesktopLayoutService({ stateDir: root });
     try { assert.equal((await restarted.stateSnapshot()).resolutions[0].retry?.deadlineAt, result.retry?.deadlineAt); }

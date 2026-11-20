@@ -188,7 +188,7 @@ export class DesktopLayoutSynchronizer {
     }
 
     try {
-      const indexBytes = await this.readWithTimeout(this.options.publisherAid, INDEX_PATH, MAX_LAYOUT_INDEX_BYTES, signal);
+      const indexBytes = await this.readWithTimeout(this.options.publisherAid, INDEX_PATH, MAX_LAYOUT_INDEX_BYTES, signal, state.retry?.deadlineAt);
       let index: LayoutIndex;
       try { index = parseLayoutIndex(indexBytes, this.options.publisherAid); }
       catch (error) { throw Object.assign(error as Error, { code: "LAYOUT_INDEX_INVALID" }); }
@@ -204,7 +204,7 @@ export class DesktopLayoutSynchronizer {
           const candidate = await this.loadProfile(key, identity, entry);
           if (candidate) { candidates.push({ ...candidate, source: "cache" }); continue; }
           const path = `${PROFILE_PREFIX}${entry.path}`;
-          const bytes = await this.readWithTimeout(this.options.publisherAid, path, MAX_LAYOUT_PROFILE_BYTES, signal);
+          const bytes = await this.readWithTimeout(this.options.publisherAid, path, MAX_LAYOUT_PROFILE_BYTES, signal, state.retry?.deadlineAt);
           const profile = this.validateProfile(bytes, identity, entry);
           await this.saveProfile(key, entry.sha256, bytes);
           candidates.push({ entry, profile, sha256: entry.sha256, source: "network" });
@@ -264,11 +264,19 @@ export class DesktopLayoutSynchronizer {
     return retry;
   }
 
-  private async readWithTimeout(publisherAid: string, path: string, maxBytes: number, parent: AbortSignal): Promise<Uint8Array> {
+  private async readWithTimeout(publisherAid: string, path: string, maxBytes: number, parent: AbortSignal, deadlineAt?: number): Promise<Uint8Array> {
     if (parent.aborted) throw parent.reason ?? new DOMException("布局同步已取消", "AbortError");
-    const timeout = AbortSignal.timeout(IO_TIMEOUT_MS);
+    const remaining = deadlineAt === undefined ? IO_TIMEOUT_MS : Math.min(IO_TIMEOUT_MS, deadlineAt - this.now());
+    if (remaining <= 0) throw Object.assign(new Error("布局同步已到固定截止时间"), { code: "TIMEOUT" });
+    const timeout = AbortSignal.timeout(remaining);
     const signal = AbortSignal.any([parent, timeout]);
-    return this.options.readPublic(publisherAid, path, maxBytes, signal);
+    // 即使读取适配器未响应取消，也及时释放当前同步任务。
+    return new Promise((resolve, reject) => {
+      const onAbort = (): void => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      Promise.resolve().then(() => { signal.throwIfAborted(); return this.options.readPublic(publisherAid, path, maxBytes, signal); })
+        .then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   private validateProfile(bytes: Uint8Array, identity: LayoutIdentity, entry: LayoutIndexEntry): LayoutProfile {

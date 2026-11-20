@@ -206,3 +206,20 @@ test("调用方取消最后一个等待者时中止底层公开读取", async ()
     assert.equal(observedSignal?.aborted, true);
   } finally { await f.close(); }
 });
+
+test("同步剩余预算限制单次读取，忽略取消的读取也不会占住同步任务", async () => {
+  let now = 0, calls = 0;
+  const f = await fixture(async () => {
+    if (++calls === 1) throw Object.assign(new Error("临时不可用"), { code: "UPSTREAM_UNAVAILABLE" });
+    return new Promise(() => undefined);
+  }, () => now);
+  const keepAlive = setTimeout(() => undefined, 1000);
+  try {
+    const first = await f.sync.resolve(identity);
+    now = first.retry!.deadlineAt - 20;
+    const result = await f.sync.resolve(identity);
+    assert.equal(result.errorCode, "TIMEOUT");
+    assert.equal(result.retry?.deadlineAt, first.retry?.deadlineAt);
+    assert.equal(calls, 2);
+  } finally { clearTimeout(keepAlive); await f.close(); }
+});

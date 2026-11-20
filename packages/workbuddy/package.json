@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-workbuddy",
-  "version": "1.1.48",
+  "version": "1.1.49-test.20261120.1",
   "description": "mu-agent-daemon 的 WorkBuddy 桌面端插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

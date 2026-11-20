@@ -11,11 +11,11 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { createChatgptAbilities } from "./ability";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
-import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/profile";
+import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.19",
+  version: "1.0.20-test.20261120.1",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
@@ -304,6 +304,7 @@ export class ChatgptPlugin {
     const selected = await this.prepareLayout("new-session");
     const existing = new Set((await this.client.listSessions()).map(item => JSON.stringify([item.host, item.id])));
     const created = await this.client.createSession(name);
+    await this.verifyPreparedLayout(selected);
     if (created) {
       this.store.remember(created, "", "");
       this.store.bindings[sessionId] = created;
@@ -316,7 +317,7 @@ export class ChatgptPlugin {
     this.persist();
   }
 
-  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string; profile: LayoutProfile } | undefined> {
     const client = this.client;
     if (!this.layouts || !client?.desktopIdentity || await this.layouts.enabled?.() === false || this.remote) { client?.setLayoutProfile?.(undefined); return; }
     const identity = await client.desktopIdentity(); this.runningLayoutIdentity = identity;
@@ -326,12 +327,17 @@ export class ChatgptPlugin {
     for (const candidate of result.candidates) {
       if ((await client.probeLayout?.(candidate.profile, operation, signal))?.ok) {
         client.setLayoutProfile?.(candidate.profile);
-        return { identity, hash: candidate.sha256 };
+        if (result.newVersion) await this.layouts.report({ identity, kind: "compatible-new-version", latestVerifiedVersion: result.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
+        return { identity, hash: candidate.sha256, profile: candidate.profile };
       }
     }
     client.setLayoutProfile?.(undefined);
-    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.source !== "builtin" && item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
     throw new AgentOperationError(result.guidance === "upgrade-required" ? "DESKTOP_VERSION_UPGRADE_REQUIRED" : result.guidance === "adaptation-pending" ? "DESKTOP_VERSION_ADAPTATION_PENDING" : "LAYOUT_COMPATIBILITY_UNCONFIRMED", "检查 ChatGPT 布局", new Error(result.guidance === "upgrade-required" ? `请升级 ChatGPT 桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `ChatGPT 布局不可用：${result.errorCode ?? "控件或原生会话检查未通过"}`));
+  }
+
+  private async verifyPreparedLayout(selected: { profile: LayoutProfile } | undefined, signal?: AbortSignal): Promise<void> {
+    if (selected && !(await this.client?.probeLayout?.(selected.profile, "chat", signal))?.ok) throw new Error("ChatGPT 切换会话后布局或原生身份发生变化，未提交任务");
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -373,20 +379,26 @@ export class ChatgptPlugin {
     if (sessionId !== undefined) {
       const target = await this.abilityTarget(sessionId);
       context.signal.throwIfAborted();
+      const selected = await this.prepareLayout("resume-session", context.signal);
       await client.switchSession!(target, true);
       context.signal.throwIfAborted();
       const active = await client.activeSession!();
       if (!active || this.sourceId(active) !== sessionId) throw new Error("ChatGPT 切换后任务身份校验失败，选择未保存");
+      await this.verifyPreparedLayout(selected, context.signal);
+      if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "resume-session");
       return { sessionId, title: target.title };
     }
     const existing = new Set((await client.listSessions!()).map(item => this.sourceId(item)));
     context.signal.throwIfAborted();
+    const selected = await this.prepareLayout("new-session", context.signal);
     const created = await client.createSession!(undefined, true);
     context.signal.throwIfAborted();
+    await this.verifyPreparedLayout(selected, context.signal);
     const active = await client.activeSession!();
     if (active) {
       const id = this.sourceId(active);
       if (existing.has(id) || created && this.sourceId(created) !== id) throw new Error("ChatGPT 新建任务身份未确认，拒绝复用原会话");
+      if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
       return { sessionId: id, title: active.title };
     }
     const token = await client.blankTaskToken?.();
@@ -394,6 +406,7 @@ export class ChatgptPlugin {
     if (!token) throw new Error("ChatGPT 不支持校验该空白页身份，请在桌面建立原生会话后重新选择");
     const handle = `chatgpt-pending:${randomUUID()}`;
     this.pendingAbilityTask = { sessionId: handle, token, existing };
+    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "new-session");
     return { sessionId: handle, title: "ChatGPT 临时空白任务（尚未分配原生 ID）" };
   }
 
@@ -415,9 +428,12 @@ export class ChatgptPlugin {
       } else {
         target = await this.abilityTarget(selectedId!);
         context.signal.throwIfAborted();
+        const selected = await this.prepareLayout("resume-session", context.signal);
         await client.switchSession!(target, true);
         const active = await client.activeSession!();
         if (!active || this.sourceId(active) !== selectedId) throw new Error("ChatGPT 执行前任务身份不一致，未发送消息");
+        await this.verifyPreparedLayout(selected, context.signal);
+        if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "resume-session");
       }
       context.signal.throwIfAborted();
       const reply = await client.direct(request.task, request.timeoutMs, request.attachments, context.signal, true, target ?? null, pending?.token);
@@ -519,6 +535,7 @@ export class ChatgptPlugin {
     if (!this.client!.switchSession) throw new Error("当前 ChatGPT 客户端不支持会话切换");
     const active = await this.client!.activeSession?.();
     if (active?.id === session.id && active.host === session.host) return;
+    const selected = await this.prepareLayout("resume-session");
     try { await this.client!.switchSession(session, modelRequest); }
     catch (error) {
       // 目标消失时只重新同步一次；不在其他会话中代替发送。
@@ -528,6 +545,8 @@ export class ChatgptPlugin {
       if (!updated) throw new Error("ChatGPT 目标会话已删除或不在当前侧栏，请刷新最近任务");
       await this.client!.switchSession(updated, modelRequest);
     }
+    await this.verifyPreparedLayout(selected);
+    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, "resume-session");
   }
 
   private async run(request: AgentRequest, modelRequest = false): Promise<string | AgentResponse> {

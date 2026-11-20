@@ -19,7 +19,8 @@ export function compareVersions(a: string, b: string): number {
   return pa.pre.localeCompare(pb.pre, "en", { numeric: true });
 }
 export function satisfiesVersion(version: string, constraint: string): boolean {
-  return Boolean(semver.valid(version) && semver.validRange(constraint) && semver.satisfies(version, constraint));
+  // 兼容性约束也用于本机验收候选包；预发布身份不应排除范围内的候选版本。
+  return Boolean(semver.valid(version) && semver.validRange(constraint) && semver.satisfies(version, constraint, { includePrerelease: true }));
 }
 function parseVersion(value: string): { n: number[]; pre?: string } | undefined {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(value);

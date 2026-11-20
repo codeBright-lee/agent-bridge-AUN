@@ -55,6 +55,7 @@
   const layoutForm = node<HTMLFormElement>("#desktop-layout-form");
   const layoutNames: Record<string, string> = { "waiting-idle": "等待桌面空闲", "awaiting-verification": "等待真实会话验收", verified: "已验收，等待上传", uploading: "正在上传", "retry-wait": "等待重试", published: "已公开发布", failed: "失败", pending: "待发送", accepted: "已提交投递", delivered: "已送达", unknown: "结果未知，查询原请求", cancelled: "已取消" };
   function renderLayouts(state: any): void {
+    if (!state?.config || typeof state.config !== "object" || Array.isArray(state.config)) return;
     layoutState = state;
     if (!layoutDirty) {
       node<HTMLInputElement>("#layout-publisher").value = state.config.layoutPublisherAid ?? "";

@@ -357,7 +357,10 @@ export class DesktopLayoutService {
           if (!candidate || candidate.profileHash !== hash || sha256(candidate.profileBytes) !== hash) throw new Error("实际使用的布局与验收候选不一致");
           this.evidence.applied(hash, identity, candidate.sourceCommit, operation);
         } else if (builtinLayoutCandidates(identity).some(candidate => candidate.sha256 === hash)) {
-          await binding.context.report({ identity, kind: "version-unknown", profileHashes: [hash], missingControls: [], errorCode: "LAYOUT_BUILTIN_COMPATIBLE" });
+          const previous = this.statuses.get(pluginId)?.diagnostic;
+          if (previous?.kind !== "compatible-new-version" || JSON.stringify(previous.identity) !== JSON.stringify(identity) || !previous.profileHashes.includes(hash)) {
+            await binding.context.report({ identity, kind: "version-unknown", profileHashes: [hash], missingControls: [], errorCode: "LAYOUT_BUILTIN_COMPATIBLE" });
+          }
         } else if (binding.synchronizer) await binding.synchronizer.markSuccessful(identity, hash);
       },
       report: async (diagnostic, signal) => {
