@@ -1,7 +1,10 @@
 import { isValidAid } from "../../aid-pattern";
 import type { LayoutDiagnostic, LayoutRelease } from "../../desktop-layouts/profile";
-import { MAX_LAYOUT_INDEX_BYTES, MAX_LAYOUT_PROFILE_BYTES } from "../../desktop-layouts/profile";
 import { AunFsError, readPublicAunFsBytes } from "./fs";
+
+// 独立 AUN 包不依赖宿主布局解析器；读取上限通过回归测试与共享协议保持一致。
+const MAX_LAYOUT_INDEX_BYTES = 128 * 1024;
+const MAX_LAYOUT_PROFILE_BYTES = 64 * 1024;
 
 export interface AunDesktopLayoutsPort {
   readPublic(publisherAid: string, path: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array>;
