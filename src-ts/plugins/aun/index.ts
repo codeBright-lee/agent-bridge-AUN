@@ -501,6 +501,7 @@ export class AunPlugin implements Plugin {
         throw error;
       }
       this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+      if (previous[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(previous[aid]);
       if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
     },
     unbind: async (pluginId, aid) => {
@@ -1651,6 +1652,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async revokePublishedAbilities(aid: string): Promise<void> {
+    if (this.bindings[aid]) await this.context?.desktopLayoutPublication?.cancelNotifications?.(this.bindings[aid]);
     this.revokingAbilityAids.add(aid);
     this.abilityRevisions.set(aid, (this.abilityRevisions.get(aid) ?? 0) + 1);
     for (const key of this.abilityApprovalViews.keys()) if (JSON.parse(key)[0] === aid) this.abilityApprovalViews.delete(key);

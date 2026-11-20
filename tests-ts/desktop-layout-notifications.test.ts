@@ -58,6 +58,21 @@ test("通知账本拒绝无效记录而不尝试投递", async () => {
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test("关联解除后立即取消原通知，迟到成功回执不能将其改为已送达", async () => {
+  const dir = await mkdtemp(join(process.env.TMPDIR!, "layout-notification-unbind-"));
+  let started!: () => void, finish!: (value: { requestId: string; status: string }) => void;
+  const began = new Promise<void>(resolve => { started = resolve; });
+  const pending = new Promise<{ requestId: string; status: string }>(resolve => { finish = resolve; });
+  const notifications = new LayoutNotifications({ stateDir: dir, owner: async () => "lihui7.agentid.cn", port: () => ({ readPublic: async () => new Uint8Array(), publish: async () => {}, notify: async () => { started(); return pending; }, queryNotification: async requestId => ({ requestId, status: "unknown" }) }) });
+  try {
+    await notifications.report(diagnostic); await began;
+    await notifications.cancel("qwenwork");
+    await notifications.tick();
+    finish({ requestId: "late", status: "delivered" });
+    assert.equal((await notifications.state())[0].status, "cancelled");
+  } finally { notifications.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("网络未知版本不通知；Owner 变化取消旧通知；accepted 不冒充送达", async () => {
   const dir = await mkdtemp(join(process.env.TMPDIR!, "layout-notification-owner-"));
   let owner = "lihui7.agentid.cn", sends = 0;

@@ -37,6 +37,15 @@ export class LayoutNotifications {
     this.controller = new AbortController();
   }
   close(): void { this.closed = true; this.invalidate(); }
+  cancel(pluginId?: string): Promise<void> {
+    this.invalidate();
+    return this.serial(async () => {
+      for (const record of await this.load()) if ((!pluginId || record.diagnostic.identity.pluginId === pluginId) && !["delivered", "failed", "cancelled"].includes(record.status)) {
+        record.status = "cancelled"; record.errorCode = "LAYOUT_BINDING_CHANGED"; record.updatedAt = this.now();
+      }
+      await this.save();
+    });
+  }
   async authorize(requestId: string): Promise<LayoutNotificationRecord> {
     const record = (await this.load()).find(item => item.requestId === requestId);
     if (this.closed || !record || record.ownerAid !== await this.options.owner() || ["failed", "cancelled"].includes(record.status)) throw new Error("布局通知配置已改变或请求已结束");
@@ -80,7 +89,7 @@ export class LayoutNotifications {
         const signal = AbortSignal.any([generation, AbortSignal.timeout(Math.max(1, Math.min(15_000, (record.retry?.deadlineAt ?? now + 3_600_000) - now)))]);
         const result = await bounded(send ? port.notify({ requestId: record.requestId, ownerAid: record.ownerAid, diagnostic: record.diagnostic }, signal) : port.queryNotification(record.requestId, signal), signal);
         signal.throwIfAborted();
-        record.status = result.status === "delivered" ? "delivered" : result.status === "accepted" ? "accepted" : result.status === "failed" ? "failed" : "unknown";
+        if (record.status !== "cancelled") record.status = result.status === "delivered" ? "delivered" : result.status === "accepted" ? "accepted" : result.status === "failed" ? "failed" : "unknown";
         record.errorCode = undefined;
       } catch (error) {
         const code = (error as { code?: string }).code;

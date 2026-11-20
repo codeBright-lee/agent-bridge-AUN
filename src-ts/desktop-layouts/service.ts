@@ -39,6 +39,7 @@ export interface DesktopLayoutConfig {
 
 /** 仅注入 AUN 宿主连接，桌面插件无法签发发布授权。 */
 export interface DesktopLayoutPublicationHost {
+  cancelNotifications?(pluginId: string): Promise<void>;
   authorize(publisherAid: string, release: LayoutRelease): Promise<() => Promise<void>>;
   notification(requestId: string): Promise<{ request: import("../plugins/aun/desktop-layouts").LayoutNotificationRequest; guard(): Promise<void> }>;
   receiveDiagnostic(diagnostic: LayoutDiagnostic): Promise<void>;
@@ -207,7 +208,7 @@ export class DesktopLayoutService {
     if (expectedRevision !== undefined && expectedRevision !== configRevision(previous)) throw Object.assign(new Error("桌面布局配置已变更，请重新读取后再保存"), { statusCode: 409 });
     const next = validateConfig({ ...previous, ...(changes as Record<string, unknown>) });
     await this.saveConfigFile(next);
-    if (configRevision(next) !== configRevision(previous)) this.invalidateSynchronizers();
+    if (configRevision(next) !== configRevision(previous)) { await this.notifications.cancel(); this.invalidateSynchronizers(); }
     const revision = configRevision(next);
     return { config: structuredClone(next), revision };
   }
@@ -233,7 +234,7 @@ export class DesktopLayoutService {
 
   maintenanceState(): LayoutDiagnostic[] { return structuredClone([...this.maintenance.values()]); }
 
-  readonly publicationHost: DesktopLayoutPublicationHost = { receiveDiagnostic: async diagnostic => {
+  readonly publicationHost: DesktopLayoutPublicationHost = { cancelNotifications: pluginId => this.notifications.cancel(pluginId), receiveDiagnostic: async diagnostic => {
     if (this.closed || !(await this.loadConfig()).publisherEnabled) return;
     const checked = validateDiagnostic(diagnostic, diagnostic?.identity?.pluginId);
     await this.loadSnapshot();
