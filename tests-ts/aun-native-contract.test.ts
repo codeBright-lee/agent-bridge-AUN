@@ -172,8 +172,8 @@ test("没有原生任务能力的普通 Agent 仍可读取既有话题目录", a
   } finally { await f.close(); }
 });
 
-test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普通输入", async () => {
-  const f = await fixture({ pluginId: "cc-tunnel", available: ["agent/task/recent", "agent/task/read", "agent/session/changes"] });
+test("cc-tunnel 原生话题可展示历史并把普通输入交给原 Claude 进程", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: abilityPaths });
   try {
     const token = await f.token();
     const directory = await f.options(token);
@@ -182,7 +182,7 @@ test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普�
     assert.equal((await f.query(token, topic.value)).data.agentSessionId, "native-a");
 
     await f.raw({ type: "text", text: "/cc status", thread_id: topic.value });
-    assert.ok(f.sent.some(item => item.payload?.text?.includes("只读查看") && item.payload.thread_id === topic.value && item.encrypt === true));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("双向会话") && item.payload.thread_id === topic.value && item.encrypt === true));
     await f.raw({ type: "text", text: "/cc history 2", thread_id: topic.value });
     assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/task/read").map(call => call.params), [{ sessionId: "native-a", limit: 2 }]);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("电脑端输入内容") && item.payload.thread_id === topic.value && item.encrypt === true));
@@ -190,10 +190,12 @@ test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普�
 
     const callsBeforeText = f.abilityCalls.length;
     await f.raw({ type: "text", text: "请继续写代码", thread_id: topic.value });
-    assert.equal(f.abilityCalls.length, callsBeforeText);
-    assert.deepEqual(f.abilityCalls.filter(call => call.path.endsWith("/switch") || call.path.endsWith("/run")), []);
+    const directCalls = f.abilityCalls.slice(callsBeforeText);
+    assert.deepEqual(directCalls.map(call => call.path), ["agent/task/switch", "agent/task/run"]);
+    assert.deepEqual(directCalls[0].params, { sessionId: "native-a" });
+    assert.deepEqual(directCalls[1].params, { task: "请继续写代码" });
     assert.deepEqual(f.ingressCalls, []);
-    assert.ok(f.sent.some(item => item.payload?.text?.includes("普通文本不会发送到电脑端") && item.payload.thread_id === topic.value && item.encrypt === true));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("原生回复：请继续写代码") && item.payload.thread_id === topic.value && item.encrypt === true));
 
     await f.raw({ type: "text", text: "/cc mirror on", thread_id: topic.value });
     assert.ok(f.sent.some(item => item.payload?.text?.includes("镜像已开启") && item.payload.thread_id === topic.value && item.encrypt === true));
@@ -203,6 +205,19 @@ test("cc-tunnel recent/read 只读话题可展示历史且拒绝运行手机普�
     assert.ok(f.sent.some(item => item.payload?.text?.includes("Claude 会话镜像：已开启") && item.payload.thread_id === topic.value));
     await f.raw({ type: "text", text: "/cc mirror off", thread_id: topic.value });
     assert.ok(f.sent.some(item => item.payload?.text?.includes("镜像已关闭") && item.payload.thread_id === topic.value && item.encrypt === true));
+  } finally { await f.close(); }
+});
+
+test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: abilityPaths });
+  try {
+    const threadId = "thread-1794473502577-6332-0e1d";
+    await f.raw({ type: "text", text: "请直接回答", thread_id: threadId });
+    assert.deepEqual(f.ingressCalls, ["\u001ecc-tunnel-peer:" + owner + "\n请直接回答"]);
+    assert.ok(f.sent.some(item => item.payload?.thread_id === threadId && item.encrypt === true));
+    await f.raw({ type: "text", text: "带附件", thread_id: threadId, attachments: [{ owner_aid: owner, object_key: "sample.txt", filename: "sample.txt", content_type: "text/plain", size_bytes: 1 }] });
+    assert.equal(f.ingressCalls.length, 1);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("只接收文字")));
   } finally { await f.close(); }
 });
 

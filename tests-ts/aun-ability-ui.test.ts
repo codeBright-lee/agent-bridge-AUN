@@ -8,6 +8,7 @@ class Element {
   elements: Record<string, Element> = {};
   attributes: Record<string, string> = {};
   value = "";
+  disabled = false;
   text = "";
   className = "";
   onclick?: () => unknown;
@@ -34,8 +35,10 @@ async function ui(created = { status: "已创建", connection: "ready", director
   const html = await readFile("src-ts/plugins/aun/public/index.html", "utf8");
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const name of ["aid", "ownerAid"]) elements.get("#create-form")!.elements[name] = new Element("input");
+  elements.get("#create-form")!.elements.agentId = elements.get("#create-agent")!;
   for (const name of ["allow_from", "aun_path", "encryption_seed"]) elements.get("#config-form")!.elements[name] = new Element("input");
   const requests: { path: string; method: string; body: any; headers: Record<string, string> }[] = [];
+  const bindings: Record<string, string> = { [providerAid]: "dsh", ...(bridgeRows ? { "bridge.agentid.cn": "manager", "offline.agentid.cn": "manager", "external.agentid.cn": "manager" } : {}) };
   const notices: any[] = [];
   const timers: (() => unknown)[] = [];
   const storage = new Map([["mab-login-token", "paired-token"]]);
@@ -48,9 +51,14 @@ async function ui(created = { status: "已创建", connection: "ready", director
     setInterval(callback: () => unknown, delay: number) { assert.equal(delay, 10_000); timers.push(callback); },
     fetch: async (path: string, init: any) => {
       requests.push({ path, method: init.method, body: init.body && JSON.parse(init.body), headers: init.headers });
-      const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid, ...(bridgeRows ? ["bridge.agentid.cn", "offline.agentid.cn"] : [])], evolcore: externalAids }, bindings: { [providerAid]: "dsh", ...(bridgeRows ? { "bridge.agentid.cn": "manager", "offline.agentid.cn": "manager", "external.agentid.cn": "manager" } : {}) } }
+      const requestBody = init.body && JSON.parse(init.body);
+      if (init.method === "PATCH" && path.startsWith("/api/plugins/") && path.endsWith("/aid")) {
+        const agent = path.split("/")[3];
+        if (requestBody?.aid) bindings[requestBody.aid] = agent;
+      }
+      const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid, ...(bridgeRows ? ["bridge.agentid.cn", "offline.agentid.cn"] : []), ...Object.keys(bindings).filter(aid => aid !== providerAid && aid !== unboundAid)], evolcore: externalAids }, bindings }
         : path.endsWith("/commands") ? { ok: true, data: { details: { aids: [providerAid, "bridge.agentid.cn", "external.agentid.cn"] } } }
-        : path === "/api/plugins" ? { plugins: [{ id: "dsh", displayName: "桌面助手", type: "agent" }, { id: "aun", type: "channel" }] }
+        : path === "/api/plugins" ? { plugins: [{ id: "cc-tunnel", displayName: "Claude Code 通道", type: "agent", status: "ready" }, { id: "dsh", displayName: "桌面助手", type: "agent", status: "ready" }, { id: "aun", type: "channel", status: "ready" }] }
         : path.endsWith("/config") ? { owner_aid: ownerAid, allow_from: "peer.agentid.cn", aun_path: "/data/aun" }
         : path.endsWith("/aid") ? created
         : {};
@@ -102,7 +110,7 @@ test("AUN 页面保留身份创建、关联和解绑，并使用现有配对 tok
   assert.equal(app.notices.at(-1).title, "AID 创建结果");
   const identities = app.elements.get("#identities")!;
   const unbound = identities.querySelectorAll("select").find(node => node.attributes["aria-label"] === `${unboundAid} 关联 Agent`)!;
-  assert.deepEqual(unbound.children.map(node => node.value), ["", "dsh"], "仅显示 Agent 插件");
+  assert.deepEqual(unbound.children.map(node => node.value), ["", "cc-tunnel", "dsh"], "显示 Agent 插件");
   unbound.value = "dsh";
   unbound.onchange?.();
   await tick();
@@ -117,6 +125,20 @@ test("AUN 页面保留身份创建、关联和解绑，并使用现有配对 tok
   assert.equal(app.requests.every(item => item.headers.authorization === "Bearer paired-token"), true);
   assert.equal(app.storage.get("mab-login-token"), "paired-token");
   assert.deepEqual(app.requests.filter(item => item.path.includes("/abilities")), []);
+});
+
+test("创建 AID 后可立即关联所选 Agent 并回读确认", async () => {
+  const app = await ui();
+  const create = app.elements.get("#create-form")!;
+  create.elements.aid.value = "new-agent.agentid.cn";
+  create.elements.agentId.value = "cc-tunnel";
+  create.onsubmit?.({ preventDefault() {} });
+  await tick();
+  await tick();
+  assert.deepEqual(app.requests.find(item => item.path === "/api/plugins/aun/aid")?.body, { aid: "new-agent.agentid.cn", ownerAid });
+  assert.deepEqual(app.requests.find(item => item.path === "/api/plugins/cc-tunnel/aid")?.body, { aid: "new-agent.agentid.cn" });
+  assert.equal(app.requests.some(item => item.path === "/api/plugins/aun/identities" && item.method === "GET"), true);
+  assert.match(app.notices.at(-1).message, /已关联 cc-tunnel/);
 });
 
 test("AUN 页面保留通道设置与重载，轮询保留输入且手动刷新重新读取配置", async () => {

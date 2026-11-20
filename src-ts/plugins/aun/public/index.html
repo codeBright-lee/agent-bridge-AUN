@@ -7,7 +7,7 @@
     <section id="settings-section">
     <p id="status" role="status"></p>
     <div class="table-scroll"><table><thead><tr><th>AID</th><th>来源</th><th>已关联 Agent</th><th>操作</th></tr></thead><tbody id="identities"></tbody></table></div>
-    <form id="create-form"><h2>创建 AID</h2><div class="fields"><label>新 AID<span class="aid-address"><input name="aid" required placeholder="名称，例如：example" autocomplete="off"><select id="create-domain" aria-label="新 AID 域名"></select></span></label><label>Owner AID<input name="ownerAid" placeholder="例如：owner.agentid.cn"><small class="hint">留空时使用已配置的默认 Owner；未配置时需填写。Owner 保存为本地归属配置；不代表 AUN 协议中的 Owner 关系已激活。</small></label></div><button type="submit">创建</button></form>
+    <form id="create-form"><h2>创建 AID</h2><div class="fields"><label>新 AID<span class="aid-address"><input name="aid" required placeholder="名称，例如：example" autocomplete="off"><select id="create-domain" aria-label="新 AID 域名"></select></span></label><label>Owner AID<input name="ownerAid" placeholder="例如：owner.agentid.cn"><small class="hint">留空时使用已配置的默认 Owner；未配置时需填写。Owner 保存为本地归属配置；不代表 AUN 协议中的 Owner 关系已激活。</small></label><label>创建后关联<select id="create-agent" name="agentId"><option value="">暂不关联</option></select><small class="hint">只可选择已就绪的 Agent；关联结果会在创建后回读核验。</small></label></div><button type="submit">创建</button></form>
     <form id="config-form"><h2>通道配置</h2><div class="fields"><label>允许的来源<input name="allow_from" placeholder="留空接受所有 Peer，填写 AID 后限制"></label><label>AUN 存储路径<input name="aun_path"></label><label>加密种子<input name="encryption_seed" type="password" autocomplete="new-password" placeholder="留空则不修改"></label></div><button type="submit">保存配置</button></form>
     </section>
     <section id="bridge-section" aria-labelledby="bridge-title" hidden>

@@ -79,7 +79,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76-test.20261120.3", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.76", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2734,7 +2734,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async processNativeThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
-    if (agentPlugin === "cc-tunnel" && topic.agentPlugin === "cc-tunnel") {
+    if (agentPlugin === "cc-tunnel" && topic.agentPlugin === "cc-tunnel" && /^\/cc(?:\s|$)/i.test(message.text.trim())) {
       await this.processCcTunnelMessage(message, aid, inboundId, topic);
       return;
     }
@@ -2829,7 +2829,7 @@ export class AunPlugin implements Plugin {
 
   private async processCcTunnelMessage(message: NormalizedAunMessage, aid: string, inboundId: string, topic: ThreadRecord): Promise<void> {
     if (message.attachments?.length || message.attachmentError) {
-      try { await this.sendText(aid, message.peerId, "Claude 会话通道是只读查看模式，不支持附件输入。", message.threadId, true); }
+      try { await this.sendText(aid, message.peerId, "Claude Code 通道当前只接收文字消息，附件未转发到电脑会话。", message.threadId, true); }
       catch (error) { this.context?.logger.warn("cc-tunnel 附件拒绝回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
       return;
     }
@@ -2841,6 +2841,13 @@ export class AunPlugin implements Plugin {
     if (!context || !nativeTopics || !topic.agentPlugin || !topic.agentSessionId || !topic.nativeAssociation) return;
     const nativeContext: NativeTopicsContext = { agentPlugin: topic.agentPlugin, providerAid: aid, callerAid: message.peerId, association: topic.nativeAssociation };
     const controller = new AbortController();
+    const startGuard = () => {
+      controller.signal.throwIfAborted();
+      if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
+        || this.bindings[aid] !== "cc-tunnel" || (this.bindingTimes[aid] ?? "") !== topic.nativeAssociation
+        || this.context.pluginStatus("cc-tunnel") !== "ready") throw new AunThreadError("NOT_ALLOWED", "Claude 会话启动前身份关联或通道状态已变化");
+      controller.signal.throwIfAborted();
+    };
     const guard = async () => {
       controller.signal.throwIfAborted();
       if (this.context !== context || !this.acceptingMessages || this.nativeTopics !== nativeTopics
@@ -2856,8 +2863,8 @@ export class AunPlugin implements Plugin {
           "Claude 会话状态",
           `原生会话：${topic.agentSessionId}`,
           `话题：${topic.name}`,
-          "模式：只读查看",
-          "提示：使用 /cc history [数量] 读取已落盘的用户输入和 Claude 回答。",
+          "模式：双向会话",
+          "提示：发送普通文字可继续当前电脑上的 Claude Code 会话。",
         ].join("\n"), topic.threadId, true, "markdown", topic);
         return;
       }
@@ -2872,7 +2879,7 @@ export class AunPlugin implements Plugin {
         await this.sendCcHistory(aid, message.peerId, topic, result);
         return;
       }
-      await this.sendText(aid, message.peerId, "Claude 会话通道当前为只读查看模式；普通文本不会发送到电脑端。使用 /cc history [数量] 查看历史，或 /cc status 查看状态。", message.threadId, true, "markdown", topic);
+      await this.sendText(aid, message.peerId, "未知 Claude 通道命令。可使用 /cc status、/cc history 或 /cc mirror。", message.threadId, true, "markdown", topic);
     } catch (error) {
       if (controller.signal.aborted) return;
       this.context?.logger.warn("cc-tunnel 只读查询失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
@@ -3387,6 +3394,11 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN Agent 未就绪提示发送失败", { aid, agentPlugin, error: safeError(error) }); }
       return;
     }
+    if (agentPlugin === "cc-tunnel" && (message.attachments?.length || message.attachmentError)) {
+      try { await this.sendText(aid, message.peerId, "Claude Code 通道当前只接收文字消息，附件未转发到电脑会话。", message.threadId, true); }
+      catch (error) { this.context?.logger.warn("cc-tunnel 附件拒绝回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
+      return;
+    }
     try {
       if (message.attachmentError) throw new Error(message.attachmentError);
       if (message.attachments?.length) {
@@ -3406,8 +3418,9 @@ export class AunPlugin implements Plugin {
       return;
     }
     const messageSignal = signal;
+    const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${modelText}` : modelText;
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: modelText, threadId: topic?.runtimeThreadId ?? message.threadId,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: taskText, threadId: topic?.runtimeThreadId ?? message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {

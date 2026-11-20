@@ -19,6 +19,7 @@ interface ClaudeSdk {
 }
 type Cursor = { kind: "list" | "read"; scope: string; revision: string; offset: number; sessionId?: string };
 type ChangesCursor = { kind: "changes"; scope: string; sessionId: string; anchor: string | null; fingerprint: string };
+export type ClaudeReplyState = { status: "pending"; anchor?: string } | { status: "complete"; text: string; anchor: string } | { status: "invalid"; reason: string };
 export interface ClaudeSessionChangesPage {
   session: SessionHistorySession;
   changes: ClaudeTranscriptChange[];
@@ -37,6 +38,7 @@ const requireFromPlugin = createRequire(__filename);
 const MAX_PROJECTS = 50;
 const MAX_SESSIONS = 2_000;
 const MAX_PAGE = 100;
+function record(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 
 async function loadClaudeSdk(): Promise<ClaudeSdk> {
   const entry = requireFromPlugin.resolve("@anthropic-ai/claude-agent-sdk");
@@ -83,12 +85,12 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
   readonly mode = "all" as const;
   readonly limitation = "仅读取白名单项目中 Claude SDK 可重建的主会话用户与助理文字；不包含工具、思考或系统内容";
   readonly scope: string;
-  private readonly projects: string[];
-  private readonly root: string;
+  readonly projects: readonly string[];
+  readonly configRoot: string;
 
   private constructor(projects: string[], root: string, private readonly loadSdk: ClaudeSdkLoader) {
     this.projects = projects;
-    this.root = root;
+    this.configRoot = root;
     this.scope = `claude-projects:${createHash("sha256").update(JSON.stringify([root, projects])).digest("hex").slice(0, 32)}`;
   }
 
@@ -156,6 +158,46 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     if (nextCursor) missingReasons.push("会话历史仍有后续分页");
     const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
     return { supported: true, session, turns, ...(nextCursor ? { nextCursor } : {}), complete: missingReasons.length === 0, missingReasons, readAt: new Date().toISOString() };
+  }
+
+  async readRequestReply(sessionId: string, requestId: string, projectPath: string): Promise<ClaudeReplyState> {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId)
+      || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)
+      || !isAbsolute(projectPath) || /[\u0000-\u001f\u007f]/.test(projectPath)) return { status: "invalid", reason: "Claude 会话、项目或请求关联标识无效" };
+    let project: string;
+    try { project = await realpath(projectPath); }
+    catch { return { status: "invalid", reason: "Claude 活动会话项目目录不可用" }; }
+    if (!this.projects.includes(project)) return { status: "invalid", reason: "Claude 活动会话项目不在白名单中" };
+    const sdk = await this.loadSdk();
+    const rawMessages = await sdk.getSessionMessages(sessionId, { dir: project });
+    const transcript = projectClaudeTranscript(rawMessages);
+    if (!transcript.complete) return { status: "invalid", reason: `Claude 会话转录不完整：${transcript.missingReasons.join("；")}` };
+    const marker = `<!-- cc-tunnel-request:${requestId} -->`;
+    const userTurns = transcript.turns.map((turn, index) => ({ turn, index }))
+      .filter(({ turn }) => turn.role === "user" && turn.text.includes(marker));
+    if (userTurns.length > 1) return { status: "invalid", reason: "Claude 转录中出现重复请求关联标记" };
+    if (!userTurns.length) return { status: "pending" };
+    const anchor = createHash("sha256").update(JSON.stringify(transcript.turns.slice(0, userTurns[0].index + 1))).digest("hex");
+
+    const rows = new Map<string, Record<string, unknown>>();
+    for (const item of rawMessages) {
+      if (!record(item) || typeof item.uuid !== "string") continue;
+      rows.set(item.uuid, item);
+    }
+    const reply: string[] = [];
+    const start = userTurns[0].index + 1;
+    for (const turn of transcript.turns.slice(start)) {
+      if (turn.role === "user") return { status: "invalid", reason: "Claude 在回复该 AUN 请求前接收了另一条用户输入" };
+      reply.push(turn.text);
+      const row = turn.id ? rows.get(turn.id) : undefined;
+      const message = row && record(row.message) ? row.message : undefined;
+      if (message?.stop_reason === "end_turn") {
+        const text = reply.join("\n").trim();
+        return text && text.length <= 60_000 ? { status: "complete", text, anchor } : { status: "invalid", reason: "Claude 回复为空或超过 60,000 字符上限" };
+      }
+      if (message?.stop_reason && message.stop_reason !== "tool_use") return { status: "invalid", reason: `Claude 回合未正常完成：${String(message.stop_reason)}` };
+    }
+    return { status: "pending", anchor };
   }
 
   async readChanges(query: { sessionId: string; cursor?: string; limit: number }): Promise<ClaudeSessionChangesPage> {

@@ -20,6 +20,7 @@
     const list = find("#identities");
     const createForm = find("#create-form");
     const createDomain = find("#create-domain");
+    const createAgent = find("#create-agent");
     createDomain.replaceChildren(...aidDomains.map(domain => new Option(`.${domain}`, domain)));
     createDomain.value = aidDomains[0];
     createForm.elements.aid.oninput = () => readAid(createForm.elements.aid, createDomain);
@@ -44,12 +45,21 @@
       else window.alert(`${title}\n${message}`);
     }
     const errorMessage = (error) => error instanceof Error ? error.message : String(error);
+    function agentOption(agent) {
+      const status = agent.status === "ready" ? "已就绪" : agent.status === "disabled" ? "已停止" : agent.status === "failed" ? "启动失败" : agent.status || "未知状态";
+      const option = new Option((agent.displayName || agent.id) + " · " + status, agent.id);
+      option.disabled = agent.status !== "ready";
+      return option;
+    }
     async function load(refreshForm = true) {
       if (loading) return;
       loading = true;
       try {
         const [identities, plugins, config] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config")]);
-        agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent");
+        agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent").sort((a, b) => (a.displayName || a.id).localeCompare(b.displayName || b.id));
+        const selectedAgent = createAgent.value;
+        createAgent.replaceChildren(new Option("暂不关联", ""), ...agents.map(agentOption));
+        if (agents.some(agent => agent.id === selectedAgent)) createAgent.value = selectedAgent;
         if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
         if (refreshForm) {
           configForm.elements.allow_from.value = config.allow_from?.split(",").some(value => value.trim() === "*") ? "" : config.allow_from || "";
@@ -70,7 +80,7 @@
             for (const value of [aid, "本工程 · 已连接", bound || "未关联"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
             const cell = document.createElement("td");
             const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
-            select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
+            select.append(new Option("选择 Agent", ""), ...agents.map(agentOption));
             select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
             cell.append(select);
             row.append(cell); list.append(row);
@@ -82,6 +92,7 @@
     }
     async function bind(aid, pluginId) {
       try {
+        if (agents.find(agent => agent.id === pluginId)?.status !== "ready") throw new Error("目标 Agent 尚未就绪，请先启动插件");
         await request(`/api/plugins/${encodeURIComponent(pluginId)}/aid`, "PATCH", { aid });
         await load(); notify("关联成功", `${aid} 已关联 ${pluginId}`);
       } catch (error) { notify("关联失败", errorMessage(error), true); }
@@ -95,17 +106,33 @@
     createForm.onsubmit = (event) => { event.preventDefault(); const aid = readAid(createForm.elements.aid, createDomain); const owner = createForm.elements.ownerAid.value.trim();
       if (!aidPattern.test(aid) || !aidDomains.some(domain => aid.endsWith(`.${domain}`))) { show("新 AID 格式无效，请填写名称并从列表中选择域名。", true); return; }
       show("正在创建 AID 并连接，请稍候……");
-      void request("/api/plugins/aun/aid", "POST", { aid, ownerAid: owner }).then((result) => {
+      const agentId = createAgent.value;
+      if (agentId && agents.find(agent => agent.id === agentId)?.status !== "ready") { show("目标 Agent 尚未就绪，请先启动插件。", true); return; }
+      void request("/api/plugins/aun/aid", "POST", { aid, ownerAid: owner }).then(async (result) => {
         const failed = result.connection === "degraded";
         const pending = result.status === "等待 Owner 确认";
         const directoryFailed = !pending && result.directorySync?.status === "not_synced";
+        let bindingMessage = "";
+        if (agentId && !failed && !pending) {
+          try {
+            await request("/api/plugins/" + encodeURIComponent(agentId) + "/aid", "PATCH", { aid });
+            const current = await request("/api/plugins/aun/identities");
+            if (current.bindings?.[aid] !== agentId) throw new Error("身份列表回读结果与所选 Agent 不一致");
+            bindingMessage = "已关联 " + agentId;
+          } catch (error) {
+            await load();
+            notify("AID 已创建但关联失败", aid + " 已创建；未确认关联到 " + agentId + "。" + errorMessage(error) + "。可在身份列表中重试关联。", true);
+            return;
+          }
+        }
         const message = [
           failed ? `${aid} 已创建，但连接失败：${result.connectionError || "未提供连接失败原因，请查看运行日志"}\n身份已经保存在本地，请勿重复注册。`
             : `${aid} 已创建并连接`,
           pending ? "关联请求已发送，等待 Owner 确认；确认前暂不加入通信名录，请勿重复创建 AID。"
             : directoryFailed ? `Owner 名录未同步：${result.directorySync.error || "原因未知"}`
             : result.directorySync?.status === "synced" ? "已加入 Owner 名录，个人助理可按默认权限使用该联系人。" : "Owner 名录同步状态未知，请查看运行日志。",
-        ].join("\n");
+          bindingMessage,
+        ].filter(Boolean).join("\n");
         notify(failed || directoryFailed ? "AID 创建完成，部分步骤失败" : pending ? "等待 Owner 确认" : "AID 创建结果", message, failed || directoryFailed);
         return load();
       }).catch((error) => notify("创建 AID 失败", errorMessage(error), true));

@@ -7,6 +7,7 @@ import type { AgentRequest } from "../src-ts/agent";
 import { CcTunnelPlugin } from "../src-ts/plugins/cc-tunnel";
 import { ClaudeSessionReader } from "../src-ts/plugins/cc-tunnel/session-reader";
 import { projectClaudeTranscript } from "../src-ts/plugins/cc-tunnel/transcript";
+import type { ClaudeInteractiveSession, ClaudeProcessPort } from "../src-ts/plugins/cc-tunnel/running-sessions";
 
 const fixtureRoot = process.env.TMPDIR || tmpdir();
 const sessionId = "11111111-1111-4111-8111-111111111111";
@@ -126,7 +127,41 @@ test("Claude 增量游标允许追加、分页并在锚点前缀变化时要求�
   }
 });
 
-test("Claude 会话插件只声明 recent/read/changes，聊天入口不执行任务", async () => {
+test("Claude 请求回复读取只接受唯一标记后的 end_turn 助理消息", async () => {
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-reply-reader-"));
+  const project = join(root, "project"), configDir = join(root, "claude");
+  await mkdir(project); await mkdir(configDir);
+  const requestId = "33333333-3333-4333-8333-333333333333";
+  const rows: unknown[] = [
+    { type: "user", uuid: "request-user", message: { content: "请求 <!-- cc-tunnel-request:" + requestId + " -->" } },
+    { type: "assistant", uuid: "partial", message: { content: [{ type: "text", text: "尚未结束" }], stop_reason: null } },
+  ];
+  const sdk = {
+    async listSessions() { return [{ sessionId, summary: "回复读取", lastModified: Date.now(), cwd: project }]; },
+    async getSessionMessages() { return rows; },
+  };
+  const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = configDir;
+  try {
+    const reader = await ClaudeSessionReader.create({ projects: [project], claudeConfigDir: configDir }, async () => sdk);
+    const pending = await reader.readRequestReply(sessionId, requestId, project);
+    assert.equal(pending.status, "pending");
+    if (pending.status === "pending") assert.match(pending.anchor ?? "", /^[a-f0-9]{64}$/);
+    rows[1] = { type: "assistant", uuid: "finished", message: { content: [{ type: "text", text: "最终答复" }], stop_reason: "end_turn" } };
+    const result = await reader.readRequestReply(sessionId, requestId, project);
+    assert.equal(result.status, "complete");
+    if (result.status === "complete") assert.equal(result.text, "最终答复");
+    const outOfScope = await reader.readRequestReply(sessionId, requestId, root);
+    assert.equal(outOfScope.status, "invalid");
+    if (outOfScope.status === "invalid") assert.match(outOfScope.reason, /项目不在白名单/);
+  } finally {
+    if (priorConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = priorConfigDir;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Claude 会话插件声明读取与原生交互能力，配置缺少 Peer 白名单时失败", async () => {
   const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-plugin-"));
   const project = join(root, "project");
   const configDir = join(root, "claude");
@@ -138,11 +173,136 @@ test("Claude 会话插件只声明 recent/read/changes，聊天入口不执行�
     return { async listSessions() { return []; }, async getSessionMessages() { return []; } };
   });
   try {
-    await plugin.activate({ dataDir: root, config: { projects: [project] }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    await plugin.activate({ dataDir: root, config: { projects: [project], allowedPeers: ["devproj.agentid.cn"] }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     assert.equal(loaded, 1);
-    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/task/recent", "agent/task/read", "agent/session/changes"]);
-    assert.equal((await plugin.handle({ task: "请修改代码", sessionId: "session" } as AgentRequest)).text.includes("只读模式"), true);
-    assert.deepEqual(await plugin.health(), { status: "ready", message: "Claude 会话只读能力可用", details: { scope: plugin.sessionHistory.scope, writable: false } });
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"]);
+    await assert.rejects(plugin.handle({ task: "请修改代码", sessionId: "session" } as AgentRequest), /AUN 调用者身份缺失/);
+    assert.deepEqual(await plugin.health(), { status: "ready", message: "Claude Code 通道已就绪", details: { scope: plugin.sessionHistory.scope, writable: true, allowedPeers: 1 } });
+  } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
+});
+
+test("AUN 普通聊天将请求投递到唯一 Claude 交互进程并只返回该回合转录", async () => {
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-live-"));
+  const project = join(root, "project"), configDir = join(root, "claude");
+  await mkdir(project); await mkdir(configDir);
+  const active: ClaudeInteractiveSession = { pid: 101, sessionId, cwd: project, status: "idle", entrypoint: "cli", kind: "interactive", socket: "socket", procStart: "start-1", version: "2.1.319" };
+  let rows: unknown[] = [];
+  const sdk = {
+    async listSessions() { return [{ sessionId, summary: "隔离终端", lastModified: Date.now(), cwd: project }]; },
+    async getSessionMessages() { return rows; },
+  };
+  const deliveries: Array<{ requestId: string; text: string; caller: string; sessionId: string }> = [];
+  const port: ClaudeProcessPort = {
+    async listActive() { return [active]; },
+    async select(id) { if (id && id !== sessionId) throw new Error("会话不匹配"); return active; },
+    async assertCurrent(expected) { if (expected.pid !== active.pid || expected.procStart !== active.procStart) throw new Error("进程变化"); return active; },
+    async deliver(target, requestId, text, callerAid) {
+      deliveries.push({ requestId, text, caller: callerAid, sessionId: target.sessionId });
+      rows = [
+        { type: "user", uuid: "user-" + requestId, message: { content: '<aun-message from="' + callerAid + '">\n<!-- cc-tunnel-request:' + requestId + " -->\n" + text + "\n</aun-message>" } },
+        { type: "assistant", uuid: "assistant-" + requestId, message: { content: [{ type: "text", text: "由原 Claude 进程生成的答复" }], stop_reason: "end_turn" } },
+      ];
+    },
+  };
+  const plugin = new CcTunnelPlugin(async () => sdk, () => port);
+  const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = configDir;
+  try {
+    await plugin.activate({ dataDir: root, config: { projects: [project], allowedPeers: ["devproj.agentid.cn"], pollIntervalMs: 50 }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    const response = await plugin.handle({ task: "\u001ecc-tunnel-peer:devproj.agentid.cn\n检查这条通道", sessionId: "22222222-2222-4222-8222-222222222222", newSession: true });
+    assert.equal(response.text, "由原 Claude 进程生成的答复");
+    assert.equal(response.sessionId, sessionId);
+    assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0].caller, "devproj.agentid.cn");
+    assert.match(String((rows[0] as { message: { content: string } }).message.content), /cc-tunnel-request/);
+    await assert.rejects(plugin.handle({ task: "\u001ecc-tunnel-peer:other.agentid.cn\n不允许", sessionId, newSession: false }), /allowedPeers/);
+    assert.equal(deliveries.length, 1);
+  } finally {
+    await plugin.deactivate("stop");
+    if (priorConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = priorConfigDir;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Claude 原生话题 switch/run 调用共享 AUN Peer 白名单与原进程回复", async () => {
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-ability-"));
+  const project = join(root, "project"), configDir = join(root, "claude");
+  await mkdir(project); await mkdir(configDir);
+  let rows: unknown[] = [];
+  const sdk = { async listSessions() { return [{ sessionId, summary: "原生话题", lastModified: Date.now(), cwd: project }]; }, async getSessionMessages() { return rows; } };
+  const active: ClaudeInteractiveSession = { pid: 102, sessionId, cwd: project, status: "idle", entrypoint: "cli", kind: "interactive", socket: "socket", procStart: "start-2", version: "2.1.319" };
+  const port: ClaudeProcessPort = {
+    async listActive() { return [active]; },
+    async select(id) { if (id !== sessionId) throw new Error("会话不匹配"); return active; },
+    async assertCurrent() { return active; },
+    async deliver(target, requestId, text, callerAid) {
+      rows = [
+        { type: "user", uuid: "u-" + requestId, message: { content: "<!-- cc-tunnel-request:" + requestId + " -->\n" + text } },
+        { type: "assistant", uuid: "a-" + requestId, message: { content: [{ type: "text", text: "原生话题回复" }], stop_reason: "end_turn" } },
+      ];
+      assert.equal(callerAid, "devproj.agentid.cn");
+      assert.equal(target.sessionId, sessionId);
+    },
+  };
+  const plugin = new CcTunnelPlugin(async () => sdk, () => port);
+  const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = configDir;
+  try {
+    await plugin.activate({ dataDir: root, config: { projects: [project], allowedPeers: ["devproj.agentid.cn"], pollIntervalMs: 50 }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    const switchAbility = plugin.abilities.find(item => item.definition.path === "agent/task/switch")!;
+    const runAbility = plugin.abilities.find(item => item.definition.path === "agent/task/run")!;
+    const signal = new AbortController().signal;
+    const switchInvocation = { providerAid: "tunnel.agentid.cn", callerAid: "devproj.agentid.cn", path: "agent/task/switch", signal };
+    const runInvocation = { ...switchInvocation, path: "agent/task/run" };
+    assert.deepEqual(await switchAbility.handler({ sessionId }, switchInvocation), { sessionId, title: "Claude Code 交互会话" });
+    assert.deepEqual(await runAbility.handler({ task: "原生话题输入" }, runInvocation), { sessionId, text: "原生话题回复" });
+  } finally {
+    await plugin.deactivate("stop");
+    if (priorConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = priorConfigDir;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("取消中间排队请求不会让下一条越过尚未完成的 Claude 回合", async () => {
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-queue-"));
+  const project = join(root, "project");
+  await mkdir(project);
+  const active: ClaudeInteractiveSession = { pid: 103, sessionId, cwd: project, status: "idle", entrypoint: "cli", kind: "interactive", socket: "socket", procStart: "start-3", version: "2.1.319" };
+  let rows: unknown[] = [];
+  const deliveries: string[] = [];
+  let firstRequestId = "";
+  let started!: () => void;
+  const firstStarted = new Promise<void>(resolve => { started = resolve; });
+  const port: ClaudeProcessPort = {
+    async listActive() { return [active]; }, async select() { return active; }, async assertCurrent() { return active; },
+    async deliver(_target, requestId, text) {
+      deliveries.push(text);
+      rows.push({ type: "user", uuid: "u-" + requestId, message: { content: "<!-- cc-tunnel-request:" + requestId + " -->\n" + text } });
+      if (text === "第一条") { firstRequestId = requestId; started(); }
+      else rows.push({ type: "assistant", uuid: "a-" + requestId, message: { content: "第三条回复", stop_reason: "end_turn" } });
+    },
+  };
+  const sdk = { async listSessions() { return []; }, async getSessionMessages() { return rows; } };
+  const plugin = new CcTunnelPlugin(async () => sdk, () => port);
+  const task = (text: string, signal?: AbortSignal) => plugin.handle({ task: "\u001ecc-tunnel-peer:devproj.agentid.cn\n" + text, signal });
+  try {
+    await plugin.activate({ dataDir: root, config: { projects: [project], allowedPeers: ["devproj.agentid.cn"], pollIntervalMs: 50 }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    const first = task("第一条");
+    await firstStarted;
+    const cancel = new AbortController();
+    const second = task("第二条", cancel.signal);
+    await new Promise(resolve => setImmediate(resolve));
+    cancel.abort(new Error("取消第二条"));
+    await assert.rejects(second, /取消第二条/);
+    const third = task("第三条");
+    await new Promise(resolve => setTimeout(resolve, 80));
+    assert.deepEqual(deliveries, ["第一条"]);
+    rows.push({ type: "assistant", uuid: "a-" + firstRequestId, message: { content: "第一条回复", stop_reason: "end_turn" } });
+    assert.equal((await first).text, "第一条回复");
+    assert.equal((await third).text, "第三条回复");
+    assert.deepEqual(deliveries, ["第一条", "第三条"]);
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }
 });
 
