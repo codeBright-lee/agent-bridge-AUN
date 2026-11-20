@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const compiled = join(root, "dist", "src-ts");
-const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant", "manager"];
+const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "codex-tunnel", "claude-cli", "personal-assistant", "manager"];
 
 for (const id of ids) {
   const target = join(root, "packages", id, "dist", "src-ts");
@@ -13,6 +13,7 @@ for (const id of ids) {
   await cp(join(compiled, "plugin.js"), join(target, "plugin.js"));
   if (["hermes", "workbuddy", "qwenwork", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt", "claude-cli", "codex-cli"].includes(id)) await cp(join(compiled, "plugins", "agent-task-ability.js"), join(target, "plugins", "agent-task-ability.js"));
   if (["hermes", "workbuddy", "qwenwork", "doubao", "zcode", "chatgpt"].includes(id)) await cp(join(compiled, "plugins", "agent-task-abilities.js"), join(target, "plugins", "agent-task-abilities.js"));
+  if (id === "aun") await cp(join(compiled, "desktop-layouts"), join(target, "desktop-layouts"), { recursive: true });
   if (id === "zcode") await cp(join(compiled, "plugins", "workbuddy"), join(target, "plugins", "workbuddy"), { recursive: true });
   if (id === "feishu") await cp(join(compiled, "channel.js"), join(target, "channel.js"));
   if (id === "dsh") {

@@ -13,7 +13,7 @@ test("发布预检按真实 npm 包名选择原目录并实际加载入口", { s
   const bin = join(root, "bin");
   const packageRoot = join(root, "packages", "personal-assistant");
   try {
-    const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "claude-cli", "personal-assistant", "manager"];
+    const ids = ["hermes", "qwenwork", "abweb", "dsh", "dsh-chrome", "doubao", "aun", "workbuddy", "zcode", "feishu", "chatgpt", "codex-cli", "codex-tunnel", "claude-cli", "personal-assistant", "manager"];
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "mu-agent-bridge", version: "1.0.0" }));
     for (const id of ids) {
       const directory = join(root, "packages", id); await mkdir(directory, { recursive: true });

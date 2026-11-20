@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
-const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/claude-cli", "packages/personal-assistant", "packages/manager"];
+const roots = [".", "packages/hermes", "packages/qwenwork", "packages/abweb", "packages/dsh", "packages/dsh-chrome", "packages/doubao", "packages/aun", "packages/workbuddy", "packages/zcode", "packages/feishu", "packages/chatgpt", "packages/codex-cli", "packages/codex-tunnel", "packages/claude-cli", "packages/personal-assistant", "packages/manager"];
 roots.push("dist/packages/legacy-bridge");
-const bundledPluginIds = ["hermes", "abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "claude-cli", "personal-assistant", "manager"];
+const bundledPluginIds = ["hermes", "abweb", "aun", "chatgpt", "doubao", "dsh", "dsh-chrome", "feishu", "qwenwork", "workbuddy", "zcode", "codex-cli", "codex-tunnel", "claude-cli", "personal-assistant", "manager"];
 const publish = process.argv.includes("--publish");
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice(7);
 const packageName = (root) => root === "dist/packages/legacy-bridge" ? "mu-agent-bridge" : JSON.parse(readFileSync(`${root}/package.json`, "utf8")).name;
