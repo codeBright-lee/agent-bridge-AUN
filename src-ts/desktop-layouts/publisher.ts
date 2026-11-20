@@ -21,6 +21,7 @@ export interface LayoutPublishRecord {
   stage: LayoutPublishStage; updatedAt: number; candidate?: Omit<LayoutCandidate, "profileBytes">;
   verificationId?: string; path?: string; errorCode?: string; retry?: LayoutRetry;
   pendingIndex?: LayoutIndex; expectedIndexRevision?: number;
+  retryPhase?: "scan" | "publish";
 }
 export interface LayoutPublisherOptions {
   stateDir: string; publisherAid?: string; enabled?: boolean; adapters: ReadonlyMap<string, DesktopLayoutAdapter>;
@@ -91,6 +92,10 @@ export class DesktopLayoutPublisher {
         this.records.set(id, record);
       }
       record.versions = structuredClone(versions);
+      if (record.retryPhase === "scan" && record.retry) {
+        if (this.now() >= record.retry.deadlineAt) { record.stage = "failed"; record.errorCode = "LAYOUT_PUBLISH_TIMEOUT"; continue; }
+        if (this.now() < record.retry.nextAttemptAt) continue;
+      }
       if (["verified", "uploading", "retry-wait"].includes(record.stage)) {
         try { await this.publishRecord(record, combined); } catch (error) { if (combined.aborted) throw error; }
         continue;
@@ -108,13 +113,23 @@ export class DesktopLayoutPublisher {
       }
       try {
         const index = await this.readIndex(combined);
-        const revision = Math.max(0, previous?.revision ?? 0, ...index.entries.filter(entry => sameIdentity(entry.identity, known)).map(entry => entry.revision)) + 1;
+        // 路径不包含平台或语言，同一插件及桌面版本的修订号必须共用命名空间。
+        const revision = Math.max(0, previous?.revision ?? 0, ...index.entries.filter(entry => entry.identity.pluginId === known.pluginId && entry.identity.desktopVersion === known.desktopVersion).map(entry => entry.revision)) + 1;
         const bytes = encode({ schema: LAYOUT_SCHEMA, publisher_aid: aid, identity: known, revision, min_plugin_version: minVersion, controls: inspection.controls });
         parseLayoutProfile(bytes, aid); combined.throwIfAborted();
         this.candidates.set(id, bytes);
         record.candidate = { id, identity: structuredClone(known), profileHash: sha256(bytes), revision, sampledAt: this.now(), sourceCommit: this.options.sourceCommit ?? "unknown" };
-        record.stage = "awaiting-verification"; record.verificationId = undefined; record.errorCode = undefined; record.retry = undefined; record.updatedAt = this.now();
-      } catch (error) { if (combined.aborted) throw error; record.errorCode = code(error); }
+        record.stage = "awaiting-verification"; record.verificationId = undefined; record.errorCode = undefined; record.retry = undefined; record.retryPhase = undefined; record.updatedAt = this.now();
+      } catch (error) {
+        if (combined.aborted) throw error;
+        record.errorCode = code(error); record.retryPhase = "scan";
+        const now = this.now();
+        record.retry ??= { firstFailureAt: now, deadlineAt: now + BUDGET, nextAttemptAt: now, attempts: 0, lastCode: record.errorCode };
+        record.retry.attempts++; record.retry.lastCode = record.errorCode;
+        const next = temporary(error) ? nextLayoutRetry(record.retry, now, this.options.random?.() ?? Math.random(), (error as { retryAfterMs?: number }).retryAfterMs) : undefined;
+        record.retry.nextAttemptAt = next ?? record.retry.deadlineAt;
+        if (next === undefined) record.stage = "failed";
+      }
     }
     await this.persist();
   }); }
@@ -160,9 +175,21 @@ export class DesktopLayoutPublisher {
       record.errorCode = "VERIFICATION_EVIDENCE_MISSING"; await this.persist(); return;
     }
     try {
+      const adapter = this.options.adapters.get(record.pluginId);
+      const versions = await adapter?.versions(signal);
+      if (!adapter || !versions?.running || !sameIdentity(versions.running, candidate.identity) || versions.installed && !sameIdentity(versions.installed, candidate.identity)) {
+        record.errorCode = "DESKTOP_PROCESS_VERSION_STALE"; await this.persist(); return;
+      }
+      const inspection = await adapter.inspect(signal);
+      if (inspection.state !== "idle") { record.errorCode = inspection.state === "busy" ? "DESKTOP_BUSY" : "CDP_UNAVAILABLE"; await this.persist(); return; }
+      const profile = parseLayoutProfile(candidate.profileBytes, aid);
+      if (!sameIdentity(inspection.identity, candidate.identity) || canonical(profile.controls) !== canonical(inspection.controls)) {
+        record.stage = "awaiting-verification"; record.verificationId = undefined; record.candidate!.verification = undefined;
+        record.pendingIndex = undefined; record.expectedIndexRevision = undefined; record.errorCode = "CANDIDATE_CHANGED";
+        await this.persist(); return;
+      }
       const port = this.options.port?.();
       if (!port) throw fault("UPSTREAM_UNAVAILABLE", "AUN 布局端口尚未就绪");
-      const profile = parseLayoutProfile(candidate.profileBytes, aid);
       if (!record.pendingIndex) {
         const index = await this.readIndex(signal);
         const entry: LayoutIndexEntry = { identity: candidate.identity, path: "/" + candidate.identity.pluginId + "/" + candidate.identity.desktopVersion + "/r" + candidate.revision + "/layout.json", revision: candidate.revision, sha256: candidate.profileHash, size_bytes: candidate.profileBytes.byteLength, min_plugin_version: profile.min_plugin_version, status: "published", compatible_versions: [] };
@@ -177,14 +204,14 @@ export class DesktopLayoutPublisher {
       const release: LayoutRelease = { entry: record.pendingIndex.entries.find(entry => entry.sha256 === candidate.profileHash)!, profileBytes: candidate.profileBytes, index: record.pendingIndex, expectedIndexRevision: record.expectedIndexRevision!, verificationRecordId: record.verificationId };
       const timeout = AbortSignal.timeout(Math.max(1, Math.min(15_000, (record.retry?.deadlineAt ?? now + BUDGET) - now)));
       await port.publish(aid, release, AbortSignal.any([signal, timeout])); signal.throwIfAborted();
-      record.stage = "published"; record.path = release.entry.path; record.errorCode = undefined; record.retry = undefined; record.pendingIndex = undefined; record.expectedIndexRevision = undefined; record.updatedAt = this.now();
+      record.stage = "published"; record.path = release.entry.path; record.errorCode = undefined; record.retry = undefined; record.retryPhase = undefined; record.pendingIndex = undefined; record.expectedIndexRevision = undefined; record.updatedAt = this.now();
       await this.persist();
     } catch (error) {
       if (signal.aborted) throw error;
       const when = this.now(), lastCode = code(error), retry = record.retry ?? { firstFailureAt: when, deadlineAt: when + BUDGET, nextAttemptAt: when, attempts: 0, lastCode };
       retry.attempts++; retry.lastCode = lastCode;
       const next = temporary(error) ? nextLayoutRetry(retry, when, this.options.random?.() ?? Math.random(), (error as { retryAfterMs?: number }).retryAfterMs) : undefined;
-      record.retry = retry; record.errorCode = lastCode; record.updatedAt = when;
+      record.retry = retry; record.retryPhase = "publish"; record.errorCode = lastCode; record.updatedAt = when;
       if (lastCode === "PUBLISH_CONFLICT") { record.pendingIndex = undefined; record.expectedIndexRevision = undefined; }
       record.stage = next === undefined ? "failed" : "retry-wait"; retry.nextAttemptAt = next ?? retry.deadlineAt;
       await this.persist(); throw error;

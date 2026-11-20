@@ -87,3 +87,32 @@ test("安装版本和运行版本不符时等待；同版本控件变化立即�
     assert.equal(after.stage, "awaiting-verification");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("验收后发布前重新核对运行版本及控件，发生变化时不上传", async () => {
+  const root = await mkdtemp(join(rootBase!, "layout-verified-change-"));
+  try {
+    const fake = adapter(), calls: unknown[] = [];
+    const publisher = new DesktopLayoutPublisher({ stateDir: root, publisherAid: aid, enabled: true, adapters: new Map([["qwenwork", fake]]), port: () => port(undefined, calls), verifyEvidence: async () => true, sourceCommit: "a".repeat(40), now: () => 1000 });
+    await publisher.scan();
+    const candidate = await publisher.candidate((await publisher.state())[0].id);
+    await publisher.registerVerification({ candidateHash: candidate!.profileHash, identity, operations: ["chat"], sourceCommit: "a".repeat(40), peerAid: "peer.agentid.cn", peerRequestId: "req-1", resultReceivedAt: 1000 });
+    fake.inspect = async () => ({ state: "idle", identity, controls: { ...controls, input: { attributes: { "data-testid": "changed-editor" } } } });
+    await publisher.publish("qwenwork");
+    assert.equal(calls.length, 0);
+    assert.equal((await publisher.state())[0].stage, "awaiting-verification");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("采集索引限流持久退避，重启及重复扫描不重置一小时截止", async () => {
+  const root = await mkdtemp(join(rootBase!, "layout-scan-retry-"));
+  let now = 1000, reads = 0;
+  const fake = { ...port(undefined), readPublic: async () => { reads++; throw Object.assign(new Error("限流"), { code: "RATE_LIMITED" }); } };
+  const options = { stateDir: root, publisherAid: aid, enabled: true, adapters: new Map([["qwenwork", adapter()]]), port: () => fake, now: () => now, random: () => 0.5 };
+  try {
+    const publisher = new DesktopLayoutPublisher(options); await publisher.scan();
+    const before = (await publisher.state())[0]; assert.equal(before.retry?.deadlineAt, 3_601_000);
+    const restarted = new DesktopLayoutPublisher(options); await restarted.scan(); assert.equal(reads, 1);
+    now = before.retry!.deadlineAt; await restarted.scan();
+    assert.equal((await restarted.state())[0].stage, "failed"); assert.equal(reads, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
