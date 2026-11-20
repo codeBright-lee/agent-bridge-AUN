@@ -54,10 +54,10 @@
 
 ## 任务 5：`.246` 真机闭环
 
-- [ ] 使用 `~/.ssh/id_ed25519_19216831_246_restore_20261023` 只读记录 Codex 版本、CMD PID、app-server PID、socket、CODEX_HOME 和当前加载 thread。
-- [ ] 以已提交候选部署插件，不重启 daemon 或 Codex。用真实 `devproj.agentid.cn` 向该插件发送唯一测试文本。
-- [ ] 同时核对：原 CMD 中出现该输入；原 Codex 进程生成回复；同一 AUN 话题收到相同正文；插件没有启动新的 Codex 进程。
-- [ ] 保存 `docs/verification/2026-11-20-codex-tunnel-246.md`，逐项记录 PID、thread ID、请求号、回包和失败阶段。任何一项不通过都停止发布 npm。
+- [x] 使用 `~/.ssh/id_ed25519_19216831_246_restore_20261023` 只读记录 Codex 版本、CMD PID、app-server PID、socket、CODEX_HOME 和当前加载 thread。
+- [x] 以已提交候选部署插件，不重启 daemon 或 Codex。用真实 `devproj.agentid.cn` 向该插件发送唯一测试文本。
+- [x] 同时核对：原 CMD 中出现该输入；原 Codex 进程生成回复；同一 AUN 话题收到相同正文；插件没有启动新的 Codex 进程。
+- [x] 保存 `docs/verification/2026-11-20-codex-tunnel-246.md`，逐项记录 PID、thread ID、请求号、回包和失败阶段。任何一项不通过都停止发布 npm。
 
 ## 2026-11-20 已取得的只读证据
 
@@ -65,6 +65,10 @@
 - 通过控制 socket 完成真实 WebSocket 握手、initialize、thread/loaded/list 和 thread/read；当前两个加载线程，必须精确配置。
 - 在用户会话通过只读控制台采样确认“Respond to greeting”，对应线程 `01a1f86c-a48a-7443-a9bd-1004963f7952`。未投递测试输入。
 - 专项回归已复现旧草稿错误：首轮被拒绝、无目标仍投递、未校验握手和缺少最终正文。修复后 11 项通过。Windows 直接传输和真实 AUN 往返仍须验收，不能据此声明完成。
+
+## 2026-11-20 真机验收结果
+
+- `.246` 真机及同会话重载后的往返、PID 与回包证据见 `docs/verification/2026-11-20-codex-tunnel-246.md`。候选包仅为本地测试版本，不代表已发布 npm。
 
 ## 本地候选验证
 
