@@ -19,6 +19,7 @@ async function main() {
   assert.match(build.commit, /^[a-f0-9]{40}$/);
   assert.equal(build.dirty, false, '必须从已提交且干净的源码构建');
   const { parseLayoutProfile, sha256 } = require(path.join(root, 'dist/src-ts/desktop-layouts/profile.js'));
+  const { builtinLayoutCandidates } = require(path.join(root, 'dist/src-ts/desktop-layouts/builtin.js'));
   const definitions = {
     qwenwork: ['QwenCdpClient', 9228], workbuddy: ['WorkbuddyCdpClient', 9229],
     doubao: ['DoubaoCdpClient', 9227], dsh: ['DshCdpClient', 9226],
@@ -29,7 +30,15 @@ async function main() {
   await fs.mkdir(output, { recursive: true });
   const result = { hostname: os.hostname(), version: metadata.version, sourceCommit: build.commit, startedAt: new Date().toISOString(), mode: '只读采集，未验证 Peer 通信或公开 FS 发布', plugins: [] };
   for (const id of selected) {
-    const [name, port] = definitions[id], Client = require(path.join(root, `dist/src-ts/plugins/${id}/cdp-client.js`))[name];
+    const [name, fallbackPort] = definitions[id], Client = require(path.join(root, `dist/src-ts/plugins/${id}/cdp-client.js`))[name];
+    let port = fallbackPort;
+    try {
+      const response = await fetch(`${args['control-url'] || 'http://127.0.0.1:26107'}/api/plugins/${id}/health`, { signal: AbortSignal.timeout(3000) });
+      if (response.ok) {
+        const health = await response.json(), actual = health.details?.cdpPort ?? health.details?.port;
+        if (Number.isSafeInteger(actual) && actual > 0 && actual <= 65535) port = actual;
+      }
+    } catch { /* 独立验收环境没有原后台时使用插件默认端口。 */ }
     const client = new Client({ port, timeoutMs: 5000, connectionTimeoutMs: 5000 });
     const record = { pluginId: id, port, ok: false };
     try {
@@ -37,6 +46,10 @@ async function main() {
       record.identity = await client.desktopIdentity();
       assert.ok(record.identity, '无法确认运行版本');
       const controls = await client.captureLayout(AbortSignal.timeout(15000));
+      if (!controls) {
+        const candidate = builtinLayoutCandidates(record.identity)[0];
+        if (candidate) record.probe = await client.probeLayout(candidate.profile, 'chat', AbortSignal.timeout(15000));
+      }
       assert.ok(controls, '当前页面不满足空闲采集及原生身份检查');
       const bytes = Buffer.from(JSON.stringify({ schema: 'agent-bridge.desktop-layout.v1', publisher_aid: 'local.agentid.cn', identity: record.identity, revision: 1, min_plugin_version: '0.0.0', controls }));
       const profile = parseLayoutProfile(bytes, 'local.agentid.cn');
