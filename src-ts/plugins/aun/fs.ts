@@ -119,7 +119,7 @@ export interface AunFsResult {
 }
 
 export class AunFsError extends Error {
-  constructor(readonly code: string, message: string, readonly sdkCode?: string | number) {
+  constructor(readonly code: string, message: string, readonly sdkCode?: string | number, readonly httpStatus?: number, readonly retryAfterMs?: number) {
     super(message);
     this.name = "AunFsError";
   }
@@ -267,12 +267,26 @@ async function callPersonal(client: AunFsClient, method: keyof AunFsStorage, par
   return Reflect.apply(fn, storage, [...args, options(parsed, extra)]);
 }
 
-async function readAnonymous(aid: string, path: string, maxBytes: number): Promise<Uint8Array> {
+function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
+}
+
+async function readAnonymous(aid: string, path: string, maxBytes: number, signal?: AbortSignal, layoutOnly = false): Promise<Uint8Array> {
+  const parsed = parseAunFsPath(`${aid}:${path}`);
+  const profilePath = /^\/bridge\/desktop-layouts\/v1\/(qwenwork|workbuddy|doubao|dsh|zcode|chatgpt)\/[A-Za-z0-9][A-Za-z0-9._+-]*\/r[1-9][0-9]*\/layout\.json$/;
+  if (layoutOnly && path !== "/bridge/desktop-layouts/v1/index.json" && !profilePath.test(path)) throw new AunFsError("INVALID_PATH", "公开布局读取路径不在固定目录内");
+  const maxAllowed = layoutOnly ? 128 * 1024 : MAX_TEXT_BYTES;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > maxAllowed) throw new AunFsError("INVALID_REQUEST", layoutOnly ? "公开布局读取大小无效" : "公开 FS 读取大小无效");
   let url = new URL(`https://${aid}`);
-  url.pathname = path.split("/").map(segment => encodeURIComponent(segment)).join("/");
-  const signal = AbortSignal.timeout(15_000);
+  url.pathname = parsed.path.split("/").map(segment => encodeURIComponent(segment)).join("/");
+  const timeout = AbortSignal.timeout(15_000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   for (let redirects = 0; ; redirects++) {
-    const response = await fetch(url.href, { redirect: "manual", credentials: "omit", cache: "no-store", signal });
+    const response = await fetch(url.href, { redirect: "manual", credentials: "omit", cache: "no-store", signal: requestSignal });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
       await response.body?.cancel();
@@ -287,7 +301,12 @@ async function readAnonymous(aid: string, path: string, maxBytes: number): Promi
       url = next;
       continue;
     }
-    if (response.status !== 200 || !response.body) { await response.body?.cancel(); throw new AunFsError(response.status === 404 ? "NOT_FOUND" : "ACCESS_DENIED", `公开 FS 读取失败：HTTP ${response.status}`); }
+    if (response.status !== 200 || !response.body) {
+      const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+      await response.body?.cancel();
+      const code = response.status === 404 ? "NOT_FOUND" : response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "UPSTREAM_UNAVAILABLE" : "ACCESS_DENIED";
+      throw new AunFsError(code, `公开 FS 读取失败：HTTP ${response.status}`, undefined, response.status, retryAfterMs);
+    }
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -302,6 +321,10 @@ async function readAnonymous(aid: string, path: string, maxBytes: number): Promi
     } finally { await reader.cancel(); }
     return new Uint8Array(Buffer.concat(chunks));
   }
+}
+
+export async function readPublicAunFsBytes(aid: string, path: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
+  return readAnonymous(aid, path, maxBytes, signal, true);
 }
 
 async function executeAunFsRequest(client: AunFsClient, context: AunFsContext, request: AunFsRequest): Promise<AunFsResult> {

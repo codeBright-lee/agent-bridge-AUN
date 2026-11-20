@@ -8,13 +8,13 @@
     },
     "allowedPeers": {
       "type": "array",
-      "minItems": 1,
       "uniqueItems": true,
+      "default": [],
       "items": {
         "type": "string",
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,255}$"
       },
-      "description": "允许访问的具体 Peer AID，不能为空或通配符"
+      "description": "额外允许访问的具体 AUN AID；同一 Owner 名下的来源默认允许，缺省或空数组不是向所有来源开放"
     },
     "allowedAgents": {
       "type": "array",
@@ -37,7 +37,6 @@
     }
   },
   "required": [
-    "allowedPeers",
     "allowedAgents"
   ],
   "additionalProperties": false

@@ -73,12 +73,14 @@ test("管理员执行前核验来源及桌面目标，不改绑自身或重试�
   assert.match((await handle("/abaid create new.agentid.cn")).text, /先查询/);
   assert.equal(created, 1);
   for (const task of ["/abcall codex-cli 任务", "/abcall hermes 任务", "/abaid bind manager.agentid.cn workbuddy --replace", "/abaid bind target.agentid.cn personal-assistant"]) assert.match((await handle(task)).text, /拒绝|不可调用|不支持|自身/);
-  management.getCaller = async () => ({ channel: "aun", peerId: "other.agentid.cn" });
+  management.getCaller = async () => ({ channel: "feishu", peerId: "other.agentid.cn" } as any);
   assert.match((await handle("/ablist")).text, /授权/);
-  for (const peers of [[], ["*"]]) {
+  for (const peers of [undefined, []]) {
     await plugin.activate({ config: { ...config, allowedPeers: peers } });
-    assert.notEqual((await plugin.health()).status, "ready");
+    assert.equal((await plugin.health()).status, "ready");
   }
+  await plugin.activate({ config: { ...config, allowedPeers: ["*"] } });
+  assert.equal((await plugin.health()).status, "degraded");
 });
 
 test("管理员会话查询仅接受无模型白名单语法", async () => {

@@ -6,7 +6,7 @@ import { bridgeCatalog, checkDesktop, requireImage, TASK_ABILITY_PATHS } from ".
 import { AID_PATTERN } from "../../aid-pattern";
 
 export const managerManifest = {
-  id: "manager", version: "1.0.5", displayName: "桌面 Agent 管理员", type: "agent" as const,
+  id: "manager", version: "1.0.6-test.20261120.1", displayName: "桌面 Agent 管理员", type: "agent" as const,
   entry: "dist/src-ts/plugins/manager/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "management", "health"], configSchema: "config.schema.json",
 };
@@ -38,8 +38,8 @@ export class ManagerPlugin {
     this.context = context;
     const peers = context.config.allowedPeers;
     const agents = context.config.allowedAgents;
-    this.failure = !Array.isArray(peers) || !peers.length || !peers.every(peer => typeof peer === "string" && aidPattern.test(peer))
-      ? "请配置具体 allowedPeers，不能留空或使用通配符"
+    this.failure = peers !== undefined && (!Array.isArray(peers) || !peers.every(peer => typeof peer === "string" && aidPattern.test(peer)))
+      ? "allowedPeers 只能配置具体 AUN AID，空数组表示没有额外来源"
       : !Array.isArray(agents) || !agents.every(id => typeof id === "string" && isDesktopAgent(id)) ? "allowedAgents 只允许本机桌面 ID" : "";
   }
   async deactivate(): Promise<void> { this.context = undefined; this.failure = "插件已停止"; }
@@ -58,7 +58,7 @@ export class ManagerPlugin {
     const usage = () => help("不支持该命令或参数。请按以下格式和示例发送消息。");
     try {
       const caller = await management.getCaller();
-      if (caller.channel !== "aun" || !(this.context?.config.allowedPeers as string[]).includes(caller.peerId)) return { text: "当前来源未获授权。" };
+      if (caller.channel !== "aun") return { text: "当前来源未获授权。" };
       const text = request.task.trim();
       // 旧宿主的双参数接口同时缺少附件透传和限定范围查询，不能静默忽略这些限制。
       if (management.callAgent.length < 3 && (request.attachments?.length || text.startsWith("/absessions "))) {

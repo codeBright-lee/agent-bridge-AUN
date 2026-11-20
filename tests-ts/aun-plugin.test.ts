@@ -1547,7 +1547,7 @@ test("AUN 创建 AID 后将其加入 Owner 名录并保留已有联系人", asyn
     assert.deepEqual(writes[0].options, { owner: ownerAid, bucket: "default", contentType: "application/json", overwrite: true, expectedVersion: 7 });
     const saved = JSON.parse(writes[0].text);
     assert.deepEqual(saved.entries.map((entry: any) => entry.aid), ["existing.agentid.cn", "new-agent.agentid.cn"]);
-    assert.deepEqual(saved.entries[1], { aid: "new-agent.agentid.cn", name: "new-agent.agentid.cn", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true });
+    assert.deepEqual(saved.entries[1], { aid: "new-agent.agentid.cn", name: "new-agent.agentid.cn", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, ownership_status: "owned", type: "agent", allow_pa_use: true });
     assert.equal(saved.total, 2);
     assert.equal(saved.content_digest, directoryTestDigest(saved));
     await plugin.deactivate("stop");
@@ -1597,7 +1597,7 @@ test("Owner 名录缺失时按 0 版本创建符合协议的 contacts.json", asy
   assert.equal(saved?.schema_version, 2);
   assert.equal(saved?.scope, "contacts");
   assert.equal(saved?.owner.aid, ownerAid);
-  assert.deepEqual(saved?.entries[0], { aid: "new-agent.agentid.cn", name: "new-agent.agentid.cn", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true });
+  assert.deepEqual(saved?.entries[0], { aid: "new-agent.agentid.cn", name: "new-agent.agentid.cn", remark: "", agent_md_signed_at: null, owner_aid: ownerAid, ownership_status: "owned", type: "agent", allow_pa_use: true });
   assert.equal(saved?.content_digest, directoryTestDigest(saved!));
 });
 

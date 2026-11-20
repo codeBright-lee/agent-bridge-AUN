@@ -33,6 +33,7 @@
     "@agentunion/fastaun": "0.5.31",
     "ajv": "^8.20.0",
     "qrcode": "^1.5.4",
+    "semver": "^7.8.5",
     "yaml": "2.9.1"
   }
 }

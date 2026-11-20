@@ -3,6 +3,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
 import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
+import type { AunDesktopLayoutsPort } from "./plugins/aun/desktop-layouts";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import type { DesktopRuntime } from "./plugins/desktop-runtime";
 
@@ -138,6 +139,8 @@ export interface Plugin {
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
   readonly aunManagement?: AunManagement;
+  /** 宿主管理入口专用：核验 AUN AID 的新鲜 Owner 共识；无法确认时返回空字符串。 */
+  readonly resolveAunOwner?: (aid: string, viaAid?: string) => Promise<string>;
   readonly readAunFile?: AunFsReader;
   /** 供宿主绑定认证调用身份后使用，不直接注入其他插件上下文。 */
   readonly uploadAbilityAttachments?: (providerAid: string, callerAid: string, items: readonly AgentAttachment[]) => Promise<Array<Record<string, unknown>>>;
@@ -152,6 +155,8 @@ export interface Plugin {
   /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;
   readonly sessionHistory?: SessionHistoryProvider;
+  /** 宿主专用：读取 AUN 公开布局并执行经授权操作，不注入普通插件上下文。 */
+  readonly aunDesktopLayouts?: AunDesktopLayoutsPort;
   activate(context: PluginContext): Promise<void>;
   deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void>;
   health(): Promise<PluginHealth>;

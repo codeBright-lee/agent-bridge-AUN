@@ -30,6 +30,8 @@ interface MenuPort {
   target(aid: string): string | undefined;
   baseagent(aid: string): string | undefined;
   owner(aid: string): Promise<string>;
+  /** 仅管理桥接使用新鲜共识确认内部联系人，不依赖名录条目建立权限。 */
+  internalPeerOwner?(aid: string, peer: string): Promise<string>;
   directory(aid: string, ownerAid: string): Promise<Record<string, any>>;
   send(aid: string, params: Record<string, unknown>): Promise<unknown>;
   allowFrom(): string | undefined;
@@ -450,10 +452,13 @@ export class AunMenu {
       let directory: Record<string, any> | undefined;
       try { directory = await this.port.directory(aid, ownerAid); }
       catch { /* 名录不可读时，仍尊重 Owner 已保存的显式允许名单。 */ }
+      if (directory?.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer)) return false;
+      const internal = (saved.policy.allowInternalContacts || saved.policy.allowAllContacts)
+        && !!ownerAid && await this.port.internalPeerOwner?.(aid, peer) === ownerAid;
       if (this.records[aid] !== saved || this.port.target(aid) !== target) return false;
       if (await this.port.owner(aid) !== ownerAid || this.records[aid] !== saved || this.port.target(aid) !== target) return false;
+      if (internal) return true;
       if (!directory) return peer === ownerAid || saved.policy.allowedAids.includes(peer);
-      if (directory.blocked_aids.some((entry: Record<string, unknown>) => entry.target_type === "aid" && entry.target_id === peer)) return false;
       if (peer === ownerAid || peer === directory.personal_assistant?.aid) return true;
       if (saved.policy.allowAllContacts || saved.policy.allowedAids.includes(peer)) return true;
       const contact = directory.entries.find((entry: Record<string, unknown>) => entry.aid === peer);

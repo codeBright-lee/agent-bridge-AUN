@@ -15,14 +15,15 @@ async function managerHostFixture(t: TestContext) {
   global.managerHostAbilityReads = {};
   global.managerHostAbility = createTaskAbility(async () => { throw Error("列目录不得执行任务"); });
   global.managerHostBindings = { "hermes.agentid.cn": "hermes", "doubao.agentid.cn": "doubao", "qwenwork.agentid.cn": "qwenwork" };
+  global.managerHostOwners = { "owner.agentid.cn": "owner.agentid.cn", "manager.agentid.cn": "owner.agentid.cn", "internal.agentid.cn": "owner.agentid.cn", "visitor.agentid.cn": "visitor.agentid.cn", "second.agentid.cn": "second-owner.agentid.cn" };
   t.after(async () => {
     for (const id of ["aun", "feishu", "manager", "hermes", "doubao", "codex-cli"]) await manager.stop(id).catch(() => {});
     await manager.logs.flush();
     await rm(root, { recursive: true, force: true });
-    for (const key of ["managerHostIngress", "managerHostCalls", "managerHostAbilityReads", "managerHostAbility", "managerHostBindings", "managerHostHealthError", "managerHostHealthStatus"]) delete global[key];
+    for (const key of ["managerHostIngress", "managerHostCalls", "managerHostAbilityReads", "managerHostAbility", "managerHostBindings", "managerHostOwners", "managerHostHealthError", "managerHostHealthStatus"]) delete global[key];
   });
   const fixtures = [
-    ...["aun", "feishu"].map(id => [id, "channel", ["channel"], `module.exports={manifest:require('./plugin.json'),activate:async c=>{globalThis.managerHostIngress[${JSON.stringify(id)}]=c.ingress},deactivate:async()=>{},health:async()=>{if(globalThis.managerHostHealthError)throw Error('管理身份读取失败');return {status:globalThis.managerHostHealthStatus||'ready',details:{bindings:globalThis.managerHostBindings}}}};`] as const),
+    ...["aun", "feishu"].map(id => [id, "channel", ["channel"], `module.exports={manifest:require('./plugin.json'),resolveAunOwner:async aid=>globalThis.managerHostOwners[aid]||'',activate:async c=>{globalThis.managerHostIngress[${JSON.stringify(id)}]=c.ingress},deactivate:async()=>{},health:async()=>{if(globalThis.managerHostHealthError)throw Error('管理身份读取失败');return {status:globalThis.managerHostHealthStatus||'ready',details:{bindings:globalThis.managerHostBindings}}}};`] as const),
     ["manager", "agent", ["chat", "management"], `module.exports={manifest:require('./plugin.json'),activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async r=>{globalThis.managerHostCalls++;return {text:r.management?JSON.stringify(await r.management.listAgents()):'未签发管理能力'}}};`] as const,
     ...["hermes", "doubao", "qwenwork", "codex-cli"].map(id => [id, "agent", ["chat"], `module.exports={manifest:require('./plugin.json'),get abilities(){const id=${JSON.stringify(id)};globalThis.managerHostAbilityReads[id]=(globalThis.managerHostAbilityReads[id]||0)+1;return [globalThis.managerHostAbility]},activate:async()=>{},deactivate:async()=>{},health:async()=>({status:'ready'}),handle:async()=>({text:'桌面响应'})};`] as const),
   ];
@@ -46,7 +47,7 @@ async function managerHostFixture(t: TestContext) {
 }
 
 // 只验证普通授权行为，不构造攻击性输入。
-test("管理员宿主提前拒绝未授权消息且不留会话；空或通配名单仅验证宿主兼容", async t => {
+test("管理员宿主按同 Owner 默认准入并拒绝未授权消息，不留失败会话", async t => {
   const { root, manager, global, config, send } = await managerHostFixture(t);
   for (const extra of [
     { peerId: "visitor.agentid.cn" },
@@ -75,12 +76,31 @@ test("管理员宿主提前拒绝未授权消息且不留会话；空或通配�
   }
   await send({ peerId: "second.agentid.cn", recipientId: "new-manager.agentid.cn" });
   assert.equal(global.managerHostCalls, 2);
-  // 空列表和通配符只验证宿主既有兼容，真实 ManagerPlugin 仍拒绝这两种配置。
-  for (const allowedPeers of [[], ["*"]]) {
-    await manager.saveConfig("manager", { ...config, allowedPeers });
-    await send({ peerId: "visitor.agentid.cn" });
-  }
-  assert.equal(global.managerHostCalls, 4, "宿主保留空列表和通配符的既有开放策略");
+  await manager.saveConfig("manager", { ...config, allowedPeers: [] });
+  await send();
+  assert.equal(global.managerHostCalls, 3, "同 Owner 来源无需写入额外名单");
+  delete global.managerHostOwners["manager.agentid.cn"];
+  assert.match((await send()).join("\n"), /无权|授权/);
+  assert.equal(global.managerHostCalls, 3, "管理身份归属未知时不沿用旧共识");
+  global.managerHostOwners["manager.agentid.cn"] = "owner.agentid.cn";
+  assert.match((await send({ peerId: "visitor.agentid.cn" })).join("\n"), /无权|授权/);
+  assert.equal(global.managerHostCalls, 3, "空数组不向其他 Owner 开放");
+  await manager.saveConfig("manager", { ...config, allowedPeers: ["second.agentid.cn"] });
+  await send({ peerId: "second.agentid.cn" });
+  assert.equal(global.managerHostCalls, 4, "allowedPeers 仍允许额外来源");
+  await manager.saveConfig("manager", { ...config, allowedPeers: ["*"] });
+  assert.match((await send({ peerId: "second.agentid.cn" })).join("\n"), /无权|授权|配置无效/);
+  assert.equal(global.managerHostCalls, 4, "通配符配置拒绝放行");
+});
+
+test("同 Owner 的其他 Agent 无需额外名单，归属变更后立即拒绝", async t => {
+  const { manager, global, config, send } = await managerHostFixture(t);
+  await manager.saveConfig("manager", { ...config, allowedPeers: [] });
+  await send({ peerId: "internal.agentid.cn" });
+  assert.equal(global.managerHostCalls, 1);
+  global.managerHostOwners["internal.agentid.cn"] = "other-owner.agentid.cn";
+  assert.match((await send({ peerId: "internal.agentid.cn" })).join("\n"), /无权|授权/);
+  assert.equal(global.managerHostCalls, 1);
 });
 
 test("管理员缺省 AID 时只读校验 AUN 唯一管理绑定，显式 AID 不扩大范围", async t => {
