@@ -1,6 +1,13 @@
 import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import ts from "typescript";
+import { execFileSync } from "node:child_process";
+
+let buildSource = { commit: "unknown", dirty: true };
+try {
+  buildSource = { commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), dirty: Boolean(execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { encoding: "utf8" }).trim()) };
+} catch { /* 源码快照缺少 Git 元数据时保留未验证状态。 */ }
+await writeFile("dist/src-ts/build-source.json", JSON.stringify(buildSource));
 
 const source = "src-ts/plugins/abweb/public/app.ts";
 const target = "src-ts/plugins/abweb/public/app.js";

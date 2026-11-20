@@ -52,6 +52,59 @@
     let loading = false;
     const installingPackages = new Set();
     let assistantOriginal = {};
+    let layoutState;
+    let layoutDirty = false;
+    const layoutForm = node("#desktop-layout-form");
+    const layoutNames = { "waiting-idle": "等待桌面空闲", "awaiting-verification": "等待真实会话验收", verified: "已验收，等待上传", uploading: "正在上传", "retry-wait": "等待重试", published: "已公开发布", failed: "失败", pending: "待发送", accepted: "已提交投递", delivered: "已送达", unknown: "结果未知，查询原请求", cancelled: "已取消" };
+    function renderLayouts(state) {
+        layoutState = state;
+        if (!layoutDirty) {
+            node("#layout-publisher").value = state.config.layoutPublisherAid ?? "";
+            node("#layout-owner").value = state.config.layoutOwnerAid ?? "";
+            node("#layout-publisher-enabled").checked = state.config.publisherEnabled === true;
+        }
+        node("#layout-status").textContent = state.config.publisherEnabled ? "发布模式：保存 AID 不代表获得写入授权；以实际上传结果为准。" : "读取模式：不采集桌面、不上传布局。";
+        const panel = node("#layout-records");
+        panel.replaceChildren();
+        const line = (text) => { const p = document.createElement("p"); p.textContent = text; panel.append(p); return p; };
+        for (const item of state.versions ?? [])
+            line(`${item.pluginId} 桌面程序：安装 ${item.versions.installed?.desktopVersion ?? "未知"}，运行 ${item.versions.running?.desktopVersion ?? "未连接"}`);
+        for (const item of state.statuses ?? [])
+            line(`${item.pluginId}：${item.diagnostic.kind}；${item.diagnostic.errorCode}；最近检查 ${new Date(item.updatedAt).toLocaleString()}`);
+        for (const item of state.publications ?? []) {
+            line(`${item.pluginId} ${item.identity.desktopVersion}：${layoutNames[item.stage] ?? item.stage}${item.errorCode ? `（${item.errorCode}）` : ""}${item.retry ? `；下次重试 ${new Date(item.retry.nextAttemptAt).toLocaleString()}，截止 ${new Date(item.retry.deadlineAt).toLocaleString()}` : ""}`);
+            if (item.stage === "awaiting-verification") {
+                panel.append(button("准备真实会话验收", "准备候选验收", async () => {
+                    const peerAid = prompt("指定用于本次验收的 Peer AID；随后请从该 Peer 发起真实桌面会话。");
+                    if (!peerAid)
+                        return;
+                    await request(`/api/desktop-layouts/candidates/${encodeURIComponent(item.id)}/prepare`, "POST", { peerAid: peerAid.trim() });
+                    showResult("已准备候选验收", "仅指定 Peer 的真实请求使用该候选。完成会话并收到回复后，再登记验收结果。", false);
+                }));
+                panel.append(button("登记验收结果", "登记候选验收", async () => {
+                    const candidate = await request(`/api/desktop-layouts/candidates/${encodeURIComponent(item.id)}`);
+                    const evidence = candidate.evidence?.at(-1);
+                    if (!evidence)
+                        throw new Error("尚无该候选的真实执行及回复证据，请先完成验收会话。");
+                    const result = await request(`/api/desktop-layouts/candidates/${encodeURIComponent(item.id)}/verification`, "POST", evidence);
+                    showResult("验收已登记", `验收记录：${result.verificationRecordId}。后台将在检查授权、ACL 和公开回读后更新索引。`, false);
+                }));
+            }
+        }
+        for (const item of state.notifications ?? [])
+            line(`维护通知 ${item.diagnostic.identity.pluginId} ${item.diagnostic.identity.desktopVersion}：${layoutNames[item.status] ?? item.status}${item.errorCode ? `（${item.errorCode}）` : ""}`);
+    }
+    layoutForm.oninput = () => { layoutDirty = true; };
+    layoutForm.onsubmit = event => {
+        event.preventDefault();
+        void request("/api/desktop-layouts/config", "PATCH", { _expectedRevision: layoutState?.revision, _changes: {
+                layoutPublisherAid: node("#layout-publisher").value.trim() || null,
+                layoutOwnerAid: node("#layout-owner").value.trim() || null,
+                publisherEnabled: node("#layout-publisher-enabled").checked,
+            } }).then(() => { layoutDirty = false; showResult("布局设置已保存", "设置已生效。", false); return load(false); }).catch(cause => showResult("布局设置未保存", String(cause), true));
+    };
+    node("#layout-reset").onclick = () => { layoutDirty = false; if (layoutState)
+        renderLayouts(layoutState); };
     function error(message) { errorNode.textContent = message; errorNode.hidden = !message; }
     function showResult(title, message, failed) {
         node("#operation-result-title").textContent = title;
@@ -159,12 +212,14 @@
         loading = true;
         try {
             error("");
-            const [health, plugins, messages, versions, policy, sessions, trust] = await Promise.all([
-                request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"), request("/api/plugin-trust"),
+            const [health, plugins, messages, versions, policy, sessions, trust, layouts] = await Promise.all([
+                request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"), request("/api/plugin-trust"), request("/api/desktop-layouts").catch(() => undefined),
             ]);
             policyNode.value = policy.mode;
             policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
             renderVersions(versions);
+            if (layouts)
+                renderLayouts(layouts);
             pluginVersions = Object.fromEntries((versions.plugins ?? []).map((plugin) => [plugin.id, plugin.versionStatus]));
             node("#health").textContent = `服务运行中 · ${health.plugins} 个插件`;
             node("#access-panel").hidden = Boolean(authToken) && !loginRequested;

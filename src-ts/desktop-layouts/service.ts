@@ -11,7 +11,16 @@ import {
   type LayoutProbe,
   type LayoutProfile,
   type LayoutRetry,
+  type LayoutRelease,
+  type LayoutVerification,
 } from "./profile";
+import { DesktopLayoutPublisher, type LayoutPublishRecord } from "./publisher";
+import { LayoutEvidenceLedger } from "./evidence";
+import { LayoutNotifications } from "./notifications";
+import type { ChannelMessage } from "../channel";
+import { sha256 } from "./profile";
+import { classifyLayoutVersion, compareDesktopVersion } from "./profile";
+import semver from "semver";
 import {
   DesktopLayoutSynchronizer,
   type CachedLayoutCandidate,
@@ -26,17 +35,28 @@ export interface DesktopLayoutConfig {
   publisherEnabled: boolean;
 }
 
+/** 仅注入 AUN 宿主连接，桌面插件无法签发发布授权。 */
+export interface DesktopLayoutPublicationHost {
+  authorize(publisherAid: string, release: LayoutRelease): Promise<() => Promise<void>>;
+  notification(requestId: string): Promise<{ request: import("../plugins/aun/desktop-layouts").LayoutNotificationRequest; guard(): Promise<void> }>;
+  receiveDiagnostic(diagnostic: LayoutDiagnostic): Promise<void>;
+}
+
 export interface DesktopLayoutResolution {
   status: LayoutSyncResult["status"] | "disabled";
   candidates: CachedLayoutCandidate[];
   indexRevision?: number;
   retry?: LayoutRetry;
   errorCode?: string;
+  latestVerifiedVersion?: string;
+  guidance?: "upgrade-required" | "adaptation-pending" | "unconfirmed" | "sync-pending";
+  newVersion?: boolean;
 }
 
 export interface DesktopLayoutsContext {
   resolve(identity: LayoutIdentity, signal?: AbortSignal): Promise<DesktopLayoutResolution>;
   report(diagnostic: LayoutDiagnostic, signal?: AbortSignal): Promise<void>;
+  applied?(identity: LayoutIdentity, hash: string, operation: LayoutOperation): Promise<void>;
 }
 
 export interface DesktopLayoutVersions {
@@ -129,12 +149,44 @@ export class DesktopLayoutService {
   private closed = false;
   private ticking?: Promise<void>;
   private readonly versions = new Map<string, DesktopLayoutVersions>();
+  private publisher?: DesktopLayoutPublisher;
+  private readonly evidence: LayoutEvidenceLedger;
+  readonly notifications: LayoutNotifications;
+  private readonly verificationTargets = new Map<string, { candidateId: string; peerAid: string }>();
+  private readonly maintenance = new Map<string, LayoutDiagnostic>();
 
   constructor(private readonly options: {
     stateDir: string;
     port?: () => AunDesktopLayoutsPort | undefined;
     now?: () => number;
-  }) {}
+    sourceCommit?: string;
+    pluginVersion?: (pluginId: string) => string | undefined;
+    verifyEvidence?: (verification: LayoutVerification) => Promise<boolean>;
+  }) {
+    this.evidence = new LayoutEvidenceLedger(options.stateDir, options.now);
+    this.notifications = new LayoutNotifications({ stateDir: options.stateDir, owner: async () => (await this.loadConfig()).layoutOwnerAid, port: () => options.port?.(), now: options.now });
+  }
+
+  runPeerExecution<T>(message: ChannelMessage, work: () => Promise<T>): Promise<T> {
+    const input = message.channel === "aun" && message.agentPlugin && isValidAid(message.peerId) && message.messageId
+      ? { pluginId: message.agentPlugin, peerAid: message.peerId, peerRequestId: message.messageId } : undefined;
+    return this.evidence.run(input, work);
+  }
+
+  async prepareVerification(id: string, peerAid: string): Promise<void> {
+    const config = await this.loadConfig(), publisher = await this.getPublisher(), candidate = await publisher.candidate(id);
+    if (!config.publisherEnabled) throw Object.assign(new Error("仅发布模式允许候选验收"), { statusCode: 409 });
+    if (!candidate) throw Object.assign(new Error("布局候选不存在"), { statusCode: 404 });
+    if (!isValidAid(peerAid)) throw Object.assign(new Error("验收 Peer AID 无效"), { statusCode: 400 });
+    if (!/^[a-f0-9]{40}$/.test(candidate.sourceCommit)) throw Object.assign(new Error("请使用已提交源码构建的候选进行验收"), { statusCode: 409 });
+    this.verificationTargets.set(candidate.identity.pluginId, { candidateId: id, peerAid });
+  }
+
+  async candidateState(id: string): Promise<Record<string, unknown>> {
+    const candidate = await (await this.getPublisher()).candidate(id);
+    if (!candidate) throw Object.assign(new Error("布局候选不存在"), { statusCode: 404 });
+    return { ...candidate, profileBytes: undefined, profile: JSON.parse(new TextDecoder().decode(candidate.profileBytes)), evidence: await this.evidence.list(candidate.profileHash) };
+  }
 
   async getConfig(): Promise<DesktopLayoutConfig> {
     const value = await this.loadConfig();
@@ -173,6 +225,49 @@ export class DesktopLayoutService {
     return { statuses: this.snapshot(), versions: this.versionSnapshot() };
   }
 
+  async publisherState(): Promise<LayoutPublishRecord[]> { return (await this.getPublisher()).state(); }
+
+  async registerVerification(id: string, verification: LayoutVerification): Promise<string> {
+    const publisher = await this.getPublisher();
+    const candidate = await publisher.candidate(id);
+    if (!candidate) throw Object.assign(new Error("布局候选不存在"), { statusCode: 404 });
+    if (!verification || candidate.profileHash !== verification.candidateHash) throw Object.assign(new Error("布局候选已更新或缺少验收记录"), { statusCode: 409 });
+    return publisher.registerVerification(verification);
+  }
+
+  maintenanceState(): LayoutDiagnostic[] { return structuredClone([...this.maintenance.values()]); }
+
+  readonly publicationHost: DesktopLayoutPublicationHost = { receiveDiagnostic: async diagnostic => {
+    if (this.closed || !(await this.loadConfig()).publisherEnabled) return;
+    const checked = validateDiagnostic(diagnostic, diagnostic?.identity?.pluginId);
+    const key = JSON.stringify(checked.identity);
+    if (this.maintenance.size < 128 || this.maintenance.has(key)) this.maintenance.set(key, checked);
+  }, notification: async requestId => {
+    const record = await this.notifications.authorize(requestId);
+    const request = { requestId: record.requestId, ownerAid: record.ownerAid, diagnostic: record.diagnostic };
+    return { request, guard: async () => {
+      if (this.closed || JSON.stringify((await this.notifications.authorize(requestId)).diagnostic) !== JSON.stringify(request.diagnostic)) throw new Error("布局通知授权已失效");
+    } };
+  }, authorize: async (aid, release) => {
+    const publisher = this.publisher;
+    const guard = async () => {
+      if (!publisher || this.publisher !== publisher || !await publisher.authorize(release, aid)) throw new Error("布局发布授权已失效");
+    };
+    await guard(); return guard;
+  } };
+
+  private async getPublisher(): Promise<DesktopLayoutPublisher> {
+    const config = await this.loadConfig();
+    if (!this.publisher) this.publisher = new DesktopLayoutPublisher({
+      stateDir: this.options.stateDir, publisherAid: config.layoutPublisherAid, enabled: config.publisherEnabled,
+      adapters: new Map([...this.bindings].flatMap(([id, binding]) => binding.active && binding.adapter ? [[id, binding.adapter] as const] : [])),
+      pluginVersions: new Map([...this.bindings.keys()].map(id => [id, this.options.pluginVersion?.(id) ?? "0.0.0"])),
+      port: this.options.port, now: this.options.now, sourceCommit: this.options.sourceCommit,
+      verifyEvidence: value => this.options.verifyEvidence ? this.options.verifyEvidence(value) : this.evidence.verify(value),
+    });
+    return this.publisher;
+  }
+
   bind(pluginId: string, dataDir: string, adapter?: DesktopLayoutAdapter): { context: DesktopLayoutsContext; revoke: () => void } {
     if (this.closed) throw new Error("桌面布局服务已关闭");
     if (!LAYOUT_PLUGIN_IDS.includes(pluginId as typeof LAYOUT_PLUGIN_IDS[number])) throw new Error("桌面布局插件 ID 无效");
@@ -199,6 +294,15 @@ export class DesktopLayoutService {
         signal?.throwIfAborted();
         const config = await this.loadConfig();
         ensureActive(identity);
+        const execution = this.evidence.current(), target = this.verificationTargets.get(pluginId);
+        if (config.publisherEnabled && execution?.pluginId === pluginId && execution.peerAid === target?.peerAid) {
+          const candidate = await (await this.getPublisher()).candidate(target.candidateId);
+          if (!candidate || JSON.stringify(candidate.identity) !== JSON.stringify(identity)) throw new Error("布局候选与实际运行身份不一致");
+          return { status: "cached", candidates: [{ profile: JSON.parse(new TextDecoder().decode(candidate.profileBytes)), sha256: candidate.profileHash, source: "cache", entry: {
+            identity, path: `/${pluginId}/${identity.desktopVersion}/r${candidate.revision}/layout.json`, revision: candidate.revision,
+            sha256: candidate.profileHash, size_bytes: candidate.profileBytes.byteLength, min_plugin_version: this.options.pluginVersion?.(pluginId) ?? "0.0.0", status: "published", compatible_versions: [],
+          } }] };
+        }
         if (!config.layoutPublisherAid) return { status: "disabled", candidates: [], errorCode: "LAYOUT_SYNC_DISABLED" };
         const generation = binding.generation;
         const combined = signal ? AbortSignal.any([signal, generation.signal]) : generation.signal;
@@ -224,7 +328,25 @@ export class DesktopLayoutService {
         const result = await binding.synchronizer.resolve(identity, combined);
         combined.throwIfAborted();
         ensureActive(identity);
-        return result;
+        const policy = result.policies?.find(item => item.pluginId === pluginId && item.platform === identity.platform && item.channel === identity.channel && item.language === identity.language);
+        const version = this.options.pluginVersion?.(pluginId);
+        const accepted = result.candidates.filter(candidate => !version || semver.gte(version, candidate.profile.min_plugin_version));
+        const guidance = classifyLayoutVersion({ current: identity.desktopVersion, latest: policy?.latest_verified_version, minimum: policy?.min_supported_version,
+          exactFound: result.candidates.some(candidate => candidate.entry.identity.desktopVersion === identity.desktopVersion), compatible: false,
+          indexAvailable: result.indexRevision !== undefined && !["sync-pending", "retry-wait"].includes(result.status), compare: (a, b) => compareDesktopVersion(pluginId, a, b) });
+        return { ...result, candidates: accepted, guidance: guidance === "compatible" ? undefined : guidance,
+          latestVerifiedVersion: policy?.latest_verified_version,
+          newVersion: policy ? compareDesktopVersion(pluginId, identity.desktopVersion, policy.latest_verified_version) === 1 : false,
+          ...(accepted.length < result.candidates.length && !accepted.length ? { errorCode: "LAYOUT_PLUGIN_UPGRADE_REQUIRED" } : {}) };
+      },
+      applied: async (identity, hash, operation) => {
+        ensureActive(parseLayoutIdentity(identity));
+        const target = this.verificationTargets.get(pluginId), execution = this.evidence.current();
+        if (target && execution?.peerAid === target.peerAid) {
+          const candidate = await (await this.getPublisher()).candidate(target.candidateId);
+          if (!candidate || candidate.profileHash !== hash || sha256(candidate.profileBytes) !== hash) throw new Error("实际使用的布局与验收候选不一致");
+          this.evidence.applied(hash, identity, candidate.sourceCommit, operation);
+        } else if (binding.synchronizer) await binding.synchronizer.markSuccessful(identity, hash);
       },
       report: async (diagnostic, signal) => {
         ensureActive();
@@ -238,14 +360,17 @@ export class DesktopLayoutService {
         this.statuses.set(pluginId, { pluginId, updatedAt: now, diagnostic: checked, reportCount: (previous?.reportCount ?? 0) + 1 });
         await this.saveStatuses();
         ensureActive(diagnostic.identity);
+        await this.notifications.report(checked);
       },
     };
     this.bindings.set(pluginId, binding);
+    this.invalidatePublisher();
     return { context: binding.context, revoke: () => this.revoke(pluginId, binding) };
   }
 
   close(): void {
     this.closed = true;
+    this.invalidatePublisher();
     this.invalidateBindings();
   }
 
@@ -254,7 +379,7 @@ export class DesktopLayoutService {
     this.invalidateSynchronizers();
   }
 
-  /** 五分钟调度只扫描安装元数据；采集发布由后续发布服务负责。 */
+  /** 五分钟调度先扫描元数据，启用发布且配置来源后才在插件空闲锁内采集。 */
   tick(): Promise<void> {
     if (this.closed) return Promise.resolve();
     this.ticking ??= this.scanVersions().finally(() => { this.ticking = undefined; });
@@ -267,6 +392,7 @@ export class DesktopLayoutService {
 
   private async scanVersions(): Promise<void> {
     await this.loadSnapshot();
+    await this.notifications.tick();
     const config = await this.loadConfig();
     if (this.closed || !config.publisherEnabled) return;
     for (const binding of this.bindings.values()) {
@@ -280,6 +406,7 @@ export class DesktopLayoutService {
       this.versions.set(binding.pluginId, structuredClone(versions));
     }
     await this.saveStatuses();
+    if (config.layoutPublisherAid) await (await this.getPublisher()).scan();
   }
 
   private revoke(pluginId: string, binding: Binding): void {
@@ -288,6 +415,7 @@ export class DesktopLayoutService {
     binding.generation.abort(new DOMException("旧桌面布局调用已失效", "AbortError"));
     binding.synchronizer?.cancelAll();
     this.bindings.delete(pluginId);
+    this.invalidatePublisher();
   }
 
   private invalidateBindings(): void {
@@ -295,6 +423,7 @@ export class DesktopLayoutService {
   }
 
   private invalidateSynchronizers(): void {
+    this.invalidatePublisher();
     for (const binding of this.bindings.values()) {
       binding.generation.abort(new DOMException("桌面布局配置已变更", "AbortError"));
       binding.generation = new AbortController();
@@ -303,6 +432,8 @@ export class DesktopLayoutService {
       binding.publisherAid = undefined;
     }
   }
+
+  private invalidatePublisher(): void { this.publisher?.close(); this.publisher = undefined; this.verificationTargets.clear(); }
 
   private async loadConfig(): Promise<DesktopLayoutConfig> {
     this.configPromise ??= (async () => {

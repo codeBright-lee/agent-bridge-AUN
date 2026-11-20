@@ -142,7 +142,33 @@ class AunCommandError extends Error {
 }
 
 export class AunPlugin implements Plugin {
-  readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts();
+  readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts({ authorizePublication: async (aid, release) => {
+    const host = this.context?.desktopLayoutPublication;
+    if (!host) throw new AunFsError("ACCESS_DENIED", "宿主未授权布局发布");
+    const authorized = await host.authorize(aid, release);
+    const client = this.ownerClients.get(aid)?.client ?? this.clients.get(aid)?.client;
+    if (!client || !this.acceptingMessages) throw new AunFsError("ACCESS_DENIED", "发布 AID 没有已授权的连接");
+    const guard = async () => {
+      await authorized();
+      if (this.context?.desktopLayoutPublication !== host || !this.acceptingMessages || (this.ownerClients.get(aid)?.client ?? this.clients.get(aid)?.client) !== client) throw new AunFsError("ACCESS_DENIED", "布局发布身份连接已变化");
+    };
+    return { guard, call: (method, params) => client.call(method, params) };
+  }, authorizeNotification: async requestId => {
+    const host = this.context?.desktopLayoutPublication;
+    if (!host || !this.acceptingMessages || !this.peerMessages) throw Object.assign(new Error("布局通知服务尚未就绪"), { code: "LAYOUT_PORT_UNAVAILABLE", sent: false });
+    const authorized = await host.notification(requestId);
+    const ids = [...this.clients.keys()].filter(aid => this.bindings[aid] === authorized.request.diagnostic.identity.pluginId);
+    if (ids.length !== 1) throw Object.assign(new Error("布局通知需要唯一且已连接的关联 AID"), { code: "LAYOUT_PROVIDER_UNAVAILABLE", sent: false });
+    const selfAid = ids[0], entry = this.clients.get(selfAid)!, store = this.peerMessages, bindingTime = this.bindingTimes[selfAid];
+    const guard = async () => {
+      await authorized.guard();
+      if (this.context?.desktopLayoutPublication !== host || !this.acceptingMessages || this.peerMessages !== store || this.clients.get(selfAid) !== entry || this.bindingTimes[selfAid] !== bindingTime || this.bindings[selfAid] !== authorized.request.diagnostic.identity.pluginId) throw new Error("布局通知关联 AID 已变化");
+    };
+    return { request: authorized.request, connection: { selfAid, guard,
+      send: input => store.send(input, params => entry.client.call("message.send", params)),
+      query: input => store.query(input),
+    } };
+  } });
   private threads?: AunThreadService;
   private nativeTopics?: AunNativeTopics;
   readonly manifest = manifest;
@@ -2537,6 +2563,14 @@ export class AunPlugin implements Plugin {
     if (this.menu && !await this.menu.allowsChat(aid, message.peerId)) {
       this.context?.logger.info("AUN 联系人准入策略已拒绝消息", { aid, peer: message.peerId });
       await this.menu.requestChatAccess(aid, raw!);
+      return;
+    }
+    if (control && Object.prototype.hasOwnProperty.call(control, "layout_diagnostic")) {
+      // 系统诊断只进入维护待办，不交给桌面模型，也不修改发布候选。
+      if (raw && this.directThreadMessage(raw, aid, message.peerId)) {
+        try { await this.context?.desktopLayoutPublication?.receiveDiagnostic(control.layout_diagnostic as import("../../desktop-layouts/profile").LayoutDiagnostic); }
+        catch { this.context?.logger.warn("桌面布局诊断格式无效，已忽略", { aid }); }
+      }
       return;
     }
     if (raw && await this.onThreadText(raw, message, aid)) return;

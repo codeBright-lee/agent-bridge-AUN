@@ -30,6 +30,7 @@ export interface LayoutSyncResult {
   indexRevision?: number;
   retry?: LayoutRetry;
   errorCode?: string;
+  policies?: LayoutIndex["policies"];
 }
 
 export interface DesktopLayoutSyncOptions {
@@ -322,7 +323,7 @@ export class DesktopLayoutSynchronizer {
   }
 
   private result(status: LayoutSyncResult["status"], candidates: CachedLayoutCandidate[], index?: LayoutIndex, retry?: LayoutRetry, errorCodeValue?: string): LayoutSyncResult {
-    return { status, candidates, ...(index ? { indexRevision: index.revision } : {}), ...(retry ? { retry: { ...retry } } : {}), ...(errorCodeValue ? { errorCode: errorCodeValue } : {}) };
+    return { status, candidates, ...(index ? { indexRevision: index.revision, policies: structuredClone(index.policies) } : {}), ...(retry ? { retry: { ...retry } } : {}), ...(errorCodeValue ? { errorCode: errorCodeValue } : {}) };
   }
 
   private key(identity: LayoutIdentity): string {

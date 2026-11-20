@@ -78,6 +78,14 @@ test("核心插件目录包含全部默认插件及其可加载入口", async ()
   }
 });
 
+test("桌面独立包携带受限布局运行时且不捆绑宿主 schema 服务", async () => {
+  for (const id of ["qwenwork", "workbuddy", "doubao", "dsh", "dsh-chrome", "zcode", "chatgpt"]) {
+    await access(join("packages", id, "dist/src-ts/desktop-layouts/controls.js"));
+    await assert.rejects(access(join("packages", id, "dist/src-ts/desktop-layouts/service.js")), { code: "ENOENT" });
+    await assert.rejects(access(join("packages", id, "dist/src-ts/desktop-layouts/profile.js")), { code: "ENOENT" });
+  }
+});
+
 test("五个桌面插件的安装清单声明模型来源能力", async () => {
   for (const id of ["chatgpt", "doubao", "dsh", "qwenwork", "workbuddy"]) {
     for (const root of ["packages", "plugins"]) {

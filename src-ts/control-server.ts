@@ -171,6 +171,20 @@ export class ControlServer {
         if (!body || Object.keys(body).some(key => !["_expectedRevision", "_changes"].includes(key)) || typeof body._expectedRevision !== "string" || !/^[a-f0-9]{64}$/.test(body._expectedRevision) || !body._changes || typeof body._changes !== "object" || Array.isArray(body._changes)) throw new Error("桌面布局配置条件更新需要有效版本及变更对象");
         return this.json(res, 200, { ok: true, ...(await this.options.manager.saveDesktopLayoutConfig(body._expectedRevision, body._changes)) });
       }
+      if (method === "POST" && parts[0] === "api" && parts[1] === "desktop-layouts" && parts[2] === "candidates" && parts[3] && parts[4] === "verification" && parts.length === 5) {
+        const verification = await this.body(req, 16 * 1024);
+        const verificationRecordId = await this.options.manager.desktopLayouts.registerVerification(parts[3], verification as import("./desktop-layouts/profile").LayoutVerification);
+        return this.json(res, 200, { ok: true, verificationRecordId });
+      }
+      if (method === "GET" && parts[0] === "api" && parts[1] === "desktop-layouts" && parts[2] === "candidates" && parts[3] && parts.length === 4) {
+        return this.json(res, 200, await this.options.manager.desktopLayouts.candidateState(parts[3]));
+      }
+      if (method === "POST" && parts[0] === "api" && parts[1] === "desktop-layouts" && parts[2] === "candidates" && parts[3] && parts[4] === "prepare" && parts.length === 5) {
+        const body = await this.body(req, 4096) as { peerAid?: unknown };
+        if (!body || Object.keys(body).some(key => key !== "peerAid") || typeof body.peerAid !== "string") return this.json(res, 400, { error: "需要指定验收 Peer AID" });
+        await this.options.manager.desktopLayouts.prepareVerification(parts[3], body.peerAid);
+        return this.json(res, 200, { ok: true });
+      }
       if (method === "GET" && url.pathname === "/api/versions") return this.json(res, 200, { core: this.options.manager.versions.get("mu-agent-daemon") ?? null, plugins: this.options.manager.list().map((plugin) => ({ ...plugin, versionStatus: this.options.manager.versions.get(plugin.packageName ?? `agent-bridge-${plugin.id}`) ?? null })) });
       if (method === "GET" && url.pathname === "/api/model-providers") return this.json(res, 200, { providers: this.options.manager.listModelProviders() });
       if (method === "GET" && url.pathname === "/api/update-policy") return this.json(res, 200, await this.options.manager.updatePolicy());

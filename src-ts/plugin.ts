@@ -95,6 +95,7 @@ export interface PluginContext {
   readonly desktop?: DesktopRuntime;
   /** 仅对明确声明 desktop-layouts 能力的桌面插件注入。 */
   readonly desktopLayouts?: DesktopLayoutsContext;
+  readonly desktopLayoutPublication?: import("./desktop-layouts/service").DesktopLayoutPublicationHost;
   readonly logger: PluginLogger;
   readonly config: Readonly<Record<string, unknown>>;
   readonly http: PluginHttpRegistry;

@@ -28,6 +28,7 @@ import { managementActor, managementSession } from "./plugin-http-auth";
 import { AID_PATTERN } from "./aid-pattern";
 import { DesktopProcessManager } from "./desktop-process-manager";
 import { DesktopLayoutService, isDesktopLayoutsCapability } from "./desktop-layouts/service";
+import { buildSourceCommit } from "./build-source";
 
 export interface PluginRecord { id: string; version: string; type: import("./plugin-manifest").PluginType; displayName: string; status: PluginStatus; capabilities: string[]; manifest: PluginManifest; path: string; packageName?: string; publisher?: string; trusted?: boolean; autoUpdate?: boolean; error?: string; compatibility?: { ok: boolean; reason?: string }; coreConstraint?: string; daemonConstraint?: string; dependencyStatus?: string[]; }
 export interface ModelProviderInfo { id: string; displayName: string; status: PluginStatus; available: boolean; reason: string; }
@@ -77,7 +78,16 @@ export class PluginManager {
   readonly sessions: ChannelSessions;
   readonly sessionManagement: SessionManagement;
   readonly desktopLayouts: DesktopLayoutService;
-  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) { this.root = resolve(options.pluginsDir); this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir }); this.logs = new LogStore(join(options.stateDir, "logs")); this.sessions = new ChannelSessions(options.stateDir); this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : [])); this.desktopLayouts = new DesktopLayoutService({ stateDir: options.stateDir, port: () => { const aun = this.plugins.get("aun"); return aun?.record.status === "ready" ? aun.instance?.aunDesktopLayouts : undefined; } }); }
+  constructor(private readonly options: { pluginsDir: string; stateDir: string; logger?: PluginLogger; versions?: VersionManager; publisherResolver?: (packageName: string, version: string) => Promise<string | undefined>; catalogResolver?: (provider: string) => Promise<CatalogItem[]> }) {
+    this.root = resolve(options.pluginsDir);
+    this.versions = options.versions ?? new VersionManager({ stateDir: options.stateDir });
+    this.logs = new LogStore(join(options.stateDir, "logs"));
+    this.sessions = new ChannelSessions(options.stateDir);
+    this.sessionManagement = new SessionManagement(options.stateDir, (operation, fields) => this.log("info", operation, fields, "会话管理"), { list: () => this.sessions.list(), isBusy: source => this.sessions.isBusy(source) || this.activeIngress.has(source) }, () => [...this.plugins.entries()].flatMap(([pluginId, loaded]) => loaded.instance?.sessionHistory ? [{ pluginId, provider: loaded.instance.sessionHistory, identity: loaded.instance, status: loaded.record.status }] : []));
+    this.desktopLayouts = new DesktopLayoutService({ stateDir: options.stateDir, sourceCommit: buildSourceCommit(), pluginVersion: id => this.plugins.get(id)?.record.version, port: () => {
+      const aun = this.plugins.get("aun"); return aun?.record.status === "ready" ? aun.instance?.aunDesktopLayouts : undefined;
+    } });
+  }
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>, source = "mab"): void { this.logs.append({ time: new Date().toISOString(), level, source, message, ...(fields ? { fields } : {}) }); }
   setControlUrl(url: string): void { this.controlUrl = url; }
   beginInitialStartup(): void { this.initialStartup = true; this.stopPendingDesktopStarts = false; }
@@ -87,7 +97,7 @@ export class PluginManager {
   async desktopLayoutState(): Promise<Record<string, unknown>> {
     const config = await this.desktopLayouts.getConfigState();
     const state = await this.desktopLayouts.stateSnapshot();
-    return { config: config.config, revision: config.revision, statuses: state.statuses, versions: state.versions };
+    return { config: config.config, revision: config.revision, statuses: state.statuses, versions: state.versions, publications: await this.desktopLayouts.publisherState(), notifications: await this.desktopLayouts.notifications.state() };
   }
   async saveDesktopLayoutConfig(expectedRevision: string, changes: unknown): Promise<Record<string, unknown>> {
     const result = await this.desktopLayouts.saveConfig(changes, expectedRevision);
@@ -454,6 +464,7 @@ export class PluginManager {
           else if (this.desktopProcesses.get(id)?.instance === instance) this.desktopProcesses.delete(id);
         }),
         ...(layoutBinding ? { desktopLayouts: layoutBinding.context } : {}),
+        ...(id === "aun" ? { desktopLayoutPublication: this.desktopLayouts.publicationHost } : {}),
         config,
         logger: pluginLogger,
         http,
@@ -510,7 +521,7 @@ export class PluginManager {
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
         callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid),
         ingress: {
-          publish: message => this.runPluginTask(loaded, message.signal, async signal => {
+          publish: message => this.runPluginTask(loaded, message.signal, async signal => this.desktopLayouts.runPeerExecution(message, async () => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
             if (loaded.record.status !== "ready") throw new AgentError("通道插件正在停止或尚未就绪，不再接收新任务");
             if (message.channel !== id) throw new AgentError("消息来源与通道插件身份不一致");
@@ -647,7 +658,7 @@ export class PluginManager {
             } finally {
               requestCancellation?.finish();
             }
-          }),
+          })),
         },
         runtime: { controlUrl: this.controlUrl, ports: {
           qwenwork: Number(process.env.AGENT_BRIDGE_QWEN_CDP_PORT ?? process.env.QWEN_CDP_PORT ?? "9228"),

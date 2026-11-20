@@ -165,6 +165,7 @@ export interface QwenClient {
   blankTaskToken?(): Promise<string | undefined>;
   queryHistory?(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown>;
   desktopIdentity?(channel?: string, language?: string): Promise<LayoutIdentity | undefined>;
+  captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
   probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
   setLayoutProfile?(profile: LayoutProfile | undefined): void;
 }
@@ -231,7 +232,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private get layoutMessageSelector(): string {
-    return this.layoutSelector("message", assistantMessageSelector);
+    return `${this.layoutSelector("message", assistantMessageSelector)}:not([data-conversation-user-text="true"])`;
   }
 
   private get layoutSessionSelector(): string {
@@ -261,6 +262,35 @@ export class QwenCdpClient implements QwenClient {
     if (!version) return undefined;
     const platform = /Windows NT/i.test(userAgent) ? "win32" : /Mac OS X/i.test(userAgent) ? "darwin" : "linux";
     return { pluginId: "qwenwork", desktopVersion: version, platform, channel, language };
+  }
+
+  /** 只从插件内置的稳定定位描述中选择，不采集页面正文或任意属性值。 */
+  async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
+    signal?.throwIfAborted();
+    if (!this.connected()) return;
+    const state = await this.readTaskStateFor(taskStateExpression);
+    if (!state || state.input.trim() || state.generating) return;
+    const inputs: LayoutProfile["controls"][string][] = [
+      { attributes: { "data-voice-input-target": "chat-input", role: "textbox", contenteditable: "true" } },
+      { attributes: { contenteditable: "true" }, classTokens: ["chat-input-editor-text"] },
+    ];
+    let input: LayoutProfile["controls"][string] | undefined;
+    for (const descriptor of inputs) {
+      const result = await this.evaluate(buildControlProbeExpression(descriptor)) as LayoutProbe["controls"][string];
+      signal?.throwIfAborted();
+      if (result.matches === 1 && result.visible && !result.blocked) { input = descriptor; break; }
+    }
+    if (!input) return;
+    return {
+      input,
+      send: { tag: "button", attributes: { "aria-label": "发送消息" } },
+      stop: { tag: "button", attributes: { "aria-label": "停止生成" } },
+      composer: { attributes: { "data-slot": "composer", "data-appearance": "hero" } },
+      message: { attributes: { "data-part-type": "text" } },
+      "new-session": { tag: "button", attributes: { "aria-label": "新任务" } },
+      session: { attributes: { "data-slot": "list-item" } },
+      "resume-session": { tag: "button", attributes: { "data-slot": "list-action" } },
+    };
   }
 
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {

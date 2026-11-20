@@ -2,6 +2,56 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AunDesktopLayouts, DESKTOP_LAYOUT_INDEX_PATH } from "../src-ts/plugins/aun/desktop-layouts";
 import { AunFsError } from "../src-ts/plugins/aun/fs";
+import { sha256, type LayoutProfile, type LayoutRelease } from "../src-ts/desktop-layouts/profile";
+
+function publishFixture() {
+  const aid = "lihui7.agentid.cn";
+  const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: aid,
+    identity: { pluginId: "qwenwork", desktopVersion: "2.1.0-26111801", platform: "win32", channel: "stable", language: "zh-CN" },
+    revision: 1, min_plugin_version: "1.0.0", controls: { input: { attributes: { role: "textbox" } } } };
+  const bytes = Buffer.from(JSON.stringify(profile));
+  const entry = { identity: profile.identity, path: "/qwenwork/2.1.0-26111801/r1/layout.json", revision: 1, sha256: sha256(bytes), size_bytes: bytes.length, min_plugin_version: "1.0.0", status: "published" as const, compatible_versions: [] };
+  const release: LayoutRelease = { entry, profileBytes: bytes, expectedIndexRevision: 0, verificationRecordId: "verified-1", index: { schema: "agent-bridge.desktop-layout-index.v1", publisher_aid: aid, revision: 1, entries: [entry], policies: [] } };
+  const files = new Map<string, { bytes: Uint8Array; version: number }>(), writes: Array<Record<string, unknown>> = [];
+  let acl: unknown[] = [];
+  const port = new AunDesktopLayouts({ readPublic: async (_aid, path) => {
+    const file = files.get(path); if (!file) throw new AunFsError("NOT_FOUND", "未找到"); return file.bytes;
+  }, authorizePublication: async () => ({ guard: async () => {}, call: async (method, params) => {
+    if (method === "storage.get_limits") return { max_inline_bytes: 65536 };
+    const path = typeof params.path === "string" ? params.path : "/" + params.object_key;
+    if (method === "storage.list_acl") return { owner_aid: aid, bucket: "default", path, acls: acl };
+    if (method === "storage.head_object") { const file = files.get(path); return file ? { version: file.version, sha256: sha256(file.bytes) } : { exists: false }; }
+    if (method === "storage.get_object") { const file = files.get(path)!; return { content: Buffer.from(file.bytes).toString("base64"), sha256: sha256(file.bytes) }; }
+    if (method === "storage.put_object") {
+      const old = files.get(path); assert.equal(params.expected_version, old?.version ?? 0);
+      writes.push(params); files.set(path, { bytes: Buffer.from(String(params.content), "base64"), version: (old?.version ?? 0) + 1 }); return {};
+    }
+    throw new Error("未预期 RPC：" + method);
+  } }) });
+  return { aid, release, port, files, writes, setAcl: (value: unknown[]) => { acl = value; } };
+}
+
+test("布局发布先写不可变文件并匿名回读，再以条件版本更新索引；重试不重复上传", async () => {
+  const f = publishFixture(); await f.port.publish(f.aid, f.release);
+  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes[0].overwrite, false);
+  assert.equal(f.writes[0].is_private, false);
+  assert.equal(f.writes[1].object_key, DESKTOP_LAYOUT_INDEX_PATH.slice(1));
+  await f.port.publish(f.aid, f.release);
+  assert.equal(f.writes.length, 2);
+});
+
+test("公开目录有其他主体写权限时停止发布，保留全部已有文件", async () => {
+  const f = publishFixture(); f.setAcl([{ grantee_aid: "reader.agentid.cn", perms: "rw" }]);
+  await assert.rejects(f.port.publish(f.aid, f.release), (error: unknown) => error instanceof AunFsError && error.code === "ACCESS_DENIED");
+  assert.equal(f.writes.length, 0);
+});
+
+test("已有不可变修订哈希不同时不能覆盖，也不能更新索引", async () => {
+  const f = publishFixture(); f.files.set("/bridge/desktop-layouts/v1" + f.release.entry.path, { bytes: Buffer.from("other"), version: 1 });
+  await assert.rejects(f.port.publish(f.aid, f.release), (error: unknown) => error instanceof AunFsError && error.code === "PUBLISH_REVISION_CONFLICT");
+  assert.equal(f.writes.length, 0);
+});
 
 test("AUN 布局端口只读取固定索引和布局路径，并保留调用方取消信号", async () => {
   const calls: unknown[][] = [];
