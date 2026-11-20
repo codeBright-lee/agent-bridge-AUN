@@ -5,7 +5,7 @@ import { DshAgent } from "../../dsh-agent";
 import { resolveDshPaths } from "../../dsh-paths";
 import type { ModelProviderRequest, PluginContext, PluginHealth, PluginDeactivateOptions } from "../../plugin";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-runtime";
 import { OpenAIAdapter } from "../qwenwork/openai-adapter";
 import { DshSessionHistoryProvider } from "./session-history";
@@ -14,6 +14,8 @@ import { DshCdpClient, type DshDesktopClient } from "./cdp-client";
 import { createDshAbilities } from "./ability";
 import { DshDesktopSelection } from "./desktop-selection";
 import { DshTaskAbilities } from "./task-abilities";
+import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
+import type { LayoutIdentity } from "../../desktop-layouts/profile";
 
 export const dshManifest = {
   id: "dsh",
@@ -22,7 +24,7 @@ export const dshManifest = {
   entry: "dist/index.js",
   apiVersion: "1",
   process: "in-process" as const,
-  capabilities: ["chat", "health", "model-provider"],
+  capabilities: ["chat", "health", "model-provider", "desktop-layouts"],
   configSchema: "config.schema.json",
 };
 
@@ -37,6 +39,7 @@ type DshPluginContext = {
   signal?: AbortSignal;
   registerDesktopProcess?: PluginContext["registerDesktopProcess"];
   desktop?: DesktopRuntime;
+  desktopLayouts?: DesktopLayoutsContext;
 };
 
 export class DshPlugin {
@@ -76,6 +79,31 @@ export class DshPlugin {
   protected ownedProcess?: ManagedDesktopProcess;
   private autoStartAttempted = false;
   private desktopSelection?: DshDesktopSelection;
+  private layouts?: DesktopLayoutsContext;
+  private runningLayoutIdentity?: LayoutIdentity;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "attachment"],
+    versions: async signal => {
+      signal?.throwIfAborted();
+      const config = this.context?.config;
+      const executable = process.platform === "win32" && config ? await findWindowsExecutable("DeepSeek Harness.exe", typeof config.executablePath === "string" ? config.executablePath : undefined) : undefined;
+      const version = executable ? await readWindowsExecutableVersion(executable) : undefined;
+      return { running: this.runningLayoutIdentity, ...(version ? { installed: { pluginId: "dsh", desktopVersion: version, platform: "win32" as const, channel: "stable", language: "zh-CN" } } : {}) };
+    },
+    inspect: async signal => {
+      if (this.manifest.id !== "dsh" || !this.client?.connected()) return { state: "disconnected" };
+      if (this.activeRequests || this.recovery) return { state: "busy" };
+      return this.enqueue(async () => {
+        const identity = await this.client?.desktopIdentity?.(); this.runningLayoutIdentity = identity;
+        const controls = await this.client?.captureLayout?.(signal);
+        return identity && controls ? { state: "idle", identity, controls } : { state: "disconnected" };
+      });
+    },
+    probe: async (profile, operation, signal) => {
+      if (this.activeRequests || this.recovery || !this.client?.probeLayout) return { ok: false, reason: "DSH 当前忙或不支持布局探测", controls: {} };
+      return this.enqueue(() => this.client!.probeLayout!(profile, operation, signal));
+    },
+  };
 
   constructor(private readonly options: DshPluginOptions = {}) {
     this.manifest = options.manifest ?? dshManifest;
@@ -85,6 +113,8 @@ export class DshPlugin {
   async activate(context: DshPluginContext): Promise<void> {
     this.taskAbilities.reset();
     this.context = context;
+    this.layouts = context.desktopLayouts;
+    this.runningLayoutIdentity = undefined;
     this.autoStartAttempted = false;
     this.modelConfig = context.config;
     if (this.options.sessionHistory !== false) {
@@ -125,6 +155,7 @@ export class DshPlugin {
         readTaskState: (sessionId: string, after: number, task: string, inputPaths?: readonly string[]) => (this.sessionHistory as DshSessionHistoryProvider).readTaskState(sessionId, after, task, inputPaths),
       } : {}),
     });
+    this.client.setDesktopLayouts?.(this.layouts);
     this.adapter = this.options.modelProvider === false ? undefined : new OpenAIAdapter((prompt) => this.handle({ task: prompt, timeoutMs: 240_000 }).then(result => result.text), {
       model: "dsh", prefix: "/dsh/v1",
       onExchange: (direction, text, peer, agentAid) => context.logger?.info?.("DSH 通信", { direction, text, peer, agentAid }),
@@ -162,6 +193,7 @@ export class DshPlugin {
     await this.adapter?.close();
     this.adapter = undefined;
     this.client?.close();
+    this.client?.setDesktopLayouts?.(undefined);
     if (_reason === "reload" && !options?.preserveDesktop) await terminateOwnedProcess(this.ownedProcess);
     this.ownedProcess = undefined;
     this.client = undefined;
@@ -172,6 +204,8 @@ export class DshPlugin {
     this.status = "failed";
     this.message = "插件已停止";
     this.context = undefined;
+    this.layouts = undefined;
+    this.runningLayoutIdentity = undefined;
   }
 
   async health(): Promise<PluginHealth> {

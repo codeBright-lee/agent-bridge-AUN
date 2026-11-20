@@ -7,12 +7,19 @@ import { readPresentedFiles } from "../../dsh-agent";
 import type { DshTaskState } from "./session-history";
 import type { SessionHistoryTurn } from "../../session-history";
 import { mabDshQuestion } from "./native-question";
+import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
+import type { DesktopLayoutsContext } from "../../desktop-layouts/service";
+import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 
 type Target = { type?: string; title?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve(value: any): void; reject(error: Error): void };
 export type DshDeliveryState = { cwd: string; sequence: number; presented: Array<{ sequence: number; cwd?: string; paths: string[] }> };
 export interface DshDesktopSession { id: string; title: string; active: boolean; updatedLabel?: string; }
 export interface DshDesktopClient {
+  desktopIdentity?(): Promise<LayoutIdentity | undefined>;
+  captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
+  probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
+  setDesktopLayouts?(context?: DesktopLayoutsContext): void;
   connect(): Promise<void>;
   setPort?(port: number): void;
   close(): void;
@@ -83,6 +90,60 @@ function sleep(ms: number): Promise<void> { return new Promise(resolve => setTim
 function normalize(value: string): string { return value.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " ").trim(); }
 
 export class DshCdpClient implements DshDesktopClient {
+  private layoutProfile?: LayoutProfile;
+  private layouts?: DesktopLayoutsContext;
+  setDesktopLayouts(context?: DesktopLayoutsContext): void { this.layouts = context; this.layoutProfile = undefined; }
+  private layoutScript(expression: string, profile = this.layoutProfile): string {
+    if (!profile) return expression;
+    for (const [name, selector] of [["input", '[data-composer-input][contenteditable="true"]'], ["session", '[data-conversation-content][data-conversation-session]']]) {
+      if (profile.controls[name]) expression = expression.replaceAll(`'${selector}'`, JSON.stringify(buildControlSelector(profile.controls[name])));
+    }
+    return expression;
+  }
+  async desktopIdentity(): Promise<LayoutIdentity | undefined> {
+    if (!this.connected() || !this.pageUrlPrefix.startsWith("dsh-app:")) return;
+    const ua = await this.evaluate("navigator.userAgent");
+    const version = typeof ua === "string" ? /@deepseek-ai\/dsh-desktop\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
+    if (!version) return;
+    return { pluginId: "dsh", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
+  }
+  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    signal?.throwIfAborted();
+    const controls: LayoutProbe["controls"] = {};
+    if (profile.identity.pluginId !== "dsh" || !this.pageUrlPrefix.startsWith("dsh-app:") || !this.connected()) return { ok: false, reason: "DSH 布局仅支持已连接桌面", controls };
+    if (operation !== "chat" && operation !== "attachment") return { ok: false, reason: "该 DSH 操作尚未接入布局验收", controls };
+    for (const name of ["input", "session"]) {
+      if (!profile.controls[name]) return { ok: false, reason: `DSH 布局缺少控件：${name}`, controls };
+      controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
+      signal?.throwIfAborted();
+    }
+    const state = await this.state(profile);
+    const question = state.sessionId ? await this.question(state.sessionId) : undefined;
+    signal?.throwIfAborted();
+    const ok = Boolean(state.sessionId && !state.editorText && !state.busy && !state.pendingAttachments.length && !question) && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
+    return { ok, reason: ok ? "DSH 控件、会话和空闲状态通过只读检查" : "DSH 会话、草稿、附件、问题或控件唯一性未通过检查", controls };
+  }
+  async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
+    const identity = await this.desktopIdentity();
+    if (!identity) return;
+    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
+      input: { attributes: { "data-composer-input": "", contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } },
+    } };
+    return (await this.probeLayout(profile, "chat", signal)).ok ? profile.controls : undefined;
+  }
+  private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
+    if (!this.layouts || await this.layouts.enabled?.() === false) { this.layoutProfile = undefined; return; }
+    const identity = await this.desktopIdentity();
+    if (!identity) throw new Error("无法确认 DSH 桌面运行版本，未提交任务");
+    const result = await this.layouts.resolve(identity, signal);
+    if (result.status === "disabled") { this.layoutProfile = undefined; return; }
+    for (const candidate of result.candidates) {
+      if ((await this.probeLayout(candidate.profile, operation, signal)).ok) { this.layoutProfile = structuredClone(candidate.profile); return { identity, hash: candidate.sha256 }; }
+    }
+    this.layoutProfile = undefined;
+    await this.layouts.report({ identity, kind: result.newVersion ? "adaptation-needed" : result.candidates.some(item => item.profile.identity.desktopVersion === identity.desktopVersion) ? "known-version-regression" : "version-unknown", profileHashes: result.candidates.map(item => item.sha256), missingControls: [], errorCode: result.errorCode ?? "LAYOUT_PROBE_FAILED" }, signal);
+    throw new Error(result.guidance === "upgrade-required" ? `请升级 DSH 桌面程序，建议版本：${result.latestVerifiedVersion ?? "受支持版本"}` : `DSH 布局未通过兼容检查：${result.errorCode ?? "控件或原生会话不符"}`);
+  }
   private port: number;
   private readonly pageUrlPrefix: string;
   private readonly timeoutMs: number;
@@ -254,6 +315,18 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   async complete(request: AgentRequest): Promise<AgentResponse> {
+    const operation = request.attachments?.length ? "attachment" : "chat";
+    let selected: { identity: LayoutIdentity; hash: string } | undefined;
+    if (this.layouts && await this.layouts.enabled?.() !== false) {
+      const state = await this.state();
+      // 原生问题继续使用当前任务快照，不能切换候选或重新创建任务。
+      if (!await this.question(state.sessionId)) selected = await this.prepareLayout(operation, request.signal);
+    }
+    const response = await this.completeNative(request);
+    if (selected) await this.layouts?.applied?.(selected.identity, selected.hash, operation);
+    return response;
+  }
+  private async completeNative(request: AgentRequest): Promise<AgentResponse> {
     if (!request.task.trim()) throw new Error("DSH 消息内容不能为空");
     request.signal?.throwIfAborted();
     validateAttachments(request.attachments);
@@ -422,8 +495,8 @@ export class DshCdpClient implements DshDesktopClient {
     }
   }
 
-  private async state(): Promise<PageState> {
-    const value = await this.evaluate(stateExpression);
+  private async state(profile?: LayoutProfile): Promise<PageState> {
+    const value = await this.evaluate(this.layoutScript(stateExpression, profile));
     if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
     const state = JSON.parse(value) as PageState;
     if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments) || typeof state.sendEnabled !== "boolean" || typeof state.attachmentError !== "string") throw new Error("DSH 桌面页面结构不符合预期");
@@ -444,7 +517,7 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   private async evaluate(expression: string): Promise<unknown> {
-    const result = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    const result = await this.cdp("Runtime.evaluate", { expression: this.layoutScript(expression), returnByValue: true, awaitPromise: true, userGesture: true });
     if (result.exceptionDetails) throw new Error(`DSH CDP 页面执行失败：${result.exceptionDetails.text ?? result.exceptionDetails.exception?.description ?? "未知错误"}`);
     return result.result?.value;
   }

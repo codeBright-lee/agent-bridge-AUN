@@ -1,7 +1,7 @@
 import type { LayoutControl } from "./profile";
 
 // 桌面包只携带这个无依赖模块，不能通过白名单间接加载宿主的 Ajv 和 semver。
-export const LAYOUT_ATTRIBUTE_NAMES = new Set<string>(["role", "aria-label", "contenteditable", "data-testid", "data-voice-input-target", "data-slot", "data-appearance", "data-slate-editor", "data-composer-input", "data-part-type", "data-conversation-user-text"]);
+export const LAYOUT_ATTRIBUTE_NAMES = new Set<string>(["role", "aria-label", "contenteditable", "data-testid", "data-voice-input-target", "data-slot", "data-appearance", "data-slate-editor", "data-composer-input", "data-composer-seat", "data-conversation-content", "data-part-type", "data-conversation-user-text"]);
 export const LAYOUT_CLASS_TOKENS = new Set<string>(["chat-input-editor-text", "data-slate-editor", "composer", "hero"]);
 
 function cssString(value: string): string {
