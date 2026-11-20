@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { executeAunFs, AunFsError, readAunFsBytes } = require("../src-ts/plugins/aun/fs") as {
+const { executeAunFs, AunFsError, readAunFsBytes, readPublicAunFsBytes } = require("../src-ts/plugins/aun/fs") as {
   executeAunFs: (client: any, context: any, request: any) => Promise<any>;
   readAunFsBytes: (storage: any, path: string, options: any) => Promise<Uint8Array>;
-  AunFsError: new (...args: any[]) => Error & { code: string };
+  readPublicAunFsBytes: (aid: string, path: string, maxBytes: number, signal?: AbortSignal) => Promise<Uint8Array>;
+  AunFsError: new (...args: any[]) => Error & { code: string; httpStatus?: number; retryAfterMs?: number };
 };
 
 const ownerAid = "owner.agentid.cn";
@@ -169,6 +170,37 @@ test("公开读取拒绝 HTTP 206 部分响应", async () => {
     const { client, context } = setup();
     await assert.rejects(executeAunFs(client, { ...context, access: "public" }, { command: "cat", path }), /HTTP 206/);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("公开读取保留限流状态、Retry-After 并支持调用方取消", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("busy", { status: 429, headers: { "retry-after": "3" } })) as typeof fetch;
+  try {
+    await assert.rejects(readPublicAunFsBytes(ownerAid, "/bridge/desktop-layouts/v1/index.json", 128 * 1024), (error: unknown) => error instanceof AunFsError && error.code === "RATE_LIMITED" && error.httpStatus === 429 && error.retryAfterMs === 3000);
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      assert.ok(init?.signal);
+      assert.ok(init.signal.aborted);
+      throw new DOMException("Aborted", "AbortError");
+    }) as typeof fetch;
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(readPublicAunFsBytes(ownerAid, "/bridge/desktop-layouts/v1/index.json", 128 * 1024, controller.signal), { name: "AbortError" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("公开读取区分可重试的 503 与不可重试的 403", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => new Response("busy", { status: 503, headers: { "retry-after": "5" } })) as typeof fetch;
+    await assert.rejects(readPublicAunFsBytes(ownerAid, "/bridge/desktop-layouts/v1/index.json", 128 * 1024), (error: unknown) => error instanceof AunFsError && error.code === "UPSTREAM_UNAVAILABLE" && error.httpStatus === 503 && error.retryAfterMs === 5000);
+    globalThis.fetch = (async () => new Response("forbidden", { status: 403, headers: { "retry-after": "5" } })) as typeof fetch;
+    await assert.rejects(readPublicAunFsBytes(ownerAid, "/bridge/desktop-layouts/v1/index.json", 128 * 1024), (error: unknown) => error instanceof AunFsError && error.code === "ACCESS_DENIED" && error.httpStatus === 403);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("公开布局读取限制固定目录和文件预算", async () => {
+  await assert.rejects(readPublicAunFsBytes(ownerAid, "/docs/private.txt", 1024), (error: unknown) => error instanceof AunFsError && error.code === "INVALID_PATH");
+  await assert.rejects(readPublicAunFsBytes(ownerAid, "/bridge/desktop-layouts/v1/index.json", 256 * 1024), (error: unknown) => error instanceof AunFsError && error.code === "INVALID_REQUEST");
 });
 
 test("公开读取仅跟随当前 AID 的 Storage 重定向", async () => {

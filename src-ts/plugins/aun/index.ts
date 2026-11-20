@@ -20,6 +20,7 @@ import { AbilityOperationStore, abilityOperationKey, type AbilityOperationEntry,
 import { OwnerProof } from "./ability-owner";
 import { abilityControlText, isAbilitySelectionText, parseAbilityControl, parseAbilityControlMessage } from "./ability-control";
 import { AunFsError, executeAunFs, parseAunFsPath, readAunFsBytes, type AunFsAccess, type AunFsBackend, type AunFsClient, type AunFsRequest, type AunFsResult } from "./fs";
+import { AunDesktopLayouts, type AunDesktopLayoutsPort } from "./desktop-layouts";
 import { AUN_FS_READ_COMMANDS, AUN_FS_USAGE, parseAunFsCommand } from "./fs-commands";
 import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from "./fs-transfer";
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
@@ -141,6 +142,7 @@ class AunCommandError extends Error {
 }
 
 export class AunPlugin implements Plugin {
+  readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts();
   private threads?: AunThreadService;
   private nativeTopics?: AunNativeTopics;
   readonly manifest = manifest;

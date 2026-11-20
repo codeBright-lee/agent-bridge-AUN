@@ -3,6 +3,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionSummaryRequest, SessionSummaryResult } from "./session-summary";
 import type { SessionHistoryProvider } from "./session-history";
 import type { AunPeerMessagingPort } from "./plugins/aun/peer-messaging";
+import type { AunDesktopLayoutsPort } from "./plugins/aun/desktop-layouts";
 import type { ManagedDesktopProcess } from "./plugins/desktop-launch";
 import type { DesktopRuntime } from "./plugins/desktop-runtime";
 
@@ -152,6 +153,8 @@ export interface Plugin {
   /** 仅用于独立的无工具处理路径，不能委托给普通 handle。 */
   summarizeSessions?(request: SessionSummaryRequest, signal?: AbortSignal): Promise<SessionSummaryResult>;
   readonly sessionHistory?: SessionHistoryProvider;
+  /** 宿主专用：读取 AUN 公开布局并执行经授权操作，不注入普通插件上下文。 */
+  readonly aunDesktopLayouts?: AunDesktopLayoutsPort;
   activate(context: PluginContext): Promise<void>;
   deactivate(reason: "stop" | "reload" | "uninstall", options?: PluginDeactivateOptions): Promise<void>;
   health(): Promise<PluginHealth>;
