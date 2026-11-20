@@ -67,9 +67,9 @@ test("ABWeb缓存登录在刷新和后台暂时不可用时保留，到期才重
   assert.equal(calls.filter(call => call.path === "/api/pair").length, 1);
 });
 
-test("ABWeb 首页仅保留管理登录，绑定入口由对应插件页面提供", async () => {
+test("ABWeb 首页仅保留管理登录，不再提供绑定管家入口", async () => {
   const html = await readFile("src-ts/plugins/abweb/public/index.html", "utf8");
-  assert.doesNotMatch(html, /href="\/abweb\/channels\/aun#bridge-section"|header-actions|绑定上级管家/);
+  assert.doesNotMatch(html, /href="\/abweb\/channels\/aun#bridge-section"|header-actions|绑定管家/);
   assert.match(html, /id="pair-code-button"/);
 });
 
@@ -145,7 +145,7 @@ test("远程获取本机配置码被拒绝时说明在后台电脑运行 mab pai
   assert.equal(calls.includes("/api/pair"), false);
 });
 
-test("仅 Bridge manager 插件操作行提供绑定管家入口，不出现在桌面 Agent 行", async () => {
+test("ABWeb 插件操作行不再显示绑定管家入口", async () => {
   const script = ts.transpileModule(await readFile("src-ts/plugins/abweb/public/app.ts", "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
@@ -161,9 +161,7 @@ test("仅 Bridge manager 插件操作行提供绑定管家入口，不出现在�
   });
   await new Promise(resolve => setImmediate(resolve));
   const rows = node("#plugins").children;
-  const link = rows[0].children.at(-1)!.children.find(item => item.textContent === "绑定管家");
-  assert.ok(link, "Bridge manager 操作区应提供绑定入口");
-  assert.equal(link.href, "/abweb/channels/aun#bridge-section");
+  assert.equal(rows[0].children.at(-1)!.children.some(item => item.textContent === "绑定管家"), false);
   assert.equal(rows[1].children.at(-1)!.children.some(item => item.textContent === "绑定管家"), false);
 });
 

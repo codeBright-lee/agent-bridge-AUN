@@ -48,7 +48,7 @@
       if (loading) return;
       loading = true;
       try {
-        const [identities, plugins, config, health] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config"), request("/api/plugins/aun/commands", "POST", { protocolVersion: 1, argv: ["status"] }).catch(() => undefined)]);
+        const [identities, plugins, config] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config")]);
         agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent");
         if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
         if (refreshForm) {
@@ -73,10 +73,6 @@
             select.append(new Option("选择 Agent", ""), ...agents.map((agent) => new Option(agent.displayName || agent.id, agent.id)));
             select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
             cell.append(select);
-            if (bound === "manager" && health?.data?.details?.aids?.includes(aid)) {
-              const link = document.createElement("a"); link.href = "/abweb/channels/aun#bridge-section"; link.target = "_top"; link.textContent = "绑定管家";
-              cell.append(link);
-            }
             row.append(cell); list.append(row);
         }
         if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }

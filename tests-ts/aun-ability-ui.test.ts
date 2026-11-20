@@ -85,6 +85,7 @@ test("AUN 页面加载、刷新和轮询不再请求能力管理 API", async () 
   for (const path of ["/api/plugins/aun/identities", "/api/plugins", "/api/plugins/aun/config"]) {
     assert.equal(app.requests.filter(item => item.path === path).length, 3, `${path} 保留首次加载、手动刷新和轮询`);
   }
+  assert.equal(app.requests.some(item => item.path === "/api/plugins/aun/commands"), false, "移除绑定入口后不再查询绑定状态");
   assert.equal(app.elements.get("#status")!.textContent, "2 个已连接 AID");
   assert.equal(app.elements.get("#identities")!.children.length, 2);
 });
@@ -177,16 +178,12 @@ test("主页通道设置保留原管理界面，不显示管家绑定面板", as
   assert.equal(app.requests.some(item => item.body?.argv?.[0] === "pair"), false);
 });
 
-test("主页仅在已连接的本工程 manager 身份行提供绑定管家入口", async () => {
+test("AUN 身份列表不再提供绑定管家入口", async () => {
   const app = await ui(undefined, ["external.agentid.cn"], true);
   const rows = app.elements.get("#identities")!.children;
   const bridge = rows.find(row => row.children[0]?.textContent === "bridge.agentid.cn")!;
-  const links = bridge.querySelectorAll("a");
-  assert.equal(links.length, 1);
-  assert.equal(links[0].textContent, "绑定管家");
-  assert.equal((links[0] as any).href, "/abweb/channels/aun#bridge-section");
-  assert.equal((links[0] as any).target, "_top");
-  for (const row of rows.filter(item => item !== bridge)) assert.equal(row.querySelectorAll("a").length, 0);
+  assert.equal(bridge.querySelectorAll("a").length, 0);
+  for (const row of rows) assert.equal(row.querySelectorAll("a").length, 0);
 });
 
 test("创建新 AID 只填名称并选择三个预置域名，默认 agentid.cn", async () => {

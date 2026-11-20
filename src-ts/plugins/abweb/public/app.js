@@ -366,12 +366,6 @@
                 controls.append(button("配置", `配置 ${plugin.id}`, () => configureCli(plugin)));
             if (plugin.id === "personal-assistant")
                 controls.append(button("配置模型", "配置AI管家模型来源", () => configureAssistant(plugin)));
-            if (plugin.id === "manager") {
-                const link = document.createElement("a");
-                link.href = "/abweb/channels/aun#bridge-section";
-                link.textContent = "绑定管家";
-                controls.append(link);
-            }
             if (pluginVersions[plugin.id]?.state === "update-available" && plugin.path.includes("node_modules")) {
                 controlsUpgrade(plugin.id);
                 controls.append(button("下载", `下载 ${plugin.id}`, async () => { await request(`/api/plugins/${encodeURIComponent(plugin.id)}/download`, "POST", { packageName: plugin.packageName, version: pluginVersions[plugin.id]?.latestVersion }); await load(); }));
@@ -759,7 +753,7 @@
         button.disabled = true;
         void request("/api/pair-code").then((result) => {
             pairCodeNode.value = result.code;
-            node("#pair-status").textContent = "已获取本机配置码，请点击“配对登录”；登录后在 manager（桌面 Agent 管理员）插件行点击“绑定管家”继续。";
+            node("#pair-status").textContent = "已获取本机配置码，请点击“配对登录”；登录后可管理历史绑定。";
             error("");
         }).catch((cause) => error(`${cause instanceof Error ? cause.message : String(cause)}。请在后台所在电脑运行 mab pair 获取配置码，再在此配对。`)).finally(() => { button.disabled = false; });
     };

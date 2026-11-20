@@ -36,12 +36,9 @@ Bridge 的 `bound` 回包直接带 `nextAction` 和上述三文件，管家应�
 
 devproj 已自动绑定并获取真实目录。16:21 由本机现有 ECWeb 管理 Menu 创建真实授权的单次任务，目标 Agent 经正式 `ec skill install/enable/refresh` 已完成三文件安装、仅 Agent 级启用和索引刷新；该单次任务已删除，未把 Agent 全局设为 fullaccess。新建 Owner 话题未提供 Bridge AID、技能名或路径，Agent 已自行命中技能并查询实时目录。桌面执行终态另行核验，不能从索引发现成功推断 WorkBuddy 调用成功。详细过程和证据见 [devproj 技能登记核对](verification/2026-11-17-devproj-skill-registration.md)。
 
-## 操作绑定及解绑
+## 历史绑定管理
 
-1. 打开 `.246` 管理网页的 manager 插件行“绑定管家”入口，使用已有管理登录。
-2. 选择 `bridge246.agentid.cn`，填写 `devproj.agentid.cn`，核对桌面范围后点“授权并生成邀请”。新邀请 24 小时有效。
-3. 复制“绑定说明文本”给 devproj 的 Owner 私聊执行一次；也可选择下载。目标认证成功后自动保存准入，无需回 Bridge 再点“允许绑定”。管家随后通过已有权限完成长期技能登记；临时邀请不能长期安装。若 Bridge 回包进入另一条 visitor/readonly 任务，由原 Owner 任务读取真实回包继续，不能让回包继承 Owner 权限。
-4. 需要清理历史绑定时，在对应记录点“解绑”，再把页面显示的清理说明交给对应上级管家执行。旧邀请不能恢复；技能身份或旧 bindingId 不匹配时不得删除。当前发现流程无需重新生成邀请或替换旧技能。
+当前 Bridge 发现流程通过 Owner 名录查找目标，无需创建新的 Bridge 绑定。ABWeb 的两处“绑定管家”入口已移除。以下仅记录旧绑定兼容：通过 AUN channel 管理页查看或解绑历史记录；解绑后把页面显示的清理说明交给原管家执行。旧邀请不能恢复；技能身份或旧 bindingId 不匹配时不得删除。不要为适配当前发现流程新建绑定或替换旧技能。
 
 本机命令共用相同流程，创建与解绑使用已有管理会话：
 
