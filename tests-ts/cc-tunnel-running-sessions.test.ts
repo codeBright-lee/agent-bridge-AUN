@@ -4,12 +4,26 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { ClaudeRunningSessionBridge } from "../src-ts/plugins/cc-tunnel/running-sessions";
 
 const fixtureRoot = process.env.TMPDIR || tmpdir();
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const keyHash = "a".repeat(64);
 const token = "b".repeat(32);
+
+test("Windows 实际进程创建时间与 Claude 登记的 FILETIME 完全一致", { skip: process.platform !== "win32" }, async () => {
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::Write((Get-Process -Id ${process.pid}).StartTime.ToFileTimeUtc().ToString())`], { encoding: "utf8", windowsHide: true });
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-filetime-"));
+  const project = join(root, "project"), config = join(root, "claude"), sessions = join(config, "sessions");
+  await mkdir(project); await mkdir(sessions, { recursive: true });
+  try {
+    await writeFile(join(sessions, process.pid + ".json"), JSON.stringify({ pid: process.pid, sessionId, cwd: project, kind: "interactive", entrypoint: "cli", status: "idle", procStart: stdout.trim(), messagingSocketPath: "\\\\.\\pipe\\cc-tunnel-filetime", version: "2.1.319" }));
+    const bridge = new ClaudeRunningSessionBridge(config, [project]);
+    assert.equal((await bridge.select(sessionId)).procStart, stdout.trim());
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 async function listen(server: Server, path: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {

@@ -177,7 +177,8 @@ async function processStart(pid: number): Promise<string | undefined> {
       value = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19];
     } else if (process.platform === "win32") {
       const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-        `$item = Get-CimInstance Win32_Process -Filter \"ProcessId=${pid}\"; if ($item) { [Console]::Write($item.CreationDate.ToFileTimeUtc()) }`],
+        // CIM 的 CreationDate 会截掉 100 纳秒末位，与 Claude 登记值不一致。
+        `$item = Get-Process -Id ${pid} -ErrorAction Stop; [Console]::Write($item.StartTime.ToFileTimeUtc().ToString())`],
       { encoding: "utf8", timeout: 5_000, windowsHide: true, maxBuffer: 16_384 });
       value = stdout.trim() || undefined;
     } else if (process.platform === "darwin") {
