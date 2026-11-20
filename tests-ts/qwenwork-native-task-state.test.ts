@@ -281,6 +281,34 @@ test("千问首轮无 URL 变化也必须绑定原生分配的真实任务", asy
   assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "created-chat" } });
 });
 
+for (const scenario of ["正常替换", "消息不符", "原输入框仍可见", "用户已切换"] as const) {
+  test(`千问首轮替换输入框：${scenario}`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const page = nativeTaskPage(true); page.update(undefined);
+    const token = await page.client.blankTaskToken();
+    const query = page.document.querySelectorAll;
+    page.document.querySelectorAll = (selector: string) => selector.includes('[data-role="user"] [data-slot="session-user-text"]')
+      ? [{ innerText: scenario === "消息不符" ? "另一条任务" : "首次发送" }] as any : query(selector);
+    let clicks = 0;
+    const click = page.send.click;
+    page.send.click = () => {
+      clicks++; click();
+      const replacement = { ...page.editor };
+      if (scenario !== "原输入框仍可见") page.editor.getClientRects = () => [];
+      page.setEditors([replacement]);
+      if (scenario === "用户已切换") queueMicrotask(() => { for (const listener of page.listeners) listener(); });
+    };
+    const result = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token)
+      .then((value: unknown) => ({ value, error: undefined }), (error: Error) => ({ value: undefined, error }));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    const actual = await result;
+    if (scenario === "正常替换") assert.deepEqual(actual.value, { text: "本轮原生回复", sessionId: "created-chat" });
+    else assert.match(actual.error?.message ?? "", /失效|编辑器|唯一/);
+    assert.equal(clicks, 1);
+  });
+}
+
 test("千问首轮输入清空后原生身份延迟出现时只提交一次", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const page = nativeTaskPage(); page.update(undefined); page.client.options.timeoutMs = 1000;
