@@ -32,7 +32,7 @@ function bridgeEntry(aid = bridge, text = description): Record<string, any> {
 
 function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
   const value = directory(entries), calls: Array<{ action: string; aid?: string }> = [];
-  let authenticated = true, targetOwner = owner, signedDescription = description, readFailure = false, signature = "verified";
+  let authenticated = true, targetOwner = owner, signedDescription = description, signedName = "bridge246 桌面桥接", readFailure = false, signature = "verified";
   let afterTargetRead: (() => void) | undefined;
   let writable = false;
   const storage = {
@@ -62,7 +62,7 @@ function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
       calls.push({ action: "resolve", aid });
       if (aid === bridge) afterTargetRead?.();
       const currentOwner = aid === self ? owner : targetOwner;
-      const content = ["---", "aid: " + aid, "type: agent", "description: " + JSON.stringify(signedDescription),
+      const content = ["---", "aid: " + aid, "type: agent", "name: " + JSON.stringify(signedName), "description: " + JSON.stringify(signedDescription),
         "owner: " + currentOwner, "ownership:", "  statement:", "    owner_aid: " + currentOwner, "    sub_aid: " + aid, "---", ""].join("\n");
       return { ok: true, data: {
         agent_md: { aid, verification: { status: aid === self ? "verified" : signature }, content },
@@ -75,6 +75,7 @@ function commandFixture(entries: Record<string, unknown>[] = [bridgeEntry()]) {
     change(change: (value: Record<string, any>) => void) { change(value); value.content_digest = createHash("sha256").update(canonical(value.entries)).digest("hex"); },
     ownership(next: string) { targetOwner = next; },
     description(next: string) { signedDescription = next; },
+    name(next: string) { signedName = next; },
     unverified() { signature = "invalid"; },
     afterTargetRead(hook: () => void) { afterTargetRead = hook; },
     deny() { authenticated = false; },
@@ -101,18 +102,36 @@ test("Bridge 从标准 Owner 备注定位，签名用途使用标准 description
   assert.equal("bridge_route" in value.entries[0], false);
 });
 
-test("Owner 备注提供路由，签名 description 提供用途", () => {
+test("标准名称或 Owner 备注提供路由，签名 description 提供用途", () => {
   const entry = bridgeEntry();
   const value = directory([entry]);
   assert.equal(resolveBridgeDirectory(value, owner, "246").aid, bridge);
   entry.remark = "";
-  assert.throws(() => resolveBridgeDirectory(value, owner, "246"), (error: unknown) => error instanceof BridgeDirectoryError && error.code === "BRIDGE_NOT_REGISTERED");
+  entry.name = "bridge246 桌面桥接";
+  assert.equal(resolveBridgeDirectory(value, owner, "246").aid, bridge);
   entry.remark = "246桌面桥接";
   entry.description = "代码助手";
   assert.throws(() => resolveBridgeDirectory(value, owner, "246"), (error: unknown) => error instanceof BridgeDirectoryError && error.code === "BRIDGE_PURPOSE_MISMATCH");
   entry.remark = "";
   entry.name = "通用桌面桥接";
   assert.throws(() => resolveBridgeDirectory(value, owner, "246"), (error: unknown) => error instanceof BridgeDirectoryError && error.code === "BRIDGE_NOT_REGISTERED");
+});
+
+test("名称中的数字主机别名不误匹配更长编号，名称相同的多个桥接返回歧义", () => {
+  const value = directory([bridgeEntry(), { ...bridgeEntry("bridge1246.agentid.cn"), name: "bridge1246 桌面桥接", remark: "" }, { ...bridgeEntry("bridge2460.agentid.cn"), name: "bridge2460 桌面桥接", remark: "" }]);
+  value.entries[0].remark = "";
+  assert.equal(resolveBridgeDirectory(value, owner, "246").aid, bridge);
+  value.entries.push({ ...bridgeEntry("another.agentid.cn"), name: "246 桌面桥接", remark: "" });
+  assert.throws(() => resolveBridgeDirectory(value, owner, "246"), (error: unknown) => error instanceof BridgeDirectoryError && error.code === "BRIDGE_AMBIGUOUS");
+});
+
+test("没有 Owner 备注时按标准名称发现，最新签名名称不一致时等待名录同步", async () => {
+  const f = commandFixture([{ ...bridgeEntry(), name: "bridge246 桌面桥接", remark: "" }]);
+  assert.equal((await f.run()).body.data.aid, bridge);
+  f.name("bridge225 桌面桥接");
+  const changed = await f.run();
+  assert.equal(changed.body.data.code, "BRIDGE_PURPOSE_MISMATCH");
+  assert.equal(f.calls.filter(call => ["message", "write"].includes(call.action)).length, 0);
 });
 
 test("Bridge CLI 只读完整跨页名录，只核验唯一目标且不发送聊天", async () => {

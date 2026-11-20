@@ -36,16 +36,19 @@ Owner 在私聊中对 EvolCore 管理的 `devproj.agentid.cn` 说“用 246 上�
 ### 3.1 最小回归
 
 - [x] `tests-ts/aun-owned-profiles.test.ts` 覆盖已验签标准 description 同步、过期投影清理，以及 Owner 手工名称、备注、范围和屏蔽状态保持。
-- [x] `tests-ts/aun-bridge-discovery.test.ts` 覆盖标准 remark 路由、签名 description 用途、相似主机边界、歧义和未核验联系人拒绝。
+- [x] `tests-ts/aun-bridge-agentmd.test.ts` 覆盖关联发布、恢复幂等、失败重试、普通桌面不发布，以及原正文和身份资料保留。
+- [x] `tests-ts/aun-bridge-discovery.test.ts` 覆盖标准 name 或可选 remark 路由、签名 description 用途、相似主机边界、歧义和未核验联系人拒绝。
 - [x] 覆盖零匹配、读取失败、签名用途未同步、Owner 变化、屏蔽、范围变化和发现期间无消息发送。
 - [x] 唯一候选才读取该目标名片；发现阶段不遍历或联系其他 Agent。
 - [x] 登记测试覆盖 Owner 鉴权、条件版本冲突重试、幂等回读、长备注保留及用途核验失败不写入。
 
 ### 3.2 数据和命令契约
 
-继续使用 Owner Storage `/data/directories/v2/contacts.json` 的既有联系人字段。签名名片 `description` 说明桌面桥接用途并同步到 Owner contacts；Owner 确认的主机称呼追加至标准 `remark`，例如 `246桌面桥接`。内部联系人生成行是 `名字 | 备注名 | AID`，devproj 可用 `ec directory info` 核对 description，再用 `ec aid agentmd get` 验签。路由不依赖 `exttype`，不添加 `bridge_route` 或其他自定义 contacts 字段。
+继续使用 Owner Storage `/data/directories/v2/contacts.json` 的既有联系人字段。Bridge 关联 `manager` 成功后，以自身身份自动补齐标准签名 `name/description`，恢复已有 manager 关联时也补齐；保留原正文、标签和归属字段。默认名称如 `bridge246 桌面桥接`，同步 contacts 后内部联系人行即可显示 `bridge246 桌面桥接 | bridge246.agentid.cn`，不要求 Owner 私钥在 Bridge 主机上。Owner 可选 `remark` 仍提供补充称呼。devproj 使用自己的名录和名片命令，路由不依赖 `exttype`，不添加 `bridge_route` 或其他自定义 contacts 字段。
 
-备注别名按全半角、零宽字符、空格和大小写规则规范化后匹配，解析必须唯一命中一个有效的 Owner 内部联系人。登记入口先验签并取得最新 description，在同一次条件版本写入中同步标准 description、追加标准 remark，保留原备注、权限、屏蔽状态和其他联系人；不提供自定义路由撤销操作，Owner 可通过既有名录管理方式维护标准备注。
+自动发布复用 `AgentMdMenu` 的写锁、当前 Owner 共识、版本和签名回读检查。已经符合用途要求时不重复上传；发布失败保留成功关联，健康详情标记 `bridgeAgentMd[aid].status=pending` 并每 30 秒重试。普通桌面关联不触发 Bridge 名片发布。名称发现同时检查最新签名名称，目录尚未同步或归属变化时不联系目标。
+
+标准名称或可选备注按全半角、零宽字符、空格和大小写规则规范化后匹配，解析必须唯一命中有效的 Owner 内部联系人。数字称呼允许匹配 `bridge246`，不匹配 `1246` 或 `2460`。显式备注登记入口仍先验签，在同一次条件版本写入中同步标准 description、追加标准 remark，保留原备注、权限、屏蔽状态和其他联系人；这不是 Bridge 名片发布或按名称发现的前置步骤。
 
 本工程拟提供：
 
@@ -56,14 +59,14 @@ mab aun bridge resolve --host <主机标识> --self <本工程已连接AID> --js
 
 登记必须在已认证的本机管理入口执行，`--self` 必须是本工程当前已连接的 Owner 身份，并核验目标的当前 Owner、名片签名和描述。不得用任意 `--self` 接管 devproj、自动加载外部私钥或替换失败身份。缺少 Owner Storage 写权限时返回错误，不把本地缓存当远端登记成功。
 
-`resolve` 只读完整名录，执行范围、屏蔽、用途和备注匹配；唯一目标再验签并核验当前归属及联系人 description 一致。保留 `{ok,message,data}`，成功含 aid、hostAlias、ownerAid、名录来源/版本及核验状态；失败含 `data.code` 且退出码非零。错误至少区分 `BRIDGE_NOT_REGISTERED`、`BRIDGE_AMBIGUOUS`、名录不可读/无效、归属未确认及用途不符。可执行性、在线状态与调用授权不混进定位成功。
+`resolve` 只读完整名录，执行范围、屏蔽、用途及名称或可选备注匹配；唯一目标再验签并核验当前归属、联系人 description 及作为路由依据的名称一致。保留 `{ok,message,data}`，成功含 aid、hostAlias、ownerAid、名录来源/版本及核验状态；失败含 `data.code` 且退出码非零。错误至少区分 `BRIDGE_NOT_REGISTERED`、`BRIDGE_AMBIGUOUS`、名录不可读/无效、归属未确认及用途不符。可执行性、在线状态与调用授权不混进定位成功。
 
 实施文件：扩展 `owner-directory.ts`、`index.ts`、`bridge-discovery.ts` 及对应 AUN 测试。写入沿用条件版本与重试规则；不增加 EvolCore contacts schema 不存在的字段。
 
 ### 3.3 外部调用方资料
 
 - [x] 交付文档说明 devproj 使用自己的 directory、agentmd、ecmsg；不要求其执行 mab 或安装 Bridge 专用技能。
-- [x] 标准 remark 生成内部联系人行，`ec directory info` 获取标准 description，目标名片重新验签，无需自定义 contacts 字段或额外文件读取流程。
+- [x] 标准 name 与可选 remark 生成内部联系人行，`ec directory info` 获取标准 description，目标名片重新验签，无需自定义 contacts 字段或额外文件读取流程。
 - [x] 名录读取失败、范围不符、未核验、歧义或签名用途不符时停止，不选择首条、不群发探测、不伪造身份。
 - [x] 区分资料发布、devproj 名录生成和真实调用；不修改 devproj 配置或冒用其身份。
 
@@ -116,7 +119,7 @@ git diff --check
 .246 先按 AGENTS.md 指定密钥执行只读 hostname 探测，核对主机、安装版本、进程、端口、真实 AUN 连接及可用桌面。之后按以下顺序验收：
 
 1. 在隔离测试实例加载已提交的 AUN 插件，记录提交、包 SHA-256、实际加载路径和版本；现有线上状态及回滚入口先核对。
-2. 使用获准的 Owner 管理连接，将主机称呼追加至目标标准 remark；签名 description 同步后回读确认；重复登记幂等，且不创建管家绑定、不修改访问权限。
+2. 关联 manager 后由 Bridge 自身发布标准 name/description，回读名片与 Owner contacts；恢复已有 manager 关联不重复上传。Owner 标准 remark 是可选称呼，只有显式登记时才需要 Owner 管理连接；全程不创建管家绑定、不修改访问权限。
 3. 使用多个普通 Agent、多桥、相似别名及跨页候选测试唯一定位；检查发现期间没有 message.send，也没有遍历其他主体的名片。
 4. 在无 EvolCore 的本工程环境执行 mab 等价发现与查询；失败状态不依赖 EvolCore 缓存或命令兜底。
 5. 外部无 mab 场景需由 devproj 自己的真实会话执行：Owner 私聊提出任务，devproj 从现有 ec directory 的内部联系人和详情核对唯一目标，验签后通过自己的 AUN 通道查询目录并提交一次 WorkBuddy 只读任务。不能由本机代发冒充 devproj；未完成该场景时报告“外部闭环未验收”。
@@ -135,11 +138,11 @@ git diff --check
 | 阶段 | 完成判据 | 当前状态 |
 | --- | --- | --- |
 | 实施计划 | 文件、命令、测试、外部接入和发布边界清楚，提交并交付 | 已完成；计划提交 `65445ec` |
-| 一：路由基础 | 标准 description 同步、Owner 标准 remark 追加登记、唯一解析、签名用途与无群发回归通过 | 初版提交 `7f5f797`；2026-11-20 修订移除自定义路由字段，当前本地验证中 |
+| 一：路由基础 | 关联 manager 后自动发布标准 name/description、名录同步、唯一解析及无群发回归通过 | `0bafaf8` 已移除自定义路由字段；本轮补齐关联后发布、恢复、幂等及失败重试，专项回归通过，真机待验收 |
 | 二：名录等价 | 对应固定输入的匹配、范围、分页、字段及错误语义一致 | 已完成；提交 `d6200de`、`3340b5b`、`05f5fc1`，本地回归通过 |
 | 三：资料读取 | 任意远端验签名片、相关 FS 和话题差异补齐且回归通过 | 已完成；提交 `8921e88`、`75e8d2b`、`4ef3bf0`，本地回归通过 |
 | 四：本工程调用 | 消息及 Ability CLI 的实际功能、认证、关联、未知状态验证完成 | 已完成；提交 `8faa4a3`、`a7e43a9`、`505b50c`、`9d6e026`、`6e825ee`、`3dc129f`、`0eb136e`，本地回归通过 |
-| 真机 | .246 与外部无 mab 的 devproj 分别完成真实闭环 | 部分完成：`.246` 候选 `1.0.76-test.20261119.2` 在隔离实例加载成功，Owner 名录读取成功并精确拒绝未登记路由（`BRIDGE_NOT_REGISTERED`）；当前 manager AID 与 Owner 名录目标 AID 归属不同，外部 devproj 闭环未验收 |
+| 真机 | .246 与外部无 mab 的 devproj 分别完成真实闭环 | 待本轮自动发布复测；`.246` 当前 manager 已是 bridge246.agentid.cn，外部 devproj 闭环未验收 |
 | npm 发布 | 用户实际要求发布且满足全部门槛 | 未执行 |
 
 ### 9.1 2026-11-19 实施复核
@@ -151,3 +154,7 @@ git diff --check
 上述 9.1 是历史验证记录。本轮按最新 EvolCore `cc-aun-bridge` 名片及名录生成源码修订阶段一：不要求 `exttype`，不再新增或读取 `bridge_route`；只用既有 `remark` 和已验签 `description`。`.246` 线上 manager 已由 Owner 改为 `bridge246.agentid.cn`，其实际资料同步和 devproj 内部联系人生成需重新核验；旧字段缺失不再作为阻塞原因。用户给出的 `access` 只是准入示例，不复制其中的 AID，不修改实际准入配置。
 
 阶段完成时更新本表和勾选项，并在同一相关提交中记录验证命令及结果。不得把部分阶段完成写成整套功能已交付。
+
+### 9.3 关联后自动发布用途
+
+Owner 指出名片可直接通过已有 CLI 更新，且应在 Bridge 关联后完成。现已在 `identity.bind(manager)` 与启动恢复 manager 关联后调用共用名片发布器；使用 Bridge 自身私钥，只修改标准名称、描述。Owner contacts `remark` 维护是可选功能，不再用缺少 Owner 私钥阻断本轮名片更新。`bridge resolve` 支持标准名称，并核验名称与最新签名名片一致。候选版本 `1.0.76-test.20261120.2`；真实名片发布、contacts 同步和 devproj 名录生成分别验收，不把发布成功等同全部完成。

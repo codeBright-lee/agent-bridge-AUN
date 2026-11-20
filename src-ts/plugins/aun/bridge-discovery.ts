@@ -48,15 +48,17 @@ const normalizeText = (text: string) => text.normalize("NFKC").replace(/[\p{Cf}\
 
 function mentionsHost(value: unknown, hostAlias: string): boolean {
   if (typeof value !== "string") return false;
-  const text = normalizeText(value), startWord = /[a-z0-9_-]/i.test(hostAlias[0]);
-  const endWord = /[a-z0-9_-]/i.test(hostAlias.at(-1)!);
+  // 数字称呼允许 bridge246 这样的标准名称，但不能把 2460 或 1246 当成 246。
+  const boundary = /^\d+$/.test(hostAlias) ? /\d/ : /[a-z0-9_-]/i;
+  const text = normalizeText(value), startWord = boundary.test(hostAlias[0]);
+  const endWord = boundary.test(hostAlias.at(-1)!);
   let offset = 0;
   while (true) {
     const index = text.indexOf(hostAlias, offset);
     if (index < 0) return false;
     const before = index > 0 ? text[index - 1] : "";
     const after = text[index + hostAlias.length] ?? "";
-    if ((!startWord || !/[a-z0-9_-]/i.test(before)) && (!endWord || !/[a-z0-9_-]/i.test(after))) return true;
+    if ((!startWord || !boundary.test(before)) && (!endWord || !boundary.test(after))) return true;
     offset = index + 1;
   }
 }
@@ -75,14 +77,22 @@ function usable(entry: Record<string, any>, ownerAid: string, blocked: Set<unkno
 export function resolveBridgeDirectory(directory: Record<string, any>, ownerAid: string, host: string): Record<string, any> {
   const hostAlias = normalizeBridgeHostAlias(host), blocked = new Set(directory.blocked_aids.map((item: Record<string, unknown>) => item.target_id));
   const inScope = directory.entries.filter((entry: Record<string, any>) => usable(entry, ownerAid, blocked));
-  const hostMatches = inScope.filter((entry: Record<string, any>) => mentionsHost(entry.remark, hostAlias));
+  const hostMatches = inScope.filter((entry: Record<string, any>) => mentionsHost(entry.name, hostAlias) || mentionsHost(entry.remark, hostAlias));
   const candidates = hostMatches.filter((entry: Record<string, any>) => describesDesktopBridge(entry.description));
-  if (!candidates.length) throw new BridgeDirectoryError(hostMatches.length ? "BRIDGE_PURPOSE_MISMATCH" : "BRIDGE_NOT_REGISTERED", hostMatches.length ? "Owner 联系人描述未说明桌面桥接用途" : "Owner 内部联系人中没有描述该主机的桌面 Bridge");
+  if (!candidates.length) throw new BridgeDirectoryError(hostMatches.length ? "BRIDGE_PURPOSE_MISMATCH" : "BRIDGE_NOT_REGISTERED", hostMatches.length ? "Owner 联系人描述未说明桌面桥接用途" : "Owner 内部联系人名称或备注中没有匹配的桌面 Bridge");
   if (candidates.length !== 1) throw new BridgeDirectoryError("BRIDGE_AMBIGUOUS", "Owner 内部联系人中有多个 Bridge 描述匹配该主机", { candidates: candidates.map((entry: Record<string, unknown>) => ({ aid: entry.aid, name: entry.name, description: entry.description })) });
   return candidates[0];
 }
 
-export function verifyBridgeCandidate(aid: string, ownerAid: string, verified: Awaited<ReturnType<typeof readAunOwnership>>): { verified: true; purpose: "signed-description"; ownership: "consensus"; description: string } {
+/** Owner 备注可单独提供称呼；使用公开名称定位时必须与最新签名名称一致。 */
+export function verifyBridgeHost(entry: Record<string, any>, host: string, signedName: string | undefined): void {
+  const alias = normalizeBridgeHostAlias(host);
+  if (!mentionsHost(entry.remark, alias) && (entry.name !== signedName || !mentionsHost(signedName, alias))) {
+    throw new BridgeDirectoryError("BRIDGE_PURPOSE_MISMATCH", "Owner 联系人名称与 Bridge 最新签名名称不一致，请先刷新名录");
+  }
+}
+
+export function verifyBridgeCandidate(aid: string, ownerAid: string, verified: Awaited<ReturnType<typeof readAunOwnership>>): { verified: true; purpose: "signed-description"; ownership: "consensus"; name?: string; description: string } {
   if (verified.ownership.status !== "consensus" || verified.ownership.owner_aid !== ownerAid) throw new BridgeDirectoryError("BRIDGE_OWNERSHIP_UNCONFIRMED", "Bridge 当前归属未确认或已不属于该 Owner");
   const front = verified.agentMd.content!.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!front) throw new BridgeDirectoryError("BRIDGE_PURPOSE_MISMATCH", "Bridge 已验签名片缺少描述");
@@ -93,7 +103,7 @@ export function verifyBridgeCandidate(aid: string, ownerAid: string, verified: A
   if (parsed.errors.length || !metadata || metadata.aid !== aid || typeof metadata.description !== "string" || !describesDesktopBridge(metadata.description)) {
     throw new BridgeDirectoryError("BRIDGE_PURPOSE_MISMATCH", "Bridge 已验签名片未说明桌面桥接用途");
   }
-  return { verified: true, purpose: "signed-description", ownership: "consensus", description: metadata.description };
+  return { verified: true, purpose: "signed-description", ownership: "consensus", ...(typeof metadata.name === "string" ? { name: metadata.name } : {}), description: metadata.description };
 }
 
 export function bridgeResolutionData(directory: Record<string, any>, aid: string, ownerAid: string, hostAlias: string) {

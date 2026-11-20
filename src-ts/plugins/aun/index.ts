@@ -25,7 +25,8 @@ import { createFsTransferHandler, FS_TRANSFER_PATH, MAX_FS_TRANSFER_BYTES } from
 import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messaging";
 import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
-import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate } from "./bridge-discovery";
+import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
+import { bridgeAgentMdProfile } from "./bridge-agentmd";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
@@ -77,7 +78,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76-test.20261120.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.76-test.20261120.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -192,6 +193,8 @@ export class AunPlugin implements Plugin {
   private acceptingMessages = false;
   private menu?: AunMenu;
   private readonly agentMdMenu = new AgentMdMenu();
+  private readonly bridgeAgentMd = new Map<string, { status: "ready" | "pending"; message?: string }>();
+  private readonly bridgeAgentMdTasks = new Map<string, Promise<void>>();
 
   constructor(private readonly options: { sdk?: AunSdk; ingress?: ChannelIngress; runEc?: typeof runEc } = {}) { this.sdk = options.sdk; this.ingress = options.ingress; }
 
@@ -464,6 +467,7 @@ export class AunPlugin implements Plugin {
         throw error;
       }
       this.context?.logger.info("AUN 身份关联已更新", { aid, pluginId });
+      if (pluginId === "manager") await this.ensureBridgeAgentMd(aid);
     },
     unbind: async (pluginId, aid) => {
       if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
@@ -854,15 +858,51 @@ export class AunPlugin implements Plugin {
         continue;
       }
       if (context.pluginStatus(target) !== "ready") context.logger.warn("AUN 恢复已有显式绑定，目标插件尚未就绪；关联保持不变", { aid, agentPlugin: target, status: context.pluginStatus(target) });
-      if (aidPattern.test(aid)) await this.connectAid(aid);
+      if (aidPattern.test(aid)) {
+        await this.connectAid(aid);
+        if (target === "manager" && this.clients.has(aid)) await this.ensureBridgeAgentMd(aid);
+      }
     }
     if (this.ownedProfiles) {
       try { await this.retryOwnedProfiles(); }
       catch (error) { context.logger.warn("Owner 资料同步恢复失败，将继续重试；普通聊天仍可用", { stage: "恢复资料同步账本", error: safeError(error) }); }
-      this.ownedProfileTimer = setInterval(() => {
-        void this.retryOwnedProfiles().catch(error => context.logger.warn("Owner 资料同步重试失败", { stage: "持久化资料同步结果", error: safeError(error) }));
-      }, 30_000);
-      this.ownedProfileTimer.unref();
+    }
+    this.ownedProfileTimer = setInterval(() => {
+      if (this.ownedProfiles) void this.retryOwnedProfiles().catch(error => context.logger.warn("Owner 资料同步重试失败", { stage: "持久化资料同步结果", error: safeError(error) }));
+      void this.retryBridgeAgentMd();
+    }, 30_000);
+    this.ownedProfileTimer.unref();
+  }
+
+  private async ensureBridgeAgentMd(aid: string): Promise<void> {
+    if (this.bindings[aid] !== "manager" || !this.clients.has(aid) || !this.isBridgeAid(aid)) return;
+    const pending = this.bridgeAgentMdTasks.get(aid);
+    if (pending) return pending;
+    const association = this.bindingTimes[aid];
+    const task = (async () => {
+      try {
+        const port = this.agentMdPort(aid);
+        const current = () => port.current() && this.bindingTimes[aid] === association && this.bindings[aid] === "manager";
+        const result = await this.agentMdMenu.ensureLocalProfile(aid, frontmatter => bridgeAgentMdProfile(aid, frontmatter), { ...port, current }) as { published: boolean };
+        if (!current()) throw new Error("名片发布期间 Bridge 关联已改变");
+        this.bridgeAgentMd.set(aid, { status: "ready" });
+        this.context?.logger.info(result.published ? "Bridge 名片用途已发布并验签读回，Owner 名录同步结果需另行核对" : "Bridge 名片已包含标准名称与用途，无需重复发布", { aid });
+      } catch (error) {
+        if (this.acceptingMessages && this.bindings[aid] === "manager") {
+          this.bridgeAgentMd.set(aid, { status: "pending", message: safeError(error) });
+          this.context?.logger.warn("Bridge 名片用途发布未完成，关联已保留，稍后重试或使用 mab aun agentmd 更新", { aid, error: safeError(error) });
+        }
+      }
+    })();
+    this.bridgeAgentMdTasks.set(aid, task);
+    try { await task; } finally { this.bridgeAgentMdTasks.delete(aid); }
+  }
+
+  private async retryBridgeAgentMd(): Promise<void> {
+    if (!this.acceptingMessages) return;
+    for (const [aid, state] of this.bridgeAgentMd) {
+      if (this.bindings[aid] !== "manager" || !this.clients.has(aid)) { this.bridgeAgentMd.delete(aid); continue; }
+      if (state.status === "pending") await this.ensureBridgeAgentMd(aid);
     }
   }
 
@@ -985,6 +1025,8 @@ export class AunPlugin implements Plugin {
     this.abilityApprovalViews.clear();
     for (const { subscription, ownedSubscription } of this.clients.values()) { subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); }
     for (const { subscription } of this.ownerClients.values()) subscription.unsubscribe();
+    await Promise.allSettled(this.bridgeAgentMdTasks.values());
+    this.bridgeAgentMd.clear();
     await this.ownedProfileRetry?.catch(() => undefined);
     await this.ownedProfiles?.close();
     this.ownedProfiles = undefined;
@@ -1019,6 +1061,7 @@ export class AunPlugin implements Plugin {
 
   async health(): Promise<PluginHealth> {
     return { status: this.bridgeBindingUnavailable ? "degraded" : this.clients.size || this.ownerClients.size ? "ready" : this.status, message: this.bridgeBindingUnavailable ? "管家绑定账本不可用，已停止 manager 新派发" : this.healthMessage, details: { aid: this.aid || undefined, connected: this.clients.size > 0, aids: [...this.clients.keys()], identities: [...this.identities], bindings: this.bindings, ownerWatchAids: [...this.ownerClients.keys()], ownedProfileSync: this.ownedProfiles ? "ready" : "unavailable", ownedProfilePending: this.ownedProfiles?.pending,
+      bridgeAgentMd: Object.fromEntries([...this.bridgeAgentMd].filter(([aid]) => this.bindings[aid] === "manager" && this.clients.has(aid))),
       bridgeBindings: this.bridgeBindings && !this.bridgeBindingUnavailable ? "ready" : "unavailable", identityStorePath: this.path(), identityStoreSource: typeof this.config.aun_path === "string" && this.config.aun_path.trim() ? "config" : process.env.AUN_HOME?.trim() ? "AUN_HOME" : process.env.EVOLCORE_HOME?.trim() ? "EVOLCORE_HOME" : "legacy-default" } };
   }
 
@@ -1823,13 +1866,15 @@ export class AunPlugin implements Plugin {
     let verified;
     try { verified = await readAunOwnership(this.store, ownerConnection, entry.aid); }
     catch (error) { throw new AunFsError("BRIDGE_OWNERSHIP_UNCONFIRMED", `Bridge 当前归属核验失败：${safeError(error)}`); }
-    const signedDescription = verifyBridgeCandidate(entry.aid, ownerAid, verified).description;
+    const candidate = verifyBridgeCandidate(entry.aid, ownerAid, verified);
+    verifyBridgeHost(entry, query.hostAlias!, candidate.name);
+    const signedDescription = candidate.description;
     if (signedDescription !== entry.description) throw new BridgeDirectoryError("BRIDGE_PURPOSE_MISMATCH", "Owner 联系人描述与 Bridge 已验签名片不一致");
     const latest = await readOwnerDirectory(ownerConnection.storage, ownerAid);
     if (latest.content_digest !== directory.content_digest) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Owner 名录已变化，请重新解析当前路由");
     // 声明摘要可能由不同版本生成，重新匹配实际条目以确认该别名仍指向已核验的目标。
     const latestEntry = resolveBridgeDirectory(latest, ownerAid, query.hostAlias!);
-    if (latestEntry.aid !== entry.aid || latestEntry.remark !== entry.remark || latestEntry.description !== entry.description) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Bridge 联系人资料已变化，请重新解析当前路由");
+    if (latestEntry.aid !== entry.aid || latestEntry.name !== entry.name || latestEntry.remark !== entry.remark || latestEntry.description !== entry.description) throw new AunFsError("DIRECTORY_CHANGED", "核验期间 Bridge 联系人资料已变化，请重新解析当前路由");
     guard();
     return { message: `Bridge 路由已解析：${entry.aid}`, data: { ...bridgeResolutionData(latest, entry.aid, ownerAid, query.hostAlias!), bridge: latestEntry } };
   }

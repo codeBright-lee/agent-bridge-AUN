@@ -26,21 +26,34 @@ export class AgentMdMenu {
     return this.command(aid, verb, values, port);
   }
 
+  /** 关联后的用途发布与 CLI/Menu 共用写锁，只在标准名称或描述缺失时更新。 */
+  async ensureLocalProfile(aid: string, profile: (frontmatter: Json) => { name: string; description: string }, port: AgentMdMenuPort): Promise<unknown> {
+    return this.command(aid, "profile", [], port, undefined, aid, profile);
+  }
+
   /** 手机文本入口保留原始认证信封，不伪造本机调用者或 Menu token。 */
   async text(event: Json, aid: string, verb: string, values: string[], port: AgentMdMenuPort, transportAid = aid): Promise<unknown> {
     return this.command(aid, verb, values, port, event, transportAid);
   }
 
-  private async command(aid: string, verb: string, values: string[], port: AgentMdMenuPort, event?: Json, transportAid = aid): Promise<unknown> {
+  private async command(aid: string, verb: string, values: string[], port: AgentMdMenuPort, event?: Json, transportAid = aid, profile?: (frontmatter: Json) => { name: string; description: string }): Promise<unknown> {
     const previous = this.queues.get(aid) ?? Promise.resolve();
     const pending = previous.catch(() => undefined).then(async () => {
       const execute = (payload: Json) => this.execute({ ...event, payload }, aid, port, event ? "text" : "local", transportAid);
       if (verb === "get" && !values.length) return execute({ type: "menu.query", name: "aid", args: { view: "agentmd" } });
       // 先核验调用者，再读取用于字段更新的基线。
-      await execute({ type: "menu.query", name: "aid", args: { view: "agentmd" } });
+      const current = await execute({ type: "menu.query", name: "aid", args: { view: "agentmd" } });
       const base = await port.read();
       let content: string;
-      if (verb === "put" && values.length === 1) content = values[0];
+      if (profile) {
+        const parsed = port.parse(base.content), fields = profile(parsed.frontmatter);
+        if (fields.name === parsed.frontmatter.name && fields.description === parsed.frontmatter.description) return { ...current as Json, published: false };
+        const match = parsed.payload.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+        if (!match) reject("INVALID_ARGUMENT", "名片头部格式无效");
+        const document = parseDocument(match[1]);
+        document.set("name", fields.name); document.set("description", fields.description);
+        content = `---\n${document.toString()}---\n${parsed.payload.slice(match[0].length)}`;
+      } else if (verb === "put" && values.length === 1) content = values[0];
       else if (verb === "set" && values.length === 2) {
         const [field, value] = values;
         if (!["name", "description", "version", "tags", "exttype", "body"].includes(field)) reject("INVALID_ARGUMENT", "仅支持 name/description/version/tags/exttype/body");
