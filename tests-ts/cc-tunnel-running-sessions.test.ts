@@ -155,6 +155,7 @@ test("Windows 命名管道按平台分支投递并保持相同帧格式", async 
   });
   try {
     await f.writeSession(7123, sessionId, "start-1", pipePath);
+    await writeFile(join(f.sessions, "7123." + keyHash + ".key"), JSON.stringify({ peerToken: token, procStartFt: "start-1", pidDomain: "win32:test-host" }));
     const active = await bridge.select(sessionId);
     await bridge.deliver(active, "55555555-5555-4555-8555-555555555555", "Windows 测试", "devproj.agentid.cn");
     assert.ok(captured);
@@ -162,6 +163,10 @@ test("Windows 命名管道按平台分支投递并保持相同帧格式", async 
     assert.equal(frames[0].type, "auth");
     assert.equal(frames[1].type, "user");
     assert.match(frames[1].message.content, /Windows 测试/);
+    await writeFile(join(f.sessions, "7123." + keyHash + ".key"), JSON.stringify({ peerToken: token, procStartFt: "old-process", pidDomain: "win32:test-host" }));
+    captured = undefined;
+    await assert.rejects(bridge.deliver(active, "55555555-5555-4555-8555-555555555555", "旧令牌", "devproj.agentid.cn"), /找不到与活动 Claude 进程匹配/);
+    assert.equal(captured, undefined);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

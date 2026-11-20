@@ -151,7 +151,8 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
         if (!info.isFile() || info.isSymbolicLink()) continue;
         if ((this.runtime.platform ?? process.platform) !== "win32" && (info.mode & 0o077) !== 0) continue;
         const raw = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-        if (typeof raw.peerToken !== "string" || !TOKEN.test(raw.peerToken) || raw.procStart !== session.procStart) continue;
+        const tokenStart = (this.runtime.platform ?? process.platform) === "win32" ? raw.procStartFt ?? raw.procStart : raw.procStart;
+        if (typeof raw.peerToken !== "string" || !TOKEN.test(raw.peerToken) || tokenStart !== session.procStart) continue;
         candidates.push({ modified: info.mtimeMs, token: raw.peerToken });
       } catch { /* 无效令牌文件不参与投递。 */ }
     }
