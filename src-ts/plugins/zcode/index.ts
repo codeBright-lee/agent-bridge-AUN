@@ -6,20 +6,40 @@ import { resolveRuntimePort, type PluginAbility, type PluginContext, type Plugin
 import type { WorkbuddyClient } from "../workbuddy/cdp-client";
 import { ZcodeCdpClient } from "./cdp-client";
 import { WorkbuddyPlugin } from "../workbuddy";
-import { errorHasCode, findWindowsExecutable, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
+import { errorHasCode, findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, type ManagedDesktopProcess } from "../desktop-launch";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { createZcodeAbilities } from "./ability";
+import type { DesktopLayoutAdapter } from "../../desktop-layouts/service";
+import type { LayoutIdentity } from "../../desktop-layouts/profile";
 
 export const zcodeManifest = {
   id: "zcode", version: "1.0.21", displayName: "ZCode", type: "agent" as const,
   entry: "dist/src-ts/plugins/zcode/index.js", apiVersion: "1", process: "in-process" as const,
-  capabilities: ["chat", "health"], configSchema: "config.schema.json",
+  capabilities: ["chat", "health", "desktop-layouts"], configSchema: "config.schema.json",
 };
 
 export interface ZcodePluginOptions { client?: WorkbuddyClient; cdpPort?: number }
 
 export class ZcodePlugin {
   readonly manifest = zcodeManifest;
+  private layoutExecutable?: string;
+  private identity?: LayoutIdentity;
+  readonly desktopLayoutAdapter: DesktopLayoutAdapter = {
+    operations: ["chat", "attachment", "interaction"],
+    versions: async signal => {
+      signal?.throwIfAborted();
+      const executable = process.platform === "win32" ? await findWindowsExecutable("ZCode.exe", this.layoutExecutable) : undefined;
+      const version = executable ? await readWindowsExecutableVersion(executable) : undefined;
+      return { running: this.identity, ...(version ? { installed: { pluginId: "zcode", desktopVersion: version, platform: "win32" as const, channel: "stable", language: "zh-CN" } } : {}) };
+    },
+    inspect: async signal => {
+      if (!this.active) return { state: "disconnected" };
+      const result = await this.delegate.desktopLayoutAdapter.inspect(signal);
+      if (result.state === "idle") this.identity = result.identity;
+      return result;
+    },
+    probe: (profile, operation, signal) => this.delegate.desktopLayoutAdapter.probe(profile, operation, signal),
+  };
   get abilities(): PluginAbility[] {
     const taskAbilities = this.delegate.abilities.filter(ability => ability.definition.path.startsWith("agent/task/") || ["agent/chat/run", "agent/image/generate", "agent/document/generate"].includes(ability.definition.path));
     return [...createZcodeAbilities(() => this.health()), ...taskAbilities.map(ability => ({
@@ -42,6 +62,8 @@ export class ZcodePlugin {
   get attachmentInput(): boolean { return this.delegate?.attachmentInput ?? false; }
 
   async activate(context: PluginContext): Promise<void> {
+    this.layoutExecutable = typeof context.config.executablePath === "string" ? context.config.executablePath : undefined;
+    this.identity = undefined;
     let activePort = resolveRuntimePort(context.config, context.runtime, "zcode", "ZCODE_CDP_PORT", this.options.cdpPort ?? 9231);
     const args = context.config.startupArgs ?? [];
     if (!Array.isArray(args) || args.some(arg => typeof arg !== "string" || /^--remote-debugging-(?:port|address)(?:=|$)/i.test(arg))) throw new Error("startupArgs 必须为字符串数组，CDP 地址和端口由插件配置管理");
@@ -98,6 +120,8 @@ export class ZcodePlugin {
       const child = this.process;
       this.process = undefined;
       this.active = false;
+      this.layoutExecutable = undefined;
+      this.identity = undefined;
       this.delegate = new WorkbuddyPlugin({ expertSelection: false, replyTimeoutLimitMs: Infinity });
       if (!options?.preserveDesktop) await terminateOwnedProcess(child);
     }

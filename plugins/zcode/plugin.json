@@ -6,6 +6,6 @@
   "entry": "dist/src-ts/plugins/zcode/index.js",
   "apiVersion": "1",
   "process": "in-process",
-  "capabilities": ["chat", "health"],
+  "capabilities": ["chat", "health", "desktop-layouts"],
   "configSchema": "config.schema.json"
 }
