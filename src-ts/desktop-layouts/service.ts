@@ -406,6 +406,12 @@ export class DesktopLayoutService {
   private async scanVersions(): Promise<void> {
     await this.loadSnapshot();
     await this.notifications.tick();
+    for (const [pluginId, state] of this.resolutions) {
+      const binding = this.bindings.get(pluginId);
+      if (binding?.active && state.retry && state.retry.nextAttemptAt <= (this.options.now?.() ?? Date.now()) && state.retry.deadlineAt > (this.options.now?.() ?? Date.now())) {
+        await binding.context.resolve(state.identity);
+      }
+    }
     const config = await this.loadConfig();
     if (this.closed || !config.publisherEnabled) return;
     for (const binding of this.bindings.values()) {
