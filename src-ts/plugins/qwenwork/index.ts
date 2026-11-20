@@ -247,9 +247,10 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     this.selectedLayout = undefined;
     const client = this.client;
     if (!this.desktopLayouts || this.relayTarget || !client) return;
+    if (await this.desktopLayouts.enabled?.() === false) { this.activeLayout = undefined; client.setLayoutProfile?.(undefined); return; }
     signal?.throwIfAborted();
     const versions = await this.layoutVersions(signal);
-    const identity = versions.running ?? versions.installed;
+    const identity = versions.running;
     if (!identity) {
       client.setLayoutProfile?.(undefined);
       if (typeof this.context?.config.desktopVersion !== "string" && !client.desktopIdentity) return;

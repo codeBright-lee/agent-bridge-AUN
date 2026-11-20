@@ -6,6 +6,7 @@ import type { QwenClient } from "../src-ts/plugins/qwenwork/cdp-client";
 import type { DesktopLayoutResolution } from "../src-ts/desktop-layouts/service";
 import type { LayoutDiagnostic, LayoutIdentity, LayoutProfile, LayoutProbe } from "../src-ts/desktop-layouts/profile";
 import { qwenRunningVersion } from "../src-ts/plugins/qwenwork/cdp-client";
+import { WorkbuddyCdpClient } from "../src-ts/plugins/workbuddy/cdp-client";
 
 test("千问运行版本保留页面安装目录的完整构建号，并拒绝与 UA 不符的版本", () => {
   assert.equal(qwenRunningVersion("Windows NT QwenWorkCN/2.1.0", "file:///C:/Programs/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), "2.1.0-26111801");
@@ -14,6 +15,25 @@ test("千问运行版本保留页面安装目录的完整构建号，并拒绝�
   assert.equal(qwenRunningVersion("Chrome/140", "file:///index.html"), undefined);
   assert.throws(() => qwenRunningVersion("QwenWorkCN/2.0.2", "file:///C:/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), /版本不一致/);
   assert.throws(() => qwenRunningVersion("QwenWorkCN/2.1.0-26111802", "file:///C:/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), /版本不一致/);
+});
+
+test("WorkBuddy 动态布局保持原生会话校验，歧义、草稿或身份不符时只读拒绝", async () => {
+  const candidate: LayoutProfile = { ...profile, identity: { ...identity, pluginId: "workbuddy", desktopVersion: "5.11.3" }, controls: {
+    input: { attributes: { "data-slate-editor": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "发送" } },
+  } };
+  for (const issue of ["ok", "draft", "ambiguous", "identity"] as const) {
+    const client = new WorkbuddyCdpClient() as any, expressions: string[] = [];
+    client.connected = () => true;
+    client.historyAvailability = async () => ({ conversationId: "task-1", waiting: false, draft: issue === "draft", generating: false });
+    client.evaluate = async (expression: string) => {
+      expressions.push(expression);
+      return expression.includes("const matches") ? { matches: issue === "ambiguous" ? 2 : 1, visible: true, blocked: false } : issue !== "identity";
+    };
+    assert.equal((await client.probeLayout(candidate, "chat")).ok, issue === "ok");
+    assert.ok(expressions.every(value => !/\.click\(|dispatchEvent|Input\.insertText/.test(value)));
+    if (issue !== "draft") assert.ok(expressions.some(value => value.includes("viewConversationId")));
+    assert.throws(() => client.setLayoutProfile(profile), /其他插件/);
+  }
 });
 
 const identity: LayoutIdentity = {
@@ -128,6 +148,21 @@ test("千问插件在提交前解析并绑定当前版本的布局快照", async
   } finally {
     await plugin.deactivate("stop");
   }
+});
+
+test("布局来源未启用时千问保持原路径，不读取运行版本或远端布局", async () => {
+  let completed = false;
+  const client: QwenClient = {
+    connect: async () => undefined, close() {}, connected: () => true, send: async () => undefined, direct: async () => "回复",
+    desktopIdentity: async () => { throw new Error("不应读取版本"); },
+    complete: async () => { completed = true; return { text: "原路径回复" }; },
+  };
+  const plugin = new QwenworkPlugin({ client, healthIntervalMs: 60_000 });
+  await plugin.activate({ config: {}, logger: { info() {}, error() {} }, desktopLayouts: {
+    enabled: async () => false, resolve: async () => { throw new Error("不应同步"); }, report: async () => undefined,
+  } } as any);
+  try { assert.equal((await plugin.handle({ task: "继续原路径" })).text, "原路径回复"); assert.equal(completed, true); }
+  finally { await plugin.deactivate("stop"); }
 });
 test("宿主空闲 probe 与千问业务请求共用同一队列锁", async () => {
   let releaseProbe!: () => void;

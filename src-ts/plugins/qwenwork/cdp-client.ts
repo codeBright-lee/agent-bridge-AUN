@@ -288,8 +288,6 @@ export class QwenCdpClient implements QwenClient {
       composer: { attributes: { "data-slot": "composer", "data-appearance": "hero" } },
       message: { attributes: { "data-part-type": "text" } },
       "new-session": { tag: "button", attributes: { "aria-label": "新任务" } },
-      session: { attributes: { "data-slot": "list-item" } },
-      "resume-session": { tag: "button", attributes: { "data-slot": "list-action" } },
     };
   }
 

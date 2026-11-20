@@ -9,7 +9,8 @@
   "capabilities": [
     "chat",
     "health",
-    "model-provider"
+    "model-provider",
+    "desktop-layouts"
   ],
   "configSchema": "config.schema.json",
   "clientDownloadUrl": "https://www.workbuddy.ai/"

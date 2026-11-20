@@ -54,6 +54,8 @@ export interface DesktopLayoutResolution {
 }
 
 export interface DesktopLayoutsContext {
+  /** 未配置布局来源时保持原生路径，避免额外版本探测影响旧插件。 */
+  enabled?(): Promise<boolean>;
   resolve(identity: LayoutIdentity, signal?: AbortSignal): Promise<DesktopLayoutResolution>;
   report(diagnostic: LayoutDiagnostic, signal?: AbortSignal): Promise<void>;
   applied?(identity: LayoutIdentity, hash: string, operation: LayoutOperation): Promise<void>;
@@ -288,6 +290,7 @@ export class DesktopLayoutService {
       if (identity && identity.pluginId !== pluginId) throw new Error("桌面布局只能请求自身 plugin ID");
     };
     binding.context = {
+      enabled: async () => { ensureActive(); const config = await this.loadConfig(); ensureActive(); return Boolean(config.layoutPublisherAid); },
       resolve: async (identity, signal) => {
         identity = parseLayoutIdentity(identity);
         ensureActive(identity);

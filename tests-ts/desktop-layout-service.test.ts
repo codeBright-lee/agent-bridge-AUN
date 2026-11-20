@@ -40,8 +40,11 @@ test("布局服务只允许自身插件读取并在停止后撤销旧调用", as
   });
   try {
     const state = await service.getConfigState();
+    const initiallyDisabled = service.bind("workbuddy", join(root, "disabled-data"));
+    assert.equal(await initiallyDisabled.context.enabled?.(), false);
     await service.saveConfig({ layoutPublisherAid: publisherAid, layoutOwnerAid: publisherAid }, state.revision);
     const binding = service.bind("qwenwork", join(root, "plugin-data"));
+    assert.equal(await binding.context.enabled?.(), true);
     await mkdir(join(root, "plugin-data"));
     const result = await binding.context.resolve(identity);
     assert.equal(result.candidates.length, 1);
