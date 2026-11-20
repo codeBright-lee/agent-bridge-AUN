@@ -5,13 +5,15 @@
 
 ## 1. 目标与结论
 
-让 ACP-APP 的 Android 端通过现有 AUN 聊天与话题入口，查看电脑上由用户自行打开的 Claude Code 会话，包括已有用户输入、Claude 回答，以及之后新增的可见文字。后续再增加从手机向**同一个正在运行的电脑会话**发送消息的能力。
+让 ACP-APP 的 Android 端通过现有 AUN 聊天与话题入口，与电脑上由用户自行打开的 Claude Code 交互会话双向通信：AUN 来信进入该 Claude 进程，由 Claude 在原进程生成回复，再由 AUN 通道回传到同一话题；同时可查看明确授权的会话历史。
 
 插件暂名 `cc-tunnel`，中文显示名为“Claude Code 通道”；npm 包建议名为 `agent-bridge-cc-tunnel`，正式发布前核对可用性。这里采用 `tunnel`（通道）的拼写，对应需求中 `cc-tonul` 的命名方向，不把暂定名称当作已发布包。
 
-推荐方案是：**新插件读取原生会话，现有 AUN 插件负责身份、话题映射与加密同步；读取优先使用 Claude Agent SDK，写入原会话单独做版本兼容适配。** 不依赖模型主动调用发送工具，保证电脑端普通聊天也有同步来源。
+推荐方案是：**新插件读取原生会话并通过 Claude Code 当前运行时登记的本机 IPC 投递，现有 AUN 插件负责身份、话题映射与加密回传；历史读取使用 Claude Agent SDK，回复通过重新读取同一会话的已落盘转录关联。** 不启动第二个 Claude 推理进程，也不通过另一个模型 API 代答。
 
-第一阶段的完成标准是“手机能直接看见电脑会话文字”，不能只完成 AID 在线、目录展示或手机新建一条 CLI 会话。
+完成标准是“手机来信在原 Claude 交互进程中可见，AUN 收到的答复确实来自该进程”，不能只完成 AID 在线、目录展示、只读历史查询或手机新建一条 CLI 会话。
+
+当前投递协议来自只读参考实现使用的 Claude Code 私有 IPC，属于未公开、可能随版本变化的实现细节。首期必须仅向配置白名单项目中的、明确识别为 `cli` 交互入口且进程实例仍存活的会话投递；无唯一目标时拒绝，不得猜测。每次投递重新核验 PID/进程创建时间、socket、会话 ID 和短期令牌；令牌不得进入日志、持久账本或 AUN。消息投递成功不等于 Claude 已回答，只有转录中出现本次唯一关联标记对应的用户输入及其后续助理文字才算完成。超时、分支变化或不完整转录均返回明确失败，不以其它模型补答。
 
 ## 2. 研究依据与验证范围
 
@@ -87,9 +89,9 @@ Bridge 自身还有逻辑 `sessionId`。它与以上三类标识分别保存，�
 
 ### 3.4 读取与实时性的选择
 
-首期采用 `listSessions` 和 `getSessionMessages` 生成一致的文字快照，并用受限的文件变更通知或轮询触发刷新。文件通知只是“需要重读”的信号，仍以重新读取的对话链为准。
+历史和回复读取采用 `listSessions` 与 `getSessionMessages` 生成一致的文字快照；进程发现读取 Claude Code 当前的本机运行登记。向当前会话投递属于私有 IPC 兼容层，按版本做真机验收。投递后用受限轮询重读转录并查找本次关联标记后的助理回复，不把 socket 写成功当作任务成功。
 
-首期“实时”定义为**已写入会话记录的完整可见消息，随后同步到手机**，不承诺逐 token 显示。可选 Hooks 用于精确登记 `session_id`、`transcript_path`、`cwd`，以及在 `UserPromptSubmit`、`Stop`、`SessionEnd` 后触发刷新；不得等待网络发送阻塞 Claude 主回合。
+首期“实时”定义为**本次 AUN 请求在原 Claude 进程中完成，并在该进程转录落盘后将完整可见回复回传**，不承诺逐 token 显示。轮询仅观察转录，不阻塞 Claude 自身主回合；AUN 请求等待设有上限并支持取消。
 
 当前 SDK 类型还出现了 `MessageDisplay` 增量 Hook，但本轮没有验证其在目标 CLI 的行为，不能作为首期必需条件。后续只有完成版本、结束信号、去重和真机显示验证，才启用流式优化。
 
@@ -338,4 +340,4 @@ Linux、Windows 私有注入分别验收；`.246` 的 Windows 成功不代替 Li
 | Codex | `app-server-protocol/src/protocol/common.rs`、`app-server-protocol/src/protocol/v2/thread.rs`、`thread_data.rs` | `thread/list`、`thread/read`、`thread/resume` 契约和线程标识 |
 | Codex | `app-server/src/request_processors/thread_processor.rs`、`thread-store/src/local/read_thread.rs` | app-server 历史读取与运行时线程状态合并 |
 
-后续实施优先解决阶段 A、B，使“不修改现有 Android App 也能阅读电脑会话”形成可验收交付，再推进原会话写入。
+实施按阶段先稳定历史读取与只读镜像，再完成原进程双向通信。只读镜像本身不代表本目标已完成；最后必须在测试主机验证原终端收件、原进程答复和同一 AUN 话题回传。
