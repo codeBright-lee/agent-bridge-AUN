@@ -68,7 +68,9 @@ Worktree：`.worktrees/cc-tunnel-session-channel`
 ### 5. `.246` 真实闭环与发布准备
 
 - 先核对 `.246` 的目标系统、Claude Code/SDK 可用性、专用测试 AID、Android 在线端和允许的测试工程；缺一项即记录缺项，不用模拟替代。
-- 2026-11-19 只读核对确认 `.246` 为 Windows 10 Enterprise LTSC 2024（24H2，build 26100），Node `v24.22.1`、Claude Code `2.1.319`，Agent Bridge 与 AUN 在线；当前运行身份未见专用 `cc-tunnel` 测试 AID，ACP-APP Android 端点和获准项目路径未提供。未安装或改动远端插件。详见[前置核对记录](../../verification/2026-11-19-cc-tunnel-246-prerequisites.md)。
+- 2026-11-19 只读核对确认 `.246` 为 Windows 10 Enterprise LTSC 2024（24H2，build 26100），Node `v24.22.1`、Claude Code `2.1.319`，Agent Bridge 与 AUN 在线；当时未安装远端插件。详见[前置核对记录](../../verification/2026-11-19-cc-tunnel-246-prerequisites.md)。
+- 2026-11-20 将已提交候选包通过后台本地安装接口装入 `.246`，未发布 npm；后台 `/api/plugins` 可见 `cc-tunnel@1.0.0`。用远端临时空项目启动后，健康状态为 `ready`，并直接调用插件的 `agent/task/recent` 能力，返回 0 个会话、`complete=true`。测试后停止插件并删除本轮临时配置和空目录；包仍安装，后台状态为 `disabled`，版本仍可见。AUN 保持 `ready`、`connected=true`，配置 SHA-256 仍为 `2729E8DB1B25259DFC9AC03664383CE08153B58D7ED6007ABC1195EBF0F1AD9C`，9 个身份的绑定未变；未读取真实 Claude 历史、未绑定测试 AID、未发送 AUN 消息，Android 闭环未验收。
+- 当前缺少可绑定 `cc-tunnel` 的专用 AUN 测试 AID、明确获准读取的 Claude 项目路径及 ACP-APP Android 测试端点。此候选安装/插件只读能力验证不替代真实闭环；正式发布仍按仓库发布门槛执行，本计划不授权 npm 发布。
 - 部署已提交版本，在两条不同 Claude 原生会话中分别启动镜像，验证历史、电脑新输入/回答、Android 同话题展示、长代码块、会话隔离、插件重启和断网恢复。
 - 核实撤销项目范围、解绑/Owner 变化和原会话退出时不会继续读取或错误路由；检查发送回执未知时不会自动重复。
 - 保存真实验收证据。发布另按仓库门槛申请并完成版本比较、回归、打包检查、隔离安装、npm 发布和发布追溯；本计划本身不执行发布。
