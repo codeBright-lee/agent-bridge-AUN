@@ -178,9 +178,9 @@ export async function addOwnerContact(storage: DirectoryStorage, aid: string, ow
       throw new Error("新 AID 已被 Owner 名录中的群组或屏蔽项占用");
     }
 
-    const entry = existing ?? { aid, name: aid, remark: "", agent_md_signed_at: null, owner_aid: ownerAid, type: "agent", allow_pa_use: true };
+    const entry = existing ?? { aid, name: aid, remark: "", agent_md_signed_at: null, owner_aid: ownerAid, ownership_status: "owned", type: "agent", allow_pa_use: true };
     if (profile) {
-      const updated = { ...entry, owner_aid: ownerAid, type: profile.type, agent_md_signed_at: profile.signedAt, agent_md_etag: profile.etag };
+      const updated = { ...entry, owner_aid: ownerAid, ownership_status: "owned", type: profile.type, agent_md_signed_at: profile.signedAt, agent_md_etag: profile.etag };
       if ((!entry.name || entry.name === aid || entry.name === entry.agent_md_name) && profile.name) updated.name = profile.name;
       if (profile.name) updated.agent_md_name = profile.name;
       for (const [key, value] of [["description", profile.description], ["exttype", profile.exttype], ["tags", profile.tags]] as const) {

@@ -14,6 +14,12 @@ async function fixture(restore = false) {
   const real = await loadAunSdkPackage(join(process.cwd(), "node_modules/@agentunion/fastaun"));
   let content = original, revision = 1, writes = 0, rejected = false;
   const warnings: string[] = [];
+  const storage = {
+    async stat() { assert.fail("关联用途不读取 Owner 名录"); },
+    async mkdir() { assert.fail("关联用途不创建 Owner 目录"); },
+    async readBytes() { assert.fail("关联用途不读取 Owner 名录"); },
+    async writeBytes() { assert.fail("关联用途不写入 Owner 名录"); },
+  };
   const ownership = () => ({ status: "consensus", sub_aid: aid, owner_aid: owner, cached: false, lock: "locked", relation_version: 1, agent_md_etag: `"v${revision}"` });
   const sdk = {
     validateAgentMdDocument: real.validateAgentMdDocument,
@@ -22,7 +28,7 @@ async function fixture(restore = false) {
       load(target: string) { return { ok: target === aid, data: { aid: target } }; }
       async resolve(target: string) {
         assert.equal(target, aid);
-        return { ok: true, data: { agent_md: { aid, content, etag: `"v${revision}"`, verification: { status: "verified" } }, ownership: ownership() } };
+        return { ok: true, data: { agent_md: { aid, content, etag: `"v${revision}"`, signature: { timestamp: 1793894400 + revision }, verification: { status: "verified" } }, ownership: ownership() } };
       }
       async uploadAgentMd(target: string, next: string, options: { sourceGuard(): void }) {
         assert.equal(target, aid); options.sourceGuard();
@@ -32,6 +38,7 @@ async function fixture(restore = false) {
       close() {}
     },
     AUNClient: class {
+      storage = storage;
       on() { return { unsubscribe() {} }; }
       async connect() {}
       async close() {}
@@ -47,7 +54,7 @@ async function fixture(restore = false) {
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); } };
 }
 
-test("关联 manager 后用 Bridge 自己的身份发布标准名称与描述，无需 Owner 私钥", async () => {
+test("关联 manager 后只发布自身名称与描述，无 Owner 私钥仍就绪", async () => {
   const f = await fixture();
   try {
     await f.activate();
@@ -62,6 +69,27 @@ test("关联 manager 后用 Bridge 自己的身份发布标准名称与描述，
     assert.equal(Object.hasOwn(f.metadata(), "exttype"), false);
     assert.equal((await f.plugin.health()).details?.bridgeAgentMd && ((await f.plugin.health()).details!.bridgeAgentMd as any)[aid].status, "ready");
   } finally { await f.close(); }
+});
+
+test("解绑禁用与改绑只撤下自身用途，撤下失败保留原关联", async () => {
+  for (const change of ["unbind", "workbuddy", "disable"]) {
+    const f = await fixture();
+    try {
+      await f.activate(); await f.plugin.identity.bind("manager", aid, 26107);
+      f.reject();
+      await assert.rejects(f.plugin.identity.unbind!("manager", aid, 26107), /关联保持不变/);
+      assert.equal(((await f.plugin.health()).details!.bindings as any)[aid], "manager");
+      f.allow();
+      if (change === "unbind") await f.plugin.identity.unbind!("manager", aid, 26107);
+      else if (change === "disable") await (f.plugin as any).disableAid(aid);
+      else await f.plugin.identity.bind(change, aid, 26107);
+      assert.match(String(f.metadata().description), /已解除/);
+      assert.doesNotMatch(String(f.metadata().description), /桌面桥接/);
+      assert.doesNotMatch(String(f.metadata().name), /桌面桥接/);
+      assert.equal(f.metadata().owner, owner);
+      assert.match(f.content, /# 原有调用说明\n请保留这段正文。/);
+    } finally { await f.close(); }
+  }
 });
 
 test("恢复已有 manager 关联时补齐名片，重复恢复不重复上传", async () => {

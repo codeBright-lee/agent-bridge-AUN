@@ -139,6 +139,8 @@ export interface Plugin {
   readonly manifest: import("./plugin-manifest").PluginManifest;
   readonly identity?: ChannelIdentity;
   readonly aunManagement?: AunManagement;
+  /** 宿主管理入口专用：核验 AUN AID 的新鲜 Owner 共识；无法确认时返回空字符串。 */
+  readonly resolveAunOwner?: (aid: string, viaAid?: string) => Promise<string>;
   readonly readAunFile?: AunFsReader;
   /** 供宿主绑定认证调用身份后使用，不直接注入其他插件上下文。 */
   readonly uploadAbilityAttachments?: (providerAid: string, callerAid: string, items: readonly AgentAttachment[]) => Promise<Array<Record<string, unknown>>>;

@@ -12,7 +12,7 @@ Invoke-RestMethod -Method Patch -Uri http://127.0.0.1:26107/api/plugins/manager/
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:26107/api/plugins/manager/start
 ```
 
-`allowedPeers` 必须是具体操作者 AID，不能为空或 `*`；`allowedAgents` 留空允许全部已支持本机桌面，填写后只允许指定桌面。通过已有 AUN 管理页面创建独立 AID 并绑定 `manager`。未配置来源时健康为降级，不能使用管理能力。
+`allowedPeers` 是额外允许访问的具体操作者 AID，可缺省或为空；同一 Owner 名下的 AUN 来源默认允许，缺省或空数组不是向所有来源开放，也不能使用 `*`。同 Owner 由双方新鲜 Ownership 共识核验，无需逐个绑定或写入名录，归属未知时不放行；AUN 的显式联系人拒绝、屏蔽和来源限制仍优先。`allowedAgents` 留空允许全部已支持本机桌面，填写后只允许指定桌面。通过已有 AUN 管理页面创建独立 AID 并绑定 `manager`。
 
 发送 `/abhelp` 获取完整 JSON 命令清单。`/ablist` 默认用表格列出本机已安装桌面插件 ID、状态、可调用性、主要任务能力及 AID；`/ablist --json` 返回全部能力摘要，包含未就绪和未绑定项；不列 CLI、其他管理插件或跨机 Provider。第一版支持 WorkBuddy、千问办公、豆包、ChatGPT、DSH、DSH Chrome、ZCode、Hermes。
 

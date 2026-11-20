@@ -27,7 +27,7 @@ import { AunPeerMessagingStore, type AunPeerMessagingPort } from "./peer-messagi
 import { addOwnerBridgeRemark, addOwnerContact, BridgeDirectoryError, readOwnerDirectory, type OwnerDirectorySyncResult } from "./owner-directory";
 import { AUN_DIRECTORY_USAGE, DirectoryQueryError, parseDirectoryCommand, queryOwnerDirectory, readDirectoryLocalState, refreshDirectorySnapshot } from "./directory";
 import { AUN_BRIDGE_USAGE, bridgeResolutionData, parseBridgeCommand, resolveBridgeDirectory, verifyBridgeCandidate, verifyBridgeHost } from "./bridge-discovery";
-import { bridgeAgentMdProfile } from "./bridge-agentmd";
+import { bridgeAgentMdProfile, retiredBridgeAgentMdProfile } from "./bridge-agentmd";
 import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type AunOwnershipTask } from "./ownership";
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
@@ -79,7 +79,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.76-test.20261120.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.76-test.20261120.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -431,6 +431,7 @@ export class AunPlugin implements Plugin {
       if (!this.isBridgeAid(aid)) throw new Error("EvolCore 来源身份不能关联 Agent，请使用本工程创建的 AID");
       if (pluginId === "aun" || pluginId === "abweb") throw new Error("只能关联 Agent 插件");
       if (this.context?.pluginStatus(pluginId) !== "ready") throw new Error("目标 Agent 插件未启动");
+      if (this.bindings[aid] === "manager" && pluginId !== "manager") await this.retireBridgeAgentMd(aid);
       if (this.bindings[aid] && this.bindings[aid] !== pluginId) await this.revokePublishedAbilities(aid);
       const previous = this.bindings;
       const previousTimes = this.bindingTimes;
@@ -475,6 +476,7 @@ export class AunPlugin implements Plugin {
       if (!aidPattern.test(aid)) throw new Error("AID 格式无效");
       if (this.bindings[aid] !== pluginId) throw new Error("指定 AID 当前未关联到该 Agent");
       if ([...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new Error("该 AID 正在处理消息，请等待任务完成后再解绑");
+      if (pluginId === "manager") await this.retireBridgeAgentMd(aid);
       await this.revokePublishedAbilities(aid);
       const previous = this.bindings;
       const previousTimes = this.bindingTimes;
@@ -508,6 +510,7 @@ export class AunPlugin implements Plugin {
     const pluginId = this.bindings[aid];
     if (pluginId) {
       if ([...this.pendingMessages.keys()].some(key => JSON.parse(key)[0] === aid)) throw new AunCommandError("该 AID 正在处理消息，请等待任务完成后再禁用");
+      if (pluginId === "manager") await this.retireBridgeAgentMd(aid);
       await this.revokePublishedAbilities(aid);
       const previous = this.bindings;
       const previousTimes = this.bindingTimes;
@@ -828,6 +831,7 @@ export class AunPlugin implements Plugin {
         await guard(); return result;
       },
       log: (message, fields) => context.logger.info(message, fields),
+      internalPeerOwner: (aid, peer) => this.bindings[aid] === "manager" ? this.resolveAunOwner(peer, aid) : Promise.resolve(""),
       owner: async aid => {
         try {
           const client = this.clients.get(aid)?.client;
@@ -888,7 +892,7 @@ export class AunPlugin implements Plugin {
         const result = await this.agentMdMenu.ensureLocalProfile(aid, frontmatter => bridgeAgentMdProfile(aid, frontmatter), { ...port, current }) as { published: boolean };
         if (!current()) throw new Error("名片发布期间 Bridge 关联已改变");
         this.bridgeAgentMd.set(aid, { status: "ready" });
-        this.context?.logger.info(result.published ? "Bridge 名片用途已发布并验签读回，Owner 名录同步结果需另行核对" : "Bridge 名片已包含标准名称与用途，无需重复发布", { aid });
+        this.context?.logger.info(result.published ? "Bridge 名片用途已发布并验签读回，Owner 名录由 Owner 端同步" : "Bridge 名片已包含标准名称与用途，无需重复发布", { aid });
       } catch (error) {
         if (this.acceptingMessages && this.bindings[aid] === "manager") {
           this.bridgeAgentMd.set(aid, { status: "pending", message: safeError(error) });
@@ -898,6 +902,20 @@ export class AunPlugin implements Plugin {
     })();
     this.bridgeAgentMdTasks.set(aid, task);
     try { await task; } finally { this.bridgeAgentMdTasks.delete(aid); }
+  }
+
+  private async retireBridgeAgentMd(aid: string): Promise<void> {
+    await this.bridgeAgentMdTasks.get(aid);
+    this.bridgeAgentMd.delete(aid);
+    try {
+      const port = this.agentMdPort(aid);
+      await this.agentMdMenu.ensureLocalProfile(aid, frontmatter => retiredBridgeAgentMdProfile(aid, frontmatter), port);
+      // 本地关联提交失败时仍由重试恢复现有管理用途；成功解绑后会自动清除该状态。
+      this.bridgeAgentMd.set(aid, { status: "pending", message: "管理用途已撤下，等待本地关联提交" });
+    } catch (error) {
+      this.bridgeAgentMd.set(aid, { status: "pending", message: safeError(error) });
+      throw new Error(`旧 Bridge 管理用途尚未撤下，关联保持不变：${safeError(error)}`);
+    }
   }
 
   private async retryBridgeAgentMd(): Promise<void> {
@@ -2170,12 +2188,12 @@ export class AunPlugin implements Plugin {
     if (!this.acceptingMessages || !this.clients.has(aid) || this.bindings[aid] !== "manager"
       || Object.values(this.bindings).filter(target => target === "manager").length !== 1) throw new AunCommandError("请选择已连接且唯一关联 manager 的 Bridge AID；请先通过身份管理处理关联", 409);
     const config = await this.controlPayload("/api/plugins/manager/config");
-    if (config.aid && config.aid !== aid || !Array.isArray(config.allowedPeers) || !config.allowedPeers.length || !config.allowedPeers.every(peer => typeof peer === "string" && aidPattern.test(peer))
+    if (config.aid && config.aid !== aid || config.allowedPeers !== undefined && (!Array.isArray(config.allowedPeers) || !config.allowedPeers.every(peer => typeof peer === "string" && aidPattern.test(peer)))
       || !Array.isArray(config.allowedAgents) || !config.allowedAgents.every(agent => typeof agent === "string")) throw new AunCommandError("manager 管理 AID 或具体 allowedPeers/allowedAgents 配置无效", 409);
     if (typeof config._revision !== "string" || !config._revision) throw new AunCommandError("控制 API 不支持条件配置保存，请先更新后台", 503);
     const ownerAid = await this.threadOwner(aid);
     if (!ownerAid || !this.acceptingMessages || !this.clients.has(aid) || this.bindings[aid] !== "manager") throw new AunCommandError("Bridge 需要新鲜且已确认的 Owner 共识", 409);
-    return { bridgeAid: aid, ownerAid, association: this.bindingTimes[aid] ?? "", allowedAgents: [...config.allowedAgents], allowedPeers: [...config.allowedPeers], revision: config._revision };
+    return { bridgeAid: aid, ownerAid, association: this.bindingTimes[aid] ?? "", allowedAgents: [...config.allowedAgents], allowedPeers: Array.isArray(config.allowedPeers) ? [...config.allowedPeers] : [], revision: config._revision };
   }
 
   private sameBridge(left: BridgeBindingIdentity, right: BridgeBindingIdentity): boolean {
@@ -2188,7 +2206,8 @@ export class AunPlugin implements Plugin {
     try {
       const snapshot = await this.bridgeSnapshot(record.bridgeAid);
       const access = await this.menu!.bindingAccess(record.bridgeAid, record.callerAid!);
-      valid = this.sameBridge(record, snapshot) && snapshot.allowedPeers.includes(record.callerAid!) && access.allowed && !access.blocked;
+      const sameOwner = record.callerAid === snapshot.ownerAid || await this.resolveAunOwner(record.callerAid!, record.bridgeAid) === snapshot.ownerAid;
+      valid = this.sameBridge(record, snapshot) && (snapshot.allowedPeers.includes(record.callerAid!) || sameOwner) && access.allowed && !access.blocked;
     } catch { /* 无法确认当前准入时使绑定失效，保留既有手工授权。 */ }
     return valid ? record : this.bindingStore().invalidate(record.invitationId);
   }
@@ -2205,25 +2224,29 @@ export class AunPlugin implements Plugin {
     if (!this.sameBridge(record, snapshot)) throw new AunCommandError("Owner 或管理 AID 关联已变化，请重新创建邀请", 409);
     if (JSON.stringify(record.allowedAgents) !== JSON.stringify(snapshot.allowedAgents)) throw new AunCommandError("桌面授权范围已变化，请重新生成邀请并重新确认", 409);
     if (!record.callerAid) throw new AunCommandError("尚未收到管家申请", 409);
-    const peer = record.callerAid, access = await this.menu!.bindingAccess(record.bridgeAid, peer);
+    const peer = record.callerAid, sameOwner = peer === snapshot.ownerAid || await this.resolveAunOwner(peer, record.bridgeAid) === snapshot.ownerAid, access = await this.menu!.bindingAccess(record.bridgeAid, peer);
     if (access.blocked) throw new AunCommandError("当前来源被明确禁止，不能通过绑定解除", 403);
     const target = JSON.stringify(["manager", snapshot.association]);
     if (access.ownerAid !== snapshot.ownerAid || access.target !== target) throw new AunCommandError("联系人 Owner 或关联已变化", 409);
     guard();
-    return store.approve(record.invitationId, { ...snapshot, addedPeer: !snapshot.allowedPeers.includes(peer), addedContact: !access.allowed }, async (applying, updateSources) => {
+    return store.approve(record.invitationId, { ...snapshot, addedPeer: !snapshot.allowedPeers.includes(peer) && !sameOwner, addedContact: !access.allowed }, async (applying, updateSources) => {
       let peerAttempted = false, contactAttempted = false;
       try {
         guard();
         const current = await this.bridgeSnapshot(record.bridgeAid);
         if (!this.sameBridge(snapshot, current) || JSON.stringify(current.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("manager 身份或桌面授权范围已变化，请重新确认", 409);
-        if (current.allowedPeers.includes(peer)) await updateSources({ addedPeer: false });
+        const currentSameOwner = peer === current.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === current.ownerAid;
+        if (currentSameOwner !== sameOwner) throw new AunCommandError("调用者归属在授权期间变化，请重新确认", 409);
+        if (current.allowedPeers.includes(peer) || currentSameOwner) await updateSources({ addedPeer: false });
         guard(); contactAttempted = true;
         const grant = await this.menu!.grantBindingAccess(record.bridgeAid, peer, snapshot.ownerAid, target, guard);
         if (!grant.added) await updateSources({ addedContact: false });
         const latest = await this.bridgeSnapshot(record.bridgeAid);
         if (!this.sameBridge(snapshot, latest) || JSON.stringify(latest.allowedAgents) !== JSON.stringify(record.allowedAgents)) throw new AunCommandError("保存联系人期间 manager 身份或授权范围已变化", 409);
         guard();
-        if (!latest.allowedPeers.includes(peer)) {
+        const latestSameOwner = peer === latest.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === latest.ownerAid;
+        if (latestSameOwner !== sameOwner) throw new AunCommandError("调用者归属在授权期间变化，请重新确认", 409);
+        if (!latest.allowedPeers.includes(peer) && !latestSameOwner) {
           let saved: Record<string, unknown>;
           peerAttempted = true;
           try {
@@ -2238,7 +2261,7 @@ export class AunPlugin implements Plugin {
         const verified = await this.bridgeSnapshot(applying.bridgeAid), contact = await this.menu!.bindingAccess(applying.bridgeAid, peer);
         guard();
         if (!this.sameBridge(applying, verified) || JSON.stringify(verified.allowedAgents) !== JSON.stringify(record.allowedAgents)
-          || !verified.allowedPeers.includes(peer) || !contact.allowed || contact.blocked || this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("授权写入后回读或 manager 就绪状态未通过", 409);
+          || !(verified.allowedPeers.includes(peer) || peer === verified.ownerAid || await this.resolveAunOwner(peer, applying.bridgeAid) === verified.ownerAid) || !contact.allowed || contact.blocked || this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("授权写入后回读或 manager 就绪状态未通过", 409);
       } catch (error) {
         await updateSources({ ...(!peerAttempted ? { addedPeer: false } : {}),
           ...(!contactAttempted || (error as { bindingAccessAdded?: boolean }).bindingAccessAdded === false ? { addedContact: false } : {}) });
@@ -2276,7 +2299,7 @@ export class AunPlugin implements Plugin {
         }
         if (!self) throw new AunCommandError("创建邀请需要 --self 指定已连接的 Bridge AID");
         if (!caller) throw new AunCommandError("创建邀请需要 --caller 指定上级管家自身的 AID");
-        if (this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("manager 已停止或未就绪，请通过原管理入口配置真实 allowedPeers 并恢复 manager 后再创建邀请", 409);
+        if (this.context?.pluginStatus("manager") !== "ready") throw new AunCommandError("manager 已停止或未就绪，请通过原管理入口恢复 manager 后再创建邀请", 409);
         const snapshot = await this.bridgeSnapshot(self);
         await this.menu!.bindingAccess(self, snapshot.ownerAid);
         guard();
@@ -2309,14 +2332,11 @@ export class AunPlugin implements Plugin {
           if (revoked.addedPeer && snapshot.allowedPeers.includes(peer)) {
             const peers = snapshot.allowedPeers.filter(value => value !== peer);
             guard();
-            if (!peers.length) await this.controlRequest("/api/plugins/manager/stop", "POST");
-            else {
-              const saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", { _expectedRevision: snapshot.revision, _changes: { allowedPeers: peers } });
-              if (saved.restartRequired === true || saved.action === "restart") throw new AunCommandError("绑定已撤销，manager 配置仍需重启", 409);
-              if (saved.action === "hot") { guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
-              const verified = await this.controlPayload("/api/plugins/manager/config");
-              if (!Array.isArray(verified.allowedPeers) || verified.allowedPeers.includes(peer)) throw new AunCommandError("绑定已撤销，manager 白名单清理未确认", 502);
-            }
+            const saved = await this.controlRequest("/api/plugins/manager/config", "PATCH", { _expectedRevision: snapshot.revision, _changes: { allowedPeers: peers } });
+            if (saved.restartRequired === true || saved.action === "restart") throw new AunCommandError("绑定已撤销，manager 配置仍需重启", 409);
+            if (saved.action === "hot") { guard(); await this.controlRequest("/api/plugins/manager/reload", "POST"); }
+            const verified = await this.controlPayload("/api/plugins/manager/config");
+            if (!Array.isArray(verified.allowedPeers) || verified.allowedPeers.includes(peer)) throw new AunCommandError("绑定已撤销，manager 白名单清理未确认", 502);
           }
           guard();
           if (revoked.addedContact) await this.menu!.removeBindingAccess(revoked.bridgeAid, peer, revoked.ownerAid, JSON.stringify(["manager", revoked.association]), guard);
@@ -2684,7 +2704,8 @@ export class AunPlugin implements Plugin {
   private async bridgeDispatchAllowed(aid: string, peer: string, raw?: Record<string, unknown>): Promise<boolean> {
     try {
       const store = this.bindingStore();
-      if (!await store.isManagedPeer(peer)) return true;
+      const managed = await store.isManagedPeer(peer);
+      if (!managed && !(await store.list(aid)).some(record => record.callerAid === peer)) return true;
       if (raw && !this.directThreadMessage(raw, aid, peer)) return false;
       const records = await store.managedRecords(peer);
       let snapshot: Awaited<ReturnType<AunPlugin["bridgeSnapshot"]>>;
@@ -2694,7 +2715,9 @@ export class AunPlugin implements Plugin {
         return false;
       }
       const access = await this.menu!.bindingAccess(aid, peer);
-      return (await store.gate({ ...snapshot, callerAid: peer, peerAllowed: snapshot.allowedPeers.includes(peer), contactAllowed: access.allowed && !access.blocked })).allowed;
+      const sameOwner = peer === snapshot.ownerAid || await this.resolveAunOwner(peer, aid) === snapshot.ownerAid;
+      if (sameOwner) return access.allowed && !access.blocked;
+      return (await store.gate({ ...snapshot, callerAid: peer, peerAllowed: snapshot.allowedPeers.includes(peer) || sameOwner, contactAllowed: access.allowed && !access.blocked })).allowed;
     } catch (error) {
       if ((error as { code?: string }).code === "BINDING_STORE_CORRUPT") this.bridgeBindingUnavailable = true;
       this.context?.logger.warn("AUN 管家绑定检查未通过，消息未派发", { aid, peer, error: safeError(error) });
@@ -2708,6 +2731,20 @@ export class AunPlugin implements Plugin {
     const snapshot = await readAunOwnership(this.store, client, aid);
     return snapshot.ownership.status === "consensus" ? snapshot.ownership.owner_aid ?? "" : "";
   }
+
+  /** 返回 AUN AID 当前经新鲜签名和 Ownership 共识确认的 Owner。 */
+  readonly resolveAunOwner = async (aid: string, viaAid?: string): Promise<string> => {
+    if (!aidPattern.test(aid) || !this.acceptingMessages || !this.store) return "";
+    const selectedAid = viaAid ?? this.clients.keys().next().value;
+    const connection = typeof selectedAid === "string" ? this.clients.get(selectedAid) : undefined;
+    if (!connection) return "";
+    const store = this.store, context = this.context;
+    try {
+      const snapshot = await readAunOwnership(store, connection.client, aid);
+      if (!this.acceptingMessages || this.store !== store || this.context !== context || this.clients.get(selectedAid!) !== connection) return "";
+      return snapshot.ownership.status === "consensus" ? snapshot.ownership.owner_aid ?? "" : "";
+    } catch { return ""; }
+  };
 
   private async nativeThread(aid: string, peer: string, threadId: string): Promise<ThreadRecord | null | undefined> {
     if (!this.threads || !isTopicId(threadId)) return;

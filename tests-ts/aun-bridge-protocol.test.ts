@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
@@ -9,9 +8,9 @@ import { receiveAunMessage } from "./aun-test-helpers";
 const bridge = "bridge.agentid.cn", owner = "owner.agentid.cn", peer = "steward.agentid.cn", manual = "manual.agentid.cn";
 
 async function fixture(run: (f: any) => Promise<void>, options: { restricted?: boolean; corrupt?: boolean; allowFrom?: string } = {}) {
-  const root = await mkdtemp(join(tmpdir(), "aun-bridge-protocol-"));
+  const root = await mkdtemp(join(process.env.TMPDIR!, "aun-bridge-protocol-"));
   const routes = new Map<string, any>(), handlers = new Map<string, any>();
-  const state = { actor: "local" as string | undefined, session: "管理会话" as string | undefined, owner, revision: 0,
+  const state = { actor: "local" as string | undefined, session: "管理会话" as string | undefined, owner, peerOwner: "other-owner.agentid.cn", revision: 0,
     manager: { aid: bridge, allowedPeers: [manual], allowedAgents: ["workbuddy"] } as Record<string, any>,
     sent: [] as any[], chats: [] as string[], controls: [] as any[], status: "ready", resolveHook: undefined as (() => void) | undefined,
     patchHook: undefined as (() => void) | undefined, savedHook: undefined as (() => void) | undefined, publishHook: undefined as (() => Promise<void>) | undefined, patchError: false, patchAction: "reload", restartRequired: false, failSend: false };
@@ -44,8 +43,9 @@ async function fixture(run: (f: any) => Promise<void>, options: { restricted?: b
       load(aid: string) { return { ok: true, data: { aid } }; }
       async resolve(aid: string) {
         state.resolveHook?.();
-        return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\nowner: ${state.owner}\nownership:\n  statement:\n    owner_aid: ${state.owner}\n    sub_aid: ${aid}\n---\n`, verification: { status: "verified" } },
-          ownership: { status: "consensus", sub_aid: aid, owner_aid: state.owner, cached: false } } };
+        const currentOwner = aid === bridge || aid === manual ? state.owner : state.peerOwner;
+        return { ok: true, data: { agent_md: { aid, content: `---\naid: ${aid}\ntype: agent\nowner: ${currentOwner}\nownership:\n  statement:\n    owner_aid: ${currentOwner}\n    sub_aid: ${aid}\n---\n`, verification: { status: "verified" } },
+          ownership: { status: "consensus", sub_aid: aid, owner_aid: currentOwner, cached: false } } };
       }
       close() {}
     },
@@ -407,19 +407,62 @@ test("新绑定管家只能查询身份，不能通过 manager 创建或改绑 A
   await receive("/abaid list"); assert.deepEqual(state.chats, ["/abaid list"]);
 }));
 
-test("最后一个流程 Peer 撤销时停止 manager，不写空 allowedPeers", () => fixture(async ({ request, command, state, receive }) => {
+test("最后一个额外 Peer 撤销后写空名单，manager 继续服务同 Owner", () => fixture(async ({ request, command, state, receive }) => {
   const created = await request();
   const approved = await command(["approve", created.invitation.invitationId]);
   state.manager.allowedPeers = [peer];
   const result = await command(["unbind", approved.body.data.bindingId]);
   assert.equal(result.statusCode, 200, result.body.message);
-  assert.equal(result.body.data.managerStopped, true);
-  assert.equal(state.status, "disabled");
-  assert.match(result.body.message, /manager 已停止/);
-  assert.equal((await command(["create", "--self", bridge, "--caller", peer])).statusCode, 409);
-  assert.ok(!state.controls.some((call: any) => call.method === "PATCH" && call.body._changes.allowedPeers.length === 0));
+  assert.equal(result.body.data.managerStopped, false);
+  assert.equal(state.status, "ready");
+  assert.deepEqual(state.manager.allowedPeers, []);
+  assert.ok(state.controls.some((call: any) => call.method === "PATCH" && call.body._changes.allowedPeers.length === 0));
   await receive("/ablist --json"); assert.deepEqual(state.chats, []);
 }));
+
+test("同 Owner 绑定无需额外名单，归属改变后空名单不再允许", () => fixture(async ({ create, command, state, receive }) => {
+  state.peerOwner = owner; state.manager.allowedPeers = [];
+  const created = await create();
+  await receive(created.command);
+  const ack = JSON.parse(state.sent.at(-1).payload.text);
+  assert.equal(ack.bindingState, "bound");
+  assert.deepEqual(state.manager.allowedPeers, []);
+  assert.equal((await command(["list"])).body.data.records[0].addedPeer, false);
+  await receive("/ablist --json"); assert.deepEqual(state.chats, ["/ablist --json"]);
+  state.peerOwner = "other-owner.agentid.cn";
+  await receive("/ablist --json"); assert.equal(state.chats.length, 1);
+  assert.notEqual((await command(["skill", ack.bindingId])).statusCode, 200);
+  assert.equal((await command(["list"])).body.data.records[0].state, "invalidated");
+}));
+
+test("同 Owner 默认准入不依赖 contacts 或配对，显式禁止和归属变化生效", () => fixture(async ({ state, receive, root, plugin, command }) => {
+  state.peerOwner = owner; state.manager.allowedPeers = [];
+  const file = join(root, "access-policy.json"), data = JSON.parse(await readFile(file, "utf8"));
+  data.records[bridge].policy.allowInternalContacts = true;
+  data.records[bridge].policy.allowedAids = [];
+  await writeFile(file, JSON.stringify(data));
+  await (plugin as any).menu.load();
+  await receive("/ablist --json");
+  assert.deepEqual(state.chats, ["/ablist --json"]);
+  assert.deepEqual((await command(["list"])).body.data.records, []);
+  data.records[bridge].policy.deniedAids = [peer];
+  await writeFile(file, JSON.stringify(data));
+  await (plugin as any).menu.load();
+  await receive("/ablist --json");
+  assert.equal(state.chats.length, 1);
+  data.records[bridge].policy.deniedAids = [];
+  data.records[bridge].policy.allowInternalContacts = false;
+  await writeFile(file, JSON.stringify(data));
+  await (plugin as any).menu.load();
+  await receive("/ablist --json");
+  assert.deepEqual(state.chats, ["/ablist --json"]);
+  data.records[bridge].policy.allowInternalContacts = true;
+  await writeFile(file, JSON.stringify(data));
+  await (plugin as any).menu.load();
+  state.peerOwner = "another-owner.agentid.cn";
+  await receive("/ablist --json");
+  assert.equal(state.chats.length, 1);
+}, { restricted: true }));
 
 test("已有手工 Peer 和联系人不因撤销绑定被删除", () => fixture(async ({ request, command, state, receive }) => {
   state.manager.allowedPeers.push(peer);
