@@ -305,7 +305,7 @@ export class QwenCdpClient implements QwenClient {
     const composer = selector("composer", '[data-slot="composer"][data-appearance="hero"]');
     const required = new Set(["input", "send", "stop", "message", "composer"]);
     if (operation === "new-session") required.add("new-session");
-    if (operation === "resume-session") { required.add("session"); required.add("resume-session"); }
+    // 会话列表的动态 ID 由本地 activateSession 精确校验，不要求远端描述符携带任务 ID。
     for (const name of required) {
       if (!profile.controls[name]) return { ok: false, reason: `千问布局缺少必要控件描述：${name}`, controls };
     }

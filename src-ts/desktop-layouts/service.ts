@@ -17,7 +17,8 @@ import {
 import { DesktopLayoutPublisher, type LayoutPublishRecord } from "./publisher";
 import { LayoutEvidenceLedger } from "./evidence";
 import { LayoutNotifications } from "./notifications";
-import { parseLayoutDiagnostic } from "./records";
+import { parseLayoutDiagnostic, parseLayoutRetry } from "./records";
+import { builtinLayoutCandidates } from "./builtin";
 import type { ChannelMessage } from "../channel";
 import { sha256 } from "./profile";
 import { classifyLayoutVersion, compareDesktopVersion } from "./profile";
@@ -87,6 +88,12 @@ export interface DesktopLayoutStatus {
   reportCount: number;
 }
 
+interface LayoutResolutionState {
+  identity: LayoutIdentity; updatedAt: number; status: DesktopLayoutResolution["status"];
+  profiles: Array<{ source: CachedLayoutCandidate["source"]; version: string; revision: number; sha256: string }>;
+  retry?: LayoutRetry; errorCode?: string;
+}
+
 interface Binding {
   pluginId: string;
   active: boolean;
@@ -130,6 +137,7 @@ function validateDiagnostic(value: LayoutDiagnostic, pluginId: string): LayoutDi
 export class DesktopLayoutService {
   private readonly bindings = new Map<string, Binding>();
   private readonly statuses = new Map<string, DesktopLayoutStatus>();
+  private readonly resolutions = new Map<string, LayoutResolutionState>();
   private configPromise?: Promise<DesktopLayoutConfig>;
   private statusPromise?: Promise<void>;
   private snapshotLoad?: Promise<void>;
@@ -208,9 +216,9 @@ export class DesktopLayoutService {
     return [...this.statuses.values()].map(status => ({ ...status, diagnostic: structuredClone(status.diagnostic) }));
   }
 
-  async stateSnapshot(): Promise<{ statuses: DesktopLayoutStatus[]; versions: Array<{ pluginId: string; versions: DesktopLayoutVersions }>; maintenance: LayoutDiagnostic[] }> {
+  async stateSnapshot(): Promise<{ statuses: DesktopLayoutStatus[]; versions: Array<{ pluginId: string; versions: DesktopLayoutVersions }>; maintenance: LayoutDiagnostic[]; resolutions: LayoutResolutionState[] }> {
     await this.loadSnapshot();
-    return { statuses: this.snapshot(), versions: this.versionSnapshot(), maintenance: this.maintenanceState() };
+    return { statuses: this.snapshot(), versions: this.versionSnapshot(), maintenance: this.maintenanceState(), resolutions: structuredClone([...this.resolutions.values()]) };
   }
 
   async publisherState(): Promise<LayoutPublishRecord[]> { return (await this.getPublisher()).state(); }
@@ -324,10 +332,18 @@ export class DesktopLayoutService {
         const policy = result.policies?.find(item => item.pluginId === pluginId && item.platform === identity.platform && item.channel === identity.channel && item.language === identity.language);
         const version = this.options.pluginVersion?.(pluginId);
         const accepted = result.candidates.filter(candidate => !version || semver.gte(version, candidate.profile.min_plugin_version));
+        const builtin = builtinLayoutCandidates(identity);
+        // 远端精确项优先，为内置定位保留名额，总计最多三次只读尝试。
+        const candidates = [...accepted.slice(0, 3 - builtin.length), ...builtin];
         const guidance = classifyLayoutVersion({ current: identity.desktopVersion, latest: policy?.latest_verified_version, minimum: policy?.min_supported_version,
           exactFound: result.candidates.some(candidate => candidate.entry.identity.desktopVersion === identity.desktopVersion), compatible: false,
           indexAvailable: result.indexRevision !== undefined && !["sync-pending", "retry-wait"].includes(result.status), compare: (a, b) => compareDesktopVersion(pluginId, a, b) });
-        return { ...result, candidates: accepted, guidance: guidance === "compatible" ? undefined : guidance,
+        await this.loadSnapshot();
+        this.resolutions.set(pluginId, { identity, updatedAt: this.options.now?.() ?? Date.now(), status: result.status,
+          profiles: candidates.map(candidate => ({ source: candidate.source, version: candidate.profile.identity.desktopVersion, revision: candidate.profile.revision, sha256: candidate.sha256 })),
+          ...(result.retry ? { retry: result.retry } : {}), ...(result.errorCode ? { errorCode: result.errorCode } : {}) });
+        await this.saveStatuses();
+        return { ...result, candidates, guidance: guidance === "compatible" ? undefined : guidance,
           latestVerifiedVersion: policy?.latest_verified_version,
           newVersion: policy ? compareDesktopVersion(pluginId, identity.desktopVersion, policy.latest_verified_version) === 1 : false,
           ...(accepted.length < result.candidates.length && !accepted.length ? { errorCode: "LAYOUT_PLUGIN_UPGRADE_REQUIRED" } : {}) };
@@ -339,6 +355,8 @@ export class DesktopLayoutService {
           const candidate = await (await this.getPublisher()).candidate(target.candidateId);
           if (!candidate || candidate.profileHash !== hash || sha256(candidate.profileBytes) !== hash) throw new Error("实际使用的布局与验收候选不一致");
           this.evidence.applied(hash, identity, candidate.sourceCommit, operation);
+        } else if (builtinLayoutCandidates(identity).some(candidate => candidate.sha256 === hash)) {
+          await binding.context.report({ identity, kind: "version-unknown", profileHashes: [hash], missingControls: [], errorCode: "LAYOUT_BUILTIN_COMPATIBLE" });
         } else if (binding.synchronizer) await binding.synchronizer.markSuccessful(identity, hash);
       },
       report: async (diagnostic, signal) => {
@@ -464,6 +482,7 @@ export class DesktopLayoutService {
         statuses: [...this.statuses.values()],
         versions: [...this.versions].map(([pluginId, versions]) => ({ pluginId, versions })),
         maintenance: this.maintenanceState(),
+        resolutions: [...this.resolutions.values()],
       };
       try { await writeFile(temporary, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 }); await rename(temporary, target); }
       finally { await rm(temporary, { force: true }); }
@@ -485,8 +504,9 @@ export class DesktopLayoutService {
       }
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("桌面布局状态文件无效");
       const record = value as Record<string, unknown>;
-      if (Object.keys(record).some(key => !["statuses", "versions", "maintenance"].includes(key)) || !Array.isArray(record.statuses) || record.statuses.length > LAYOUT_PLUGIN_IDS.length || !Array.isArray(record.versions) || record.versions.length > LAYOUT_PLUGIN_IDS.length
-        || record.maintenance !== undefined && (!Array.isArray(record.maintenance) || record.maintenance.length > 128)) throw new Error("桌面布局状态文件无效");
+      if (Object.keys(record).some(key => !["statuses", "versions", "maintenance", "resolutions"].includes(key)) || !Array.isArray(record.statuses) || record.statuses.length > LAYOUT_PLUGIN_IDS.length || !Array.isArray(record.versions) || record.versions.length > LAYOUT_PLUGIN_IDS.length
+        || record.maintenance !== undefined && (!Array.isArray(record.maintenance) || record.maintenance.length > 128)
+        || record.resolutions !== undefined && (!Array.isArray(record.resolutions) || record.resolutions.length > LAYOUT_PLUGIN_IDS.length)) throw new Error("桌面布局状态文件无效");
       const loadedStatuses = new Map<string, DesktopLayoutStatus>();
       for (const entry of record.statuses) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("桌面布局诊断状态无效");
@@ -515,6 +535,17 @@ export class DesktopLayoutService {
       for (const value of (record.maintenance ?? []) as unknown[]) {
         const diagnostic = parseLayoutDiagnostic(value);
         this.maintenance.set(JSON.stringify(diagnostic.identity), diagnostic);
+      }
+      for (const value of (record.resolutions ?? []) as LayoutResolutionState[]) {
+        const identity = parseLayoutIdentity(value?.identity);
+        if (Object.keys(value).some(key => !["identity", "updatedAt", "status", "profiles", "retry", "errorCode"].includes(key))
+          || !Number.isSafeInteger(value.updatedAt) || value.updatedAt < 0 || !["synced", "cached", "sync-pending", "retry-wait", "not-found", "disabled"].includes(value.status)
+          || !Array.isArray(value.profiles) || value.profiles.length > 3 || value.profiles.some(profile => !profile || Object.keys(profile).some(key => !["source", "version", "revision", "sha256"].includes(key))
+            || !["builtin", "network", "cache"].includes(profile.source) || !/^[a-f0-9]{64}$/.test(profile.sha256) || !Number.isSafeInteger(profile.revision) || profile.revision < 1
+            || typeof profile.version !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(profile.version))
+          || value.errorCode !== undefined && !/^[A-Z0-9_]{1,64}$/.test(value.errorCode)) throw new Error("桌面布局同步快照无效");
+        if (value.retry) parseLayoutRetry(value.retry);
+        this.resolutions.set(identity.pluginId, structuredClone(value));
       }
     })();
     await this.snapshotLoad;

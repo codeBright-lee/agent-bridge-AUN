@@ -164,6 +164,23 @@ test("布局来源未启用时千问保持原路径，不读取运行版本或�
   try { assert.equal((await plugin.handle({ task: "继续原路径" })).text, "原路径回复"); assert.equal(completed, true); }
   finally { await plugin.deactivate("stop"); }
 });
+
+test("千问新建后重新检查同一布局，页面身份变化时不提交任务", async () => {
+  let probes = 0, sends = 0, creates = 0;
+  const client: QwenClient = {
+    connect: async () => {}, close() {}, connected: () => true, send: async () => {}, direct: async () => "回复",
+    desktopIdentity: async () => identity, setLayoutProfile() {},
+    createSession: async () => { creates++; return undefined; },
+    probeLayout: async () => ({ ok: ++probes === 1, reason: "新页面原生身份不符", controls: {} }),
+    complete: async () => { sends++; return { text: "不应提交" }; },
+  };
+  const plugin = new QwenworkPlugin({ client, healthIntervalMs: 60_000 });
+  await plugin.activate({ config: {}, logger: { info() {}, error() {} }, desktopLayouts: { resolve: async () => ({ status: "cached", candidates: [{ profile, sha256: "a".repeat(64), source: "cache", entry: { identity } }] }), report: async () => {} } } as any);
+  try {
+    await assert.rejects(plugin.handle({ task: "新建任务", newSession: true }), /新页面原生身份不符/);
+    assert.equal(creates, 1); assert.equal(probes, 2); assert.equal(sends, 0);
+  } finally { await plugin.deactivate("stop"); }
+});
 test("宿主空闲 probe 与千问业务请求共用同一队列锁", async () => {
   let releaseProbe!: () => void;
   let markProbeStarted!: () => void;

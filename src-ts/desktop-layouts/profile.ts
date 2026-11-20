@@ -356,7 +356,7 @@ export function nextLayoutRetry(state: LayoutRetry, now: number, random: number,
   const exponential = Math.min(15 * 60_000, 2_000 * (2 ** Math.max(0, state.attempts - 1)));
   const jittered = exponential * (0.5 + boundedRandom);
   const requested = retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? retryAfterMs : 0;
-  const next = Math.max(jittered, requested, 0) + now;
+  const next = Math.ceil(Math.max(jittered, requested, 0) + now);
   return next < state.deadlineAt ? next : undefined;
 }
 

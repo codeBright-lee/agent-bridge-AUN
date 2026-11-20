@@ -73,6 +73,13 @@
             line(`${item.pluginId}：${item.diagnostic.kind}；${item.diagnostic.errorCode}；最近检查 ${new Date(item.updatedAt).toLocaleString()}`);
         for (const item of state.maintenance ?? [])
             line(`适配待办 ${item.identity.pluginId} ${item.identity.desktopVersion}：${item.errorCode}`);
+        for (const item of state.resolutions ?? []) {
+            line(`${item.identity.pluginId} ${item.identity.desktopVersion}：最近同步 ${new Date(item.updatedAt).toLocaleString()}${item.errorCode ? `；${item.errorCode}` : ""}`);
+            for (const profile of item.profiles ?? [])
+                line(`布局来源 ${profile.source === "builtin" ? "插件内置" : profile.source === "cache" ? "本地缓存" : "远端文件"}，版本 ${profile.version}，修订 ${profile.revision}，SHA-256 ${profile.sha256}`);
+            if (item.retry)
+                line(`下次同步 ${new Date(item.retry.nextAttemptAt).toLocaleString()}，截止 ${new Date(item.retry.deadlineAt).toLocaleString()}`);
+        }
         for (const item of state.publications ?? []) {
             line(`${item.pluginId} ${item.identity.desktopVersion}：${layoutNames[item.stage] ?? item.stage}${item.errorCode ? `（${item.errorCode}）` : ""}${item.retry ? `；下次重试 ${new Date(item.retry.nextAttemptAt).toLocaleString()}，截止 ${new Date(item.retry.deadlineAt).toLocaleString()}` : ""}`);
             if (item.stage === "awaiting-verification") {

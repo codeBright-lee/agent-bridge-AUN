@@ -47,7 +47,9 @@ test("布局服务只允许自身插件读取并在停止后撤销旧调用", as
     assert.equal(await binding.context.enabled?.(), true);
     await mkdir(join(root, "plugin-data"));
     const result = await binding.context.resolve(identity);
-    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates.length, 3);
+    assert.equal(result.candidates[0].source, "network");
+    assert.ok(result.candidates.slice(1).every(candidate => candidate.source === "builtin"));
     assert.deepEqual(calls, ["/bridge/desktop-layouts/v1/index.json", "/bridge/desktop-layouts/v1/qwenwork/2.1.0/r1/layout.json"]);
     await assert.rejects(binding.context.resolve({ ...identity, pluginId: "workbuddy" } as LayoutIdentity), /自身 plugin ID/);
     await assert.rejects(binding.context.report({ identity, kind: "version-unknown", profileHashes: [], missingControls: [], errorCode: "OK", extra: "拒绝" } as any), /未知字段/);

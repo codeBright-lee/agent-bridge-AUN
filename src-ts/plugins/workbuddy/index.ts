@@ -14,7 +14,7 @@ import { WorkbuddySessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider, SessionHistoryUnsupported } from "../../session-history";
 import { errorHasCode, terminateOwnedProcess, readWindowsExecutableVersion, type ManagedDesktopProcess } from "../desktop-launch";
 import type { DesktopLayoutAdapter, DesktopLayoutsContext } from "../../desktop-layouts/service";
-import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/profile";
+import type { LayoutIdentity, LayoutOperation, LayoutProfile } from "../../desktop-layouts/profile";
 import { recoverDesktop, retainDesktop } from "../desktop-runtime";
 import { launchWorkbuddyDesktop } from "./desktop-launch";
 import { createWorkbuddyAbilities } from "./ability";
@@ -532,7 +532,7 @@ export class WorkbuddyPlugin {
         await this.reconnect?.();
       }
       const operation: LayoutOperation = request.attachments?.length ? "attachment" : "chat";
-      let selected: { identity: LayoutIdentity; hash: string } | undefined;
+      let selected: { identity: LayoutIdentity; hash: string; profile: LayoutProfile } | undefined;
       // 待选择交互继续使用原任务的布局快照，不能在中途重新选取布局。
       if (!usesCli && !this.client?.pendingInteractionSessionId?.() && this.layouts && await this.layouts.enabled?.() !== false && this.client?.desktopIdentity) {
         const identity = await this.client.desktopIdentity(); this.runningLayoutIdentity = identity;
@@ -542,7 +542,7 @@ export class WorkbuddyPlugin {
         else {
           for (const candidate of result.candidates) {
             if ((await this.client.probeLayout?.(candidate.profile, operation, request.signal))?.ok) {
-              this.client.setLayoutProfile?.(candidate.profile); selected = { identity, hash: candidate.sha256 }; break;
+              this.client.setLayoutProfile?.(candidate.profile); selected = { identity, hash: candidate.sha256, profile: candidate.profile }; break;
             }
           }
           if (!selected) {
@@ -564,6 +564,7 @@ export class WorkbuddyPlugin {
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
       if (!usesCli) await this.ensureSession(request.sessionId, modelRequest, request);
+      if (selected && !(await this.client?.probeLayout?.(selected.profile, operation, request.signal))?.ok) throw new Error("WorkBuddy 切换会话后布局或原生身份发生变化，未提交任务");
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);

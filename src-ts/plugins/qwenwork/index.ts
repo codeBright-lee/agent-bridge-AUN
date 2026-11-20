@@ -277,7 +277,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
         this.activeLayout = candidate.profile;
         this.selectedLayout = { identity, hash: candidate.sha256, operation };
         client.setLayoutProfile?.(candidate.profile);
-        if (resolved.newVersion && candidate.entry.identity.desktopVersion !== identity.desktopVersion) await this.reportLayout({ identity, kind: "compatible-new-version", latestVerifiedVersion: resolved.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
+        if (resolved.newVersion) await this.reportLayout({ identity, kind: "compatible-new-version", latestVerifiedVersion: resolved.latestVerifiedVersion, profileHashes: [candidate.sha256], missingControls: [], errorCode: "LAYOUT_COMPATIBLE_NEW_VERSION" }, signal);
         return;
       }
       failures.push({ hash: candidate.sha256, missing: Object.entries(probe.controls).filter(([, value]) => value.matches !== 1 || !value.visible || value.blocked).map(([name]) => name), reason: probe.reason });
@@ -287,6 +287,16 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     const missingControls = [...new Set(failures.flatMap(item => item.missing))].slice(0, 32);
     await this.reportLayout({ identity, kind: exact ? "known-version-regression" : "adaptation-needed", latestVerifiedVersion: resolved.candidates[0]?.entry.identity.desktopVersion, profileHashes: failures.map(item => item.hash).slice(0, 3), missingControls, errorCode: "LAYOUT_PROBE_FAILED" }, signal);
     throw new AgentOperationError("QWEN_LAYOUT_PROBE_FAILED", "检查千问桌面布局兼容性", new Error(resolved.guidance === "upgrade-required" ? `当前千问桌面版本布局不兼容，请升级桌面程序至 ${resolved.latestVerifiedVersion ?? "最新已验证版本"}` : failures.map(item => item.reason).join("；") || "布局控件未通过只读检查"));
+  }
+
+  private async verifySelectedLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<void> {
+    if (!this.selectedLayout || !this.activeLayout) return;
+    const probe = await this.probeLayout(this.activeLayout, operation, signal);
+    if (!probe.ok) throw new AgentOperationError("QWEN_LAYOUT_PROBE_FAILED", "复核切换后的千问布局", new Error(probe.reason));
+  }
+
+  private async recordSelectedLayout(): Promise<void> {
+    if (this.selectedLayout) await this.desktopLayouts?.applied?.(this.selectedLayout.identity, this.selectedLayout.hash, this.selectedLayout.operation);
   }
 
   async activate(context: PluginContext): Promise<void> {
@@ -417,6 +427,8 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       await this.releaseStaleTask();
       if (this.pendingAbilityTask) throw new Error("千问当前空白任务已绑定远程任务，请先完成首条消息");
       await this.client!.createSession!(request.name);
+      await this.verifySelectedLayout("chat");
+      await this.recordSelectedLayout();
       return { text: "千问办公已创建新会话", sessionId };
     });
   }
@@ -440,6 +452,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.failures = 0;
       this.state = "ready";
       this.message = "";
+      await this.recordSelectedLayout();
       return reply;
     } catch (error) {
       if (!this.stopped && !signal?.aborted) {
@@ -469,6 +482,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       if (request.newSession) {
         if (!this.client.createSession) throw new Error("千问当前传输不支持隔离任务会话");
         await this.client.createSession();
+        await this.verifySelectedLayout(request.attachments?.length ? "attachment" : "chat", request.signal);
       }
       request.signal?.throwIfAborted();
       if (request.attachments?.length && (!this.client.attachmentInput || !this.client.complete)) throw new Error("千问当前客户端不支持附件输入");
@@ -480,7 +494,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       this.failures = 0;
       this.state = "ready";
       this.message = "";
-      if (this.selectedLayout) await this.desktopLayouts?.applied?.(this.selectedLayout.identity, this.selectedLayout.hash, this.selectedLayout.operation);
+      await this.recordSelectedLayout();
       return response;
     } catch (error) {
       if (!this.stopped && !request.signal?.aborted && !modelRequest) {
@@ -526,14 +540,18 @@ export class QwenworkPlugin implements QwenworkPluginContract {
       await client.activateSession!(sessionId);
       context.signal.throwIfAborted();
       if (await client.currentSessionId!() !== sessionId) throw new Error("千问切换后任务身份校验失败，选择未保存");
+      await this.verifySelectedLayout("chat", context.signal);
+      await this.recordSelectedLayout();
       return entry;
     }
     const before = await client.currentSessionId!();
     await client.createSession!(undefined, true, true);
+    await this.verifySelectedLayout("chat", context.signal);
     context.signal.throwIfAborted();
     const nativeId = await client.currentSessionId!();
     if (validModelSessionId(nativeId)) {
       if (nativeId === before) throw new Error("千问新任务身份未变化，拒绝复用旧任务");
+      await this.recordSelectedLayout();
       return { sessionId: nativeId, title: "千问新任务" };
     }
     const token = await client.blankTaskToken?.();
@@ -541,6 +559,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     context.signal.throwIfAborted();
     const handle = `qwenwork-pending:${randomUUID()}`;
     this.pendingAbilityTask = { sessionId: handle, token };
+    await this.recordSelectedLayout();
     return { sessionId: handle, title: "千问临时空白任务（尚未分配原生 ID）" };
   }
 

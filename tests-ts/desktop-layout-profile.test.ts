@@ -58,6 +58,7 @@ test("控件查询只定位元素并正确转义值", () => {
 test("同步重试遵循指数退避且不能超过固定预算", () => {
   const state: LayoutRetry = { firstFailureAt: 0, deadlineAt: 3_600_000, nextAttemptAt: 0, attempts: 1, lastCode: "RATE_LIMITED" };
   assert.equal(nextLayoutRetry(state, 0, 0.5), 2_000);
+  assert.equal(Number.isSafeInteger(nextLayoutRetry(state, 1000, 0.1234567)), true);
   assert.equal(nextLayoutRetry(state, 3_599_000, 0.5, 5_000), undefined);
   assert.equal(nextLayoutRetry(state, 3_600_000, 0.5), undefined);
   assert.equal(state.deadlineAt, 3_600_000);

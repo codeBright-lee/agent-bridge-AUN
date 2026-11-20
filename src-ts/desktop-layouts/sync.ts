@@ -21,7 +21,7 @@ export interface CachedLayoutCandidate {
   entry: LayoutIndexEntry;
   profile: LayoutProfile;
   sha256: string;
-  source: "cache" | "network";
+  source: "cache" | "network" | "builtin";
 }
 
 export interface LayoutSyncResult {

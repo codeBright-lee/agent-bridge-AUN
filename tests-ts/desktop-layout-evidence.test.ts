@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LayoutEvidenceLedger } from "../src-ts/desktop-layouts/evidence";
 import { DesktopLayoutService } from "../src-ts/desktop-layouts/service";
@@ -9,6 +9,14 @@ import type { LayoutIdentity } from "../src-ts/desktop-layouts/profile";
 const identity: LayoutIdentity = { pluginId: "qwenwork", desktopVersion: "2.1.0-26111801", platform: "win32", channel: "stable", language: "zh-CN" };
 const root = process.env.TMPDIR!;
 assert.ok(root);
+test("验收账本缺少真实证据字段时拒绝加载", async () => {
+  const dir = await mkdtemp(join(root, "layout-evidence-invalid-"));
+  try {
+    await mkdir(join(dir, "desktop-layouts"));
+    await writeFile(join(dir, "desktop-layouts", "evidence.json"), JSON.stringify({ schema: 1, records: [{ candidateHash: "a".repeat(64) }] }));
+    await assert.rejects(new LayoutEvidenceLedger(dir).list("a".repeat(64)), /无效|缺少/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 test("只有实际使用候选且执行和回传均成功才留下验收证据，失败和普通请求不能通过", async () => {
   const dir = await mkdtemp(join(root, "layout-evidence-"));
   try {
@@ -38,7 +46,7 @@ test("发布端候选只对指定 AUN Peer 生效，手填证据拒绝，真实�
     await service.tick();
     const [record] = await service.publisherState();
     await service.prepareVerification(record.id, "peer.agentid.cn");
-    assert.equal((await binding.context.resolve(identity)).candidates.length, 0);
+    assert.ok((await binding.context.resolve(identity)).candidates.every(candidate => candidate.source === "builtin"));
     const message = { channel: "aun", peerId: "peer.agentid.cn", messageId: "req-1", text: "验收", agentPlugin: "qwenwork", reply: async () => {} };
     await service.runPeerExecution(message, async () => {
       const result = await binding.context.resolve(identity);
