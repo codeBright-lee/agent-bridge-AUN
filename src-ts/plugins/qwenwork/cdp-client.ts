@@ -9,6 +9,18 @@ import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
 
+/** 运行页面的安装目录保留构建号；仅在它与 UA 核心版本一致时合并。 */
+export function qwenRunningVersion(userAgent: string, address: string): string | undefined {
+  const reported = /(?:QwenWorkCN|QwenWork)\/([A-Za-z0-9][A-Za-z0-9._+-]*)/i.exec(userAgent)?.[1];
+  if (!reported) return undefined;
+  let path = "";
+  try { const url = new URL(address); if (url.protocol === "file:") path = decodeURIComponent(url.pathname).replaceAll("\\", "/"); } catch { return reported; }
+  const installed = /\/QwenWorkCN\/(\d+\.\d+\.\d+-\d+)\/resources\/app\.asar\//i.exec(path)?.[1];
+  if (!installed) return reported;
+  if (reported !== installed && reported !== installed.split("-")[0]) throw new Error("千问运行页面目录与 UA 版本不一致，不能确认完整构建版本");
+  return installed;
+}
+
 export function visibleEditorExpressionFor(selector: string): string {
   return `(() => {
   const editors = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]'));
@@ -242,12 +254,13 @@ export class QwenCdpClient implements QwenClient {
 
   async desktopIdentity(channel = "stable", language = "zh-CN"): Promise<LayoutIdentity | undefined> {
     if (!this.connected()) return undefined;
-    const userAgent = await this.evaluate("typeof navigator !== 'undefined' ? navigator.userAgent : ''");
-    if (typeof userAgent !== "string") return undefined;
-    const match = /(?:QwenWorkCN|QwenWork)\/([A-Za-z0-9][A-Za-z0-9._+-]*)/i.exec(userAgent);
-    if (!match) return undefined;
+    const page = await this.evaluate("({ userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '', address: location.href })") as { userAgent?: unknown; address?: unknown };
+    if (typeof page?.userAgent !== "string" || typeof page.address !== "string") return undefined;
+    const userAgent = page.userAgent;
+    const version = qwenRunningVersion(userAgent, page.address);
+    if (!version) return undefined;
     const platform = /Windows NT/i.test(userAgent) ? "win32" : /Mac OS X/i.test(userAgent) ? "darwin" : "linux";
-    return { pluginId: "qwenwork", desktopVersion: match[1], platform, channel, language };
+    return { pluginId: "qwenwork", desktopVersion: version, platform, channel, language };
   }
 
   async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {

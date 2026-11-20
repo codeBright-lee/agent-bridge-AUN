@@ -5,6 +5,16 @@ import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
 import type { QwenClient } from "../src-ts/plugins/qwenwork/cdp-client";
 import type { DesktopLayoutResolution } from "../src-ts/desktop-layouts/service";
 import type { LayoutDiagnostic, LayoutIdentity, LayoutProfile, LayoutProbe } from "../src-ts/desktop-layouts/profile";
+import { qwenRunningVersion } from "../src-ts/plugins/qwenwork/cdp-client";
+
+test("千问运行版本保留页面安装目录的完整构建号，并拒绝与 UA 不符的版本", () => {
+  assert.equal(qwenRunningVersion("Windows NT QwenWorkCN/2.1.0", "file:///C:/Programs/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), "2.1.0-26111801");
+  assert.equal(qwenRunningVersion("QwenWorkCN/2.0.2-26111211", "file:///index.html"), "2.0.2-26111211");
+  assert.equal(qwenRunningVersion("QwenWorkCN/2.1.0", "https://app.example/index.html"), "2.1.0");
+  assert.equal(qwenRunningVersion("Chrome/140", "file:///index.html"), undefined);
+  assert.throws(() => qwenRunningVersion("QwenWorkCN/2.0.2", "file:///C:/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), /版本不一致/);
+  assert.throws(() => qwenRunningVersion("QwenWorkCN/2.1.0-26111802", "file:///C:/QwenWorkCN/2.1.0-26111801/resources/app.asar/index.html"), /版本不一致/);
+});
 
 const identity: LayoutIdentity = {
   pluginId: "qwenwork",

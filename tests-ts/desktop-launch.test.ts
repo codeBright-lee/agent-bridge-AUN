@@ -5,7 +5,26 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+import { errorHasCode, desktopLaunchEnvironment, findExecutableInTree, findWindowsExecutable, isWindowsExecutableRunning, readWindowsExecutableVersion, launchAndWait, prepareDesktopPort, selectDesktopPort, terminateOwnedProcess, terminateWindowsDesktop } from "../src-ts/plugins/desktop-launch";
+
+test("安装版本扫描仅读取产品元数据，保留完整构建号并隐藏窗口", async () => {
+  let calls = 0;
+  const run = async (file: string, args: string[], options?: { timeout?: number; windowsHide?: boolean }) => {
+    calls++;
+    assert.equal(file, "powershell.exe");
+    assert.equal(options?.windowsHide, true);
+    assert.equal(options?.timeout, 10_000);
+    const script = Buffer.from(args.at(-1)!, "base64").toString("utf16le");
+    assert.match(script, /Get-Item -LiteralPath/);
+    assert.match(script, /VersionInfo.ProductVersion/);
+    assert.doesNotMatch(script, /Start-Process|Stop-Process|npm/);
+    return { stdout: "2.1.0-26111801\r\n" };
+  };
+  assert.equal(await readWindowsExecutableVersion("QwenWorkCN.exe", "win32", run), "2.1.0-26111801");
+  assert.equal(await readWindowsExecutableVersion("QwenWorkCN.exe", "linux", run), undefined);
+  assert.equal(calls, 1);
+  assert.equal(await readWindowsExecutableVersion("QwenWorkCN.exe", "win32", async () => ({ stdout: "" })), undefined);
+});
 
 test("桌面恢复识别多层连接错误且循环 cause 不会阻塞", () => {
   const refused = Object.assign(new Error("拒绝连接"), { code: "ECONNREFUSED" });
