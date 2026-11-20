@@ -20,7 +20,7 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 
 type Snapshot = {
   unavailable?: boolean;
-  sessionId?: string; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
+  sessionId?: string; draftSession?: boolean; editor: boolean; draft: string; running: boolean; send: boolean; error: string; errorId?: string;
   attachments: Array<{ id: string | null; filename: string | null; status: string | null }>;
   completed: boolean;
   interaction?: Interaction;
@@ -67,7 +67,7 @@ export const zcodeSnapshotScript = `(() => {
       ...(assistant ? { finished: Boolean(root.querySelector('[data-testid="v4-feedback-like-' + id + '"]')) } : {}) }] : [];
   });
   return {
-    unavailable, sessionId: id && id !== 'draft' ? id : undefined,
+    unavailable, sessionId: id && id !== 'draft' ? id : undefined, draftSession: id === 'draft',
     editor: editor?.getAttribute('contenteditable') === 'true', draft: editor?.innerText.replace(/[\\uFEFF\\u200B]/g, '').trim() || '',
     attachments: [...(root?.querySelectorAll('[data-composer-attachment-kind]') || [])].map(node => ({
       id: node.getAttribute('data-testid'), filename: node.querySelector('[title]')?.getAttribute('title') || node.querySelector('img[alt]')?.getAttribute('alt') || null, status: node.getAttribute('data-upload-status'),
@@ -158,7 +158,8 @@ export class ZcodeCdpClient implements WorkbuddyClient {
       signal?.throwIfAborted();
     }
     const snapshot = await this.evaluate(this.snapshotExpression(profile)) as Snapshot;
-    const ok = !snapshot.unavailable && Boolean(snapshot.sessionId) && snapshot.editor && !snapshot.draft && !snapshot.attachments.length && !snapshot.running && !snapshot.interaction && !snapshot.error && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
+    const sessionConfirmed = Boolean(snapshot.sessionId) || snapshot.draftSession === true && snapshot.rows.length === 0;
+    const ok = !snapshot.unavailable && sessionConfirmed && snapshot.editor && !snapshot.draft && !snapshot.attachments.length && !snapshot.running && !snapshot.interaction && !snapshot.error && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
     return { ok, reason: ok ? "ZCode 工作区、会话及空闲状态通过只读检查" : "ZCode 设置页、账号、草稿、附件、任务或控件检查未通过", controls };
   }
   readonly attachmentInput = true;

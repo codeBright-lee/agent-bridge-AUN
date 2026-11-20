@@ -20,3 +20,13 @@ test("DSH 布局保留原生会话、草稿、附件和问题等待检查", asyn
     assert.ok(expressions.every(value => !/\.click\(|Input\.|dispatchEvent/.test(value)));
   }
 });
+
+test("DSH 动态定位仅改写固定模板，不改写任务正文中的选择器字面量", async () => {
+  const client = new DshCdpClient() as any;
+  client.layoutProfile = { ...profile, controls: { ...profile.controls, input: { attributes: { "data-testid": "new-editor" } } } };
+  const expression = `JSON.stringify("请解释 '[data-composer-input][contenteditable=\"true\"]'")`;
+  let received: unknown;
+  client.cdp = async (_method: string, params: { expression: string }) => { received = params.expression; return { result: { value: "原正文" } }; };
+  await client.evaluate(expression);
+  assert.equal(received, expression);
+});

@@ -21,3 +21,13 @@ test("ZCode 动态布局仍拒绝设置页、草稿、附件、运行任务及�
     assert.ok(expressions.every(value => !/\.click\(|dispatchEvent|Input\./.test(value)));
   }
 });
+
+test("ZCode 只允许有原生 draft 标记且没有历史消息的空白首页", async () => {
+  const client = new ZcodeCdpClient() as any;
+  client.connected = () => true;
+  for (const issue of ["blank", "unknown", "old-rows"] as const) {
+    client.evaluate = async (expression: string) => expression.includes("const matches") ? { matches: 1, visible: true, blocked: false }
+      : { draftSession: issue !== "unknown", draft: "", attachments: [], running: false, error: "", editor: true, rows: issue === "old-rows" ? [{ id: "old", role: "user", text: "历史消息" }] : [] };
+    assert.equal((await client.probeLayout(profile, "chat")).ok, issue === "blank", issue);
+  }
+});

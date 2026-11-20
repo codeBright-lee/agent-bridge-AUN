@@ -100,6 +100,9 @@ export class DshCdpClient implements DshDesktopClient {
     }
     return expression;
   }
+  private selector(name: string, fallback: string): string {
+    return this.layoutProfile?.controls[name] ? buildControlSelector(this.layoutProfile.controls[name]) : fallback;
+  }
   async desktopIdentity(): Promise<LayoutIdentity | undefined> {
     if (!this.connected() || !this.pageUrlPrefix.startsWith("dsh-app:")) return;
     const ua = await this.evaluate("navigator.userAgent");
@@ -239,7 +242,7 @@ export class DshCdpClient implements DshDesktopClient {
     if (!sessionId || before.sessionId !== sessionId) throw new Error("DSH 网页只支持读取当前活动会话，请先调用 agent/task/switch");
     if (before.busy) throw new Error("DSH 正在生成回复，暂不读取任务正文");
     const turns = await this.evaluate(`(() => {
-      const content = document.querySelector('[data-conversation-content][data-conversation-session]');
+      const content = document.querySelector(${JSON.stringify(this.selector("session", '[data-conversation-content][data-conversation-session]'))});
       if (content?.getAttribute('data-conversation-session') !== ${JSON.stringify(sessionId)}) throw new Error('DSH 任务身份不一致');
       const turns = [...content.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]')].map(item => {
         const user = item.getAttribute('data-chat-flow-kind') === 'user';
@@ -348,7 +351,7 @@ export class DshCdpClient implements DshDesktopClient {
         const result = await this.question(before.sessionId, task, pendingQuestion.key);
         if (!result?.accepted) return { text: result?.text ?? "DSH 原问题已失效，未发送新任务", sessionId: before.sessionId };
       } else {
-        const focused = await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
+        const focused = await this.evaluate(`(() => { const editor = document.querySelector(${JSON.stringify(this.selector("input", '[data-composer-input][contenteditable="true"]'))}); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
         if (focused !== true) throw new Error("DSH 输入框不可用或已有草稿，未发送消息");
         await this.cdp("Input.insertText", { text: task });
 
@@ -517,7 +520,7 @@ export class DshCdpClient implements DshDesktopClient {
   }
 
   private async evaluate(expression: string): Promise<unknown> {
-    const result = await this.cdp("Runtime.evaluate", { expression: this.layoutScript(expression), returnByValue: true, awaitPromise: true, userGesture: true });
+    const result = await this.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
     if (result.exceptionDetails) throw new Error(`DSH CDP 页面执行失败：${result.exceptionDetails.text ?? result.exceptionDetails.exception?.description ?? "未知错误"}`);
     return result.result?.value;
   }
