@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { QwenworkPlugin } from "../src-ts/plugins/qwenwork";
+import type { QwenClient } from "../src-ts/plugins/qwenwork/cdp-client";
+import type { DesktopLayoutResolution } from "../src-ts/desktop-layouts/service";
+import type { LayoutDiagnostic, LayoutIdentity, LayoutProfile, LayoutProbe } from "../src-ts/desktop-layouts/profile";
+
+const identity: LayoutIdentity = {
+  pluginId: "qwenwork",
+  desktopVersion: "2.1.0-26111801",
+  platform: "win32",
+  channel: "stable",
+  language: "zh-CN",
+};
+
+const profile: LayoutProfile = {
+  schema: "agent-bridge.desktop-layout.v1",
+  publisher_aid: "lihui7.agentid.cn",
+  identity,
+  revision: 1,
+  min_plugin_version: "1.0.0",
+  controls: {
+    input: { attributes: { "data-testid": "dynamic-qwen-editor", contenteditable: "true" } },
+    send: { tag: "button", attributes: { "data-testid": "dynamic-qwen-send" } },
+    stop: { tag: "button", attributes: { "aria-label": "停止生成" } },
+    message: { attributes: { "data-part-type": "text" } },
+    composer: { attributes: { "data-slot": "composer", "data-appearance": "hero" } },
+  },
+};
+
+test("千问 CDP 布局 probe 只读取 profile 控件，不执行页面动作", async () => {
+  const client = new (await import("../src-ts/plugins/qwenwork/cdp-client")).QwenCdpClient() as any;
+  const expressions: string[] = [];
+  client.connected = () => true;
+  client.readTaskStateFor = async (expression: string) => { expressions.push(expression); return { editor: 1, input: "", generating: false, messages: 0 }; };
+  client.evaluate = async (expression: string) => {
+    expressions.push(expression);
+    if (expression.includes("const registry")) return { editor: 1 };
+    return { matches: 1, visible: true, blocked: false };
+  };
+  const result = await client.probeLayout(profile, "chat");
+  assert.equal(result.ok, true);
+  assert.equal(result.controls.input.matches, 1);
+  assert.match(expressions[0], /dynamic-qwen-editor/);
+  assert.ok(expressions.some(expression => expression.includes("dynamic-qwen-editor")));
+  assert.ok(expressions.some(expression => expression.includes("dynamic-qwen-send")));
+  assert.ok(expressions.every(expression => !/\.click\(|dispatchEvent|Input\.insertText/.test(expression)));
+});
+
+test("千问候选 probe 拒绝缺少发送描述、草稿、控件歧义和原生身份不符", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  for (const problem of ["missing-send", "draft", "ambiguous", "native-mismatch"] as const) {
+    const client = new QwenCdpClient() as any;
+    client.connected = () => true;
+    const editor = { innerText: problem === "draft" ? "用户草稿" : "", getClientRects: () => [1], closest: () => null,
+      __reactFiberTest: { memoizedProps: { chatId: "chat-1", subChatId: "sub-1" }, return: null } };
+    const button = { getClientRects: () => [1], closest: () => null };
+    const context = { location: { href: "file:///index.html" }, globalThis: {}, getComputedStyle: () => ({ visibility: "visible" }),
+      document: { querySelector: () => null, querySelectorAll: (selector: string) => selector.includes("dynamic-qwen-editor") ? problem === "ambiguous" ? [editor, editor] : [editor]
+        : selector.includes("dynamic-qwen-send") ? [button] : [] } };
+    client.evaluate = async (expression: string) => runInNewContext(expression, context);
+    client.queryHistory = async () => ({ id: "chat-1", subChats: [{ id: "sub-1", chatId: problem === "native-mismatch" ? "other-chat" : "chat-1" }] });
+    const candidate = structuredClone(profile);
+    if (problem === "missing-send") delete candidate.controls.send;
+    const result = await client.probeLayout(candidate, "chat");
+    assert.equal(result.ok, false, problem);
+    assert.match(result.reason, /缺少必要控件|草稿|不唯一|原生任务或子会话关联不符/);
+    assert.equal(editor.innerText, problem === "draft" ? "用户草稿" : "");
+  }
+});
+
+test("千问空白输入导致发送按钮禁用时可只读探测，提交仍由本地代码复查", async () => {
+  const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
+  const client = new QwenCdpClient() as any;
+  client.connected = () => true;
+  client.readTaskStateFor = async () => ({ editor: 1, input: "", generating: false, messages: 0 });
+  client.evaluate = async (expression: string) => ({ matches: expression.includes("停止生成") || expression.includes("data-part-type") || expression.includes("data-appearance") ? 0 : 1,
+    visible: true, blocked: expression.includes("dynamic-qwen-send") });
+  assert.equal((await client.probeLayout(profile, "chat")).ok, true);
+  client.readTaskStateFor = async () => ({ editor: 1, input: "", generating: true, messages: 0 });
+  assert.equal((await client.probeLayout(profile, "chat")).ok, false);
+});
+
+test("千问插件在提交前解析并绑定当前版本的布局快照", async () => {
+  const selected: Array<LayoutProfile | undefined> = [];
+  const probed: string[] = [];
+  const client: QwenClient = {
+    connect: async () => undefined,
+    close: () => undefined,
+    connected: () => true,
+    send: async () => undefined,
+    direct: async () => "回复",
+    desktopIdentity: async () => identity,
+    probeLayout: async (candidate, operation) => {
+      probed.push(operation);
+      return { ok: true, reason: "通过", controls: { input: { matches: 1, visible: true, blocked: false } } } satisfies LayoutProbe;
+    },
+    setLayoutProfile: candidate => selected.push(candidate),
+    complete: async task => ({ text: `收到：${task}`, sessionId: "chat-1" }),
+  };
+  const resolution: DesktopLayoutResolution = { status: "synced", candidates: [{ entry: {
+    identity, path: "/qwenwork/2.1.0-26111801/r1/layout.json", revision: 1, sha256: "a".repeat(64), size_bytes: 10,
+    min_plugin_version: "1.0.0", status: "published", compatible_versions: [],
+  }, profile, sha256: "a".repeat(64), source: "network" }] };
+  const reports: unknown[] = [];
+  const plugin = new QwenworkPlugin({ client, healthIntervalMs: 60_000 });
+  await plugin.activate({
+    dataDir: ".", config: {}, logger: { info() {}, error() {} },
+    desktopLayouts: { resolve: async () => resolution, report: async (diagnostic: LayoutDiagnostic) => { reports.push(diagnostic); } },
+  } as any);
+  try {
+    const response = await plugin.handle({ task: "动态布局任务" });
+    assert.equal(response.text, "收到：动态布局任务");
+    assert.deepEqual(probed, ["chat"]);
+    assert.equal(selected.at(-1), profile);
+    assert.equal(reports.length, 0);
+  } finally {
+    await plugin.deactivate("stop");
+  }
+});
+test("宿主空闲 probe 与千问业务请求共用同一队列锁", async () => {
+  let releaseProbe!: () => void;
+  let markProbeStarted!: () => void;
+  const probeGate = new Promise<void>(resolve => { releaseProbe = resolve; });
+  const probeStarted = new Promise<void>(resolve => { markProbeStarted = resolve; });
+  let active = 0;
+  let maximumActive = 0;
+  let completeCalls = 0;
+  const enter = () => { active += 1; maximumActive = Math.max(maximumActive, active); };
+  const leave = () => { active -= 1; };
+  const client: QwenClient = {
+    connect: async () => undefined,
+    close: () => undefined,
+    connected: () => true,
+    send: async () => undefined,
+    direct: async () => "回复",
+    probeLayout: async () => {
+      enter();
+      markProbeStarted();
+      await probeGate;
+      leave();
+      return { ok: true, reason: "通过", controls: {} };
+    },
+    complete: async task => {
+      enter();
+      completeCalls += 1;
+      leave();
+      return { text: `收到：${task}` };
+    },
+  };
+  const plugin = new QwenworkPlugin({ client, healthIntervalMs: 60_000 });
+  await plugin.activate({ dataDir: ".", config: {}, logger: { info() {}, error() {} } } as any);
+  try {
+    const probe = plugin.desktopLayoutAdapter.probe(profile, "chat");
+    await probeStarted;
+    const request = plugin.handle({ task: "排队消息" });
+    assert.equal(completeCalls, 0);
+    releaseProbe();
+    assert.equal((await probe).ok, true);
+    assert.equal((await request).text, "收到：排队消息");
+    assert.equal(maximumActive, 1);
+  } finally {
+    releaseProbe();
+    await plugin.deactivate("stop");
+  }
+});

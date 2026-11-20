@@ -2,6 +2,8 @@ import Ajv2020 from "ajv/dist/2020";
 import semver from "semver";
 import { createHash } from "node:crypto";
 import { AID_PATTERN } from "../aid-pattern";
+import { LAYOUT_ATTRIBUTE_NAMES, LAYOUT_CLASS_TOKENS } from "./controls";
+export { LAYOUT_ATTRIBUTE_NAMES, LAYOUT_CLASS_TOKENS } from "./controls";
 
 export interface LayoutIdentity {
   pluginId: string;
@@ -107,10 +109,7 @@ export const MAX_LAYOUT_ATTRIBUTE_VALUE = 256;
 export const LAYOUT_PLUGIN_IDS = ["qwenwork", "workbuddy", "doubao", "dsh", "zcode", "chatgpt"] as const;
 export type LayoutPluginId = typeof LAYOUT_PLUGIN_IDS[number];
 
-const attributeNames = ["role", "aria-label", "contenteditable", "data-testid", "data-voice-input-target", "data-slot", "data-appearance", "data-slate-editor", "data-composer-input"] as const;
-export const LAYOUT_ATTRIBUTE_NAMES = new Set<string>(attributeNames);
-const knownClassTokens = ["chat-input-editor-text", "data-slate-editor", "composer", "hero"] as const;
-export const LAYOUT_CLASS_TOKENS = new Set<string>(knownClassTokens);
+const attributeNames = [...LAYOUT_ATTRIBUTE_NAMES];
 const genericControlNames = ["input", "send", "stop", "composer", "message", "session", "new-session", "resume-session", "attachment", "interaction", "history"];
 const pluginControlNames: Record<LayoutPluginId, readonly string[]> = {
   qwenwork: [...genericControlNames, "qwen-home"],

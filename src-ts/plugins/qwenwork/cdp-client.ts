@@ -3,20 +3,27 @@ import { recoverCdpDraft } from "../cdp-draft";
 import type { AgentAttachment, AgentRequest, AgentResponse } from "../../agent";
 import { AgentOperationError } from "../../agent";
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
+import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
+import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
 
 export const assistantMessageSelector = '[data-message-id][data-part-type="text"]:not([data-conversation-user-text="true"])';
 export const inputSelector = '.chat-input-editor-text[contenteditable="true"],[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]';
 
-const visibleEditorExpression = `(() => {
-  const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]'));
+export function visibleEditorExpressionFor(selector: string): string {
+  return `(() => {
+  const editors = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]'));
   if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
   return editors[0];
 })()`;
+}
+
+const visibleEditorExpression = visibleEditorExpressionFor(inputSelector);
 
 // 新版千问的 URL 和输入框外观都不代表任务身份，只读取唯一可见编辑器的原生上下文。
-const taskStateExpression = `(() => {
+export function taskStateExpressionFor(input: string, stop: string, composer: string): string {
+  return `(() => {
   const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[inert]') && !node.closest('[hidden],[aria-hidden="true"]');
-  const editors = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].filter(visible);
+  const editors = [...document.querySelectorAll(${JSON.stringify(input)})].filter(visible);
   if (editors.length !== 1) throw new Error('千问可见编辑器不唯一，不能确认任务身份');
   const editor = editors[0];
   const registry = globalThis.__agentBridgeQwenEditors ??= { editors: new WeakMap(), sequence: 0 };
@@ -40,11 +47,14 @@ const taskStateExpression = `(() => {
   if (fiber || chats.size > 1 || subs.size > 1 || Boolean(chats.size) !== Boolean(subs.size)) throw new Error('千问任务上下文存在歧义，不能确认任务身份');
   const messages = document.querySelectorAll('[data-message-id]').length;
   // 新首页预分配的 ID 尚未落库，必须同时确认原生首页属性、当前编辑器布局及无消息。
-  if (homepage && newTask && !messages && editor.closest('[data-slot="composer"][data-appearance="hero"]')) { chats.clear(); subs.clear(); }
+  if (homepage && newTask && !messages && editor.closest(${JSON.stringify(composer)})) { chats.clear(); subs.clear(); }
   return { url: location.href, editor: registry.editors.get(editor), chatId: [...chats][0] ?? null, subChatId: [...subs][0] ?? null,
     messages, input: editor.innerText,
-    generating: Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) };
+    generating: Boolean(document.querySelector(${JSON.stringify(stop)})) };
 })()`;
+}
+
+const taskStateExpression = taskStateExpressionFor(inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', '[data-slot="composer"][data-appearance="hero"]');
 
 export interface AssistantMessage {
   id: string | null;
@@ -142,6 +152,9 @@ export interface QwenClient {
   currentSessionId?(): Promise<string | undefined>;
   blankTaskToken?(): Promise<string | undefined>;
   queryHistory?(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown>;
+  desktopIdentity?(channel?: string, language?: string): Promise<LayoutIdentity | undefined>;
+  probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
+  setLayoutProfile?(profile: LayoutProfile | undefined): void;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
@@ -159,6 +172,7 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 export class QwenCdpClient implements QwenClient {
   readonly attachmentInput = true;
   private socket?: WebSocket;
+  private layoutProfile?: LayoutProfile;
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
   private historyIdentityScope?: Promise<LocalIdentityScope>;
@@ -178,11 +192,110 @@ export class QwenCdpClient implements QwenClient {
 
   setPort(port: number): void { this.options.port = port; }
 
+  setLayoutProfile(profile: LayoutProfile | undefined): void {
+    if (profile && profile.identity.pluginId !== "qwenwork") throw new Error("千问不能使用其他桌面插件的布局");
+    this.layoutProfile = profile ? structuredClone(profile) : undefined;
+  }
+
+  private layoutSelector(name: string, fallback: string): string {
+    const control = this.layoutProfile?.controls[name];
+    return control ? buildControlSelector(control) : fallback;
+  }
+
+  private get layoutInputSelector(): string {
+    return this.layoutSelector("input", inputSelector);
+  }
+
+  private get layoutStopSelector(): string {
+    return this.layoutSelector("stop", 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
+  }
+
+  private get layoutSendSelector(): string {
+    return this.layoutSelector("send", 'button[aria-label="发送消息"]');
+  }
+
+  private get layoutComposerSelector(): string {
+    return this.layoutSelector("composer", '[data-slot="composer"][data-appearance="hero"]');
+  }
+
+  private get layoutMessageSelector(): string {
+    return this.layoutSelector("message", assistantMessageSelector);
+  }
+
+  private get layoutSessionSelector(): string {
+    return this.layoutSelector("session", "[data-chat-id]");
+  }
+
+  private get layoutSessionActionSelector(): string {
+    return this.layoutSelector("resume-session", 'button[data-slot="list-action"]');
+  }
+
+  private get layoutVisibleEditorExpression(): string {
+    return visibleEditorExpressionFor(this.layoutInputSelector);
+  }
+
+  private get layoutTaskStateExpression(): string {
+    return taskStateExpressionFor(this.layoutInputSelector, this.layoutStopSelector, this.layoutComposerSelector);
+  }
+
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+
+  async desktopIdentity(channel = "stable", language = "zh-CN"): Promise<LayoutIdentity | undefined> {
+    if (!this.connected()) return undefined;
+    const userAgent = await this.evaluate("typeof navigator !== 'undefined' ? navigator.userAgent : ''");
+    if (typeof userAgent !== "string") return undefined;
+    const match = /(?:QwenWorkCN|QwenWork)\/([A-Za-z0-9][A-Za-z0-9._+-]*)/i.exec(userAgent);
+    if (!match) return undefined;
+    const platform = /Windows NT/i.test(userAgent) ? "win32" : /Mac OS X/i.test(userAgent) ? "darwin" : "linux";
+    return { pluginId: "qwenwork", desktopVersion: match[1], platform, channel, language };
+  }
+
+  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    signal?.throwIfAborted();
+    if (!this.connected()) return { ok: false, reason: "千问 CDP 未连接", controls: {} };
+    if (profile.identity.pluginId !== "qwenwork") return { ok: false, reason: "布局插件身份与千问不符", controls: {} };
+    const controls: LayoutProbe["controls"] = {};
+    const selector = (name: string, fallback: string): string => {
+      const control = profile.controls[name];
+      return control ? buildControlSelector(control) : fallback;
+    };
+    const input = selector("input", inputSelector);
+    const stop = selector("stop", 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
+    const composer = selector("composer", '[data-slot="composer"][data-appearance="hero"]');
+    const required = new Set(["input", "send", "stop", "message", "composer"]);
+    if (operation === "new-session") required.add("new-session");
+    if (operation === "resume-session") { required.add("session"); required.add("resume-session"); }
+    for (const name of required) {
+      if (!profile.controls[name]) return { ok: false, reason: `千问布局缺少必要控件描述：${name}`, controls };
+    }
+    let state: TaskState;
+    try {
+      // 候选布局尚未绑定到客户端，身份检查必须使用候选自己的定位描述。
+      state = await this.readTaskStateFor(taskStateExpressionFor(input, stop, composer));
+      if (!state || typeof state.editor !== "number") return { ok: false, reason: "千问原生任务身份上下文不可读", controls };
+      if (state.input.trim() || state.generating) return { ok: false, reason: "千问当前存在草稿或正在生成，暂不验证候选布局", controls };
+      for (const [name, control] of Object.entries(profile.controls)) {
+        signal?.throwIfAborted();
+        controls[name] = await this.evaluate(buildControlProbeExpression(control)) as LayoutProbe["controls"][string];
+      }
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error), controls };
+    }
+    for (const name of required) {
+      const result = controls[name];
+      const optionalNow = name === "stop" || name === "composer" || name === "message" && state.messages === 0;
+      const collection = ["message", "session", "resume-session"].includes(name);
+      // 空白页的发送按钮可因没有输入而禁用，真实提交仍复查按钮状态。
+      const invalid = !result || !Number.isSafeInteger(result.matches) || result.matches < 0
+        || (optionalNow && result.matches === 0 ? false : (collection ? result.matches < 1 : result.matches !== 1) || !result.visible || name !== "send" && result.blocked);
+      if (invalid) return { ok: false, reason: `千问布局控件不可用：${name}`, controls };
+    }
+    return { ok: true, reason: "布局控件和任务身份只读检查通过", controls };
+  }
 
   async healthCheck(): Promise<void> {
     if (!this.socket) throw new Error("千问 CDP 尚未连接");
-    const result = await this.evaluate(`(() => Boolean(window.electronTRPC && ${visibleEditorExpression}))()`);
+    const result = await this.evaluate(`(() => Boolean(window.electronTRPC && ${this.layoutVisibleEditorExpression}))()`);
     if (result !== true) throw new Error("千问主页面或输入框无响应");
   }
 
@@ -194,11 +307,15 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private taskGuard(state: TaskState): string {
-    return `(() => { const current = ${taskStateExpression}; return current.url === ${JSON.stringify(state.url)} && current.editor === ${state.editor} && current.chatId === ${JSON.stringify(state.chatId)} && current.subChatId === ${JSON.stringify(state.subChatId)}; })()`;
+    return `(() => { const current = ${this.layoutTaskStateExpression}; return current.url === ${JSON.stringify(state.url)} && current.editor === ${state.editor} && current.chatId === ${JSON.stringify(state.chatId)} && current.subChatId === ${JSON.stringify(state.subChatId)}; })()`;
   }
 
   private async readTaskState(): Promise<TaskState> {
-    const state = await this.evaluate(taskStateExpression) as TaskState;
+    return this.readTaskStateFor(this.layoutTaskStateExpression);
+  }
+
+  private async readTaskStateFor(expression: string): Promise<TaskState> {
+    const state = await this.evaluate(expression) as TaskState;
     if (!state.chatId) {
       if (state.messages) throw new Error("千问已有消息但原生任务上下文缺失，不能确认任务身份");
       const scope = await (this.historyIdentityScope ??= this.readHistoryIdentityScope());
@@ -211,7 +328,8 @@ export class QwenCdpClient implements QwenClient {
         throw new Error("千问编辑器与原生任务或子会话关联不符，不能确认任务身份");
       }
     }
-    if (await this.evaluate(this.taskGuard(state)) !== true) throw new Error("千问原生任务查询期间编辑器或任务身份已切换");
+    const guard = `(() => { const current = ${expression}; return current.url === ${JSON.stringify(state.url)} && current.editor === ${state.editor} && current.chatId === ${JSON.stringify(state.chatId)} && current.subChatId === ${JSON.stringify(state.subChatId)}; })()`;
+    if (await this.evaluate(guard) !== true) throw new Error("千问原生任务查询期间编辑器或任务身份已切换");
     return state;
   }
 
@@ -219,10 +337,10 @@ export class QwenCdpClient implements QwenClient {
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 10_000);
     while (Date.now() < deadline) {
       const candidate = await this.evaluate(`(() => {
-        const state = ${taskStateExpression};
+        const state = ${this.layoutTaskStateExpression};
         const reservation = globalThis.__agentBridgeQwenBlankTask;
         if (state.url !== ${JSON.stringify(previous.url)} || state.editor !== ${previous.editor}
-          || reservation?.token !== ${JSON.stringify(reservationToken)} || reservation.editor !== [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor)) {
+          || reservation?.token !== ${JSON.stringify(reservationToken)} || reservation.editor !== [...document.querySelectorAll(${JSON.stringify(this.layoutInputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor)) {
           throw new Error('千问首轮原生任务页面、编辑器或空白绑定已失效，任务可能已提交，请勿重复发送');
         }
         return state;
@@ -249,14 +367,14 @@ export class QwenCdpClient implements QwenClient {
     if (!forceNew && !before.chatId && before.messages === 0) return undefined;
     const clicked = await this.evaluate(`(() => {
       if (!${this.taskGuard(before)}) throw new Error('千问任务已切换，不能新建会话');
-      const state = ${taskStateExpression};
+      const state = ${this.layoutTaskStateExpression};
       if (state.input.trim() || state.generating) throw new Error('千问当前有未发送内容或正在生成回复，不能新建会话');
-      const button = document.querySelector('button[aria-label="新任务"]');
+      const button = document.querySelector(${JSON.stringify(this.layoutSelector("new-session", 'button[aria-label="新任务"]'))});
       if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
       button.click(); return true;
     })()`);
     if (clicked !== true) throw new Error("千问新任务入口未找到或不可用");
-    await this.waitFor(`(() => { const state = ${taskStateExpression}; return !state.chatId && !state.subChatId && !state.input.trim() && state.messages === 0 && !state.generating; })()`, "千问新会话状态校验失败");
+    await this.waitFor(`(() => { const state = ${this.layoutTaskStateExpression}; return !state.chatId && !state.subChatId && !state.input.trim() && state.messages === 0 && !state.generating; })()`, "千问新会话状态校验失败");
     return this.currentSessionId();
   }
 
@@ -267,8 +385,8 @@ export class QwenCdpClient implements QwenClient {
   async blankTaskToken(): Promise<string | undefined> {
     const token = randomUUID();
     return await this.evaluate(`(() => {
-      const state = ${taskStateExpression};
-      const editor = globalThis.__agentBridgeQwenEditors && [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(node => globalThis.__agentBridgeQwenEditors.editors.get(node) === state.editor);
+      const state = ${this.layoutTaskStateExpression};
+      const editor = globalThis.__agentBridgeQwenEditors && [...document.querySelectorAll(${JSON.stringify(this.layoutInputSelector)})].find(node => globalThis.__agentBridgeQwenEditors.editors.get(node) === state.editor);
       const previous = globalThis.__agentBridgeQwenBlankTask;
       if (!editor || state.input.trim() || state.chatId || state.subChatId || state.messages || state.generating) { previous?.clear(); return undefined; }
       if (previous?.editor === editor && previous.url === location.href) return previous.token;
@@ -296,17 +414,17 @@ export class QwenCdpClient implements QwenClient {
     // 原生任务行的 list-action 调用自身导航，避免改写新版已不使用的 chat URL 参数。
     const clicked = await this.evaluate(`(() => {
       if (!${this.taskGuard(before)}) throw new Error('千问切换前任务身份已变化');
-      const state = ${taskStateExpression};
+      const state = ${this.layoutTaskStateExpression};
       if (state.input.trim() || state.generating) throw new Error('千问当前有未发送内容或正在生成回复，不能切换会话');
       const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden],[aria-hidden="true"]');
-      const rows = [...document.querySelectorAll('[data-chat-id]')].filter(row => row.getAttribute('data-chat-id') === ${JSON.stringify(sessionId)} && visible(row));
+      const rows = [...document.querySelectorAll(${JSON.stringify(this.layoutSessionSelector)})].filter(row => row.getAttribute('data-chat-id') === ${JSON.stringify(sessionId)} && visible(row));
       if (rows.length !== 1) return false;
-      const buttons = [...rows[0].querySelectorAll('button[data-slot="list-action"]')].filter(visible);
+      const buttons = [...rows[0].querySelectorAll(${JSON.stringify(this.layoutSessionActionSelector)})].filter(visible);
       if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true') return false;
       buttons[0].click(); return true;
     })()`);
     if (clicked !== true) throw new Error("千问精确任务切换入口未找到或不唯一，未切换会话");
-    await this.waitFor(`(() => { const state = ${taskStateExpression}; return state.chatId === ${JSON.stringify(sessionId)}; })()`, "千问原生任务切换状态校验失败");
+    await this.waitFor(`(() => { const state = ${this.layoutTaskStateExpression}; return state.chatId === ${JSON.stringify(sessionId)}; })()`, "千问原生任务切换状态校验失败");
     if (await this.currentSessionId() !== sessionId) throw new Error("千问原生任务切换身份校验失败");
   }
 
@@ -374,7 +492,7 @@ export class QwenCdpClient implements QwenClient {
     try {
       validateAttachments(attachments);
       if (expectedReply) {
-        const draft = await this.evaluate(`${visibleEditorExpression}?.innerText ?? ''`);
+        const draft = await this.evaluate(`${this.layoutVisibleEditorExpression}?.innerText ?? ''`);
         if (typeof draft === "string" && draft.trim() && !isQwenBridgeHealthPrompt(draft)) throw new Error("千问输入框有用户草稿，跳过后台健康检测");
       }
       await this.ensureVisible();
@@ -392,16 +510,16 @@ export class QwenCdpClient implements QwenClient {
       if (expectedSessionId && task.chatId !== expectedSessionId) throw new Error("千问发送前任务身份不一致，未发送消息");
       if (!task.chatId && !expectedBlankTaskToken) expectedBlankTaskToken = await this.blankTaskToken();
       if (!task.chatId && !expectedBlankTaskToken) throw new Error("千问空白任务身份未确认，未发送消息");
-      const ready = await this.evaluate(`(() => { const input = ${visibleEditorExpression}; return Boolean(input && !input.innerText.trim() && !document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')); })()`);
+      const ready = await this.evaluate(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim() && !document.querySelector(${JSON.stringify(this.layoutStopSelector)})); })()`);
       if (!ready) throw new Error("千问输入框含有未发送内容或正在生成回复，未发送新消息");
       const snapshot = await this.evaluate(`(() => {
         if (!${this.taskGuard(task)}) throw new Error('千问读取消息前任务身份已变化');
-        return JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
+        return JSON.stringify([...document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
       })()`) as string;
       const before = JSON.parse(snapshot || "[]") as AssistantMessage[];
       const beforeIds = new Set(before.map((message) => message.id).filter((id): id is string => Boolean(id)));
       const focused = await this.evaluate(`(() => {
-        const element = ${visibleEditorExpression};
+        const element = ${this.layoutVisibleEditorExpression};
         if (!element) return false;
         element.focus();
         return true;
@@ -421,9 +539,9 @@ export class QwenCdpClient implements QwenClient {
         if (await this.evaluate(this.taskGuard(task)) !== true) throw new Error("千问提交前任务身份不一致，未发送消息");
         if (expectedBlankTaskToken && await this.blankTaskToken() !== expectedBlankTaskToken) throw new Error("千问空白任务绑定已失效，未发送消息");
         const readyToSubmit = `(() => {
-          const input = ${visibleEditorExpression};
-          const button = document.querySelector('button[aria-label="发送消息"]');
-          const generating = document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]');
+          const input = ${this.layoutVisibleEditorExpression};
+          const button = document.querySelector(${JSON.stringify(this.layoutSendSelector)});
+          const generating = document.querySelector(${JSON.stringify(this.layoutStopSelector)});
           return Boolean(!document.hidden && location.href === ${JSON.stringify(submitUrl)} && input && input.innerText.trim() === ${JSON.stringify(text.trim())}
             && ${this.taskGuard(task)}
             && ${expectedBlankTaskToken ? `globalThis.__agentBridgeQwenBlankTask?.token === ${JSON.stringify(expectedBlankTaskToken)} && globalThis.__agentBridgeQwenBlankTask?.editor === input && document.querySelectorAll('[data-message-id]').length === 0` : "true"}
@@ -432,7 +550,7 @@ export class QwenCdpClient implements QwenClient {
         signal?.throwIfAborted();
         const refocused = await this.evaluate(`(() => {
           if (!${this.taskGuard(task)}) return false;
-          const input = ${visibleEditorExpression};
+          const input = ${this.layoutVisibleEditorExpression};
           if (input.innerText.trim()) return false;
           input.focus();
           return ${this.taskGuard(task)} && !input.innerText.trim();
@@ -452,7 +570,7 @@ export class QwenCdpClient implements QwenClient {
             if (!${readyToSubmit}) return false;
             const reservation = ${expectedBlankTaskToken ? "globalThis.__agentBridgeQwenBlankTask" : "undefined"};
             if (reservation) reservation.submitting = true;
-            try { document.querySelector('button[aria-label="发送消息"]').click(); }
+            try { document.querySelector(${JSON.stringify(this.layoutSendSelector)})?.click(); }
             finally { if (reservation) reservation.submitting = false; }
             return true;
           })()`);
@@ -460,7 +578,7 @@ export class QwenCdpClient implements QwenClient {
           submitAttempted = false;
           if (attempt === 1) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
         }
-        await this.waitFor(`(() => { const input = ${visibleEditorExpression}; return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
+        await this.waitFor(`(() => { const input = ${this.layoutVisibleEditorExpression}; return Boolean(input && !input.innerText.trim()); })()`, "千问未确认消息已提交");
       } catch (error) {
         // CDP 断开时清理也可能失败，保留最初的发送错误。
         if (inserted && !submitAttempted) {
@@ -503,7 +621,7 @@ export class QwenCdpClient implements QwenClient {
         await verifySession();
         const messagesJson = await this.evaluate(`(() => {
           if (!${sessionGuard}) throw new Error('千问会话已切换，停止读取其他任务正文');
-          return JSON.stringify([...document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
+          return JSON.stringify([...document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})].map(element => ({ id: element.getAttribute('data-message-id'), text: element.innerText })));
         })()`) as string;
         const messages = JSON.parse(messagesJson || "[]") as AssistantMessage[];
         const fresh = freshAssistantMessages(beforeIds, messages);
@@ -512,7 +630,7 @@ export class QwenCdpClient implements QwenClient {
         stablePolls = reply && reply === previousReply ? stablePolls + 1 : 0;
         previousReply = reply;
         if (reply && stablePolls >= 3 && isQwenApiUnavailableReply(reply)) throw new Error("QWEN_REMOTE_ERROR：千问生成接口不可用；桌面仅返回通用错误，未提供服务端错误码；CDP 仍连接，未重启或重新提交任务");
-        const generating = await this.evaluate(`Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]'))`);
+        const generating = await this.evaluate(`Boolean(document.querySelector(${JSON.stringify(this.layoutStopSelector)}))`);
         await verifySession();
         seenGenerating ||= generating === true;
         stoppedPolls = seenGenerating && generating === false ? stoppedPolls + 1 : 0;
@@ -575,7 +693,7 @@ export class QwenCdpClient implements QwenClient {
     });
     const result = await this.evaluate(`(async () => {
       if (!${taskGuard}) throw new Error('千问附件上传前任务身份已变化');
-      const editor = ${visibleEditorExpression};
+      const editor = ${this.layoutVisibleEditorExpression};
       if (!editor) throw new Error('千问附件输入框未找到');
       const key = Object.keys(editor).find(key => key.startsWith('__reactFiber'));
       let props;
@@ -587,7 +705,7 @@ export class QwenCdpClient implements QwenClient {
       if (existing.length) throw new Error('千问输入框已有附件，未发送消息');
       const cleanupAdded = (ids, names = []) => {
         if (!${taskGuard}) return;
-        const currentEditor = ${visibleEditorExpression};
+        const currentEditor = ${this.layoutVisibleEditorExpression};
         const currentKey = Object.keys(currentEditor ?? {}).find(key => key.startsWith('__reactFiber'));
         let current;
         for (let fiber = currentKey && currentEditor ? currentEditor[currentKey] : null; fiber; fiber = fiber.return) {
@@ -625,7 +743,7 @@ export class QwenCdpClient implements QwenClient {
     if (!ids.length) return;
     await this.evaluate(`(() => {
       if (!${taskGuard}) return;
-      const editor = ${visibleEditorExpression}; if (!editor) return;
+      const editor = ${this.layoutVisibleEditorExpression}; if (!editor) return;
       const key = Object.keys(editor).find(key => key.startsWith('__reactFiber')); const ids = ${JSON.stringify(ids)};
       for (let fiber = editor[key]; fiber; fiber = fiber.return) {
         const props = fiber.memoizedProps; if (typeof props?.onAddAttachments !== 'function') continue;
@@ -640,7 +758,7 @@ export class QwenCdpClient implements QwenClient {
     const collectArtifacts = `(() => {
       if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])}); const files = [];
-      for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
+      for (const part of document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
         const message = part.closest?.('[data-assistant-message-id]') || part;
         for (const image of (message.querySelectorAll?.('img[src^="data:image/"]') ?? [])) files.push({ address: image.getAttribute('src'), filename: image.getAttribute('alt') || '' });
@@ -657,7 +775,7 @@ export class QwenCdpClient implements QwenClient {
     await this.evaluate(`(() => {
       if (location.href !== ${JSON.stringify(sessionUrl)} || !${taskGuard}) throw new Error('千问会话已切换，停止采集附件');
       const before = new Set(${JSON.stringify([...beforeIds])});
-      for (const part of document.querySelectorAll(${JSON.stringify(assistantMessageSelector)})) {
+      for (const part of document.querySelectorAll(${JSON.stringify(this.layoutMessageSelector)})) {
         if (before.has(part.getAttribute('data-message-id'))) continue;
         const message = part.closest?.('[data-assistant-message-id]') || part;
         for (const button of (message.querySelectorAll?.('button') ?? [])) {
@@ -751,7 +869,7 @@ export class QwenCdpClient implements QwenClient {
 
   private async ensureVisible(): Promise<void> {
     try { await this.evaluate(`(async () => {
-      if (document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]')) throw new Error('千问桌面端正在生成回复');
+      if (document.querySelector(${JSON.stringify(this.layoutStopSelector)})) throw new Error('千问桌面端正在生成回复');
     })()`);
       await this.restoreVisible();
     } catch (error) {
@@ -769,7 +887,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private recoverDraft(expected?: { text: string; url: string }, taskGuard = "true"): Promise<void> {
-    return recoverCdpDraft(expression => this.evaluate(`(() => { if (!${taskGuard}) throw new Error('千问草稿恢复期间任务身份已变化'); return (${expression}); })()`.replaceAll(`document.querySelector(${JSON.stringify(inputSelector)})`, visibleEditorExpression)), inputSelector, 'button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]', this.options.dataDir, expected);
+    return recoverCdpDraft(expression => this.evaluate(`(() => { if (!${taskGuard}) throw new Error('千问草稿恢复期间任务身份已变化'); return (${expression}); })()`.replaceAll(`document.querySelector(${JSON.stringify(this.layoutInputSelector)})`, this.layoutVisibleEditorExpression)), this.layoutInputSelector, this.layoutStopSelector, this.options.dataDir, expected);
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {
@@ -868,7 +986,7 @@ export class QwenCdpClient implements QwenClient {
     const deadline = Date.now() + this.options.timeoutMs;
     while (Date.now() < deadline) {
       await this.restoreVisible();
-      if (await this.evaluate(`(() => { try { return Boolean(${visibleEditorExpression}); } catch { return false; } })()`)) return;
+      if (await this.evaluate(`(() => { try { return Boolean(${this.layoutVisibleEditorExpression}); } catch { return false; } })()`)) return;
       await wait(200);
     }
     throw new Error("千问办公等待输入框就绪超时（任务尚未提交）");
