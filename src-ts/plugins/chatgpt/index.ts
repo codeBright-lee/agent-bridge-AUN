@@ -15,7 +15,7 @@ import type { LayoutIdentity, LayoutOperation } from "../../desktop-layouts/prof
 
 export const chatgptManifest = {
   id: "chatgpt",
-  version: "1.0.18",
+  version: "1.0.19",
   displayName: "ChatGPT（Codex）",
   type: "agent" as const,
   entry: "dist/index.js",
