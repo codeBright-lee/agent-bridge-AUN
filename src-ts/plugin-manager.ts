@@ -608,7 +608,10 @@ export class PluginManager {
                 response = await this.sessions.run(message, target, async (sessionId, newSession, logicalSessionId) => {
                 const targetRecord = this.plugins.get(target)?.record;
                 const config = targetRecord?.type === "agent" && targetRecord.capabilities.includes("management") ? target === "manager" ? await this.authorizedManagementConfig(target, message.peerId, message.recipientId) : await this.config(target) : undefined;
-                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId))
+                const managementAllowed = target === "manager"
+                  ? config !== undefined
+                  : Array.isArray(config?.allowedPeers) && (config.allowedPeers.length === 0 || config.allowedPeers.includes("*") || config.allowedPeers.includes(message.peerId));
+                const ability = trustedChannel && id === "aun" && loaded.instance === instance && loaded.record.status === "ready" && managementAllowed
                   ? this.createRequestManagement(target, message.peerId, source, logicalSessionId, { signal, onMessage, recipientId: message.recipientId, ...(message.replyAttachments ? { attachmentOutput: true } : {}) }) : undefined;
                 signal.throwIfAborted();
                 const request: import("./agent").AgentRequest = { task, sessionId, signal, onMessage, ...(newSession ? { newSession: true } : {}), ...(message.attachments ? { attachments: message.attachments } : {}), ...(message.replyAttachments ? { attachmentOutput: true } : {}), ...(ability ? { management: ability } : {}) };
@@ -862,8 +865,6 @@ export class PluginManager {
   }
   private async authorizedManagementConfig(pluginId: string, peerId: string, recipientId?: string): Promise<Record<string, unknown>> {
     const config = await this.config(pluginId);
-    const peers = config.allowedPeers;
-    if (!Array.isArray(peers) || (peers.length > 0 && !peers.includes("*") && !peers.includes(peerId))) throw new AgentError("当前 AUN 身份无权使用管理能力");
     if (pluginId === "manager") {
       let aid = config.aid;
       if (aid === undefined || aid === "") {
@@ -879,8 +880,29 @@ export class PluginManager {
         aid = bindings[0][0];
       }
       if (typeof aid !== "string" || !aid || recipientId !== aid) throw new AgentError("请通过当前配置的 AUN 管理身份访问。");
+      const peers = config.allowedPeers ?? [];
+      if (!Array.isArray(peers) || !peers.every(peer => typeof peer === "string" && AID_PATTERN.test(peer))) throw new AgentError("manager 的 allowedPeers 配置无效");
+      if (!peers.includes(peerId) && !await this.sameAunOwner(peerId, aid)) throw new AgentError("当前 AUN 身份无权使用管理能力");
+      return config;
     }
+    const peers = config.allowedPeers;
+    if (!Array.isArray(peers) || (peers.length > 0 && !peers.includes("*") && !peers.includes(peerId))) throw new AgentError("当前 AUN 身份无权使用管理能力");
     return config;
+  }
+  private async sameAunOwner(peerId: string, managerAid: string): Promise<boolean> {
+    if (!AID_PATTERN.test(peerId) || !AID_PATTERN.test(managerAid)) return false;
+    const aun = this.plugins.get("aun");
+    const instance = aun?.instance;
+    const resolveOwner = instance?.resolveAunOwner;
+    if (!resolveOwner || aun?.record.type !== "channel" || aun.record.status !== "ready") return false;
+    try {
+      const [peerOwner, managerOwner] = await Promise.all([
+        resolveOwner.call(instance, peerId, managerAid),
+        resolveOwner.call(instance, managerAid, managerAid),
+      ]);
+      return this.plugins.get("aun")?.instance === instance && aun.record.status === "ready"
+        && AID_PATTERN.test(managerOwner) && (peerId === managerOwner || AID_PATTERN.test(peerOwner) && peerOwner === managerOwner);
+    } catch { return false; }
   }
   private createRequestManagement(pluginId: string, peerId: string, source: string, logicalSessionId: string, output?: Pick<import("./agent").AgentRequest, "onMessage" | "attachmentOutput" | "signal"> & { recipientId?: string }): RequestManagement {
     const issued = { pluginId, instance: this.plugins.get(pluginId)?.instance, active: false } as IssuedManagement;

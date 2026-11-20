@@ -3,7 +3,6 @@ import { isValidAid } from "../../aid-pattern";
 import type { LayoutDiagnostic, LayoutRelease } from "../../desktop-layouts/profile";
 import { AunFsError, readPublicAunFsBytes } from "./fs";
 import type { AunPeerMessageRecord } from "./peer-messaging";
-const MAX_LAYOUT_INDEX_BYTES = 128 * 1024, MAX_LAYOUT_PROFILE_BYTES = 64 * 1024;
 const PREFIX = "/bridge/desktop-layouts/v1";
 const hash = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const object = (value: unknown): Record<string, any> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {};
@@ -13,6 +12,10 @@ export interface LayoutPublicationConnection {
   /** 每一步重新核验当前发布开关、实际连接和候选凭据。 */
   guard(): Promise<void>;
 }
+
+// 独立 AUN 包不依赖宿主布局解析器；读取上限通过回归测试与共享协议保持一致。
+const MAX_LAYOUT_INDEX_BYTES = 128 * 1024;
+const MAX_LAYOUT_PROFILE_BYTES = 64 * 1024;
 
 export interface AunDesktopLayoutsPort {
   readPublic(publisherAid: string, path: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array>;

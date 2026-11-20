@@ -12,3 +12,13 @@ export function bridgeAgentMdProfile(aid: string, frontmatter: Record<string, un
     ? frontmatter.description : defaultDescription;
   return { name, description };
 }
+
+/** 解除管理关联时撤下用途声明；保留身份，不让旧名片继续充当管理入口。 */
+export function retiredBridgeAgentMdProfile(aid: string, frontmatter: Record<string, unknown>): { name: string; description: string } {
+  const previousName = typeof frontmatter.name === "string" ? frontmatter.name.trim() : "";
+  const name = previousName.replace(/（[^（）]*桌面\s*桥接）$/, "").trim();
+  return {
+    name: name && !bridgePurpose.test(name) ? name : aid.split(".")[0],
+    description: "此 AID 已解除本机管理关联，当前不提供 /abcall 任务入口。",
+  };
+}
