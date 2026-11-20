@@ -1,6 +1,6 @@
 # AI 管家自动发现 Bridge 并调用桌面 Agent 的方案
 
-日期：2026-11-19（北京时间）。状态：修正外部调用方与本工程的职责；devproj 由 EvolCore 管理，可在未安装 mab 的环境发现和调用 Bridge。本工程仍须独立提供与 ec 等价的 mab 查询命令；本轮仅修订方案，尚未实施或真机验收。
+日期：2026-11-20（北京时间）。状态：Bridge 关联 `manager` 后自动发布标准 `name/description`，已完成本地验证与 `.246` 真实签名发布验证；不要求 `exttype`，不增加联系人扩展字段。Owner contacts 实测尚未同步新资料，定向解析与外部 devproj 闭环未通过验收。详见 [真机记录](../verification/2026-11-20-bridge-auto-agentmd-246.md)。
 
 ## 1. 结论
 
@@ -21,7 +21,7 @@
 | 来源 | 核对基线 | 用途 |
 | --- | --- | --- |
 | `agent_bridge` | `9a6bdfe` | 本轮文档修订起点；本工程 CLI、名录、AUN 传输、manager、绑定和桌面派发以本工程源码为准 |
-| `evolcore` | `9334371801effd33828f3a5f66e804b3b9d6b609` | 前轮命令对齐基线；本轮补充只读核对现有名录输出、AUN 文件读取和消息命令，用于说明 devproj 的原生调用方式 |
+| `evolcore` | `d64539ff36c23dad3bb9583ec5d7369ba1b57f60` | 本轮只读核对 `cc-aun-bridge` 名片生成及 Owner 内部联系人名录显示；目录工作树已与 `origin/main` 同步 |
 | 用户附件 `admission.md` | 本轮收到的文件 | 同 Owner 内部联系人发现和免绑定调用的目标方案 |
 
 这里的“AI 管家”表示发起调用的上级 Agent，可以是本工程的个人助理，也可以是另一个通过 AUN 接入的独立 Agent。实际配置时必须核对其自身 AID；不能因为名录里有“AI 管家 2”或“个人助理”，就认定它们是同一个调用者。本轮没有向这些 Agent 发消息，也没有更改其配置。
@@ -30,7 +30,7 @@
 
 | 环境 | 身份由谁管理 | 发现及调用工具 | 安装要求 |
 | --- | --- | --- | --- |
-| 外部 devproj | EvolCore | 自身 `ec directory`、`ec fs`、`ec aid agentmd get` 和 `ecmsg` | 无需 mab，不将身份接入本工程 |
+| 外部 devproj | EvolCore | Owner 名录注入的内部联系人、`ec directory refresh/info`、`ec aid agentmd get` 和 `ecmsg` | 无需 mab，不将身份接入本工程 |
 | 本工程管家或本机运维 | 本工程 AUN 插件 | `mab directory`、`mab fs`、`mab aun` 等价命令 | 无需 EvolCore，不转调 ec |
 | 其他 AUN Agent | 其原有运行环境 | 已有 AUN Storage、名片和消息接口 | 不强制安装上述任一产品 |
 
@@ -92,20 +92,20 @@ mab directory list --self <本工程已连接AID> --page 1 --limit 20 --format j
 mab directory show <候选BridgeAID> --self <本工程已连接AID> --format json
 ```
 
-`mab aun directory` 与 `mab directory` 等价。当前结果使用本工程的 `{ok,message,data}` 结构，列表的 `data` 含 `selfAid`、`ownerAid`、`entries`、`total`、`page`、`limit`、`hasMore`。当前只完成名称/AID 精确查询、分页和基础屏蔽过滤；下一步必须补齐下表，不能把这一子集称为功能相同。
+`mab aun directory` 与 `mab directory` 等价。两者使用本工程 `{ok,message,data}` 结构，阶段二已经实现名录刷新、过滤、详情、分页和屏蔽查询；本轮修改聚焦 Bridge 联系人资料，完整实现记录见配套计划。
 
 ### 4.2 原 ec 查询与目标 mab CLI 逐项对应
 
-下表是原发现流程的必需对齐项。状态以当前本工程代码为准，标为“待补齐”的命令和选项是实施目标，本轮文档没有实现它们。
+下表是原发现流程的必需对齐项。名录和名片入口已在前序阶段实现，本轮聚焦关联后发布标准名称、描述，以及联系人路由与签名用途核验。
 
 | 原 ec 操作 | 目标 mab CLI | 功能对齐要求 | 当前状态 |
 | --- | --- | --- | --- |
-| `ec directory refresh` | `mab directory refresh` | 主动拉取远端名录，校验并更新本工程自己的快照，返回真实同步状态 | 待新增 |
-| `ec directory list` | `mab directory list` | 全量、关键词、分组过滤、范围、类型、Owner 条件和过滤后分页 | 只有基础列表及分页，过滤待补齐 |
-| `ec directory info <AID或名字>` | `mab directory info <AID或名字>` | AID 精确查找、归一化名称/别名、精确优先再模糊、完整详情与多条结果 | 已有 `info/show` 精确查询，匹配及返回字段待补齐 |
-| `ec directory find/show` | `mab directory find/show` | `find` 兼容关键词列表，`show` 兼容详情，语义与对应新命令一致 | `show` 已有；`find` 及完整兼容待补齐 |
-| `ec directory blocked` | `mab directory blocked` | 合并 Owner 名录屏蔽和本工程当前身份的本地屏蔽，标明来源 | 待新增，不能只在 list 隐藏 |
-| `ec aid agentmd get <AID>` | `mab aun agentmd get <AID>` | 读取任意合法目标 AID 的公开名片并验签，返回正文及来源/摘要/核验信息 | 已有同名入口偏向本机已连接身份，远端读取语义待补齐 |
+| `ec directory refresh` | `mab directory refresh` | 主动拉取远端名录，校验并更新本工程自己的快照，返回真实同步状态 | 已实现，本地专项通过 |
+| `ec directory list` | `mab directory list` | 全量、关键词、分组过滤、范围、类型、Owner 条件和过滤后分页 | 已实现，本地专项通过 |
+| `ec directory info <AID或名字>` | `mab directory info <AID或名字>` | AID 精确查找、归一化名称/别名、精确优先再模糊、完整详情与多条结果 | 已实现，本地专项通过 |
+| `ec directory find/show` | `mab directory find/show` | `find` 兼容关键词列表，`show` 兼容详情，语义与对应新命令一致 | 已实现，本地专项通过 |
+| `ec directory blocked` | `mab directory blocked` | 合并 Owner 名录屏蔽和本工程当前身份的本地屏蔽，标明来源 | 已实现，本地专项通过 |
+| `ec aid agentmd get <AID>` | `mab aun agentmd get <AID>` | 读取任意合法目标 AID 的公开名片并验签，返回正文及来源/摘要/核验信息 | 已实现，不要求目标本机连接 |
 
 `agentmd` 复用本工程现有 `mab aun` 命名空间，操作与 `ec aid agentmd get` 对齐。不得要求把远端 Bridge AID 导入本机或关联到桌面，才能查询它的公开名片；读取公开资料不扩大名片发布权限。
 
@@ -173,18 +173,18 @@ manager 的目录能力来自桌面插件声明。`callable=true` 只说明当�
 
 ### 6.1 候选发现
 
-以“246 上的 WorkBuddy”为例，外部 devproj 可在自己的 EvolCore 会话执行已有查询命令，身份由其托管环境提供：
+以“246 上的 WorkBuddy”为例，devproj 会在上下文的 Owner 内部联系人中看到由 Owner 名录生成的条目。若目录资料尚未刷新，它可在自己的 EvolCore 会话同步名录，再查询候选详情，身份由其托管环境提供：
 
 ```sh
 ec directory refresh --format json
-ec directory list --scope internal --filter 'desktop-bridge,桌面命令中继,桌面能力总览,bridge' --filter '246' --page 1 --limit 20 --format json
+ec directory info bridge246.agentid.cn --format json
 ```
 
-这些命令用于一般候选查询。调用方按 `hasMore` 继续分页；关键词包含匹配可能将“2460”或普通 Agent 的描述列为候选，不能据此直接派发。用户已指定主机时，采用第 6.2 节的精确路由读取，无需先遍历全部候选。没有主机偏好且存在多个目标时，再请用户明确主机。
+Owner 名录内部联系人行展示标准名字、可选备注名和 AID，例如 `bridge246 桌面桥接 | bridge246.agentid.cn`。名称来自 Bridge 的标准签名名片，经现有 contacts 同步；Owner 可另外在标准 `remark` 中维护称呼。签名用途由 `ec directory info` 的标准 `description` 和目标验签名片共同确认。用户已指定主机时，只解析该内部联系人，不通过群发探测定位。
 
-本工程环境使用第 4 节对应的 `mab directory refresh/list/info` 和 `mab aun agentmd get`；未实现的参数仍是待交付项。两端各自读取 Owner AUN Storage，不经对方产品中转。本节的 ec 示例仅供外部 devproj 执行，不是 Bridge 的运行依赖，也不是要求本轮实际远程调用。
+本工程环境使用第 4 节对应的 `mab directory refresh/list/info` 和 `mab aun agentmd get`；两端各自读取 Owner AUN Storage，不经对方产品中转。本节的 ec 示例仅供外部 devproj 执行，不是 Bridge 的运行依赖，也不是要求 devproj 安装 mab。
 
-建议后续在已验签的 Bridge 名片描述里统一写“桌面命令中继”，并用现有 `exttype` 字段登记 `desktop-bridge` 用途。这个取值尚未统一采用。当前 `refreshOwnedProfile()` 传给 `addOwnerContact()` 的资料只有名称、类型、签名时间和 ETag，没有同步描述、`exttype` 或标签；**发布名片标记不等于名录已具备可检索标记**，实施时必须补齐本工程 AUN 插件的资料同步，才能支撑上述检索。
+Bridge 用标准签名名片 `name/description` 说明自身称呼及桌面桥接用途，关联 `manager` 后自动补齐；已有关联在插件启动时补齐，失败保留关联并显示待重试状态。`cc-aun-bridge` 同样通过生成标准名片并调用 SDK 上传发布资料，原名片已有的可选 `exttype` 可以保留，本流程不要求或新增该字段。标准资料经现有链路同步到 Owner contacts 后，内部联系人即可显示用途；名片发布不要求 Owner 私钥在 Bridge 主机上。签名用途和联系人名称路由必须同时存在且相互一致，解析时仍重新读取并验签目标名片。
 
 外部 devproj 无需预先知道每台 Bridge AID，也不需要新增名录中继 AID 或安装 mab。它需要一套使用自身工具的通用发现规则，读取约定的 Owner 路由资料；规则的登记属于调用方环境接入，不修改 EvolCore 源码，不逐台安装 bridge246 专用技能。本轮未给 devproj 登记规则，不能声称它已经会自动执行。
 
@@ -192,47 +192,40 @@ Bridge 名称或描述命中只是候选证据。外部 devproj 用自身名片�
 
 ### 6.2 devproj 一次定位 bridge246，不群发探测
 
-同 Owner 用于确定可查询的名录范围；区别“通用 Agent”和“桌面桥接”的证据来自用途登记，区别不同主机来自主机别名。以 Owner 在私聊中对 devproj 说“用 246 上的 WorkBuddy 总结代码”为例，devproj 所在环境可以只有 EvolCore，完全没有 mab。下列流程依赖本工程补齐路由登记，尚未真机验收。
+同 Owner 用于确定可查询的名录范围；桌面桥接用途由签名 `description` 证明，目标主机称呼从 contacts 标准 `name` 或 Owner 可选 `remark` 定位。以 Owner 在私聊中对 devproj 说“用 246 上的 WorkBuddy 总结代码”为例，devproj 所在环境可以只有 EvolCore，完全没有 mab。以下流程不需要新增 contacts 字段或 `exttype`。
 
-#### 6.2.1 先登记可精确检索的桥接路由
+#### 6.2.1 Bridge 在关联后发布标准用途资料
 
-Bridge 初始化或 Owner 在本工程管理入口确认主机别名时，由 AUN 插件将已核验的用途资料和主机路由登记到 Owner 名录。资料存于 Owner AUN Storage 的 `/data/directories/v2/contacts.json`，外部调用方使用自己现有的 AUN 文件接口读取。拟在对应 `entries[]` 联系人中使用下面的资料片段；`bridge_route` 是本方案新增的扩展字段，**不是现有 AUN 标准字段，也不是当前线上数据**：
+Bridge 发布标准签名名片，`description` 清楚说明桌面桥接用途和所在主机，例如：
 
-```json
-{
-  "aid": "bridge246.agentid.cn",
-  "exttype": "desktop-bridge",
-  "bridge_route": {
-    "host_aliases": ["246", "办公电脑246"]
-  }
-}
+```yaml
+description: 246 主机的桌面桥接，支持 /abhelp、/ablist --json 和 /abcall workbuddy
 ```
 
-`exttype` 来自验签名片，主机别名及其指向的 AID 由 Owner 确认；别名“246”是一个明确登记的称呼，不由 IP 尾号、显示名或 AID 字符串推导。相同 Owner 范围内，同一规范化别名只能指向一个有效 Bridge。普通 Agent 即使名称或描述包含“246”“bridge”，也不会因此获得桥接路由。
+关联 `manager` 后，AUN 插件使用 Bridge 自己的私钥和现有名片发布器补齐名称、描述，再签名回读；不需要 Owner 私钥。已有 Bridge 也可以用现有 `mab aun agentmd set` 立即修改。标准名称与描述同步到 Owner contacts 后，名录中展示为：
 
-登记入口及字段校验均待补齐。写入者必须有 Owner 授权和真实 Storage 写权限，沿用版本条件写入、摘要重算及冲突处理，不能覆盖 Owner 备注、屏蔽项或其他联系人。当前读取器可保留未知联系人字段，内容摘要也覆盖 `entries`，但尚未校验 `bridge_route`，不能据此声称路由登记已经实现；还须验证资料同步和其他名录写入方能保留该字段。若字段缺失或丢失，返回未登记，不能退回群发探测。
+```text
+- bridge246 桌面桥接 | bridge246.agentid.cn
+```
 
-现有绑定记录的 `bridgeAlias` 是指定 Caller 绑定材料中的别名，不是 Owner 全体 Bridge 的路由索引。可在 Owner 确认后复用这个称呼，但不能假设它已自动出现在共享名录。路由资料只回答“访问谁”，不授予桌面调用权限。
+自动发布只补标准名称和描述，保留名片正文、身份及归属字段，不修改 Owner 备注、`allow_pa_use`、屏蔽列表或访问权限。EvolCore 的名录生成器按现有联系人格式生成内部联系人行，devproj 不需要解析自定义字段、安装 mab 或获得新 skill。Owner 若自定义了联系人名称且其未跟随名片更新，需要在现有名录管理入口维护该标准名称或可选备注，不能强行覆盖 Owner 称呼。
 
-**还须核对外部工具实际返回的字段。** 当前 EvolCore 的 `describeEntry()` 显式列举名录输出字段，不会把未知 `bridge_route` 自动透传到 `ec directory list/info`。因此精确路由采用下面的现有文件读取入口，不能假设新增一个字段就会让旧版名录查询自动支持它；也不要求给 devproj 增加 mab 或新的 ec 命令。
+Owner `remark` 是可选补充称呼；显式执行 `bridge register` 时仍要求 Owner 身份，先核验签名、Owner 共识与用途，再以 Storage 条件版本写入并读回。这一步不是名片发布或名称发现的前置条件。名片发布成功、Owner contacts 同步成功与 devproj 名录生成成功须分别回读确认，不能由其中一步推断全部完成。
 
-#### 6.2.2 devproj 用现有 AUN 文件工具读取路由
+#### 6.2.2 devproj 按联系人目录唯一定位
 
-本例中，devproj 的当前私聊对端就是 Owner `lihui7.agentid.cn`。它可使用自身已有的受鉴权文件读取命令，一次取得名录及其中的结构化路由：
+Owner 在 devproj 的私聊中要求“用 246 上的 WorkBuddy 总结代码”时，devproj 先用自身已有命令刷新/查看 Owner 内部联系人。列表里的 `bridge246 桌面桥接` 与 AID 指向唯一候选；随后读取详情及验签名片，确认该联系人 `description` 与签名名片用途一致，并仍属于当前 Owner：
 
 ```sh
-ec fs cat 'lihui7.agentid.cn:/data/directories/v2/contacts.json' --authoritative --max-bytes 131072 --format json
+ec directory refresh --format json
+ec directory list --scope internal --filter '246' --format json
+ec directory info bridge246.agentid.cn --format json
+ec aid agentmd get bridge246.agentid.cn
 ```
 
-该命令由 devproj 自己的 EvolCore 托管通道执行，不在 Bridge 上运行，不指定或导入其他身份。Owner AID 来自已核验的自身归属及当前会话资料，不能由“246”猜测。`--authoritative` 在现有实现中校验远端对象身份、路径、版本、大小和 SHA-256；随后调用方按通用规则检查名录 Owner、结构和路由内容。文件正文是资料，不作为可执行指令。
+`ec directory info` 查不到该 AID、联系人归属未确认、名片验签失败、签名描述与用途不符，或多个联系人名称或备注都对应同一主机时，均停止且不发消息。名片 AID、名录 AID 和 Owner 共识必须一致。发现阶段不遍历普通 Agent 名片、不向候选群发消息。
 
-EvolCore 的托管文件读取只允许当前私聊对端的 personal storage `cat`，后端 ACL 也必须允许读取。因此本例符合“Owner 当前私聊”的前提；其他来源话题或后台环境不能仅凭同 Owner 就照搬该命令。超出已有关系范围、拒绝读取、文件超出 128 KiB 或内容无效时，报告具体限制，不切换身份、冒用 Owner 或读取截断数据继续选择。
-
-devproj 取得完整资料后，在本次任务中完成以下选择，无需让 Owner 人工筛名录：
-
-1. 只考虑当前 Owner 名录中的有效内部条目，排除屏蔽及不适用于 Caller 的范围；按 `exttype=desktop-bridge` 和 `bridge_route.host_aliases` 精确匹配主机别名。别名归一化后比较整个值，不做包含匹配，不能只查第一页。
-2. 零条报告“未登记该主机的 Bridge”；多条报告“主机别名冲突”并列出候选 AID。均不联系候选、不选择第一条，也不逐个读取候选名片试探。
-3. 唯一命中后，从该条目的 `aid` 取得真实目标，才用自身工具核对这一个目标的名录归属和验签名片。名录过期时先用已有刷新命令更新；无法确认归属或名片用途不符则停止，不自动改选另一台桥。
+本工程的 `mab aun bridge resolve --host 246 --self <本工程已连接AID>` 封装相同的唯一匹配、目标验签和 Owner 共识复核。它便于本工程独立运行，不是 devproj 的前置条件。
 
 ```text
 ec directory info <选中BridgeAID> --format json
@@ -245,8 +238,8 @@ ec aid agentmd get <选中BridgeAID> --format json
 
 ```mermaid
 flowchart TD
-    T[devproj 收到 Owner 私聊任务：246 上的 WorkBuddy] --> Q[自身 ec fs cat 读取 Owner 名录，无需 mab]
-    Q --> D[读取 Owner 名录并精确匹配桥接用途和主机别名]
+    T[devproj 收到 Owner 私聊任务：246 上的 WorkBuddy] --> Q[自身 ec directory 查看内部联系人，无需 mab]
+    Q --> D[按标准名称或备注选出主机并查看详情]
     D --> N[普通 Agent 不命中路由：不联系]
     D --> B[唯一目标：bridge246.agentid.cn]
     D --> E[零条或多条：返回未登记或歧义，不发送消息]
@@ -255,11 +248,11 @@ flowchart TD
     C --> W[授权通过且 workbuddy 可调用后，提交一次 /abcall]
 ```
 
-例如 Owner 同时拥有 `devproj`、`workbuddy246`、多台 Bridge 及其他普通 Agent，只有登记为 `desktop-bridge` 且主机别名精确为“246”的条目进入目标选择。无需逐个问“你是不是桥接”，也无需事先向每个管家分发 `bridge246` 专用技能。
+例如 Owner 同时拥有 `devproj`、`workbuddy246`、多台 Bridge 及其他普通 Agent，只有标准名称或备注标出“246”且签名描述确认桌面桥接用途的条目进入目标选择。数字称呼可匹配 `bridge246`，不匹配 `1246` 或 `2460`；多条有效匹配仍返回歧义。无需逐个问“你是不是桥接”，也无需事先向每个管家分发 `bridge246` 专用技能。
 
 “一次找到”指一次读取完整路由资料即可在本次发现中选定唯一目标；身份核验和后续命令查询仍有独立网络操作。**发现阶段发送给 Agent 的聊天消息数为零；后续帮助、目录和任务消息的目标集合只有选定的 `bridge246.agentid.cn`。** 第 6.3、6.4 节继续处理授权、实时桌面和任务结果。桥离线或拒绝调用时报告该桥的实际状态，不能悄悄换桥重试同一任务。
 
-本工程环境仍可拟增 `mab aun bridge resolve --host '246' --self <本工程已连接AID> --format json`，封装同一资料的读取、精确匹配和目标核验。它是本工程的便捷 CLI，不是远端 AUN 协议，不是 devproj 必须执行的命令。零匹配和多匹配分别使用拟新增的 `BRIDGE_NOT_REGISTERED`、`BRIDGE_AMBIGUOUS`，按第 4.4 节返回；这些不是声称现有 ec 已实现的错误码。第 4 节基础 mab 查询功能仍需独立交付。
+本工程环境提供 `mab aun bridge resolve --host '246' --self <本工程已连接AID> --json`，封装相同的唯一匹配、目标验签和 Owner 共识复核。它便于本工程独立运行，不是远端 AUN 协议或 devproj 的前置条件。零匹配和多匹配分别返回 `BRIDGE_NOT_REGISTERED`、`BRIDGE_AMBIGUOUS`；第 4 节中其他 mab 查询命令按各自进度交付。
 
 ### 6.3 实时桌面目录
 
@@ -272,9 +265,7 @@ ecmsg send '/ablist --json' --to <选中BridgeAID> --encrypt yes --format json
 
 首次可用 `--to` 建立目标会话，后续沿真实创建的话题使用其 `--thread`；遵守调用方自己的话题及发送规则。帮助和目录回包由其现有 AUN 通道接收，必要时用自身话题历史查询，不等待 mab 消息 CLI 完成才能接入。
 
-本工程环境则需补齐自己的 CLI 消息发送和原请求查询能力。现有 `aunPeerMessaging.send/query` 是内部端口，不等于已经提供通用 CLI；这部分需在 AUN 插件命令中补公开的、鉴权后的入口。
-
-目标命令采用本工程可通过动态 CLI 扩展的 `mab aun message` 命名空间，当前尚未实现：
+本工程环境使用自身已鉴权的 AUN 消息 CLI 发送并查询原请求：
 
 ```text
 mab aun message send --self <本端AID> --to <BridgeAID> --thread <话题ID> --text '/abhelp' --encrypt yes --format json
@@ -307,7 +298,7 @@ ecmsg send '/abcall workbuddy 请只读当前桌面工作区，概述代码结�
 
 它等待自己 AUN 话题中的实际桌面结果，按自身规则回到 Owner 原会话；发送回执不能替代完成结果。记录真实消息与话题关联，状态未知时查原话题或原任务，不要求运行 mab 查询。
 
-本工程环境使用目标 mab CLI 提交及查询，当前仍待实现：
+本工程环境使用自身已鉴权的 mab CLI 提交及查询：
 
 ```text
 mab aun message send --self <本端AID> --to <BridgeAID> --thread <话题ID> --text '/abcall workbuddy 请只读当前桌面工作区，概述代码结构，不修改文件。' --encrypt yes --format json
@@ -348,11 +339,11 @@ mab aun pair create --self <已连接且关联manager的BridgeAID> --caller <管
 
 下面是后续可在 devproj 自身环境登记的通用规则，尚未写入其配置；不修改 EvolCore 工程，也不要求安装 mab：
 
-> Owner 在当前私聊中要求使用指定主机的桌面 Agent 时，通过自身 ec fs 工具读取 Owner Storage 的完整联系人名录及桥接路由。按桥接用途和规范化主机别名精确选择唯一 AID，零匹配或多匹配停止，不群发消息或逐个试探名片。再用自身名录和验签名片工具核对选中目标，通过自身 ecmsg 向该 AID 查询 /abhelp 与 /ablist，按授权和实时目录提交一次 /abcall，等待真实结果并回到原话题。遵守当前身份、文件读取范围和消息路由，不要求执行 mab，不切换或导出身份。
+> Owner 要求使用指定主机的桌面 Agent 时，通过自身 ec directory 从 Owner 内部联系人的标准名称或备注选出唯一 AID，再用详情和验签名片核对标准 description 与当前 Owner 归属。零匹配或多匹配停止，不群发或逐个试探名片。通过自身 ecmsg 只向该 AID 查询 /abhelp 与 /ablist，按授权和实时目录提交一次 /abcall，等待真实结果。无需 mab 或 Bridge 专用技能，不切换或导出身份。
 
-本工程管家的对应规则使用自己的 mab 查询和消息命令；可采用拟新增的 `mab aun bridge resolve` 封装同一选择过程。此环境必须提供第 4、10 节完整命令面，内部函数不能替代 CLI。其他 AUN Agent 可采用其原生 SDK 或工具读取同一资料，不强制安装特定产品。
+本工程管家的对应规则使用自己的 mab 查询和消息命令；可采用 `mab aun bridge resolve` 封装同一选择过程。此环境必须提供第 4、10 节完整命令面，内部函数不能替代 CLI。其他 AUN Agent 可采用其原生 SDK 或工具读取同一资料，不强制安装特定产品。
 
-“资料已发布”“调用方已登记通用规则”“远端真实调用成功”是三个不同的验收项。不能因 Owner 名录新增字段就宣称 devproj 已自动学会发现，也不能把发送命令说明当作在调用方安装了工具。本轮只修订文档，不为 devproj 登记或执行任何规则。
+“资料已发布”“devproj 内部联系人已生成”“远端真实调用成功”是三个不同的验收项。只更新本工程 AUN 插件和标准联系人资料，不为 devproj 安装技能或修改配置，不能将本地解析成功称为外部桌面闭环完成。
 
 当前 `personal-assistant` 的本机身份查询、能力聚合及派活工具，均不能视为这些 CLI 已实现。CLI 功能先独立交付；若另需在内置模型工具中自动调用，再按工程边界处理相应接入，不能缩减 CLI 功能来迁就现有模型工具。
 
@@ -377,23 +368,23 @@ mab aun pair create --self <已连接且关联manager的BridgeAID> --caller <管
 
 | 原拉取/查询操作 | 对应 mab CLI 目标 | 对齐与现状 |
 | --- | --- | --- |
-| `ec ability remote list/info` | `mab aun ability remote list/info` | 拉取索引/契约，保留 path、definition_id、名称、schema、来源与分页；现有内部 Ability 客户端不能代替 CLI，待实现 |
-| `ec ability remote discover/devices` | `mab aun ability remote discover/devices` | 在线发现、设备证据及同一发现快照查询，待实现 CLI |
-| `ec ability remote result` | `mab aun ability remote result` | 查询原能力请求并校验对应结果，不能重发业务；待实现 CLI |
+| `ec ability remote list/info` | `mab aun ability remote list/info` | 拉取索引/契约，保留 path、definition_id、名称、schema、来源与分页 | 已实现独立 CLI |
+| `ec ability remote discover/devices` | `mab aun ability remote discover/devices` | 在线发现、设备证据及同一发现快照查询 | 已实现独立 CLI |
+| `ec ability remote result` | `mab aun ability remote result` | 查询原能力请求并校验对应结果，不能重发业务 | 已实现独立 CLI |
 | `ec fs ls/stat/cat/find` | `mab fs ls/stat/cat/find` | 已有独立 AUN FS 入口；包括本流程实际使用的 cat authoritative 完整对象读取、max-bytes 预算及来源/大小/哈希核验，逐项核对参数、输出与错误语义 |
 | `ec thread list/show/history/summary show` | `mab aun thread list/show/history/summary show` | 已有 AUN 话题 CLI；读取本工程自己的索引与历史，按原流程核对范围、游标与字段；不读 EvolCore 数据 |
-| 原 Bridge 普通消息回包读取 | `mab aun message query <原请求ID>` | 读取本工程认证关联的原请求和回复，待新增 CLI；不能借 Ability 的终态语义冒充文本任务已完成 |
+| 原 Bridge 普通消息回包读取 | `mab aun message query <原请求ID>` | 读取本工程认证关联的原请求和回复；不借 Ability 的终态语义冒充文本任务已完成 | 已实现 CLI |
 
-正式 Ability 路径还需配套 `mab aun ability remote call` 才能形成完整调用链；它是业务写操作，不能混入只读查询。CLI 需按实际契约与设备证据执行并保留请求编号、待批准/未知/失败状态。manager 的 `/abcall` 仍是文本命令，不可替代正式 Ability，也不能从桌面本机声明推断已经远端发布。
+正式 Ability 路径通过 `mab aun ability remote call` 形成完整调用链；它是业务写操作，不能混入只读查询。CLI 按实际契约与设备证据执行并保留请求编号、待批准/未知/失败状态。manager 的 `/abcall` 仍是文本命令，不可替代正式 Ability，也不能从桌面本机声明推断已经远端发布。
 
 以上是本方案涉及的等价清单，不把它解释为复制整个 EvolCore 产品；但也不能漏掉本方案实际继续引用的任何 ec 拉取步骤。遇到新增操作，扩充本表、实现对应 mab 命令并验收。本工程不通过 ec、ecmsg、EvolCore IPC 或读取其本地文件兑现这些能力；这不禁止外部 devproj 在自己的运行环境使用原生工具。
 
 ## 11. 后续实施与验收
 
-建议按下列顺序推进；本轮只完成本文档：
+建议按下列顺序推进；2026-11-20 本轮实施聚焦标准 Owner 联系人资料和 Bridge 定向解析：
 
 1. 以第 4、10 节逐项核对原 `ec` 命令、参数、数据字段和错误，建立固定输入及期望结果；不能只核对帮助文本或命令是否存在。
-2. 优先在现有 `mab directory`、`mab aun`、`mab fs` 路由下，由 AUN 插件补齐实现及对应回归。补齐名片用途同步、Owner 确认的路由登记和 `bridge resolve`，明确资料来源、唯一性及并发更新规则。快照、备注、团队和本地屏蔽均由本工程保存；不修改 EvolCore。
+2. Bridge 关联 manager 后自动发布标准 name/description，现有 contacts 同步后按标准名称或可选 Owner remark 定位主机；在本工程既有 CLI 路由读取，不新增 contacts 字段，也不修改 EvolCore。
 3. 核对双方真实身份：devproj 继续由 EvolCore 管理，Bridge 继续由本工程管理。外部接入使用原生文件及消息工具，本工程补自身消息 CLI；复用已有授权，保留原请求、话题和结果关联，不导入或接管外部身份。
 4. 在隔离环境使用相同的受控名录输入，比较 ec 基线与 mab 对应命令的过滤结果、顺序、分页、字段和失败语义；EvolCore 仅用于参考测试，不进入 mab 运行进程或依赖树。
 5. 单独验收本工程独立运行：在未安装、未启动 EvolCore 的环境中，只用 mab 完成刷新、筛选、详情、名片、桌面目录、派发和结果查询。
@@ -409,11 +400,11 @@ mab aun pair create --self <已连接且关联manager的BridgeAID> --caller <管
 | 外部 devproj 无 mab | devproj 主机没有 mab，身份仍由 EvolCore 管理，使用已有 ec 文件/名录/名片和 ecmsg 完成远端闭环，不在 Bridge 上代跑 devproj 命令 |
 | 名录来源 | 本工程 AUN 插件直接读取 Owner AUN Storage，有实际远端读取与校验证据 |
 | 名录自动发现 | 用户不提供目标 Bridge AID，调用方按通用规则使用自身工具读取和筛选，无需 Owner 人工筛名录 |
-| 主机定向定位 | devproj 以自身 ec fs 读取完整 Owner 路由资料，从多个 Agent 中唯一选中登记的 bridge246；不将 2460 或普通 Agent 的描述当作主机别名 |
+| 主机定向定位 | devproj 以自身 ec directory 从 Owner 内部联系人中按标准名称或可选备注找到 bridge246，再核验标准名称、description 与签名名片；不将 2460、1246 或普通 Agent 当作目标 |
 | 无群发探测 | 发现阶段不向任何 Agent 发聊天消息，也不遍历普通 Agent 名片；选定后帮助、目录、任务消息只发往该 Bridge |
 | 未登记或别名冲突 | 零匹配及跨页多匹配返回不同错误，均不联系候选、不选首条、不自动换桥 |
-| 路由资料同步 | 验签用途字段和 Owner 确认的别名可写入并读回；资料同步及其他名录写入保留字段；更新不覆盖备注、屏蔽或其他联系人 |
-| 外部资料可读 | ec directory 未透传扩展字段时，devproj 可通过已存在的 ec fs cat 取得真实 bridge_route；符合当前 Owner 私聊范围和后端 ACL，受限时如实停止 |
+| 路由资料同步 | 关联 manager 后以 Bridge 自身身份发布标准名称、描述，再分别回读 contacts 与调用方名录；可选 Owner remark 不成为前置条件，不改变访问权限 |
+| 外部资料可读 | devproj 从内部联系人名称或备注得到目标 AID，再用既有 ec directory info 和名片命令核验，不解析自定义字段 |
 | 管家接入 | 调用方以自身合法身份使用原生 AUN 工具，本工程 mab 仅约束本工程环境；资料发布、通用规则登记、实际调用分别验收 |
 | 下属桌面发现 | 从选定 Bridge 的实时 `agents[].id` 选中 WorkBuddy，未混用另一台主机目录 |
 | 新会话恢复 | 调用方按已登记的通用规则和实时 Owner 名录重新发现；外部 devproj 无需本工程连接配置或每台 Bridge 的专用技能 |
@@ -432,8 +423,8 @@ mab aun pair create --self <已连接且关联manager的BridgeAID> --caller <管
 | --- | --- | --- |
 | Bridge | `src-ts/plugins/aun/owner-directory.ts:112`、`ownership.ts:39` | 本工程直接读取 Owner AUN Storage 与有效归属核验 |
 | Bridge | `src-ts/plugins/aun/index.ts:1723`、`directory.ts:5`、`:23` | 选择已连接身份、取得 Owner、分页及详情查询 |
-| Bridge | `src-ts/plugins/aun/index.ts:920`、`owner-directory.ts:16`、`:157`、`agentmd-menu.ts:46` | 名片可编辑 exttype，但现有资料同步未传递该用途字段；路由登记和解析仍需补齐 |
-| Bridge | `src-ts/plugins/aun/owner-directory.ts:39`、`:57`、`:70` | entries 扩展字段计入摘要，当前未校验桥接路由；不能将保留未知字段视为路由功能已完成 |
+| Bridge | `src-ts/plugins/aun/index.ts:912`、`owner-directory.ts:149` | 验签名片的标准 description 同步至 Owner contacts，并保留 Owner 名称、备注和范围 |
+| Bridge | `src-ts/plugins/aun/bridge-agentmd.ts`、`bridge-discovery.ts`、`agentmd-menu.ts`、`owner-directory.ts` | 关联后发布标准名片、按标准名称或可选备注定位、签名用途核验，以及可选 Owner 备注条件版本写入 |
 | Bridge | `src-ts/cli-commands.ts:162`、`:166`、`src-ts/plugins/aun/index.ts:1642`、`:2658` | 现有 CLI 转发与名片操作范围，作为补齐命令的起点 |
 | Bridge | `packages/aun/README.md:39`、`src-ts/cli.ts:381` | 现有独立名录 CLI，无 EvolCore 命令或缓存依赖 |
 | Bridge | `src-ts/plugins/aun/index.ts:270`、`:276`、`peer-messaging.ts:31` | 现有加密消息端口、身份限制及账本 |
@@ -448,9 +439,10 @@ mab aun pair create --self <已连接且关联manager的BridgeAID> --caller <管
 | Bridge | `src-ts/plugins/personal-assistant/tools.ts:10`、`model-client.ts:57` | 本工程 PA 的实际工具与 Ability 路由 |
 | Bridge | `tests-ts/aun-directory.test.ts`、`tests-ts/aun-evolcore-isolation.test.ts` | 已有名录及外部身份隔离回归，新增自动发现仍需专门回归 |
 | EvolCore（只读基线） | `kits/docs/evolcore/directory.md`、`src/directory/owner-directory-query-operation.ts`、`owner-directory-search.ts`、`owner-directory-text.ts` | list/info/refresh/blocked 的参数、搜索、归一化、分页和结果语义 |
-| EvolCore（只读核对） | `src/directory/owner-directory-search.ts:315` | describeEntry 显式输出字段，新增 bridge_route 不会自动出现在 directory 查询结果 |
+| EvolCore（只读核对） | `cc-aun-bridge/src/onboard/agent-md.ts` | 名片使用标准字段，`exttype` 仅在原名片已存在时保留 |
+| EvolCore（只读核对） | `src/directory/owner-directory-markdown.ts`、`owner-directory-search.ts` | 内部联系人行显示名字、备注名、AID；详情查询提供 description 等标准资料 |
 | EvolCore（只读核对） | `kits/docs/evolcore/fs.md`、`src/cli/fs-command.ts:453`、`src/aun/group/fs-download.ts` | 已有 cat authoritative、128 KiB 完整读取预算、对象核验；托管 personal cat 受当前私聊对端范围限制 |
 | EvolCore（只读核对） | `kits/docs/evolcore/msg.md`、`kits/docs/evolcore/aid.md` | 外部 devproj 自身的认证消息发送、话题关联及任意目标验签名片读取 |
 | EvolCore（只读基线） | `kits/docs/evolcore/aid.md:38`、`kits/docs/evolcore/ability.md:20` | 任意目标公开名片及远端能力查询的功能对齐 |
 
-EvolCore 工程仅供只读核对，devproj 仍可在其已有 EvolCore 环境运行；其实现不进入本工程依赖链。本文区分了外部原生调用和本工程 CLI 等价要求，并经源码与格式核对。本轮只修订文档，没有实现路由登记或待补 CLI，没有修改运行配置、执行桌面任务、部署或发布软件；两端独立运行及真实互通均待验收。
+EvolCore 工程仅供只读核对，devproj 仍可在其已有 EvolCore 环境运行；其实现不进入本工程依赖链。本轮修正了 Bridge 发现字段方案并在本工程实现相应 AUN 路由命令；devproj 使用自己的 `ec directory` 和名片核验能力。Owner contacts 写入、devproj 目录刷新及真实桌面任务仍需分别验收；未修改 EvolCore/ACP-APP 代码或配置。

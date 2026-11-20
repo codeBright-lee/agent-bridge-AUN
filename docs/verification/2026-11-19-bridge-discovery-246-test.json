@@ -1,20 +1,20 @@
 {
   "date": "2026-11-19",
-  "sourceCommit": "f39f5797e6bee39d7c84f5355930aa274fd3a85b",
+  "sourceCommit": "bd2033bd91c645c0e46f54559d3b7f4e4021f980",
   "host": "molian@192.168.31.246",
   "hostname": "DESKTOP-HANKUMD",
   "candidate": {
     "name": "agent-bridge-aun",
-    "version": "1.0.76-test.20261118.1",
-    "tarballSha256": "ccac014c7e9db7bcab93d50014c2835868cc870a7cfb671d2806f87c779b9c73"
+    "version": "1.0.76-test.20261119.2",
+    "tarballSha256": "ad2439ecda0e92a41546619e475c00ed6d642cf662cb25310d9419a7870a4b75"
   },
   "local": {
     "buildPackages": true,
-    "npmTest": { "tests": 2261, "passed": 2242, "skipped": 19, "failed": 0 },
+    "npmTest": { "tests": 2288, "passed": 2264, "skipped": 24, "failed": 0 },
     "diffCheck": true
   },
   "isolated": {
-    "sdkSlot": "mab-bridge-246-test-20261119",
+    "sdkSlot": "mab-bridge-246-test-20261119-bd2033b",
     "identities": [
       {
         "selfAid": "sdk31-246-100932.agentid.cn",
@@ -26,22 +26,41 @@
         "selfAid": "209530905.agentid.cn",
         "health": "ready",
         "desktopInvocations": 0,
-        "command": { "exitCode": 2, "code": "DIRECTORY_INVALID" }
+        "command": { "exitCode": 2, "code": "BRIDGE_NOT_REGISTERED" },
+        "directory": {
+          "total": 78,
+          "groupTotal": 2,
+          "bridge246": { "listed": true, "ownerAid": "lihui7.agentid.cn", "exttype": "", "hostAliases": [] },
+          "currentManager": { "aid": "bridge246-verify-1116-v2.agentid.cn", "ownerAid": "bridge246.agentid.cn", "listed": true }
+        },
+        "cards": [
+          { "aid": "bridge246.agentid.cn", "verification": "verified", "exttype": null },
+          { "aid": "bridge246-verify-1116-v2.agentid.cn", "verification": "verified", "exttype": null }
+        ],
+        "ownership": [
+          { "aid": "bridge246.agentid.cn", "status": "consensus", "ownerAid": "lihui7.agentid.cn" },
+          { "aid": "bridge246-verify-1116-v2.agentid.cn", "status": "consensus", "ownerAid": "bridge246.agentid.cn" },
+          { "aid": "devproj.agentid.cn", "status": "consensus", "ownerAid": "lihui7.agentid.cn" }
+        ]
       }
     ],
     "ownerDirectory": {
       "sourceAid": "209530905.agentid.cn",
       "ownerAid": "lihui7.agentid.cn",
       "ownership": "consensus",
-      "contacts": 74,
+      "contacts": 78,
       "groups": 2,
-      "bytes": 18084,
-      "bytesSha256": "5c43af6570cf57da7b58d9d2631b972fb34f06bf2a928299507d08f58b287a10",
-      "declaredDigest": "a77ed99a8e53a01673ffad5e5707662a1e22e421cebd7e153340e33008d71184",
-      "recomputedDigest": "2655e9a1ffa48d2ebb2e01533cd7ba603e62116beab80921accde42da0104417",
-      "digestMatches": false,
+      "bridge246": { "listed": true, "exttype": "", "hostAliases": [] },
+      "currentManager": { "aid": "bridge246-verify-1116-v2.agentid.cn", "ownerAid": "bridge246.agentid.cn" },
       "storageWrites": 0
     }
+  },
+  "currentManager": {
+    "aid": "bridge246-verify-1116-v2.agentid.cn",
+    "ownerAid": "bridge246.agentid.cn",
+    "health": "ready",
+    "devprojInAllowedPeers": true,
+    "workbuddyInScope": true
   },
   "onlineAfter": {
     "daemonHealth": "ok",
@@ -93,8 +112,8 @@
     "isolatedDirectoryRemoved": true,
     "bindingsRestored": false,
     "newSkillsInstalled": false,
-    "verdict": "blocked-at-real-owner-directory"
+        "verdict": "blocked-at-real-owner-directory"
   },
   "npmPublished": false,
-  "verdict": "blocked-at-real-owner-directory"
+  "verdict": "blocked-at-bridge-route-registration"
 }

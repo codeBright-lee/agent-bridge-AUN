@@ -36,12 +36,9 @@ Bridge 的 `bound` 回包直接带 `nextAction` 和上述三文件，管家应�
 
 devproj 已自动绑定并获取真实目录。16:21 由本机现有 ECWeb 管理 Menu 创建真实授权的单次任务，目标 Agent 经正式 `ec skill install/enable/refresh` 已完成三文件安装、仅 Agent 级启用和索引刷新；该单次任务已删除，未把 Agent 全局设为 fullaccess。新建 Owner 话题未提供 Bridge AID、技能名或路径，Agent 已自行命中技能并查询实时目录。桌面执行终态另行核验，不能从索引发现成功推断 WorkBuddy 调用成功。详细过程和证据见 [devproj 技能登记核对](verification/2026-11-17-devproj-skill-registration.md)。
 
-## 操作绑定及解绑
+## 历史绑定管理
 
-1. 打开 `.246` 管理网页的 manager 插件行“绑定管家”入口，使用已有管理登录。
-2. 选择 `bridge246.agentid.cn`，填写 `devproj.agentid.cn`，核对桌面范围后点“授权并生成邀请”。新邀请 24 小时有效。
-3. 复制“绑定说明文本”给 devproj 的 Owner 私聊执行一次；也可选择下载。目标认证成功后自动保存准入，无需回 Bridge 再点“允许绑定”。管家随后通过已有权限完成长期技能登记；临时邀请不能长期安装。若 Bridge 回包进入另一条 visitor/readonly 任务，由原 Owner 任务读取真实回包继续，不能让回包继承 Owner 权限。
-4. 需要清理历史绑定时，在对应记录点“解绑”，再把页面显示的清理说明交给对应上级管家执行。旧邀请不能恢复；技能身份或旧 bindingId 不匹配时不得删除。当前发现流程无需重新生成邀请或替换旧技能。
+当前 Bridge 发现流程通过 Owner 名录查找目标，无需创建新的 Bridge 绑定。ABWeb 的两处“绑定管家”入口已移除。以下仅记录旧绑定兼容：通过 AUN channel 管理页查看或解绑历史记录；解绑后把页面显示的清理说明交给原管家执行。旧邀请不能恢复；技能身份或旧 bindingId 不匹配时不得删除。不要为适配当前发现流程新建绑定或替换旧技能。
 
 本机命令共用相同流程，创建与解绑使用已有管理会话：
 
@@ -72,6 +69,28 @@ mab aun pair unbind <绑定ID或邀请ID> --json
 真实状态通过 `.246` 原 `pair list` 接口核对：`bridge246.agentid.cn` ↔ `devproj.agentid.cn` 的 `c5c99b30-d823-41d5-825c-71c35b56933b` 已为 `revoked`，无需重复解绑。本机原技能 `bridge-desktop-78e464c11998bc9a1669cfb9b735b4f6` 的连接资料仍完全匹配。
 
 本轮已向 devproj 主话题发出清理对话（消息 `m-d645873890b04a3eb78f78a0b36aa734`）。devproj 实际回复其接收会话为 visitor/readonly，技能命令也被旧托管入口拒绝，明确未执行清理；当前 Owner 任务使用正式 `ec skill remove` 同样返回“本机级技能仅限 daemonowner 删除”。随后只读回查技能仍存在。尚需宿主正式授权的管理任务完成删除、启用项清理及 devproj 索引刷新；未改权限、未绕过拒绝、未将送达或 Bridge 已解绑记为上级技能已清除。
+
+## ABWeb 绑定入口移除测试版本（2026-11-20）
+
+源码提交 `ebd2a51` 移除了 ABWeb 插件操作行和 AUN 身份列表中的“绑定管家”入口，并停止 AUN 页面加载时对旧 `/status` 命令的探测。专项测试 17/17 通过；完整 `npm test` 为 2288 项、2264 通过、24 跳过、0 失败。ABWeb 与 AUN 包预检、隔离安装加载和 `git diff --check` 均通过。
+
+两个候选包已通过 `.246` 后台插件升级 API 安装到实际运行目录，未发布 npm。ABWeb 候选的包版本仍为原在线版本 `1.0.28`，通过候选 tarball 替换了同版本文件；AUN 升至 `1.0.76-test.20261119.2`。更新前的两个完整包目录备份在 `C:\Users\molian\AppData\Roaming\agent-bridge\state\backups\abweb-binding-removal-ebd2a51\`。后台没有重启；AUN 插件热重载后 26 个 AUN 身份仍全部连接，健康接口为 `ok`，ABWeb 与 AUN 均为 `ready`。
+
+| 包 | 版本 | 本地与远端 tarball SHA256 |
+| --- | --- | --- |
+| `agent-bridge-abweb` | `1.0.28` | `f36794dc6f7d8e2efc885c4fbf796887b1510d942b3bd9ab3f4d007e063c0839` |
+| `agent-bridge-aun` | `1.0.76-test.20261119.2` | `6caf82f5d1c92069fb533854df40b7a933422682b4b62bd8322363eb04408fb0` |
+
+远端候选目录的 `npm list --depth=0` 仅列出上述两个包；Node 成功加载 `AbwebPlugin` 与 `AunPlugin` 入口。真实管理页 `/abweb/`、AUN 设置页 `/abweb/channels/aun` 及两个 `app.js` 均返回 HTTP 200，缓存策略为 `no-store`。四个 HTTP 响应的 SHA256 与源码静态资源完全一致：
+
+| `.246` HTTP 资源 | SHA256 |
+| --- | --- |
+| `/abweb/` | `9335ac7dd2b910a3f8183e2861dc3f337819716f04f049d5859df0e9cb01ce70` |
+| `/abweb/app.js` | `33bf552d0db81167c620f1e8a3de768d8f469fb4355e9385f2e8c209a9fea5ba` |
+| `/abweb/channels/aun` | `56c1ece8f564d3806eb00f8abde3e69121e2607f165cd88be4f47c2c42cfebd4` |
+| `/abweb/channels/aun/app.js` | `445ebdaf90ee42dbe7cf9bed85e765669b56177204f3bc88d005b7ee2e9ebb70` |
+
+页面检查确认 ABWeb 不再含绑定入口，AUN 身份页不再含跳转绑定页的链接，也不再发出旧状态探测。该版本仅供本机测试，未发布 npm。
 
 ## 你可以这样验证
 

@@ -385,6 +385,7 @@ function skillFor(r: BindingRecord): BridgeSkill {
     "多座桥匹配时按用户指定 bridgeAlias 选择；没有明确偏好且多桥可用时先询问，不能跨桥重复执行同一任务。",
     "每次调用前向 bridgeAid 发送 /abhelp 和 /ablist --json，等待真实结果；仅调用本次目录内且 callable 的桌面及声明能力，未知能力不补造。空 allowedAgents 表示包括后续新增的受支持本机桌面，非空时只允许所列桌面；在线、登录、callable 均不是永久保证。",
     "references/catalog.json 初始 observedAt=null、agents=[] 只是模板。安装时用真实成功的 /ablist --json 结果保存 observedAt、bridgeAid、桌面 id/显示名/状态/callable/abilityStatus 以及已声明能力 path/name/summary 和桌面映射；将真实桌面名称和任务类型写入本技能 description 供后续索引发现，不虚构版本或能力。后续目录查询仅用于当前会话，不自动写回安装快照，失败或超时不更新。",
+    "桌面任务是一次性委托：实际向 Bridge 发送时必须在 ecmsg send 上显式加 --check-every none（例如 ecmsg send '/abcall <桌面ID> <任务正文>' --to <bridgeAid> --check-every none），不要省略该参数，不创建跨话题复查 Trigger。只有用户明确要求持续跟进时才使用周期复查。",
     "发送 /abcall <桌面ID> [--ability <任务能力路径>] <任务正文>，附件随同一条消息发送；等待原话题的桌面最终结果。传输 ACK 不代表业务完成，状态不明或超时先核查原任务，不重发任务，不换桌面或换桥重复执行。",
     "绑定状态使用 /bridge status <邀请ID> 或 <绑定ID>；无需人工允许，不发送或猜测 confirm，不创建定时轮询。旧式邀请 pending 或 failed 时报告实际状态并暂停；rejected、expired、revoked、invalidated 时停止调用。仅 bound 且身份一致才继续本地登记；旧技能存在不能恢复白名单，也不能自行修改 Bridge 配置。",
     "授权包含所列桌面的完整会话历史读取和只读 AID 列表；本流程 Peer 禁止 /abaid create 和 /abaid bind，不创建持续 AUN Ability grant。实际每次执行仍由 Bridge 鉴权。",

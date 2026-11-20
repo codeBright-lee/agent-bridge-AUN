@@ -55,6 +55,20 @@ ACP-APP 首页“最近”来自客户端本地消息索引，本功能通过话
 
 ## Owner 名片资料同步
 
+本工程 AID 关联 `manager` 成功后，AUN 插件自动用该 Bridge 自己的身份发布标准名片名称和描述；恢复已有 `manager` 关联时也会补齐。比如 `bridge246.agentid.cn` 的默认名称为 `bridge246 桌面桥接`，描述说明通过 `/abhelp`、`/ablist --json` 查询桌面，再用 `/abcall` 派发任务。原正文、标签、身份和 Ownership 字段保留，不新增 `exttype` 或联系人扩展字段。已有明确的桥接名称和描述保留；资料已符合要求时不重复上传。
+
+关联成功与名片发布是两个状态。发布失败保留关联，健康详情 `bridgeAgentMd[aid]` 返回 `pending` 及原因，每 30 秒重试；发布并签名读回确认后为 `ready`。该状态只代表名片已就绪，Owner contacts 的同步与调用方名录刷新仍须分别回读验证。名片发布不需要本机持有 Owner 私钥，也不创建管家绑定或修改访问授权。
+
+已有 Bridge 可立即通过现有 CLI 修改名称和描述：
+
+```sh
+mab aun agentmd set bridge246.agentid.cn name 'bridge246 桌面桥接' --json
+mab aun agentmd set bridge246.agentid.cn description '本机桌面桥接：先 /abhelp 或 /ablist --json 查询可用桌面，再 /abcall 派发任务；遵循现有调用授权。' --json
+mab aun agentmd get bridge246.agentid.cn --json
+```
+
+Owner contacts 同步标准名称与描述后，现有 EvolCore 内部联系人行即可显示 `bridge246 桌面桥接 | bridge246.agentid.cn`。本工程 `mab aun bridge resolve --host 246 --self <已连接AID> --json` 支持按标准名称或 Owner 备注唯一定位，再核验当前签名名称、描述和归属。数字称呼 `246` 可命中 `bridge246`，不会命中 `1246` 或 `2460`。Owner `remark` 是可选称呼；其登记仍需 Owner 身份，不能用它的写权限要求阻断 Bridge 自身的名片发布。
+
 已连接的 Agent 身份在连接前订阅 SDK 的 `owned_agentmd.changed`。子 AID 使用 SDK `AIDStore.uploadAgentMd()` 更新名片后，SDK 自动通知其当前 Owner；插件以 Owner 身份刷新 `/data/directories/v2/contacts.json` 中的资料，保留用户自定义名称、备注、屏蔽项、PA 权限和未知字段。签名时间及 `agent_md_etag` 表示已同步版本；更新后的能力说明仍由对应 AID 的 `agent.md` 提供，不把名片正文混入联系人权限。
 
 Owner 没有关联 Agent 时，可在 AUN 插件配置增加 `"owner_watch_aids": ["owner.agentid.cn"]`，重载 AUN 插件生效。默认空列表；仅能加载本地已有身份，不下载私钥。专用监听使用独立稳定 slot，不注册普通聊天处理器，不出现在 Agent 的已连接 AID 列表。健康详情的 `ownerWatchAids` 显示已连接的监听身份，初次连接失败每 30 秒重试。

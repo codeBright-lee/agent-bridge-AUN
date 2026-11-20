@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-20",
+  "startedAt": "2026-11-20T02:54:10.187Z",
+  "completedAt": "2026-11-20T02:54:15.766Z",
+  "host": "molian@192.168.31.246",
+  "hostname": "DESKTOP-HANKUMD",
+  "sourceCommit": "bd2033bd91c645c0e46f54559d3b7f4e4021f980",
+  "candidate": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.76-test.20261119.2",
+    "tarballSha256": "ad2439ecda0e92a41546619e475c00ed6d642cf662cb25310d9419a7870a4b75"
+  },
+  "manager": {
+    "aid": "bridge246.agentid.cn",
+    "health": "ready",
+    "devprojInAllowedPeers": true,
+    "workbuddyInScope": true
+  },
+  "ownerDirectory": {
+    "ownership": "consensus",
+    "ownerAid": "lihui7.agentid.cn",
+    "contacts": 78,
+    "groups": 2,
+    "bridge": {
+      "aid": "bridge246.agentid.cn",
+      "listed": true,
+      "ownerAid": "lihui7.agentid.cn",
+      "exttype": "",
+      "hostAliases": []
+    },
+    "storageWrites": 0
+  },
+  "signedAgentMd": {
+    "aid": "bridge246.agentid.cn",
+    "signature": "verified",
+    "ownership": "consensus",
+    "ownerAid": "lihui7.agentid.cn",
+    "exttype": null
+  },
+  "resolution": {
+    "command": "mab aun bridge resolve --host 246 --self 209530905.agentid.cn --json",
+    "exitCode": 2,
+    "code": "BRIDGE_NOT_REGISTERED"
+  },
+  "permissionControl": {
+    "selfAid": "sdk31-246-100932.agentid.cn",
+    "exitCode": 2,
+    "code": "DIRECTORY_READ_FAILED",
+    "sdkCode": "EACCES"
+  },
+  "isolation": {
+    "candidateHealth": "ready",
+    "desktopInvocations": 0,
+    "onlineUnchanged": true,
+    "onlineVersion": "1.0.76-test.20261118.1",
+    "isolatedDirectoryRemoved": true
+  },
+  "externalDevprojClosure": {
+    "verified": false,
+    "reason": "本轮仅复测 Bridge 路由解析，未执行外部 EvolCore 管理的 devproj 会话"
+  },
+  "npmPublished": false,
+  "verdict": "blocked-at-owner-bridge-metadata"
+}

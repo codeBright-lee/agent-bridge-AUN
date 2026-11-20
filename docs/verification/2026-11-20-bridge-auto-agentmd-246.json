@@ -1,0 +1,180 @@
+{
+  "sourceCommit": "b973904857e275643be71bcf33931eff4623c101",
+  "startedAt": "2026-11-20T04:43:15.197Z",
+  "commands": [
+    {
+      "argv": [
+        "agentmd",
+        "get",
+        "bridge246.agentid.cn"
+      ],
+      "exitCode": 0,
+      "result": {
+        "ok": true,
+        "data": {
+          "verification": "verified",
+          "name": "bridge246",
+          "description": "本机桌面能力总览与CLI中继：先 /abhelp 或 /ablist --json，上级自动选桥和桌面，/abcall 执行，实际附件回原Peer话题。"
+        }
+      }
+    },
+    {
+      "argv": [
+        "agentmd",
+        "get",
+        "bridge246.agentid.cn"
+      ],
+      "exitCode": 0,
+      "result": {
+        "ok": true,
+        "data": {
+          "verification": "verified",
+          "name": "bridge246 桌面桥接",
+          "description": "本机桌面桥接：先 /abhelp 或 /ablist --json 查询可用桌面，再 /abcall 派发任务；遵循现有调用授权。",
+          "exttypePresent": false
+        }
+      }
+    },
+    {
+      "argv": [
+        "bridge",
+        "resolve",
+        "--host",
+        "246",
+        "--self",
+        "209530905.agentid.cn"
+      ],
+      "exitCode": 2,
+      "result": {
+        "ok": false,
+        "message": "Owner 联系人名称与 Bridge 最新签名名称不一致，请先刷新名录",
+        "data": {
+          "code": "BRIDGE_PURPOSE_MISMATCH"
+        }
+      }
+    }
+  ],
+  "warnings": [],
+  "uploads": 1,
+  "directContactsWrites": 0,
+  "chatMessages": 0,
+  "desktopInvocations": 0,
+  "externalDevprojClosure": false,
+  "npmPublished": false,
+  "before": {
+    "health": "ok",
+    "aunVersion": "1.0.76-test.20261119.2",
+    "configSha256": "d3c5d58bbccd7bfaa92df4fd362ad9d3d6f4745771f691ead2e6b200ef3a621f",
+    "managerConfigSha256": "8995853b98822146cb9e9e78b982bfbee9667820529bd35ea02ea317f47f9178",
+    "entrySha256": "761623811492cbe873d931df5cb472dcd717cd3482b6e86c4dbcf2420fd95313",
+    "manifestSha256": "ca69feda3fccec35a1eea3be19a0b8103e405f18e11f4eaa64dc537c80d55377"
+  },
+  "tarballSha256": "97f7ccc292285ecec468ab3c6476b1b12ba883d2d1995160d168f004f7bbd74c",
+  "package": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.76-test.20261120.2",
+    "loadedPath": "C:\\Users\\molian\\AppData\\Local\\Temp\\ec-session-b46b23c26c24a86eac92ea17\\mab-bridge-auto-b973904\\install\\node_modules\\agent-bridge-aun",
+    "manifestVersion": "1.0.76-test.20261120.2"
+  },
+  "ownerPrivateKeyAvailable": false,
+  "contactBefore": {
+    "aid": "bridge246.agentid.cn",
+    "name": "bridge246",
+    "remark": "",
+    "description": "本机桌面能力总览与CLI中继：先 /abhelp 或 /ablist --json，上级自动选桥和桌面，/abcall 执行，实际附件回原Peer话题。",
+    "ownerAid": "lihui7.agentid.cn",
+    "ownershipStatus": "owned",
+    "exttype": "",
+    "bridgeRoutePresent": false
+  },
+  "cardBefore": {
+    "verification": "verified",
+    "name": "bridge246",
+    "description": "本机桌面能力总览与CLI中继：先 /abhelp 或 /ablist --json，上级自动选桥和桌面，/abcall 执行，实际附件回原Peer话题。"
+  },
+  "bindHealth": {
+    "status": "ready"
+  },
+  "cardAfter": {
+    "verification": "verified",
+    "name": "bridge246 桌面桥接",
+    "description": "本机桌面桥接：先 /abhelp 或 /ablist --json 查询可用桌面，再 /abcall 派发任务；遵循现有调用授权。",
+    "exttypePresent": false
+  },
+  "protectedFieldsAndBodyPreserved": true,
+  "restoreIdempotent": true,
+  "contactAfter": {
+    "aid": "bridge246.agentid.cn",
+    "name": "bridge246",
+    "remark": "",
+    "description": "本机桌面能力总览与CLI中继：先 /abhelp 或 /ablist --json，上级自动选桥和桌面，/abcall 执行，实际附件回原Peer话题。",
+    "ownerAid": "lihui7.agentid.cn",
+    "ownershipStatus": "owned",
+    "exttype": "",
+    "bridgeRoutePresent": false
+  },
+  "contactsSynced": false,
+  "contactPermissionsPreserved": true,
+  "resolution": {
+    "exitCode": 2,
+    "ok": false,
+    "code": "BRIDGE_PURPOSE_MISMATCH"
+  },
+  "expectedInternalRow": "- bridge246 桌面桥接 | bridge246.agentid.cn",
+  "verdict": "Bridge 名片已更新并验签；Owner contacts 同步或定向解析尚未确认",
+  "isolatedStopped": true,
+  "after": {
+    "health": "ok",
+    "aunVersion": "1.0.76-test.20261119.2",
+    "configSha256": "d3c5d58bbccd7bfaa92df4fd362ad9d3d6f4745771f691ead2e6b200ef3a621f",
+    "managerConfigSha256": "8995853b98822146cb9e9e78b982bfbee9667820529bd35ea02ea317f47f9178",
+    "entrySha256": "761623811492cbe873d931df5cb472dcd717cd3482b6e86c4dbcf2420fd95313",
+    "manifestSha256": "ca69feda3fccec35a1eea3be19a0b8103e405f18e11f4eaa64dc537c80d55377"
+  },
+  "onlineUnchanged": true,
+  "finishedAt": "2026-11-20T04:43:54.687Z",
+  "recheck": {
+    "checkedAt": "2026-11-20T04:46:52.522Z",
+    "sourceCommit": "b973904857e275643be71bcf33931eff4623c101",
+    "contact": {
+      "aid": "bridge246.agentid.cn",
+      "name": "bridge246",
+      "remark": "",
+      "description": "本机桌面能力总览与CLI中继：先 /abhelp 或 /ablist --json，上级自动选桥和桌面，/abcall 执行，实际附件回原Peer话题。",
+      "ownerAid": "lihui7.agentid.cn",
+      "ownershipStatus": "owned"
+    },
+    "card": {
+      "verification": "verified",
+      "name": "bridge246 桌面桥接",
+      "description": "本机桌面桥接：先 /abhelp 或 /ablist --json 查询可用桌面，再 /abcall 派发任务；遵循现有调用授权。"
+    },
+    "contactsSynced": false,
+    "uploads": 0,
+    "directContactsWrites": 0,
+    "chatMessages": 0,
+    "desktopInvocations": 0
+  },
+  "finalIsolationCheck": {
+    "isolatedProcessCount": 0,
+    "onlineHealth": "ok"
+  },
+  "localValidation": {
+    "targeted": {
+      "tests": 78,
+      "pass": 78,
+      "fail": 0,
+      "skipped": 0
+    },
+    "full": {
+      "tests": 2297,
+      "pass": 2273,
+      "fail": 0,
+      "skipped": 24
+    },
+    "buildPackages": true,
+    "packagePreflight": true,
+    "isolatedPackageLoad": true,
+    "diffCheck": true
+  }
+}
