@@ -7,6 +7,15 @@ import type { AgentAttachment, AgentImage, AgentRequest, AgentResponse } from ".
 import { attachmentFilename, detectImageContentType, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
 import { buildUploadInjection, uploadStateScript, cleanupUploadScript, type DoubaoUploadedAttachment } from "./attachments";
 import { nativeTaskScript } from "./native-task";
+import { buildControlProbeExpression, buildControlSelector } from "../../desktop-layouts/controls";
+import type { LayoutIdentity, LayoutOperation, LayoutProbe, LayoutProfile } from "../../desktop-layouts/profile";
+
+export interface DoubaoClient {
+  desktopIdentity?(): Promise<LayoutIdentity | undefined>;
+  captureLayout?(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined>;
+  probeLayout?(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe>;
+  setLayoutProfile?(profile?: LayoutProfile): void;
+}
 
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
@@ -261,6 +270,56 @@ export async function downloadDoubaoImage(address: string, fetchImpl: typeof fet
 }
 
 export class DoubaoCdpClient implements DoubaoClient {
+  private layoutProfile?: LayoutProfile;
+  setLayoutProfile(profile?: LayoutProfile): void {
+    if (profile && profile.identity.pluginId !== "doubao") throw new Error("不能将其他插件布局应用到豆包");
+    this.layoutProfile = profile ? structuredClone(profile) : undefined;
+  }
+  private layoutLiteral(name: string, fallback: string): string {
+    return this.layoutProfile?.controls[name] ? JSON.stringify(buildControlSelector(this.layoutProfile.controls[name])) : `'${fallback}'`;
+  }
+  async desktopIdentity(): Promise<LayoutIdentity | undefined> {
+    if (!this.connected()) return;
+    const ua = await this.evaluate("navigator.userAgent");
+    const version = typeof ua === "string" ? /SamanthaDoubao\/([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/.exec(ua)?.[1] : undefined;
+    if (!version) return;
+    return { pluginId: "doubao", desktopVersion: version, platform: /Windows NT/.test(String(ua)) ? "win32" : /Mac OS X/.test(String(ua)) ? "darwin" : "linux", channel: "stable", language: "zh-CN" };
+  }
+  private async layoutState(profile: LayoutProfile): Promise<{ valid: boolean; idle: boolean }> {
+    return await this.evaluate(`(() => {
+      const editors = [...document.querySelectorAll(${JSON.stringify(buildControlSelector(profile.controls.input))})];
+      const native = window['@flow-web/desktop:stable'] || window['chunk_@flow-web/desktop'];
+      const running = Boolean(window.__mab_doubao_request_id && window.__mab_doubao_result == null);
+      const generating = document.querySelectorAll('button[aria-label="停止生成"],[data-testid="stop_button"]').length > 0;
+      return { valid: /^\\/chat(?:\\/\\d+)?\\/?$/.test(location.pathname) && Array.isArray(native),
+        idle: editors.length === 1 && !editors[0].innerText?.trim() && !running && !generating };
+    })()`) as { valid: boolean; idle: boolean };
+  }
+  async probeLayout(profile: LayoutProfile, operation: LayoutOperation, signal?: AbortSignal): Promise<LayoutProbe> {
+    signal?.throwIfAborted();
+    const controls: LayoutProbe["controls"] = {};
+    if (profile.identity.pluginId !== "doubao" || !this.connected() || !profile.controls.input) return { ok: false, reason: "豆包布局身份、连接或输入控件不符", controls };
+    if (!["chat", "attachment", "new-session"].includes(operation)) return { ok: false, reason: "该豆包操作尚无布局验收", controls };
+    const required = operation === "new-session" ? ["input", "new-session"] : ["input"];
+    for (const name of required) {
+      if (!profile.controls[name]) return { ok: false, reason: `豆包布局缺少控件：${name}`, controls };
+      controls[name] = await this.evaluate(buildControlProbeExpression(profile.controls[name])) as LayoutProbe["controls"][string];
+      signal?.throwIfAborted();
+    }
+    const state = await this.layoutState(profile);
+    signal?.throwIfAborted();
+    const ok = state.valid && state.idle && Object.values(controls).every(item => item.matches === 1 && item.visible && !item.blocked);
+    return { ok, reason: ok ? "豆包控件及原生页面通过只读检查" : "豆包页面、原生模块、草稿或控件唯一性未通过检查", controls };
+  }
+  async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
+    const identity = await this.desktopIdentity();
+    if (!identity) return;
+    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
+      input: { attributes: { "data-testid": "chat_input_input" } },
+      "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "create_conversation_button" } } },
+    } };
+    return (await this.probeLayout(profile, "new-session", signal)).ok ? profile.controls : undefined;
+  }
   private socket?: WebSocket;
   private connecting?: Promise<void>;
   private queue: Promise<unknown> = Promise.resolve();
@@ -351,11 +410,11 @@ export class DoubaoCdpClient implements DoubaoClient {
   }
   async createSession(_name?: string): Promise<void> {
     await this.connect();
-    const snapshot = `(() => ({ blank: location.pathname.replace(/\\/+$/, '') === '/chat', input: document.querySelector('[data-testid="chat_input_input"]')?.innerText ?? null, messages: document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length }))()`;
+    const snapshot = `(() => ({ blank: location.pathname.replace(/\\/+$/, '') === '/chat', input: document.querySelector(${this.layoutLiteral("input", '[data-testid="chat_input_input"]')})?.innerText ?? null, messages: document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length }))()`;
     const before = await this.evaluate(snapshot) as { blank: boolean; input: string | null; messages: number };
     if (before.input?.trim()) throw new Error("豆包输入框含有未发送内容，不能新建会话");
     if (!before.blank || before.messages) {
-      const clicked = await this.evaluate(`(() => { const button = document.querySelector('[data-testid="create_conversation_button"] [role="button"]'); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
+      const clicked = await this.evaluate(`(() => { const button = document.querySelector(${this.layoutLiteral("new-session", '[data-testid="create_conversation_button"] [role="button"]')}); if (!button || button.getAttribute('aria-disabled') === 'true') return false; button.click(); return true; })()`);
       if (clicked !== true) throw new Error("豆包新对话入口未找到或不可用");
     }
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 30_000);
@@ -369,10 +428,10 @@ export class DoubaoCdpClient implements DoubaoClient {
   async blankTaskToken(create = false): Promise<string | undefined> {
     const value = await this.evaluate(create ? `(() => {
       window.__mab_doubao_blank_task?.dispose();
-      const input = document.querySelector('[data-testid="chat_input_input"]');
+      const input = document.querySelector(${this.layoutLiteral("input", '[data-testid="chat_input_input"]')});
       const token = ${JSON.stringify(randomUUID())};
       let valid = true;
-      const read = () => { valid = Boolean(valid && input && document.querySelector('[data-testid="chat_input_input"]') === input && location.pathname.replace(/\\/+$/, '') === '/chat' && !input.innerText.trim() && document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length === 0); return valid ? token : undefined; };
+      const read = () => { valid = Boolean(valid && input && document.querySelector(${this.layoutLiteral("input", '[data-testid="chat_input_input"]')}) === input && location.pathname.replace(/\\/+$/, '') === '/chat' && !input.innerText.trim() && document.querySelectorAll('[data-testid="send_message"],[data-testid="receive_message"]').length === 0); return valid ? token : undefined; };
       const events = ['pointerdown', 'keydown', 'input'];
       const navigation = ['popstate', 'hashchange', 'pagehide'];
       const dispose = () => { valid = false; observer.disconnect(); for (const event of events) document.removeEventListener(event, dispose, true); for (const event of navigation) window.removeEventListener?.(event, dispose, true); };
