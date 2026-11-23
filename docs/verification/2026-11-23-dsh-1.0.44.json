@@ -1,0 +1,93 @@
+{
+  "date": "2026-11-23",
+  "timezone": "Asia/Shanghai",
+  "sourceCommit": "cfb4745abdd419ffb52ea30bba607322632e171d",
+  "fixCommit": "979bc3d43708f4e1e4db1a194a1517a1bf93397d",
+  "package": "agent-bridge-dsh",
+  "previousPublishedVersion": "1.0.42",
+  "version": "1.0.44",
+  "candidateOnlyVersion": "1.0.43",
+  "features": [
+    "CDP 命令超时后丢弃失效连接，避免开放状态被误判为健康",
+    "提交前只读探测并在失效时恢复连接",
+    "CDP 页面读取已断开时立即退出",
+    "提取当前轮次桌面原生错误并保留错误码",
+    "已提交任务超时不会自动重放"
+  ],
+  "packageDiffFromPublished1.0.42": {
+    "previousFileCount": 22,
+    "publishedFileCount": 22,
+    "changedFiles": [
+      "dist/src-ts/plugins/dsh/cdp-client.js",
+      "dist/src-ts/plugins/dsh/index.js",
+      "package.json",
+      "plugin.json"
+    ],
+    "addedFiles": [],
+    "removedFiles": [],
+    "dependenciesChanged": false,
+    "schemaChanged": false
+  },
+  "tests": {
+    "dshSpecialized": { "total": 106, "passed": 106, "failed": 0, "skipped": 0 },
+    "full": {
+      "command": "npm test -- --test-concurrency=4",
+      "source": "cfb4745 的干净 detached worktree",
+      "total": 2394,
+      "passed": 2369,
+      "failed": 0,
+      "skipped": 25,
+      "skipReason": "24 项 Windows 专属环境测试，1 项受当前 TMPDIR 限制的跨文件系统测试"
+    },
+    "buildPackages": true,
+    "pluginPublishPrecheck": true,
+    "packDryRun": true,
+    "isolatedInstallLoad": true,
+    "registryInstalledSpecialized": { "suite": "DSH CDP + DSH history", "total": 52, "passed": 52, "failed": 0 },
+    "diffCheck": true
+  },
+  "candidate": {
+    "filename": "agent-bridge-dsh-1.0.44.tgz",
+    "bytes": 46769,
+    "fileCount": 22,
+    "sha1": "9cc1c6712e5bb6486a3d8660036ada79e796457a",
+    "integrity": "sha512-Rq5h49BZjFbtmkNuE2wjKsPiPIjIwXQ3yICOnz5wFTtQaduaqkeJbWab3clJBS/C6aAaLH3LbTg3s+Y8iPUyUQ=="
+  },
+  "realDesktop": {
+    "host": "molian@192.168.31.246",
+    "pluginVersion": "1.0.44",
+    "pluginStatus": "ready",
+    "desktopVersion": "0.2.1-rc.3",
+    "desktopMainPidBeforeAfter": 1956,
+    "desktopMainCreationTimeBeforeAfter": 1794624044599,
+    "desktopUpgraded": false,
+    "request": "DSH_1044_20261123_1651_C8D2",
+    "response": "DSH_1044_20261123_1651_C8D2;42",
+    "httpStatus": 200,
+    "elapsedSeconds": 14.0265503,
+    "exactReply": true,
+    "runtimeFileCount": 22,
+    "runtimeMatchesCandidate": true
+  },
+  "npmRegistry": {
+    "published": true,
+    "latest": "1.0.44",
+    "version": "1.0.44",
+    "integrityMatches": true,
+    "tarballMatchesCandidateByteForByte": true,
+    "isolatedInstall": true,
+    "entryManifestSchemaLoad": true,
+    "registryFilesMatchHost": true
+  },
+  "formalTag": {
+    "name": "agent-bridge-dsh@1.0.44",
+    "sourceCommit": "cfb4745abdd419ffb52ea30bba607322632e171d"
+  },
+  "aunScreenshotDiagnosis": {
+    "version": "1.0.78",
+    "finalStatus": "ready",
+    "cause": "自动升级在等待旧 WorkBuddy 任务结束",
+    "uiMessage": "非 ready 状态被统一提示请先启动插件，未明确展示升级等待"
+  },
+  "aunPeerClosure": "未作为本轮通过项；此轮真机验收经本机插件 HTTP 入口调用真实桌面"
+}
