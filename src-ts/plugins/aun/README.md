@@ -21,7 +21,7 @@ mab aun thread check-index --self agent.agentid.cn
 
 `mab aun thread --help` 列出 `peers/list/show/history/create/rename/label/status/delete/summary/check-index/rebuild-index`。多身份必须明确 `--self`。Owner 可在当前加密私聊直接发送 `/thread …`、字面文本 `ec thread …` 或 `mab aun thread …`，此时 `current` 指当前话题；宿主终端没有可信的当前话题，必须明确目标。这些入口不依赖 EvolCore 可执行程序。
 
-关联 `codex-tunnel` 后，已确认 Owner 可在对应原生话题发送 `/history` 或 `/resume`，只读显示该 Codex 线程最近 20 条用户和助理文字；支持 `/history 10` 及回复给出的更早页游标。此入口也支持由 AUN 新建并已保存原生线程映射的话题。命令不会调用模型或打开新终端；读取及每片加密回传前校验 Owner、线程映射和插件关联。其他 Peer 无权读取 Owner 的原生线程历史；普通 `/thread history` 仍只读取桥接层保存的消息。
+关联 `codex-tunnel` 后，已确认 Owner 可在对应原生话题发送 `/hs`、`/history` 或 `/resume`，只读显示该 Codex 线程最近 20 条用户和助理文字；支持 `/hs 10` 及回复给出的更早页游标。此入口也支持由 AUN 新建并已保存原生线程映射的话题。命令不会调用模型或打开新终端；读取及每片加密回传前校验 Owner、线程映射和插件关联。其他 Peer 无权读取 Owner 的原生线程历史；普通 `/thread history` 仍只读取桥接层保存的消息。
 
 CLI 删除忙时返回 `TOPIC_BUSY`；Menu 删除退役旧执行代次，隔离旧排队及迟到输出。后续合法消息建立新上下文，旧摘要和通信记录仍保留。取消信号和输出隔离已测试，不能据此认定每种桌面后端都已停止底层计算。
 

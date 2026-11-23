@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78-test.20261123.6", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.78-test.20261123.7", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3144,7 +3144,7 @@ export class AunPlugin implements Plugin {
 
   private async onCodexHistory(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<boolean> {
     const text = message.text.trim();
-    if (agentPlugin !== "codex-tunnel" || !/^\/(?:history|resume)(?:\s|$)/i.test(text)) return false;
+    if (agentPlugin !== "codex-tunnel" || !/^\/(?:hs|history|resume)(?:\s|$)/i.test(text)) return false;
     // 普通聊天的加密开关不影响命令接收，仍以 SDK 信封、共识 Owner 和当前话题验证身份，正文只加密回传。
     if (!this.directThreadRoute(raw, aid, message.peerId)) return true;
     const context = this.context, threads = this.threads, nativeTopics = this.nativeTopics;
@@ -3154,9 +3154,9 @@ export class AunPlugin implements Plugin {
     let stage = "检查历史命令";
     try {
       if (message.attachments?.length || message.attachmentError) throw new AunThreadError("INVALID_ARGS", "历史命令只接收文字，不接受附件");
-      const args = /^\/(?:history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
+      const args = /^\/(?:hs|history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
       const limit = args?.[1] === undefined ? 20 : Number(args[1]);
-      if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/history [1–100] [更早页游标]；/resume 为同义命令");
+      if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/hs [1–100] [更早页游标]；/history、/resume 为同义命令");
       if (args[2] !== undefined && !/^(?:codex-recent:[a-f0-9]{64}:\d+|codex-page:[A-Za-z0-9_-]+)$/.test(args[2])) throw new AunThreadError("INVALID_ARGS", "Codex 历史游标无效；请使用本话题 /history 返回的更早页游标");
       if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 原生历史仅允许已确认 Owner 读取");
       const topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
@@ -3224,7 +3224,7 @@ export class AunPlugin implements Plugin {
     }
     if (!result.complete || result.nextCursor) {
       const detail = result.nextCursor
-        ? agent === "Codex" ? `还有更早的历史记录。读取命令：/history 20 ${result.nextCursor}` : `历史仍有后续内容。下一页命令：/cc history 20 ${result.nextCursor}`
+        ? agent === "Codex" ? `还有更早的历史记录。读取命令：/hs 20 ${result.nextCursor}` : `历史仍有后续内容。下一页命令：/cc history 20 ${result.nextCursor}`
         : `历史读取不完整：${result.missingReasons.join("；")}`;
       await guard();
       await this.sendText(aid, peer, detail, topic.threadId, true, "markdown", topic, guard);

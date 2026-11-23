@@ -11,7 +11,7 @@ import { openCodexTerminal } from "./terminal";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261123.4", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261123.5", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -167,7 +167,11 @@ export class CodexTunnelPlugin implements Plugin {
     return `${thread.title || thread.id}${thread.cwd ? `（${thread.cwd}）` : ""}`;
   }
   private async threadPage(limit: number, cursor?: string) {
-    const threads = (await this.client!.loadedThreads()).sort((a, b) => a.id.localeCompare(b.id));
+    const activity = (thread: { updatedAt?: string }) => {
+      const time = Date.parse(thread.updatedAt ?? "");
+      return Number.isFinite(time) && time >= 0 ? time : 0;
+    };
+    const threads = (await this.client!.loadedThreads()).sort((a, b) => activity(b) - activity(a) || a.id.localeCompare(b.id));
     const hash = createHash("sha256").update(JSON.stringify(threads.map(thread => thread.id))).digest("hex");
     const match = cursor?.match(/^codex-list:([a-f0-9]{64}):(\d+)$/), offset = match ? Number(match[2]) : 0;
     if (cursor !== undefined && (!match || match[1] !== hash || !Number.isSafeInteger(offset) || offset >= threads.length)) throw new Error("Codex 已加载目录变化或游标无效，请重新读取");

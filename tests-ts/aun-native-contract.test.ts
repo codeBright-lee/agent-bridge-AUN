@@ -184,7 +184,7 @@ test("Codex 历史命令只读当前话题，默认最近 20 条且 resume 可�
     const first = f.sent.filter(item => item.payload?.thread_id === topic && item.payload?.type === "text");
     assert.ok(first.some(item => item.payload.text.includes("用户输入") && item.payload.text.includes("电脑端输入内容")));
     assert.ok(first.some(item => item.payload.text.includes("Codex 回答") && item.payload.text.includes("历史记录")));
-    assert.ok(first.some(item => item.payload.text.includes(`/history 20 ${cursor}`)));
+    assert.ok(first.some(item => item.payload.text.includes(`/hs 20 ${cursor}`)));
     assert.ok(first.every(item => item.encrypt === true));
     await f.raw({ type: "text", text: `/resume 2 ${cursor}`, thread_id: topic });
     assert.deepEqual(f.abilityCalls.at(-1)?.params, { sessionId: "native-a", limit: 2, cursor });
@@ -209,13 +209,31 @@ test("未加密的 Owner 历史命令也读取精确话题，正文只加密回�
   } finally { await f.close(); }
 });
 
+test("hs 简写沿用历史分页和身份校验，不进入模型", async () => {
+  const cursor = "codex-page:YWJj";
+  const f = await fixture({ pluginId: "codex-tunnel", readResult: { complete: false, nextCursor: cursor } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/hs", thread_id: topic }, { encrypted: false });
+    assert.deepEqual(f.abilityCalls.map(call => call.params), [{ sessionId: "native-a", limit: 20 }]);
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes(`/hs 20 ${cursor}`)));
+    await f.raw({ type: "text", text: `/HS 2 ${cursor}`, thread_id: topic });
+    assert.deepEqual(f.abilityCalls.at(-1)?.params, { sessionId: "native-a", limit: 2, cursor });
+    await f.raw({ type: "text", text: "/hs 0", thread_id: topic });
+    await f.raw({ type: "text", text: "/hs", thread_id: topic }, { from: other });
+    assert.equal(f.abilityCalls.length, 2);
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
 test("Codex 分页遇到无文字的小页仍返回更早页命令", async () => {
   const cursor = "codex-page:YWJj";
   const f = await fixture({ pluginId: "codex-tunnel", readResult: { turns: [], complete: false, nextCursor: cursor } });
   try {
     const topic = (await f.options(await f.token())).data[0].value;
     await f.raw({ type: "text", text: "/history", thread_id: topic });
-    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes(`/history 20 ${cursor}`)));
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes(`/hs 20 ${cursor}`)));
   } finally { await f.close(); }
 });
 

@@ -140,6 +140,34 @@ test("多线程话题目录只读列出全部加载线程，选择后只向精�
   await assert.rejects(ability("agent/task/run").handler({ task: "不能串线" }, { ...invocation, callerAid: "other.agentid.cn" }), /已绑定其他 AUN 会话/);
 });
 
+test("话题目录按活动时间倒序分页，时间缺失置后且活动变化使旧游标失效", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-topics-order-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const threads = [
+    { id: "a-old", updatedAt: "2026-11-22T01:00:00Z" },
+    { id: "b-invalid", updatedAt: "无效时间" },
+    { id: "z-new", updatedAt: "2026-11-23T01:00:00Z" },
+    { id: "c-missing" },
+    { id: "y-new", updatedAt: "2026-11-23T01:00:00Z" },
+  ];
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => threads);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const recent = plugin.abilities.find(item => item.definition.path === "agent/task/recent")!;
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/task/recent", signal: new AbortController().signal };
+  const first = await recent.handler({ limit: 2 }, invocation) as any;
+  assert.deepEqual(first.sessions.map((item: any) => item.id), ["y-new", "z-new"]);
+  const next = await recent.handler({ limit: 3, cursor: first.nextCursor }, invocation) as any;
+  assert.deepEqual(next.sessions.map((item: any) => item.id), ["a-old", "b-invalid", "c-missing"]);
+  threads.find(item => item.id === "a-old")!.updatedAt = "2026-11-24T01:00:00Z";
+  await assert.rejects(recent.handler({ limit: 2, cursor: first.nextCursor }, invocation), /目录变化|游标/);
+  assert.equal(((await recent.handler({ limit: 1 }, invocation)) as any).sessions[0].id, "a-old");
+});
+
 test("Codex 历史从最近消息向前分页，过滤工具并拒绝失效游标", async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-history-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
