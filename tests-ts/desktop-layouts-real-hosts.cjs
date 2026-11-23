@@ -45,6 +45,14 @@ async function main() {
       await client.connect();
       record.identity = await client.desktopIdentity();
       assert.ok(record.identity, '无法确认运行版本');
+      if (id === 'qwenwork' && process.platform === 'win32') {
+        const { findWindowsExecutable } = require(path.join(root, 'dist/src-ts/plugins/desktop-launch.js'));
+        const { readQwenInstalledVersion } = require(path.join(root, 'dist/src-ts/plugins/qwenwork/installed-version.js'));
+        const executable = await findWindowsExecutable('QwenWorkCN.exe');
+        assert.ok(executable, '未找到千问安装文件');
+        record.installedVersion = await readQwenInstalledVersion(executable);
+        assert.equal(record.installedVersion, record.identity.desktopVersion, '千问安装文件与运行页面的完整构建版本不一致');
+      }
       const controls = await client.captureLayout(AbortSignal.timeout(15000));
       if (!controls) {
         const candidate = builtinLayoutCandidates(record.identity)[0];

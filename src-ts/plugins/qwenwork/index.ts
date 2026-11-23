@@ -9,7 +9,8 @@ import type { ModelProviderRequest, PluginAbilityInvocation, PluginDeactivateOpt
 import { OpenAIAdapter } from "./openai-adapter";
 import { isQwenApiUnavailableReply, QwenCdpClient, type QwenClient } from "./cdp-client";
 import { resolveRuntimePort } from "../../plugin";
-import { findWindowsExecutable, readWindowsExecutableVersion, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { findWindowsExecutable, terminateOwnedProcess, terminateWindowsDesktop, type ManagedDesktopProcess } from "../desktop-launch";
+import { readQwenInstalledVersion } from "./installed-version";
 import { recoverDesktop, retainDesktop, type DesktopRuntime } from "../desktop-runtime";
 import { QwenworkSessionHistoryProvider } from "./session-history";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -32,7 +33,7 @@ export interface QwenworkManifest {
 
 export const qwenworkManifest: QwenworkManifest = {
   id: "qwenwork",
-  version: "1.0.41-test.20261120.1",
+  version: "1.0.41-test.20261120.2",
   displayName: "千问办公",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -196,7 +197,7 @@ export class QwenworkPlugin implements QwenworkPluginContract {
     let version = config.desktopVersion;
     if (process.platform === "win32" && !this.relayTarget) {
       const executable = await findWindowsExecutable("QwenWorkCN.exe", typeof config.executablePath === "string" ? config.executablePath : undefined);
-      if (executable) version = await readWindowsExecutableVersion(executable);
+      if (executable) version = await readQwenInstalledVersion(executable);
     }
     signal?.throwIfAborted();
     const installed = this.layoutIdentity(version, config);
