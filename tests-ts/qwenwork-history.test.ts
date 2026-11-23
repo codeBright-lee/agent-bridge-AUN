@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { QwenworkSessionHistoryProvider } from "../src-ts/plugins/qwenwork/session-history";
 import { QwenCdpClient } from "../src-ts/plugins/qwenwork/cdp-client";
 
@@ -11,6 +12,8 @@ const trpcError = (message: string) => ({ error: { json: { message, code: -32009
 
 function nativeHistoryClient(query: (path: string, input: Record<string, unknown>) => unknown) {
   const client = new QwenCdpClient();
+  const page = { globalThis: {} as Record<string, unknown> };
+  (client as any).evaluate = async (expression: string) => runInNewContext(expression, page);
   const calls: Array<{ path: string; input: Record<string, unknown> }> = [];
   (client as any).trpc = async (path: string, type: string, input: Record<string, unknown>) => {
     assert.equal(type, "query");
@@ -19,8 +22,42 @@ function nativeHistoryClient(query: (path: string, input: Record<string, unknown
     if (path === "auth.checkLocalIdentityScope") return trpcData({ valid: true });
     return query(path, input);
   };
-  return { client, calls };
+  return { client, calls, page };
 }
+
+test("千问原生共享启动模式不要求隔离身份 scope，目录和正文仍走原生接口", async () => {
+  const { client, calls, page } = nativeHistoryClient((path, input) => {
+    assert.equal(Object.hasOwn(input, "expectedScope"), false);
+    return trpcData(path === "chats.get" ? { id: input.id } : []);
+  });
+  page.globalThis.__localIdentityStartup = { version: 2, mode: "shared" };
+  assert.deepEqual(await client.queryHistory("chats.list", {}), []);
+  assert.deepEqual(await client.queryHistory("chats.get", { id: "共享任务" }), { id: "共享任务" });
+  assert.deepEqual(calls.map(call => call.path), ["chats.list", "chats.get"]);
+});
+
+test("千问共享模式查询期间切换或丢失启动上下文时丢弃结果，不改用另一身份重试", async () => {
+  for (const startup of [undefined, { version: 2, mode: "identity" }, { version: 3, mode: "shared" }]) {
+    const { client, calls, page } = nativeHistoryClient(() => {
+      page.globalThis.__localIdentityStartup = startup;
+      return trpcData([{ id: "不可返回的任务" }]);
+    });
+    page.globalThis.__localIdentityStartup = { version: 2, mode: "shared" };
+    await assert.rejects(client.queryHistory("chats.list", {}), /共享.*变化|启动.*变化/);
+    await assert.rejects(client.queryHistory("chats.list", {}), /共享.*变化|启动.*变化/);
+    assert.deepEqual(calls.map(call => call.path), ["chats.list"]);
+  }
+});
+
+test("千问未识别的启动模式不会因身份 unverified 降级为共享模式", async () => {
+  for (const startup of [undefined, { version: 2, mode: "identity" }, { version: 3, mode: "shared" }, { mode: "shared" }]) {
+    const { client, calls, page } = nativeHistoryClient(() => assert.fail("不能读取历史"));
+    page.globalThis.__localIdentityStartup = startup;
+    (client as any).trpc = async (path: string) => { calls.push({ path, input: {} }); return trpcData({ state: "unverified", scope: null, validUntil: null }); };
+    await assert.rejects(client.queryHistory("chats.list", {}), /身份.*不可用|身份.*过期/);
+    assert.deepEqual(calls.map(call => call.path), ["auth.getLocalIdentityStatus"]);
+  }
+});
 
 test("千问历史只读查询携带原生身份 scope，正文与目录均复核身份后返回", async () => {
   const { client, calls } = nativeHistoryClient((path, input) => {

@@ -114,6 +114,7 @@ export function parseQwenFinalFileDetails(value: string): Array<{ address: strin
 type Target = { type?: string; url?: string; webSocketDebuggerUrl?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 type LocalIdentityScope = { identityKey: string; identityVersion: number; activationId: string };
+type QwenIdentityMode = "shared" | "isolated";
 type TaskState = { url: string; editor: number; chatId: string | null; subChatId: string | null; messages: number; input: string; generating: boolean };
 
 export interface QwenCdpClientOptions {
@@ -162,6 +163,7 @@ export class QwenCdpClient implements QwenClient {
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
   private historyIdentityScope?: Promise<LocalIdentityScope>;
+  private historyIdentityMode?: Promise<QwenIdentityMode>;
   private readonly options: Required<Pick<QwenCdpClientOptions, "port" | "subChatId" | "chatId" | "workspace" | "timeoutMs">> & Pick<QwenCdpClientOptions, "fetchImpl" | "dataDir">;
 
   constructor(options: QwenCdpClientOptions = {}) {
@@ -201,9 +203,8 @@ export class QwenCdpClient implements QwenClient {
     const state = await this.evaluate(taskStateExpression) as TaskState;
     if (!state.chatId) {
       if (state.messages) throw new Error("千问已有消息但原生任务上下文缺失，不能确认任务身份");
-      const scope = await (this.historyIdentityScope ??= this.readHistoryIdentityScope());
-      const checked = this.historyResult(await this.trpc("auth.checkLocalIdentityScope", "query", { scope }), "auth.checkLocalIdentityScope") as { valid?: unknown } | undefined;
-      if (checked?.valid !== true) throw new Error("千问空白任务身份上下文已变化，未发送消息");
+      const scope = await this.taskIdentityScope();
+      await this.checkTaskIdentityScope(scope);
     } else {
       const chat = await this.queryHistory("chats.get", { id: state.chatId }) as { id?: unknown; subChats?: Array<{ id?: unknown; chatId?: unknown }> } | undefined;
       if (chat?.id !== state.chatId || !Array.isArray(chat.subChats)
@@ -360,6 +361,7 @@ export class QwenCdpClient implements QwenClient {
     const socket = this.socket;
     this.socket = undefined;
     this.historyIdentityScope = undefined;
+    this.historyIdentityMode = undefined;
     socket?.close();
     for (const pending of this.pending.values()) pending.reject(new Error("CDP 已关闭"));
     this.pending.clear();
@@ -827,11 +829,37 @@ export class QwenCdpClient implements QwenClient {
 
   /** 仅开放已核实的会话历史只读查询，不允许从历史 provider 调用 mutation。 */
   async queryHistory(path: "chats.list" | "chats.listArchived" | "chats.listDeleted" | "chats.get" | "chats.listBySubChat", input: Record<string, unknown>): Promise<unknown> {
-    const scope = await (this.historyIdentityScope ??= this.readHistoryIdentityScope());
-    const result = this.historyResult(await this.trpc(path, "query", { ...input, expectedScope: scope }), path);
-    const checked = this.historyResult(await this.trpc("auth.checkLocalIdentityScope", "query", { scope }), "auth.checkLocalIdentityScope") as { valid?: unknown } | undefined;
-    if (checked?.valid !== true) throw new Error("千问历史查询后身份校验失败，未返回任务内容");
+    const scope = await this.taskIdentityScope();
+    const result = this.historyResult(await this.trpc(path, "query", { ...input, ...(scope ? { expectedScope: scope } : {}) }), path);
+    await this.checkTaskIdentityScope(scope);
     return result;
+  }
+
+  private async taskIdentityScope(): Promise<LocalIdentityScope | undefined> {
+    const mode = await (this.historyIdentityMode ??= this.readHistoryIdentityMode());
+    if (await this.readHistoryIdentityMode() !== mode) throw new Error("千问原生身份启动模式已变化，未读取任务内容");
+    return mode === "isolated" ? (this.historyIdentityScope ??= this.readHistoryIdentityScope()) : undefined;
+  }
+
+  private async checkTaskIdentityScope(scope: LocalIdentityScope | undefined): Promise<void> {
+    if (await this.readHistoryIdentityMode() !== (scope ? "isolated" : "shared")) throw new Error("千问原生身份启动模式已变化，未返回任务内容");
+    if (scope) {
+      const checked = this.historyResult(await this.trpc("auth.checkLocalIdentityScope", "query", { scope }), "auth.checkLocalIdentityScope") as { valid?: unknown } | undefined;
+      if (checked?.valid !== true) throw new Error("千问任务身份上下文已变化，未返回任务内容或发送消息");
+    }
+  }
+
+  /**
+   * 新版千问在 shared 模式下明确关闭本地身份隔离，原生接口不接受 expectedScope。
+   * 未明确暴露 shared 标记时按隔离模式处理，避免把身份状态误降级为共享模式。
+   */
+  private async readHistoryIdentityMode(): Promise<QwenIdentityMode> {
+    const mode = await this.evaluate(`(() => {
+      const startup = globalThis.__localIdentityStartup;
+      return startup && startup.version === 2 && startup.mode === "shared" ? "shared" : "isolated";
+    })()`);
+    if (mode !== "shared" && mode !== "isolated") throw new Error("千问原生身份启动模式无效，未读取任务内容");
+    return mode;
   }
 
   private async readHistoryIdentityScope(): Promise<LocalIdentityScope> {
