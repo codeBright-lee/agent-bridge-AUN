@@ -4,8 +4,11 @@ import type { Plugin, PluginAbility, PluginContext, PluginHealth } from "../../p
 import type { PluginManifest } from "../../plugin-manifest";
 import type { SessionHistoryProvider } from "../../session-history";
 import { randomUUID } from "node:crypto";
-import { ClaudeRunningSessionBridge, type ClaudeProcessPort } from "./running-sessions";
+import { realpath } from "node:fs/promises";
+import { basename, isAbsolute } from "node:path";
+import { ClaudeRunningSessionBridge, type ClaudeInteractiveSession, type ClaudeProcessPort } from "./running-sessions";
 import { ClaudeSessionReader, type ClaudeSdkLoader } from "./session-reader";
+import { ClaudeNewSessionStore, launchClaudeTerminal, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "./new-sessions";
 
 export const manifest: PluginManifest = {
   id: "cc-tunnel", version: "1.0.2", displayName: "Claude Code 通道", type: "agent",
@@ -42,10 +45,25 @@ export class CcTunnelPlugin implements Plugin {
         const args = input(value, ["limit"]);
         this.assertAllowedPeer(context.callerAid);
         context.signal.throwIfAborted();
-        const result = await this.requireReader().listSessions({ limit: positive(args.limit, 20, 50) });
+        const limit = positive(args.limit, 20, 50);
+        const result = await this.requireReader().listSessions({ limit: 50 });
+        const active = await this.requireProcessPort().listActive();
         context.signal.throwIfAborted();
-        const { supported: _supported, ...page } = result;
-        return { ...page, scope: this.requireReader().scope };
+        const counts = new Map<string, number>();
+        for (const session of active) counts.set(session.sessionId, (counts.get(session.sessionId) ?? 0) + 1);
+        const ambiguous = new Set([...counts].filter(([, count]) => count > 1).map(([id]) => id));
+        const historical = new Map(result.sessions.filter(session => !ambiguous.has(session.id)).map(session => [session.id, session]));
+        const running = active.filter(session => !ambiguous.has(session.sessionId)).map(session => {
+          const prior = historical.get(session.sessionId);
+          return prior ?? { id: session.sessionId, title: this.activeSessionTitle(session) };
+        });
+        const runningIds = new Set(running.map(session => session.id));
+        const sessions = [...running, ...historical.values()].filter((session, index) => index < running.length || !runningIds.has(session.id));
+        const missingReasons = [...result.missingReasons];
+        if (ambiguous.size) missingReasons.push("部分 Claude 会话对应多个活动进程，已从话题目录排除，未猜测终端");
+        if (sessions.length > limit) missingReasons.push("Claude 会话目录仍有未展示条目");
+        return { sessions: sessions.slice(0, limit), scope: this.requireReader().scope,
+          complete: result.complete && ambiguous.size === 0 && sessions.length <= limit, missingReasons, readAt: result.readAt };
       },
     },
     {
@@ -55,7 +73,9 @@ export class CcTunnelPlugin implements Plugin {
         this.assertAllowedPeer(context.callerAid);
         if (typeof args.sessionId !== "string" || !args.sessionId.trim() || /[\u0000-\u001f\u007f]/.test(args.sessionId)) throw new Error("Claude 会话 ID 无效");
         context.signal.throwIfAborted();
-        const result = await this.requireReader().readSession({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) });
+        const active = await this.historyActiveSession(args.sessionId);
+        const result = await this.requireReader().readSession({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) }, active && { ...active, title: this.activeSessionTitle(active) });
+        if (active) await this.requireProcessPort().assertCurrent(active);
         context.signal.throwIfAborted();
         const { supported: _supported, ...page } = result;
         return { ...page, scope: this.requireReader().scope };
@@ -68,7 +88,9 @@ export class CcTunnelPlugin implements Plugin {
         this.assertAllowedPeer(context.callerAid);
         if (typeof args.sessionId !== "string" || !args.sessionId.trim() || /[\u0000-\u001f\u007f]/.test(args.sessionId)) throw new Error("Claude 会话 ID 无效");
         context.signal.throwIfAborted();
-        const result = await this.requireReader().readChanges({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) });
+        const active = await this.historyActiveSession(args.sessionId);
+        const result = await this.requireReader().readChanges({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) }, active && { ...active, title: this.activeSessionTitle(active) });
+        if (active) await this.requireProcessPort().assertCurrent(active);
         context.signal.throwIfAborted();
         return { ...result, scope: this.requireReader().scope };
       },
@@ -104,6 +126,7 @@ export class CcTunnelPlugin implements Plugin {
 
   private reader?: ClaudeSessionReader;
   private processPort?: ClaudeProcessPort;
+  private newSessions?: ClaudeNewSessionStore;
   private readonly allowedPeers = new Set<string>();
   private readonly selectedSessions = new Map<string, Awaited<ReturnType<ClaudeProcessPort["select"]>>>();
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -111,16 +134,19 @@ export class CcTunnelPlugin implements Plugin {
   private replyTimeoutMs = DEFAULT_REPLY_TIMEOUT_MS;
   private pollIntervalMs = 500;
   private lifecycle = new AbortController();
-  constructor(private readonly loadSdk?: ClaudeSdkLoader, private readonly createProcessPort?: (reader: ClaudeSessionReader) => ClaudeProcessPort) {}
+  constructor(private readonly loadSdk?: ClaudeSdkLoader, private readonly createProcessPort?: (reader: ClaudeSessionReader) => ClaudeProcessPort,
+    private readonly launchTerminal: ClaudeTerminalLauncher = launchClaudeTerminal) {}
   get sessionHistory(): SessionHistoryProvider {
     return this.requireReader();
   }
 
   async activate(context: PluginContext): Promise<void> {
     this.lifecycle.abort(new Error("Claude 通道正在重新加载"));
+    await this.newSessions?.close();
     this.lifecycle = new AbortController();
     this.reader = undefined;
     this.processPort = undefined;
+    this.newSessions = undefined;
     this.allowedPeers.clear();
     this.selectedSessions.clear();
     this.failure = undefined;
@@ -138,6 +164,23 @@ export class CcTunnelPlugin implements Plugin {
       this.reader = await ClaudeSessionReader.create(context.config, this.loadSdk);
       this.processPort = this.createProcessPort?.(this.reader)
         ?? new ClaudeRunningSessionBridge(this.reader.configRoot, this.reader.projects);
+      const configuredProject = context.config.newSessionProject;
+      let newSessionProject: string | undefined;
+      if (configuredProject !== undefined) {
+        if (typeof configuredProject !== "string" || !isAbsolute(configuredProject) || /[\u0000-\u001f\u007f]/.test(configuredProject)) throw new Error("newSessionProject 必须是项目白名单中的绝对路径");
+        newSessionProject = await realpath(configuredProject);
+        if (!this.reader.projects.includes(newSessionProject)) throw new Error("newSessionProject 不在 Claude 项目白名单中");
+      } else if (this.reader.projects.length === 1) newSessionProject = this.reader.projects[0];
+      const startupTimeoutMs = positive(context.config.terminalStartupTimeoutMs, 60_000, 300_000);
+      if (startupTimeoutMs < 1000) throw new Error("terminalStartupTimeoutMs 必须为 1,000 至 300,000 毫秒");
+      const reader = this.reader;
+      this.newSessions = await ClaudeNewSessionStore.open(context.dataDir, this.processPort, async (request, signal) => {
+        signal.throwIfAborted();
+        const project = await realpath(request.project);
+        if (project !== request.project || !reader.projects.includes(project)) throw new Error("新建 Claude 终端前项目白名单已变化，未启动终端");
+        signal.throwIfAborted();
+        await this.launchTerminal(request, signal);
+      }, newSessionProject, startupTimeoutMs, this.pollIntervalMs);
     }
     catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
@@ -147,6 +190,8 @@ export class CcTunnelPlugin implements Plugin {
 
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.lifecycle.abort(new Error("Claude 通道已停止"));
+    await this.newSessions?.close();
+    this.newSessions = undefined;
     this.reader = undefined; this.processPort = undefined; this.selectedSessions.clear();
   }
   async health(): Promise<PluginHealth> {
@@ -158,9 +203,18 @@ export class CcTunnelPlugin implements Plugin {
     const header = request.task.match(peerHeader);
     if (!header || !aidPattern.test(header[1])) throw new Error("AUN 调用者身份缺失，拒绝向 Claude 会话投递");
     this.assertAllowedPeer(header[1]);
-    const text = request.task.slice(header[0].length);
+    const body = request.task.slice(header[0].length);
+    const route = parseClaudeTopicRoute(body, header[1], this.requireReader().scope);
+    const text = route?.text ?? body;
     if (!text.trim() || text.length > 20_000) throw new Error("Claude 输入必须为 1 至 20,000 个字符的非空文本");
-    const session = await this.requireProcessPort().select(request.newSession || !sessionIdPattern.test(request.sessionId ?? "") ? undefined : request.sessionId);
+    const signal = AbortSignal.any([this.lifecycle.signal, ...(request.signal ? [request.signal] : [])]);
+    const store = this.newSessions;
+    const newTopic = route?.threadId && store && (request.newSession || store.has(route.sourceKey));
+    const session = newTopic
+      ? await store.selectOrCreate(route!.sourceKey, signal)
+      : await this.requireProcessPort().select(request.newSession || !sessionIdPattern.test(request.sessionId ?? "") ? undefined : request.sessionId);
+    if (newTopic && !request.newSession && request.sessionId && request.sessionId !== session.sessionId) throw new Error("AUN 话题与已创建的 Claude 终端不匹配，未投递本次消息");
+    signal.throwIfAborted();
     const response = await this.runTurn(session, text, header[1], request.signal, request.timeoutMs);
     return { ...response, sessionId: session.sessionId };
   }
@@ -205,6 +259,13 @@ export class CcTunnelPlugin implements Plugin {
   private selectionKey(providerAid: string, callerAid?: string): string {
     if (!callerAid) throw new Error("缺少 AUN 调用者 AID");
     return JSON.stringify([providerAid, callerAid.toLowerCase()]);
+  }
+  private activeSessionTitle(session: ClaudeInteractiveSession): string { return `Claude 终端 ${basename(session.cwd)} · ${session.sessionId.slice(0, 8)}`; }
+  private async historyActiveSession(sessionId: string): Promise<ClaudeInteractiveSession | undefined> {
+    const port = this.requireProcessPort();
+    const matches = (await port.listActive()).filter(session => session.sessionId === sessionId);
+    if (matches.length > 1) throw new Error("Claude 会话对应多个活动进程，拒绝猜测历史读取目标");
+    return matches.length ? port.assertCurrent(matches[0]) : undefined;
   }
   private assertAllowedPeer(callerAid?: string): asserts callerAid is string {
     if (!callerAid || !aidPattern.test(callerAid) || !this.allowedPeers.has(callerAid.toLowerCase())) throw new Error("该 AUN 对端不在 Claude 通道的 allowedPeers 白名单中");

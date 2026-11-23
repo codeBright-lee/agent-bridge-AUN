@@ -32,6 +32,7 @@ export interface ClaudeSessionChangesPage {
   readAt: string;
 }
 export type ClaudeSdkLoader = () => Promise<ClaudeSdk>;
+export interface ClaudeActiveSession { sessionId: string; cwd: string; title: string; }
 
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<ClaudeSdk>;
 const requireFromPlugin = createRequire(__filename);
@@ -137,14 +138,13 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     return { supported: true, sessions: page, ...(nextCursor ? { nextCursor } : {}), complete: reasons.length === 0, missingReasons: reasons, readAt: new Date().toISOString() };
   }
 
-  async readSession(query: SessionHistoryReadQuery): Promise<SessionHistoryReadPage> {
+  async readSession(query: SessionHistoryReadQuery, active?: ClaudeActiveSession): Promise<SessionHistoryReadPage> {
     const limit = validLimit(query.limit, MAX_PAGE);
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.sessionId)) throw new Error("Claude 会话 ID 格式无效");
     const cursor = decodeCursor(query.cursor, "read", this.scope, query.sessionId);
     const discovered = await this.discover();
-    const matches = discovered.sessions.filter(session => session.id === query.sessionId);
-    if (matches.length !== 1) throw new Error(matches.length ? "Claude 会话在多个白名单项目中重复，拒绝猜测项目" : "Claude 会话不存在于当前项目白名单");
-    const project = matches[0].project;
+    const target = await this.exactSession(discovered.sessions, query.sessionId, active);
+    const project = target.project;
     const sdk = await this.loadSdk();
     const messages = await sdk.getSessionMessages(query.sessionId, { dir: project });
     const transcript = projectClaudeTranscript(messages);
@@ -156,7 +156,7 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     const nextCursor = nextOffset < transcript.turns.length ? encodeCursor({ kind: "read", scope: this.scope, revision: transcript.revision, sessionId: query.sessionId, offset: nextOffset }) : undefined;
     const missingReasons = [...new Set([...discovered.missingReasons, ...transcript.missingReasons])];
     if (nextCursor) missingReasons.push("会话历史仍有后续分页");
-    const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
+    const session: SessionHistorySession = { id: target.id, title: target.title, ...(target.updatedAt ? { updatedAt: target.updatedAt } : {}) };
     return { supported: true, session, turns, ...(nextCursor ? { nextCursor } : {}), complete: missingReasons.length === 0, missingReasons, readAt: new Date().toISOString() };
   }
 
@@ -200,18 +200,17 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     return { status: "pending", anchor };
   }
 
-  async readChanges(query: { sessionId: string; cursor?: string; limit: number }): Promise<ClaudeSessionChangesPage> {
+  async readChanges(query: { sessionId: string; cursor?: string; limit: number }, active?: ClaudeActiveSession): Promise<ClaudeSessionChangesPage> {
     const limit = validLimit(query.limit, MAX_PAGE);
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.sessionId)) throw new Error("Claude 会话 ID 格式无效");
     const cursor = query.cursor === undefined ? undefined : decodeChangesCursor(query.cursor, this.scope, query.sessionId);
     const discovered = await this.discover();
-    const matches = discovered.sessions.filter(session => session.id === query.sessionId);
-    if (matches.length !== 1) throw new Error(matches.length ? "Claude 会话在多个白名单项目中重复，拒绝猜测项目" : "Claude 会话不存在于当前项目白名单");
+    const target = await this.exactSession(discovered.sessions, query.sessionId, active);
     const sdk = await this.loadSdk();
-    const transcript = projectClaudeTranscript(await sdk.getSessionMessages(query.sessionId, { dir: matches[0].project }));
+    const transcript = projectClaudeTranscript(await sdk.getSessionMessages(query.sessionId, { dir: target.project }));
     const changes = transcript.changes;
     const missingReasons = [...new Set([...discovered.missingReasons, ...transcript.missingReasons])];
-    const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
+    const session: SessionHistorySession = { id: target.id, title: target.title, ...(target.updatedAt ? { updatedAt: target.updatedAt } : {}) };
     if (!cursor) {
       const messageIds = [...new Set(changes.map(change => change.sourceId))];
       const selectedIds = new Set(messageIds.slice(-limit));
@@ -241,6 +240,18 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     const nextCursor = encodeChangesCursor({ kind: "changes", scope: this.scope, sessionId: query.sessionId, anchor: nextAnchor, fingerprint: changesFingerprint(changes.slice(0, nextIndex + 1)) });
     return { session, changes: page, cursor: nextCursor, hasMore: pending.length > page.length, resetRequired: false, truncatedBefore: false,
       complete: missingReasons.length === 0 && pending.length <= page.length, missingReasons, readAt: new Date().toISOString() };
+  }
+
+  private async exactSession(sessions: Array<SessionHistorySession & { project: string }>, sessionId: string,
+    active?: ClaudeActiveSession): Promise<SessionHistorySession & { project: string }> {
+    const matches = sessions.filter(session => session.id === sessionId);
+    if (matches.length > 1) throw new Error("Claude 会话在多个白名单项目中重复，拒绝猜测项目");
+    if (matches.length === 1) return matches[0];
+    // 新开的交互终端在首条用户消息前可能还没有 SDK 目录记录，调用方须先核验活动进程。
+    if (!active || active.sessionId !== sessionId || !isAbsolute(active.cwd)) throw new Error("Claude 会话不存在于当前项目白名单");
+    const project = await realpath(active.cwd);
+    if (!this.projects.includes(project)) throw new Error("Claude 活动会话项目不在白名单中");
+    return { id: sessionId, title: active.title, project };
   }
 
   private async discover(): Promise<{ sessions: Array<SessionHistorySession & { project: string }>; revision: string; missingReasons: string[] }> {

@@ -40,6 +40,21 @@
       "description": "可选；必须与后台进程的 CLAUDE_CONFIG_DIR 一致，留空时使用当前后台用户的默认目录。",
       "pattern": "^(?:[A-Za-z]:[\\\\/]|/)"
     },
+    "newSessionProject": {
+      "type": "string",
+      "minLength": 1,
+      "title": "新话题使用的项目",
+      "description": "必须属于项目白名单；单项目可留空，多项目时必须明确指定，新话题首条消息才会创建可见 Claude 交互终端。",
+      "pattern": "^(?:[A-Za-z]:[\\\\/]|/)"
+    },
+    "terminalStartupTimeoutMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 300000,
+      "default": 60000,
+      "title": "新终端就绪超时",
+      "description": "等待新 Claude 交互终端完成登录、信任检查并登记本机通信入口；超时或取消后，同话题重试只检查原窗口，不会重复开窗。"
+    },
     "replyTimeoutMs": {
       "type": "integer",
       "minimum": 1000,
