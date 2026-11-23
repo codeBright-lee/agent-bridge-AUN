@@ -1,6 +1,6 @@
 {
   "id": "cc-tunnel",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "agent",
   "displayName": "Claude Code 通道",
   "entry": "dist/src-ts/plugins/cc-tunnel/index.js",
