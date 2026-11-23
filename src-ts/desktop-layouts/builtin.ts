@@ -15,7 +15,9 @@ export function builtinLayoutCandidates(identity: LayoutIdentity): CachedLayoutC
       break;
     case "workbuddy": controls.push({ input: { attributes: { "data-slate-editor": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "发送" } } }); break;
     case "doubao": controls.push({ input: { attributes: { "data-testid": "chat_input_input" } }, "new-session": { attributes: { role: "button" }, ancestor: { attributes: { "data-testid": "create_conversation_button" } } } }); break;
-    case "dsh": controls.push({ input: { attributes: { "data-composer-input": "", contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } } }); break;
+    case "dsh":
+      for (const value of ["true", ""]) controls.push({ input: { attributes: { "data-composer-input": value, contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } } });
+      break;
     case "zcode": controls.push({ "zcode-workspace": { attributes: { "data-testid": "v4-pane-shell-workspace-main" } }, session: { attributes: { "data-testid": "v4-session-pane-workspace-main" } }, input: { attributes: { "data-testid": "v4-composer-input" } }, send: { attributes: { "data-testid": "v4-composer-send" } } }); break;
     case "chatgpt": controls.push({ input: { attributes: { "data-codex-composer": "true", contenteditable: "true" } }, send: { tag: "button", attributes: { "aria-label": "Send" } } }); break;
   }

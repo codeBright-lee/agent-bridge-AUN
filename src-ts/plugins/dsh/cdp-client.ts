@@ -129,10 +129,14 @@ export class DshCdpClient implements DshDesktopClient {
   async captureLayout(signal?: AbortSignal): Promise<LayoutProfile["controls"] | undefined> {
     const identity = await this.desktopIdentity();
     if (!identity) return;
-    const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
-      input: { attributes: { "data-composer-input": "", contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } },
-    } };
-    return (await this.probeLayout(profile, "chat", signal)).ok ? profile.controls : undefined;
+    // DSH 已发布页面中既有空属性，也有字符串 true；描述符按实际值精确匹配。
+    for (const value of ["true", ""]) {
+      const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "local.agentid.cn", identity, revision: 1, min_plugin_version: "0.0.0", controls: {
+        input: { attributes: { "data-composer-input": value, contenteditable: "true" } }, session: { attributes: { "data-conversation-content": "" } },
+      } };
+      if ((await this.probeLayout(profile, "chat", signal)).ok) return profile.controls;
+    }
+    return undefined;
   }
   private async prepareLayout(operation: LayoutOperation, signal?: AbortSignal): Promise<{ identity: LayoutIdentity; hash: string } | undefined> {
     if (!this.layouts || await this.layouts.enabled?.() === false) { this.layoutProfile = undefined; return; }

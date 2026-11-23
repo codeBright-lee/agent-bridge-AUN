@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DshCdpClient } from "../src-ts/plugins/dsh/cdp-client";
 import type { LayoutProfile } from "../src-ts/desktop-layouts/profile";
+import { runInNewContext } from "node:vm";
 
 const profile: LayoutProfile = { schema: "agent-bridge.desktop-layout.v1", publisher_aid: "lihui7.agentid.cn", revision: 1, min_plugin_version: "1.0.0",
   identity: { pluginId: "dsh", desktopVersion: "0.2.1-rc.3", platform: "win32", channel: "stable", language: "zh-CN" },
@@ -18,6 +19,24 @@ test("DSH 布局保留原生会话、草稿、附件和问题等待检查", asyn
     client.evaluate = async (expression: string) => { expressions.push(expression); return { matches: issue === "ambiguous" ? 2 : 1, visible: true, blocked: false }; };
     assert.equal((await client.probeLayout(profile, "chat")).ok, issue === "ok", issue);
     assert.ok(expressions.every(value => !/\.click\(|Input\.|dispatchEvent/.test(value)));
+  }
+});
+
+test("DSH 0.2.1 真机输入属性为 true 时采集正确描述，同时兼容旧空属性", async () => {
+  for (const attribute of ["true", ""]) {
+    const client = new DshCdpClient() as any;
+    client.connected = () => true;
+    client.desktopIdentity = async () => profile.identity;
+    client.state = async () => ({ sessionId: "session-1", editorText: "", busy: false, pendingAttachments: [] });
+    client.question = async () => undefined;
+    const element = { getClientRects: () => [1], closest: () => null };
+    client.evaluate = async (expression: string) => runInNewContext(expression, {
+      getComputedStyle: () => ({ visibility: "visible" }),
+      document: { querySelectorAll: (selector: string) => selector.includes('data-conversation-content') || selector.includes(`[data-composer-input="${attribute}"]`) ? [element] : [] },
+    });
+    const controls = await client.captureLayout();
+    assert.equal(controls.input.attributes["data-composer-input"], attribute);
+    assert.equal((await client.probeLayout({ ...profile, controls }, "chat")).ok, true);
   }
 });
 
