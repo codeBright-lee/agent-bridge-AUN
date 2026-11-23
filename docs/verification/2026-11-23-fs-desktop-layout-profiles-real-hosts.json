@@ -539,9 +539,120 @@
     "originalDaemonAlive": true,
     "desktopProcessesUnchanged": true
   },
+  "peerCommunication": {
+    "senderAid": "devproj.agentid.cn",
+    "senderHost": "192.168.31.239",
+    "senderHostEvidence": "本端 hostname -I 确认 .239；devproj 确认与本端同设备、同网络，使用自身托管 delegated sender",
+    "senderLimitations": "devproj 委托会话不能独立读取 IP 或其他话题历史；原文及执行阶段由接收端后台交叉核对",
+    "coordinationThread": "thread-1795403797544-9556-c8e1",
+    "allHostsPassed": false,
+    "publicLayoutVerificationRegistered": false,
+    "hosts": [
+      {
+        "host": "246",
+        "hostname": "DESKTOP-HANKUMD",
+        "providerAid": "qw246.agentid.cn",
+        "daemonVersion": "1.0.101",
+        "aunPluginVersion": "1.0.77",
+        "pluginVersion": "1.0.41-test.20261120.2",
+        "desktopVersion": "2.1.0-26111801",
+        "desktopMainPid": 9492,
+        "desktopMainPidStillPresent": true,
+        "desktopRestarted": false,
+        "pluginDeployment": {
+          "previousVersion": "1.0.40",
+          "method": "现有标准插件更新接口，候选包在隔离目录安装后热更新",
+          "sourceCommit": "a5e2f4cea4e9f3f2924394d85db50c8977dfbee4",
+          "integrity": "sha512-mI8wyP+jlMso/UQjlQiFk+zS7OgKlufrWsscLSCDaGieRkY6jmE35/2WzBRSQwUlJLncmdcewpnF4JDkiwAtWg==",
+          "status": "ready"
+        },
+        "threadId": "main:devproj.agentid.cn:qw246.agentid.cn",
+        "receiverThreadIdRepresentation": "后台日志以空字符串表示主话题",
+        "firstRound": {
+          "requestMessageId": "m-2101e2506992466ab27c9c46c1b97bb8",
+          "senderReportedAt": "2026-11-23T11:19:03+08:00",
+          "transportStatus": "accepted",
+          "aunStatus": "delivered",
+          "requestText": "[通信测试] 来自 devproj.agentid.cn 的测试消息。校验码：QW246-1123-A7D3。请计算 17 加 26，并只回复一行：QW246-1123-A7D3:43",
+          "agentStartedAt": "2026-11-23T03:19:05.393Z",
+          "replyText": "QW246-1123-A7D3:43",
+          "replySentAt": "2026-11-23T03:20:14.091Z",
+          "replyMessageId": null,
+          "receiverTaskCompleted": true,
+          "passed": true
+        },
+        "continuation": {
+          "requestMessageId": "m-3f265a761b89469dbf2e9189aaabfd44",
+          "senderReportedAt": "2026-11-23T11:28:07+08:00",
+          "transportStatus": "accepted",
+          "aunStatus": "delivered",
+          "requestText": "请把本话题首轮计算结果加 8，只回复 QW246-1123-A7D3:<新结果>",
+          "previousResultIncludedInRequest": false,
+          "agentStartedAt": "2026-11-23T03:28:09.550Z",
+          "replyText": "QW246-1123-A7D3:51",
+          "replySentAt": "2026-11-23T03:28:40.007Z",
+          "replyMessageId": null,
+          "taskCompletedAt": "2026-11-23T03:28:40.008Z",
+          "receiverTaskCompleted": true,
+          "passed": true
+        },
+        "limitations": [
+          "原始回复消息 ID 未取得；请求号、汇报号及日志 traceId 不能充当回复 ID",
+          "独立对端会话的致谢及收尾往返不计作上下文验证",
+          "仅验证实际运行构建，不证明公开 FS 布局下载或新安装构建可用"
+        ],
+        "passed": true
+      },
+      {
+        "host": "225",
+        "hostname": "DESKTOP-807RE41",
+        "providerAid": "qwenworkcn.agentid.cn",
+        "daemonVersion": "1.0.101",
+        "aunPluginVersion": "1.0.76",
+        "pluginVersion": "1.0.40",
+        "desktopVersion": "2.1.0-26111906",
+        "desktopMainPid": 25900,
+        "desktopMainPidStillPresent": true,
+        "desktopRestarted": false,
+        "pluginUpgraded": false,
+        "threadId": "main:devproj.agentid.cn:qwenworkcn.agentid.cn",
+        "firstRound": {
+          "requestMessageId": "m-433562ea5a9d45c3802a40317920fd68",
+          "senderReportedApproximateAt": "2026-11-23T11:26:19+08:00",
+          "transportStatus": "accepted",
+          "aunStatus": "delivered",
+          "requestText": "[通信测试] 校验码 QW225-1123-B8E4。请计算 19 加 24 并记住结果，只回复一行：QW225-1123-B8E4:43",
+          "agentStartedAt": "2026-11-23T03:26:21.878Z",
+          "errorAt": "2026-11-23T03:26:24.248Z",
+          "error": "千问页面 JS 异常：Error: 千问可见编辑器不唯一，不能确认任务身份",
+          "errorReplySentAt": "2026-11-23T03:26:24.311Z",
+          "senderReportedErrorText": "消息处理失败：千问页面 JS 异常：Error: 千问可见编辑器不唯一，不能确认任务身份",
+          "senderErrorReportMessageId": "m-b9b12431f7b94dca8a9ba8bb38da218a",
+          "replyMessageId": null,
+          "businessReplyText": null,
+          "passed": false
+        },
+        "continuation": {
+          "attempted": false,
+          "reason": "首轮只收到错误回包，停止续聊及重复发送"
+        },
+        "readOnlyEditorInspection": {
+          "capturedAt": "2026-11-23T03:28:41.739Z",
+          "installedSelectorMatches": 0,
+          "installedSelectorVisible": 0,
+          "candidateDefaultSelectorMatches": 0,
+          "candidateDefaultSelectorVisible": 0,
+          "allContenteditableMatches": 0,
+          "allContenteditableVisible": 0,
+          "conclusion": "当前主页面没有可供插件确认身份的编辑器；不能据不唯一文案推定存在多个编辑器"
+        },
+        "passed": false
+      }
+    ]
+  },
   "pending": [
     "发布身份连接及 FS 授权",
-    "真实 Peer 首轮及续聊",
+    ".225 千问正确业务回复及其他桌面真实 Peer 首轮与续聊",
     "公开不可变布局、ACL、匿名回读及只读拒写",
     "千问安装与运行版本一致",
     "WorkBuddy 控件及原生身份检查",
