@@ -45,7 +45,7 @@ import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, t
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
-import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext } from "./native-topics";
+import { AunNativeTopics, type NativeChangesResult, type NativeReadResult, type NativeTopicsContext, type NativeTaskResult } from "./native-topics";
 import { CcTunnelMirrorStore, ccMirrorKey, type CcMirrorEntry } from "./cc-tunnel-mirror";
 import { AUN_MESSAGE_USAGE, executeMessageCommand, parseMessageCommand } from "./message-cli";
 import { AUN_REMOTE_ABILITY_USAGE, AunRemoteAbilityService, parseRemoteAbilityCommand } from "./remote-ability-cli";
@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78-test.20261123.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.78-test.20261123.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2608,6 +2608,7 @@ export class AunPlugin implements Plugin {
       return;
     }
     let topic: ThreadRecord | undefined;
+    const topicAssociation = this.bindingTimes[aid] ?? "";
     let lease: import("./thread-runtime").ThreadLease | undefined;
     if (raw && this.threads && this.directThreadMessage(raw, aid, message.peerId)
       && (!message.threadId || isTopicId(message.threadId) || message.threadId.startsWith("main:"))) {
@@ -2643,7 +2644,10 @@ export class AunPlugin implements Plugin {
       const isPrivate = !raw?.group_id && !raw?.group_aid && raw?.chat_type !== "group" && !envelope?.group_id && !envelope?.group_aid && envelope?.chat_type !== "group" && aidPattern.test(message.peerId);
       const activeSourceKey = topic ? JSON.stringify([aid, message.peerId, topic.sessionId]) : sourceKey;
       if (isPrivate) this.activeRuntimeSources.add(activeSourceKey);
-      try { return await this.processMessage(message, aid, agentPlugin, inboundId, executionSignal, cancelPending, topic); }
+      try {
+        if (topic && executionSignal && await this.processCreatedThreadMessage(message, aid, agentPlugin, topicAssociation, topic, executionSignal)) return;
+        return await this.processMessage(message, aid, agentPlugin, inboundId, executionSignal, cancelPending, topic);
+      }
       finally { if (isPrivate) this.activeRuntimeSources.delete(activeSourceKey); }
     });
     this.pendingMessages.set(sourceKey, current);
@@ -2765,6 +2769,86 @@ export class AunPlugin implements Plugin {
     } catch { return ""; }
   };
 
+  private async processCreatedThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
+    topic: ThreadRecord, signal: AbortSignal): Promise<boolean> {
+    const threads = this.threads, context = this.context, nativeTopics = this.nativeTopics;
+    if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId)) return false;
+    const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId);
+    if (!current || current.deleted || current.sessionId !== topic.sessionId) { signal.throwIfAborted(); return true; }
+    if (!current.nativeTask && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
+    if (!current.nativeTask && (!context.listPluginAbilities || !context.callPluginAbility)) return false;
+    const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+    const startGuard = () => {
+      signal.throwIfAborted();
+      if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+        || !this.clients.has(aid) || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association
+        || context.pluginStatus(agentPlugin) !== "ready") throw new AunThreadError("NOT_ALLOWED", "新话题原生任务的身份关联或 Agent 状态已变化");
+    };
+    const guard = async () => {
+      startGuard();
+      const record = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId);
+      if (!record || record.deleted || record.sessionId !== topic.sessionId) throw new AunThreadError("INVALID_STATE", "新话题已删除或执行代次已变化");
+      startGuard();
+    };
+    let stage = "检查任务能力";
+    try {
+      await guard();
+      if (!current.nativeTask) {
+        const capabilities = await nativeTopics.capabilities(nativeContext, signal);
+        await guard();
+        if (!capabilities.create || !capabilities.switch || !capabilities.run) return false;
+        await threads.bindNativeTask(topic, { agentPlugin, association, state: "unstarted" }, guard);
+      }
+      if (message.attachments?.length || message.attachmentError) throw new AunThreadError("NOT_SUPPORTED", "原生新话题目前只接收文字，附件未提交，请在桌面处理");
+      if (!message.text.trim() || message.text.length > 20_000) throw new AunThreadError("INVALID_ARGS", "原生话题正文必须为 1 至 20,000 个字符的非空文本");
+      if (current.nativeTask && (current.nativeTask.agentPlugin !== agentPlugin || current.nativeTask.association !== association)) throw new AunThreadError("INVALID_STATE", "话题原生任务的身份关联已变化，请新建话题");
+      this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "started");
+      let result: NativeTaskResult;
+      if (current.nativeTask && current.nativeTask.state !== "unstarted") {
+        stage = "恢复原生任务";
+        if (current.nativeTask.state !== "ready" || !current.nativeTask.sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题创建或首轮执行状态未知，未重复创建或发送；请在桌面核对后新建话题");
+        result = await nativeTopics.run(nativeContext, current.nativeTask.sessionId, message.text, signal, guard, startGuard);
+      } else {
+        stage = "新建原生任务及首轮执行";
+        await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
+        result = await nativeTopics.create(nativeContext, message.text, signal, guard, startGuard);
+        stage = "保存原生会话映射";
+        await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
+      }
+      stage = "AUN 回复投递";
+      await this.sendNativeThreadResult(aid, message, topic, result, signal, guard);
+      this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "completed");
+    } catch (error) {
+      if (signal.aborted) return true;
+      const text = `原生话题执行失败（阶段：${stage}）：${error instanceof AunThreadError ? `${error.code}：` : ""}${safeError(errorDetails(error))}`;
+      context.logger.warn("AUN 新话题原生任务失败", { aid, peer: message.peerId, threadId: topic.threadId, stage, error: safeError(errorDetails(error)) });
+      try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
+      catch (replyError) { context.logger.warn("AUN 新话题失败回执未送达", { aid, stage, error: safeError(errorDetails(replyError)) }); }
+      this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "error");
+    }
+    return true;
+  }
+
+  private async sendNativeThreadResult(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, result: NativeTaskResult,
+    signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
+    const groups = new Map<string, Array<Record<string, unknown>>>();
+    for (const attachment of result.attachments ?? []) {
+      const type = typeof attachment.content_type === "string" && attachment.content_type.startsWith("image/") ? "image"
+        : typeof attachment.content_type === "string" && attachment.content_type.startsWith("video/") ? "video" : "file";
+      groups.set(type, [...(groups.get(type) ?? []), attachment]);
+    }
+    for (const [type, attachments] of groups) {
+      await guard(); signal.throwIfAborted();
+      const receipt = await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: {
+        type, attachments, thread_id: topic.threadId, ...(message.messageId ? { ref_message_id: message.messageId } : {}),
+      } });
+      await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
+    }
+    await guard(); signal.throwIfAborted();
+    if (result.text.trim()) await this.sendText(aid, message.peerId, result.text, topic.threadId, true, "markdown", topic);
+    else if (!result.attachments?.length) throw new Error("桌面 Agent 未返回文字或附件");
+  }
+
   private async nativeThread(aid: string, peer: string, threadId: string): Promise<ThreadRecord | null | undefined> {
     if (!this.threads || !isTopicId(threadId)) return;
     const records = (await this.threads.store.read()).records;
@@ -2828,26 +2912,7 @@ export class AunPlugin implements Plugin {
       this.notifyTaskStatus(aid, message, message.messageId || inboundId, "started");
       const result = await nativeTopics.run(nativeContext, topic.agentSessionId!, message.text, executionSignal, guard, startGuard);
       await guard();
-      if (result.attachments?.length) {
-        const groups = new Map<string, Array<Record<string, unknown>>>();
-        for (const attachment of result.attachments) {
-          const type = typeof attachment.content_type === "string" && attachment.content_type.startsWith("image/") ? "image"
-            : typeof attachment.content_type === "string" && attachment.content_type.startsWith("video/") ? "video" : "file";
-          groups.set(type, [...(groups.get(type) ?? []), attachment]);
-        }
-        for (const [type, attachments] of groups) {
-          await guard();
-          executionSignal.throwIfAborted();
-          const receipt = await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: {
-            type, attachments, thread_id: topic.threadId, ...(message.messageId ? { ref_message_id: message.messageId } : {}),
-          } });
-          await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
-        }
-      }
-      await guard();
-      executionSignal.throwIfAborted();
-      if (result.text.trim()) await this.sendText(aid, message.peerId, result.text, topic.threadId, true, "markdown", topic);
-      else if (!result.attachments?.length) throw new Error("桌面 Agent 未返回文字或附件");
+      await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
       this.notifyTaskStatus(aid, message, message.messageId || inboundId, "completed");
     });
     this.pendingMessages.set(sourceKey, current);

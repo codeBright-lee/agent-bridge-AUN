@@ -14,6 +14,12 @@ function validate(value: any): value is ThreadFile {
       && typeof r.name === "string" && !!r.name && number(r.nameUpdatedAt) && (r.label === null || typeof r.label === "string")
       && topicStatuses.includes(r.topicStatus) && [r.createdAt, r.lastActiveAt, r.generation].every(number)
       && typeof r.deleted === "boolean" && (r.runtimeThreadId === undefined || typeof r.runtimeThreadId === "string")
+      && (r.firstMessageId === undefined || typeof r.firstMessageId === "string" && !!r.firstMessageId)
+      && (r.nativeTask === undefined || object(r.nativeTask) && r.nativeProjection === undefined && isTopicId(r.threadId)
+        && typeof r.nativeTask.agentPlugin === "string" && !!r.nativeTask.agentPlugin && typeof r.nativeTask.association === "string"
+        && (["unstarted", "unknown"].includes(r.nativeTask.state) && r.nativeTask.sessionId === undefined
+          || r.nativeTask.state === "ready" && typeof r.nativeTask.sessionId === "string" && !!r.nativeTask.sessionId
+            && r.nativeTask.sessionId.length <= 512 && !/[\u0000-\u001f\u007f]/.test(r.nativeTask.sessionId)))
       && (r.nativeProjection === undefined
         ? [r.agentPlugin, r.agentSessionId, r.agentSessionUpdatedAt, r.nativeAssociation, r.nativeTitle].every(v => v === undefined)
         : r.nativeProjection === true && typeof r.agentPlugin === "string" && !!r.agentPlugin

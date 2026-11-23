@@ -53,6 +53,9 @@ export class AunThreadService {
     }
     await this.store.transaction(file => {
       for (const session of sessions.values()) {
+        if (file.records.some(record => record.self === context.self && record.peer === peer
+          && record.nativeTask?.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association
+          && record.nativeTask.sessionId === session.id)) continue;
         const existing = file.records.find(record => record.self === context.self && record.peer === peer
           && record.nativeProjection && record.agentPlugin === scope.agentPlugin
           && record.nativeAssociation === scope.association && record.agentSessionId === session.id);
@@ -156,10 +159,14 @@ export class AunThreadService {
       } else if (record.deleted) {
         if (input.message && record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) return record;
         const replacement = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
+        delete record.nativeTask;
+        delete record.firstMessageId;
         Object.assign(record, replacement, { generation: record.generation, runtimeThreadId: record.runtimeThreadId, messages: record.messages, retired: record.retired });
+        if (input.message) record.firstMessageId = input.message.msgId;
         if (input.status !== undefined) record.topicStatus = topicStatus(input.status);
       }
       if (input.message && !record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) {
+        if (!record.messages.length) record.firstMessageId = input.message.msgId;
         record.messages.push(input.message); record.lastActiveAt = Math.max(record.lastActiveAt, input.message.timestamp);
       }
       return record;
@@ -172,6 +179,15 @@ export class AunThreadService {
       if (!current.messages.some(m => m.msgId === message.msgId && m.dir === message.dir)) current.messages.push(message);
       current.lastActiveAt = Math.max(current.lastActiveAt, message.timestamp);
     });
+  }
+  async bindNativeTask(record: ThreadRecord, nativeTask: NonNullable<ThreadRecord["nativeTask"]>, guard: () => void | Promise<void>): Promise<void> {
+    await this.store.transaction(file => {
+      const current = file.records.find(r => key(r) === key(record));
+      if (!current || current.deleted || current.sessionId !== record.sessionId || current.nativeProjection) throw new AunThreadError("INVALID_STATE", "新话题已删除或执行代次已变化");
+      if (current.nativeTask && (current.nativeTask.agentPlugin !== nativeTask.agentPlugin || current.nativeTask.association !== nativeTask.association
+        || current.nativeTask.state === "ready")) throw new AunThreadError("INVALID_STATE", "新话题原生任务已绑定或身份关联已变化");
+      current.nativeTask = nativeTask;
+    }, guard);
   }
   async rename(context: ThreadContext, ref: string, name: string, op?: ThreadOperation): Promise<ThreadRecord> {
     const normalized = topicTitle(name, true);
@@ -237,7 +253,7 @@ export class AunThreadService {
     // 已提交标题的通知可在下一次授权目录读取时续投，始终复用同一版本。
     await Promise.allSettled(records.filter(r => r.renamePending).map(r => this.flushRename(r)));
     return records.map(r => ({ value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
-      topicLabel: r.label, topicStatus: topicStatus(r.topicStatus), lastActive: r.lastActiveAt, agentSessionId: r.nativeProjection ? r.agentSessionId : null }));
+      topicLabel: r.label, topicStatus: topicStatus(r.topicStatus), lastActive: r.lastActiveAt, agentSessionId: r.nativeTask?.sessionId ?? (r.nativeProjection ? r.agentSessionId : null) }));
   }
   async query(context: ThreadContext, ref: string, view?: string): Promise<Record<string, unknown>> {
     await this.refresh(context.self);
@@ -247,7 +263,7 @@ export class AunThreadService {
     if (view !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题详情视图");
     const count = this.runtime.count(record);
     return { threadId: record.threadId, name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
-      topicStatus: topicStatus(record.topicStatus), agentSessionId: record.nativeProjection ? record.agentSessionId : null,
+      topicStatus: topicStatus(record.topicStatus), agentSessionId: record.nativeTask?.sessionId ?? (record.nativeProjection ? record.agentSessionId : null),
       status: count ? "processing" : "idle", createdAt: record.createdAt, updatedAt: record.lastActiveAt,
       ...(count > 1 ? { queueLength: count - 1 } : {}) };
   }

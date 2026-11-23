@@ -109,6 +109,24 @@ test("AUN 话题：首条登记、完整目录、过滤、重启及真实绑定�
   } finally { await f.close(); }
 });
 
+test("AUN 新建原生映射持久化，目录投影去重且删除不复活同一原生任务", async () => {
+  const f = await fixture({ association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "workbuddy", association: "关联一",
+    sessions: [{ id: "native-one", title: "桌面标题" }], complete: true, missingReasons: [], readAt: new Date().toISOString() }) });
+  try {
+    const record = await f.service.register(context, { name: "新建话题", message: message("m1", Date.now()) });
+    await f.service.bindNativeTask(record, { agentPlugin: "workbuddy", association: "关联一", state: "unknown" }, () => {});
+    await f.service.bindNativeTask(record, { agentPlugin: "workbuddy", association: "关联一", state: "ready", sessionId: "native-one" }, () => {});
+    assert.equal((await f.make().query(context, thread)).agentSessionId, "native-one");
+    assert.equal((await f.service.options(context, {})).length, 1);
+    await assert.rejects(f.service.bindNativeTask(record, { agentPlugin: "workbuddy", association: "关联一", state: "ready", sessionId: "other" }, () => {}));
+    await f.service.remove(context, thread, false);
+    assert.equal((await f.service.options(context, {})).length, 0);
+    await assert.rejects(f.service.bindNativeTask(record, { agentPlugin: "workbuddy", association: "关联一", state: "ready", sessionId: "old" }, () => {}));
+    const revived = await f.service.register(context, { message: message("m2", Date.now()) });
+    assert.equal(revived.nativeTask, undefined); assert.equal(revived.firstMessageId, "m2");
+  } finally { await f.close(); }
+});
+
 test("AUN 话题：摘要 CAS、clear 墓碑、增量游标及 Android stdout 合同", async () => {
   const f = await fixture();
   try {

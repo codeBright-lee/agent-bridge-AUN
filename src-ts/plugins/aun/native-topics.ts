@@ -18,7 +18,7 @@ export interface NativeTaskResult {
   attachments?: Array<Record<string, unknown>>;
 }
 
-export interface NativeTopicCapabilities { recent: boolean; read: boolean; changes: boolean; switch: boolean; run: boolean; }
+export interface NativeTopicCapabilities { create: boolean; recent: boolean; read: boolean; changes: boolean; switch: boolean; run: boolean; }
 export interface NativeReadResult {
   sessionId: string;
   session: { id: string; title: string; updatedAt?: string };
@@ -57,9 +57,29 @@ export class AunNativeTopics {
   async capabilities(ctx: NativeTopicsContext, signal: AbortSignal): Promise<NativeTopicCapabilities> {
     const snapshot = this.snapshot(ctx);
     signal.throwIfAborted();
-    if (!this.context.listPluginAbilities || !this.context.callPluginAbility) return { recent: false, read: false, changes: false, switch: false, run: false };
+    if (!this.context.listPluginAbilities || !this.context.callPluginAbility) return { create: false, recent: false, read: false, changes: false, switch: false, run: false };
     const abilities = await this.list(snapshot, ctx, signal);
-    return { recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
+    return { create: abilities.has("agent/task/new"), recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
+  }
+
+  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<NativeTaskResult> {
+    const snapshot = this.snapshot(ctx);
+    if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
+    return this.serial(snapshot, signal, async () => {
+      await this.guarded(ctx, snapshot, signal, guard);
+      const abilities = await this.require(snapshot, ctx, signal, ["agent/task/new", "agent/task/switch", "agent/task/run"]);
+      await this.guarded(ctx, snapshot, signal, guard);
+      const selected = await this.invoke(ctx, snapshot, signal, "agent/task/new", {}, abilities, undefined, undefined, startGuard);
+      if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
+      this.selection(selected, String(selected.sessionId));
+      await this.guarded(ctx, snapshot, signal, guard);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard);
+      await this.guarded(ctx, snapshot, signal, guard);
+      const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
+      const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
+      if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(sessionId)) || /^(?:[a-z0-9-]+-)?pending:/.test(String(sessionId))) throw new Error("桌面 Agent 首轮未返回真实原生会话 ID");
+      return this.taskResult(result, String(sessionId));
+    });
   }
 
   async recent(ctx: NativeTopicsContext, limit = 50, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void,

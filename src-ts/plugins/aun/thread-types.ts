@@ -60,8 +60,10 @@ export interface ThreadRecord {
   name: string; nameUpdatedAt: number; label: string | null; topicStatus: TopicStatus;
   createdAt: number; lastActiveAt: number; generation: number; runtimeThreadId?: string;
   deleted: boolean; summaries: ThreadSummary[]; messages: ThreadHistoryMessage[];
+  firstMessageId?: string;
   nativeProjection?: true; agentPlugin?: string; agentSessionId?: string; agentSessionUpdatedAt?: number;
   nativeAssociation?: string; nativeTitle?: string;
+  nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string };
   renamePending?: boolean;
   retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[] }>;
 }

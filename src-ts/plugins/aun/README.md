@@ -4,7 +4,9 @@
 
 ## 话题管理
 
-已通过准入的加密私聊首条消息登记话题，App 未发送的草稿不登记。话题名称、分类、四种业务状态、摘要版本、通信历史和删除墓碑保存在插件数据目录的 `threads.json`。普通话题沿用宿主的来源会话隔离，目录和详情的 `agentSessionId` 返回 `null`；原生投影话题返回桌面 Agent 证实的真实会话 ID。读取目录不会创建模型会话。
+已通过准入的加密私聊首条消息登记话题，App 未发送的草稿不登记。话题名称、分类、`active/closed/archived` 状态、摘要版本、通信历史和删除墓碑保存在插件数据目录的 `threads.json`。
+
+新独立话题首次发送文本时，若关联插件声明 `agent/task/new`、`agent/task/switch` 和 `agent/task/run`，AUN 在同一能力队列内调用 new/run，将首轮返回的真实原生 ID 保存到话题账本，后续逐轮 switch/run，重载后继续原会话。目录和详情的 `agentSessionId` 返回已证实的 ID，读取目录本身不会新建任务；目录也不会把同一原生任务再投影成另一条话题。新建或首轮执行回执不明时保留“状态未知”，不自动重复新建或重新发送。此入口只收文本，附件明确报错，不静默丢弃。已有普通话题和缺少任务能力的插件保留宿主会话链路，其 `agentSessionId` 仍为 `null`。原生历史投影的 Owner 权限边界不变。
 
 现有 Android 的 `topic` Menu 支持目录、详情、改名、分类、状态和软删除；摘要面板使用受限的 `cli.exec`，仅接受 `thread summary show/log`，不执行 shell。Menu 和聊天管理命令目前要求新鲜共识确认的 Owner，复用现有加密、token 和设备定向检查。
 

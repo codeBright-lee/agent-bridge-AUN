@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
@@ -12,7 +12,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const thread = "thread-1794473502577-6332-0e1d", secondThread = "thread-1794473502578-6332-0e1d";
-async function fixture(agentPlugin = "workbuddy") {
+async function fixture(agentPlugin = "workbuddy", native?: (path: string, params: any) => Promise<unknown>) {
   const root = await mkdtemp(join(tmpdir(), "aun-thread-contract-")), sessions = new ChannelSessions(join(root, "host"));
   const sent: Array<Record<string, any>> = [], calls: Array<{ text: string; sessionId: string; threadId?: string }> = [];
   const notified: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -58,6 +58,10 @@ async function fixture(agentPlugin = "workbuddy") {
   const port = (server.address() as { port: number }).port;
   const activate = () => plugin.activate({ dataDir: join(root, "aun"), config: { created_aids: [self], bindings: { [self]: agentPlugin } },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
+    ...(native ? { listPluginAbilities: async () => ["new", "switch", "run"].map(action => ({ path: `agent/task/${action}` })),
+      callPluginAbility: async (_plugin: string, path: string, params: unknown, invocation: any) => {
+        invocation.beforeStart?.(); return native(path, params);
+      } } : {}),
     managementActor: () => management ? "local" : undefined, runtime: { controlUrl: `http://127.0.0.1:${port}/` },
     http: { register(route: any) { routes.set(`${route.method} ${route.path}`, route.handler); }, unregister() {} } } as any);
   await activate();
@@ -131,6 +135,103 @@ test("AUN Android 新话题：首条消息携带新版 active 状态即可登记
     await f.raw({ type: "text", text: "继续新版话题", thread_id: freshThread, topicStatus: "active" });
     assert.equal(f.calls[1].sessionId, f.calls[0].sessionId);
   } finally { await f.close(); }
+});
+
+test("AUN 新话题首条 new/run 映射原生会话，切回与重载后仍精确续聊", async () => {
+  const tasks: string[] = []; let selected = "", count = 0;
+  const f = await fixture("workbuddy", async (path, params) => {
+    tasks.push(path);
+    if (path.endsWith("/new")) { selected = `pending:${++count}`; return { sessionId: selected, title: "新任务" }; }
+    if (path.endsWith("/switch")) { selected = params.sessionId; return { sessionId: selected, title: "旧任务" }; }
+    selected = selected.replace("pending:", "native-");
+    return { sessionId: selected, text: `原生回复：${params.task}` };
+  });
+  try {
+    const token = await f.token();
+    await f.raw({ type: "text", text: "甲首条", thread_id: thread, topicName: "甲", topicStatus: "active" });
+    assert.deepEqual(tasks, ["agent/task/new", "agent/task/run"]);
+    assert.equal((await f.request(query(token))).data.agentSessionId, "native-1");
+    await f.raw({ type: "text", text: "乙首条", thread_id: secondThread, topicStatus: "active" });
+    await f.raw({ type: "text", text: "甲续聊", thread_id: thread });
+    await f.restart();
+    await f.raw({ type: "text", text: "甲重载续聊", thread_id: thread });
+    assert.deepEqual(tasks, ["agent/task/new", "agent/task/run", "agent/task/new", "agent/task/run",
+      "agent/task/switch", "agent/task/run", "agent/task/switch", "agent/task/run"]);
+    assert.equal(selected, "native-1"); assert.equal(f.calls.length, 0, "已新建原生任务不能进入普通模型入口");
+    assert.ok(f.sent.some(item => item.payload?.text === "原生回复：甲重载续聊" && item.payload.thread_id === thread));
+  } finally { await f.close(); }
+});
+
+test("AUN 新话题 new 回执失败后保留未知状态，后续消息和重载不得重复新建", async () => {
+  let count = 0;
+  const f = await fixture("workbuddy", async () => { count++; throw new Error("CDP 新建回执超时"); });
+  try {
+    await f.raw({ type: "text", text: "创建", thread_id: thread, topicStatus: "active" });
+    await f.raw({ type: "text", text: "重试", thread_id: thread });
+    await f.restart();
+    await f.raw({ type: "text", text: "重载重试", thread_id: thread });
+    assert.equal(count, 1); assert.equal(f.calls.length, 0);
+    assert.ok(f.sent.some(item => /CDP 新建回执超时/.test(item.payload?.text ?? "")));
+    assert.ok(f.sent.some(item => /状态未知/.test(item.payload?.text ?? "")));
+  } finally { await f.close(); }
+});
+
+test("AUN 新话题附件拒绝不点击桌面，后续合法文本仍新建原生任务", async () => {
+  const paths: string[] = [];
+  const f = await fixture("workbuddy", async (path) => {
+    paths.push(path);
+    return path.endsWith("/new") ? { sessionId: "native-file", title: "新任务" } : { sessionId: "native-file", text: "合法文本回复" };
+  });
+  try {
+    await f.raw({ type: "text", text: "附件首条", thread_id: thread, attachments: [{}] });
+    assert.deepEqual(paths, []);
+    await f.raw({ type: "text", text: "改发文字", thread_id: thread });
+    assert.deepEqual(paths, ["agent/task/new", "agent/task/run"]); assert.equal(f.calls.length, 0);
+  } finally { await f.close(); }
+});
+
+test("AUN 新话题同会话并发只新建一次，排队消息恢复首轮落盘的真实 ID", async () => {
+  let release!: () => void, entered!: () => void; let selected = "", created = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+  const f = await fixture("workbuddy", async (path, params) => {
+    if (path.endsWith("/new")) { created++; selected = "native-one"; return { sessionId: selected, title: "新任务" }; }
+    if (path.endsWith("/switch")) { assert.equal(params.sessionId, "native-one"); return { sessionId: selected, title: "原任务" }; }
+    if (params.task === "首条") { entered(); await gate; }
+    return { sessionId: selected, text: `原生回复：${params.task}` };
+  });
+  try {
+    const first = f.raw({ type: "text", text: "首条", thread_id: thread }); await started;
+    const second = f.raw({ type: "text", text: "第二条", thread_id: thread });
+    release(); await Promise.all([first, second]);
+    assert.equal(created, 1); assert.equal(f.calls.length, 0);
+    const saved = JSON.parse(await readFile(join(f.root, "aun/threads.json"), "utf8"));
+    assert.equal(saved.records[0].nativeTask.sessionId, "native-one");
+  } finally { release(); await f.close(); }
+});
+
+test("AUN 新话题删除会取消新建后的首轮，重建不复活旧任务映射", async () => {
+  let release!: () => void, entered!: () => void, created = 0, selected = "";
+  const gate = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+  const paths: string[] = [];
+  const f = await fixture("workbuddy", async (path, params) => {
+    paths.push(path);
+    if (path.endsWith("/new")) {
+      selected = `native-${++created}`;
+      if (created === 1) { entered(); await gate; }
+      return { sessionId: selected, title: "新任务" };
+    }
+    return { sessionId: selected, text: `完成：${params.task}` };
+  });
+  try {
+    const token = await f.token();
+    const first = f.raw({ type: "text", text: "旧首条", thread_id: thread }); await started;
+    assert.equal((await f.request(action(token, "delete"))).data.deleted, true);
+    release(); await first;
+    await f.raw({ type: "text", text: "新代次首条", thread_id: thread });
+    assert.deepEqual(paths, ["agent/task/new", "agent/task/new", "agent/task/run"]);
+    assert.equal((await f.request(query(token))).data.agentSessionId, "native-2");
+    assert.ok(!f.sent.some(item => item.payload?.text === "完成：旧首条"));
+  } finally { release(); await f.close(); }
 });
 
 test("AUN Android 合同：运行中删除、排队取消、迟到回复和跨重启删除幂等", async () => {

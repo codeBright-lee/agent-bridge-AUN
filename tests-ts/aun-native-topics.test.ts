@@ -133,6 +133,33 @@ test("run 为每个话题连续切换和发送，其它 Ability 调用不能插�
   ]);
 });
 
+test("create 连续新建和首轮执行，允许临时句柄转换但拒绝永久 ID 串线", async () => {
+  for (const temporary of [true, false]) {
+    const f = fixture({ available: [...paths, "agent/task/new"], handle: async path => path.endsWith("/new")
+      ? { sessionId: temporary ? "workbuddy-pending:first" : "real-first", title: "新任务" }
+      : { sessionId: "real-first", text: "首轮完成" } });
+    const result = await f.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {});
+    assert.equal(result.sessionId, "real-first");
+    assert.deepEqual(f.calls.map(item => item.path), ["agent/task/new", "agent/task/run"]);
+  }
+  const mismatched = fixture({ available: [...paths, "agent/task/new"], handle: async path => path.endsWith("/new")
+    ? { sessionId: "real-first", title: "新任务" } : { sessionId: "other", text: "错误结果" } });
+  await assert.rejects(mismatched.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {}), /身份/);
+});
+
+test("create 对无效句柄、无原生 ID 和取消不重复新建，也不误发首轮", async () => {
+  const invalid = fixture({ available: [...paths, "agent/task/new"], handle: async () => ({ sessionId: "", title: "空句柄" }) });
+  await assert.rejects(invalid.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {}), /有效会话句柄/);
+  assert.equal(invalid.calls.length, 1);
+  const temporary = fixture({ available: [...paths, "agent/task/new"], handle: async path => path.endsWith("/new")
+    ? { sessionId: "doubao-pending:first", title: "新任务" } : { sessionId: "doubao-pending:first", text: "无真实 ID" } });
+  await assert.rejects(temporary.topics.create(context, "首轮", new AbortController().signal, () => {}, () => {}), /真实原生/);
+  const controller = new AbortController();
+  const cancelled = fixture({ available: [...paths, "agent/task/new"], handle: async () => { controller.abort(); return { sessionId: "real", title: "新任务" }; } });
+  await assert.rejects(cancelled.topics.create(context, "首轮", controller.signal, () => {}, () => {}));
+  assert.equal(cancelled.calls.length, 1);
+});
+
 test("call 共享队列并保留宿主确认回调和过期时间", async () => {
   const f = fixture();
   let beforeStart = 0;
@@ -250,7 +277,7 @@ test("run 接受契约内附件并拒绝超长正文、超量附件和未知字�
 test("缺少 recent、switch 或 run 能力时用中文错误拒绝", async () => {
   const f = fixture({ available: ["agent/task/recent", "agent/task/switch"] });
   await assert.rejects(f.topics.recent(context, 50, new AbortController().signal), /缺少.*能力/);
-  assert.deepEqual(await f.topics.capabilities(context, new AbortController().signal), { recent: true, read: false, changes: false, switch: true, run: false });
+  assert.deepEqual(await f.topics.capabilities(context, new AbortController().signal), { create: false, recent: true, read: false, changes: false, switch: true, run: false });
 });
 
 test("调用拒绝不完整上下文，guard 发现绑定变化后不发送任务", async () => {
