@@ -1,0 +1,553 @@
+{
+  "date": "2026-11-23",
+  "sourceCommit": "a5e2f4cea4e9f3f2924394d85db50c8977dfbee4",
+  "branch": "feat/fs-desktop-layout-profiles",
+  "published": false,
+  "productionUpgraded": false,
+  "automaticUpdateVerified": false,
+  "localTests": {
+    "tests": 2406,
+    "pass": 2381,
+    "fail": 0,
+    "skipped": 25,
+    "skipReasons": {
+      "windowsEnvironment": 24,
+      "restrictedTemporaryDirectory": 1
+    }
+  },
+  "artifacts": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.102-test.20261120.3",
+      "filename": "mu-agent-daemon-1.0.102-test.20261120.3.tgz",
+      "integrity": "sha512-f7YLx+d8RHh1U4cK8dpaARuEpxLHM9aHJzNMrSKKcHIVrFnQip4QnF5NBKeU49xEIgIrWnJGMrbnnyYYzcI4HQ==",
+      "size": 1613812,
+      "files": 638
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.78-test.20261120.1",
+      "filename": "agent-bridge-aun-1.0.78-test.20261120.1.tgz",
+      "integrity": "sha512-GZV4LF2J5Ds1ZuW0hb40Buc+Yzy0NSHsQiytuk0fbsLEx7fWWnQVLSx20hrt5uH+Vw2O9bz9CgLmgj63xFNKgw==",
+      "size": 202728,
+      "files": 51
+    },
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.41-test.20261120.2",
+      "filename": "agent-bridge-qwenwork-1.0.41-test.20261120.2.tgz",
+      "integrity": "sha512-mI8wyP+jlMso/UQjlQiFk+zS7OgKlufrWsscLSCDaGieRkY6jmE35/2WzBRSQwUlJLncmdcewpnF4JDkiwAtWg==",
+      "size": 52406,
+      "files": 20
+    },
+    {
+      "name": "agent-bridge-workbuddy",
+      "version": "1.1.49-test.20261120.1",
+      "filename": "agent-bridge-workbuddy-1.1.49-test.20261120.1.tgz",
+      "integrity": "sha512-p3NT2UWpY5ELxsqCEkHsiXy8sjvr71G9kU+xbfMtsLnkUzp9n7rm0Np2XBlGBw2EAwF7EYyg/dpCK3SoTcRQWA==",
+      "size": 52572,
+      "files": 19
+    },
+    {
+      "name": "agent-bridge-doubao",
+      "version": "1.0.55-test.20261120.1",
+      "filename": "agent-bridge-doubao-1.0.55-test.20261120.1.tgz",
+      "integrity": "sha512-Buaq/wnuvViOdEUVmjmtKN5t7RSPzJmH8KHraMlZ57PMfXsfsoy08AdPg80NFkwtKT6sJfoq1V3CpN1LQCOTcw==",
+      "size": 176940,
+      "files": 253
+    },
+    {
+      "name": "agent-bridge-dsh",
+      "version": "1.0.43-test.20261120.2",
+      "filename": "agent-bridge-dsh-1.0.43-test.20261120.2.tgz",
+      "integrity": "sha512-dSElTh9L+GQeeqnnLccdQveJhn0TPgeiVaffhYLn37/7x1BgzmwVL5CB2477OEAk/HAFTUi/WKo4LFIvlkkr3Q==",
+      "size": 49885,
+      "files": 23
+    },
+    {
+      "name": "agent-bridge-dsh-chrome",
+      "version": "1.0.11-test.20261120.2",
+      "filename": "agent-bridge-dsh-chrome-1.0.11-test.20261120.2.tgz",
+      "integrity": "sha512-0JkeOPHUaTKjGzYD2EwWPacsXTwtsWg5H7Oo+G+t18QRECysOgIXhqpZxQxps3cXK/8L5xRD4kv3+2xAlDIRRA==",
+      "size": 49033,
+      "files": 25
+    },
+    {
+      "name": "agent-bridge-zcode",
+      "version": "1.0.23-test.20261120.1",
+      "filename": "agent-bridge-zcode-1.0.23-test.20261120.1.tgz",
+      "integrity": "sha512-ouODQNHv0E7wiUtUp+3FwllZ1xH/TB6dms6tCB6ltJCTz0orc+E7isNAH2PZysHCgnQJqlMh+QkMru1lWBVh6Q==",
+      "size": 67409,
+      "files": 23
+    },
+    {
+      "name": "agent-bridge-chatgpt",
+      "version": "1.0.20-test.20261120.1",
+      "filename": "agent-bridge-chatgpt-1.0.20-test.20261120.1.tgz",
+      "integrity": "sha512-y2dlqtfSq3VBVpAdeRivh3jEYILMbalXuWw/5HDBiGr48tWD3V7v0X6uOrqOX1JX7FjnFe/djzjWp+ZdrvkrAg==",
+      "size": 42979,
+      "files": 18
+    },
+    {
+      "name": "agent-bridge-abweb",
+      "version": "1.0.30-test.20261120.1",
+      "filename": "agent-bridge-abweb-1.0.30-test.20261120.1.tgz",
+      "integrity": "sha512-YN6TEBDdasl622EduO21Jfj+OJNoGw0Fb9u+tsj1M7OxreSNAqofZdzC9NcBXvNgjca70TmUwxUUhte78vwaNw==",
+      "size": 34278,
+      "files": 12
+    }
+  ],
+  "hosts": [
+    {
+      "host": "246",
+      "daemonVersion": "1.0.101",
+      "updatePolicy": "auto-install",
+      "ownerWatchAids": [],
+      "connectedPublisher": false,
+      "bindings": {
+        "dshfor246.agentid.cn": "dsh",
+        "pa246.agentid.cn": "personal-assistant",
+        "qw246.agentid.cn": "qwenwork",
+        "zcode246.agentid.cn": "zcode",
+        "hms246.agentid.cn": "hermes",
+        "workbuddy246.agentid.cn": "workbuddy",
+        "dsh-chrome-caef7ccf9864.agentid.cn": "dsh-chrome",
+        "doubao246.agentid.cn": "doubao",
+        "bridge246.agentid.cn": "manager",
+        "codex-tunnel246-1120.agentid.cn": "codex-tunnel",
+        "cc-tunnel-246-20261120.agentid.cn": "cc-tunnel"
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.29",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.19",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.54",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.42",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "dsh-chrome",
+          "version": "1.0.10",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.40",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.48",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.22",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "aun",
+          "version": "1.0.77",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        }
+      ]
+    },
+    {
+      "host": "192",
+      "daemonVersion": "1.0.101",
+      "updatePolicy": "auto-install",
+      "ownerWatchAids": [],
+      "connectedPublisher": false,
+      "bindings": {
+        "bridge-f9fad92fc3e0.agentid.cn": "manager",
+        "wb38703.agentid.cn": "workbuddy",
+        "dsh-chrome-f2d9dfd752ff.agentid.cn": "dsh-chrome"
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.29",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "aun",
+          "version": "1.0.76",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.19",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.54",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 Doubao.exe，请配置 executablePath"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.42",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.40",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 QwenWorkCN.exe，请配置 executablePath"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.48",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.22",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ZCode.exe，请检查开始菜单安装记录或配置 executablePath"
+        },
+        {
+          "id": "dsh-chrome",
+          "version": "1.0.10",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        }
+      ]
+    },
+    {
+      "host": "225",
+      "daemonVersion": "1.0.101",
+      "updatePolicy": "auto-install",
+      "ownerWatchAids": [],
+      "connectedPublisher": false,
+      "bindings": {
+        "doubaooa.agentid.cn": "doubao",
+        "qwenworkcn.agentid.cn": "qwenwork",
+        "workbuddyoa.agentid.cn": "workbuddy",
+        "deepseekharnessoa.agentid.cn": "dsh",
+        "oabridge.agentid.cn": "manager"
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.29",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "aun",
+          "version": "1.0.76",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.19",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.54",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.42",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "dsh-chrome",
+          "version": "1.0.10",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.40",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.48",
+          "status": "ready",
+          "autoUpdate": true,
+          "error": null
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.22",
+          "status": "failed",
+          "autoUpdate": true,
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ZCode.exe，请检查开始菜单安装记录或配置 executablePath"
+        }
+      ]
+    }
+  ],
+  "readOnlyInspection246": {
+    "hostname": "DESKTOP-HANKUMD",
+    "version": "1.0.102-test.20261120.3",
+    "sourceCommit": "a5e2f4cea4e9f3f2924394d85db50c8977dfbee4",
+    "startedAt": "2026-11-23T03:02:56.044Z",
+    "mode": "只读采集，未验证 Peer 通信或公开 FS 发布",
+    "plugins": [
+      {
+        "pluginId": "qwenwork",
+        "port": 9228,
+        "ok": false,
+        "identity": {
+          "pluginId": "qwenwork",
+          "desktopVersion": "2.1.0-26111801",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "installedVersion": "2.1.0-26111906",
+        "error": "千问安装文件与运行页面的完整构建版本不一致\n+ actual - expected\n\n+ '2.1.0-26111906'\n- '2.1.0-26111801'\n              ^\n"
+      },
+      {
+        "pluginId": "workbuddy",
+        "port": 50393,
+        "ok": false,
+        "identity": {
+          "pluginId": "workbuddy",
+          "desktopVersion": "5.11.3",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "probe": {
+          "ok": false,
+          "reason": "WorkBuddy 控件歧义或原生会话不符",
+          "controls": {
+            "input": {
+              "matches": 0,
+              "visible": false,
+              "blocked": false
+            },
+            "send": {
+              "matches": 0,
+              "visible": false,
+              "blocked": false
+            }
+          }
+        },
+        "error": "WorkBuddy 控件歧义或原生会话不符\n\nfalse !== true\n"
+      },
+      {
+        "pluginId": "doubao",
+        "port": 9227,
+        "ok": true,
+        "identity": {
+          "pluginId": "doubao",
+          "desktopVersion": "2.35.8",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "probe": {
+          "ok": true,
+          "reason": "豆包控件及原生页面通过只读检查",
+          "controls": {
+            "input": {
+              "matches": 1,
+              "visible": true,
+              "blocked": false
+            }
+          }
+        },
+        "sha256": "ae2d962ad4b859f39435e31af0eae1c9d93fe1e4e6f11c289286d737695a64e0"
+      },
+      {
+        "pluginId": "dsh",
+        "port": 9226,
+        "ok": true,
+        "identity": {
+          "pluginId": "dsh",
+          "desktopVersion": "0.2.1-rc.3",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "probe": {
+          "ok": true,
+          "reason": "DSH 控件、会话和空闲状态通过只读检查",
+          "controls": {
+            "input": {
+              "matches": 1,
+              "visible": true,
+              "blocked": false
+            },
+            "session": {
+              "matches": 1,
+              "visible": true,
+              "blocked": false
+            }
+          }
+        },
+        "sha256": "29363c05e4f10d2d57bf78523164a28e845ec6ffa7423226cd0ca8414f1e61f4"
+      },
+      {
+        "pluginId": "zcode",
+        "port": 9231,
+        "ok": false,
+        "identity": {
+          "pluginId": "zcode",
+          "desktopVersion": "3.16.3",
+          "platform": "win32",
+          "channel": "stable",
+          "language": "zh-CN"
+        },
+        "probe": {
+          "ok": false,
+          "reason": "ZCode 设置页、账号、草稿、附件、任务或控件检查未通过",
+          "controls": {
+            "zcode-workspace": {
+              "matches": 1,
+              "visible": false,
+              "blocked": false
+            },
+            "session": {
+              "matches": 1,
+              "visible": false,
+              "blocked": false
+            },
+            "input": {
+              "matches": 1,
+              "visible": false,
+              "blocked": false
+            },
+            "send": {
+              "matches": 1,
+              "visible": false,
+              "blocked": true
+            }
+          }
+        },
+        "error": "当前页面不满足空闲采集及原生身份检查"
+      },
+      {
+        "pluginId": "chatgpt",
+        "port": 9230,
+        "ok": false,
+        "error": "ChatGPT CDP 连接超时：fetch failed"
+      }
+    ],
+    "finishedAt": "2026-11-23T03:03:05.231Z"
+  },
+  "isolatedDaemonLifecycle246": {
+    "previousVersion": "1.0.101",
+    "candidateVersion": "1.0.102-test.20261120.3",
+    "sourceCommit": "a5e2f4cea4e9f3f2924394d85db50c8977dfbee4",
+    "startedAt": "2026-11-23T03:03:05.306Z",
+    "steps": [
+      {
+        "name": "旧版健康基线",
+        "pid": 16244,
+        "port": 56163,
+        "version": "1.0.101",
+        "healthy": true
+      },
+      {
+        "name": "候选升级后健康",
+        "pid": 14816,
+        "port": 53346,
+        "version": "1.0.102-test.20261120.3",
+        "healthy": true
+      },
+      {
+        "name": "候选重启后健康",
+        "pid": 15928,
+        "port": 53354,
+        "version": "1.0.102-test.20261120.3",
+        "healthy": true
+      },
+      {
+        "name": "布局配置重启后持久化",
+        "ok": true
+      },
+      {
+        "name": "回滚旧版后健康",
+        "pid": 20840,
+        "port": 53361,
+        "version": "1.0.101",
+        "healthy": true
+      }
+    ],
+    "ok": true,
+    "finishedAt": "2026-11-23T03:03:17.887Z"
+  },
+  "preservedState246": {
+    "inspectionExit": 1,
+    "originalDaemonHealthy": true,
+    "originalDaemonAlive": true,
+    "desktopProcessesUnchanged": true
+  },
+  "pending": [
+    "发布身份连接及 FS 授权",
+    "真实 Peer 首轮及续聊",
+    "公开不可变布局、ACL、匿名回读及只读拒写",
+    "千问安装与运行版本一致",
+    "WorkBuddy 控件及原生身份检查",
+    "ZCode 可用模型及可见工作区",
+    "ChatGPT 桌面与 CDP",
+    "维护通知及 Owner 确认",
+    "正式发布后逐台自动更新闭环"
+  ]
+}
