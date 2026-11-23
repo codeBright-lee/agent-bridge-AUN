@@ -10,6 +10,7 @@
 - [ ] 运行 `npm run build` 和 `node --test dist/tests-ts/codex-tunnel-{client,routing}.test.js`，先确认新增测试因缺少行为而失败。
 - [ ] 在 `src-ts/plugins/codex-tunnel/app-server-client.ts` 增加目录查询与原生设置调用，在 `index.ts` 拦截 `/cd`，初次选择才应用配置的目录筛选。
 - [ ] 更新 `packages/codex-tunnel/README.md` 的命令与旧版错误说明。
+- [ ] 复用 `AgentTaskAbilities` 增加所有已加载线程的分页目录、正文读取、精确选择与执行；新建返回不支持。补充两线程话题投影、选择隔离和原生回复回归，不改 App。
 - [ ] 运行专项、完整 `npm test`、包构建及 `git diff --check`；只提交本轮文件。
 - [ ] 在 `.246` 先安装对应提交的测试插件并核验目录切换；不通过则停止后续部署。通过后更新本机 `.239` 插件，启动后台与 ABWeb，由用户稍后指定线程。
 
