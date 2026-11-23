@@ -4,13 +4,18 @@ const { join, resolve } = require('node:path');
 const { homedir } = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { writeFile } = require('node:fs/promises');
+const { existsSync } = require('node:fs');
+const { createRequire } = require('node:module');
 const [aunPackage, provider, output, workingDirectory] = process.argv.slice(2);
 assert.ok(aunPackage && provider && output, '需要 AUN 包目录、已关联的 Provider AID 和结果路径');
 assert.match(provider, /^codex-tunnel[a-z0-9-]*\.agentid\.cn$/);
 const report = { peer: 'devproj.agentid.cn', provider, threads: [`thread-${randomUUID()}`, `thread-${randomUUID()}`], markers: [`CODEX_A_${randomUUID().slice(0, 8)}`, `CODEX_B_${randomUUID().slice(0, 8)}`], replies: [], steps: [], ok: false };
 let store, client, subscription;
 (async () => {
-  const sdk = await require(join(resolve(aunPackage), 'dist/src-ts/plugins/aun/sdk-loader.js')).loadAunSdkPackage(join(resolve(aunPackage), 'node_modules/@agentunion/fastaun'));
+  const resolver = createRequire(join(resolve(aunPackage), 'package.json'));
+  const sdkRoot = (resolver.resolve.paths('@agentunion/fastaun') ?? []).map(path => join(path, '@agentunion/fastaun')).find(path => existsSync(join(path, 'package.json')));
+  assert.ok(sdkRoot, 'AUN SDK 依赖未安装');
+  const sdk = await require(join(resolve(aunPackage), 'dist/src-ts/plugins/aun/sdk-loader.js')).loadAunSdkPackage(sdkRoot);
   const aunPath = join(homedir(), '.evolcore');
   store = new sdk.AIDStore({ aunPath, encryptionSeed: 'evol', verifySsl: true, rootCaPath: join(aunPath, 'CA/root/root.crt'), slotId: `codex-tunnel-${randomUUID()}` });
   const identity = store.load(report.peer);
@@ -39,6 +44,8 @@ let store, client, subscription;
     assert.equal(report.steps.length, messages.findIndex(item => item.text === text && item.thread === thread) + 1, '没有收到正确的 Codex 话题回复');
     await writeFile(output, JSON.stringify(report, null, 2) + '\n');
   }
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  assert.ok(!report.replies.some(reply => /消息处理失败|原生话题执行失败|请求失败|CODEX_.*(?:FAILED|TIMEOUT|DISCONNECTED|MISMATCH)/.test(reply.text)), '正确回包后出现额外错误，验收未通过');
   report.ok = true;
 })().catch(error => { report.error = error.message; process.exitCode = 1; }).finally(async () => {
   subscription?.unsubscribe(); await client?.close(); await store?.close();

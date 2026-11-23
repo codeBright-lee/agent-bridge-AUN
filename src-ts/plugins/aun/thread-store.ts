@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { AunThreadError, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile } from "./thread-types";
 
 const locks = new Map<string, Promise<unknown>>();
@@ -75,8 +76,17 @@ export class AunThreadStore {
       try {
         const handle = await open(temporary, "wx", 0o600);
         try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
-        await guard?.();
-        await rename(temporary, this.path);
+        // Windows 读取句柄或安全扫描可能短暂占用目标；只重试替换，不重做事务或发送消息。
+        for (let attempt = 0; ; attempt++) {
+          await guard?.();
+          try { await rename(temporary, this.path); break; }
+          catch (error) {
+            const code = (error as NodeJS.ErrnoException).code ?? "";
+            if (process.platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(code)) throw error;
+            if (attempt >= 5) throw new AunThreadError("THREAD_STORE_WRITE_BUSY", `THREAD_STORE_WRITE_BUSY：保存 AUN 话题记录失败，文件持续被占用（${code}）；已重试 6 次，原提交保留`);
+            await setTimeout(25 * 2 ** attempt);
+          }
+        }
       } finally { await rm(temporary, { force: true }); }
       return structuredClone(result);
     });
