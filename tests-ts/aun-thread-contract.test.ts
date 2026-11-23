@@ -116,6 +116,23 @@ test("AUN Android 合同：草稿、首条消息、独立续聊、标题事件�
   } finally { await f.close(); }
 });
 
+test("AUN Android 新话题：首条消息携带新版 active 状态即可登记并续聊", async () => {
+  const f = await fixture();
+  try {
+    const token = await f.token();
+    const freshThread = "thread-1794473502579-0001-a1b2";
+    await f.raw({ type: "text", text: "新版话题首条消息", thread_id: freshThread, topicName: "新版话题", topicStatus: "active" });
+    assert.equal(f.calls[0].threadId, freshThread);
+    const detail = (await f.request(query(token, freshThread))).data;
+    assert.equal(detail.threadId, freshThread);
+    assert.equal(detail.name, "新版话题");
+    assert.equal(detail.topicStatus, "active");
+    assert.equal((await f.request(options(token))).data[0].topicStatus, "active");
+    await f.raw({ type: "text", text: "继续新版话题", thread_id: freshThread, topicStatus: "active" });
+    assert.equal(f.calls[1].sessionId, f.calls[0].sessionId);
+  } finally { await f.close(); }
+});
+
 test("AUN Android 合同：运行中删除、排队取消、迟到回复和跨重启删除幂等", async () => {
   const f = await fixture();
   let release!: () => void, entered!: () => void;
@@ -187,7 +204,7 @@ test("AUN Android 合同：主话题、归档、分类和现有权限边界", as
     f.management(true);
     assert.equal((await f.request(query(token), { from: "other.agentid.cn" })).error.code, "NOT_ALLOWED");
     await f.raw({ text: "/thread status current completed", thread_id: thread });
-    assert.equal((await f.request(query(token))).data.topicStatus, "completed");
+    assert.equal((await f.request(query(token))).data.topicStatus, "active");
     assert.equal(f.calls.length, 3, "Owner 话题命令不能作为模型输入");
   } finally { await f.close(); }
 });

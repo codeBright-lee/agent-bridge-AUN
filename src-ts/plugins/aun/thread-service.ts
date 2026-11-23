@@ -17,7 +17,7 @@ const key = (r: Pick<ThreadRecord, "self" | "peer" | "threadId">) => JSON.string
 const latest = (record: ThreadRecord) => { const summary = record.summaries.at(-1); return summary?.content === null ? null : summary ?? null; };
 const publicThread = (record: ThreadRecord) => ({ threadId: record.threadId, peer: record.peer, sessionId: record.sessionId,
   channelType: "aun", peerKind: "private", name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
-  ...(isTopicId(record.threadId) ? { topicStatus: record.topicStatus } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
+  ...(isTopicId(record.threadId) ? { topicStatus: topicStatus(record.topicStatus) } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
 
 export class AunThreadService {
   readonly runtime = new AunThreadRuntime();
@@ -94,7 +94,7 @@ export class AunThreadService {
   }
   private make(self: string, peer: string, threadId: string, name: string, now = Date.now()): ThreadRecord {
     return { self, peer, threadId, sessionId: randomUUID(), name: topicTitle(name), nameUpdatedAt: now,
-      label: null, topicStatus: "pending", createdAt: now, lastActiveAt: now, generation: 0, deleted: false, summaries: [], messages: [] };
+      label: null, topicStatus: "active", createdAt: now, lastActiveAt: now, generation: 0, deleted: false, summaries: [], messages: [] };
   }
   private find(file: ThreadFile, context: ThreadContext, ref: string, deleted = false): ThreadRecord {
     let peer: string | undefined, id: string;
@@ -231,12 +231,13 @@ export class AunThreadService {
     const label = hasLabel ? topicLabel(Object.hasOwn(args, "label") ? args.label : args.lable) : undefined;
     const records = file.records.filter(r => !r.deleted && r.self === context.self && (!context.peer || r.peer === context.peer)
       && this.nativeVisible(r, context) && isTopicId(r.threadId)
-      && (archived === "all" || (r.topicStatus === "archived") === archived) && (!status || r.topicStatus === status) && (!hasLabel || r.label === label))
+      && (archived === "all" || (topicStatus(r.topicStatus) === "archived") === archived)
+      && (!status || topicStatus(r.topicStatus) === status) && (!hasLabel || r.label === label))
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     // 已提交标题的通知可在下一次授权目录读取时续投，始终复用同一版本。
     await Promise.allSettled(records.filter(r => r.renamePending).map(r => this.flushRename(r)));
     return records.map(r => ({ value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
-      topicLabel: r.label, topicStatus: r.topicStatus, lastActive: r.lastActiveAt, agentSessionId: r.nativeProjection ? r.agentSessionId : null }));
+      topicLabel: r.label, topicStatus: topicStatus(r.topicStatus), lastActive: r.lastActiveAt, agentSessionId: r.nativeProjection ? r.agentSessionId : null }));
   }
   async query(context: ThreadContext, ref: string, view?: string): Promise<Record<string, unknown>> {
     await this.refresh(context.self);
@@ -246,7 +247,7 @@ export class AunThreadService {
     if (view !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题详情视图");
     const count = this.runtime.count(record);
     return { threadId: record.threadId, name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
-      topicStatus: record.topicStatus, agentSessionId: record.nativeProjection ? record.agentSessionId : null,
+      topicStatus: topicStatus(record.topicStatus), agentSessionId: record.nativeProjection ? record.agentSessionId : null,
       status: count ? "processing" : "idle", createdAt: record.createdAt, updatedAt: record.lastActiveAt,
       ...(count > 1 ? { queueLength: count - 1 } : {}) };
   }
@@ -295,8 +296,9 @@ export class AunThreadService {
       const peer = topicPeer(ref);
       if (context.peer && context.peer !== peer) throw new AunThreadError("NOT_ALLOWED", "不能列出其它对端话题");
       const all = file.records.filter(r => r.self === context.self && r.peer === peer && !r.deleted);
-      const filtered = all.filter(r => (isTopicId(r.threadId) || r.messages.length > 0 && !options.status && !options.label && !options.unlabeled)
-        && (!options.status || r.topicStatus === options.status) && (options.label === undefined || r.label === options.label) && (!options.unlabeled || !r.label))
+      const requestedStatus = options.status === undefined ? undefined : topicStatus(options.status);
+      const filtered = all.filter(r => (isTopicId(r.threadId) || r.messages.length > 0 && !requestedStatus && !options.label && !options.unlabeled)
+        && (!requestedStatus || topicStatus(r.topicStatus) === requestedStatus) && (options.label === undefined || r.label === options.label) && (!options.unlabeled || !r.label))
         .sort((a, b) => options.sort === "created" ? b.createdAt - a.createdAt : b.lastActiveAt - a.lastActiveAt);
       const page = Number(options.page ?? 1), limit = Math.min(Number(options.limit ?? 10), 200), start = (page - 1) * limit;
       const threads = filtered.slice(start, start + limit).map(r => ({ ...publicThread(r), internal: false,

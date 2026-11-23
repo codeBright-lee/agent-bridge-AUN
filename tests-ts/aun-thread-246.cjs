@@ -47,7 +47,7 @@ async function cli(argv) {
 async function chat(thread, text, expected) {
   const start = received.length;
   const result = waitFor(raw => received.indexOf(raw) >= start && raw.payload?.type === "text" && raw.payload.thread_id === thread, "真实后端回复");
-  await send({ type: "text", text, thread_id: thread, topicName: thread === topic ? "隔离话题甲" : "隔离话题乙" });
+  await send({ type: "text", text, thread_id: thread, topicName: thread === topic ? "隔离话题甲" : "隔离话题乙", topicStatus: "active" });
   const raw = await result;
   assert.equal(raw.encrypted, true); assert.match(raw.payload.text, expected); return raw.payload.text;
 }
