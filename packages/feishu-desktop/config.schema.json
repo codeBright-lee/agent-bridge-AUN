@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 1200000,
+      "default": 180000,
+      "description": "等待豆包工作回复的最长时间（毫秒）"
+    }
+  },
+  "additionalProperties": false
+}

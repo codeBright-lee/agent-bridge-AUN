@@ -1,0 +1,14 @@
+{
+  "id": "feishu-desktop",
+  "version": "0.1.0",
+  "type": "agent",
+  "displayName": "飞书桌面豆包工作",
+  "entry": "dist/src-ts/plugins/feishu-desktop/index.js",
+  "apiVersion": "1",
+  "process": "in-process",
+  "capabilities": [
+    "chat",
+    "health"
+  ],
+  "configSchema": "config.schema.json"
+}

@@ -1,0 +1,128 @@
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+
+export interface FeishuNode { key: string; kind: "text" | "button"; text: string; }
+export interface FeishuSnapshot {
+  key: string;
+  sessionId: string;
+  editorText: string;
+  busy: boolean;
+  nodes: FeishuNode[];
+  clientVersion?: string;
+}
+export interface FeishuDriverResult extends FeishuSnapshot { ok?: boolean; error?: string; submitted?: boolean; }
+export type FeishuTransport = (operation: string, params: Record<string, unknown>, signal?: AbortSignal) => Promise<FeishuDriverResult>;
+export class FeishuDesktopError extends Error {
+  constructor(message: string, readonly submitted = false) { super(message); }
+}
+
+const nativeId = /^\d{1,32}$/;
+export function validateFeishuSnapshot(value: FeishuDriverResult): FeishuSnapshot {
+  if (!value || typeof value.key !== "string" || !value.key || typeof value.sessionId !== "string"
+    || value.sessionId !== "" && !nativeId.test(value.sessionId) || typeof value.editorText !== "string"
+    || typeof value.busy !== "boolean" || !Array.isArray(value.nodes) || value.nodes.length > 5000
+    || value.nodes.some(node => !node || typeof node.key !== "string" || !["text", "button"].includes(node.kind) || typeof node.text !== "string")) {
+    throw new FeishuDesktopError("飞书辅助功能快照无效");
+  }
+  return value;
+}
+
+/** 只从本次用户消息之后的新“朗读”控件提取最终正文，旧回复和侧栏不参与匹配。 */
+export function freshFeishuReply(before: FeishuSnapshot, after: FeishuSnapshot, task: string): string | undefined {
+  if (after.busy) return undefined;
+  const known = new Set(before.nodes.map(node => node.key));
+  const prompts = after.nodes.flatMap((node, index) => node.kind === "text" && node.text.trim() === task.trim() && !known.has(node.key) ? [index] : []);
+  if (prompts.length !== 1) return undefined;
+  const markers = after.nodes.flatMap((node, index) => index > prompts[0] && node.kind === "button" && node.text === "朗读" && !known.has(node.key) ? [index] : []);
+  if (markers.length !== 1) return undefined;
+  let end = markers[0] - 1;
+  while (end > prompts[0] && after.nodes[end].kind === "button" && !after.nodes[end].text) end--;
+  const text: string[] = [];
+  for (let index = end; index > prompts[0]; index--) {
+    const node = after.nodes[index];
+    if (node.kind !== "text" || !node.text.trim() || /^(?:今天|昨天|\d{4}年|\d{4}-\d{2}-\d{2})\s*\d.*\d:\d{2}$/.test(node.text.trim())) break;
+    text.unshift(node.text);
+  }
+  return text.join("\n").trim() || undefined;
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal!.reason); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+export class FeishuDesktopClient {
+  constructor(private readonly transport: FeishuTransport = windowsTransport) {}
+  private async command(operation: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<FeishuSnapshot> {
+    signal?.throwIfAborted();
+    const result = await this.transport(operation, params, signal);
+    if (result.ok === false) throw new FeishuDesktopError(result.error || "飞书桌面操作失败", result.submitted === true);
+    try { return validateFeishuSnapshot(result); }
+    catch (error) { throw new FeishuDesktopError(error instanceof Error ? error.message : String(error), operation === "submit"); }
+  }
+  async connect(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("open", {}, signal); }
+  async snapshot(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("snapshot", {}, signal); }
+  async newSession(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("new", {}, signal); }
+  async complete(task: string, sessionId: string | undefined, timeoutMs: number, signal?: AbortSignal): Promise<{ text: string; sessionId: string }> {
+    if (!task.trim() || task.length > 20_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(task)) throw new FeishuDesktopError("飞书任务需为 1 至 20,000 字符的文本");
+    if (sessionId !== undefined && !nativeId.test(sessionId)) throw new FeishuDesktopError("飞书原生会话 ID 无效");
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1_200_000) throw new FeishuDesktopError("飞书回复等待时间需为 1,000 至 1,200,000 毫秒");
+    task = task.replace(/\r\n?/g, "\n").trim();
+    const before = sessionId ? await this.command("switch", { sessionId }, signal) : await this.newSession(signal);
+    if (sessionId && before.sessionId !== sessionId) throw new FeishuDesktopError("飞书当前会话与请求不一致，未提交任务");
+    if (before.editorText || before.busy) throw new FeishuDesktopError("豆包工作有未发送草稿或正在执行任务");
+    let submitted = false;
+    let waiting = false;
+    try {
+      // 从调用提交开始保守按已提交处理；网络或进程中断不触发自动重发。
+      submitted = true;
+      await this.command("submit", { task, expectedKey: before.key, sessionId: before.sessionId }, signal);
+      waiting = true;
+      const deadline = Date.now() + timeoutMs;
+      let previous = "";
+      let confirmedId: string | undefined = sessionId ?? (before.sessionId || undefined);
+      while (Date.now() < deadline) {
+        await pause(Math.min(700, deadline - Date.now()), signal);
+        if (Date.now() >= deadline) break;
+        const current = await this.snapshot(signal);
+        if (confirmedId && current.sessionId !== confirmedId) throw new FeishuDesktopError("回复期间豆包工作已切换会话", true);
+        confirmedId ||= current.sessionId || undefined;
+        const reply = freshFeishuReply(before, current, task);
+        if (reply && reply === previous && confirmedId) return { text: reply, sessionId: confirmedId };
+        previous = reply ?? "";
+      }
+      throw new FeishuDesktopError("等待豆包工作最终回复超时，请先核对飞书中的执行结果", true);
+    } catch (error) {
+      if (error instanceof FeishuDesktopError && !waiting) throw error;
+      throw new FeishuDesktopError(error instanceof Error ? error.message : String(error), submitted);
+    }
+  }
+}
+
+export function windowsTransport(operation: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<FeishuDriverResult> {
+  if (process.platform !== "win32") return Promise.reject(new FeishuDesktopError("飞书桌面插件目前仅支持 Windows"));
+  const script = join(__dirname, "ui-driver.ps1").replace(/'/g, "''");
+  const command = `[Console]::InputEncoding=[Text.Encoding]::UTF8;[Console]::OutputEncoding=[Text.Encoding]::UTF8;Invoke-Expression ([IO.File]::ReadAllText('${script}',[Text.Encoding]::UTF8))`;
+  return new Promise((resolve, reject) => {
+    const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], signal });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => child.kill(), 25_000);
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; if (stdout.length > 2_000_000) child.kill(); });
+    child.stderr.setEncoding("utf8").on("data", chunk => { if (stderr.length < 4000) stderr += chunk; });
+    child.on("error", reject);
+    child.on("close", code => {
+      clearTimeout(timer);
+      try {
+        if (code !== 0) throw new Error(stderr.trim() || `飞书辅助功能进程退出：${code}`);
+        resolve(JSON.parse(stdout.replace(/^\uFEFF/, "").trim()));
+      } catch (error) { reject(error); }
+    });
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(JSON.stringify({ operation, ...params }) + "\n");
+  });
+}
