@@ -1,0 +1,616 @@
+{
+  "sourceCommit": "21804aee1bc957061f198d7a357880f7d74ad0ac",
+  "aunFixCommit": "9758df6a2e8ea005c071348a6e36e9aa785544c6",
+  "isolated246": {
+    "sourceCommit": "21804aee1bc957061f198d7a357880f7d74ad0ac",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-23T08:42:46.804Z",
+    "backends": [
+      {
+        "id": "codex-tunnel",
+        "installedVersion": "1.0.0-test.20261120.1",
+        "checks": [
+          "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent",
+          "真实加密首条话题消息各调用一次 new/run，持久化不同原生 ID，目录不重复投影",
+          "切回与 AUN 重载后均 switch/run 原生 ID 一致，原话题加密回传正确口令"
+        ],
+        "initial": [
+          {
+            "label": "甲",
+            "threadId": "thread-0c6ff77e-cf6d-4016-9eb3-21588e930760",
+            "nativeId": "01a20792-8731-7932-bb84-2ae4163b64ef",
+            "nativeIdHash": "b46a3d444ea4b6b16c646857dc396d0dc01d7f834bbd88bf2216f1020d1e06ba",
+            "outputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "encrypted": true,
+            "calls": [
+              "agent/task/new",
+              "agent/task/run"
+            ]
+          },
+          {
+            "label": "乙",
+            "threadId": "thread-38122f81-20b2-4374-9075-029b8c9be0a1",
+            "nativeId": "01a20792-a95d-7bf3-af0c-a25fb26d32f8",
+            "nativeIdHash": "4d1f3864738073673c2bc1ff3a7bb544ba048ef1023eb2c55fb052bf00173b79",
+            "outputHash": "e0ea26981da7e557d284b8109db6bee51c763e7f92ad70e3378bfdd357211f43",
+            "encrypted": true,
+            "calls": [
+              "agent/task/new",
+              "agent/task/run",
+              "agent/task/switch",
+              "agent/task/run"
+            ]
+          }
+        ],
+        "continuations": [
+          {
+            "label": "切回甲",
+            "threadHash": "eeac6f862f58b01e1ba8f2c030164a71baf116ebd83a645dc2326ef128d295e3",
+            "nativeIdHash": "b46a3d444ea4b6b16c646857dc396d0dc01d7f834bbd88bf2216f1020d1e06ba",
+            "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+            "outputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "backendOutputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "encrypted": true,
+            "threadMatched": true,
+            "nativeIdMatched": true
+          },
+          {
+            "label": "切回乙",
+            "threadHash": "6ffede08b4d0ca6cfa10d5417aad68e7e3502c1d56cd266af9a77027be7bb25f",
+            "nativeIdHash": "4d1f3864738073673c2bc1ff3a7bb544ba048ef1023eb2c55fb052bf00173b79",
+            "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+            "outputHash": "e0ea26981da7e557d284b8109db6bee51c763e7f92ad70e3378bfdd357211f43",
+            "backendOutputHash": "e0ea26981da7e557d284b8109db6bee51c763e7f92ad70e3378bfdd357211f43",
+            "encrypted": true,
+            "threadMatched": true,
+            "nativeIdMatched": true
+          },
+          {
+            "label": "重载后甲",
+            "threadHash": "eeac6f862f58b01e1ba8f2c030164a71baf116ebd83a645dc2326ef128d295e3",
+            "nativeIdHash": "b46a3d444ea4b6b16c646857dc396d0dc01d7f834bbd88bf2216f1020d1e06ba",
+            "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+            "outputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "backendOutputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "encrypted": true,
+            "threadMatched": true,
+            "nativeIdMatched": true
+          },
+          {
+            "label": "目录切换后甲",
+            "threadHash": "eeac6f862f58b01e1ba8f2c030164a71baf116ebd83a645dc2326ef128d295e3",
+            "nativeIdHash": "b46a3d444ea4b6b16c646857dc396d0dc01d7f834bbd88bf2216f1020d1e06ba",
+            "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+            "outputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "backendOutputHash": "fe37bab888527f291e59ed824008a2e95adcbcdb8f24278be3c41d35606185be",
+            "encrypted": true,
+            "threadMatched": true,
+            "nativeIdMatched": true
+          }
+        ],
+        "ok": true,
+        "candidateVersion": "1.0.78-test.20261123.3",
+        "firstMessageCd": {
+          "threadId": "thread-38122f81-20b2-4374-9075-029b8c9be0a1",
+          "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian",
+          "encrypted": true
+        },
+        "directoryCount": 3,
+        "testDirectoryCount": 2,
+        "directory": {
+          "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian",
+          "encrypted": true,
+          "threadId": "thread-0c6ff77e-cf6d-4016-9eb3-21588e930760"
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 1,
+    "candidateEntrySha256": "e4466043e5f7a1546e50d2a2c64a6b5e11745fd0df6d8f0570b7f74ee2bc75e3",
+    "identityIsolationVerified": true,
+    "peer": "209530905.agentid.cn",
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-23T08:43:42.358Z"
+  },
+  "online246BeforeStoreFix": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "threads": [
+      "thread-a4a01d46-213e-4304-8cab-9b371ccad379",
+      "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599"
+    ],
+    "markers": [
+      "CODEX_A_c36b49ee",
+      "CODEX_B_09f075b8"
+    ],
+    "replies": [
+      {
+        "at": "2026-11-23T08:46:40.814Z",
+        "text": "CODEX_A_c36b49ee",
+        "type": "text",
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379"
+      },
+      {
+        "at": "2026-11-23T08:46:53.658Z",
+        "text": "CODEX_B_09f075b8",
+        "type": "text",
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599"
+      },
+      {
+        "at": "2026-11-23T08:46:59.788Z",
+        "text": "好的。",
+        "type": "text",
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379"
+      },
+      {
+        "at": "2026-11-23T08:47:24.642Z",
+        "text": "CODEX_A_c36b49ee",
+        "type": "text",
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379"
+      },
+      {
+        "at": "2026-11-23T08:47:33.171Z",
+        "text": "好的，随时可以开始。",
+        "type": "text",
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599"
+      },
+      {
+        "at": "2026-11-23T08:47:43.349Z",
+        "text": "收到。",
+        "type": "text",
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379"
+      },
+      {
+        "at": "2026-11-23T08:48:20.948Z",
+        "text": "CODEX_B_09f075b8",
+        "type": "text",
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599"
+      },
+      {
+        "at": "2026-11-23T08:48:21.065Z",
+        "text": "原生话题执行失败（阶段：AUN 回复投递）：EPERM: operation not permitted, rename 'C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\.aun-thread-b59f62e9-2851-4d18-a1f3-3cee8b1b90e0.tmp' -> 'C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\threads.json'（EPERM）",
+        "type": "text",
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599"
+      },
+      {
+        "at": "2026-11-23T08:48:27.889Z",
+        "text": "目前仅做本话题的记忆验收。\n\n- 目标：记住校验码 `CODEX_B_09f075b8`。\n- 交付物：被要求时原样返回完整校验码。\n- 验收标准：字符完全一致，无额外文字，不执行工具。\n\n暂无其他任务。",
+        "type": "text",
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599"
+      },
+      {
+        "at": "2026-11-23T08:48:27.992Z",
+        "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian",
+        "type": "text",
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379"
+      }
+    ],
+    "steps": [
+      {
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379",
+        "text": "这是 Codex 新话题验收。记住本话题校验码 CODEX_A_c36b49ee，只回复校验码，不要执行任何工具。",
+        "reply": "CODEX_A_c36b49ee",
+        "receivedAt": "2026-11-23T08:46:41.039Z"
+      },
+      {
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599",
+        "text": "这是 Codex 新话题验收。记住本话题校验码 CODEX_B_09f075b8，只回复校验码，不要执行任何工具。",
+        "reply": "CODEX_B_09f075b8",
+        "receivedAt": "2026-11-23T08:46:53.829Z"
+      },
+      {
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379",
+        "text": "只回复本话题最初要求记住的完整校验码，不要执行工具。",
+        "reply": "好的。CODEX_A_c36b49ee",
+        "receivedAt": "2026-11-23T08:47:24.643Z"
+      },
+      {
+        "thread": "thread-12d0037a-5b54-42be-a7b3-fc5dc40cf599",
+        "text": "只回复本话题最初要求记住的完整校验码，不要执行工具。",
+        "reply": "好的，随时可以开始。CODEX_B_09f075b8",
+        "receivedAt": "2026-11-23T08:48:20.986Z"
+      },
+      {
+        "thread": "thread-a4a01d46-213e-4304-8cab-9b371ccad379",
+        "text": "/cd \"C:\\Users\\molian\"",
+        "reply": "Codex 后续任务工作目录已切换为：C:\\Users\\molian",
+        "receivedAt": "2026-11-23T08:48:28.015Z"
+      }
+    ],
+    "ok": true
+  },
+  "online246AfterStoreFix": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "threads": [
+      "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a",
+      "thread-9120685a-5211-48f2-8b6b-24a24baebbbe"
+    ],
+    "markers": [
+      "CODEX_A_912a36b5",
+      "CODEX_B_523313c6"
+    ],
+    "replies": [
+      {
+        "at": "2026-11-23T08:56:50.045Z",
+        "text": "CODEX_A_912a36b5",
+        "type": "text",
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a"
+      },
+      {
+        "at": "2026-11-23T08:57:03.124Z",
+        "text": "CODEX_B_523313c6",
+        "type": "text",
+        "thread": "thread-9120685a-5211-48f2-8b6b-24a24baebbbe"
+      },
+      {
+        "at": "2026-11-23T08:57:12.208Z",
+        "text": "收到。",
+        "type": "text",
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a"
+      },
+      {
+        "at": "2026-11-23T08:57:29.569Z",
+        "text": "CODEX_A_912a36b5",
+        "type": "text",
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a"
+      },
+      {
+        "at": "2026-11-23T08:57:37.260Z",
+        "text": "CODEX_B_523313c6",
+        "type": "text",
+        "thread": "thread-9120685a-5211-48f2-8b6b-24a24baebbbe"
+      },
+      {
+        "at": "2026-11-23T08:58:13.728Z",
+        "text": "CODEX_B_523313c6",
+        "type": "text",
+        "thread": "thread-9120685a-5211-48f2-8b6b-24a24baebbbe"
+      },
+      {
+        "at": "2026-11-23T08:58:13.874Z",
+        "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian",
+        "type": "text",
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a"
+      }
+    ],
+    "steps": [
+      {
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a",
+        "text": "这是 Codex 新话题验收。记住本话题校验码 CODEX_A_912a36b5，只回复校验码，不要执行任何工具。",
+        "reply": "CODEX_A_912a36b5",
+        "receivedAt": "2026-11-23T08:56:50.091Z"
+      },
+      {
+        "thread": "thread-9120685a-5211-48f2-8b6b-24a24baebbbe",
+        "text": "这是 Codex 新话题验收。记住本话题校验码 CODEX_B_523313c6，只回复校验码，不要执行任何工具。",
+        "reply": "CODEX_B_523313c6",
+        "receivedAt": "2026-11-23T08:57:03.125Z"
+      },
+      {
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a",
+        "text": "只回复本话题最初要求记住的完整校验码，不要执行工具。",
+        "reply": "收到。CODEX_A_912a36b5",
+        "receivedAt": "2026-11-23T08:57:29.663Z"
+      },
+      {
+        "thread": "thread-9120685a-5211-48f2-8b6b-24a24baebbbe",
+        "text": "只回复本话题最初要求记住的完整校验码，不要执行工具。",
+        "reply": "CODEX_B_523313c6",
+        "receivedAt": "2026-11-23T08:57:37.438Z"
+      },
+      {
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a",
+        "text": "/cd \"C:\\Users\\molian\"",
+        "reply": "Codex 后续任务工作目录已切换为：C:\\Users\\molian",
+        "receivedAt": "2026-11-23T08:58:13.990Z"
+      }
+    ],
+    "ok": true
+  },
+  "remoteIntegrity": [
+    {
+      "plugin": "codex-tunnel",
+      "version": "1.0.0-test.20261123.2",
+      "status": "ready",
+      "file": "package.json",
+      "sha256": "1fd62303dffd0e96a30bbab5094a6d796476f723fc67fe71b6b24a6ba7628b09"
+    },
+    {
+      "plugin": "codex-tunnel",
+      "version": "1.0.0-test.20261123.2",
+      "status": "ready",
+      "file": "plugin.json",
+      "sha256": "2e9fac1e9f23a6a39589aaffffc6aa5c7deee7dd98de5da9c27c88ba99084451"
+    },
+    {
+      "plugin": "codex-tunnel",
+      "version": "1.0.0-test.20261123.2",
+      "status": "ready",
+      "file": "dist\\src-ts\\plugins\\codex-tunnel\\index.js",
+      "sha256": "d058cb00dc2e25583d93b9b77e40ef87249ea0bfbab43f2b4fdf5680726f2008"
+    },
+    {
+      "plugin": "codex-tunnel",
+      "version": "1.0.0-test.20261123.2",
+      "status": "ready",
+      "file": "dist\\src-ts\\plugins\\codex-tunnel\\terminal.js",
+      "sha256": "f32b7defa9b5e16d523ed8ce0dd9f18f1bd649d19c2016db457a531d23c4b2fd"
+    },
+    {
+      "plugin": "codex-tunnel",
+      "version": "1.0.0-test.20261123.2",
+      "status": "ready",
+      "file": "dist\\src-ts\\plugins\\codex-tunnel\\app-server-client.js",
+      "sha256": "42acbb873172e35a0f507b47dabf3cb2d381cd86b891f6028309b06bcf1968f3"
+    },
+    {
+      "plugin": "aun",
+      "version": "1.0.78-test.20261123.4",
+      "status": "ready",
+      "file": "package.json",
+      "sha256": "71e36d4666a4e6550f55bf1eb01d6c1248fe4188e61c7807daf3e8ff770aa468"
+    },
+    {
+      "plugin": "aun",
+      "version": "1.0.78-test.20261123.4",
+      "status": "ready",
+      "file": "plugin.json",
+      "sha256": "0b3b262251529f7cee20cd218f69f4019968ff08e0c43fb730f825a79d605907"
+    },
+    {
+      "plugin": "aun",
+      "version": "1.0.78-test.20261123.4",
+      "status": "ready",
+      "file": "dist\\src-ts\\plugins\\aun\\thread-store.js",
+      "sha256": "57daa98adbb68addfbe608e4a1797d9c80fcd9fad3f1fc01a99d76281470ffc7"
+    }
+  ],
+  "fullTests": {
+    "tests": 2397,
+    "passed": 2373,
+    "skipped": 24,
+    "failed": 0
+  },
+  "npmPublished": false,
+  "local239": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel239.agentid.cn",
+    "threads": [
+      "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954",
+      "thread-74de9019-1da6-44d2-b7da-8b1b9a4dc5ed"
+    ],
+    "markers": [
+      "CODEX_A_cfe98bad",
+      "CODEX_B_44634551"
+    ],
+    "replies": [
+      {
+        "at": "2026-11-23T08:59:30.130Z",
+        "text": "CODEX_A_cfe98bad",
+        "type": "text",
+        "thread": "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954"
+      },
+      {
+        "at": "2026-11-23T08:59:37.851Z",
+        "text": "CODEX_B_44634551",
+        "type": "text",
+        "thread": "thread-74de9019-1da6-44d2-b7da-8b1b9a4dc5ed"
+      },
+      {
+        "at": "2026-11-23T09:00:15.532Z",
+        "text": "CODEX_A_cfe98bad",
+        "type": "text",
+        "thread": "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954"
+      },
+      {
+        "at": "2026-11-23T09:00:51.075Z",
+        "text": "CODEX_B_44634551",
+        "type": "text",
+        "thread": "thread-74de9019-1da6-44d2-b7da-8b1b9a4dc5ed"
+      },
+      {
+        "at": "2026-11-23T09:00:51.488Z",
+        "text": "Codex 后续任务工作目录已切换为：/home/lihui/dev-lih/agent_bridge",
+        "type": "text",
+        "thread": "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954"
+      }
+    ],
+    "steps": [
+      {
+        "thread": "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954",
+        "text": "这是 Codex 新话题验收。记住本话题校验码 CODEX_A_cfe98bad，只回复校验码，不要执行任何工具。",
+        "reply": "CODEX_A_cfe98bad",
+        "receivedAt": "2026-11-23T08:59:30.171Z"
+      },
+      {
+        "thread": "thread-74de9019-1da6-44d2-b7da-8b1b9a4dc5ed",
+        "text": "这是 Codex 新话题验收。记住本话题校验码 CODEX_B_44634551，只回复校验码，不要执行任何工具。",
+        "reply": "CODEX_B_44634551",
+        "receivedAt": "2026-11-23T08:59:37.951Z"
+      },
+      {
+        "thread": "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954",
+        "text": "只回复本话题最初要求记住的完整校验码，不要执行工具。",
+        "reply": "CODEX_A_cfe98bad",
+        "receivedAt": "2026-11-23T09:00:15.757Z"
+      },
+      {
+        "thread": "thread-74de9019-1da6-44d2-b7da-8b1b9a4dc5ed",
+        "text": "只回复本话题最初要求记住的完整校验码，不要执行工具。",
+        "reply": "CODEX_B_44634551",
+        "receivedAt": "2026-11-23T09:00:51.313Z"
+      },
+      {
+        "thread": "thread-165fa170-e7d9-4ec2-9a36-cbf8be216954",
+        "text": "/cd \"/home/lihui/dev-lih/agent_bridge\"",
+        "reply": "Codex 后续任务工作目录已切换为：/home/lihui/dev-lih/agent_bridge",
+        "receivedAt": "2026-11-23T09:00:51.582Z"
+      }
+    ],
+    "ok": true
+  },
+  "menu246": {
+    "sourceCommit": "9758df6a2e8ea005c071348a6e36e9aa785544c6",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-23T09:01:42.554Z",
+    "backends": [
+      {
+        "id": "codex-tunnel",
+        "installedVersion": "1.0.0-test.20261123.2",
+        "checks": [
+          "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent"
+        ],
+        "initial": [],
+        "continuations": [],
+        "ok": true,
+        "candidateVersion": "1.0.78-test.20261123.4",
+        "directoryCount": 7,
+        "testDirectoryCount": 7,
+        "menu": {
+          "encrypted": true,
+          "loadedCount": 7,
+          "topicCount": 7,
+          "threadIds": [
+            "01a1f86c-a48a-7443-a9bd-1004963f7952",
+            "01a20792-8731-7932-bb84-2ae4163b64ef",
+            "01a20792-a95d-7bf3-af0c-a25fb26d32f8",
+            "01a20795-d71e-7b02-a708-63971762c60c",
+            "01a20796-0b3a-7b30-bf8a-1ea29bb514af",
+            "01a2079f-1b99-7d30-bd25-8f34c3079897",
+            "01a2079f-5548-77e1-aec3-7ff960621e59"
+          ]
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 0,
+    "candidateEntrySha256": "883f61318d6e9f2bed2d529bb0f585c1b1f165e411994aa79a056e15962f4d02",
+    "identityIsolationVerified": true,
+    "peer": "209530905.agentid.cn",
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-23T09:01:52.441Z"
+  },
+  "freshContinuation246": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "threads": [
+      "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a",
+      "thread-9120685a-5211-48f2-8b6b-24a24baebbbe"
+    ],
+    "markers": [
+      "LIVE_A_a12996e5-55a7-457c-91ef-f5746b090b07",
+      "LIVE_B_582b52ed-49ff-482d-a3b1-73ec0b0333e4"
+    ],
+    "freshReplies": [
+      {
+        "at": "2026-11-23T09:09:52.874Z",
+        "text": "CODEX_A_912a36b5 LIVE_A_a12996e5-55a7-457c-91ef-f5746b090b07",
+        "type": "text",
+        "thread": "thread-4f8bbe45-db25-424d-a471-8a39405a4f6a"
+      },
+      {
+        "at": "2026-11-23T09:09:57.884Z",
+        "text": "CODEX_B_523313c6 LIVE_B_582b52ed-49ff-482d-a3b1-73ec0b0333e4",
+        "type": "text",
+        "thread": "thread-9120685a-5211-48f2-8b6b-24a24baebbbe"
+      }
+    ],
+    "ok": true,
+    "note": "要求每个原话题同时回复原口令和新的唯一标记，排除 SDK 同步的历史回包；不新建终端"
+  },
+  "local239Cleanup": {
+    "action": "停止本机后续测试，仅关闭本轮已完成的残留测试终端客户端",
+    "closedTerminalClientPid": 2856616,
+    "threadId": "01a20779-da0f-7442-b1c9-d0a67d990d64",
+    "otherTestTerminalsAlreadyExited": [
+      "01a207a1-52a4-78c1-81d8-f2661f292635",
+      "01a207a1-be56-7271-9ebb-e3bbbca5523b"
+    ],
+    "userTerminalsRetained": true,
+    "appServerRetained": true,
+    "daemonStatus": "active",
+    "ownerConsensus": {
+      "checkedAt": "2026-11-23T17:08:05+08:00",
+      "status": "single_sided",
+      "userReportedConfirmed": true
+    },
+    "subsequentTestHost": "192.168.31.246"
+  }
+}
