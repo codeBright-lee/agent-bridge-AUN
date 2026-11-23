@@ -3588,8 +3588,12 @@ export class AunPlugin implements Plugin {
     }
     const messageSignal = signal;
     const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${modelText}` : modelText;
+    // WorkBuddy 无本地独立话题绑定时逐次分配执行来源，不能续接该对端上次的默认桌面任务。
+    const isolatedWorkbuddyRequest = agentPlugin === "workbuddy" && (!topic || !isTopicId(topic.threadId))
+      && (attachments.length > 0 || !newSessionCommand.test(message.text.trim()));
     const channelMessage: ChannelMessage = {
-      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: taskText, threadId: topic?.runtimeThreadId ?? message.threadId,
+      channel: "aun", recipientId: aid, peerId: message.peerId, messageId: message.messageId, traceId: message.messageId || inboundId, text: taskText,
+      threadId: isolatedWorkbuddyRequest ? `aun-workbuddy-request-${randomUUID()}` : topic?.runtimeThreadId ?? message.threadId,
       ...(attachments.length ? { attachments } : {}),
       agentPlugin, signal, cancelPending,
       reply: async (text, signal) => {

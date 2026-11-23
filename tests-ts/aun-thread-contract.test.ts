@@ -137,6 +137,59 @@ test("AUN Android 新话题：首条消息携带新版 active 状态即可登记
   } finally { await f.close(); }
 });
 
+test("AUN WorkBuddy 无话题请求逐次新建，不续接对端旧默认绑定或主话题绑定", async () => {
+  const f = await fixture();
+  try {
+    const legacy = await f.sessions.run({ channel: "aun", recipientId: self, peerId: owner, text: "旧默认会话", reply: async () => {} }, "workbuddy", async sessionId => ({ text: "旧回复", sessionId }));
+    await f.raw({ type: "text", text: "独立任务甲" });
+    await f.raw({ type: "text", text: "独立任务乙", thread_id: `main:${[self, owner].sort().join(":")}` });
+    await f.restart();
+    await f.raw({ type: "text", text: "重载后独立任务" });
+    assert.equal(new Set(f.calls.map(call => call.sessionId)).size, 3);
+    assert.ok(f.calls.every(call => call.sessionId !== legacy.sessionId));
+    assert.ok(f.calls.every(call => call.threadId?.startsWith("aun-workbuddy-request-")));
+    const replies = f.sent.filter(item => item.payload?.text?.startsWith("回复："));
+    assert.equal(replies.length, 3);
+    assert.ok(replies.every(item => item.payload.thread_id === undefined), "内部执行来源不能成为回复话题 ID");
+    await f.raw({ type: "text", text: "指定话题甲", thread_id: thread });
+    await f.raw({ type: "text", text: "指定话题乙", thread_id: secondThread });
+    await f.raw({ type: "text", text: "继续指定话题甲", thread_id: thread });
+    assert.equal(f.calls[3].sessionId, f.calls[5].sessionId);
+    assert.notEqual(f.calls[3].sessionId, f.calls[4].sessionId);
+    assert.ok(!f.calls.slice(0, 3).some(call => call.sessionId === f.calls[3].sessionId));
+  } finally { await f.close(); }
+});
+
+test("AUN WorkBuddy 新建命令不伪造话题，其他插件保留默认会话续聊", async () => {
+  const workbuddy = await fixture();
+  try {
+    await workbuddy.raw({ type: "text", text: "/new" });
+    assert.equal(workbuddy.calls.length, 0);
+    assert.ok(workbuddy.sent.some(item => item.payload?.text === "当前 Agent 插件不支持新建会话"));
+    assert.ok(!workbuddy.sent.some(item => /话题中不支持/.test(item.payload?.text ?? "")));
+  } finally { await workbuddy.close(); }
+  const other = await fixture("doubao");
+  try {
+    await other.raw({ type: "text", text: "默认首轮" });
+    await other.raw({ type: "text", text: "默认续聊" });
+    assert.equal(other.calls[0].sessionId, other.calls[1].sessionId);
+    assert.equal(other.calls[0].threadId, undefined);
+  } finally { await other.close(); }
+});
+
+test("AUN WorkBuddy 未关联本地话题的外来 ID 不作为续聊依据，回执保留原 ID", async () => {
+  const f = await fixture();
+  try {
+    for (const text of ["外来任务甲", "外来任务乙"]) await f.raw({ type: "text", text, thread_id: "caller-task-id" });
+    assert.equal(f.calls.length, 2);
+    assert.notEqual(f.calls[0].sessionId, f.calls[1].sessionId);
+    assert.ok(f.calls.every(call => call.threadId?.startsWith("aun-workbuddy-request-")));
+    const replies = f.sent.filter(item => item.payload?.text?.startsWith("回复："));
+    assert.equal(replies.length, 2);
+    assert.ok(replies.every(item => item.payload.thread_id === "caller-task-id"));
+  } finally { await f.close(); }
+});
+
 test("AUN 新话题首条 new/run 映射原生会话，切回与重载后仍精确续聊", async () => {
   const tasks: string[] = []; let selected = "", count = 0;
   const f = await fixture("workbuddy", async (path, params) => {
@@ -284,7 +337,7 @@ test("AUN 个人助理话题删除重建后会话命令使用新代次", async (
 });
 
 test("AUN Android 合同：主话题、归档、分类和现有权限边界", async () => {
-  const f = await fixture();
+  const f = await fixture("doubao");
   try {
     const token = await f.token();
     await f.raw({ text: "主聊天" });
