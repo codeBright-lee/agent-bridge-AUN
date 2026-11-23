@@ -114,6 +114,18 @@ test("WorkBuddy 旧版输入组件没有会话属性时仍能恢复侧栏任务"
   await client.activateConversation("saved");
 });
 
+test("WorkBuddy 历史消息视口加载不误判生成，真实停止按钮仍视为忙碌", async () => {
+  for (const mode of ["历史视口", "停止按钮", "其他忙碌组件"]) {
+    const client = new WorkbuddyCdpClient() as any;
+    const busy = { matches: () => mode === "历史视口", closest: () => null };
+    client.evaluate = async (expression: string) => runInNewContext(expression, { document: {
+      querySelectorAll: (selector: string) => selector === '[aria-busy="true"]' ? [busy] : [],
+      querySelector: (selector: string) => selector.includes('aria-label="停止"') && mode === "停止按钮" ? {} : null,
+    } });
+    assert.equal((await client.historyAvailability()).generating, mode !== "历史视口");
+  }
+});
+
 test("WorkBuddy 预期会话与侧栏或输入组件不符时拒绝输入", async () => {
   for (const [expected, selected, input] of [["saved", "other", "saved"], ["saved", "saved", "other"], [null, "other", "other"]]) {
     const client = new WorkbuddyCdpClient({ timeoutMs: 1 }) as any;

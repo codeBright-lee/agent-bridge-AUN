@@ -52,7 +52,8 @@ const editorTextFunction = `(editor => {
   text?.querySelectorAll('[data-slate-placeholder="true"],[data-slate-zero-width],[data-slate-void="true"]').forEach(item => item.remove());
   return text?.textContent?.replace(/[\\uFEFF\\u200B]/g, '').trim() ?? null;
 })`;
-const generatingReplyScript = `Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]') || [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.closest?.('.cr-message-list__hydration-skeleton-content')))`;
+// 历史消息视口的 aria-busy 表示加载记录，不能当作模型仍在生成。
+const generatingReplyScript = `Boolean(document.querySelector('button[aria-label="停止"],button[aria-label="停止生成"],button[aria-label="Stop generating"]') || [...document.querySelectorAll('[aria-busy="true"]')].some(item => !item.matches?.('.cr-message-list-viewport') && !item.closest?.('.cr-message-list__hydration-skeleton-content')))`;
 const conversationStateFunction = `(id => {
     const selectedElement = [...document.querySelectorAll('[data-conversation-id]')].find(item => String(item.className).includes('_selected_'));
     const selected = selectedElement?.getAttribute('data-conversation-id') || null;
