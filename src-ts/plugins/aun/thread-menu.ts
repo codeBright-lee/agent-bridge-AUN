@@ -1,5 +1,5 @@
 import { AunThreadService } from "./thread-service";
-import { AunThreadError, mainTopicId, type ThreadContext, type ThreadOperation } from "./thread-types";
+import { AunThreadError, mainTopicId, topicStatus, type ThreadContext, type ThreadOperation } from "./thread-types";
 
 /** 直接生成现有 Android DTO；CLI 仅作受限 argv 适配，不启动外部进程。 */
 export async function threadMenu(service: AunThreadService, request: Record<string, any>, context: ThreadContext, operation: ThreadOperation): Promise<unknown> {
@@ -39,7 +39,7 @@ export async function threadMenu(service: AunThreadService, request: Record<stri
       record = await service.setField(context, target, "label", Object.hasOwn(args, "label") ? args.label : args.lable, operation);
     } else throw new AunThreadError("NOT_SUPPORTED", "不支持此话题动作");
     return { action: request.action, success: true, topic: { threadId: record.threadId, name: record.name,
-      nameUpdatedAt: record.nameUpdatedAt, label: record.label, topicStatus: record.topicStatus } };
+      nameUpdatedAt: record.nameUpdatedAt, label: record.label, topicStatus: topicStatus(record.topicStatus) } };
   } catch (error) {
     if (error instanceof AunThreadError && error.code === "TOPIC_NOT_FOUND") throw new AunThreadError("NOT_FOUND", error.message);
     throw error;

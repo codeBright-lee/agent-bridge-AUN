@@ -1,0 +1,221 @@
+{
+  "sourceCommit": "211a239618326162990411e708661b2881d300e8",
+  "version": "1.0.78-test.20261123.3",
+  "integrity": "sha512-gE5oVZW5m9tYl36QAnHHQZdcCyIpOiABLk3HH9OG0egDSTF/TDqbDUafVBZ983ez0hV22jhdJcaTYMG48H9obw==",
+  "verification": {
+    "special": {
+      "tests": 40,
+      "pass": 40,
+      "fail": 0
+    },
+    "full": {
+      "tests": 2381,
+      "pass": 2357,
+      "fail": 0,
+      "skipped": 24,
+      "skipReason": "Windows 平台限定用例，在当前 Linux 环境跳过"
+    }
+  },
+  "finalDoubao": {
+    "sourceCommit": "211a239618326162990411e708661b2881d300e8",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-23T07:33:38.914Z",
+    "backends": [
+      {
+        "id": "doubao",
+        "installedVersion": "1.0.54",
+        "checks": [
+          "独立桌面插件只连接现有 CDP；禁用自动启动和副作用配置",
+          "真实加密首条话题消息各调用一次 new/run，持久化不同原生 ID，目录不重复投影",
+          "切回与 AUN 重载后均 switch/run 原生 ID 一致，原话题加密回传正确口令"
+        ],
+        "initial": [
+          {
+            "label": "甲",
+            "threadId": "thread-19f17899-4b45-49e8-8dde-f5c2ddd34ed5",
+            "nativeIdHash": "09f1eebac8be26ac978674196545904b221485dc961ebbfb15d3a04cadb74917",
+            "outputHash": "3a8fff7fded5f088a0435ba0b10d02d2774244ea25c741492a68d3d087fa3dd3",
+            "encrypted": true,
+            "calls": [
+              "agent/task/new",
+              "agent/task/run"
+            ]
+          },
+          {
+            "label": "乙",
+            "threadId": "thread-2706e5a2-2093-4a15-9510-5c177d1b1e40",
+            "nativeIdHash": "caa262d123ac3a621c39d90b6ad471c4df5db12868ef0c48b50511ad45c18904",
+            "outputHash": "b1ae52ef7a15ca60e9df6e8e7ad2168b2aeb2f8e8394bfa13ccf6662e3cf456d",
+            "encrypted": true,
+            "calls": [
+              "agent/task/new",
+              "agent/task/run"
+            ]
+          }
+        ],
+        "continuations": [
+          {
+            "label": "切回甲",
+            "threadHash": "cafac5021560df001e26bbf1a8110d93efe6ea0da11083bcded2e1029343f1b8",
+            "nativeIdHash": "09f1eebac8be26ac978674196545904b221485dc961ebbfb15d3a04cadb74917",
+            "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+            "outputHash": "3a8fff7fded5f088a0435ba0b10d02d2774244ea25c741492a68d3d087fa3dd3",
+            "backendOutputHash": "3a8fff7fded5f088a0435ba0b10d02d2774244ea25c741492a68d3d087fa3dd3",
+            "encrypted": true,
+            "threadMatched": true,
+            "nativeIdMatched": true
+          },
+          {
+            "label": "重载后甲",
+            "threadHash": "cafac5021560df001e26bbf1a8110d93efe6ea0da11083bcded2e1029343f1b8",
+            "nativeIdHash": "09f1eebac8be26ac978674196545904b221485dc961ebbfb15d3a04cadb74917",
+            "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+            "outputHash": "3a8fff7fded5f088a0435ba0b10d02d2774244ea25c741492a68d3d087fa3dd3",
+            "backendOutputHash": "3a8fff7fded5f088a0435ba0b10d02d2774244ea25c741492a68d3d087fa3dd3",
+            "encrypted": true,
+            "threadMatched": true,
+            "nativeIdMatched": true
+          }
+        ],
+        "ok": true,
+        "cdpPort": 9227,
+        "candidateVersion": "1.0.78-test.20261123.3",
+        "directoryCount": 50,
+        "testDirectoryCount": 2
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "doubao",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "doubao",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "doubao",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "doubao",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 1,
+    "candidateEntrySha256": "e4466043e5f7a1546e50d2a2c64a6b5e11745fd0df6d8f0570b7f74ee2bc75e3",
+    "identityIsolationVerified": true,
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-23T07:34:16.156Z"
+  },
+  "workbuddyBlockedPreviousCandidate": {
+    "sourceCommit": "56ae99018cf85d363ec67450d376d4c98ac18a51",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-23T07:22:24.645Z",
+    "backends": [
+      {
+        "id": "workbuddy",
+        "installedVersion": "1.1.48",
+        "checks": [
+          "独立桌面插件只连接现有 CDP；禁用自动启动和副作用配置"
+        ],
+        "initial": [],
+        "continuations": [],
+        "ok": false,
+        "cdpPort": 50393,
+        "candidateVersion": "1.0.78-test.20261123.2",
+        "idleChecks": 1,
+        "idlePolls": 16,
+        "backendFailure": {
+          "path": "agent/task/new",
+          "code": "DESKTOP_FAILED",
+          "message": "WorkBuddy 新建任务入口未找到或不可用；页面状态：{\"before\":{\"url\":\"http://127.0.0.1:39099/static/doc/pc.html\",\"selected\":false,\"messages\":0,\"editorPresent\":false,\"editorEmpty\":false,\"home\":false},\"after\":{\"url\":\"http://127.0.0.1:39099/static/doc/pc.html\",\"selected\":false,\"messages\":0,\"editorPresent\":false,\"editorEmpty\":false,\"home\":false}}",
+          "categories": [],
+          "errorHash": "1f9abf6b5af30cf22fbd862a7daa6f3db6081eb52460fcdad9333293c1cd9667",
+          "busy": {
+            "waiting": false,
+            "generating": false,
+            "conversationId": "current"
+          },
+          "pendingInteraction": "absent"
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "workbuddy",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "workbuddy",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "workbuddy",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "workbuddy",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 1,
+    "candidateEntrySha256": "7f51dfe02d49fa29e45935e4cea12531e5fa934aa6c9dbedb2a7a6c3af6dd574",
+    "identityIsolationVerified": true,
+    "ok": false,
+    "failure": {
+      "stage": "workbuddy AUN 首条话题触发原生 new/run",
+      "code": "ERR_ASSERTION",
+      "check": "新话题首轮没有取得实际桌面口令回复",
+      "errorHash": "e829339ec6205dcbbeea82d71f557d593b23a768003c23709ea035ea04d867e9"
+    },
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-23T07:23:03.856Z"
+  },
+  "release": {
+    "npmPublished": false,
+    "onlineDaemonReplaced": false,
+    "desktopProcessesRestarted": false
+  }
+}

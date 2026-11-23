@@ -18,7 +18,7 @@ const key = (r: Pick<ThreadRecord, "self" | "peer" | "threadId">) => JSON.string
 const latest = (record: ThreadRecord) => { const summary = record.summaries.at(-1); return summary?.content === null ? null : summary ?? null; };
 const publicThread = (record: ThreadRecord) => ({ threadId: record.threadId, peer: record.peer, sessionId: record.sessionId,
   channelType: "aun", peerKind: "private", name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
-  ...(isTopicId(record.threadId) ? { topicStatus: record.topicStatus } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
+  ...(isTopicId(record.threadId) ? { topicStatus: topicStatus(record.topicStatus) } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
 
 export class AunThreadService {
   readonly runtime = new AunThreadRuntime();
@@ -28,6 +28,10 @@ export class AunThreadService {
     return agentPlugin && association !== undefined ? { agentPlugin, association } : undefined;
   }
   private nativeVisible(record: ThreadRecord, context: ThreadContext): boolean {
+    if (record.nativeTask) {
+      const scope = this.nativeScope(context.self);
+      return !!scope && record.nativeTask.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association;
+    }
     if (!record.nativeProjection) return true;
     const scope = this.nativeScope(context.self);
     return !!scope && record.agentPlugin === scope.agentPlugin && record.nativeAssociation === scope.association;
@@ -54,6 +58,9 @@ export class AunThreadService {
     }
     await this.store.transaction(file => {
       for (const session of sessions.values()) {
+        if (file.records.some(record => record.self === context.self && record.peer === peer
+          && [record.nativeTask, ...(record.retired ?? []).map(item => item.nativeTask)].some(task =>
+            task?.agentPlugin === scope.agentPlugin && task.sessionId === session.id))) continue;
         const matches = file.records.filter(record => record.self === context.self && record.peer === peer
           && record.nativeProjection && record.agentPlugin === scope.agentPlugin
           && record.nativeAssociation === scope.association && record.agentSessionId === session.id);
@@ -96,7 +103,7 @@ export class AunThreadService {
   }
   private make(self: string, peer: string, threadId: string, name: string, now = Date.now()): ThreadRecord {
     return { self, peer, threadId, sessionId: randomUUID(), name: topicTitle(name), nameUpdatedAt: now,
-      label: null, topicStatus: "pending", createdAt: now, lastActiveAt: now, generation: 0, deleted: false, summaries: [], messages: [] };
+      label: null, topicStatus: "active", createdAt: now, lastActiveAt: now, generation: 0, deleted: false, summaries: [], messages: [] };
   }
   private find(file: ThreadFile, context: ThreadContext, ref: string, deleted = false): ThreadRecord {
     let peer: string | undefined, id: string;
@@ -135,9 +142,10 @@ export class AunThreadService {
         || source[0] !== "aun" || source[1] !== self || source[2] !== "") continue;
       try {
         const peer = topicPeer(source[3]);
-        if (source[4] && !isTopicId(source[4])) continue;
+        const runtimeSource = scope?.agentPlugin === "cc-tunnel" && /^aun-runtime-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(source[4]);
+        if (source[4] && !isTopicId(source[4]) && !runtimeSource) continue;
         let nativeTimestamp: number | undefined;
-        if (scope?.agentPlugin === "cc-tunnel" && binding.agentPlugin === scope.agentPlugin && isTopicId(source[4])
+        if (scope?.agentPlugin === "cc-tunnel" && binding.agentPlugin === scope.agentPlugin && (isTopicId(source[4]) || runtimeSource)
           && source[3] === peer && peer === nativeOwner && (binding.newSession === undefined || binding.newSession === false)
           && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(binding.sessionId)) {
           const timestamp = Date.parse(binding.updatedAt), associatedAt = Date.parse(scope.association);
@@ -152,17 +160,24 @@ export class AunThreadService {
       const retired = await this.store.transaction(file => {
         const retired: ThreadRecord[] = [];
         for (const item of filtered.sort((a, b) => b.binding.updatedAt.localeCompare(a.binding.updatedAt))) {
-          let record = file.records.find(r => r.self === self && r.peer === item.peer && r.threadId === item.id);
+          const runtimeSource = item.id.startsWith("aun-runtime-");
+          let record = file.records.find(r => r.self === self && r.peer === item.peer
+            && (runtimeSource ? !r.deleted && r.runtimeThreadId === item.id : r.threadId === item.id));
+          // 删除重建后的执行来源已轮换；旧 wire ID 或退役 runtime ID 不得重新绑定当前话题。
+          if (runtimeSource && !record || scope?.agentPlugin === "cc-tunnel" && record?.runtimeThreadId && record.runtimeThreadId !== item.id) continue;
           if (!record) {
             const timestamp = Date.parse(item.binding.updatedAt);
             record = this.make(self, item.peer, item.id, item.binding.name || (isTopicId(item.id) ? "未命名话题" : item.peer), Number.isFinite(timestamp) ? timestamp : Date.now());
             file.records.push(record);
           }
-          if (item.nativeTimestamp === undefined || record.deleted || record.nativeProjection || scope?.agentPlugin !== "cc-tunnel") continue;
+          if (item.nativeTimestamp === undefined || record.deleted || record.nativeProjection || record.nativeTask || scope?.agentPlugin !== "cc-tunnel") continue;
+          if (file.records.some(r => r.self === self && r.peer === item.peer
+            && [r.nativeTask, ...(r.retired ?? []).map(entry => entry.nativeTask)].some(task =>
+              task?.agentPlugin === scope.agentPlugin && task.sessionId === item.binding.sessionId))) continue;
           const duplicates = file.records.filter(r => r !== record && r.self === self && r.peer === item.peer && r.nativeProjection
             && r.agentPlugin === scope.agentPlugin && r.nativeAssociation === scope.association && r.agentSessionId === item.binding.sessionId);
           if (duplicates.some(r => r.deleted || r.messages.length || r.summaries.length || r.retired?.length || this.runtime.count(r)
-            || r.label !== null || r.topicStatus !== "pending" || !r.nativeTitle || r.name !== r.nativeTitle || r.renamePending)) {
+            || r.label !== null || topicStatus(r.topicStatus) !== "active" || !r.nativeTitle || r.name !== r.nativeTitle || r.renamePending)) {
             throw new AunThreadError("CONFLICT", "Claude 会话已有使用中的话题映射，无法自动合并");
           }
           for (const duplicate of duplicates) {
@@ -198,10 +213,14 @@ export class AunThreadService {
       } else if (record.deleted) {
         if (input.message && record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) return record;
         const replacement = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
+        delete record.nativeTask;
+        delete record.firstMessageId;
         Object.assign(record, replacement, { generation: record.generation, runtimeThreadId: record.runtimeThreadId, messages: record.messages, retired: record.retired });
+        if (input.message) record.firstMessageId = input.message.msgId;
         if (input.status !== undefined) record.topicStatus = topicStatus(input.status);
       }
       if (input.message && !record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) {
+        if (!record.messages.length) record.firstMessageId = input.message.msgId;
         record.messages.push(input.message); record.lastActiveAt = Math.max(record.lastActiveAt, input.message.timestamp);
       }
       return record;
@@ -214,6 +233,15 @@ export class AunThreadService {
       if (!current.messages.some(m => m.msgId === message.msgId && m.dir === message.dir)) current.messages.push(message);
       current.lastActiveAt = Math.max(current.lastActiveAt, message.timestamp);
     });
+  }
+  async bindNativeTask(record: ThreadRecord, nativeTask: NonNullable<ThreadRecord["nativeTask"]>, guard: () => void | Promise<void>): Promise<void> {
+    await this.store.transaction(file => {
+      const current = file.records.find(r => key(r) === key(record));
+      if (!current || current.deleted || current.sessionId !== record.sessionId || current.nativeProjection) throw new AunThreadError("INVALID_STATE", "新话题已删除或执行代次已变化");
+      if (current.nativeTask && (current.nativeTask.agentPlugin !== nativeTask.agentPlugin || current.nativeTask.association !== nativeTask.association
+        || current.nativeTask.state === "ready")) throw new AunThreadError("INVALID_STATE", "新话题原生任务已绑定或身份关联已变化");
+      current.nativeTask = nativeTask;
+    }, guard);
   }
   async rename(context: ThreadContext, ref: string, name: string, op?: ThreadOperation): Promise<ThreadRecord> {
     const normalized = topicTitle(name, true);
@@ -249,7 +277,8 @@ export class AunThreadService {
       if (cli && this.runtime.count(record)) throw new AunThreadError("TOPIC_BUSY", "话题正在处理中，无法删除");
       const previous = structuredClone(record);
       record.retired = [...(record.retired ?? []), { sessionId: record.sessionId, name: record.name,
-        generation: record.generation, ...(record.runtimeThreadId ? { runtimeThreadId: record.runtimeThreadId } : {}), summaries: structuredClone(record.summaries) }];
+        generation: record.generation, ...(record.runtimeThreadId ? { runtimeThreadId: record.runtimeThreadId } : {}), summaries: structuredClone(record.summaries),
+        ...(record.nativeTask ? { nativeTask: structuredClone(record.nativeTask) } : {}) }];
       record.deleted = true; record.generation++; record.runtimeThreadId = `aun-runtime-${randomUUID()}`; record.renamePending = false;
       return { deleted: true as const, previous };
     });
@@ -273,12 +302,13 @@ export class AunThreadService {
     const label = hasLabel ? topicLabel(Object.hasOwn(args, "label") ? args.label : args.lable) : undefined;
     const records = file.records.filter(r => !r.deleted && r.self === context.self && (!context.peer || r.peer === context.peer)
       && this.nativeVisible(r, context) && isTopicId(r.threadId)
-      && (archived === "all" || (r.topicStatus === "archived") === archived) && (!status || r.topicStatus === status) && (!hasLabel || r.label === label))
+      && (archived === "all" || (topicStatus(r.topicStatus) === "archived") === archived)
+      && (!status || topicStatus(r.topicStatus) === status) && (!hasLabel || r.label === label))
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     // 已提交标题的通知可在下一次授权目录读取时续投，始终复用同一版本。
     await Promise.allSettled(records.filter(r => r.renamePending).map(r => this.flushRename(r)));
     return records.map(r => ({ value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
-      topicLabel: r.label, topicStatus: r.topicStatus, lastActive: r.lastActiveAt, agentSessionId: r.nativeProjection ? r.agentSessionId : null }));
+      topicLabel: r.label, topicStatus: topicStatus(r.topicStatus), lastActive: r.lastActiveAt, agentSessionId: r.nativeTask?.sessionId ?? (r.nativeProjection ? r.agentSessionId : null) }));
   }
   async query(context: ThreadContext, ref: string, view?: string): Promise<Record<string, unknown>> {
     await this.refresh(context.self);
@@ -288,7 +318,7 @@ export class AunThreadService {
     if (view !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题详情视图");
     const count = this.runtime.count(record);
     return { threadId: record.threadId, name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
-      topicStatus: record.topicStatus, agentSessionId: record.nativeProjection ? record.agentSessionId : null,
+      topicStatus: topicStatus(record.topicStatus), agentSessionId: record.nativeTask?.sessionId ?? (record.nativeProjection ? record.agentSessionId : null),
       status: count ? "processing" : "idle", createdAt: record.createdAt, updatedAt: record.lastActiveAt,
       ...(count > 1 ? { queueLength: count - 1 } : {}) };
   }
@@ -337,8 +367,9 @@ export class AunThreadService {
       const peer = topicPeer(ref);
       if (context.peer && context.peer !== peer) throw new AunThreadError("NOT_ALLOWED", "不能列出其它对端话题");
       const all = file.records.filter(r => r.self === context.self && r.peer === peer && !r.deleted);
-      const filtered = all.filter(r => (isTopicId(r.threadId) || r.messages.length > 0 && !options.status && !options.label && !options.unlabeled)
-        && (!options.status || r.topicStatus === options.status) && (options.label === undefined || r.label === options.label) && (!options.unlabeled || !r.label))
+      const requestedStatus = options.status === undefined ? undefined : topicStatus(options.status);
+      const filtered = all.filter(r => (isTopicId(r.threadId) || r.messages.length > 0 && !requestedStatus && !options.label && !options.unlabeled)
+        && (!requestedStatus || topicStatus(r.topicStatus) === requestedStatus) && (options.label === undefined || r.label === options.label) && (!options.unlabeled || !r.label))
         .sort((a, b) => options.sort === "created" ? b.createdAt - a.createdAt : b.lastActiveAt - a.lastActiveAt);
       const page = Number(options.page ?? 1), limit = Math.min(Number(options.limit ?? 10), 200), start = (page - 1) * limit;
       const threads = filtered.slice(start, start + limit).map(r => ({ ...publicThread(r), internal: false,

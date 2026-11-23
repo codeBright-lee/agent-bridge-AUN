@@ -1,0 +1,53 @@
+{
+  "package": "agent-bridge-qwenwork",
+  "previousVersion": "1.0.40",
+  "version": "1.0.41",
+  "sourceCommit": "dbd722227664c8e52398ba9c56956beb0f61af3e",
+  "tag": "agent-bridge-qwenwork@1.0.41",
+  "registry": {
+    "latest": "1.0.41",
+    "integrity": "sha512-/1+C29FIGaN4TmINekikbYx9lqep6izS4LX2jfRb3upAb5jyxdBkYn7sIFlFNvpuchsUhhvSDIZFXoKkQtx4ng==",
+    "shasum": "51ee52fe50e9594ea89a189ac1b5ba0ebec3c536",
+    "tarballSha256": "0707496364cfc280fe75eecba3506388c72ed5ac818ae4910496cf74affaf538",
+    "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.41.tgz",
+    "identicalToTestedTarball": true,
+    "isolatedInstallAndLoad": true,
+    "files": 18,
+    "size": 45840
+  },
+  "tests": {
+    "targeted": { "tests": 158, "passed": 158, "failed": 0, "skipped": 0 },
+    "full": { "tests": 2380, "passed": 2355, "failed": 0, "skipped": 25 },
+    "registryRegression": { "tests": 61, "passed": 61, "failed": 0, "skipped": 0 },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "packDryRun": true,
+    "diffCheck": true
+  },
+  "realMachine": {
+    "host": "192.168.31.246",
+    "isolatedPackageVersion": "1.0.41",
+    "installedCdpSha256": "71e3d2b9e55dc7fc567c7692a82e1350e8a0712695fca89ebccc48d8ea46cef3",
+    "startedAt": "2026-11-23T07:31:32.835Z",
+    "finishedAt": "2026-11-23T07:32:53.867Z",
+    "startup": null,
+    "rounds": [
+      { "round": 1, "text": "QW141_MWSY67TS；42", "nativeSessionId": "mwsy69ixorjjlcby", "elapsedMs": 42300 },
+      { "round": 2, "text": "QW141_MWSY67TS；42", "nativeSessionId": "mwsy69ixorjjlcby", "elapsedMs": 35832 }
+    ],
+    "previousSessionRestored": true,
+    "healthBefore": "ready",
+    "healthAfter": "ready",
+    "restarts": 0,
+    "desktopPidBefore": 9492,
+    "desktopPidAfter": 9492,
+    "desktopVersionBefore": "2.1.0.26111801",
+    "desktopVersionAfter": "2.1.0.26111801",
+    "desktopExecutable": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.1.0-26111801\\QwenWorkCN.exe",
+    "onlinePluginReplaced": false,
+    "nativeStartupModified": false,
+    "passed": true
+  },
+  "excluded": ["File Storage 动态布局", "daemon 发布", "其它插件发布", "千问桌面升级"],
+  "devprojAunRoundTripPassed": false
+}

@@ -1,0 +1,40 @@
+{
+  "name": "agent-bridge-codex-tunnel",
+  "version": "1.0.0-test.20261123.1",
+  "description": "连接用户已在 CMD 中运行的 Codex app-server 进程并通过 AUN 收发消息。",
+  "keywords": [
+    "mu-agent-bridge-plugin",
+    "mu-agent-bridge-agent",
+    "codex"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://codeup.aliyun.com/6808da56fb3da14b899afd54/agent_bridge.git",
+    "directory": "packages/codex-tunnel"
+  },
+  "main": "dist/src-ts/plugins/codex-tunnel/index.js",
+  "files": [
+    "dist/",
+    "plugin.json",
+    "config.schema.json",
+    "README.md"
+  ],
+  "agentBridge": {
+    "id": "codex-tunnel",
+    "plugin": "./plugin.json",
+    "type": "agent",
+    "requires": {
+      "mu-agent-daemon": ">=1.0.100"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ws": "8.22.0"
+  }
+}

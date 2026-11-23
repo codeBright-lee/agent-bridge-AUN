@@ -1,6 +1,7 @@
 // .246 隔离验收：真实桌面能力与 AUN E2EE，不启动、终止或改绑在线桌面/daemon。
 // 用法：MAB_INSTALLED_AUN 指向已安装 AUN；node 本脚本 <候选安装根目录> <40 位源码提交>。
 // health/config 不公开 CDP 端口时，先核验现有桌面进程端口，再设置 MAB_<插件名>_CDP_PORT。
+// MAB_NATIVE_CREATE=1 时，由真实 AUN 首条话题消息驱动 new/run，再验收切回和重载。
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const { dirname, join, resolve } = require("node:path");
@@ -94,6 +95,7 @@ async function invoke(path, params, invocation = {}) {
     let currentConversation;
     try { currentConversation = await client?.conversationId?.(); } catch { currentConversation = undefined; }
     state.result.backendFailure = { path, code: typeof error.code === "string" ? error.code : "DESKTOP_FAILED",
+      message: String(error.message).slice(0, 800),
       categories: failureCategory(error.message), errorHash: hash(error.message),
       busy: busy && { waiting: busy.waiting, generating: busy.generating, conversationId: busy.conversationId === currentConversation ? "current" : "different" },
       pendingInteraction: client?.pendingInteractionSessionId?.() ? "present" : "absent" };
@@ -126,6 +128,30 @@ async function createConversation(label) {
   active.nativeIds.add(response.sessionId);
   active.result.initial.push({ label, nativeIdHash: hash(response.sessionId), promptHash: hash(text), outputHash: hash(response.text) });
   return { nativeId: response.sessionId, marker };
+}
+
+async function createFromTopic(label) {
+  await waitDesktopIdle();
+  const target = `thread-${randomUUID()}`, marker = `TOPIC_${label}_${randomUUID().replaceAll("-", "")}`;
+  active.allowedThreads.add(target); threads.add(target);
+  const start = active.observed.length;
+  const response = waitFor(raw => raw.payload?.type === "text" && raw.payload.thread_id === target, "新话题真实首轮回复");
+  try {
+    await send({ type: "text", text: `这是隔离纯文本测试。不要调用工具或读写文件。记住本话题的口令 ${marker}，只回复这个口令。`,
+      thread_id: target, topicName: `原生新建验收${label}`, topicStatus: "active" });
+    const raw = await response.promise;
+    fail(raw.payload.text?.includes(marker), "新话题首轮没有取得实际桌面口令回复");
+    assert.equal(raw.encrypted, true);
+    const calls = active.observed.slice(start).filter(item => ["agent/task/new", "agent/task/switch", "agent/task/run"].includes(item.path));
+    assert.deepEqual(calls.map(item => item.path), ["agent/task/new", "agent/task/run"], "AUN 首条必须直接驱动一次 new/run");
+    const nativeId = calls[1].sessionId;
+    fail(nativeId && !nativeId.includes("pending:"), "首轮没有真实原生 ID");
+    active.nativeIds.add(nativeId);
+    const detail = await request({ type: "menu.query", name: "topic", args: { target } });
+    assert.equal(detail.agentSessionId, nativeId);
+    active.result.initial.push({ label, threadId: target, nativeIdHash: hash(nativeId), outputHash: hash(raw.payload.text), encrypted: true, calls: calls.map(item => item.path) });
+    return { target, nativeId, marker };
+  } finally { response.cancel(); }
 }
 
 async function chat(target, conversation, label) {
@@ -192,16 +218,16 @@ async function startCandidate(aunPath) {
       } : handler);
     }
   };
-  state.server = createServer((req, res) => {
+  if (!state.server) state.server = createServer((req, res) => {
     const respond = value => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(value)); };
     if (req.url === "/api/sessions") respond({ sessions: [] });
     else if (req.url === "/api/plugins") respond({ plugins: [{ id: "aun", version: state.plugin?.manifest.version, status: "ready", capabilities: ["cli"] }] });
     else { const handler = state.routes.get(`${req.method} ${req.url}`); if (handler) Promise.resolve(handler(req, res)).catch(() => { res.statusCode = 500; res.end("{}"); }); else { res.statusCode = 404; respond({}); } }
   });
-  await new Promise((accept, reject) => { state.server.once("error", reject); state.server.listen(0, "127.0.0.1", accept); });
+  if (!state.server.listening) await new Promise((accept, reject) => { state.server.once("error", reject); state.server.listen(0, "127.0.0.1", accept); });
   state.plugin = new AunPlugin({ sdk: { ...sdk, AIDStore: IsolatedStore, AUNClient: IsolatedClient }, ingress: { publish: async () => { throw new Error("原生投影不得进入普通 ingress"); } } });
   await state.plugin.activate({
-    dataDir: join(state.dataDir, "aun"), config: { aun_path: aunPath, encryption_seed: encryptionSeed, created_aids: [self], bindings: { [self]: state.id }, binding_times: { [self]: new Date().toISOString() } },
+    dataDir: join(state.dataDir, "aun"), config: { aun_path: aunPath, encryption_seed: encryptionSeed, created_aids: [self], bindings: { [self]: state.id }, binding_times: { [self]: state.association } },
     logger, managementActor: () => "local", pluginStatus: id => [state.id, "aun"].includes(id) ? "ready" : undefined,
     pluginVersion: id => id === state.id ? state.backend.manifest.version : state.plugin.manifest.version,
     callPlugin: async () => { throw new Error("验收不得调用普通模型入口"); },
@@ -240,7 +266,7 @@ async function testBackend(record, aunPath) {
   const id = record.id, dataDir = join(isolatedRoot, id);
   const result = { id, installedVersion: record.version, checks: [], initial: [], continuations: [], ok: false };
   report.backends.push(result);
-  active = { id, dataDir, result, routes: new Map(), nativeIds: new Set(), allowedThreads: new Set(), observed: [] };
+  active = { id, dataDir, result, association: new Date().toISOString(), routes: new Map(), nativeIds: new Set(), allowedThreads: new Set(), observed: [] };
   try {
     stage = `${id} 读取现有 CDP 配置`;
     const healthValue = await api(`/api/plugins/${id}/health`), configValue = await api(`/api/plugins/${id}/config`);
@@ -269,6 +295,25 @@ async function testBackend(record, aunPath) {
     assert.equal((await active.backend.health()).status, "ready", "隔离桌面实例未就绪");
     for (const path of ["new", "recent", "switch", "run"]) fail(active.backend.abilities?.some(item => item.definition.path === `agent/task/${path}`), "已安装插件缺少必要真实任务能力");
     result.checks.push("独立桌面插件只连接现有 CDP；禁用自动启动和副作用配置");
+    if (process.env.MAB_NATIVE_CREATE === "1") {
+      stage = `${id} AUN 首条话题触发原生 new/run`;
+      await startCandidate(aunPath);
+      assert.ok(!active.observed.some(item => item.path === "agent/task/new"), "只打开菜单 token 不创建任务");
+      const alpha = await createFromTopic("甲"), beta = await createFromTopic("乙");
+      assert.notEqual(alpha.nativeId, beta.nativeId);
+      const entries = await request({ type: "menu.options", name: "topic", args: { metadataOnly: true } });
+      assert.deepEqual(entries.map(item => item.value).sort(), [alpha.target, beta.target].sort(), "同一任务不得出现重复投影");
+      result.checks.push("真实加密首条话题消息各调用一次 new/run，持久化不同原生 ID，目录不重复投影");
+      stage = `${id} 新建后切回甲话题`;
+      await chat(alpha.target, alpha, "切回甲");
+      stage = `${id} 重载 AUN 后续聊甲`;
+      await active.plugin.deactivate("reload");
+      await startCandidate(aunPath);
+      await chat(alpha.target, alpha, "重载后甲");
+      result.checks.push("切回与 AUN 重载后均 switch/run 原生 ID 一致，原话题加密回传正确口令");
+      result.ok = true;
+      return;
+    }
     stage = `${id} 创建两条纯文本测试会话`;
     const alpha = await createConversation("甲"), beta = await createConversation("乙");
     assert.notEqual(alpha.nativeId, beta.nativeId, "两次 new/run 必须创建不同原生会话");

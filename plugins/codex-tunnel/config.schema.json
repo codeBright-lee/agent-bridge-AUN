@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "title": "Codex 进程通道配置",
+  "properties": {
+    "codexHome": {
+      "type": "string",
+      "title": "Codex 数据目录",
+      "description": "可选；默认使用 CODEX_HOME 或当前用户的 .codex。"
+    },
+    "socketPath": {
+      "type": "string",
+      "title": "app-server 控制 socket",
+      "description": "可选；填写后优先使用该路径。"
+    },
+    "threadId": {
+      "type": "string",
+      "title": "Codex 线程 ID",
+      "description": "可选；多个 CMD 线程同时加载时必须填写原生 thread.id。"
+    },
+    "cwd": {
+      "type": "string",
+      "title": "工作目录筛选",
+      "description": "可选；只绑定工作目录完全一致的已加载线程。"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 2147483647,
+      "default": 1200000,
+      "title": "任务超时（毫秒）"
+    },
+    "aid": {
+      "type": "string",
+      "title": "关联 AID",
+      "description": "通过 AUN 通道设置关联。"
+    },
+    "terminalPid": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "原 CMD 的 Codex 进程 PID",
+      "description": "Windows 可配置；持续核对该进程，退出后关闭通道，避免转交给其他 Codex。"
+    }
+  },
+  "additionalProperties": false,
+  "x-agent-bridge": {
+    "reload": "reload"
+  }
+}

@@ -34,7 +34,7 @@ function nativeTaskPage(modernEditor = false) {
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
     removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
   };
-  const context = { document, window: {}, location: { href: "file:///index.html#windowId=main" }, globalThis: {}, URL, getComputedStyle: () => ({ visibility: "visible" }) };
+  const context = { document, window: {}, location: { href: "file:///index.html#windowId=main" }, globalThis: {} as Record<string, unknown>, URL, getComputedStyle: () => ({ visibility: "visible" }) };
   client.evaluate = async (expression: string) => runInNewContext(expression, context);
   const queries: Array<{ path: string; input: any }> = [];
   client.trpc = async (path: string, _type: string, input: any) => {
@@ -62,6 +62,46 @@ test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 
   assert.equal(page.queries.find(query => query.path === "chats.get")?.input.id, "native-chat");
   assert.deepEqual(page.queries.find(query => query.path === "chats.get")?.input.expectedScope, { identityKey: "identity", identityVersion: 1, activationId: "activation" });
   assert.ok(page.queries.some(query => query.path === "auth.checkLocalIdentityScope"));
+});
+
+test("千问原生共享模式可从空白页提交首轮并返回真实任务及回复", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage(true);
+  page.update(undefined);
+  page.context.globalThis.__localIdentityStartup = { version: 2, mode: "shared" };
+  const result = page.client.complete("共享模式首轮", 30_000, undefined, undefined, undefined, undefined, true)
+    .then((value: unknown) => ({ value }), (error: Error) => ({ error }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.deepEqual(await result, { value: { text: "本轮原生回复", sessionId: "created-chat" } });
+  assert.ok(page.queries.some(query => query.path === "chats.get"));
+  assert.ok(page.queries.every(query => !query.path.startsWith("auth.") && !Object.hasOwn(query.input, "expectedScope")));
+});
+
+test("千问共享模式仍拒绝编辑器与原生任务子会话关联不符", async () => {
+  const page = nativeTaskPage();
+  page.context.globalThis.__localIdentityStartup = { version: 2, mode: "shared" };
+  const trpc = page.client.trpc;
+  page.client.trpc = async (path: string, type: string, input: any) => path === "chats.get"
+    ? { result: { type: "data", data: { json: { id: input.id, subChats: [{ id: "native-sub", chatId: "其他任务" }] } } } }
+    : trpc(path, type, input);
+  let inserted = 0;
+  page.client.cdp = async () => { inserted++; };
+  await assert.rejects(page.client.complete("不得发送", 0, undefined, undefined, undefined, undefined, true), /关联不符/);
+  assert.equal(inserted, 0);
+});
+
+test("千问共享空白页绑定后切换隔离模式时不插入文字或提交", async () => {
+  const page = nativeTaskPage();
+  page.update(undefined);
+  page.context.globalThis.__localIdentityStartup = { version: 2, mode: "shared" };
+  assert.equal(await page.client.currentSessionId(), undefined);
+  const token = await page.client.blankTaskToken();
+  page.context.globalThis.__localIdentityStartup = { version: 2, mode: "identity" };
+  let inserted = 0;
+  page.client.cdp = async () => { inserted++; };
+  await assert.rejects(page.client.complete("不得发送", 0, undefined, undefined, undefined, undefined, true, token), /启动模式已变化/);
+  assert.equal(inserted, 0);
 });
 
 test("千问新版输入框移除旧类名后仍按原生任务身份准备会话", async () => {

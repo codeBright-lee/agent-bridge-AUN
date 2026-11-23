@@ -270,7 +270,7 @@ test("Claude 同会话已有历史、用户修改、执行中或墓碑时拒绝�
     ["摘要", async (service, record) => { await service.execute(["summary", "set", record.threadId, "保留摘要", "--name", "-"], { self, peer }); }],
     ["本地改名", async (service, record) => { await service.rename({ self, peer }, record.threadId, "我的标题"); }],
     ["分类", async (service, record) => { await service.setField({ self, peer }, record.threadId, "label", "我的分类"); }],
-    ["状态", async (service, record) => { await service.setField({ self, peer }, record.threadId, "topicStatus", "completed"); }],
+    ["状态", async (service, record) => { await service.setField({ self, peer }, record.threadId, "topicStatus", "closed"); }],
     ["执行中", (service, record) => { service.runtime.begin(record); }],
     ["已删除", async (service, record) => { await service.remove({ self, peer }, record.threadId, false); }],
   ];

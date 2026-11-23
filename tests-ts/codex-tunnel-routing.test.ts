@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chooseLoadedThread, type LoadedThread } from "../src-ts/plugins/codex-tunnel/thread-router";
+
+test("只有一个加载线程时才自动绑定", () => {
+  const thread: LoadedThread = { id: "thread-1", cwd: "C:/work" };
+  assert.deepEqual(chooseLoadedThread([thread], undefined, undefined), thread);
+});
+
+test("多个加载线程时拒绝猜测", () => {
+  assert.throws(() => chooseLoadedThread([
+    { id: "thread-1", cwd: "C:/one" },
+    { id: "thread-2", cwd: "C:/two" },
+  ], undefined, undefined), /多个/);
+});
+
+test("已绑定线程必须精确存在", () => {
+  assert.deepEqual(chooseLoadedThread([{ id: "thread-2", cwd: "C:/two" }], "thread-2", undefined).id, "thread-2");
+  assert.throws(() => chooseLoadedThread([{ id: "thread-2", cwd: "C:/two" }], "thread-1", undefined), /未加载/);
+});
+
+test("目录切换后已绑定线程不再受初始 cwd 筛选", () => {
+  const threads = [{ id: "thread-1", cwd: "/new" }];
+  assert.equal(chooseLoadedThread(threads, "thread-1", undefined, "/old").id, "thread-1");
+});
+
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { CodexTunnelPlugin } from "../src-ts/plugins/codex-tunnel";
+import { CodexAppServerClient } from "../src-ts/plugins/codex-tunnel/app-server-client";
+import type { PluginContext } from "../src-ts/plugin";
+
+test("宿主首轮 newSession 绑定原线程，续聊和插件重载仍保留同一会话", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-binding-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls: string[] = [];
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original-process");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "thread-1" }]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => { calls.push(id); return { threadId: id, turnId: "turn", text: "真实回复", status: "completed" }; });
+  const context = { dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext;
+  const plugin = new CodexTunnelPlugin(); await plugin.activate(context);
+  const first = await plugin.handle({ sessionId: "host-session", newSession: true, task: "首次" });
+  assert.equal(first.sessionId, "host-session");
+  await plugin.handle({ sessionId: first.sessionId, task: "续聊" });
+  await plugin.deactivate("reload"); await plugin.activate(context);
+  await plugin.handle({ sessionId: first.sessionId, task: "重载续聊" });
+  await assert.rejects(plugin.handle({ sessionId: "another-peer", newSession: true, task: "不能串会话" }), /其他 AUN 会话/);
+  assert.deepEqual(calls, ["thread-1", "thread-1", "thread-1"]);
+});
+
+test("原 Codex 进程身份改变后拒绝把旧会话发给新进程", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-identity-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let identity = "original", sent = 0;
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => identity);
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "thread-1" }]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async () => { sent++; return { threadId: "thread-1", turnId: "turn", text: "回复", status: "completed" }; });
+  const context = { dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext;
+  const plugin = new CodexTunnelPlugin(); await plugin.activate(context);
+  await plugin.handle({ sessionId: "host-session", newSession: true, task: "首次" });
+  await plugin.deactivate("reload"); identity = "replacement"; await plugin.activate(context);
+  await assert.rejects(plugin.handle({ sessionId: "host-session", task: "续聊" }), /原进程或 socket 已变化/);
+  assert.equal(sent, 1);
+});
+
+test("/cd 在原线程查询与切换，校验路径且不把命令交给模型", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-cd-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const target = join(directory, "含空格 dir"); await mkdir(target);
+  let cwd = directory, busy = false, sent = 0;
+  const updated: string[] = [];
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "thread-1", cwd }]);
+  t.mock.method(CodexAppServerClient.prototype, "threadSettings", async () => ({ threadId: "thread-1", cwd, busy }));
+  t.mock.method(CodexAppServerClient.prototype, "updateThreadCwd", async (_id: string, value: string) => { updated.push(value); cwd = value; });
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async () => { sent++; return { threadId: "thread-1", turnId: "turn", text: "正常回复", status: "completed" }; });
+  const context = { dataDir: directory, config: { cwd: directory }, logger: { error() {} } } as unknown as PluginContext;
+  const plugin = new CodexTunnelPlugin(); await plugin.activate(context);
+  assert.match((await plugin.handle({ sessionId: "host", newSession: true, task: "/cd" })).text, new RegExp(directory));
+  const changed = await plugin.handle({ sessionId: "host", task: '/cd "含空格 dir"' });
+  assert.equal(changed.sessionId, "host"); assert.ok(changed.text.includes(target));
+  await assert.rejects(plugin.handle({ sessionId: "host", task: "/cd missing" }), /CODEX_CD_INVALID_PATH/);
+  await assert.rejects(plugin.handle({ sessionId: "host", task: "/cd bindings.json" }), /CODEX_CD_INVALID_PATH/);
+  busy = true;
+  await assert.rejects(plugin.handle({ sessionId: "host", task: "/cd .." }), /CODEX_BUSY/);
+  busy = false;
+  await plugin.handle({ sessionId: "host", task: "/cd ~" });
+  assert.equal(cwd, homedir()); assert.deepEqual(updated, [target, homedir()]); assert.equal(sent, 0);
+  await plugin.deactivate("reload"); await plugin.activate(context);
+  assert.equal((await plugin.handle({ sessionId: "host", task: "续聊" })).text, "正常回复");
+  assert.equal(sent, 1);
+});
+
+test("多线程话题目录只读列出全部加载线程，选择后只向精确线程发消息", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-topics-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sent: string[] = [];
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "thread-1", cwd: "/one", title: "第一个" }, { id: "thread-2", cwd: "/two", title: "第二个" }]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => { sent.push(id); return { threadId: id, turnId: "turn", text: "精确回复", status: "completed" }; });
+  const plugin = new CodexTunnelPlugin(); await plugin.activate({ dataDir: directory, config: { cwd: "/one" }, logger: { error() {} } } as unknown as PluginContext);
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/task/recent", signal: new AbortController().signal };
+  const ability = (path: string) => { const item = plugin.abilities.find(a => a.definition.path === path); assert.ok(item, `缺少 ${path}`); return item; };
+  const page = await ability("agent/task/recent").handler({ limit: 50 }, invocation) as any;
+  assert.deepEqual(page.sessions.map((s: any) => s.id), ["thread-1", "thread-2"]); assert.deepEqual(sent, []);
+  assert.ok(page.sessions[1].title.includes("第二个"));
+  const firstPage = await ability("agent/task/recent").handler({ limit: 1 }, invocation) as any;
+  const secondPage = await ability("agent/task/recent").handler({ limit: 1, cursor: firstPage.nextCursor }, invocation) as any;
+  assert.deepEqual([...firstPage.sessions, ...secondPage.sessions].map((s: any) => s.id), ["thread-1", "thread-2"]);
+  t.mock.method(CodexAppServerClient.prototype, "request", async () => ({ thread: { id: "thread-2", turns: [{ items: [
+    { id: "u1", type: "userMessage", content: [{ type: "text", text: "问题" }] },
+    { id: "a1", type: "agentMessage", text: "回答" },
+    { id: "tool1", type: "commandExecution", command: "内部工具内容" },
+  ] }] } }));
+  const read = await ability("agent/task/read").handler({ sessionId: "thread-2", limit: 1 }, invocation) as any;
+  const nextRead = await ability("agent/task/read").handler({ sessionId: "thread-2", limit: 1, cursor: read.nextCursor }, invocation) as any;
+  assert.deepEqual([...read.turns, ...nextRead.turns].map((turn: any) => turn.text), ["问题", "回答"]);
+  await ability("agent/task/switch").handler({ sessionId: "thread-2" }, invocation);
+  const response = await ability("agent/task/run").handler({ task: "测试" }, invocation) as any;
+  assert.equal(response.sessionId, "thread-2"); assert.equal(response.text, "精确回复"); assert.deepEqual(sent, ["thread-2"]);
+  await ability("agent/task/switch").handler({ sessionId: "thread-2" }, { ...invocation, callerAid: "other.agentid.cn" });
+  await assert.rejects(ability("agent/task/run").handler({ task: "不能串线" }, { ...invocation, callerAid: "other.agentid.cn" }), /已绑定其他 AUN 会话/);
+});

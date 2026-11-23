@@ -1,0 +1,180 @@
+{
+  "sourceCommit": "e599009cabb28b819278de432ebf89b4f6019694",
+  "date": "2026-11-23",
+  "npmPublished": false,
+  "tests": {
+    "full": {
+      "tests": 2365,
+      "pass": 2341,
+      "fail": 0,
+      "skipped": 24
+    },
+    "specialized": {
+      "tests": 33,
+      "pass": 33,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "packages": [
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.0-test.20261123.1",
+      "integrity": "sha512-NigO9BtUTq1wKqxKhJhjNetbBHW9Vjdxgk2qIgUVM4M07UN5cNqKAezo9c8xblaPoiRLmxCp1DwT7rl5K0g9Xw==",
+      "shasum": "9692da63f701fcf4a68842656debd68daa30203d",
+      "filename": "agent-bridge-codex-tunnel-1.0.0-test.20261123.1.tgz"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.78-test.20261123.1",
+      "integrity": "sha512-+hCFlEzBKFKkF3PIjYyPcbqzFXKVN8KmMMoEWLdGjXgNGVOxzNG7/V1bd95jBY8DbUxKWN5PehoYjYP9+D4pAQ==",
+      "shasum": "508dd20442c29d1850029b6c6a0e8740ac969660",
+      "filename": "agent-bridge-aun-1.0.78-test.20261123.1.tgz"
+    }
+  ],
+  "windows246": {
+    "sourceCommit": "e599009",
+    "version": "1.0.0-test.20261123.1",
+    "steps": [
+      {
+        "task": "/cd",
+        "text": "当前 Codex 工作目录：C:\\Users\\molian"
+      },
+      {
+        "task": "/cd \"C:\\Users\\molian\\AppData\\Local\\Temp\\mab-codex-cd-20261123\\含空格 目录-JPooUn\"",
+        "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian\\AppData\\Local\\Temp\\mab-codex-cd-20261123\\含空格 目录-JPooUn"
+      },
+      {
+        "task": "/cd ..",
+        "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian\\AppData\\Local\\Temp\\mab-codex-cd-20261123"
+      },
+      {
+        "task": "/cd ~",
+        "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian"
+      },
+      {
+        "task": "/cd \"C:\\Users\\molian\"",
+        "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian"
+      }
+    ],
+    "ok": true,
+    "identity": "24932:639309429544931768:20100:639307660843714042",
+    "threads": [
+      {
+        "id": "01a1f86c-a48a-7443-a9bd-1004963f7952",
+        "cwd": "C:\\Users\\molian",
+        "title": "Respond to greeting",
+        "updatedAt": "2026-11-20T10:59:59.000Z"
+      }
+    ],
+    "original": {
+      "threadId": "01a1f86c-a48a-7443-a9bd-1004963f7952",
+      "cwd": "C:\\Users\\molian",
+      "busy": false
+    },
+    "catalogue": {
+      "sessions": [
+        {
+          "id": "01a1f86c-a48a-7443-a9bd-1004963f7952",
+          "title": "Respond to greeting（C:\\Users\\molian）",
+          "updatedAt": "2026-11-20T10:59:59.000Z"
+        }
+      ],
+      "complete": true,
+      "missingReasons": [
+        "仅包含当前 socket 已加载线程"
+      ],
+      "readAt": "2026-11-23T04:03:18.608Z",
+      "scope": "Codex app-server 已加载线程"
+    },
+    "final": {
+      "threadId": "01a1f86c-a48a-7443-a9bd-1004963f7952",
+      "cwd": "C:\\Users\\molian",
+      "busy": false
+    },
+    "restored": true
+  },
+  "linux239Catalogue": {
+    "ok": true,
+    "readOnly": true,
+    "sourceCommit": "e599009",
+    "loadedThreadCount": 36,
+    "pages": 36,
+    "threadIds": [
+      "01a11449-2dab-79a1-90bf-b68ebac12a08",
+      "01a1766f-62c0-7e63-8b24-5b2fd88d6b3a",
+      "01a1d7da-5481-73f2-949b-59cfa6f82f6d",
+      "01a1d83e-418c-7522-89b5-630546eda9d7",
+      "01a1d85b-9576-73e0-8a98-60ad93b36f06",
+      "01a1d8dd-23fe-7a83-b545-e5bb5f7f19a4",
+      "01a1d8e5-5b16-74a3-9340-095386d98ea4",
+      "01a1d97f-9bb1-77c0-8619-74554b0e5ee9",
+      "01a1e268-4e84-7ef1-a499-d33495e8b483",
+      "01a1e26f-45ff-70a3-af62-84f1f4167ea5",
+      "01a1e330-5434-7ed2-aea2-27f2e5c0986e",
+      "01a1e368-3c88-7c00-81c9-a7b3ebab0813",
+      "01a1e451-a72e-7472-8bbb-0b932f3036bd",
+      "01a1e455-5e5b-72c2-9fd2-ca63589a6031",
+      "01a1e456-4b1d-7452-aa23-00aed5333a37",
+      "01a1e782-454a-7752-a671-6b308c3c2670",
+      "01a1e791-86e7-7ec2-a8b7-ed8e48629381",
+      "01a1e7b1-3ea8-7953-9084-e7f96c5e62ee",
+      "01a1e7b1-7ae5-7860-9349-850fa48efc42",
+      "01a1e7b8-38fd-75a3-a766-45a74e4b51ae",
+      "01a1e7ba-51e7-7190-9e11-444de202b91a",
+      "01a1e843-40ad-74e0-ae7d-a28ac13f6ea7",
+      "01a1e843-8871-7342-a1e1-21ed637c9c8c",
+      "01a1e845-48f3-7b62-8eb8-68d1111eb467",
+      "01a1e84c-265b-7e20-823b-8ecce7bbadfb",
+      "01a1ec77-7a23-72d1-834a-342654978a15",
+      "01a1ec7a-e0b3-70b3-a069-fa77461cbb35",
+      "01a1ecb6-4112-76c0-9c63-f38632739d63",
+      "01a1ecb6-8f4a-7b72-9cc4-b6bd99953a50",
+      "01a1ecb6-d763-70f0-aa9f-9c60247a42d7",
+      "01a1ecd5-ee5f-7fd0-9dbe-641d757a465b",
+      "01a1ed27-98aa-7411-958b-b32af8a3519e",
+      "01a1f275-d10c-70a1-977a-100ebf6b94b4",
+      "01a1f6f5-12d6-7fd1-98fd-493352372702",
+      "01a1f700-edf6-7b40-ac11-557b5d3849f1",
+      "01a20648-34ea-7d53-a287-1a9ab3918407"
+    ]
+  },
+  "linux239Service": {
+    "checkedAt": "2026-11-23T04:07:25.882Z",
+    "plugins": [
+      {
+        "id": "abweb",
+        "version": "1.0.29",
+        "status": "ready",
+        "path": "/home/lihui/.local/lib/node_modules/mu-agent-daemon/plugins/abweb"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.78-test.20261123.1",
+        "status": "ready",
+        "path": "/home/lihui/.local/lib/node_modules/mu-agent-daemon/plugins/aun"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.0-test.20261123.1",
+        "status": "ready",
+        "path": "/home/lihui/.local/lib/node_modules/mu-agent-daemon/plugins/codex-tunnel"
+      }
+    ],
+    "health": {
+      "status": "ready",
+      "details": {
+        "transport": "codex-app-server",
+        "mode": "existing-process"
+      }
+    },
+    "threadId": null,
+    "cwd": null
+  },
+  "remoteCleanup": {
+    "taskRemoved": true,
+    "directoryRemoved": true,
+    "originalCodexPidRetained": 20100
+  },
+  "clientOwnerMenuEndToEndVerified": false
+}

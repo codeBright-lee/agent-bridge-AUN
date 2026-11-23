@@ -14,7 +14,7 @@ test("daemon discovers the bundled TypeScript plugin set and serves abweb", asyn
   const state = await mkdtemp(join(tmpdir(), "agent-bridge-platform-"));
   const manager = new PluginManager({ pluginsDir: resolve(process.cwd(), "plugins"), stateDir: state });
   const records = await manager.discover();
-  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "cc-tunnel", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "dsh-chrome", "feishu", "hermes", "manager", "personal-assistant", "qwenwork", "workbuddy", "zcode"]);
+  assert.deepEqual(records.map((record) => record.id).sort(), ["abweb", "aun", "cc-tunnel", "chatgpt", "claude-cli", "codex-cli", "codex-tunnel", "doubao", "dsh", "dsh-chrome", "feishu", "hermes", "manager", "personal-assistant", "qwenwork", "workbuddy", "zcode"]);
   assert.equal(records.find((record) => record.id === "aun")?.type, "channel");
   const server = new ControlServer({ manager, host: "127.0.0.1", port: 0 });
   const address = await server.start();
@@ -176,7 +176,7 @@ test("个人助理默认白名单允许任意 AUN Peer 调用所有 Agent，显�
       await writeFile(join(dir, "plugin.json"), JSON.stringify({ id, version: "1.0.0", type: id === "aun" ? "channel" : "agent", entry: "index.js", apiVersion: "1", capabilities: id === "aun" ? ["channel"] : ["chat"] }));
       await writeFile(join(dir, "index.js"), "module.exports=class{async activate(c){this.ingress=c.ingress}async deactivate(){}async health(){return {status:'ready'}}async handle(r){return {text:'目标已处理：'+r.task}}async publish(m){return this.ingress.publish(m)}};");
     };
-    for (const id of [...desktops, "codex-cli", "aun"]) await addPlugin(id);
+    for (const id of [...desktops, "codex-cli", "codex-tunnel", "aun"]) await addPlugin(id);
     await manager.discover();
     assert.deepEqual((await manager.config("personal-assistant")).allowedPeers, []);
     assert.deepEqual((await manager.config("personal-assistant")).allowedAgents, []);

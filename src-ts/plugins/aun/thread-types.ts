@@ -1,7 +1,8 @@
 import type { SessionHistorySession } from "../../session-history";
 
 /** AUN 话题协议只在插件边界内实现，不依赖外部 Agent 的运行时。 */
-export const topicStatuses = ["pending", "in_progress", "completed", "archived"] as const;
+// active/closed/archived 是当前协议状态；后三个旧值仅为读取旧存储和旧客户端保留。
+export const topicStatuses = ["active", "closed", "archived", "pending", "in_progress", "completed"] as const;
 export type TopicStatus = typeof topicStatuses[number];
 export class AunThreadError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -31,8 +32,10 @@ export function wireThread(self: string, peer: string, value?: string): string |
   return value;
 }
 export function topicStatus(value: unknown): TopicStatus {
-  if (!(topicStatuses as readonly unknown[]).includes(value)) throw new AunThreadError("INVALID_ARGS", "topicStatus 必须是 pending、in_progress、completed 或 archived");
-  return value as TopicStatus;
+  if (value === "active" || value === "closed" || value === "archived") return value;
+  // EvolCore 将历史任务状态读作 active；不让旧 AUN 数据阻塞新客户端创建话题。
+  if (value === "pending" || value === "in_progress" || value === "completed") return "active";
+  throw new AunThreadError("INVALID_ARGS", "topicStatus 必须是 active、closed 或 archived");
 }
 export function topicLabel(value: unknown): string | null {
   if (value === undefined || value === null) return null;
@@ -57,10 +60,12 @@ export interface ThreadRecord {
   name: string; nameUpdatedAt: number; label: string | null; topicStatus: TopicStatus;
   createdAt: number; lastActiveAt: number; generation: number; runtimeThreadId?: string;
   deleted: boolean; summaries: ThreadSummary[]; messages: ThreadHistoryMessage[];
+  firstMessageId?: string;
   nativeProjection?: true; agentPlugin?: string; agentSessionId?: string; agentSessionUpdatedAt?: number;
   nativeAssociation?: string; nativeTitle?: string;
+  nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string };
   renamePending?: boolean;
-  retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[] }>;
+  retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[]; nativeTask?: ThreadRecord["nativeTask"] }>;
 }
 export interface ThreadFile {
   schemaVersion: 1; records: ThreadRecord[];
