@@ -1,0 +1,162 @@
+{
+  "package": "agent-bridge-qwenwork",
+  "previousVersion": "1.0.41",
+  "version": "1.0.42",
+  "buildCommit": "047828096336552a01bb1564caf4834807fb8fb7",
+  "fixCommit": "2e7ca7e",
+  "published": true,
+  "dist": {
+    "shasum": "7d00e15174d0d7f9ff6b5befb5d4fbe5356e9d7e",
+    "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.42.tgz",
+    "fileCount": 18,
+    "integrity": "sha512-70VndP/Yl2/znDFYnhZaf9aA5G8kG4iIS23iV10cfl6N9C8OCGaWtRttlwLSsvvCzCiQnPioH52C9FHpH/wpGg==",
+    "signatures": [
+      {
+        "sig": "MEUCIGIuRHkfV7eGZKKVZarI8IChwuCQ5NPoyQEiEHXu9HZcAiEAo/bqW+i6+7GqxWIqLwjZXKNwCIelzqa8NBetlu+CAKI=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+        "sig": "MEYCIQDdRyofqNl/6jj9P/5oC4Je7QbPg/RpcJmzG/XZmoXsagIhALLC1MNNvgk+dtRKuxuNqVA6N2BQ41rRFzxPfefiIGGs"
+      }
+    ],
+    "unpackedSize": 174912
+  },
+  "sha256": "0de3aa3057a9b72ae280275a41c8e7a58e73541665b17ec1bc2e7d637c06bb8e",
+  "registryIdenticalToTested": true,
+  "inventory": {
+    "141": "1.0.40",
+    "225": "1.0.41",
+    "246": "1.0.41",
+    "registry": "1.0.41",
+    "main": "1.0.41"
+  },
+  "tests": {
+    "full": {
+      "total": 2420,
+      "passed": 2395,
+      "skipped": 25,
+      "failed": 0,
+      "exitCode": 0,
+      "elapsedSeconds": 89.35067057609558
+    },
+    "isolated": {
+      "total": 163,
+      "exitCode": 0,
+      "elapsedSeconds": 11.997996091842651
+    },
+    "registry": {
+      "total": 163,
+      "passed": 163,
+      "failed": 0,
+      "exitCode": 0
+    }
+  },
+  "realMachine": {
+    "startedAt": "2026-11-23T10:17:02.345Z",
+    "version": "1.0.42",
+    "rounds": [
+      {
+        "round": 1,
+        "text": "QW42_MWT4313K；42",
+        "nativeSessionId": "mwt432tybh0asev6",
+        "elapsedMs": 38230
+      },
+      {
+        "round": 2,
+        "text": "QW42_MWT4313K；42",
+        "nativeSessionId": "mwt432tybh0asev6",
+        "elapsedMs": 35459
+      },
+      {
+        "round": 3,
+        "text": "QW42_MWT4313K_NEW；42",
+        "nativeSessionId": "mwt44nic1p4lbsmy",
+        "elapsedMs": 41987
+      }
+    ],
+    "bindings": [
+      {
+        "state": {
+          "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.1.0-26111801/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+          "editor": 14,
+          "chatId": "mwt432tybh0asev6",
+          "subChatId": "mwt432tyel7waayd",
+          "messages": 1,
+          "input": "",
+          "generating": true
+        },
+        "ready": true
+      },
+      {
+        "state": {
+          "url": "file:///C:/Users/molian/AppData/Local/Programs/QwenWorkCN/2.1.0-26111801/resources/app.asar/out/renderer/index.html#windowId=main&windowStorageId=main",
+          "editor": 19,
+          "chatId": "mwt44nic1p4lbsmy",
+          "subChatId": "mwt44nic9pzmha84",
+          "messages": 1,
+          "input": "",
+          "generating": true
+        },
+        "ready": true
+      }
+    ],
+    "submitClicks": 3,
+    "cdpSha256": "721049be6a9368efe635679d3c2b0fcab7fa81a249221053960d6d39d4ef1e98",
+    "healthBefore": {
+      "status": "ready",
+      "details": {
+        "cdpPort": 9228,
+        "httpPort": 0,
+        "restarts": 0,
+        "recovering": false
+      }
+    },
+    "startup": null,
+    "previousSessionRestored": true,
+    "healthAfter": {
+      "status": "ready",
+      "details": {
+        "cdpPort": 9228,
+        "httpPort": 0,
+        "restarts": 0,
+        "recovering": false
+      }
+    },
+    "ok": true,
+    "finishedAt": "2026-11-23T10:19:00.414Z"
+  },
+  "desktopBefore": [
+    {
+      "name": "ZCode.exe",
+      "pid": 13216,
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe",
+      "version": "3.16.3.8992"
+    },
+    {
+      "name": "QwenWorkCN.exe",
+      "pid": 9492,
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.1.0-26111801\\QwenWorkCN.exe",
+      "version": "2.1.0.26111801"
+    }
+  ],
+  "desktopAfter": [
+    {
+      "name": "ZCode.exe",
+      "pid": 13216,
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe",
+      "version": "3.16.3.8992"
+    },
+    {
+      "name": "QwenWorkCN.exe",
+      "pid": 9492,
+      "path": "C:\\Users\\molian\\AppData\\Local\\Programs\\QwenWorkCN\\2.1.0-26111801\\QwenWorkCN.exe",
+      "version": "2.1.0.26111801"
+    }
+  ],
+  "limitations": [
+    "客户电脑未远程复验，截图无法区分原绑定条件的具体分支。",
+    "真机未触发延迟挂载；同一页面表达式的回归测试复现并覆盖。",
+    "真实对话经插件公开模型接口，不是 devproj 的 AUN 收发闭环。"
+  ]
+}
