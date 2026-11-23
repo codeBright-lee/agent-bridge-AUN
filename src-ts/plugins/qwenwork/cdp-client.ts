@@ -850,7 +850,7 @@ export class QwenCdpClient implements QwenClient {
   }
 
   /**
-   * 新版千问在 shared 模式下明确关闭本地身份隔离，原生接口不接受 expectedScope。
+   * 新版千问在 shared 模式下明确关闭本地身份隔离，插件不向原生接口附加 expectedScope。
    * 未明确暴露 shared 标记时按隔离模式处理，避免把身份状态误降级为共享模式。
    */
   private async readHistoryIdentityMode(): Promise<QwenIdentityMode> {
