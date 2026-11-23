@@ -1,0 +1,85 @@
+{
+  "date": "2026-11-23",
+  "timezone": "Asia/Shanghai",
+  "sourceCommit": "979bc3d43708f4e1e4db1a194a1517a1bf93397d",
+  "packageName": "agent-bridge-dsh",
+  "candidateVersion": "1.0.43",
+  "published": false,
+  "releaseBlockedBy": "桌面账户额度耗尽，尚无有效模型回复的真实通信验收",
+  "originalFailure": {
+    "requestId": "m-785627df94be443d909da5187a05af60",
+    "from": "devproj.agentid.cn",
+    "to": "dshfor246.agentid.cn",
+    "startedAt": "2026-11-23T07:52:53.224Z",
+    "failedAt": "2026-11-23T07:53:03.292Z",
+    "durationMs": 10068,
+    "error": "DSH CDP Runtime.evaluate 超时",
+    "limitation": "原日志未记录具体页面表达式，不能断言原超时由额度不足造成"
+  },
+  "baselineReproduction": {
+    "pluginVersion": "1.0.42",
+    "sessionId": "session-4f326bed-2e27-4a38-b98a-bc1ee19bc39f",
+    "apiError": "DSH 本轮历史中没有可确认的回复内容",
+    "nativeCode": "ACCOUNT_QUOTA",
+    "nativeMessage": "当前请求的额度已用尽",
+    "persistedEnd": "error"
+  },
+  "tests": {
+    "dsh": { "total": 106, "passed": 106, "failed": 0, "skipped": 0 },
+    "full": {
+      "command": "npm test -- --test-concurrency=4",
+      "source": "提交 979bc3d 的独立检出",
+      "total": 2387,
+      "passed": 2362,
+      "failed": 0,
+      "skipped": 25,
+      "skipReason": "24 项 Windows 专属检查；1 项受当前 TMPDIR 限制的跨文件系统检查"
+    },
+    "buildPackages": true,
+    "packagePrecheck": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "sourceAndInstalledFilesMatch": true
+  },
+  "artifact": {
+    "filename": "agent-bridge-dsh-1.0.43.tgz",
+    "files": 22,
+    "sha1": "acb42d268a31bbad0fa471d47407bdc5b2a4d242",
+    "integrity": "sha512-aARp73xw7WrjgoR8ZeifZskil+C5so0LFG9fGct+R97EmPjZpSNohUIU+CpsHfxsKO6/6w2OjqPaHY8JrulIqQ=="
+  },
+  "host246": {
+    "pluginVersion": "1.0.43",
+    "status": "ready",
+    "cdpPort": 9226,
+    "connected": true,
+    "desktopVersion": "0.2.1-rc.3",
+    "desktopUpgraded": false,
+    "runtimeFilesCompared": 22,
+    "runtimeFilesMatch": true,
+    "cdpClientSha256": "d5ca0406ee7d96150aec6f34852ff58c1a91b7fccfdff845c12d302c8902c40d",
+    "pluginIndexSha256": "2055e547a723fad38e37c9c850b8bbdad177ec701f9b62d476378fb97439eaec",
+    "apiReproduction": {
+      "durationSeconds": 2.6105887,
+      "status": 500,
+      "sessionId": "session-cb853bb6-59a7-47bb-af1b-f15142047045",
+      "error": "DSH 桌面任务失败：本轮运行失败当前请求的额度已用尽\nACCOUNT_QUOTA；任务已提交，未重发（会话 session-cb853bb6-59a7-47bb-af1b-f15142047045）"
+    },
+    "readOnlyRecovery": {
+      "startedAt": "2026-11-23T08:28:37.639Z",
+      "finishedAt": "2026-11-23T08:28:39.721Z",
+      "timedOutConnectionClosed": true,
+      "readRestored": true,
+      "taskUnchanged": true
+    }
+  },
+  "aun": {
+    "upgradeStartedAt": "2026-11-23T08:08:43.117Z",
+    "fromVersion": "1.0.77",
+    "version": "1.0.78",
+    "waitingFor": "旧 WorkBuddy 请求完成",
+    "readyAt": "2026-11-23T08:13:41.621Z",
+    "upgradeCompletedAt": "2026-11-23T08:13:45.546Z",
+    "finalStatus": "ready",
+    "uiIssue": "ABWeb 对 stopping 统一显示请先启动插件，未说明升级等待"
+  }
+}
