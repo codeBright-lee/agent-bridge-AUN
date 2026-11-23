@@ -35,7 +35,7 @@ export interface DshCdpOptions {
   readTaskState?(sessionId: string, after: number, task: string, inputPaths?: readonly string[]): Promise<DshTaskState>;
 }
 
-type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[]; sendEnabled: boolean; attachmentError: string };
+type PageState = { sessionId: string; editorText: string; conversationText: string; progressText: string; taskError: string; busy: boolean; turnCount: number; blank: boolean; pendingAttachments: string[]; sendEnabled: boolean; attachmentError: string };
 const stateExpression = `JSON.stringify((() => {
   const content = document.querySelector('[data-conversation-content][data-conversation-session]');
   const editor = document.querySelector('[data-composer-input][contenteditable="true"]');
@@ -45,6 +45,9 @@ const stateExpression = `JSON.stringify((() => {
   plain?.querySelectorAll('p').forEach(node => node.append('\\n'));
   const transcript = [...(content?.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"])') || [])].map(node => node.getAttribute('data-chat-flow-kind') === 'user' ? node.querySelector('[data-slot="conversation.user.text.node"]')?.innerText.trim() || '' : node.innerText.trim()).filter(Boolean).join('\\n\\n');
   const currentTurn = [...(content?.querySelectorAll('[data-chat-flow-kind="user"][data-chat-turn]') || [])].at(-1)?.getAttribute('data-chat-turn');
+  // 只读取当前轮次的原生错误，历史失败不能污染后续成功回复。
+  const taskError = currentTurn ? [...(content?.querySelectorAll('[data-chat-flow-kind="turn-error"][data-chat-turn]') || [])]
+    .filter(node => node.getAttribute('data-chat-turn') === currentTurn).map(node => node.innerText.trim()).filter(Boolean).join('\\n') : '';
   const inCurrentTurn = node => !currentTurn || node.closest('[data-chat-turn]')?.getAttribute('data-chat-turn') === currentTurn;
   const progress = [...(content?.querySelectorAll('[data-chat-flow-kind="assistant-step"], [data-tool]') || [])].filter(inCurrentTurn).map(node => {
     const copy = node.cloneNode(true);
@@ -70,6 +73,7 @@ const stateExpression = `JSON.stringify((() => {
     editorText: (plain?.textContent || '').replace(/[\\u200b\\ufeff]/g, '').trim(),
     conversationText: transcript,
     progressText: progress + toolProgress,
+    taskError,
     busy,
     turnCount: content?.querySelectorAll('[data-turn-tail]').length || 0,
     blank: content?.getAttribute('data-content-phase') === 'hero',
@@ -135,12 +139,14 @@ export class DshCdpClient implements DshDesktopClient {
         socket.onopen = () => { opened = true; clearTimeout(timer); resolve(); };
         socket.onerror = () => { clearTimeout(timer); reject(new Error("DSH CDP WebSocket 连接失败")); };
         socket.onclose = () => {
-          if (this.socket === socket) this.socket = undefined;
-          this.rejectPending(new Error("DSH CDP WebSocket 已关闭"));
+          if (this.socket === socket) {
+            this.socket = undefined;
+            this.rejectPending(new Error("DSH CDP WebSocket 已关闭"));
+          }
           if (!opened) { clearTimeout(timer); reject(new Error("DSH CDP WebSocket 已关闭")); }
         };
         socket.onerror = () => {
-          this.rejectPending(new Error("DSH CDP WebSocket 连接错误"));
+          if (this.socket === socket) this.rejectPending(new Error("DSH CDP WebSocket 连接错误"));
           if (!opened) { clearTimeout(timer); reject(new Error("DSH CDP WebSocket 连接失败")); }
         };
         socket.onmessage = event => this.onMessage(String(event.data));
@@ -345,6 +351,9 @@ export class DshCdpClient implements DshDesktopClient {
           if (Date.now() >= deadline) break;
           continue;
         }
+        if (state.taskError && (state.turnCount > turnCount || pendingQuestion && state.taskError !== before.taskError)) {
+          throw new Error(`DSH 桌面任务失败：${state.taskError}；任务已提交，未重发（会话 ${before.sessionId}）`);
+        }
         const question = await this.question(before.sessionId);
         if (question && question.key !== pendingQuestion?.key) return { text: question.text, sessionId: before.sessionId };
         if (state.progressText !== previousProgress) {
@@ -426,7 +435,7 @@ export class DshCdpClient implements DshDesktopClient {
     const value = await this.evaluate(stateExpression);
     if (typeof value !== "string") throw new Error("DSH 桌面状态响应无效");
     const state = JSON.parse(value) as PageState;
-    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments) || typeof state.sendEnabled !== "boolean" || typeof state.attachmentError !== "string") throw new Error("DSH 桌面页面结构不符合预期");
+    if (!state || typeof state.sessionId !== "string" || typeof state.editorText !== "string" || typeof state.conversationText !== "string" || typeof state.progressText !== "string" || typeof state.taskError !== "string" || typeof state.busy !== "boolean" || !Number.isInteger(state.turnCount) || typeof state.blank !== "boolean" || !Array.isArray(state.pendingAttachments) || typeof state.sendEnabled !== "boolean" || typeof state.attachmentError !== "string") throw new Error("DSH 桌面页面结构不符合预期");
     return state;
   }
 
@@ -436,7 +445,10 @@ export class DshCdpClient implements DshDesktopClient {
     while (Date.now() < deadline) {
       let state: PageState | undefined;
       try { state = await this.state(); }
-      catch (error) { lastError = error; }
+      catch (error) {
+        if (!this.connected()) throw error;
+        lastError = error;
+      }
       if (state && predicate(state)) return state;
       await sleep(250);
     }
@@ -457,7 +469,17 @@ export class DshCdpClient implements DshDesktopClient {
     socket.send(JSON.stringify({ id, method, params }));
     let timer: NodeJS.Timeout | undefined;
     try {
-      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`DSH CDP ${method} 超时`)); }, this.connectionTimeoutMs); });
+      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        const error = new Error(`DSH CDP ${method} 超时`);
+        this.pending.delete(id);
+        // 开放中的 WebSocket 也可能失去响应，丢弃它才能在下一次请求恢复。
+        if (this.socket === socket) {
+          this.socket = undefined;
+          this.rejectPending(error);
+          socket.close();
+        }
+        reject(error);
+      }, this.connectionTimeoutMs); });
       const response = await Promise.race([promise, timeout]);
       if (response.error) throw new Error(response.error.message ?? `DSH CDP ${method} 失败`);
       return response.result ?? {};

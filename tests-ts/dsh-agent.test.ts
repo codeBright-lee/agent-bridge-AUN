@@ -78,6 +78,26 @@ test("DSH CDP 不可用时保持降级并重试，不回退到后台 CLI", async
   await plugin.deactivate();
 });
 
+test("DSH 开放但失效的 CDP 在输入前恢复，生成失败不自动重发", async () => {
+  let connections = 0, connected = false;
+  const sent: string[] = [];
+  const client = {
+    connect: async () => { connections++; connected = true; },
+    close: () => { connected = false; }, connected: () => connected,
+    activeSession: async () => { if (connections === 1) throw new Error("DSH CDP Runtime.evaluate 超时"); return "desktop-session"; },
+    createSession: async () => "desktop-session", activateSession: async () => undefined,
+    complete: async (request: { task: string }) => { sent.push(request.task); throw new Error("DSH CDP Runtime.evaluate 超时"); },
+  };
+  const plugin = new DshPlugin({ client });
+  try {
+    await plugin.activate({ config: {} });
+    await assert.rejects(plugin.handle({ task: "只发送一次" }), /DSH CDP Runtime.evaluate 超时/);
+    assert.equal(connections, 2);
+    assert.deepEqual(sent, ["只发送一次"]);
+    assert.equal((await plugin.health()).status, "degraded");
+  } finally { await plugin.deactivate(); }
+});
+
 test("DSH 桌面切换在后续消息和重载后保留，其他通道不能接管已有会话", async () => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-desktop-selection-"));
   let active = "session-a";

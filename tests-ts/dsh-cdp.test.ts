@@ -14,7 +14,7 @@ class FakeWebSocket {
   onerror?: () => void;
   onmessage?: (event: { data: string }) => void;
   sent: Array<{ method: string; params: Record<string, unknown> }> = [];
-  state = { sessionId: "dsh-session-1", editorText: "", conversationText: "已有历史", progressText: "", busy: false, turnCount: 1, blank: false, pendingAttachments: [] as string[], sendEnabled: true, attachmentError: "" };
+  state = { sessionId: "dsh-session-1", editorText: "", conversationText: "已有历史", progressText: "", taskError: "", busy: false, turnCount: 1, blank: false, pendingAttachments: [] as string[], sendEnabled: true, attachmentError: "" };
   flowNodes = [
     { kind: "user", text: "已有历史\n12:00", userText: "已有历史" },
     { kind: "assistant-step", part: "response", text: "旧回复" },
@@ -84,6 +84,120 @@ class FakeWebSocket {
   }
   close(): void { this.readyState = 3; this.onclose?.(); }
 }
+
+test("DSH 当前轮次额度错误原样报告，不当作空回复或重发任务", async () => {
+  class QuotaWebSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      super.send(raw);
+      const request = JSON.parse(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyDown") {
+        this.state.taskError = "本轮运行失败\n当前请求的额度已用尽\nACCOUNT_QUOTA";
+        this.flowNodes = this.flowNodes.filter(node => node.kind !== "assistant-step");
+      }
+    }
+  }
+  let socket!: QuotaWebSocket;
+  const client = new DshCdpClient({ timeoutMs: 3000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new QuotaWebSocket()) as unknown as WebSocket });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "只回复校验码" }), /DSH 桌面任务失败：[\s\S]*ACCOUNT_QUOTA[\s\S]*任务已提交，未重发/);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+  } finally { client.close(); }
+});
+
+test("DSH 原生错误只取当前轮次，不匹配历史错误和模型正文", async () => {
+  let socket!: FakeWebSocket;
+  const client = new DshCdpClient({
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => (socket = new FakeWebSocket()) as unknown as WebSocket });
+  try {
+    await client.connect();
+    const expression = String(socket.sent.find(item => String(item.params.expression).startsWith("JSON.stringify"))!.params.expression);
+    let turn = "2";
+    const error = (id: string, text: string) => ({ getAttribute: () => id, innerText: text });
+    const content = { getAttribute: () => "session-1", querySelectorAll: (selector: string) => {
+      if (selector.includes('turn-error')) return [error("1", "历史 ACCOUNT_QUOTA"), error("2", "本轮 ACCOUNT_QUOTA")];
+      if (selector === '[data-chat-flow-kind="user"][data-chat-turn]') return [{ getAttribute: () => turn }];
+      return [];
+    } };
+    const document = { querySelector: (selector: string) => selector.includes('data-conversation-content') ? content : null, querySelectorAll: () => [] };
+    const read = () => JSON.parse(runInNewContext(expression, { document })).taskError;
+    assert.equal(read(), "本轮 ACCOUNT_QUOTA");
+    turn = "3";
+    assert.equal(read(), "");
+  } finally { client.close(); }
+});
+
+test("DSH CDP 超时丢弃旧连接，旧关闭事件不破坏新连接", async () => {
+  class HangingWebSocket extends FakeWebSocket {
+    hang = false;
+    override send(raw: string): void {
+      if (this.hang && JSON.parse(raw).method === "Runtime.evaluate") { this.sent.push(JSON.parse(raw)); return; }
+      super.send(raw);
+    }
+  }
+  const sockets: HangingWebSocket[] = [];
+  const client = new DshCdpClient({ connectionTimeoutMs: 30,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => { const socket = new HangingWebSocket(); sockets.push(socket); return socket as unknown as WebSocket; } });
+  try {
+    await client.connect();
+    sockets[0].hang = true;
+    await assert.rejects(client.activeSession(), /DSH CDP Runtime.evaluate 超时/);
+    assert.equal(client.connected(), false);
+    assert.equal(sockets[0].readyState, 3);
+    await client.connect();
+    const reading = client.activeSession();
+    sockets[0].onclose?.();
+    assert.equal(await reading, "dsh-session-1");
+    assert.equal(client.connected(), true);
+    assert.equal(sockets.length, 2);
+    assert.equal(sockets.flatMap(socket => socket.sent).some(item => item.method.startsWith("Input.")), false);
+  } finally { client.close(); }
+});
+
+test("DSH 已提交后的 CDP 超时不自动重连或重放输入", async () => {
+  class AfterSendWebSocket extends FakeWebSocket {
+    submitted = false;
+    override send(raw: string): void {
+      const request = JSON.parse(raw);
+      if (this.submitted && request.method === "Runtime.evaluate") { this.sent.push(request); return; }
+      super.send(raw);
+      if (request.method === "Input.dispatchKeyEvent" && request.params.type === "keyUp") this.submitted = true;
+    }
+  }
+  let socket!: AfterSendWebSocket;
+  let connections = 0;
+  const client = new DshCdpClient({ connectionTimeoutMs: 30,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => { connections++; return (socket = new AfterSendWebSocket()) as unknown as WebSocket; } });
+  try {
+    await client.connect();
+    await assert.rejects(client.complete({ task: "不重复提交" }), /DSH CDP Runtime.evaluate 超时/);
+    assert.equal(client.connected(), false);
+    assert.equal(connections, 1);
+    assert.equal(socket.sent.filter(item => item.method === "Input.insertText").length, 1);
+    assert.equal(socket.sent.filter(item => item.method === "Input.dispatchKeyEvent" && item.params.type === "keyDown").length, 1);
+  } finally { client.close(); }
+});
+
+test("DSH 初始页面探测超时后立即退出，不继续轮询失效连接", async () => {
+  class UnresponsiveWebSocket extends FakeWebSocket {
+    override send(raw: string): void {
+      if (JSON.parse(raw).method === "Runtime.evaluate") { this.sent.push(JSON.parse(raw)); return; }
+      super.send(raw);
+    }
+  }
+  const client = new DshCdpClient({ connectionTimeoutMs: 30, timeoutMs: 500,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => new UnresponsiveWebSocket() as unknown as WebSocket });
+  try {
+    await assert.rejects(client.connect(), /DSH CDP Runtime.evaluate 超时/);
+    assert.equal(client.connected(), false);
+  } finally { client.close(); }
+});
 
 test("DSH 原生问题立即回传选项，保留原任务且不等待回复超时", async () => {
   class QuestionWebSocket extends FakeWebSocket {

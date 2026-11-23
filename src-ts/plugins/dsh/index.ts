@@ -17,7 +17,7 @@ import { DshTaskAbilities } from "./task-abilities";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.42",
+  version: "1.0.43",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -308,9 +308,17 @@ export class DshPlugin {
   private async ensureConnected(): Promise<void> {
     if (!this.client || this.status === "failed") throw new Error(this.message || "DSH 插件未就绪");
     if (this.client.connected()) {
-      this.status = "ready";
-      this.message = "";
-      return;
+      try {
+        // 在任何输入、切换和发送之前验证页面仍可读取；这里只重连，不重放任务。
+        await this.client.activeSession();
+        this.status = "ready";
+        this.message = "";
+        return;
+      } catch (error) {
+        if (!(error instanceof Error) || !/DSH CDP/i.test(error.message)) throw error;
+        this.client.close();
+        this.context?.logger?.error?.(`DSH CDP 连接失效，提交任务前重新连接：${errorDetails(error)}`);
+      }
     }
     if (!this.recovery) {
       const client = this.client;
