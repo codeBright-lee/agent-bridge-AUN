@@ -3,6 +3,7 @@
   "previousVersion": "1.0.41",
   "version": "1.0.42",
   "buildCommit": "047828096336552a01bb1564caf4834807fb8fb7",
+  "registryGitHead": "67db6523a5a28a71d8b8f97caf05c6014a4fd1df",
   "fixCommit": "2e7ca7e",
   "published": true,
   "dist": {
