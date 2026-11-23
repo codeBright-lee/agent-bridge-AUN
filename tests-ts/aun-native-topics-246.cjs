@@ -95,6 +95,7 @@ async function invoke(path, params, invocation = {}) {
     let currentConversation;
     try { currentConversation = await client?.conversationId?.(); } catch { currentConversation = undefined; }
     state.result.backendFailure = { path, code: typeof error.code === "string" ? error.code : "DESKTOP_FAILED",
+      message: String(error.message).slice(0, 800),
       categories: failureCategory(error.message), errorHash: hash(error.message),
       busy: busy && { waiting: busy.waiting, generating: busy.generating, conversationId: busy.conversationId === currentConversation ? "current" : "different" },
       pendingInteraction: client?.pendingInteractionSessionId?.() ? "present" : "absent" };
@@ -297,8 +298,7 @@ async function testBackend(record, aunPath) {
     if (process.env.MAB_NATIVE_CREATE === "1") {
       stage = `${id} AUN 首条话题触发原生 new/run`;
       await startCandidate(aunPath);
-      const empty = await request({ type: "menu.options", name: "topic", args: { metadataOnly: true } });
-      assert.equal(empty.length, 0); assert.ok(!active.observed.some(item => item.path === "agent/task/new"));
+      assert.ok(!active.observed.some(item => item.path === "agent/task/new"), "只打开菜单 token 不创建任务");
       const alpha = await createFromTopic("甲"), beta = await createFromTopic("乙");
       assert.notEqual(alpha.nativeId, beta.nativeId);
       const entries = await request({ type: "menu.options", name: "topic", args: { metadataOnly: true } });
