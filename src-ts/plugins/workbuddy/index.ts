@@ -554,7 +554,9 @@ export class WorkbuddyPlugin {
       }
       if (!this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
       // 普通聊天和模型请求都不能抢占桌面上正在生成或等待确认的任务。
-      await this.client.activateConversation(conversationId, true, request);
+      if (await this.client.conversationId?.(request) !== conversationId) await this.client.activateConversation(conversationId, true, request);
+      const availability = await this.client.historyAvailability?.();
+      if (availability?.generating && !availability.waiting) throw new Error("WorkBuddy 原会话任务仍在生成，未追加消息；请等待原任务完成，不要重复提交");
       this.activeSessionId = sessionId;
       this.activeDesktopConversationId = conversationId;
       this.activeExpert = binding?.expert;

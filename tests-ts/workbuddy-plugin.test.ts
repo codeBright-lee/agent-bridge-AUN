@@ -1760,6 +1760,55 @@ for (const busy of [false, true]) {
   });
 }
 
+test("workbuddy 恢复后台仍在生成的原任务时不追加重试消息", async () => {
+  let desktop = "initial";
+  let generating = false;
+  let creates = 0;
+  let sends = 0;
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    createTask: async () => { creates++; desktop = "original"; },
+    conversationId: async () => desktop,
+    activateConversation: async id => { desktop = id; },
+    historyAvailability: async () => ({ conversationId: desktop, waiting: false, generating }),
+    direct: async () => { sends++; return "回复"; },
+  } });
+  try {
+    await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+    await plugin.handle({ task: "首轮", sessionId: "logical" });
+    desktop = "other";
+    generating = true;
+    await assert.rejects(plugin.handle({ task: "重试", sessionId: "logical" }), /原会话任务仍在生成.*未追加消息/);
+    assert.equal(sends, 1);
+    generating = false;
+    await plugin.handle({ task: "继续", sessionId: "logical" });
+    assert.equal(desktop, "original");
+    assert.equal(creates, 1);
+    assert.equal(sends, 2);
+  } finally { await plugin.deactivate("stop"); }
+});
+
+test("workbuddy 拒绝其他会话后仍允许原会话回答待确认选项", async () => {
+  let pending = false;
+  let sends = 0;
+  const plugin = new WorkbuddyPlugin({ client: {
+    connect: async () => undefined, close() {}, connected: () => true,
+    createTask: async () => undefined,
+    conversationId: async () => "original",
+    pendingInteractionSessionId: () => pending ? "logical" : undefined,
+    activateConversation: async () => { throw new Error("待确认的当前会话不应重新点击"); },
+    historyAvailability: async () => ({ conversationId: "original", waiting: pending, generating: pending }),
+    direct: async () => { sends++; pending = sends === 1; return pending ? "请选择" : "已继续"; },
+  } });
+  try {
+    await plugin.activate({ config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+    await plugin.handle({ task: "首轮", sessionId: "logical" });
+    await assert.rejects(plugin.handle({ task: "1", sessionId: "other" }), /另一个会话/);
+    assert.equal((await plugin.handle({ task: "1", sessionId: "logical" })).text, "已继续");
+    assert.equal(sends, 2);
+  } finally { await plugin.deactivate("stop"); }
+});
+
 test("workbuddy 新建失败的会话 ID 重启后仍可重试", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-failed-session-"));
   let creates = 0;
