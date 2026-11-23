@@ -10,7 +10,7 @@ ACP-APP 与 EvolCore 均只读。产品实现限定于本工程的 `cc-tunnel`�
 
 ## 参考实现与现有缺口
 
-- `codex-tunnel` 分支 `01e874d` 的 `thread-router.ts`、`index.ts`、`app-server-client.ts`：精确绑定已加载线程，持久化来源会话与线程/进程身份；`thread/resume` 订阅既有线程后使用 `thread/queue/add` 投递。其首期不创建线程或新终端，不能据此宣称已有新建能力。参考其 [计划](../../../../.worktrees/codex-tunnel/docs/superpowers/plans/2026-11-20-codex-tunnel.md) 与 [真机记录](../../../../.worktrees/codex-tunnel/docs/verification/2026-11-20-codex-tunnel-246.md)，两者属于独立分支。
+- `codex-tunnel` 分支 `01e874d` 的 `thread-router.ts`、`index.ts`、`app-server-client.ts`：精确绑定已加载线程，持久化来源会话与线程/进程身份；`thread/resume` 订阅既有线程后使用 `thread/queue/add` 投递。其首期不创建线程或新终端，不能据此宣称已有新建能力。参考该分支中的 `docs/superpowers/plans/2026-11-20-codex-tunnel.md` 与 `docs/verification/2026-11-20-codex-tunnel-246.md`，可用 `git show 01e874d:<路径>` 查阅。
 - 本工程 `AunThreadService.projectNative()` 已把 `agent/task/recent` 投影为稳定 `thread-*`；`AunNativeTopics.run()` 以 `switch/run` 按原生 ID 续聊。Claude 同样复用该入口，不另造 App 协议。
 - 只读核对 ACP-APP：`evol/lib/pages/chat_detail/chat_detail_page.dart` 的 `_startEmptyTopic()` 只打开待发送话题，首条消息携带新 `thread_id`；`p2p_topic_workspace_panel.dart` 提供目录与切换。不能要求 App 增加专用 Claude 界面。
 - 现有 Claude 普通 `handle()` 在 `newSession=true` 时只尝试选择唯一既有终端，无法为新 App 话题创建新终端；多个终端时会拒绝猜选。
@@ -29,6 +29,6 @@ ACP-APP 与 EvolCore 均只读。产品实现限定于本工程的 `cc-tunnel`�
 
 2026-11-23 开始实施，已分配 Claude 启动/来源映射、AUN 话题复用两个独立代码任务，主任务负责来源传递、集成、文档和 `.246` 验收。尚未将多终端新建标记为完成。
 
-11 月 20 日 R4 的普通 AUN 来信、同原 Claude 回复及对端确认已通过；11 月 23 日复核 PID `18452` 仍为原实例，AUN `1.0.77` 的 52 个包文件、cc-tunnel `1.0.2` 的 10 个包文件均与冻结候选匹配。该证据只证明既有单终端闭环，不证明新建、多终端或 Android UI 已通过。
+11 月 20 日 R4 的普通 AUN 来信、同原 Claude 回复及对端确认已通过；11 月 23 日复核 PID `18452` 仍为原实例，AUN `1.0.77` 的 52 个包文件、cc-tunnel `1.0.2` 的 10 个包文件均与冻结候选匹配。详见[验收与恢复记录](../../verification/2026-11-23-cc-tunnel-246.md)。该证据只证明既有单终端闭环，不证明新建、多终端或 Android UI 已通过。
 
 终端需要桌面会话、已安装的 Claude 和可用启动器。信任目录、登录或权限提示按 Claude 正常流程保留；插件不代用户点击确认。多项目必须显式配置新会话项目，单项目可使用唯一白名单项目。原终端退出时返回离线，不能自动恢复到另一个进程。
