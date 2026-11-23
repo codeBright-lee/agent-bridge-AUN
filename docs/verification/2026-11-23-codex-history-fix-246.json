@@ -1,0 +1,109 @@
+{
+  "sourceCommit": "43b0be9fd04cc0403a794faf626bbc28e4481f30",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-23T11:32:27.779Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "installedVersion": "1.0.0-test.20261123.3",
+      "checks": [
+        "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent"
+      ],
+      "initial": [],
+      "continuations": [],
+      "ok": true,
+      "candidateVersion": "1.0.78-test.20261123.6",
+      "directoryCount": 4,
+      "testDirectoryCount": 1,
+      "history": [
+        {
+          "command": "/history",
+          "count": 8,
+          "sourceHash": "1ea85bbf04e9ed85974cb0b0c725ba767a76ccda52f67d7e5ccf46440a0c4ea0",
+          "replyHash": "66877e4bc3d260d24bbe8cdb2c3a77970cbd1ca30c78b2db17260faae8ef5e64",
+          "requestEncrypted": false,
+          "encrypted": true,
+          "topicMatched": true,
+          "complete": true,
+          "nextCursorPresent": false
+        },
+        {
+          "command": "/resume 2",
+          "count": 2,
+          "sourceHash": "5b3672c5758a6721d55358eb61e00a91348bfd356c607aed8364e77d07ce71e0",
+          "replyHash": "7ea7bc5f74f3ab1b55d31a60b651957fe2860aec1c26213e3b87016a85547194",
+          "requestEncrypted": true,
+          "encrypted": true,
+          "topicMatched": true,
+          "complete": false,
+          "nextCursorPresent": true
+        },
+        {
+          "command": "/history 2",
+          "count": 2,
+          "sourceHash": "859e2f440c9e46adf78b5aa5708345a9c7189d8a0ae45993f5222ee1c6556b21",
+          "replyHash": "a0423f578882d15df2f0cc141935576994d68eafaebbb8face5273300655596e",
+          "requestEncrypted": true,
+          "encrypted": true,
+          "topicMatched": true,
+          "complete": false,
+          "nextCursorPresent": true
+        }
+      ],
+      "nativeId": "01a20792-8731-7932-bb84-2ae4163b64ef",
+      "threadId": "thread-1795433556430-5f58-7bdf",
+      "nativeHistoryUnchanged": true,
+      "loadedThreadsUnchanged": true,
+      "rpcMethods": [
+        "thread/loaded/list",
+        "thread/read",
+        "thread/turns/list"
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "candidateEntrySha256": "d98cb7da416482ee08ebbd3ca637d506fcc74c93908a33245c94bc800401d20e",
+  "identityIsolationVerified": true,
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-23T11:32:40.270Z"
+}
