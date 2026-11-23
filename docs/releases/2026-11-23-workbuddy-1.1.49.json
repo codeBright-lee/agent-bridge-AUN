@@ -1,0 +1,132 @@
+{
+  "package": "agent-bridge-workbuddy",
+  "previousVersion": "1.1.48",
+  "version": "1.1.49",
+  "sourceCommit": "3d2f379a93000659f8adbe19ecbb7cc88fee771d",
+  "npmGitHead": "3d2f379a93000659f8adbe19ecbb7cc88fee771d",
+  "sourceFixes": [
+    "0aa41ce",
+    "10cf341",
+    "67db652"
+  ],
+  "releaseTag": "agent-bridge-workbuddy@1.1.49",
+  "packageIntegrity": "sha512-m0r5DMWBuTPYUbns4FyYRAELxYwoeQmy2ic/jiRcHsHQgVA33ZuZeZ5mhfbtY3XluPUcbHQ00AUWSFLwxVSONg==",
+  "packageSha256": "507abfa7a3a0057ce6681ce0124659617e1e8dc13b1ae46003a5ae4dfd1f7dda",
+  "npmShasum": "7f69b3c4955ea6515af99730916a8a4a419a9e09",
+  "packageSize": 49280,
+  "unpackedSize": 196118,
+  "fileCount": 18,
+  "versionInventory": {
+    "registry": "1.1.48",
+    "main": "1.1.48",
+    "host225": {
+      "version": "1.1.48",
+      "status": "ready"
+    },
+    "host246": {
+      "version": "1.1.48",
+      "status": "ready"
+    },
+    "host141": {
+      "version": "1.1.48",
+      "status": "disabled"
+    }
+  },
+  "tests": {
+    "full": {
+      "total": 2426,
+      "pass": 2401,
+      "fail": 0,
+      "skip": 25,
+      "skipReasons": [
+        "24 项 Windows 专项在 Linux 跳过",
+        "1 项跨文件系统验证受当前会话 TMPDIR 限制"
+      ]
+    },
+    "workbuddy": {
+      "total": 203,
+      "pass": 203,
+      "fail": 0
+    },
+    "registryPackage": {
+      "total": 203,
+      "pass": 203,
+      "fail": 0
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "diffCheck": true,
+    "isolatedInstall": true
+  },
+  "realMachine": {
+    "host": "molian@192.168.31.246",
+    "hostname": "DESKTOP-HANKUMD",
+    "cdpPort": 50393,
+    "directory": "C:/Users/molian/agent-bridge-verification/workbuddy-1.1.49",
+    "exitCode": 0,
+    "result": {
+      "original": "24acc5ce-cacb-4de4-a741-83791934f912",
+      "restored": true,
+      "creates": 0,
+      "submissions": 4,
+      "indexSha256": "921faaa2867a1956f1bcdeacd1e7d5f830007954d732946b0c07354cfea2f564",
+      "log": [
+        {
+          "stage": "首次回复完成"
+        },
+        {
+          "check": "桌面切换后首次请求恢复原会话",
+          "sessionA": "76b2f08f-9c1e-4261-9448-8666c1455e79",
+          "creates": 0,
+          "passed": true
+        },
+        {
+          "stage": "当前任务生成保护通过"
+        },
+        {
+          "check": "原会话在后台生成时不追加重试消息",
+          "sessionB": "60c51308-7b23-4998-bece-8eb60767c346",
+          "passed": true
+        },
+        {
+          "check": "其他会话正在生成时不切换或发送",
+          "sessionB": "60c51308-7b23-4998-bece-8eb60767c346",
+          "creates": 0,
+          "passed": true
+        },
+        {
+          "check": "忙碌结束后保留原绑定继续",
+          "creates": 0,
+          "passed": true
+        }
+      ]
+    },
+    "postcheck": {
+      "at": "2026-11-23T11:15:25.861Z",
+      "conversationId": "24acc5ce-cacb-4de4-a741-83791934f912",
+      "state": {
+        "conversationId": "24acc5ce-cacb-4de4-a741-83791934f912",
+        "waiting": false,
+        "generating": false,
+        "draft": false
+      },
+      "httpStatus": 200,
+      "health": {
+        "status": "ok",
+        "plugins": 18
+      }
+    }
+  },
+  "scopeNotes": [
+    "无明确话题时新建由 AUN 插件提交 c72083e 实现，不包含在 WorkBuddy 包内",
+    "现场飞书失败是 lark-cli 权限及机器人可用范围问题，本版本不替代飞书授权",
+    "未替换生产插件；未重启桌面或 daemon"
+  ],
+  "publication": {
+    "acceptedHttpStatus": 202,
+    "registryLatest": "1.1.49",
+    "registryTarballMatchesCandidate": true,
+    "registryTarballInstalledAndTested": true,
+    "normalRegistryInstallAndLoad": true
+  }
+}
