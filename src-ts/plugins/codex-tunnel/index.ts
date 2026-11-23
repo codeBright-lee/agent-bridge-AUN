@@ -5,13 +5,13 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { AgentTaskAbilities } from "../agent-task-abilities";
-import { CodexAppServerClient, type CodexAppServerOptions } from "./app-server-client";
+import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
 import { openCodexTerminal } from "./terminal";
-import type { SessionHistoryReadQuery, SessionHistoryReadPage } from "../../session-history";
+import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261123.3", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261123.4", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -27,6 +27,14 @@ function socketPath(config: Readonly<Record<string, unknown>>): string {
   const home = textConfig(config, "codexHome") ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   return join(home, "app-server-control", "app-server-control.sock");
 }
+function visibleTurns(turns: unknown[]): SessionHistoryTurn[] {
+  return turns.flatMap((turn: any) => (Array.isArray(turn?.items) ? turn.items : []).flatMap((item: any) => {
+    const role = item?.type === "userMessage" ? "user" : item?.type === "agentMessage" ? "assistant" : undefined;
+    const text = role === "user" ? (Array.isArray(item.content) ? item.content : []).filter((c: any) => c?.type === "text" && typeof c.text === "string").map((c: any) => c.text).join("\n") : item?.text;
+    return role && typeof text === "string" && text.trim() ? [{ role, text, ...(typeof item.id === "string" ? { id: item.id } : {}) }] : [];
+  }));
+}
+
 export class CodexTunnelPlugin implements Plugin {
   readonly manifest = manifest;
   private client?: CodexAppServerClient;
@@ -49,7 +57,7 @@ export class CodexTunnelPlugin implements Plugin {
       },
       scope: () => "Codex app-server 已加载线程",
       recent: limit => this.threadPage(limit),
-      read: query => this.readThread(query),
+      read: (query, context) => this.readThread(query, context.signal),
       select: async (sessionId, invocation) => {
         if (!sessionId) {
           invocation.signal.throwIfAborted();
@@ -168,22 +176,81 @@ export class CodexTunnelPlugin implements Plugin {
     return { supported: true as const, sessions, complete: end === threads.length,
       ...(end < threads.length ? { nextCursor: `codex-list:${hash}:${end}` } : {}), missingReasons: ["仅包含当前 socket 已加载线程"], readAt: new Date().toISOString() };
   }
-  private async readThread(query: SessionHistoryReadQuery): Promise<SessionHistoryReadPage> {
+  private async readThread(query: SessionHistoryReadQuery, signal: AbortSignal): Promise<SessionHistoryReadPage> {
     const thread = (await this.client!.loadedThreads()).find(item => item.id === query.sessionId);
     if (!thread) throw new Error(`Codex 线程未加载：${query.sessionId}`);
+    const session = { id: thread.id, title: this.threadTitle(thread) };
+    signal.throwIfAborted();
+    if (!query.cursor || query.cursor.startsWith("codex-page:")) {
+      try {
+        return { supported: true, session, ...await this.readNativePages(query, signal), readAt: new Date().toISOString() };
+      } catch (error) {
+        const unsupported = error instanceof CodexAppServerError && (error.code === "CODEX_RPC_-32601"
+          || error.code === "CODEX_RPC_-32600" && /unknown variant [`'"]thread\/turns\/list[`'"]/.test(error.message));
+        if (query.cursor || !unsupported) throw error;
+      }
+    }
+    if (query.cursor && !/^codex-recent:[a-f0-9]{64}:\d+$/.test(query.cursor)) throw new Error("Codex 历史游标无效");
+    signal.throwIfAborted();
     const result = await this.client!.request("thread/read", { threadId: thread.id, includeTurns: true });
     if (result.thread?.id !== thread.id || !Array.isArray(result.thread.turns)) throw new Error("Codex 返回的历史线程或正文格式无效");
-    const turns = result.thread.turns.flatMap((turn: any) => (Array.isArray(turn.items) ? turn.items : []).flatMap((item: any) => {
-      const role = item.type === "userMessage" ? "user" : item.type === "agentMessage" ? "assistant" : undefined;
-      const text = role === "user" ? (Array.isArray(item.content) ? item.content : []).filter((c: any) => c.type === "text" && typeof c.text === "string").map((c: any) => c.text).join("\n") : item.text;
-      return role && typeof text === "string" && text.trim() ? [{ role, text, ...(typeof item.id === "string" ? { id: item.id } : {}) }] : [];
-    }));
+    const turns = visibleTurns(result.thread.turns);
     const hash = createHash("sha256").update(JSON.stringify([thread.id, turns])).digest("hex");
     const match = query.cursor?.match(/^codex-recent:([a-f0-9]{64}):(\d+)$/), end = match ? Number(match[2]) : turns.length;
     if (query.cursor && (!match || match[1] !== hash || !Number.isSafeInteger(end) || end < 1 || end >= turns.length)) throw new Error("Codex 历史已变化或游标无效，请重新读取");
     const start = Math.max(end - query.limit, 0);
-    return { supported: true, session: { id: thread.id, title: this.threadTitle(thread) }, turns: turns.slice(start, end), complete: start === 0,
+    return { supported: true, session, turns: turns.slice(start, end), complete: start === 0,
       ...(start > 0 ? { nextCursor: `codex-recent:${hash}:${start}` } : {}), missingReasons: [], readAt: new Date().toISOString() };
+  }
+
+  private async readNativePages(query: SessionHistoryReadQuery, signal: AbortSignal) {
+    const fetchPage = async (cursor: string | null) => {
+      signal.throwIfAborted();
+      const page = await this.client!.request("thread/turns/list", {
+        threadId: query.sessionId, limit: 8, sortDirection: "desc", itemsView: "summary", ...(cursor ? { cursor } : {}),
+      });
+      if (!Array.isArray(page?.data) || page.data.length > 8 || page.nextCursor != null && (typeof page.nextCursor !== "string" || !page.nextCursor || page.nextCursor.length > 2048)) throw new Error("Codex 原生历史分页返回无效");
+      const turns = page.data.flatMap((turn: unknown) => visibleTurns([turn]).reverse()) as SessionHistoryTurn[];
+      const fingerprint = createHash("sha256").update(JSON.stringify([query.sessionId, turns, page.nextCursor ?? null])).digest("hex");
+      return { turns, fingerprint, next: (page.nextCursor ?? null) as string | null };
+    };
+    const first = await fetchPage(null);
+    let cursor: string | null = null, offset = 0, partialHash: string | null = null;
+    if (query.cursor) {
+      let state: unknown;
+      try { state = JSON.parse(Buffer.from(query.cursor.slice("codex-page:".length), "base64url").toString("utf8")); }
+      catch { throw new Error("Codex 历史游标无效"); }
+      if (!Array.isArray(state) || state.length !== 4 || state[0] !== first.fingerprint
+        || state[1] !== null && (typeof state[1] !== "string" || !state[1] || state[1].length > 2048)
+        || !Number.isSafeInteger(state[2]) || state[2] < 0 || (state[2] ? typeof state[3] !== "string" : state[3] !== null)) throw new Error("Codex 历史已变化或游标无效，请重新读取");
+      [, cursor, offset, partialHash] = state;
+    }
+    const turns: SessionHistoryTurn[] = [];
+    let length = 0;
+    const continuation = (next: string | null, skip = 0, hash: string | null = null) => ({
+      turns: turns.reverse(), complete: false, missingReasons: [],
+      nextCursor: "codex-page:" + Buffer.from(JSON.stringify([first.fingerprint, next, skip, hash])).toString("base64url"),
+    });
+    const seen = new Set<string | null>();
+    for (let count = 0; count < 20; count++) {
+      if (seen.has(cursor)) throw new Error("Codex 原生历史分页游标重复");
+      seen.add(cursor);
+      const page = cursor ? await fetchPage(cursor) : first;
+      if (offset && (partialHash !== page.fingerprint || offset >= page.turns.length)) throw new Error("Codex 历史已变化或游标无效，请重新读取");
+      for (; offset < page.turns.length; offset++) {
+        const turn = page.turns[offset];
+        if (turns.length >= query.limit || length + turn.text.length > 60_000) {
+          if (!turns.length) throw new Error("Codex 单条历史超过 60,000 字符上限，请在原会话查看");
+          return continuation(cursor, offset, offset ? page.fingerprint : null);
+        }
+        turns.push(turn);
+        length += turn.text.length;
+      }
+      if (!page.next) return { turns: turns.reverse(), complete: true, missingReasons: [] };
+      if (turns.length === query.limit) return continuation(page.next);
+      cursor = page.next; offset = 0; partialHash = null;
+    }
+    return continuation(cursor);
   }
 
   private async changeDirectory(threadId: string, rawPath: string): Promise<string> {

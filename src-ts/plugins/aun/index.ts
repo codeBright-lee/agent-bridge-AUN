@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78-test.20261123.5", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.78-test.20261123.6", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2668,7 +2668,11 @@ export class AunPlugin implements Plugin {
   }
 
   private directThreadMessage(raw: Record<string, any>, aid: string, peer: string): boolean {
-    return raw.encrypted === true && raw.from === peer && raw.to === aid && isTopicAid(peer)
+    return raw.encrypted === true && this.directThreadRoute(raw, aid, peer);
+  }
+
+  private directThreadRoute(raw: Record<string, any>, aid: string, peer: string): boolean {
+    return raw.from === peer && raw.to === aid && isTopicAid(peer)
       && [raw, raw.payload, raw.envelope].every(value => !value || typeof value !== "object"
         || !value.group_id && !value.group_aid && (!value.chat_type || ["private", "direct", "p2p", "dm"].includes(value.chat_type)))
       && (!raw.envelope?.from || raw.envelope.from === peer) && (!raw.envelope?.to || raw.envelope.to === aid);
@@ -3141,7 +3145,8 @@ export class AunPlugin implements Plugin {
   private async onCodexHistory(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<boolean> {
     const text = message.text.trim();
     if (agentPlugin !== "codex-tunnel" || !/^\/(?:history|resume)(?:\s|$)/i.test(text)) return false;
-    if (!this.directThreadMessage(raw, aid, message.peerId)) return true;
+    // 普通聊天的加密开关不影响命令接收，仍以 SDK 信封、共识 Owner 和当前话题验证身份，正文只加密回传。
+    if (!this.directThreadRoute(raw, aid, message.peerId)) return true;
     const context = this.context, threads = this.threads, nativeTopics = this.nativeTopics;
     if (!context || !threads || !nativeTopics) return true;
     let lease: import("./thread-runtime").ThreadLease | undefined;
@@ -3152,7 +3157,7 @@ export class AunPlugin implements Plugin {
       const args = /^\/(?:history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
       const limit = args?.[1] === undefined ? 20 : Number(args[1]);
       if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/history [1–100] [更早页游标]；/resume 为同义命令");
-      if (args[2] !== undefined && !/^codex-recent:[a-f0-9]{64}:\d+$/.test(args[2])) throw new AunThreadError("INVALID_ARGS", "Codex 历史游标无效；请使用本话题 /history 返回的更早页游标");
+      if (args[2] !== undefined && !/^(?:codex-recent:[a-f0-9]{64}:\d+|codex-page:[A-Za-z0-9_-]+)$/.test(args[2])) throw new AunThreadError("INVALID_ARGS", "Codex 历史游标无效；请使用本话题 /history 返回的更早页游标");
       if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 原生历史仅允许已确认 Owner 读取");
       const topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
       const sessionId = topic?.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic?.nativeProjection ? topic.agentSessionId : undefined;
@@ -3194,7 +3199,7 @@ export class AunPlugin implements Plugin {
   }
 
   private async sendNativeHistory(aid: string, peer: string, topic: ThreadRecord, result: NativeReadResult, agent: "Claude" | "Codex", guard: () => Promise<void>): Promise<void> {
-    if (!result.turns.length) {
+    if (!result.turns.length && (agent !== "Codex" || result.complete)) {
       await guard();
       await this.sendText(aid, peer, `${agent} 会话当前没有可见的用户输入或回答。`, topic.threadId, true, "markdown", topic, guard);
       return;

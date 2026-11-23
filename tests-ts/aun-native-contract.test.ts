@@ -193,6 +193,32 @@ test("Codex 历史命令只读当前话题，默认最近 20 条且 resume 可�
   } finally { await f.close(); }
 });
 
+test("未加密的 Owner 历史命令也读取精确话题，正文只加密回传", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/history", thread_id: topic }, { encrypted: false });
+    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/task/read"]);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("电脑端输入内容") && item.payload.thread_id === topic && item.encrypt === true));
+    assert.ok(f.sent.every(item => item.encrypt === true));
+    await f.raw({ type: "text", text: "/history", thread_id: topic }, { encrypted: false, from: other });
+    await f.raw({ type: "text", text: "/history", thread_id: topic }, { encrypted: false, group_id: "group-a" });
+    assert.equal(f.abilityCalls.length, 1);
+    assert.equal(f.ingressCalls.length, 0);
+  } finally { await f.close(); }
+});
+
+test("Codex 分页遇到无文字的小页仍返回更早页命令", async () => {
+  const cursor = "codex-page:YWJj";
+  const f = await fixture({ pluginId: "codex-tunnel", readResult: { turns: [], complete: false, nextCursor: cursor } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "/history", thread_id: topic });
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes(`/history 20 ${cursor}`)));
+  } finally { await f.close(); }
+});
+
 test("Codex 历史命令支持已有新话题映射，不会新建或继续执行任务", async () => {
   const f = await fixture({ pluginId: "codex-tunnel" });
   try {

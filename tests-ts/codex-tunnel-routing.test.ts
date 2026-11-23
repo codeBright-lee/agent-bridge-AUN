@@ -28,7 +28,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { CodexTunnelPlugin } from "../src-ts/plugins/codex-tunnel";
-import { CodexAppServerClient } from "../src-ts/plugins/codex-tunnel/app-server-client";
+import { CodexAppServerClient, CodexAppServerError } from "../src-ts/plugins/codex-tunnel/app-server-client";
 import * as terminal from "../src-ts/plugins/codex-tunnel/terminal";
 import type { PluginContext } from "../src-ts/plugin";
 
@@ -121,11 +121,14 @@ test("多线程话题目录只读列出全部加载线程，选择后只向精�
   const firstPage = await ability("agent/task/recent").handler({ limit: 1 }, invocation) as any;
   const secondPage = await ability("agent/task/recent").handler({ limit: 1, cursor: firstPage.nextCursor }, invocation) as any;
   assert.deepEqual([...firstPage.sessions, ...secondPage.sessions].map((s: any) => s.id), ["thread-1", "thread-2"]);
-  t.mock.method(CodexAppServerClient.prototype, "request", async () => ({ thread: { id: "thread-2", turns: [{ items: [
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string) => {
+    if (method === "thread/turns/list") throw new CodexAppServerError("CODEX_RPC_-32600", "Invalid request: unknown variant `thread/turns/list`");
+    return { thread: { id: "thread-2", turns: [{ items: [
     { id: "u1", type: "userMessage", content: [{ type: "text", text: "问题" }] },
     { id: "a1", type: "agentMessage", text: "回答" },
     { id: "tool1", type: "commandExecution", command: "内部工具内容" },
-  ] }] } }));
+    ] }] } };
+  });
   const read = await ability("agent/task/read").handler({ sessionId: "thread-2", limit: 1 }, invocation) as any;
   const nextRead = await ability("agent/task/read").handler({ sessionId: "thread-2", limit: 1, cursor: read.nextCursor }, invocation) as any;
   assert.deepEqual(read.turns.map((turn: any) => turn.text), ["回答"]);
@@ -154,6 +157,7 @@ test("Codex 历史从最近消息向前分页，过滤工具并拒绝失效游�
   const requests: string[] = [];
   t.mock.method(CodexAppServerClient.prototype, "request", async (method: string) => {
     requests.push(method);
+    if (method === "thread/turns/list") throw new CodexAppServerError("CODEX_RPC_-32601", "接口未支持");
     return { thread: { id: "thread-history", turns: [{ items }] } };
   });
   const plugin = new CodexTunnelPlugin();
@@ -177,7 +181,49 @@ test("Codex 历史从最近消息向前分页，过滤工具并拒绝失效游�
   const empty = await read.handler({ sessionId: "thread-history", limit: 20 }, invocation) as any;
   assert.deepEqual(empty.turns, []);
   assert.equal(empty.complete, true);
-  assert.ok(requests.every(method => method === "thread/read"));
+  assert.ok(requests.every(method => ["thread/read", "thread/turns/list"].includes(method)));
+});
+
+test("长历史使用原生小页读取最近消息，不请求整段线程正文", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-history-paged-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "long-thread" }]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  const calls: string[] = [];
+  let changed = false;
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+    calls.push(method);
+    assert.equal(method, "thread/turns/list", "不得读取超过上限的整段历史");
+    assert.equal(params.threadId, "long-thread");
+    assert.equal(params.itemsView, "summary");
+    assert.equal(params.sortDirection, "desc");
+    assert.ok(params.limit <= 10);
+    const n = params.cursor ? 1 : 2;
+    return { data: [{ id: `t${n}`, items: [
+      { id: `u${n}`, type: "userMessage", content: [{ type: "text", text: `问题${n}` }] },
+      { id: "tool", type: "commandExecution", output: "不显示的工具结果" },
+      { id: `a${n}`, type: "agentMessage", text: changed ? "新回答" : `回答${n}` },
+    ] }], nextCursor: params.cursor ? null : "older" };
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const read = plugin.abilities.find(item => item.definition.path === "agent/task/read")!;
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/task/read", signal: new AbortController().signal };
+  const page = await read.handler({ sessionId: "long-thread", limit: 2 }, invocation) as any;
+  assert.deepEqual(page.turns.map((item: any) => item.text), ["问题2", "回答2"]);
+  assert.equal(page.complete, false);
+  const half = await read.handler({ sessionId: "long-thread", limit: 1 }, invocation) as any;
+  const rest = await read.handler({ sessionId: "long-thread", limit: 1, cursor: half.nextCursor }, invocation) as any;
+  assert.deepEqual([half.turns[0].text, rest.turns[0].text], ["回答2", "问题2"]);
+  const older = await read.handler({ sessionId: "long-thread", limit: 2, cursor: page.nextCursor }, invocation) as any;
+  assert.deepEqual(older.turns.map((item: any) => item.text), ["问题1", "回答1"]);
+  assert.equal(older.complete, true);
+  changed = true;
+  await assert.rejects(read.handler({ sessionId: "long-thread", limit: 2, cursor: page.nextCursor }, invocation), /历史已变化|游标/);
+  assert.ok(calls.every(method => method === "thread/turns/list"));
 });
 
 test("新建任务创建新线程并打开对应 Codex 终端，不要求先有原线程", async t => {
