@@ -1,0 +1,218 @@
+{
+  "sourceCommit": "5cc6b4b60bed01cca92a6b34c6662a197da51d66",
+  "localTests": {
+    "tests": 2434,
+    "passed": 2410,
+    "failed": 0,
+    "skipped": 24,
+    "skipReason": "Windows 专用验证，Linux 不执行"
+  },
+  "packages": [
+    {
+      "id": "aun",
+      "version": "1.0.78-test.20261124.1",
+      "integrity": "sha512-Y83yMfnyZ8LBSEcNwqZMgSXWDsvHWvKiv73xxWVDjF+qqeZmC0sjy5ii74JgeazvdOPNbjDpoVBIwiXL/8IZDQ==",
+      "fileCount": 52
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.0-test.20261123.5",
+      "integrity": "sha512-nP5WVrG3PrpCmFnwse2Mbz0z4QbbQRe2lAIHgJMBNjHnTKJZ+BnLi1PCyJnA3Tm6tOgygks7lhYsD6PY58WkQQ==",
+      "fileCount": 15
+    }
+  ],
+  "real246": {
+    "sourceCommit": "5cc6b4b60bed01cca92a6b34c6662a197da51d66",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-23T16:59:34.938Z",
+    "backends": [
+      {
+        "id": "codex-tunnel",
+        "installedVersion": "1.0.0-test.20261123.3",
+        "checks": [
+          "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent"
+        ],
+        "initial": [],
+        "continuations": [],
+        "ok": true,
+        "candidateVersion": "1.0.78-test.20261124.1",
+        "nativeIds": [
+          "01a20959-65ff-7800-a715-7f8c0ee9a8c5",
+          "01a20959-b47b-76b2-b225-887167c32e02"
+        ],
+        "topics": [
+          "thread-d8552536-d882-4cc3-ac82-7ec60d80b2c4",
+          "thread-f2328ef1-a6f6-4b98-86e5-c72f4d219a9d"
+        ],
+        "replies": [
+          {
+            "threadId": "thread-d8552536-d882-4cc3-ac82-7ec60d80b2c4",
+            "command": "口令验收",
+            "text": "已新建 Codex 会话：01a20959-65ff-7800-a715-7f8c0ee9a8c5（C:\\Users\\molian）\n\nCODEX_PLAIN_bee0861c",
+            "requestEncrypted": false,
+            "encrypted": true,
+            "elapsedMs": 21351
+          },
+          {
+            "threadId": "thread-f2328ef1-a6f6-4b98-86e5-c72f4d219a9d",
+            "command": "口令验收",
+            "text": "已新建 Codex 会话：01a20959-b47b-76b2-b225-887167c32e02（C:\\Users\\molian）\n\nCODEX_PLAIN_287df140",
+            "requestEncrypted": false,
+            "encrypted": true,
+            "elapsedMs": 16442
+          },
+          {
+            "threadId": "thread-d8552536-d882-4cc3-ac82-7ec60d80b2c4",
+            "command": "/cd .codex",
+            "text": "Codex 后续任务工作目录已切换为：C:\\Users\\molian\\.codex",
+            "requestEncrypted": false,
+            "encrypted": true,
+            "elapsedMs": 1386
+          },
+          {
+            "threadId": "thread-f2328ef1-a6f6-4b98-86e5-c72f4d219a9d",
+            "command": "/cd",
+            "text": "当前 Codex 工作目录：C:\\Users\\molian",
+            "requestEncrypted": false,
+            "encrypted": true,
+            "elapsedMs": 1251
+          },
+          {
+            "threadId": "thread-d8552536-d882-4cc3-ac82-7ec60d80b2c4",
+            "command": "口令验收",
+            "text": "CODEX_PLAIN_bee0861c",
+            "requestEncrypted": false,
+            "encrypted": true,
+            "elapsedMs": 16854
+          },
+          {
+            "threadId": "thread-f2328ef1-a6f6-4b98-86e5-c72f4d219a9d",
+            "command": "口令验收",
+            "text": "CODEX_PLAIN_287df140",
+            "requestEncrypted": true,
+            "encrypted": true,
+            "elapsedMs": 10216
+          }
+        ],
+        "distinctThreads": true,
+        "defaultCwd": "C:\\Users\\molian",
+        "directoriesIndependent": true,
+        "originalThreadsRetained": true,
+        "abilityPaths": [
+          "agent/task/new",
+          "agent/task/run",
+          "agent/task/new",
+          "agent/task/run",
+          "agent/task/switch",
+          "agent/task/run",
+          "agent/task/switch",
+          "agent/task/run",
+          "agent/task/switch",
+          "agent/task/run",
+          "agent/task/switch",
+          "agent/task/run"
+        ]
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 0,
+    "candidateEntrySha256": "830d226f65dc69cad993b2b3432e0cb18b17f4dca853c1f8a7089110df132306",
+    "identityIsolationVerified": true,
+    "peer": "209530905.agentid.cn",
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-23T17:00:48.027Z"
+  },
+  "deployment246": {
+    "phoneUiVerified": false,
+    "host": "DESKTOP-HANKUMD",
+    "sourceCommit": "5cc6b4b60bed01cca92a6b34c6662a197da51d66",
+    "plugins": [
+      {
+        "filesMatched": 15,
+        "status": "ready",
+        "integrity": "sha512-nP5WVrG3PrpCmFnwse2Mbz0z4QbbQRe2lAIHgJMBNjHnTKJZ+BnLi1PCyJnA3Tm6tOgygks7lhYsD6PY58WkQQ==",
+        "id": "codex-tunnel",
+        "version": "1.0.0-test.20261123.5"
+      },
+      {
+        "filesMatched": 52,
+        "status": "ready",
+        "integrity": "sha512-Y83yMfnyZ8LBSEcNwqZMgSXWDsvHWvKiv73xxWVDjF+qqeZmC0sjy5ii74JgeazvdOPNbjDpoVBIwiXL/8IZDQ==",
+        "id": "aun",
+        "version": "1.0.78-test.20261124.1"
+      }
+    ],
+    "originalCodexProcessesRetained": true
+  },
+  "deployment239": {
+    "sourceCommit": "5cc6b4b60bed01cca92a6b34c6662a197da51d66",
+    "host": "molianvm",
+    "packages": [
+      {
+        "id": "aun",
+        "version": "1.0.78-test.20261124.1",
+        "status": "ready",
+        "filesMatched": 52,
+        "integrity": "sha512-Y83yMfnyZ8LBSEcNwqZMgSXWDsvHWvKiv73xxWVDjF+qqeZmC0sjy5ii74JgeazvdOPNbjDpoVBIwiXL/8IZDQ=="
+      }
+    ]
+  },
+  "status239": {
+    "codexProcessesUnchanged": true,
+    "count": 22,
+    "mabState": "active",
+    "plugins": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.0-test.20261123.5",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.78-test.20261124.1",
+        "status": "ready"
+      }
+    ],
+    "defaultCwd": "/home/lihui/dev-lih/agent_bridge"
+  },
+  "npmPublished": false,
+  "acpAppUiVerified": false
+}
