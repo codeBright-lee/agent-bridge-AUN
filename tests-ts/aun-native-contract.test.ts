@@ -65,7 +65,8 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     created_aids: [self], bindings: { [self]: pluginId }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
     root_ca_path: join(process.cwd(), "dist/src-ts/plugins/aun/certs/root.crt"),
   }, logger: { info() {}, warn(message: string) { warnings.push(message); }, error(message: string) { warnings.push(message); } }, pluginStatus: () => "ready", pluginVersion: () => "1.0.0",
-  callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => definitions.filter(definition => !options.available || options.available.includes(definition.path)),
+  callPlugin: async () => ({ text: "" }), listPluginAbilities: async () => [...definitions,
+    { ...definitions[0], path: "agent/task/new" }].filter(definition => options.available ? options.available.includes(definition.path) : abilityPaths.includes(definition.path)),
   callPluginAbility: async (targetPluginId: string, path: string, rawParams: unknown, invocation: any) => {
     assert.equal(targetPluginId, pluginId);
     const params = rawParams as Record<string, unknown>;
@@ -73,6 +74,10 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     await options.beforeAbilityStart?.(path);
     invocation.beforeStart?.();
     if (path === "agent/task/recent") return { scope: "sidebar", sessions, complete: true, missingReasons: [], readAt: new Date().toISOString() };
+    if (path === "agent/task/new") {
+      selected = `native-new-${abilityCalls.filter(call => call.path === path).length}`;
+      return { sessionId: selected, title: "新话题（C:/工作目录/项目）" };
+    }
     if (path === "agent/task/read") return { session: { id: params.sessionId, title: "电脑会话" }, turns: [
       { id: "u-1", role: "user", text: "电脑端输入内容" }, { id: "a-1", role: "assistant", text: "Claude 端回答内容" },
     ], scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString(), ...options.readResult };
@@ -137,6 +142,52 @@ test("Owner 话题目录投影原生会话，并按 thread_id 精确续聊且普
     await f.raw({ type: "text", text: "普通话题", thread_id: "thread-1794473502577-6332-0e1d" });
     assert.deepEqual(f.ingressCalls, ["普通话题"]);
     assert.ok(f.sent.some(item => item.payload?.text === "普通回复：普通话题" && item.encrypt === true));
+  } finally { await f.close(); }
+});
+
+test("Codex 明文新话题创建独立线程，续聊和已投影话题均不走普通线程猜测", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"] });
+  try {
+    const topic = "thread-1795451643303-8375-e25b";
+    await f.raw({ type: "text", text: "新话题首条", thread_id: topic }, { encrypted: false });
+    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/task/new", "agent/task/run"]);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload.text?.includes("C:/工作目录/项目") && item.encrypt === true));
+    await f.raw({ type: "text", text: "原话题续聊", thread_id: topic }, { encrypted: false });
+    const directory = await f.options(await f.token());
+    const projected = directory.data.find((item: any) => item.agentSessionId === "native-a");
+    await f.raw({ type: "text", text: "已有终端续聊", thread_id: projected.value }, { encrypted: false });
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/task/switch").map(call => call.params.sessionId), ["native-new-1", "native-a"]);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.some(item => item.payload?.thread_id === projected.value && item.payload.text === "原生回复：已有终端续聊" && item.encrypt === true));
+  } finally { await f.close(); }
+});
+
+test("Codex 明文新话题仅扩展已确认 Owner 的直接私聊，不扩展群聊或其它插件", async () => {
+  for (const [pluginId, overrides] of [
+    ["codex-tunnel", { encrypted: false, from: other }],
+    ["codex-tunnel", { encrypted: false, group_id: "group-a" }],
+    ["codex-tunnel", { encrypted: false, envelope: { from: other } }],
+    ["workbuddy", { encrypted: false }],
+  ] as const) {
+    const f = await fixture({ pluginId, available: [...abilityPaths, "agent/task/new"] });
+    try {
+      await f.raw({ type: "text", text: "不应新建原生会话", thread_id: "thread-1795451643303-8375-e25b" }, overrides);
+      assert.deepEqual(f.abilityCalls, []);
+    } finally { await f.close(); }
+  }
+});
+
+test("Codex 明文新话题在执行期间失去 Owner 身份时不回传结果", async t => {
+  let allowed = true;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"], beforeRun: async () => { allowed = false; } });
+  t.mock.method(f.plugin as any, "threadOwner", async () => allowed ? owner : other);
+  try {
+    await f.raw({ type: "text", text: "核对运行中的 Owner", thread_id: "thread-1795451643303-8375-e25b" }, { encrypted: false });
+    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/task/new", "agent/task/run"]);
+    assert.ok(!f.sent.some(item => item.payload?.text?.includes("原生回复：")));
+    assert.ok(f.warnings.includes("AUN 新话题原生任务失败"));
   } finally { await f.close(); }
 });
 

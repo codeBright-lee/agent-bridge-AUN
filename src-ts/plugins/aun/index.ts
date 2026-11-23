@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78-test.20261123.7", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.78-test.20261124.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2580,7 +2580,11 @@ export class AunPlugin implements Plugin {
     }
     if (raw && await this.onThreadText(raw, message, aid)) return;
     if (raw && await this.onCodexHistory(raw, message, aid, agentPlugin)) return;
-    if (raw && this.threads && message.threadId && this.directThreadMessage(raw, aid, message.peerId)) {
+    // Codex Owner 关闭聊天加密时仍按话题精确路由；控制命令保留原有加密要求。
+    const ownerPlainTopic = Boolean(raw && raw.encrypted !== true && agentPlugin === "codex-tunnel"
+      && this.directThreadRoute(raw, aid, message.peerId) && await this.threadOwner(aid) === message.peerId);
+    const directTopicMessage = Boolean(raw && (ownerPlainTopic || this.directThreadMessage(raw, aid, message.peerId)));
+    if (this.threads && message.threadId && directTopicMessage) {
       const nativeTopic = await this.nativeThread(aid, message.peerId, message.threadId);
       if (nativeTopic !== undefined) {
         if (nativeTopic) await this.processNativeThreadMessage(message, aid, agentPlugin, inboundId, nativeTopic);
@@ -2611,7 +2615,7 @@ export class AunPlugin implements Plugin {
     let topic: ThreadRecord | undefined;
     const topicAssociation = this.bindingTimes[aid] ?? "";
     let lease: import("./thread-runtime").ThreadLease | undefined;
-    if (raw && this.threads && this.directThreadMessage(raw, aid, message.peerId)
+    if (this.threads && directTopicMessage
       && (!message.threadId || isTopicId(message.threadId) || message.threadId.startsWith("main:"))) {
       try {
         message.threadId = wireThread(aid, message.peerId, message.threadId);
@@ -2646,7 +2650,7 @@ export class AunPlugin implements Plugin {
       const activeSourceKey = topic ? JSON.stringify([aid, message.peerId, topic.sessionId]) : sourceKey;
       if (isPrivate) this.activeRuntimeSources.add(activeSourceKey);
       try {
-        if (topic && executionSignal && await this.processCreatedThreadMessage(message, aid, agentPlugin, topicAssociation, topic, executionSignal)) return;
+        if (topic && executionSignal && await this.processCreatedThreadMessage(message, aid, agentPlugin, topicAssociation, topic, executionSignal, ownerPlainTopic)) return;
         return await this.processMessage(message, aid, agentPlugin, inboundId, executionSignal, cancelPending, topic);
       }
       finally { if (isPrivate) this.activeRuntimeSources.delete(activeSourceKey); }
@@ -2775,7 +2779,7 @@ export class AunPlugin implements Plugin {
   };
 
   private async processCreatedThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
-    topic: ThreadRecord, signal: AbortSignal): Promise<boolean> {
+    topic: ThreadRecord, signal: AbortSignal, ownerOnly = false): Promise<boolean> {
     const threads = this.threads, context = this.context, nativeTopics = this.nativeTopics;
     if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId)) return false;
     const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId);
@@ -2791,6 +2795,7 @@ export class AunPlugin implements Plugin {
     };
     const guard = async () => {
       startGuard();
+      if (ownerOnly && await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 话题执行期间 Owner 已变化");
       const record = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId);
       if (!record || record.deleted || record.sessionId !== topic.sessionId) throw new AunThreadError("INVALID_STATE", "新话题已删除或执行代次已变化");
       startGuard();
@@ -2819,6 +2824,7 @@ export class AunPlugin implements Plugin {
         result = await nativeTopics.create(nativeContext, message.text, signal, guard, startGuard);
         stage = "保存原生会话映射";
         await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
+        if (agentPlugin === "codex-tunnel" && result.title) result.text = `已新建 Codex 会话：${result.title}\n\n${result.text}`;
       }
       stage = "AUN 回复投递";
       await this.sendNativeThreadResult(aid, message, topic, result, signal, guard);

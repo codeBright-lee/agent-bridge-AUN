@@ -15,6 +15,7 @@ export interface NativeTopicsContext {
 export interface NativeTaskResult {
   sessionId: string;
   text: string;
+  title?: string;
   attachments?: Array<Record<string, unknown>>;
 }
 
@@ -78,7 +79,7 @@ export class AunNativeTopics {
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
       if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(sessionId)) || /^(?:[a-z0-9-]+-)?pending:/.test(String(sessionId))) throw new Error("桌面 Agent 首轮未返回真实原生会话 ID");
-      return this.taskResult(result, String(sessionId));
+      return { ...this.taskResult(result, String(sessionId)), ...(snapshot.agentPlugin === "codex-tunnel" ? { title: String(selected.title) } : {}) };
     });
   }
 

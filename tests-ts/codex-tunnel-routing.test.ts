@@ -262,7 +262,10 @@ test("新建任务创建新线程并打开对应 Codex 终端，不要求先有�
   t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
   t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
   t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => []);
-  t.mock.method(CodexAppServerClient.prototype, "startThread", async () => ({ id: "thread-new", cwd: directory, title: "新话题" }));
+  t.mock.method(CodexAppServerClient.prototype, "startThread", async (options: { cwd?: string }) => {
+    assert.equal(options.cwd, directory);
+    return { id: "thread-new", cwd: directory, title: "新话题" };
+  });
   t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => ({ threadId: id, turnId: "turn", text: "新线程回复", status: "completed" }));
   t.mock.method(CodexAppServerClient.prototype, "close", () => {});
   t.mock.method(terminal, "openCodexTerminal", async (options: terminal.CodexTerminalOptions) => { started.push(options); });
@@ -272,8 +275,10 @@ test("新建任务创建新线程并打开对应 Codex 终端，不要求先有�
   const ability = (path: string) => { const item = plugin.abilities.find(a => a.definition.path === path); assert.ok(item, `缺少 ${path}`); return item; };
   const created = await ability("agent/task/new").handler({}, invocation) as any;
   assert.equal(created.sessionId, "thread-new");
+  assert.equal(created.title, `新话题（${directory}）`);
   assert.equal(started.length, 1);
   assert.equal(started[0].threadId, "thread-new");
+  assert.equal(started[0].cwd, directory);
   assert.equal((started[0].socketPath as string).length > 0, true);
   await plugin.deactivate("stop");
 });
