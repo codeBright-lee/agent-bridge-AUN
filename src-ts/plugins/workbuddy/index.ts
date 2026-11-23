@@ -414,7 +414,7 @@ export class WorkbuddyPlugin {
       expectedNativeId = selectedId;
       if (await client.conversationId!(request) !== selectedId) this.desktopSessionValid = false;
       context.signal.throwIfAborted();
-      await this.ensureSession(bindingId, true, request);
+      await this.ensureSession(bindingId, request);
       if (await client.conversationId!(request) !== selectedId) throw new Error("WorkBuddy 发送前目标任务身份校验失败");
     }
     context.signal.throwIfAborted();
@@ -504,7 +504,7 @@ export class WorkbuddyPlugin {
       if (!usesCli && !request.sessionId && this.activeSessionId) throw new Error("WorkBuddy 已绑定逻辑会话，请使用相同 sessionId 或先执行 /new");
       if (!usesCli && !request.sessionId && !this.desktopSessionValid) throw new Error("WorkBuddy 桌面任务状态未知，请先创建新会话");
       stage = "准备或恢复 WorkBuddy 会话";
-      if (!usesCli) await this.ensureSession(request.sessionId, modelRequest, request);
+      if (!usesCli) await this.ensureSession(request.sessionId, request);
       stage = "执行 WorkBuddy 桌面任务";
       if (expert) {
         if (!this.client?.connected()) throw new Error(`专家请求需要已连接的 WorkBuddy 桌面端：${expert}`);
@@ -534,7 +534,7 @@ export class WorkbuddyPlugin {
     }
   }
 
-  private async ensureSession(sessionId?: string, modelRequest = false, request?: Pick<AgentRequest, "signal" | "onMessage">): Promise<void> {
+  private async ensureSession(sessionId?: string, request?: Pick<AgentRequest, "signal" | "onMessage">): Promise<void> {
     if (this.pendingAbilityTask && this.pendingAbilityTask.bindingId !== sessionId) throw new Error("WorkBuddy 当前空白任务已绑定远程任务，未接管该首页");
     if (!sessionId) return;
     if (!this.client?.connected()) throw new Error("WorkBuddy CDP 未连接");
@@ -542,9 +542,8 @@ export class WorkbuddyPlugin {
     if (this.activeSessionId === sessionId && this.desktopSessionValid) {
       if (this.activeDesktopConversationId && await this.client.conversationId?.(request) !== this.activeDesktopConversationId) {
         this.desktopSessionValid = false;
-        throw new Error("WorkBuddy 桌面任务已切换，请先创建新会话");
-      }
-      return;
+        if (!this.client.activateConversation) throw new Error("WorkBuddy 桌面任务已切换，当前客户端不支持恢复原会话，本次未发送消息");
+      } else return;
     }
     if (this.knownSessions.has(sessionId)) {
       const binding = this.sessionBindings.get(sessionId);
@@ -554,7 +553,8 @@ export class WorkbuddyPlugin {
         throw new Error("WorkBuddy 会话缺少桌面任务标识，无法安全恢复上下文；请确认后使用 /new 创建新会话");
       }
       if (!this.client.activateConversation) throw new Error("WorkBuddy 不支持恢复旧 WorkBuddy 会话");
-      await this.client.activateConversation(conversationId, modelRequest, request);
+      // 普通聊天和模型请求都不能抢占桌面上正在生成或等待确认的任务。
+      await this.client.activateConversation(conversationId, true, request);
       this.activeSessionId = sessionId;
       this.activeDesktopConversationId = conversationId;
       this.activeExpert = binding?.expert;

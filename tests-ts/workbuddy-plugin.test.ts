@@ -1718,6 +1718,48 @@ test("workbuddy 多个 AUN 会话交替后重载仍分别恢复桌面会话", as
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
+for (const busy of [false, true]) {
+  test(`workbuddy 同一逻辑会话遇到桌面切换时${busy ? "保留正在执行的任务且不发送" : "直接恢复原会话且不新建"}`, async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "wb-current-session-"));
+    let desktopId = "initial";
+    let creates = 0;
+    const sent: string[] = [];
+    const restored: string[] = [];
+    const client = {
+      connect: async () => undefined, close() {}, connected: () => true,
+      conversationId: async () => desktopId,
+      createTask: async () => { creates++; desktopId = "original"; },
+      activateConversation: async (id: string, checkBusy?: boolean) => {
+        assert.equal(checkBusy, true);
+        if (busy) throw new Error("WorkBuddy 当前有待确认操作或正在生成回复，未切换会话");
+        restored.push(id);
+        desktopId = id;
+      },
+      direct: async (task: string) => { sent.push(`${desktopId}:${task}`); return "回复"; },
+    };
+    const plugin = new WorkbuddyPlugin({ client });
+    try {
+      await plugin.activate({ dataDir, config: { transport: "cdp" }, logger: { info() {}, warn() {}, error() {} } });
+      await plugin.handle({ task: "首次", sessionId: "logical" });
+      desktopId = "other";
+      const response = plugin.handle({ task: "续聊", sessionId: "logical" });
+      if (busy) {
+        await assert.rejects(response, /正在生成回复.*未切换会话/);
+        assert.equal(desktopId, "other");
+        assert.deepEqual(sent, ["original:首次"]);
+        assert.deepEqual(restored, []);
+      } else {
+        assert.equal((await response).text, "回复");
+        assert.deepEqual(sent, ["original:首次", "original:续聊"]);
+        assert.deepEqual(restored, ["original"]);
+      }
+      assert.equal(creates, 1);
+      const saved = JSON.parse(await readFile(join(dataDir, "known-sessions.json"), "utf8"));
+      assert.equal(saved.bindings.logical.conversationId, "original");
+    } finally { await plugin.deactivate("stop"); await rm(dataDir, { recursive: true, force: true }); }
+  });
+}
+
 test("workbuddy 新建失败的会话 ID 重启后仍可重试", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "wb-failed-session-"));
   let creates = 0;
