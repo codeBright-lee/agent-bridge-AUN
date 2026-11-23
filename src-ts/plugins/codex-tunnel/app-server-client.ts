@@ -1,0 +1,151 @@
+import { randomUUID } from "node:crypto";
+import { createConnection } from "node:net";
+import type { Duplex } from "node:stream";
+import { stat } from "node:fs/promises";
+import { connectWindowsSocket } from "./windows-socket";
+
+const WebSocket = require("ws");
+export interface LoadedThread { id: string; cwd?: string }
+export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number }
+export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
+interface Pending { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
+interface ActiveTurn { threadId: string; clientId: string; turnId?: string; queueId?: string; items: Map<string, string>; status?: string; failure?: Error; wake?: () => void }
+export class CodexAppServerError extends Error {
+  constructor(readonly code: string, message: string, options?: { cause?: unknown }) { super(`${code}：${message}`, options); this.name = "CodexAppServerError"; }
+}
+const errorOf = (value: unknown) => value instanceof Error ? value : new Error(String(value));
+
+export class CodexAppServerClient {
+  private socket?: any;
+  private opening?: Promise<void>;
+  private readonly pending = new Map<number, Pending>();
+  private active?: ActiveTurn;
+  private nextId = 0;
+  private identity?: string;
+  readonly timeoutMs: number;
+  constructor(private readonly options: CodexAppServerOptions) { this.timeoutMs = options.timeoutMs ?? 1_200_000; }
+  connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
+  getIdentity(): string { if (!this.identity) throw new Error("Codex socket 尚未验证"); return this.identity; }
+
+  async connect(): Promise<void> {
+    if (this.connected()) return;
+    this.opening ??= this.open().finally(() => { this.opening = undefined; });
+    return this.opening;
+  }
+  private async open(): Promise<void> {
+    let stream: Duplex;
+    if (process.platform === "win32") {
+      const result = await connectWindowsSocket(this.options.socketPath, this.options.terminalPid);
+      stream = result.stream; this.identity = result.identity;
+    } else {
+      const info = await stat(this.options.socketPath);
+      if (!info.isSocket() || (process.getuid && info.uid !== process.getuid())) throw new Error("CODEX_SOCKET_UNTRUSTED：Codex socket 不属于当前用户");
+      stream = createConnection(this.options.socketPath);
+      this.identity = `${info.dev}:${info.ino}:${info.birthtimeMs}`;
+    }
+    const socket = new WebSocket("ws://localhost/", { createConnection: () => stream, handshakeTimeout: 15_000, maxPayload: 16 * 1024 * 1024 });
+    this.socket = socket;
+    socket.on("error", (error: Error) => this.fail(error));
+    socket.on("close", () => this.fail(new CodexAppServerError("CODEX_DISCONNECTED", "原 Codex 连接已断开；已投递任务状态未知，不会自动重发")));
+    socket.on("message", (data: Buffer) => {
+      try { this.receive(JSON.parse(data.toString())); }
+      catch (error) { this.fail(errorOf(error)); socket.terminate(); }
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const opened = () => { cleanup(); resolve(); }; const failed = (error: Error) => { cleanup(); reject(error); }; const closed = () => failed(new Error("Codex WebSocket 握手前已关闭"));
+        const cleanup = () => { socket.off("open", opened); socket.off("error", failed); socket.off("close", closed); };
+        socket.once("open", opened); socket.once("error", failed); socket.once("close", closed);
+      });
+      await this.request("initialize", { clientInfo: { name: "agent_bridge_codex_tunnel", title: "Codex 进程通道", version: this.options.clientVersion ?? "1.0.0" }, capabilities: { experimentalApi: true } });
+      socket.send(JSON.stringify({ method: "initialized" }));
+    } catch (error) { socket.terminate(); throw error; }
+  }
+  private receive(message: any): void {
+    if (typeof message.id === "number" && !message.method) {
+      const pending = this.pending.get(message.id); if (!pending) return;
+      this.pending.delete(message.id); clearTimeout(pending.timer);
+      if (message.error) pending.reject(new CodexAppServerError(`CODEX_RPC_${message.error.code}`, String(message.error.message)));
+      else pending.resolve(message.result);
+      return;
+    }
+    // 审批与工具请求由原 CMD 处理；桥接不代替用户批准。
+    const state = this.active, p = message.params;
+    if (!state || p?.threadId !== state.threadId) return;
+    if (message.method === "item/started" && p.item?.type === "userMessage" && p.item.clientId === state.clientId) state.turnId = p.turnId;
+    if (!state.turnId || state.turnId !== (p.turnId ?? p.turn?.id)) return;
+    if (message.method === "item/agentMessage/delta" && typeof p.itemId === "string" && typeof p.delta === "string") state.items.set(p.itemId, (state.items.get(p.itemId) ?? "") + p.delta);
+    if (message.method === "item/completed" && p.item?.type === "agentMessage" && typeof p.item.text === "string") state.items.set(p.item.id, p.item.text);
+    if (message.method === "turn/completed") {
+      state.status = p.turn.status;
+      if (p.turn.error) state.failure = new CodexAppServerError("CODEX_TURN_FAILED", p.turn.error.message ?? JSON.stringify(p.turn.error));
+    }
+    state.wake?.();
+  }
+  request(method: string, params: unknown, timeoutMs = 15_000): Promise<any> {
+    if (!this.connected()) return Promise.reject(new CodexAppServerError("CODEX_NOT_CONNECTED", "Codex socket 未连接"));
+    return new Promise((resolve, reject) => {
+      const id = ++this.nextId;
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new CodexAppServerError("CODEX_RPC_TIMEOUT", `请求 ${method} 超时；若已投递则状态未知，不会自动重发`)); }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.socket.send(JSON.stringify({ id, method, params }), (error?: Error) => { if (error) this.fail(error); });
+    });
+  }
+  async loadedThreads(): Promise<LoadedThread[]> {
+    await this.connect();
+    const ids: string[] = []; let cursor: string | undefined;
+    do {
+      const result = await this.request("thread/loaded/list", { limit: 100, ...(cursor ? { cursor } : {}) });
+      ids.push(...result.data); cursor = result.nextCursor ?? undefined;
+    } while (cursor);
+    return Promise.all(ids.map(async id => { const result = await this.request("thread/read", { threadId: id, includeTurns: false }); return { id: result.thread.id, cwd: result.thread.cwd }; }));
+  }
+  async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: (text: string) => Promise<void>, timeoutMs = this.timeoutMs): Promise<TurnReply> {
+    signal?.throwIfAborted(); await this.connect();
+    if (this.active) throw new CodexAppServerError("CODEX_BUSY", "Codex 通道正在处理另一条消息");
+    const state: ActiveTurn = { threadId, clientId: randomUUID(), items: new Map() }; this.active = state;
+    const deadline = Date.now() + timeoutMs; let delivered = "";
+    const abort = () => { state.failure = errorOf(signal?.reason); state.wake?.(); };
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      if (!(await this.loadedThreads()).some(thread => thread.id === threadId)) throw new CodexAppServerError("CODEX_THREAD_OFFLINE", `原 Codex 线程未加载：${threadId}`);
+      signal?.throwIfAborted();
+      // 只加入已核验的运行线程，不创建新进程；原 CMD 继续订阅同一线程。
+      await this.request("thread/resume", { threadId, excludeTurns: true });
+      if (state.failure) throw state.failure;
+      const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }], clientUserMessageId: state.clientId });
+      state.queueId = queued.queuedSubmission.id;
+      while (true) {
+        if (state.failure) throw state.failure;
+        const full = [...state.items.values()].join("\n\n");
+        if (!full.startsWith(delivered)) throw new CodexAppServerError("CODEX_REPLY_CHANGED", "Codex 改写了已经发送的正文，停止重复转发");
+        if (full.length > delivered.length && onMessage) { await onMessage(full.slice(delivered.length)); delivered = full; }
+        if (state.status) {
+          if (state.status !== "completed") throw new CodexAppServerError("CODEX_TURN_FAILED", `原 Codex 任务状态：${state.status}`);
+          if (!full.trim()) throw new CodexAppServerError("CODEX_EMPTY_REPLY", "原 Codex 任务已完成但没有正文");
+          return { threadId, turnId: state.turnId!, text: full, status: state.status };
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new CodexAppServerError("CODEX_TURN_TIMEOUT", `等待原 Codex 回复超时（${timeoutMs} 毫秒），任务状态未知`);
+        await new Promise<void>(resolve => {
+          const wake = () => { clearTimeout(timer); state.wake = undefined; resolve(); };
+          const timer = setTimeout(wake, remaining); state.wake = wake;
+          if (state.failure || state.status) wake();
+        });
+      }
+    } catch (error) {
+      // 取消只作用于本次已识别任务，绝不停止原 CMD 或其他 turn。
+      if (signal?.aborted && this.connected()) {
+        if (state.turnId) await this.request("turn/interrupt", { threadId, turnId: state.turnId }).catch(() => {});
+        else if (state.queueId) await this.request("thread/queue/delete", { threadId, queuedSubmissionId: state.queueId }).catch(() => {});
+      }
+      throw error;
+    } finally { signal?.removeEventListener("abort", abort); if (this.active === state) this.active = undefined; }
+  }
+  close(): void { this.fail(new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已关闭，原 CMD 保留")); this.socket?.terminate(); this.socket = undefined; }
+  private fail(error: Error): void {
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
+    this.pending.clear();
+    if (this.active) { this.active.failure = error; this.active.wake?.(); }
+  }
+}

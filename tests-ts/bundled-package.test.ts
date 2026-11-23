@@ -6,7 +6,7 @@ import test from "node:test";
 import type { PluginAbility } from "../src-ts/plugin";
 import { satisfiesVersion } from "../src-ts/version-manager";
 
-const ids = ["hermes", "abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "doubao", "dsh", "dsh-chrome", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
+const ids = ["hermes", "abweb", "aun", "chatgpt", "claude-cli", "codex-cli", "codex-tunnel", "doubao", "dsh", "dsh-chrome", "feishu", "personal-assistant", "qwenwork", "workbuddy", "zcode"];
 const abilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "dsh", "dsh-chrome", "chatgpt"];
 const taskAbilityIds = [...abilityIds, "hermes"];
 const sharedTaskAbilityIds = ["workbuddy", "qwenwork", "doubao", "zcode", "chatgpt", "hermes"];

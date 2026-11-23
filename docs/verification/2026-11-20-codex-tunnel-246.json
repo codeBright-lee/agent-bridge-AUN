@@ -1,0 +1,231 @@
+{
+  "sourceCommit": "b9e52ed12c7af6e07d4c68dffe3475b786e77864",
+  "package": "agent-bridge-codex-tunnel@1.0.0-test.20261120.1",
+  "host": "molian@192.168.31.246",
+  "originalProcesses": {
+    "terminalCodexPid": 20100,
+    "appServerPid": 16456,
+    "pidUpdateLoopPid": 7088,
+    "daemonPid": 11076
+  },
+  "initialRoundTrip": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "thread": "codex-tunnel-110b7ddc-1772-41de-9f72-a6c271ae949f",
+    "marker": "CODEX_TUNNEL_b976262e",
+    "replies": [
+      {
+        "at": "2026-11-20T10:57:38.865Z",
+        "text": "CODE",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-20T10:57:38.865Z",
+        "text": "X_TUNNEL_b976262e",
+        "type": "text"
+      },
+      {
+        "at": "2026-11-20T10:57:42.155Z",
+        "text": "CODEX_TUNNEL_b976262e",
+        "type": "text"
+      }
+    ],
+    "steps": [
+      {
+        "text": "这是原 CMD 通信测试。请记住校验码 CODEX_TUNNEL_b976262e，现在只回复这个校验码，不要执行任何工具。",
+        "reply": "CODEX_TUNNEL_b976262e",
+        "receivedAt": "2026-11-20T10:57:38.915Z"
+      },
+      {
+        "text": "刚才我让你记住的校验码是什么？只回复完整校验码，不要执行任何工具。",
+        "reply": "CODEX_TUNNEL_b976262e",
+        "receivedAt": "2026-11-20T10:57:42.196Z"
+      }
+    ],
+    "ok": true
+  },
+  "reloadRoundTrip": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "thread": "codex-tunnel-110b7ddc-1772-41de-9f72-a6c271ae949f",
+    "sentAt": "2026-11-20T10:59:55.764Z",
+    "receivedAt": "2026-11-20T10:59:59.019Z",
+    "expected": "CODEX_TUNNEL_b976262e_RELOADED",
+    "actual": "CODEX_TUNNEL_b976262e_RELOADED",
+    "ok": true,
+    "historyReplay": [
+      {
+        "at": "2026-11-20T10:59:56.043Z",
+        "text": "CODE"
+      },
+      {
+        "at": "2026-11-20T10:59:56.044Z",
+        "text": "X_TUNNEL_b976262e"
+      },
+      {
+        "at": "2026-11-20T10:59:56.044Z",
+        "text": "CODEX_TUNNEL_b976262e"
+      }
+    ],
+    "currentReplies": [
+      {
+        "at": "2026-11-20T10:59:58.989Z",
+        "text": "CODE"
+      },
+      {
+        "at": "2026-11-20T10:59:59.019Z",
+        "text": "X_TUNNEL_b976262e_RELOADED"
+      }
+    ],
+    "verificationCorrection": "收端重连重放了前两轮历史；初版验收脚本拼接了历史而误报超时。当前两片新回复严格等于本轮唯一预期，发送端日志与原 CMD 同时核验。"
+  },
+  "reloadProbeOriginalResult": {
+    "ok": false,
+    "replies": [
+      {
+        "at": "2026-11-20T10:59:56.043Z",
+        "text": "CODE"
+      },
+      {
+        "at": "2026-11-20T10:59:56.044Z",
+        "text": "X_TUNNEL_b976262e"
+      },
+      {
+        "at": "2026-11-20T10:59:56.044Z",
+        "text": "CODEX_TUNNEL_b976262e"
+      },
+      {
+        "at": "2026-11-20T10:59:58.989Z",
+        "text": "CODE"
+      },
+      {
+        "at": "2026-11-20T10:59:59.019Z",
+        "text": "X_TUNNEL_b976262e_RELOADED"
+      }
+    ],
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel246-1120.agentid.cn",
+    "thread": "codex-tunnel-110b7ddc-1772-41de-9f72-a6c271ae949f",
+    "expected": "CODEX_TUNNEL_b976262e_RELOADED",
+    "sentAt": "2026-11-20T10:59:55.764Z",
+    "sendStatus": "delivered",
+    "error": "重载后未收到正确的原线程回复\n\nfalse !== true\n"
+  },
+  "originalCodexThread": {
+    "id": "01a1f86c-a48a-7443-a9bd-1004963f7952",
+    "turns": [
+      {
+        "id": "01a1f89a-c2bd-7850-b133-5f75106bc4c7",
+        "status": "completed",
+        "messages": [
+          {
+            "type": "userMessage",
+            "id": "01a1f89a-c612-7ad1-8f11-f0dac3ca38f3",
+            "clientId": "50633d14-e487-4bb9-bca5-54c5a161160f",
+            "content": [
+              {
+                "type": "text",
+                "text": "这是原 CMD 通信测试。请记住校验码 CODEX_TUNNEL_b976262e，现在只回复这个校验码，不要执行任何工具。",
+                "text_elements": []
+              }
+            ],
+            "startedAtMs": 1795172255260,
+            "completedAtMs": 1795172255260
+          },
+          {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_011b4682c250f640016b0027a126b887d1bd2d35df3deb3445",
+            "text": "CODEX_TUNNEL_b976262e",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1795172258348,
+            "completedAtMs": 1795172258501
+          }
+        ]
+      },
+      {
+        "id": "01a1f89a-d77d-70d2-9532-c18c10480d60",
+        "status": "completed",
+        "messages": [
+          {
+            "type": "userMessage",
+            "id": "01a1f89a-d7a0-7bb2-93b7-a553f5c6cab5",
+            "clientId": "a9849054-d93b-4017-9dc1-cb4b4927d668",
+            "content": [
+              {
+                "type": "text",
+                "text": "刚才我让你记住的校验码是什么？只回复完整校验码，不要执行任何工具。",
+                "text_elements": []
+              }
+            ],
+            "startedAtMs": 1795172259753,
+            "completedAtMs": 1795172259753
+          },
+          {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_011b4682c250f640016b0027a58b1c87d1916bb5cb620e3e01",
+            "text": "CODEX_TUNNEL_b976262e",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1795172262856,
+            "completedAtMs": 1795172262857
+          }
+        ]
+      },
+      {
+        "id": "01a1f89c-ee95-7700-8fe9-dd4ff3932ffd",
+        "status": "completed",
+        "messages": [
+          {
+            "type": "userMessage",
+            "id": "01a1f89c-eeb6-77b1-bc2e-07dccf61ce73",
+            "clientId": "3792554a-cb4f-4a1a-a397-be1bf5eeaaab",
+            "content": [
+              {
+                "type": "text",
+                "text": "现在测试插件重载后的原会话。请把之前记住的完整校验码后面加上 _RELOADED，只回复合并后的文本，不要执行工具。",
+                "text_elements": []
+              }
+            ],
+            "startedAtMs": 1795172396737,
+            "completedAtMs": 1795172396737
+          },
+          {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_011b4682c250f640016b00282e7cc087d1bdc94ca280a58aa5",
+            "text": "CODEX_TUNNEL_b976262e_RELOADED",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1795172399680,
+            "completedAtMs": 1795172399706
+          }
+        ]
+      }
+    ]
+  },
+  "installedIntegrity": {
+    "allEqual": true,
+    "files": {
+      "dist/src-ts/agent.js": "FF804F084F6F20D73AF3C282ECB243D7B016FBEA455B29AED2BA2BC89ABB7900",
+      "dist/src-ts/plugins/codex-tunnel/app-server-client.js": "2F7694CB1FFF2D4279829BA04EB07F4BB0B20B05FD988C436114261B640D8B93",
+      "dist/src-ts/plugins/codex-tunnel/index.js": "44610A4F7918924AE0CABC7347D14371B47C34622F9ACBBDF7453AE113CF11D0",
+      "dist/src-ts/plugin.js": "0B88490A90BBF9CC47566AD419008C2DF38B4A8C7AF16A0A890F8E3C06EC871E",
+      "dist/src-ts/plugins/codex-tunnel/thread-router.js": "08105457C714D3DAF4DD0F1304D96DEE837638339CFDD6A5BCB7735C5EA1B7B9",
+      "dist/src-ts/plugins/codex-tunnel/windows-socket.js": "2CB8F982760C0B7C6AF5A544B3FF1083D501C9A443EE97796D8F683785CBFA23",
+      "config.schema.json": "6B039905C6AAE9F5C67E7D39F8769ED59B8D95787BE02459BB654D6A80DED938",
+      "package.json": "A42D03DFA65C66208C1E6B21D175921A292B2527C84F77CF1282FB575D002082",
+      "plugin.json": "D859B4984DE28DF4E94236D0A3965B3EB7E4BBA88A4EEAACF361C07C24BE1687",
+      "README.md": "78EF3A4F7518597651449F897ED58F9CEC4E9290BB33082D468ABFD8419F744A"
+    }
+  },
+  "published": false
+}
