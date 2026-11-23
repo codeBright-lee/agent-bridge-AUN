@@ -5,7 +5,7 @@ import { stat } from "node:fs/promises";
 import { connectWindowsSocket } from "./windows-socket";
 
 const WebSocket = require("ws");
-export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string }
+export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string }
 export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number }
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
@@ -20,7 +20,8 @@ export class CodexAppServerClient {
   private socket?: any;
   private opening?: Promise<void>;
   private readonly pending = new Map<number, Pending>();
-  private active?: ActiveTurn;
+  private readonly active = new Map<string, ActiveTurn>();
+  private readonly freshThreads = new Set<string>();
   private nextId = 0;
   private identity?: string;
   readonly timeoutMs: number;
@@ -71,9 +72,10 @@ export class CodexAppServerClient {
       return;
     }
     // 审批与工具请求由原 CMD 处理；桥接不代替用户批准。
-    const state = this.active, p = message.params;
+    const p = message.params, state = typeof p?.threadId === "string" ? this.active.get(p.threadId) : undefined;
     if (!state || p?.threadId !== state.threadId) return;
-    if (message.method === "item/started" && p.item?.type === "userMessage" && p.item.clientId === state.clientId) state.turnId = p.turnId;
+    if (message.method === "turn/started" && p.turn?.id === state.turnId) state.wake?.();
+    if (message.method === "item/started" && p.item?.type === "userMessage" && p.item.clientId === state.clientId && !state.turnId) state.turnId = p.turnId;
     if (!state.turnId || state.turnId !== (p.turnId ?? p.turn?.id)) return;
     if (message.method === "item/agentMessage/delta" && typeof p.itemId === "string" && typeof p.delta === "string") state.items.set(p.itemId, (state.items.get(p.itemId) ?? "") + p.delta);
     if (message.method === "item/completed" && p.item?.type === "agentMessage" && typeof p.item.text === "string") state.items.set(p.item.id, p.item.text);
@@ -107,11 +109,25 @@ export class CodexAppServerClient {
       return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}) };
     }));
   }
+  async startThread(options: { cwd?: string; serviceName?: string }): Promise<LoadedThread> {
+    await this.connect();
+    const result = await this.request("thread/start", options);
+    const thread = result?.thread;
+    if (typeof thread?.id !== "string" || !thread.id.trim() || /[\u0000-\u001f\u007f]/.test(thread.id)) {
+      throw new CodexAppServerError("CODEX_THREAD_CREATE_INVALID", "Codex 新建未返回有效线程 ID；创建状态未知，不会自动重试");
+    }
+    this.freshThreads.add(thread.id);
+    return { id: thread.id, ...(typeof thread.cwd === "string" ? { cwd: thread.cwd } : {}),
+      ...(typeof thread.name === "string" ? { title: thread.name } : {}),
+      ...(typeof thread.path === "string" ? { rolloutPath: thread.path } : {}) };
+  }
   async threadSettings(threadId: string): Promise<ThreadSettings> {
     await this.connect();
-    const result = await this.request("thread/resume", { threadId, excludeTurns: true });
-    if (result.thread?.id !== threadId || typeof result.cwd !== "string" || !result.cwd) throw new CodexAppServerError("CODEX_CWD_UNAVAILABLE", "原 Codex 未返回当前线程的真实工作目录，请升级 Codex");
-    return { threadId, cwd: result.cwd, busy: result.thread.status?.type !== "idle" };
+    const fresh = this.freshThreads.has(threadId);
+    const result = fresh ? await this.request("thread/read", { threadId, includeTurns: false }) : await this.request("thread/resume", { threadId, excludeTurns: true });
+    const cwd = fresh ? result.thread?.cwd : result.cwd;
+    if (result.thread?.id !== threadId || typeof cwd !== "string" || !cwd) throw new CodexAppServerError("CODEX_CWD_UNAVAILABLE", "原 Codex 未返回当前线程的真实工作目录，请升级 Codex");
+    return { threadId, cwd, busy: result.thread.status?.type !== "idle" };
   }
   async updateThreadCwd(threadId: string, cwd: string): Promise<void> {
     try { await this.request("thread/settings/update", { threadId, cwd }); }
@@ -122,19 +138,20 @@ export class CodexAppServerClient {
   }
   async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: (text: string) => Promise<void>, timeoutMs = this.timeoutMs): Promise<TurnReply> {
     signal?.throwIfAborted(); await this.connect();
-    if (this.active) throw new CodexAppServerError("CODEX_BUSY", "Codex 通道正在处理另一条消息");
-    const state: ActiveTurn = { threadId, clientId: randomUUID(), items: new Map() }; this.active = state;
+    if (this.active.has(threadId)) throw new CodexAppServerError("CODEX_BUSY", `Codex 线程 ${threadId} 正在处理另一条消息`);
+    const state: ActiveTurn = { threadId, clientId: randomUUID(), items: new Map() }; this.active.set(threadId, state);
     const deadline = Date.now() + timeoutMs; let delivered = "";
     const abort = () => { state.failure = errorOf(signal?.reason); state.wake?.(); };
     signal?.addEventListener("abort", abort, { once: true });
     try {
       if (!(await this.loadedThreads()).some(thread => thread.id === threadId)) throw new CodexAppServerError("CODEX_THREAD_OFFLINE", `原 Codex 线程未加载：${threadId}`);
       signal?.throwIfAborted();
-      // 只加入已核验的运行线程，不创建新进程；原 CMD 继续订阅同一线程。
-      await this.request("thread/resume", { threadId, excludeTurns: true });
+      // 空线程尚未落盘，不能 resume；thread/start 已订阅事件，首条入队后会自然落盘。
+      if (!this.freshThreads.has(threadId)) await this.request("thread/resume", { threadId, excludeTurns: true });
       if (state.failure) throw state.failure;
       const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }], clientUserMessageId: state.clientId });
       state.queueId = queued.queuedSubmission.id;
+      this.freshThreads.delete(threadId);
       while (true) {
         if (state.failure) throw state.failure;
         const full = [...state.items.values()].join("\n\n");
@@ -160,12 +177,13 @@ export class CodexAppServerClient {
         else if (state.queueId) await this.request("thread/queue/delete", { threadId, queuedSubmissionId: state.queueId }).catch(() => {});
       }
       throw error;
-    } finally { signal?.removeEventListener("abort", abort); if (this.active === state) this.active = undefined; }
+    } finally { signal?.removeEventListener("abort", abort); if (this.active.get(threadId) === state) this.active.delete(threadId); }
   }
   close(): void { this.fail(new CodexAppServerError("CODEX_CLOSED", "Codex 插件连接已关闭，原 CMD 保留")); this.socket?.terminate(); this.socket = undefined; }
   private fail(error: Error): void {
+    this.freshThreads.clear();
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
     this.pending.clear();
-    if (this.active) { this.active.failure = error; this.active.wake?.(); }
+    for (const state of this.active.values()) { state.failure = error; state.wake?.(); }
   }
 }

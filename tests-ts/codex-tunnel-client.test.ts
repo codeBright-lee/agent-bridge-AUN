@@ -112,10 +112,91 @@ test("读取并更新原生线程工作目录后再次核对", async t => {
   assert.deepEqual(calls.filter(m => m.method === "thread/settings/update")[0].params, { threadId: "thread-1", cwd: "/tmp/codex-new" });
 });
 
+test("thread/start 创建并返回真实 Codex 线程", async t => {
+  const methods: string[] = [];
+  const client = await server(t, (m, send) => {
+    methods.push(m.method);
+    if (m.method === "thread/start") send({ id: m.id, result: { thread: { id: "thread-new", cwd: "/tmp/project", name: "新话题" } } });
+  });
+  const thread = await client.startThread({ cwd: "/tmp/project", serviceName: "agent_bridge_codex_tunnel" });
+  assert.deepEqual(thread, { id: "thread-new", cwd: "/tmp/project", title: "新话题" });
+  assert.deepEqual(methods.filter(method => !["initialize", "initialized"].includes(method)), ["thread/start"]);
+});
+
+test("thread/start 缺少线程 ID 时报告明确错误", async t => {
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/start") send({ id: m.id, result: { thread: {} } });
+  });
+  await assert.rejects(client.startThread({}), /CODEX_THREAD_CREATE_INVALID/);
+});
+
+test("新建空线程首轮直接入队，不能恢复尚未落盘的历史", async t => {
+  const methods: string[] = [];
+  const client = await server(t, (m, send) => {
+    methods.push(m.method);
+    if (m.method === "thread/start") send({ id: m.id, result: { thread: { id: "fresh" } } });
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["fresh"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "fresh" } } });
+    if (m.method === "thread/resume") send({ id: m.id, error: { code: -32600, message: "no rollout found" } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "fresh", turnId: "turn-fresh", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/completed", params: { threadId: "fresh", turnId: "turn-fresh", item: { id: "a", type: "agentMessage", text: "首轮成功" } } });
+      send({ method: "turn/completed", params: { threadId: "fresh", turn: { id: "turn-fresh", status: "completed" } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q-fresh" } } });
+    }
+  });
+  const thread = await client.startThread({});
+  assert.equal((await client.startTurn(thread.id, "第一句话")).text, "首轮成功");
+  assert.equal(methods.includes("thread/resume"), false);
+});
+
 test("旧版 Codex 缺少目录切换接口时报告具体升级原因", async t => {
   const client = await server(t, (m, send) => {
     if (m.method === "thread/settings/update") send({ id: m.id, error: { code: -32601, message: "Method not found: thread/settings/update" } });
   });
   await client.connect();
   await assert.rejects(client.updateThreadCwd("thread-1", "/tmp"), /CODEX_CD_UNSUPPORTED.*升级.*-32601/);
+});
+
+test("新话题首条目录命令读取并更新空线程，不恢复尚未落盘的历史", async t => {
+  const methods: string[] = [];
+  let cwd = "/tmp/old";
+  const client = await server(t, (m, send) => {
+    methods.push(m.method);
+    if (m.method === "thread/start" || m.method === "thread/read") send({ id: m.id, result: { thread: { id: "fresh", cwd, status: { type: "idle" } } } });
+    if (m.method === "thread/resume") send({ id: m.id, error: { code: -32600, message: "no rollout found" } });
+    if (m.method === "thread/settings/update") { cwd = m.params.cwd; send({ id: m.id, result: {} }); }
+  });
+  await client.startThread({});
+  assert.deepEqual(await client.threadSettings("fresh"), { threadId: "fresh", cwd, busy: false });
+  await client.updateThreadCwd("fresh", "/tmp/new");
+  assert.equal((await client.threadSettings("fresh")).cwd, "/tmp/new");
+  assert.equal(methods.includes("thread/resume"), false);
+  assert.equal(methods.includes("thread/queue/add"), false);
+});
+
+test("两个 Codex 线程同时执行时各自接收回复，同线程拒绝重复执行", async t => {
+  const queued = new Map<string, { id: string; clientId: string; send: (value: unknown) => void }>();
+  let ready!: () => void;
+  const both = new Promise<void>(resolve => { ready = resolve; });
+  const client = await server(t, (m, send) => {
+    const id = m.params?.threadId;
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["one", "two"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: m.params.threadId } } });
+    if (m.method === "thread/queue/add") {
+      queued.set(id, { id, clientId: m.params.clientUserMessageId, send });
+      send({ id: m.id, result: { queuedSubmission: { id: `q-${id}` } } });
+      if (queued.size === 2) ready();
+    }
+  });
+  const first = client.startTurn("one", "一");
+  const second = client.startTurn("two", "二");
+  await Promise.race([both, new Promise<void>((_, reject) => setTimeout(() => reject(new Error("不同线程被串行阻塞")), 150))]);
+  await assert.rejects(client.startTurn("one", "重复"), /CODEX_BUSY/);
+  for (const { id, clientId, send } of [...queued.values()].reverse()) {
+    send({ method: "item/started", params: { threadId: id, turnId: `t-${id}`, item: { type: "userMessage", clientId } } });
+    send({ method: "item/completed", params: { threadId: id, turnId: `t-${id}`, item: { id: `a-${id}`, type: "agentMessage", text: `回复-${id}` } } });
+    send({ method: "turn/completed", params: { threadId: id, turn: { id: `t-${id}`, status: "completed" } } });
+  }
+  assert.deepEqual((await Promise.all([first, second])).map(reply => reply.text), ["回复-one", "回复-two"]);
 });

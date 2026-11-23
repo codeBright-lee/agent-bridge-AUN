@@ -7,10 +7,11 @@ import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, Plu
 import { AgentTaskAbilities } from "../agent-task-abilities";
 import { CodexAppServerClient, type CodexAppServerOptions } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
+import { openCodexTerminal } from "./terminal";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261123.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261123.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -32,7 +33,8 @@ export class CodexTunnelPlugin implements Plugin {
   private context?: PluginContext;
   private failure?: string;
   private bindings: Binding[] = [];
-  private busy = false;
+  private bindingWrite: Promise<void> = Promise.resolve();
+  private readonly busyThreads = new Set<string>();
   private readonly taskAbilities: AgentTaskAbilities;
   readonly abilities: readonly PluginAbility[];
 
@@ -48,8 +50,17 @@ export class CodexTunnelPlugin implements Plugin {
       scope: () => "Codex app-server 已加载线程",
       recent: limit => this.threadPage(limit),
       read: query => this.readThread(query),
-      select: async (sessionId) => {
-        if (!sessionId) throw new Error("Codex 原进程通道不支持新建会话，请先在原 CMD 中打开会话");
+      select: async (sessionId, invocation) => {
+        if (!sessionId) {
+          invocation.signal.throwIfAborted();
+          const config = this.context!.config;
+          const thread = await this.client!.startThread({ ...(textConfig(config, "cwd") ? { cwd: textConfig(config, "cwd") } : {}), serviceName: "agent_bridge_codex_tunnel" });
+          try {
+            invocation.signal.throwIfAborted();
+            await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd: thread.cwd, codexHome: textConfig(config, "codexHome") });
+          } catch (error) { throw new Error(`CODEX_TERMINAL_START_FAILED：线程 ${thread.id} 已创建，但终端未能打开：${error instanceof Error ? error.message : String(error)}；可从话题目录选择该线程，不会自动重复创建`, { cause: error }); }
+          return { sessionId: thread.id, title: this.threadTitle(thread) };
+        }
         const thread = (await this.client!.loadedThreads()).find(item => item.id === sessionId);
         if (!thread) throw new Error(`Codex 线程未加载：${sessionId}`);
         return { sessionId, title: this.threadTitle(thread) };
@@ -104,31 +115,44 @@ export class CodexTunnelPlugin implements Plugin {
   private async handleThread(request: AgentRequest, selectedId?: string): Promise<AgentResponse> {
     const client = this.client, context = this.context;
     if (!client?.connected() || !context) throw new Error(this.failure ?? "Codex app-server 未连接，请检查原 CMD 进程并重载插件");
-    if (this.busy) throw new Error("Codex 通道正在处理另一条消息，请等待本轮完成");
     if (request.attachments?.length) throw new Error("Codex 进程通道暂不支持附件输入");
     const task = request.task?.trim(); if (!task) throw new Error("Codex 消息内容不能为空");
-    this.busy = true;
+    let busyThreadId: string | undefined;
     try {
       const key = request.sessionId?.trim() || randomUUID();
       let binding = this.bindings.find(item => item.sessionId === key);
       if (!binding && request.sessionId && !request.newSession) throw new Error("Codex 会话绑定不存在，拒绝将旧会话投递到其他线程");
       const thread = chooseLoadedThread(await client.loadedThreads(), binding?.threadId ?? selectedId, textConfig(context.config, "threadId"), binding || selectedId ? undefined : textConfig(context.config, "cwd"));
+      if (this.busyThreads.has(thread.id)) throw new Error(`Codex 线程 ${thread.id} 正在处理另一条消息，请等待本轮完成`);
+      this.busyThreads.add(thread.id);
+      busyThreadId = thread.id;
       const path = socketPath(context.config), identity = client.getIdentity();
       if (binding && (binding.identity !== identity || binding.socketPath !== path)) throw new Error("Codex 原进程或 socket 已变化，拒绝自动迁移旧会话");
       if (this.bindings.some(item => item.threadId === thread.id && item.sessionId !== key)) throw new Error(`Codex 线程 ${thread.id} 已绑定其他 AUN 会话，拒绝串线`);
       if (!binding) {
         binding = { sessionId: key, threadId: thread.id, identity, socketPath: path };
-        await mkdir(context.dataDir, { recursive: true, mode: 0o700 });
-        const file = join(context.dataDir, "bindings.json"), pending = `${file}.${randomUUID()}.tmp`;
-        await writeFile(pending, JSON.stringify([...this.bindings, binding]) + "\n", { mode: 0o600 });
-        await rename(pending, file); this.bindings.push(binding);
+        await this.saveBinding(binding, context.dataDir);
       }
       if (task === "/cd" || task.startsWith("/cd ") || task.startsWith("/cd\t")) {
         return { text: await this.changeDirectory(thread.id, task.slice(3).trim()), sessionId: binding.sessionId };
       }
       const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? text => request.onMessage!(text, { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
       return { text: reply.text, sessionId: binding.sessionId };
-    } finally { this.busy = false; }
+    } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
+  }
+
+  private async saveBinding(binding: Binding, dataDir: string): Promise<void> {
+    // 不同线程可同时回答，绑定文件的写入仍串行，避免后写覆盖其他线程。
+    const operation = this.bindingWrite.then(async () => {
+      const next = [...this.bindings, binding];
+      await mkdir(dataDir, { recursive: true, mode: 0o700 });
+      const file = join(dataDir, "bindings.json"), pending = `${file}.${randomUUID()}.tmp`;
+      await writeFile(pending, JSON.stringify(next) + "\n", { mode: 0o600 });
+      await rename(pending, file);
+      this.bindings = next;
+    });
+    this.bindingWrite = operation.catch(() => undefined);
+    return operation;
   }
 
   private threadTitle(thread: { id: string; title?: string; cwd?: string }): string {

@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { CodexTunnelPlugin } from "../src-ts/plugins/codex-tunnel";
 import { CodexAppServerClient } from "../src-ts/plugins/codex-tunnel/app-server-client";
+import * as terminal from "../src-ts/plugins/codex-tunnel/terminal";
 import type { PluginContext } from "../src-ts/plugin";
 
 test("宿主首轮 newSession 绑定原线程，续聊和插件重载仍保留同一会话", async t => {
@@ -133,4 +134,28 @@ test("多线程话题目录只读列出全部加载线程，选择后只向精�
   assert.equal(response.sessionId, "thread-2"); assert.equal(response.text, "精确回复"); assert.deepEqual(sent, ["thread-2"]);
   await ability("agent/task/switch").handler({ sessionId: "thread-2" }, { ...invocation, callerAid: "other.agentid.cn" });
   await assert.rejects(ability("agent/task/run").handler({ task: "不能串线" }, { ...invocation, callerAid: "other.agentid.cn" }), /已绑定其他 AUN 会话/);
+});
+
+test("新建任务创建新线程并打开对应 Codex 终端，不要求先有原线程", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-new-topic-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started: terminal.CodexTerminalOptions[] = [];
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => []);
+  t.mock.method(CodexAppServerClient.prototype, "startThread", async () => ({ id: "thread-new", cwd: directory, title: "新话题" }));
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => ({ threadId: id, turnId: "turn", text: "新线程回复", status: "completed" }));
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(terminal, "openCodexTerminal", async (options: terminal.CodexTerminalOptions) => { started.push(options); });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: { cwd: directory }, logger: { error() {} } } as unknown as PluginContext);
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "devproj.agentid.cn", path: "agent/task/new", signal: new AbortController().signal };
+  const ability = (path: string) => { const item = plugin.abilities.find(a => a.definition.path === path); assert.ok(item, `缺少 ${path}`); return item; };
+  const created = await ability("agent/task/new").handler({}, invocation) as any;
+  assert.equal(created.sessionId, "thread-new");
+  assert.equal(started.length, 1);
+  assert.equal(started[0].threadId, "thread-new");
+  assert.equal((started[0].socketPath as string).length > 0, true);
+  await plugin.deactivate("stop");
 });
