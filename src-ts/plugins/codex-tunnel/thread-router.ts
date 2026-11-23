@@ -1,7 +1,7 @@
 export interface LoadedThread { id: string; cwd?: string }
 
 export function chooseLoadedThread(threads: readonly LoadedThread[], requestedId?: string, configuredId?: string, cwd?: string): LoadedThread {
-  const candidates = cwd ? threads.filter(thread => thread.cwd === cwd) : [...threads];
+  const candidates = cwd && !requestedId ? threads.filter(thread => thread.cwd === cwd) : [...threads];
   const wanted = requestedId || configuredId;
   if (wanted) {
     const match = candidates.find(thread => thread.id === wanted);

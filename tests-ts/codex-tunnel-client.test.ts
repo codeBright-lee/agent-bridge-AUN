@@ -97,3 +97,25 @@ test("任务超时保留未知状态且不会重新投递", async t => {
   await assert.rejects(client.startTurn("thread-1", "测试", undefined, undefined, 40), /超时.*状态未知/);
   assert.equal(sends, 1);
 });
+
+test("读取并更新原生线程工作目录后再次核对", async t => {
+  const calls: any[] = [];
+  let cwd = "/tmp/codex-old";
+  const client = await server(t, (m, send) => {
+    calls.push(m);
+    if (m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "thread-1", status: { type: "idle" } }, cwd } });
+    if (m.method === "thread/settings/update") { cwd = m.params.cwd; send({ id: m.id, result: {} }); }
+  });
+  assert.deepEqual(await client.threadSettings("thread-1"), { threadId: "thread-1", cwd: "/tmp/codex-old", busy: false });
+  await client.updateThreadCwd("thread-1", "/tmp/codex-new");
+  assert.deepEqual(await client.threadSettings("thread-1"), { threadId: "thread-1", cwd: "/tmp/codex-new", busy: false });
+  assert.deepEqual(calls.filter(m => m.method === "thread/settings/update")[0].params, { threadId: "thread-1", cwd: "/tmp/codex-new" });
+});
+
+test("旧版 Codex 缺少目录切换接口时报告具体升级原因", async t => {
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/settings/update") send({ id: m.id, error: { code: -32601, message: "Method not found: thread/settings/update" } });
+  });
+  await client.connect();
+  await assert.rejects(client.updateThreadCwd("thread-1", "/tmp"), /CODEX_CD_UNSUPPORTED.*升级.*-32601/);
+});

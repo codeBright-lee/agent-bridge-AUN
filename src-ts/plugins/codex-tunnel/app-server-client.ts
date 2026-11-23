@@ -5,9 +5,10 @@ import { stat } from "node:fs/promises";
 import { connectWindowsSocket } from "./windows-socket";
 
 const WebSocket = require("ws");
-export interface LoadedThread { id: string; cwd?: string }
+export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string }
 export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number }
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
+export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
 interface Pending { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
 interface ActiveTurn { threadId: string; clientId: string; turnId?: string; queueId?: string; items: Map<string, string>; status?: string; failure?: Error; wake?: () => void }
 export class CodexAppServerError extends Error {
@@ -98,7 +99,26 @@ export class CodexAppServerClient {
       const result = await this.request("thread/loaded/list", { limit: 100, ...(cursor ? { cursor } : {}) });
       ids.push(...result.data); cursor = result.nextCursor ?? undefined;
     } while (cursor);
-    return Promise.all(ids.map(async id => { const result = await this.request("thread/read", { threadId: id, includeTurns: false }); return { id: result.thread.id, cwd: result.thread.cwd }; }));
+    return Promise.all(ids.map(async id => {
+      const result = await this.request("thread/read", { threadId: id, includeTurns: false });
+      const thread = result.thread ?? {};
+      const title = thread.name || thread.title || thread.preview;
+      const updatedAt = typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt;
+      return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}) };
+    }));
+  }
+  async threadSettings(threadId: string): Promise<ThreadSettings> {
+    await this.connect();
+    const result = await this.request("thread/resume", { threadId, excludeTurns: true });
+    if (result.thread?.id !== threadId || typeof result.cwd !== "string" || !result.cwd) throw new CodexAppServerError("CODEX_CWD_UNAVAILABLE", "原 Codex 未返回当前线程的真实工作目录，请升级 Codex");
+    return { threadId, cwd: result.cwd, busy: result.thread.status?.type !== "idle" };
+  }
+  async updateThreadCwd(threadId: string, cwd: string): Promise<void> {
+    try { await this.request("thread/settings/update", { threadId, cwd }); }
+    catch (error) {
+      if (error instanceof CodexAppServerError && ["CODEX_RPC_-32601", "CODEX_RPC_-32600"].includes(error.code)) throw new CodexAppServerError("CODEX_CD_UNSUPPORTED", `当前 Codex 不支持原生目录切换，请升级 Codex；原始错误：${error.message}`, { cause: error });
+      throw error;
+    }
   }
   async startTurn(threadId: string, text: string, signal?: AbortSignal, onMessage?: (text: string) => Promise<void>, timeoutMs = this.timeoutMs): Promise<TurnReply> {
     signal?.throwIfAborted(); await this.connect();

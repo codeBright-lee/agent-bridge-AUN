@@ -70,9 +70,21 @@ export class AunNativeTopics {
       await this.guarded(ctx, snapshot, signal, guard);
       const abilities = await this.require(snapshot, ctx, signal, required);
       await this.guarded(ctx, snapshot, signal, guard);
-      const page = await this.invoke(ctx, snapshot, signal, "agent/task/recent", { limit }, abilities, undefined, undefined, startGuard);
-      await this.guarded(ctx, snapshot, signal, guard);
-      return this.nativePage(page, snapshot, limit);
+      let cursor: string | undefined;
+      const cursors = new Set<string>(), sessions = new Map<string, ThreadNativePage["sessions"][number]>();
+      const missingReasons = new Set<string>();
+      let result: ThreadNativePage;
+      do {
+        const page = await this.invoke(ctx, snapshot, signal, "agent/task/recent", { limit, ...(cursor ? { cursor } : {}) }, abilities, undefined, undefined, startGuard);
+        await this.guarded(ctx, snapshot, signal, guard);
+        result = this.nativePage(page, snapshot, limit);
+        for (const session of result.sessions) sessions.set(session.id, session);
+        for (const reason of result.missingReasons) missingReasons.add(reason);
+        cursor = ctx.agentPlugin === "codex-tunnel" ? result.nextCursor : undefined;
+        if (cursor && (cursors.has(cursor) || cursors.size >= 200)) throw new Error("Codex 话题目录分页重复或超过安全上限，未返回不完整列表");
+        if (cursor) cursors.add(cursor);
+      } while (cursor);
+      return { ...result, sessions: [...sessions.values()], missingReasons: [...missingReasons] };
     });
   }
 
