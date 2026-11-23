@@ -36,6 +36,8 @@ mab aun pair skill <绑定ID> --json
 
 ## 私聊话题候选
 
+关联 `codex-tunnel` 后，已确认 Owner 可在选定话题发送 `/history` 或 `/resume`，读取最近 20 条 Codex 用户与助理文字。支持 `/history 10` 和按回包中的游标读取更早消息；不会调用模型或打开终端。只读取当前话题对应的原生线程，读取、分片发送及重连重试前均重新核验权限与绑定。切换话题本身不自动拉取历史。
+
 本候选支持话题目录、详情、名称/分类/业务状态、软删除、通信历史与摘要版本；CLI 使用 `mab aun thread --help`，Android 使用现有 topic Menu 和受限摘要 cli.exec。管理入口目前要求共识 Owner。真实历史分叉、retained subtasks、renew、群与其他角色仍待实现，Android UI 尚未验收；本候选不代表完整 EvolCore 行为一致。
 
 ## 名录与旧身份修复

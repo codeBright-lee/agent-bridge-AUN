@@ -128,12 +128,56 @@ test("多线程话题目录只读列出全部加载线程，选择后只向精�
   ] }] } }));
   const read = await ability("agent/task/read").handler({ sessionId: "thread-2", limit: 1 }, invocation) as any;
   const nextRead = await ability("agent/task/read").handler({ sessionId: "thread-2", limit: 1, cursor: read.nextCursor }, invocation) as any;
-  assert.deepEqual([...read.turns, ...nextRead.turns].map((turn: any) => turn.text), ["问题", "回答"]);
+  assert.deepEqual(read.turns.map((turn: any) => turn.text), ["回答"]);
+  assert.deepEqual(nextRead.turns.map((turn: any) => turn.text), ["问题"]);
   await ability("agent/task/switch").handler({ sessionId: "thread-2" }, invocation);
   const response = await ability("agent/task/run").handler({ task: "测试" }, invocation) as any;
   assert.equal(response.sessionId, "thread-2"); assert.equal(response.text, "精确回复"); assert.deepEqual(sent, ["thread-2"]);
   await ability("agent/task/switch").handler({ sessionId: "thread-2" }, { ...invocation, callerAid: "other.agentid.cn" });
   await assert.rejects(ability("agent/task/run").handler({ task: "不能串线" }, { ...invocation, callerAid: "other.agentid.cn" }), /已绑定其他 AUN 会话/);
+});
+
+test("Codex 历史从最近消息向前分页，过滤工具并拒绝失效游标", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-history-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "thread-history" }]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  const items = [
+    { id: "u1", type: "userMessage", content: [{ type: "text", text: "最早问题" }] },
+    { id: "a1", type: "agentMessage", text: "较早回答" },
+    { id: "tool", type: "commandExecution", text: "不显示的工具内容" },
+    { id: "u2", type: "userMessage", content: [{ type: "text", text: "最近问题" }] },
+    { id: "a2", type: "agentMessage", text: "最近回答" },
+  ];
+  const requests: string[] = [];
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string) => {
+    requests.push(method);
+    return { thread: { id: "thread-history", turns: [{ items }] } };
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const read = plugin.abilities.find(item => item.definition.path === "agent/task/read")!;
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/task/read", signal: new AbortController().signal };
+  const page = await read.handler({ sessionId: "thread-history", limit: 2 }, invocation) as any;
+  assert.deepEqual(page.turns.map((turn: any) => turn.text), ["最近问题", "最近回答"]);
+  assert.equal(page.complete, false);
+  const older = await read.handler({ sessionId: "thread-history", limit: 2, cursor: page.nextCursor }, invocation) as any;
+  assert.deepEqual(older.turns.map((turn: any) => turn.text), ["最早问题", "较早回答"]);
+  assert.equal(older.complete, true);
+  assert.equal(older.nextCursor, undefined);
+  await assert.rejects(read.handler({ sessionId: "thread-history", limit: 2, cursor: "eyJraW5kIjoicmVhZCJ9" }, invocation), /游标/);
+  await assert.rejects(read.handler({ sessionId: "thread-history", limit: 2, cursor: page.nextCursor.replace("codex-recent:", "codex:") }, invocation), /游标/);
+  await assert.rejects(read.handler({ sessionId: "thread-history", limit: 2, cursor: page.nextCursor.replace(/:\d+$/, ":999") }, invocation), /游标/);
+  items.push({ id: "a3", type: "agentMessage", text: "新增回答" });
+  await assert.rejects(read.handler({ sessionId: "thread-history", limit: 2, cursor: page.nextCursor }, invocation), /历史已变化|游标/);
+  items.length = 0;
+  const empty = await read.handler({ sessionId: "thread-history", limit: 20 }, invocation) as any;
+  assert.deepEqual(empty.turns, []);
+  assert.equal(empty.complete, true);
+  assert.ok(requests.every(method => method === "thread/read"));
 });
 
 test("新建任务创建新线程并打开对应 Codex 终端，不要求先有原线程", async t => {

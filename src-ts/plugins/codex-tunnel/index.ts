@@ -11,7 +11,7 @@ import { openCodexTerminal } from "./terminal";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261123.2", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261123.3", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -179,11 +179,11 @@ export class CodexTunnelPlugin implements Plugin {
       return role && typeof text === "string" && text.trim() ? [{ role, text, ...(typeof item.id === "string" ? { id: item.id } : {}) }] : [];
     }));
     const hash = createHash("sha256").update(JSON.stringify([thread.id, turns])).digest("hex");
-    const match = query.cursor?.match(/^codex:([a-f0-9]{64}):(\d+)$/), offset = match ? Number(match[2]) : 0;
-    if (query.cursor && (!match || match[1] !== hash || !Number.isSafeInteger(offset) || offset >= turns.length)) throw new Error("Codex 历史已变化或游标无效，请重新读取");
-    const end = Math.min(offset + query.limit, turns.length);
-    return { supported: true, session: { id: thread.id, title: this.threadTitle(thread) }, turns: turns.slice(offset, end), complete: end === turns.length,
-      ...(end < turns.length ? { nextCursor: `codex:${hash}:${end}` } : {}), missingReasons: [], readAt: new Date().toISOString() };
+    const match = query.cursor?.match(/^codex-recent:([a-f0-9]{64}):(\d+)$/), end = match ? Number(match[2]) : turns.length;
+    if (query.cursor && (!match || match[1] !== hash || !Number.isSafeInteger(end) || end < 1 || end >= turns.length)) throw new Error("Codex 历史已变化或游标无效，请重新读取");
+    const start = Math.max(end - query.limit, 0);
+    return { supported: true, session: { id: thread.id, title: this.threadTitle(thread) }, turns: turns.slice(start, end), complete: start === 0,
+      ...(start > 0 ? { nextCursor: `codex-recent:${hash}:${start}` } : {}), missingReasons: [], readAt: new Date().toISOString() };
   }
 
   private async changeDirectory(threadId: string, rawPath: string): Promise<string> {

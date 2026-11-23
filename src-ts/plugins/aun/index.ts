@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78-test.20261123.4", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.78-test.20261123.5", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2579,6 +2579,7 @@ export class AunPlugin implements Plugin {
       return;
     }
     if (raw && await this.onThreadText(raw, message, aid)) return;
+    if (raw && await this.onCodexHistory(raw, message, aid, agentPlugin)) return;
     if (raw && this.threads && message.threadId && this.directThreadMessage(raw, aid, message.peerId)) {
       const nativeTopic = await this.nativeThread(aid, message.peerId, message.threadId);
       if (nativeTopic !== undefined) {
@@ -2985,7 +2986,7 @@ export class AunPlugin implements Plugin {
         const limit = history[1] === undefined ? 20 : Number(history[1]);
         const result = await nativeTopics.read(nativeContext, topic.agentSessionId, limit, history[2], controller.signal, guard, guard);
         await guard();
-        await this.sendCcHistory(aid, message.peerId, topic, result);
+        await this.sendNativeHistory(aid, message.peerId, topic, result, "Claude", guard);
         return;
       }
       await this.sendText(aid, message.peerId, "未知 Claude 通道命令。可使用 /cc status、/cc history 或 /cc mirror。", message.threadId, true, "markdown", topic);
@@ -3137,17 +3138,73 @@ export class AunPlugin implements Plugin {
     await store.put(entry);
   }
 
-  private async sendCcHistory(aid: string, peer: string, topic: ThreadRecord, result: NativeReadResult): Promise<void> {
+  private async onCodexHistory(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<boolean> {
+    const text = message.text.trim();
+    if (agentPlugin !== "codex-tunnel" || !/^\/(?:history|resume)(?:\s|$)/i.test(text)) return false;
+    if (!this.directThreadMessage(raw, aid, message.peerId)) return true;
+    const context = this.context, threads = this.threads, nativeTopics = this.nativeTopics;
+    if (!context || !threads || !nativeTopics) return true;
+    let lease: import("./thread-runtime").ThreadLease | undefined;
+    let guard: (() => Promise<void>) | undefined;
+    let stage = "检查历史命令";
+    try {
+      if (message.attachments?.length || message.attachmentError) throw new AunThreadError("INVALID_ARGS", "历史命令只接收文字，不接受附件");
+      const args = /^\/(?:history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
+      const limit = args?.[1] === undefined ? 20 : Number(args[1]);
+      if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/history [1–100] [更早页游标]；/resume 为同义命令");
+      if (args[2] !== undefined && !/^codex-recent:[a-f0-9]{64}:\d+$/.test(args[2])) throw new AunThreadError("INVALID_ARGS", "Codex 历史游标无效；请使用本话题 /history 返回的更早页游标");
+      if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 原生历史仅允许已确认 Owner 读取");
+      const topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
+      const sessionId = topic?.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic?.nativeProjection ? topic.agentSessionId : undefined;
+      const association = this.bindingTimes[aid] ?? "";
+      if (!topic || !sessionId || !isTopicId(topic.threadId)) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再读取历史");
+      const mapping = (record: ThreadRecord) => JSON.stringify([record.nativeTask, record.nativeProjection, record.agentPlugin, record.agentSessionId, record.nativeAssociation]);
+      const source = mapping(topic);
+      const validSource = topic.nativeTask ? topic.nativeTask.agentPlugin === agentPlugin && topic.nativeTask.association === association
+        : topic.agentPlugin === agentPlugin && topic.nativeAssociation === association;
+      if (!validSource) throw new AunThreadError("INVALID_STATE", "当前话题的 Codex 关联已变化，请刷新话题目录");
+      lease = threads.runtime.begin(topic);
+      const signal = lease.signal;
+      const startGuard = () => {
+        signal.throwIfAborted();
+        if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
+          || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association || context.pluginStatus(agentPlugin) !== "ready") {
+          throw new AunThreadError("NOT_ALLOWED", "Codex 历史读取期间通道状态或关联已变化");
+        }
+      };
+      guard = async () => {
+        startGuard();
+        if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 历史读取期间 Owner 已变化");
+        const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId && !r.deleted);
+        if (!current || current.sessionId !== topic.sessionId || current.generation !== topic.generation || mapping(current) !== source) throw new AunThreadError("INVALID_STATE", "Codex 历史话题已删除或原生线程映射已变化");
+        startGuard();
+      };
+      stage = "读取 Codex 原生历史";
+      const result = await nativeTopics.read({ agentPlugin, providerAid: aid, callerAid: message.peerId, association }, sessionId, limit, args[2], signal, guard, startGuard);
+      stage = "AUN 历史回传";
+      await this.sendNativeHistory(aid, message.peerId, topic, result, "Codex", guard);
+    } catch (error) {
+      if (lease?.signal.aborted || this.context !== context || !this.acceptingMessages) return true;
+      const reason = `${error instanceof AunThreadError ? `${error.code}：` : ""}${safeError(errorDetails(error))}`;
+      context.logger.warn("Codex 话题历史读取失败", { aid, peer: message.peerId, threadId: message.threadId, stage, error: reason });
+      try { await guard?.(); await this.sendText(aid, message.peerId, `Codex 历史读取失败（阶段：${stage}）：${reason}`, message.threadId, true); }
+      catch (replyError) { context.logger.warn("Codex 历史错误回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
+    } finally { lease?.finish(); }
+    return true;
+  }
+
+  private async sendNativeHistory(aid: string, peer: string, topic: ThreadRecord, result: NativeReadResult, agent: "Claude" | "Codex", guard: () => Promise<void>): Promise<void> {
     if (!result.turns.length) {
-      await this.sendText(aid, peer, "Claude 会话当前没有可见的用户输入或回答。", topic.threadId, true, "markdown", topic);
+      await guard();
+      await this.sendText(aid, peer, `${agent} 会话当前没有可见的用户输入或回答。`, topic.threadId, true, "markdown", topic, guard);
       return;
     }
     const entries: string[] = [];
     for (const turn of result.turns) {
-      const label = turn.role === "user" ? "电脑输入" : "Claude 回答";
+      const label = turn.role === "user" ? agent === "Codex" ? "用户输入" : "电脑输入" : `${agent} 回答`;
       const time = turn.time ? ` · ${turn.time}` : "";
       const parts = splitUtf8(turn.text, 8_800);
-      for (const [index, part] of parts.entries()) entries.push(`${label} · 历史同步${time}${parts.length > 1 ? ` · 正文分片 ${index + 1}/${parts.length}` : ""}\n${part}`);
+      for (const [index, part] of parts.entries()) entries.push(`${label} · ${agent === "Codex" ? "历史记录" : "历史同步"}${time}${parts.length > 1 ? ` · 正文分片 ${index + 1}/${parts.length}` : ""}\n${part}`);
     }
     const chunks: string[] = [];
     let current = "";
@@ -3156,13 +3213,16 @@ export class AunPlugin implements Plugin {
       current += `${current ? "\n\n" : ""}${entry}`;
     }
     if (current) chunks.push(current);
-    for (const [index, chunk] of chunks.entries()) await this.sendText(aid, peer,
-      chunks.length > 1 ? `历史分片 ${index + 1}/${chunks.length}\n\n${chunk}` : chunk, topic.threadId, true, "markdown", topic);
+    for (const [index, chunk] of chunks.entries()) {
+      await guard();
+      await this.sendText(aid, peer, chunks.length > 1 ? `历史分片 ${index + 1}/${chunks.length}\n\n${chunk}` : chunk, topic.threadId, true, "markdown", topic, guard);
+    }
     if (!result.complete || result.nextCursor) {
       const detail = result.nextCursor
-        ? `历史仍有后续内容。下一页命令：/cc history 20 ${result.nextCursor}`
+        ? agent === "Codex" ? `还有更早的历史记录。读取命令：/history 20 ${result.nextCursor}` : `历史仍有后续内容。下一页命令：/cc history 20 ${result.nextCursor}`
         : `历史读取不完整：${result.missingReasons.join("；")}`;
-      await this.sendText(aid, peer, detail, topic.threadId, true, "markdown", topic);
+      await guard();
+      await this.sendText(aid, peer, detail, topic.threadId, true, "markdown", topic, guard);
     }
   }
 
@@ -3667,22 +3727,23 @@ export class AunPlugin implements Plugin {
       timestamp: Date.now(), time: new Date().toISOString(), msgType: type, content });
   }
 
-  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown", topic?: ThreadRecord): Promise<void> {
+  private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown", topic?: ThreadRecord, guard?: () => Promise<void>): Promise<void> {
     const payload: Record<string, unknown> = { type: "text", text, ...(format ? { format } : {}) };
     if (threadId) payload.thread_id = threadId;
     const params = { to: peerId, payload, encrypt: true };
     let result: unknown;
-    try { result = await this.callAunWithRecovery(aid, params); }
+    try { result = await this.callAunWithRecovery(aid, params, guard); }
     catch (error) {
       if (encryptedOnly || !this.isE2eeError(error)) throw error;
-      result = await this.callAunWithRecovery(aid, { ...params, encrypt: false });
+      result = await this.callAunWithRecovery(aid, { ...params, encrypt: false }, guard);
     }
     if (topic) await this.recordThreadSend(topic, result, "text", text);
   }
 
-  private async callAunWithRecovery(aid: string, params: Record<string, unknown>): Promise<unknown> {
+  private async callAunWithRecovery(aid: string, params: Record<string, unknown>, guard?: () => Promise<void>): Promise<unknown> {
     const connection = this.clients.get(aid);
     if (!connection) throw new AgentOperationError("AUN_CONNECTION_MISSING", "查找 AUN 身份连接", new Error(`AID ${aid} 当前没有已连接的客户端`));
+    await guard?.();
     try { return await connection.client.call("message.send", params); }
     catch (error) {
       if (!isAunWriteNotStarted(error)) throw error;
@@ -3693,6 +3754,7 @@ export class AunPlugin implements Plugin {
       } catch (cause) {
         throw new AgentOperationError("AUN_RECONNECT_FAILED", "恢复 AUN 到 Peer 的连接（消息确认未写出）", cause);
       }
+      await guard?.();
       try { return await connection.client.call("message.send", params); }
       catch (cause) { throw new AgentOperationError("AUN_SEND_FAILED", "AUN 重连后发送消息（仅重试一次）", cause); }
     }

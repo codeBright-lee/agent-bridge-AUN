@@ -22,7 +22,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; runAttachments?: Array<Record<string, unknown>>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -75,7 +75,7 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     if (path === "agent/task/recent") return { scope: "sidebar", sessions, complete: true, missingReasons: [], readAt: new Date().toISOString() };
     if (path === "agent/task/read") return { session: { id: params.sessionId, title: "电脑会话" }, turns: [
       { id: "u-1", role: "user", text: "电脑端输入内容" }, { id: "a-1", role: "assistant", text: "Claude 端回答内容" },
-    ], scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString() };
+    ], scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString(), ...options.readResult };
     if (path === "agent/session/changes") return { session: { id: params.sessionId, title: "电脑会话" }, changes: params.cursor && !options.repeatChanges ? [] : [
       { sourceId: "u-1", blockIndex: 0, role: "user", text: "电脑端输入内容" }, { sourceId: "a-1", blockIndex: 0, role: "assistant", text: "Claude 端回答内容" },
     ], cursor: "changes-cursor", hasMore: false, resetRequired: false, truncatedBefore: false, scope: "claude-projects:fixture", complete: true, missingReasons: [], readAt: new Date().toISOString() };
@@ -170,6 +170,132 @@ test("没有原生任务能力的普通 Agent 仍可读取既有话题目录", a
     assert.equal(directory.data.length, 1);
     assert.equal(directory.data[0].agentSessionId, null);
     assert.deepEqual(f.abilityCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 历史命令只读当前话题，默认最近 20 条且 resume 可读取更早页", async () => {
+  const cursor = `codex-recent:${"a".repeat(64)}:2`;
+  const f = await fixture({ pluginId: "codex-tunnel", readResult: { complete: false, nextCursor: cursor } });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/history", thread_id: topic });
+    assert.deepEqual(f.abilityCalls.map(call => [call.path, call.params]), [["agent/task/read", { sessionId: "native-a", limit: 20 }]]);
+    const first = f.sent.filter(item => item.payload?.thread_id === topic && item.payload?.type === "text");
+    assert.ok(first.some(item => item.payload.text.includes("用户输入") && item.payload.text.includes("电脑端输入内容")));
+    assert.ok(first.some(item => item.payload.text.includes("Codex 回答") && item.payload.text.includes("历史记录")));
+    assert.ok(first.some(item => item.payload.text.includes(`/history 20 ${cursor}`)));
+    assert.ok(first.every(item => item.encrypt === true));
+    await f.raw({ type: "text", text: `/resume 2 ${cursor}`, thread_id: topic });
+    assert.deepEqual(f.abilityCalls.at(-1)?.params, { sessionId: "native-a", limit: 2, cursor });
+    assert.ok(f.abilityCalls.every(call => call.path === "agent/task/read"));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 历史命令支持已有新话题映射，不会新建或继续执行任务", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const service = (f.plugin as any).threads;
+    const topic = await service.register({ self, peer: owner, threadId: `thread-${randomUUID()}` }, { name: "已有新话题" });
+    await service.bindNativeTask(topic, { agentPlugin: "codex-tunnel", association: "binding-v1", state: "ready", sessionId: "native-b" });
+    await f.raw({ type: "text", text: "/resume", thread_id: topic.threadId });
+    assert.deepEqual(f.abilityCalls.map(call => [call.path, call.params]), [["agent/task/read", { sessionId: "native-b", limit: 20 }]]);
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 历史拒绝非 Owner、无映射、附件及错误参数，不把命令交给模型", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/history", thread_id: topic }, { from: other });
+    await f.raw({ type: "text", text: "/history" });
+    await f.raw({ type: "text", text: "/history 0", thread_id: topic });
+    await f.raw({ type: "text", text: "/history 101", thread_id: topic });
+    await f.raw({ type: "text", text: "/resume 2 extra extra", thread_id: topic });
+    await f.raw({ type: "text", text: "/history 2 eyJraW5kIjoicmVhZCJ9", thread_id: topic });
+    await f.raw({ type: "text", text: "/history\n其它内容", thread_id: topic });
+    await f.raw({ type: "text", text: "/history", thread_id: topic, attachments: [{ owner_aid: owner, object_key: "sample.txt", filename: "sample.txt", content_type: "text/plain", size_bytes: 1 }] });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(!f.sent.some(item => item.payload?.text?.includes("电脑端输入内容")));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("NOT_ALLOWED")));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("话题")));
+  } finally { await f.close(); }
+});
+
+test("Codex 历史为空或读取失败时给出具体原因，分片前再次验证绑定", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", readResult: { turns: [] } });
+  try {
+    const directory = await f.options(await f.token()), topic = directory.data[0].value;
+    await f.raw({ type: "text", text: "/history", thread_id: topic });
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("Codex") && item.payload.text.includes("没有")));
+  } finally { await f.close(); }
+  const failure = await fixture({ pluginId: "codex-tunnel", beforeAbilityStart: async path => { if (path === "agent/task/read") throw new Error("CODEX_RPC_TIMEOUT：thread/read 超时"); } });
+  try {
+    const directory = await failure.options(await failure.token()), topic = directory.data[0].value;
+    await failure.raw({ type: "text", text: "/history", thread_id: topic });
+    assert.ok(failure.sent.some(item => item.payload?.text?.includes("CODEX_RPC_TIMEOUT") && item.payload.text.includes("读取")));
+  } finally { await failure.close(); }
+  let changed!: () => Promise<void>;
+  const invalidated = await fixture({ pluginId: "codex-tunnel", beforeAbilityStart: async path => { if (path === "agent/task/read") await changed(); } });
+  changed = () => invalidated.changeBinding();
+  try {
+    const directory = await invalidated.options(await invalidated.token()), topic = directory.data[0].value;
+    await invalidated.raw({ type: "text", text: "/history", thread_id: topic });
+    assert.ok(!invalidated.sent.some(item => item.payload?.text?.includes("电脑端输入内容")));
+  } finally { await invalidated.close(); }
+});
+
+test("Codex 长历史分片加密回到原话题，不混入其它话题", async () => {
+  const longText = "较长的真实回答。".repeat(1500);
+  const f = await fixture({ pluginId: "codex-tunnel", readResult: { turns: [
+    { id: "long-a", role: "assistant", text: longText },
+  ] } });
+  try {
+    const directory = await f.options(await f.token()), topic = directory.data[0].value;
+    await f.raw({ type: "text", text: "/history", thread_id: topic });
+    const replies = f.sent.filter(item => item.payload?.type === "text" && item.payload?.text?.includes("历史分片"));
+    assert.ok(replies.length > 1);
+    assert.ok(replies.every(item => item.encrypt === true && item.to === owner && item.payload.thread_id === topic && Buffer.byteLength(item.payload.text, "utf8") < 12000));
+    assert.deepEqual(f.abilityCalls.filter(call => call.path !== "agent/task/recent").map(call => call.path), ["agent/task/read"]);
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 历史回传重连期间 Owner 改变时不得重试发送正文", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    const plugin = f.plugin as any;
+    const client = plugin.clients.get(self).client;
+    let attempts = 0, reconnects = 0;
+    client.call = async () => {
+      attempts++;
+      throw Object.assign(new Error("client is not connected"), { name: "ConnectionError" });
+    };
+    client.connect = async () => { reconnects++; plugin.threadOwner = async () => other; };
+    await f.raw({ type: "text", text: "/history", thread_id: topic });
+    assert.equal(reconnects, 1);
+    assert.equal(attempts, 1);
+  } finally { await f.close(); }
+});
+
+test("Claude 历史保留原游标和正向分页提示，拒绝 Codex 游标", async () => {
+  const cursor = "eyJraW5kIjoicmVhZCJ9";
+  const f = await fixture({ pluginId: "cc-tunnel", readResult: { complete: false, nextCursor: cursor } });
+  try {
+    const directory = await f.options(await f.token()), topic = directory.data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: `/cc history 2 ${cursor}`, thread_id: topic });
+    assert.deepEqual(f.abilityCalls.map(call => call.params), [{ sessionId: "native-a", limit: 2, cursor }]);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes(`下一页命令：/cc history 20 ${cursor}`)));
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: `/cc history 2 codex-recent:${"a".repeat(64)}:2`, thread_id: topic });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
   } finally { await f.close(); }
 });
 
