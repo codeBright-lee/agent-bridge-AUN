@@ -180,12 +180,37 @@ test("ZCode 图片缩略图仅以 alt 保存文件名时，校验就绪并保留
   } finally { if (delivered.length) await rm(dirname(dirname(delivered[0].path)), { recursive: true, force: true }); }
 });
 
-test("ZCode 已有待发附件时不切换任务、不输入也不发送", async () => {
+test("ZCode 不向当前任务已有的待发附件追加输入或发送", async () => {
   const { client, page, uploads } = fixture(); uploads.push({ id: "v4-attachment-user", filename: "用户草稿.txt", status: "ready" });
   await assert.rejects(client.complete({ task: "读取附件" }), /草稿|附件/);
-  await assert.rejects(client.createTask(), /草稿|附件/);
-  await assert.rejects(client.activateConversation("other"), /草稿|附件/);
   assert.equal(page.sent, 0); assert.equal(page.inserted, 0); assert.equal(uploads[0].filename, "用户草稿.txt");
+});
+
+for (const operation of ["new", "restore"] as const) test(`ZCode ${operation === "new" ? "新建" : "恢复"}任务不受原任务文字和附件草稿阻止，不改写原内容`, async () => {
+  const { client, page, uploads, document } = fixture();
+  page.draft = "用户尚未发送的内容";
+  uploads.push({ id: "v4-attachment-user", filename: "用户草稿.txt", status: "ready" });
+  const query = document.querySelector;
+  let clicks = 0;
+  document.querySelector = (selector: string) => {
+    if (selector === (operation === "new" ? '[data-testid="task-new-button"]' : '[data-testid="task-item-session_original"]')) {
+      return { disabled: false, getAttribute: () => null, click() {
+        clicks++;
+        assert.equal(page.draft, "用户尚未发送的内容");
+        assert.equal(uploads[0].filename, "用户草稿.txt");
+        // 模拟原生页面切换，新页面不显示原任务的草稿；插件不能提前清理它们。
+        page.sessionId = operation === "new" ? "draft" : "session_original";
+        page.draft = ""; page.rows = []; uploads.length = 0;
+      } } as any;
+    }
+    return query(selector);
+  };
+  if (operation === "new") await client.createTask();
+  else await client.activateConversation("session_original");
+  assert.equal(clicks, 1);
+  assert.equal(page.inserted, 0);
+  assert.equal(page.sent, 0);
+  assert.equal(page.sessionId, operation === "new" ? "draft" : "session_original");
 });
 
 test("ZCode 原生附件入口缺失、上传失败或会话变化时不发送", async () => {
@@ -352,15 +377,14 @@ test("ZCode 展开后仍无原任务时保留当前任务并报错", async () =>
   assert.equal(page.sent, 0);
 });
 
-test("ZCode 旧错误不影响草稿、生成和权限等待的任务切换保护", async () => {
-  for (const operation of ["new", "restore"] as const) for (const kind of ["draft", "running", "permission"] as const) {
+test("ZCode 旧错误不影响生成和权限等待的任务切换保护", async () => {
+  for (const operation of ["new", "restore"] as const) for (const kind of ["running", "permission"] as const) {
     const { page, client } = fixture();
     page.chatError = "[1313][上一轮请求频率已受到限制。]";
     page.taskPages.push(["session_original"]);
-    if (kind === "draft") page.draft = "用户草稿";
     if (kind === "running") page.running = true;
     if (kind === "permission") page.permission = { prompt: "确认权限", labels: ["允许", "拒绝"] };
-    await assert.rejects(operation === "new" ? client.createTask() : client.activateConversation("session_original"), /草稿|生成|权限/);
+    await assert.rejects(operation === "new" ? client.createTask() : client.activateConversation("session_original"), /生成|权限/);
     assert.equal(page.expanded, 0);
     assert.equal(page.sessionId, "session_test");
   }
@@ -795,15 +819,23 @@ test("ZCode 提交后取消及时释放等待且不重复发送", async () => {
   assert.equal(page.sent, 1);
 });
 
-test("ZCode 新建任务点击前再次检查新出现的草稿", async () => {
-  const { page, client, internal } = fixture();
+test("ZCode 新建任务点击前出现草稿时仍调用原生入口，不提前清空", async () => {
+  const { page, client, internal, document } = fixture();
   const original = internal.evaluate;
+  const query = document.querySelector;
+  let draftAtClick: string | undefined;
+  document.querySelector = (selector: string) => {
+    const item = query(selector);
+    if (selector !== '[data-testid="task-new-button"]') return item;
+    return { disabled: false, getAttribute: () => null, click() { draftAtClick = page.draft; item.click(); } } as any;
+  };
   internal.evaluate = async (expression: string) => {
     if (expression.includes("task-new-button")) page.draft = "用户刚输入的草稿";
     return original(expression);
   };
-  await assert.rejects(() => client.createTask(), /草稿/);
-  assert.equal(page.draft, "用户刚输入的草稿");
+  await client.createTask();
+  assert.equal(draftAtClick, "用户刚输入的草稿");
+  assert.equal(page.sessionId, "draft");
 });
 
 function permissionFixture() {

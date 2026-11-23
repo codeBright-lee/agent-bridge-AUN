@@ -559,7 +559,10 @@ export class ZcodeCdpClient implements WorkbuddyClient {
   private async clickIdle(selector: string): Promise<boolean> {
     return await this.evaluate(`(() => {
       const state = ${zcodeSnapshotScript};
-      if (!state.editor || state.draft || state.attachments.length || state.running || state.interaction) throw new Error('ZCode 有草稿、附件、待确认权限、正在生成或页面未就绪，未切换任务');
+      if (!state.editor) throw new Error('ZCode 页面输入框未就绪，未切换任务');
+      if (state.running) throw new Error('ZCode 正在生成回复，未切换任务');
+      if (state.interaction) throw new Error('ZCode 正在等待权限确认，未切换任务');
+      // 原任务的草稿和附件由桌面原生切换处理，插件不因它们阻止切换，也不清理原内容。
       const item = document.querySelector(${JSON.stringify(selector)});
       if (!item || item.disabled || item.getAttribute('aria-disabled') === 'true') return false;
       item.click(); return true;
