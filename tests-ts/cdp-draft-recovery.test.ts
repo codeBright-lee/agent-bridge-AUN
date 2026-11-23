@@ -162,7 +162,9 @@ for (const mode of ["按钮未就绪", "点击前按钮失效", "用户修改文
       if (mode === "插入响应断线") throw Object.assign(new Error("connection reset"), { code: "ECONNRESET" });
     };
     try {
-      await assert.rejects(client.complete(prompt, 0), mode === "插入响应断线" ? /QWEN_SUBMIT_FAILED.*ECONNRESET/ : /QWEN_SUBMIT_FAILED/);
+      const expectedError = mode === "插入响应断线" ? /QWEN_SUBMIT_FAILED.*ECONNRESET/
+        : mode === "未确认提交" ? /QWEN_SESSION_BIND_FAILED.*已点击发送/ : /QWEN_SUBMIT_FAILED/;
+      await assert.rejects(client.complete(prompt, 0), expectedError);
       assert.equal(page.editor.innerText, canClear ? "" : prompt + (mode === "用户修改文字" ? "用户补充" : ""));
       assert.equal(clicks, mode === "点击结果未知" || mode === "未确认提交" ? 1 : 0);
       const files = await readdir(dataDir);

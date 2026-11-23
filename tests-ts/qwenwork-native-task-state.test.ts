@@ -365,6 +365,41 @@ test("千问首轮输入清空后原生身份延迟出现时只提交一次", as
   assert.equal(clicks, 1);
 });
 
+for (const scenario of ["延迟挂载", "空白占位后挂载", "一直未挂载", "等待时切换任务", "等待时用户操作"] as const) {
+  test(`千问首轮替换输入框后用户消息${scenario}，不会重复提交`, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const page = nativeTaskPage(true); page.update(undefined); page.client.options.timeoutMs = 1000;
+    const token = await page.client.blankTaskToken();
+    const query = page.document.querySelectorAll;
+    let rendered = false, clicks = 0;
+    page.document.querySelectorAll = (selector: string) => selector.includes('[data-role="user"] [data-slot="session-user-text"]')
+      ? (rendered ? [{ innerText: "首次发送" }] : scenario === "空白占位后挂载" ? [{ innerText: "  " }] : []) as any : query(selector);
+    const click = page.send.click;
+    let replacement: typeof page.editor;
+    page.send.click = () => {
+      clicks++; click();
+      replacement = { ...page.editor };
+      page.editor.getClientRects = () => [];
+      page.setEditors([replacement]);
+    };
+    const result = page.client.complete("首次发送", 30_000, undefined, undefined, undefined, undefined, true, token)
+      .then((value: unknown) => ({ value, error: undefined }), (error: Error) => ({ value: undefined, error }));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (scenario !== "一直未挂载") rendered = true;
+    if (scenario === "等待时切换任务") replacement!.__reactFiberTest = { memoizedProps: { chatId: "other-chat", subChatId: "other-sub" }, return: null };
+    if (scenario === "等待时用户操作") for (const listener of page.listeners) listener();
+    t.mock.timers.tick(100); await new Promise<void>(resolve => setImmediate(resolve));
+    for (let index = 0; index < 6; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+    const actual = await result;
+    if (scenario === "延迟挂载" || scenario === "空白占位后挂载") assert.deepEqual(actual.value, { text: "本轮原生回复", sessionId: "created-chat" });
+    else {
+      assert.match(actual.error?.message ?? "", /失效|切换|尚未确认/);
+      assert.match(actual.error?.message ?? "", /QWEN_SESSION_BIND_FAILED.*已点击发送/);
+    }
+    assert.equal(clicks, 1);
+  });
+}
+
 test("千问权限详情使用已验证的原生任务身份，兼容无任务参数的 URL", async () => {
   const page = nativeTaskPage();
   page.client.evaluate = async () => true;

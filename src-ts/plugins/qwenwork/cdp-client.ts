@@ -218,6 +218,7 @@ export class QwenCdpClient implements QwenClient {
 
   private async waitForAssignedTask(previous: TaskState, reservationToken: string, submittedText: string): Promise<TaskState> {
     const deadline = Date.now() + Math.min(this.options.timeoutMs, 10_000);
+    let assigned: Pick<TaskState, "chatId" | "subChatId"> | undefined;
     while (Date.now() < deadline) {
       const candidate = await this.evaluate(`(() => {
         const state = ${taskStateExpression};
@@ -226,21 +227,30 @@ export class QwenCdpClient implements QwenClient {
         const editorReplaced = state.editor !== ${previous.editor};
         const oldEditorVisible = reservedEditor?.getClientRects?.().length > 0 && getComputedStyle(reservedEditor).visibility !== 'hidden'
           && !reservedEditor.closest('[inert],[hidden],[aria-hidden="true"]');
-        const submittedMessage = [...document.querySelectorAll('[data-message-id][data-conversation-user-text="true"],[data-message-id] [data-role="user"] [data-slot="session-user-text"]')]
-          .some(message => message.innerText.trim() === ${JSON.stringify(submittedText.trim())});
-        // 新版首页提交后会卸载旧输入框；凭据未被用户操作撤销且新页面包含本次原文时才接受替换。
-        const replacementConfirmed = !oldEditorVisible && submittedMessage;
+        const userMessages = [...document.querySelectorAll('[data-message-id][data-conversation-user-text="true"],[data-message-id] [data-role="user"] [data-slot="session-user-text"]')]
+          .map(message => message.innerText.trim()).filter(Boolean);
+        const submittedMessage = userMessages.includes(${JSON.stringify(submittedText.trim())});
         const currentEditor = [...document.querySelectorAll(${JSON.stringify(inputSelector)})].find(editor => globalThis.__agentBridgeQwenEditors?.editors.get(editor) === state.editor);
         if (state.url !== ${JSON.stringify(previous.url)}
           || reservation?.token !== ${JSON.stringify(reservationToken)}
-          || (editorReplaced ? !replacementConfirmed : reservedEditor !== currentEditor)) {
-          throw new Error('千问首轮原生任务页面、编辑器或空白绑定已失效，任务可能已提交，请勿重复发送');
+          || (editorReplaced ? oldEditorVisible || (userMessages.length > 0 && !submittedMessage) : reservedEditor !== currentEditor)) {
+          const reason = state.url !== ${JSON.stringify(previous.url)} ? '页面地址已变化'
+            : reservation?.token !== ${JSON.stringify(reservationToken)} ? '空白绑定已撤销'
+            : editorReplaced && oldEditorVisible ? '原编辑器仍可见'
+            : editorReplaced ? '用户消息与本次原文不符' : '编辑器绑定不符';
+          throw new Error('千问首轮原生任务页面、编辑器或空白绑定已失效（' + reason + '），任务可能已提交，请勿重复发送');
         }
-        return state;
-      })()`) as TaskState;
-      if (candidate.chatId && candidate.subChatId) {
+        // 首页编辑器和用户消息分批挂载；消息未出现时继续等待，不能提前判为失败或确认绑定。
+        return { state, ready: !editorReplaced || submittedMessage };
+      })()`) as { state: TaskState; ready: boolean };
+      const state = candidate.state;
+      if (assigned && (state.chatId !== assigned.chatId || state.subChatId !== assigned.subChatId)) {
+        throw new Error("千问首轮等待绑定期间原生任务身份已切换，任务可能已提交，请勿重复发送");
+      }
+      if (state.chatId && state.subChatId) assigned ??= state;
+      if (candidate.ready && state.chatId && state.subChatId) {
         const verified = await this.readTaskState();
-        if (verified.chatId !== candidate.chatId || verified.subChatId !== candidate.subChatId) throw new Error("千问首轮任务身份已切换，任务可能已提交，请勿重复发送");
+        if (verified.chatId !== state.chatId || verified.subChatId !== state.subChatId) throw new Error("千问首轮任务身份已切换，任务可能已提交，请勿重复发送");
         return verified;
       }
       await wait(100);
@@ -468,7 +478,11 @@ export class QwenCdpClient implements QwenClient {
             finally { if (reservation) reservation.submitting = false; }
             return true;
           })()`);
-          if (sent === true) break;
+          if (sent === true) {
+            stage = "确认千问办公任务绑定（已点击发送，不会重复提交）";
+            code = "QWEN_SESSION_BIND_FAILED";
+            break;
+          }
           submitAttempted = false;
           if (attempt === 1) throw new Error("千问发送按钮未就绪或输入校验失败，未发送消息");
         }
