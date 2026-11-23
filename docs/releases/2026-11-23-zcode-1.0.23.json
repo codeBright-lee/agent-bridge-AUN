@@ -1,0 +1,126 @@
+{
+  "package": "agent-bridge-zcode",
+  "previousVersion": "1.0.22",
+  "version": "1.0.23",
+  "buildCommit": "7e5174b2c86c40a65c842f5876b962e21d2578e3",
+  "fixCommit": "047828096336552a01bb1564caf4834807fb8fb7",
+  "publishCommandSucceeded": true,
+  "registryVerified": true,
+  "registryIdenticalToTested": true,
+  "releaseTag": "agent-bridge-zcode@1.0.23",
+  "registryPackage": {
+    "latest": "1.0.23",
+    "tarball": "https://registry.npmjs.org/agent-bridge-zcode/-/agent-bridge-zcode-1.0.23.tgz",
+    "installedFilesVerified": 22
+  },
+  "packageInfo": {
+    "size": 62596,
+    "unpackedSize": 251444,
+    "shasum": "a39af7b1257536c0dc8bae1030b7806a8a4a5243",
+    "integrity": "sha512-8os2uc8kZnjQ0/1sKB+KI/jQr/uBLB76oXJQlIKkXr2iL+9zMpqjyNvYJIHiAZiGcWUUPhGCzo55Df3AE1oCKg==",
+    "entryCount": 22
+  },
+  "diff": {
+    "changed": [
+      "package/README.md",
+      "package/dist/src-ts/plugins/workbuddy/cdp-client.js",
+      "package/dist/src-ts/plugins/workbuddy/index.js",
+      "package/dist/src-ts/plugins/zcode/cdp-client.js",
+      "package/dist/src-ts/plugins/zcode/index.js",
+      "package/package.json",
+      "package/plugin.json"
+    ],
+    "added": [],
+    "removed": [],
+    "sha256": "707daf6e8bd51a3079848134724ded352a0147c9aabcdd37f716cb7b761cb4a6"
+  },
+  "fileSha256": {
+    "README.md": "60e831818273c4d4b34440cca5151e54b885df6371f506a402010398baf08997",
+    "config.schema.json": "0e691c4423347436f1590d12809000d8f6e9bba16af9582b998e3341beb14299",
+    "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+    "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+    "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+    "dist/src-ts/plugins/agent-task-abilities.js": "e6f7b94895837504ba7d1287b4d4631ee260eb58d0c0c652e7f1c1fed6877473",
+    "dist/src-ts/plugins/agent-task-ability.js": "b0b6a56d68b2786c17e3d7d67c6e5aa477d56cad114c34428ad658786a7ff13b",
+    "dist/src-ts/plugins/desktop-launch.js": "a2fba507a9ce69de273ead7a4f0467914dece1b8a6c9c6d62546babfc7a68299",
+    "dist/src-ts/plugins/desktop-runtime.js": "bd367f969f7e7932b62cfd6b48a00fa1c6485dd65ee98536f321ee6a78e45d12",
+    "dist/src-ts/plugins/workbuddy/ability/generated/index.js": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+    "dist/src-ts/plugins/workbuddy/ability/index.js": "ee79097192280fbebad94031668198e68efe4b4a2e5303faa5ad9f9c789cd192",
+    "dist/src-ts/plugins/workbuddy/cdp-client.js": "aacc2cbd9b6e7087513692488424a637cbf6e5df34ef574a9b3ad75558a100fa",
+    "dist/src-ts/plugins/workbuddy/cli-client.js": "d3a71347ac37d83b517703ea24e42b3a55576244d25266bc07e336222359767b",
+    "dist/src-ts/plugins/workbuddy/desktop-launch.js": "c443a856ad7df756d3f33ba2aa5a3d7deaff62ff4aca695bf08d6d7bbaeedc22",
+    "dist/src-ts/plugins/workbuddy/index.js": "cf616cf2169c13b172a5f1978feb6b433fa01c8b1f779fcfa426ad7208b8b9eb",
+    "dist/src-ts/plugins/workbuddy/session-history.js": "f4e474816f0f1e7e9569919b3550f45618cdf495a8eec5cc91c7e12a0a656834",
+    "dist/src-ts/plugins/zcode/ability/generated/index.js": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+    "dist/src-ts/plugins/zcode/ability/index.js": "9cecb4f93d84fe1e4d3a9d9bf70b0cc3e00e37ce4f8ba694fac742938bbef4db",
+    "dist/src-ts/plugins/zcode/cdp-client.js": "4381fb23651d519152942b60536ed5437354f028df6a611965529bcded2e2907",
+    "dist/src-ts/plugins/zcode/index.js": "2f97af387b8e4e620d7e8469c95e245ac487537ffebc4bf4c95bd96b023e906a",
+    "package.json": "13e7c5ba786acf8e9bb4045a1fcfb3b45cb7ca7973c18127c43f375f7a9a11ab",
+    "plugin.json": "8c4a39eac5128a77d29315081a3eea01f16909b8d22667b67f5db9f322e8213a"
+  },
+  "inventory": {
+    "141": "1.0.22",
+    "225": "1.0.22",
+    "246": "1.0.22",
+    "registry": "1.0.22",
+    "mainPrevious": "1.0.22"
+  },
+  "tests": {
+    "full": {
+      "total": 2423,
+      "passed": 2398,
+      "skipped": 25,
+      "failed": 0,
+      "exitCode": 0,
+      "elapsedSeconds": 88.99195313453674
+    },
+    "isolated": {
+      "total": 100,
+      "passed": 100,
+      "failed": 0,
+      "exitCode": 0,
+      "elapsedSeconds": 69.44004368782043
+    },
+    "registryIsolated": {
+      "total": 100,
+      "passed": 100,
+      "skipped": 0,
+      "failed": 0,
+      "exitCode": 0,
+      "elapsedSeconds": 69.50476884841919
+    }
+  },
+  "windowsLoad": {
+    "version": "1.0.23",
+    "runtime": "1.0.23",
+    "manifest": "1.0.23",
+    "runningPluginVersion": "1.0.22",
+    "schema": true,
+    "loaded": true,
+    "sha256Matches": true
+  },
+  "realDesktop": {
+    "time": "2026-11-23T18:43:25.1858429+08:00",
+    "processId": 12692,
+    "commandLine": "\"C:\\Users\\molian\\AppData\\Local\\Programs\\ZCode\\ZCode.exe\" --updated",
+    "version": "3.19.1.10833",
+    "health": {
+      "status": "failed",
+      "message": "WorkBuddy CDP 未连接；桌面升级后请在后台使用“重启桌面”恢复连接",
+      "details": {
+        "transport": "cdp"
+      }
+    }
+  },
+  "acceptance": {
+    "modelConversation": false,
+    "nativeDraftSwitch": false,
+    "providerChanged": false,
+    "desktopRestartedByThisTask": false,
+    "userOverride": "2026-11-23 18:39:43 +08:00，用户在知悉模型不可用、前轮未发布的情况下再次明确要求两个插件都发布。",
+    "missingReasons": [
+      "此前 ZCode 明确显示当前没有可用模型；用户要求不处理模型及第三方 Provider。",
+      "本轮桌面自行升级到 3.19.1.10833，以 --updated 启动、无 CDP 参数，端口 9231 ECONNREFUSED。"
+    ]
+  }
+}
