@@ -66,7 +66,7 @@ export interface ThreadFile {
   schemaVersion: 1; records: ThreadRecord[];
   receipts: Array<{ key: string; hash: string; result: unknown }>;
 }
-export interface ThreadBinding { source: string; agentPlugin: string; sessionId: string; updatedAt: string; name?: string; }
+export interface ThreadBinding { source: string; agentPlugin: string; sessionId: string; updatedAt: string; name?: string; newSession?: boolean; }
 export interface ThreadContext { self: string; peer?: string; threadId?: string; }
 export interface ThreadOperation { key?: string; guard?: () => void | Promise<void>; }
 export interface ThreadNativePage {

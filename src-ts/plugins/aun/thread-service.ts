@@ -8,6 +8,7 @@ import { commandContext, parseThreadCommand } from "./thread-commands";
 export interface ThreadPort {
   bindings?(): Promise<ThreadBinding[]>;
   nativeRecent?(context: ThreadContext, operation?: ThreadOperation): Promise<ThreadNativePage | undefined>;
+  nativeOwner?(self: string): Promise<string | undefined>;
   association?(self: string): string;
   plugin(self: string): string | undefined;
   send(self: string, peer: string, payload: Record<string, unknown>): Promise<void>;
@@ -53,9 +54,10 @@ export class AunThreadService {
     }
     await this.store.transaction(file => {
       for (const session of sessions.values()) {
-        const existing = file.records.find(record => record.self === context.self && record.peer === peer
+        const matches = file.records.filter(record => record.self === context.self && record.peer === peer
           && record.nativeProjection && record.agentPlugin === scope.agentPlugin
           && record.nativeAssociation === scope.association && record.agentSessionId === session.id);
+        const existing = matches.find(record => !record.deleted) ?? matches[0];
         if (existing?.deleted) continue;
         const fallback = existing?.agentSessionUpdatedAt ?? this.nativeTimestamp(page.readAt, Date.now());
         const updatedAt = this.nativeTimestamp(session.updatedAt, fallback);
@@ -121,26 +123,66 @@ export class AunThreadService {
     if (file.records.some(r => !r.deleted && key(r) !== key(record) && r.self === record.self && r.peer === record.peer && r.name === name)) throw new AunThreadError("CONFLICT", "同名话题已存在");
   }
   async refresh(self: string, persist = true): Promise<ThreadBinding[]> {
+    const scope = this.nativeScope(self);
+    const nativeOwner = scope?.agentPlugin === "cc-tunnel" ? await this.port.nativeOwner?.(self) : undefined;
     const bindings = this.port.bindings ? await this.port.bindings() : [];
-    const filtered: Array<{ peer: string; id: string; binding: ThreadBinding }> = [];
+    const filtered: Array<{ peer: string; id: string; binding: ThreadBinding; nativeTimestamp?: number }> = [];
     for (const binding of bindings) {
       if (binding.agentPlugin !== this.port.plugin(self)) continue;
       let source: unknown;
       try { source = JSON.parse(binding.source); } catch { continue; }
-      if (!Array.isArray(source) || source.length !== 5 || source[0] !== "aun" || source[1] !== self || source[2] !== "") continue;
+      if (!Array.isArray(source) || source.length !== 5 || !source.every(value => typeof value === "string")
+        || source[0] !== "aun" || source[1] !== self || source[2] !== "") continue;
       try {
         const peer = topicPeer(source[3]);
         if (source[4] && !isTopicId(source[4])) continue;
-        filtered.push({ peer, id: source[4] || mainTopicId(self, peer), binding });
+        let nativeTimestamp: number | undefined;
+        if (scope?.agentPlugin === "cc-tunnel" && binding.agentPlugin === scope.agentPlugin && isTopicId(source[4])
+          && source[3] === peer && peer === nativeOwner && (binding.newSession === undefined || binding.newSession === false)
+          && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(binding.sessionId)) {
+          const timestamp = Date.parse(binding.updatedAt), associatedAt = Date.parse(scope.association);
+          // 宿主保存的绑定时间采用标准 ISO 字符串；不可验证的代次不升级为原生话题。
+          if (Number.isFinite(timestamp) && Number.isFinite(associatedAt) && timestamp >= associatedAt
+            && new Date(timestamp).toISOString() === binding.updatedAt && new Date(associatedAt).toISOString() === scope.association) nativeTimestamp = timestamp;
+        }
+        filtered.push({ peer, id: source[4] || mainTopicId(self, peer), binding, nativeTimestamp });
       } catch { /* 其它内部控制来源不进入普通话题目录。 */ }
     }
-    if (filtered.length && persist) await this.store.transaction(file => {
-      for (const item of filtered.sort((a, b) => b.binding.updatedAt.localeCompare(a.binding.updatedAt))) {
-        if (file.records.some(r => r.self === self && r.peer === item.peer && r.threadId === item.id)) continue;
-        const timestamp = Date.parse(item.binding.updatedAt);
-        file.records.push(this.make(self, item.peer, item.id, item.binding.name || (isTopicId(item.id) ? "未命名话题" : item.peer), Number.isFinite(timestamp) ? timestamp : Date.now()));
-      }
-    });
+    if (filtered.length && persist) {
+      const retired = await this.store.transaction(file => {
+        const retired: ThreadRecord[] = [];
+        for (const item of filtered.sort((a, b) => b.binding.updatedAt.localeCompare(a.binding.updatedAt))) {
+          let record = file.records.find(r => r.self === self && r.peer === item.peer && r.threadId === item.id);
+          if (!record) {
+            const timestamp = Date.parse(item.binding.updatedAt);
+            record = this.make(self, item.peer, item.id, item.binding.name || (isTopicId(item.id) ? "未命名话题" : item.peer), Number.isFinite(timestamp) ? timestamp : Date.now());
+            file.records.push(record);
+          }
+          if (item.nativeTimestamp === undefined || record.deleted || record.nativeProjection || scope?.agentPlugin !== "cc-tunnel") continue;
+          const duplicates = file.records.filter(r => r !== record && r.self === self && r.peer === item.peer && r.nativeProjection
+            && r.agentPlugin === scope.agentPlugin && r.nativeAssociation === scope.association && r.agentSessionId === item.binding.sessionId);
+          if (duplicates.some(r => r.deleted || r.messages.length || r.summaries.length || r.retired?.length || this.runtime.count(r)
+            || r.label !== null || r.topicStatus !== "pending" || !r.nativeTitle || r.name !== r.nativeTitle || r.renamePending)) {
+            throw new AunThreadError("CONFLICT", "Claude 会话已有使用中的话题映射，无法自动合并");
+          }
+          for (const duplicate of duplicates) {
+            retired.push(structuredClone(duplicate));
+            duplicate.retired = [{ sessionId: duplicate.sessionId, name: duplicate.name, generation: duplicate.generation,
+              ...(duplicate.runtimeThreadId ? { runtimeThreadId: duplicate.runtimeThreadId } : {}), summaries: [] }];
+            duplicate.deleted = true; duplicate.generation++; duplicate.runtimeThreadId = `aun-runtime-${randomUUID()}`; duplicate.renamePending = false;
+          }
+          // 复用 App 的原话题及历史，避免桌面目录再投影一个重复入口；空原生标题保护本地题名。
+          Object.assign(record, { nativeProjection: true as const, agentPlugin: scope.agentPlugin, agentSessionId: item.binding.sessionId,
+            agentSessionUpdatedAt: item.nativeTimestamp, nativeAssociation: scope.association, nativeTitle: "" });
+        }
+        return retired;
+      }, scope?.agentPlugin === "cc-tunnel" ? async () => {
+        const ownerMatches = !filtered.some(item => item.nativeTimestamp !== undefined) || await this.port.nativeOwner?.(self) === nativeOwner;
+        const current = this.nativeScope(self);
+        if (!ownerMatches || current?.agentPlugin !== scope.agentPlugin || current.association !== scope.association) throw new AunThreadError("NOT_ALLOWED", "话题归属或关联已变更，请重新读取");
+      } : undefined);
+      for (const record of retired) { this.runtime.retire(record); this.port.retired?.(record); }
+    }
     return bindings;
   }
   async register(context: Required<Pick<ThreadContext, "self" | "peer">> & Pick<ThreadContext, "threadId">,

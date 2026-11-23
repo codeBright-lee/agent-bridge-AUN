@@ -22,6 +22,12 @@ function deferred() {
   return { promise, resolve };
 }
 
+function claudeIngress(text: string): { peer: string; route: string[]; body: string } {
+  const match = text.match(/^\u001ecc-tunnel-peer:([^\n]+)\n\u001ecc-tunnel-route:([A-Za-z0-9_-]+)\n([\s\S]*)$/);
+  assert.ok(match, "Claude 普通来信必须携带受管来源和稳定话题路由");
+  return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
+}
+
 async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; runAttachments?: Array<Record<string, unknown>>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
@@ -215,10 +221,11 @@ test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件",
     const threadId = "thread-1794473502577-6332-0e1d";
     await f.raw({ type: "text", text: "请直接回答", thread_id: threadId });
     await f.raw({ type: "text", text: "同一话题中的后续消息", thread_id: threadId });
-    assert.deepEqual(f.ingressCalls, [
-      "\u001ecc-tunnel-peer:" + owner + "\n请直接回答",
-      "\u001ecc-tunnel-peer:" + owner + "\n同一话题中的后续消息",
-    ]);
+    const calls = f.ingressCalls.map(claudeIngress);
+    assert.deepEqual(calls.map(call => [call.peer, call.body]), [[owner, "请直接回答"], [owner, "同一话题中的后续消息"]]);
+    assert.deepEqual(calls[0].route, calls[1].route);
+    assert.deepEqual(calls[0].route.slice(0, 4), [self, owner, threadId, "binding-v1"]);
+    assert.match(calls[0].route[4], /^[0-9a-f-]{36}$/);
     assert.ok(f.sent.some(item => item.payload?.thread_id === threadId && item.encrypt === true));
     await f.raw({ type: "text", text: "带附件", thread_id: threadId, attachments: [{ owner_aid: owner, object_key: "sample.txt", filename: "sample.txt", content_type: "text/plain", size_bytes: 1 }] });
     assert.equal(f.ingressCalls.length, 2);
@@ -226,11 +233,33 @@ test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件",
   } finally { await f.close(); }
 });
 
+test("Claude 新话题来源在失败重试间稳定，多个话题和改绑代次各自隔离", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: [] });
+  try {
+    const first = "thread-1795418408611-abcd-0001", second = "thread-1795418408611-abcd-0002";
+    await f.raw({ type: "text", text: "新建甲", thread_id: first });
+    await f.raw({ type: "text", text: "新建乙", thread_id: second });
+    await f.raw({ type: "text", text: "重试甲", thread_id: first });
+    const calls = f.ingressCalls.map(claudeIngress);
+    assert.deepEqual(calls[0].route, calls[2].route);
+    assert.notDeepEqual(calls[0].route, calls[1].route);
+    assert.notEqual(calls[0].route[4], calls[1].route[4]);
+    assert.deepEqual(calls.map(call => call.body), ["新建甲", "新建乙", "重试甲"]);
+
+    await f.changeBinding();
+    await f.raw({ type: "text", text: "新关联中的甲", thread_id: first });
+    const rebound = claudeIngress(f.ingressCalls[3]);
+    assert.deepEqual(rebound.route.slice(0, 3), [self, owner, first]);
+    assert.equal(rebound.route[3], "binding-v2");
+    assert.notDeepEqual(rebound.route, calls[0].route);
+  } finally { await f.close(); }
+});
+
 test("cc-tunnel 普通聊天加密发送失败时不得降级明文或重复发送", async () => {
   const f = await fixture({ pluginId: "cc-tunnel", failEncrypted: true });
   try {
     await f.raw({ type: "text", text: "检查加密回传", thread_id: "main:" + [self, owner].sort().join(":") });
-    assert.deepEqual(f.ingressCalls, ["\u001ecc-tunnel-peer:" + owner + "\n检查加密回传"]);
+    assert.deepEqual(f.ingressCalls.map(claudeIngress).map(call => [call.peer, call.body]), [[owner, "检查加密回传"]]);
     assert.equal(f.sent.length, 1);
     assert.equal(f.sent[0].encrypt, true);
     assert.ok(f.warnings.includes("AUN 消息处理失败"));
