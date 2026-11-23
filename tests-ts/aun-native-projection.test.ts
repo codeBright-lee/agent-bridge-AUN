@@ -242,6 +242,61 @@ test("Claude 多个 App 话题绑定不同原生会话，缺失目录记录也�
   } finally { await f.close(); }
 });
 
+test("Claude 删除重建仅接纳当前运行来源，忽略旧 wire 和未知运行来源", async () => {
+  const f = await claudeFixture();
+  try {
+    const context = { self, peer, threadId: appThread };
+    await f.service.register(context, { name: "旧话题" });
+    await f.service.remove(context, appThread, false);
+    const fresh = await f.service.register(context, { name: "重建话题" });
+    assert.match(fresh.runtimeThreadId!, /^aun-runtime-/);
+    f.setBindings([claudeBinding()]);
+    await f.service.refresh(self);
+    assert.equal((await f.service.store.read()).records[0].nativeProjection, undefined);
+    const source = (id: string) => JSON.stringify(["aun", self, "", peer, id]);
+    f.setBindings([claudeBinding({ source: source("aun-runtime-11111111-1111-4111-8111-111111111111") })]);
+    await f.service.refresh(self);
+    assert.equal((await f.service.store.read()).records.length, 1);
+    f.setBindings([claudeBinding({ source: source(fresh.runtimeThreadId!) })]);
+    await f.service.refresh(self);
+    const after = (await f.service.store.read()).records;
+    assert.equal(after.length, 1);
+    assert.equal(after[0].threadId, appThread);
+    assert.equal(after[0].sessionId, fresh.sessionId);
+    assert.equal(after[0].agentSessionId, claudeSession);
+    assert.equal(after[0].name, "重建话题");
+  } finally { await f.close(); }
+});
+
+test("Claude 当前及退役原生任务不被宿主绑定重新提升，改绑后仍排除旧任务", async () => {
+  const f = await claudeFixture();
+  try {
+    const context = { self, peer, threadId: appThread };
+    const original = await f.service.register(context, { name: "原生任务" });
+    await f.service.bindNativeTask(original, { agentPlugin: "cc-tunnel", association: claudeAssociatedAt,
+      state: "ready", sessionId: claudeSession }, () => {});
+    f.setBindings([claudeBinding()]);
+    await f.service.refresh(self);
+    assert.equal((await f.service.store.read()).records[0].nativeProjection, undefined);
+    f.setBindings([]);
+    await f.service.remove(context, appThread, false);
+    const fresh = await f.service.register(context, { name: "重建后的任务" });
+    assert.equal(fresh.nativeTask, undefined);
+    assert.equal(fresh.retired?.[0].nativeTask?.sessionId, claudeSession);
+    const binding = claudeBinding({ source: JSON.stringify(["aun", self, "", peer, fresh.runtimeThreadId]) });
+    for (const association of [claudeAssociatedAt, "2026-11-23T06:00:01.000Z"]) {
+      f.setAssociation(association);
+      f.setBindings([binding]);
+      await f.service.refresh(self);
+      assert.equal((await f.service.store.read()).records[0].nativeProjection, undefined);
+    }
+    const newSession = "6f616b8f-d31d-4d63-b67e-4bbcb90bc2a9";
+    f.setBindings([{ ...binding, sessionId: newSession }]);
+    await f.service.refresh(self);
+    assert.equal((await f.service.store.read()).records[0].agentSessionId, newSession);
+  } finally { await f.close(); }
+});
+
 test("Claude 首条回复前目录已投影时，只退役空投影并回到 App 原话题", async () => {
   const f = await claudeFixture();
   try {
