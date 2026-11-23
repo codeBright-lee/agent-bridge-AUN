@@ -1,0 +1,21 @@
+{
+  "host": "molianvm",
+  "sourceCommit": "34c6571c7c349be370bef02ea2d8ca0818066d69",
+  "nativeDirectorySorted": true,
+  "loadedThreads": 40,
+  "codexProcessesUnchanged": true,
+  "codexProcessCount": 19,
+  "plugins": [
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.0-test.20261123.5",
+      "status": "ready"
+    },
+    {
+      "id": "aun",
+      "version": "1.0.78-test.20261123.7",
+      "status": "ready"
+    }
+  ],
+  "phoneUiVerified": false
+}

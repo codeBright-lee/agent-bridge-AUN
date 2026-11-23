@@ -81,3 +81,11 @@
 新增回归先复现 `/hs` 未路由及目录按 ID 排序，再实现共用历史入口与 `updatedAt` 倒序。66 项专项测试通过；完整 `npm test` 为 2431 项、2407 通过、24 项 Windows 专用跳过、0 失败。AUN 和 Codex 两个包分别完成打包预检、隔离实际安装、入口和清单核对，67 个文件哈希一致；`git diff --check` 通过。
 
 候选包为 AUN `1.0.78-test.20261123.7`、Codex 通道 `1.0.0-test.20261123.5`。包完整性分别为 `sha512-LQHZKO44xggvYkxBHfCHLtvlRwpRiGH5cUhOiK28xYQZxaHQa+VQG+LqPoBruHvTZ4yGWm3jblzViZ94Q7YP7g==`、`sha512-nP5WVrG3PrpCmFnwse2Mbz0z4QbbQRe2lAIHgJMBNjHnTKJZ+BnLi1PCyJnA3Tm6tOgygks7lhYsD6PY58WkQQ==`。此处仅记录本地候选验证，真机结果另记；没有发布正式 npm。
+
+## `/hs` 与目录排序真机结果
+
+源码提交 `34c6571c7c349be370bef02ea2d8ca0818066d69`。北京时间 20:09 在 `.246` 隔离加载候选 AUN `.7` 与 Codex `.5`，保留在线 `.5` 与 `.3`。使用既有测试 AID 和真实共识 Owner，经 AUN 发送未加密 `/hs`，收到 8 条真实历史；加密 `/resume 2` 与 `/hs 2 <游标>` 各收到 2 条。三次回包均加密、正文与原生历史匹配；4 个真实原生线程目录及 AUN 菜单都按活动时间倒序。未调用模型，原生历史及已加载线程不变；67 个候选包文件哈希匹配。隔离实例和临时计划任务已清理。详见 `2026-11-23-codex-hs-sort-246.json`。
+
+通过后，经宿主升级接口在 `.239` 安装相同测试包：Codex `1.0.0-test.20261123.5`、AUN `1.0.78-test.20261123.7`，两者均 `ready`，67 个实际运行包文件与验收产物一致。再次从实际安装的 Codex 包只读获取 40 个已加载线程，确认目录倒序；升级前后 19 个 Codex 进程 PID 一致，`mab.service` 为 active。详见 `2026-11-23-codex-hs-sort-239.json`。
+
+上述排序验证覆盖插件原生目录与真实 AUN 菜单；没有验证客户端屏幕。当前 ACP-APP 右侧面板仍会丢弃远端活动时间后按本地消息或创建时间重排，切换也没有发送 `/hs`，因此这两项客户端行为仍需其维护方接入，具体位置见本轮设计文档的追加段。本轮没有修改 ACP-APP/EvolCore，没有发布 npm。
