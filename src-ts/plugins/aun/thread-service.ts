@@ -27,6 +27,10 @@ export class AunThreadService {
     return agentPlugin && association !== undefined ? { agentPlugin, association } : undefined;
   }
   private nativeVisible(record: ThreadRecord, context: ThreadContext): boolean {
+    if (record.nativeTask) {
+      const scope = this.nativeScope(context.self);
+      return !!scope && record.nativeTask.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association;
+    }
     if (!record.nativeProjection) return true;
     const scope = this.nativeScope(context.self);
     return !!scope && record.agentPlugin === scope.agentPlugin && record.nativeAssociation === scope.association;
@@ -54,8 +58,8 @@ export class AunThreadService {
     await this.store.transaction(file => {
       for (const session of sessions.values()) {
         if (file.records.some(record => record.self === context.self && record.peer === peer
-          && record.nativeTask?.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association
-          && record.nativeTask.sessionId === session.id)) continue;
+          && [record.nativeTask, ...(record.retired ?? []).map(item => item.nativeTask)].some(task =>
+            task?.agentPlugin === scope.agentPlugin && task.sessionId === session.id))) continue;
         const existing = file.records.find(record => record.self === context.self && record.peer === peer
           && record.nativeProjection && record.agentPlugin === scope.agentPlugin
           && record.nativeAssociation === scope.association && record.agentSessionId === session.id);
@@ -223,7 +227,8 @@ export class AunThreadService {
       if (cli && this.runtime.count(record)) throw new AunThreadError("TOPIC_BUSY", "话题正在处理中，无法删除");
       const previous = structuredClone(record);
       record.retired = [...(record.retired ?? []), { sessionId: record.sessionId, name: record.name,
-        generation: record.generation, ...(record.runtimeThreadId ? { runtimeThreadId: record.runtimeThreadId } : {}), summaries: structuredClone(record.summaries) }];
+        generation: record.generation, ...(record.runtimeThreadId ? { runtimeThreadId: record.runtimeThreadId } : {}), summaries: structuredClone(record.summaries),
+        ...(record.nativeTask ? { nativeTask: structuredClone(record.nativeTask) } : {}) }];
       record.deleted = true; record.generation++; record.runtimeThreadId = `aun-runtime-${randomUUID()}`; record.renamePending = false;
       return { deleted: true as const, previous };
     });

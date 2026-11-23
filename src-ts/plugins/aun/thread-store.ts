@@ -29,6 +29,9 @@ function validate(value: any): value is ThreadFile {
       && (r.renamePending === undefined || typeof r.renamePending === "boolean")
       && (r.retired === undefined || Array.isArray(r.retired) && r.retired.every((entry: any) => object(entry)
         && typeof entry.sessionId === "string" && typeof entry.name === "string" && number(entry.generation)
+        && (entry.nativeTask === undefined || object(entry.nativeTask) && typeof entry.nativeTask.agentPlugin === "string"
+          && typeof entry.nativeTask.association === "string" && ["unstarted", "unknown", "ready"].includes(entry.nativeTask.state)
+          && (entry.nativeTask.sessionId === undefined || typeof entry.nativeTask.sessionId === "string"))
         && (entry.runtimeThreadId === undefined || typeof entry.runtimeThreadId === "string")
         && Array.isArray(entry.summaries) && entry.summaries.every((s: any, i: number) => object(s) && s.rev === i + 1
           && (typeof s.content === "string" || s.content === null) && number(s.updatedAt))))

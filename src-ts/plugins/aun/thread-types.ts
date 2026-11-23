@@ -65,7 +65,7 @@ export interface ThreadRecord {
   nativeAssociation?: string; nativeTitle?: string;
   nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string };
   renamePending?: boolean;
-  retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[] }>;
+  retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[]; nativeTask?: ThreadRecord["nativeTask"] }>;
 }
 export interface ThreadFile {
   schemaVersion: 1; records: ThreadRecord[];
