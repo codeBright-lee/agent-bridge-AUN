@@ -181,7 +181,15 @@ export class ControlServer {
         return this.json(res, 202, { ok: true, message: "后台正在检查更新，有更高版本时升级并重启" });
       }
       if (method === "GET" && url.pathname === "/api/messages") return this.json(res, 200, { messages: this.options.manager.recentMessages() });
-      if (method === "GET" && url.pathname === "/api/sessions") return this.json(res, 200, { sessions: await this.options.manager.sessions.list() });
+      if (method === "GET" && url.pathname === "/api/sessions") {
+        if (!url.searchParams.has("page") && !url.searchParams.has("pageSize")) return this.json(res, 200, { sessions: await this.options.manager.sessions.list() });
+        const page = Number(url.searchParams.get("page") ?? "1");
+        const pageSize = Number(url.searchParams.get("pageSize") ?? "50");
+        if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100) return this.json(res, 400, { error: "页码须为正整数，每页条数须为 1 至 100" });
+        const sessions = await this.options.manager.sessions.list();
+        const start = (page - 1) * pageSize;
+        return this.json(res, 200, { sessions: sessions.slice(start, start + pageSize), page, pageSize, total: sessions.length, hasNext: start + pageSize < sessions.length });
+      }
       if (method === "GET" && url.pathname === "/api/logs") {
         const page = Number(url.searchParams.get("page") ?? "1");
         const pageSize = Number(url.searchParams.get("pageSize") ?? "100");

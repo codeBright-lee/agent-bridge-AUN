@@ -4,6 +4,11 @@
   const pluginsNode = node<HTMLTableSectionElement>("#plugins");
   const messagesNode = node<HTMLTableSectionElement>("#messages");
   const messagesEmpty = node<HTMLParagraphElement>("#messages-empty");
+  const sessionsNode = node<HTMLTableSectionElement>("#sessions");
+  const sessionsEmpty = node<HTMLParagraphElement>("#sessions-empty");
+  const sessionsPageNode = node<HTMLSpanElement>("#sessions-page");
+  const sessionsMoreNode = node<HTMLButtonElement>("#sessions-more");
+  const sessionsScrollNode = node<HTMLDivElement>("#sessions-scroll");
   const logsNode = node<HTMLTableSectionElement>("#logs");
   const logsEmpty = node<HTMLParagraphElement>("#logs-empty");
   const logsPageNode = node<HTMLSpanElement>("#logs-page");
@@ -46,6 +51,12 @@
   let logLoaded = false;
   let logLoading = false;
   let logResetRequested = false;
+  let sessionPage = 1;
+  let sessionHasNext = false;
+  let sessionLoaded = false;
+  let sessionLoading = false;
+  let sessionResetRequested = false;
+  let sessionRetry: { page: number; append: boolean } | undefined;
   let logFilters = { level: "all", source: "", since: "", until: "", query: "" };
   let loading = false;
   const installingPackages = new Set<string>();
@@ -120,8 +131,8 @@
     loading = true;
     try {
       error("");
-      const [health, plugins, messages, versions, policy, sessions, trust] = await Promise.all([
-        request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/sessions"), request("/api/plugin-trust"),
+      const [health, plugins, messages, versions, policy, trust] = await Promise.all([
+        request("/api/health"), request("/api/plugins"), request("/api/messages"), request("/api/versions"), request("/api/update-policy"), request("/api/plugin-trust"),
       ]);
       policyNode.value = policy.mode; policyStatusNode.textContent = `当前：${policyNode.options[policyNode.selectedIndex]?.text ?? policy.mode}`;
       renderVersions(versions);
@@ -133,12 +144,6 @@
       renderPlugins(installed);
       renderChannels(installed);
       renderMessages(messages.messages ?? []);
-      const sessionTable = node<HTMLTableSectionElement>("#sessions"); sessionTable.replaceChildren();
-      for (const session of sessions.sessions ?? []) {
-        const row = document.createElement("tr");
-        for (const value of [session.source, session.agentPlugin, session.sessionId, new Date(session.updatedAt).toLocaleString()]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
-        sessionTable.append(row);
-      }
       if (refreshCatalog) void loadCatalog().catch((cause) => { catalogNode.textContent = `远程插件目录暂时不可用：${cause instanceof Error ? cause.message : String(cause)}`; });
     } catch (cause) { error(cause instanceof Error ? cause.message : String(cause)); }
     finally { loading = false; }
@@ -465,6 +470,33 @@
     catch (cause) { logsMoreNode.disabled = !logHasNext; logsMoreNode.textContent = logHasNext ? "加载失败，点击重试" : "加载更多"; throw cause; }
     finally { logLoading = false; if (logResetRequested) { logResetRequested = false; void loadLogs(1).catch(cause => error(String(cause))); } }
   }
+  async function loadSessions(page = 1, append = false): Promise<void> {
+    if (sessionLoading) { if (!append) sessionResetRequested = true; return; }
+    if (append && !sessionHasNext) return;
+    sessionLoading = true; sessionsMoreNode.disabled = true; sessionsMoreNode.textContent = "正在加载…";
+    try {
+      const data = await request(`/api/sessions?page=${page}&pageSize=50`);
+      if (sessionResetRequested) return;
+      if (!Array.isArray(data.sessions) || data.sessions.length > 50 || data.page !== page || data.pageSize !== 50 || typeof data.hasNext !== "boolean") throw new Error("后台暂不支持会话分页，请先升级后台");
+      if (!append) { sessionsNode.replaceChildren(); sessionsScrollNode.scrollTop = 0; }
+      for (const session of data.sessions) {
+        const row = document.createElement("tr");
+        for (const value of [session.source, session.agentPlugin, session.sessionId, new Date(session.updatedAt).toLocaleString()]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+        sessionsNode.append(row);
+      }
+      sessionPage = data.page; sessionHasNext = data.hasNext; sessionLoaded = true; sessionRetry = undefined;
+      sessionsEmpty.hidden = sessionsNode.children.length > 0;
+      sessionsPageNode.textContent = `第 ${sessionPage} 页 · 已加载 ${sessionsNode.children.length} 条 · 共 ${data.total} 条`;
+      sessionsMoreNode.disabled = !sessionHasNext; sessionsMoreNode.textContent = sessionHasNext ? "加载更多" : "没有更多会话";
+    } catch (cause) {
+      sessionRetry = { page, append };
+      sessionsMoreNode.disabled = false; sessionsMoreNode.textContent = "加载失败，点击重试";
+      sessionsPageNode.textContent = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      sessionLoading = false;
+      if (sessionResetRequested) { sessionResetRequested = false; void loadSessions(); }
+    }
+  }
   const views = [["channels-tab", "channels-panel"], ["settings-tab", "settings-panel"], ["information-tab", "information-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]];
   for (const [tabId] of views) {
     node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
@@ -474,12 +506,18 @@
         node<HTMLDivElement>(`#${otherPanel}`).hidden = !selected;
       }
       if (tabId === "logs-tab" && !logLoaded) void loadLogs(1).catch((cause) => error(String(cause)));
+      if (tabId === "information-tab" && !sessionLoaded && !sessionLoading) void loadSessions();
     };
   }
   node<HTMLButtonElement>("#logs-refresh").onclick = () => void loadLogs(1).catch((cause) => error(String(cause)));
   node<HTMLButtonElement>("#logs-search").onclick = () => void loadLogs(1).catch((cause) => error(String(cause)));
   for (const filter of [logsLevelNode, logsSourceNode, logsSinceNode, logsUntilNode]) filter.onchange = () => void loadLogs(1).catch((cause) => error(String(cause)));
   for (const filter of [logsSourceNode, logsQueryNode]) filter.onkeydown = event => { if (event.key === "Enter") void loadLogs(1).catch((cause) => error(String(cause))); };
+  node<HTMLButtonElement>("#sessions-refresh").onclick = () => void loadSessions();
+  sessionsMoreNode.onclick = () => void loadSessions(sessionRetry?.page ?? (sessionLoaded ? sessionPage + 1 : 1), sessionRetry?.append ?? sessionLoaded);
+  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(entries => {
+    if (!node<HTMLDivElement>("#information-panel").hidden && sessionLoaded && !sessionRetry && entries.some(entry => entry.isIntersecting)) void loadSessions(sessionPage + 1, true);
+  }, { root: sessionsScrollNode }).observe(sessionsMoreNode);
   logsMoreNode.onclick = () => void loadLogs(logPage + 1, true).catch((cause) => error(String(cause)));
   if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) void loadLogs(logPage + 1, true).catch((cause) => error(String(cause)));

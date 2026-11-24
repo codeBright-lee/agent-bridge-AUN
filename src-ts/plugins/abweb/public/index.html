@@ -27,7 +27,15 @@
     </div>
     <div id="information-panel" role="tabpanel" aria-labelledby="information-tab" hidden>
       <section><h2 id="versions-title">版本概览</h2><p class="muted">按最新更新时间倒序排列，未知时间的组件排在末尾。</p><div class="table-scroll"><table class="versions-table" aria-labelledby="versions-title"><thead><tr><th scope="col">组件（npm 包）</th><th scope="col">当前版本</th><th scope="col">最新版本</th><th scope="col">最新更新时间</th><th scope="col">状态</th><th scope="col">备注</th></tr></thead><tbody id="versions" aria-live="polite"></tbody></table></div></section>
-      <section><h2>通道会话</h2><div class="table-scroll"><table><thead><tr><th>来源</th><th>Agent</th><th>会话 ID</th><th>最近活跃时间</th></tr></thead><tbody id="sessions"></tbody></table></div></section>
+      <section>
+        <div class="section-heading"><h2>通道会话</h2><button id="sessions-refresh" type="button">刷新会话</button></div>
+        <p class="muted">按最近活跃时间倒序，每次加载 50 条；滚动到底部加载下一页。</p>
+        <div id="sessions-scroll" class="table-scroll sessions-scroll">
+          <table class="sessions-table"><thead><tr><th scope="col">来源</th><th scope="col">Agent</th><th scope="col">会话 ID</th><th scope="col">最近活跃时间</th></tr></thead><tbody id="sessions"></tbody></table>
+          <p id="sessions-empty" class="muted" hidden>暂无通道会话</p>
+          <div class="section-heading sessions-pagination"><span id="sessions-page" class="muted" role="status">尚未加载</span><button id="sessions-more" type="button" disabled>加载更多</button></div>
+        </div>
+      </section>
     </div>
     <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab" hidden><section><div class="section-heading"><h2>最近通信</h2></div><div class="table-scroll"><table><thead><tr><th scope="col">时间</th><th scope="col">插件</th><th scope="col">接收 AID</th><th scope="col">来源 Peer</th><th scope="col">方向</th><th scope="col">消息</th><th scope="col">错误</th></tr></thead><tbody id="messages"></tbody></table></div><p id="messages-empty" class="muted" hidden>暂无通信记录</p></section></div>
     <div id="logs-panel" role="tabpanel" aria-labelledby="logs-tab" hidden><section><div class="section-heading"><h2>运行日志</h2><button id="logs-refresh" type="button">刷新日志</button></div><div class="log-filters"><label for="logs-level">级别</label><select id="logs-level"><option value="all">全部级别</option><option value="warn">Warn 及以上</option><option value="error">仅 Error</option></select><label for="logs-source">来源</label><input id="logs-source" type="search" list="logs-sources" placeholder="全部来源或输入来源名称"><datalist id="logs-sources"></datalist><label for="logs-since">开始时间</label><input id="logs-since" type="datetime-local"><label for="logs-until">结束时间</label><input id="logs-until" type="datetime-local"><label for="logs-query">内容</label><input id="logs-query" type="search" placeholder="搜索消息或详细字段"><button id="logs-search" type="button">筛选</button></div><div class="table-scroll"><table class="logs-table"><thead><tr><th>时间</th><th>级别</th><th>来源</th><th>消息</th><th>详细字段</th></tr></thead><tbody id="logs"></tbody></table></div><p id="logs-empty" class="muted" hidden>暂无运行日志</p><div class="section-heading"><span id="logs-page" class="muted">第 1 页</span><button id="logs-more" type="button">加载更多</button></div></section></div>
