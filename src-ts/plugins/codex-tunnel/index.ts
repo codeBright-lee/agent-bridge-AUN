@@ -12,7 +12,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261124.3", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261124.4", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -115,6 +115,27 @@ export class CodexTunnelPlugin implements Plugin {
         return { sessionId: params.sessionId, text: await this.controlThread(params.sessionId, action, params.force === true, invocation.signal) };
       },
     }))];
+    this.abilities = [...this.abilities, {
+      definition: { ...template, path: "agent/session/goal", name: "管理 Codex 原生目标",
+        summary: "在指定原生线程查看、设置、修改、暂停、恢复或清除目标；必须由用户明确授权，不执行普通模型文本。",
+        params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 },
+          action: { type: "string", enum: ["get", "set", "edit", "pause", "resume", "clear"] }, objective: { type: "string", minLength: 1, maxLength: 4000 } },
+          required: ["sessionId", "action"], additionalProperties: false },
+        result_schema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" } }, required: ["sessionId", "text"], additionalProperties: false },
+        effects: ["state.read", "state.write"] },
+      handler: async (value, invocation) => {
+        invocation.signal.throwIfAborted();
+        const params = value as { sessionId: string; action: string; objective?: string };
+        if (!params || typeof params !== "object" || Array.isArray(params) || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512
+          || /[\u0000-\u001f\u007f]/.test(params.sessionId) || Object.keys(params).some(key => !["sessionId", "action", "objective"].includes(key))
+          || !["get", "set", "edit", "pause", "resume", "clear"].includes(params.action)) throw new Error("Codex 目标控制参数无效");
+        if (["set", "edit"].includes(params.action)) {
+          if (typeof params.objective !== "string" || !params.objective.trim() || params.objective.length > 4000) throw new Error("Codex 目标必须为 1 至 4000 字符");
+        } else if (params.objective !== undefined) throw new Error("Codex 目标控制参数无效：该操作不接受目标正文");
+        if (!invocation.callerAid) throw new Error("Codex 目标控制缺少已认证用户授权");
+        return { sessionId: params.sessionId, text: await this.goalThread(params, invocation.signal) };
+      },
+    }];
   }
 
   async activate(context: PluginContext): Promise<void> {
@@ -145,6 +166,7 @@ export class CodexTunnelPlugin implements Plugin {
     if (!client?.connected() || !context) throw new Error(this.failure ?? "Codex app-server 未连接，请检查原 CMD 进程并重载插件");
     if (request.attachments?.length) throw new Error("Codex 进程通道暂不支持附件输入");
     const task = request.task?.trim(); if (!task) throw new Error("Codex 消息内容不能为空");
+    if (/^\/goal(?:\s|$)/i.test(task)) throw new Error("请由已确认 Owner 在当前 AUN 话题发送 /goal；目标命令不能作为模型输入执行");
     let busyThreadId: string | undefined;
     try {
       const key = request.sessionId?.trim() || randomUUID();
@@ -215,6 +237,54 @@ export class CodexTunnelPlugin implements Plugin {
     }
     return threads;
   }
+  private async goalThread(params: { sessionId: string; action: string; objective?: string }, signal: AbortSignal): Promise<string> {
+    const client = this.client, context = this.context, threadId = params.sessionId;
+    if (!client?.connected() || !context) throw new Error("Codex app-server 未连接");
+    const binding = this.bindings.find(item => item.threadId === threadId);
+    if (binding && (binding.identity !== client.getIdentity() || binding.socketPath !== socketPath(context.config))) throw new Error("Codex 原进程或 socket 已变化，拒绝控制旧目标");
+    chooseLoadedThread(await client.loadedThreads(), threadId);
+    signal.throwIfAborted();
+    if (this.exitingThreads.has(threadId)) throw new Error("当前 Codex 话题正在退出，请稍后操作目标");
+    const request = async (method: string, values: Record<string, unknown>) => {
+      signal.throwIfAborted();
+      try { const result = await client.request(method, { threadId, ...values }); signal.throwIfAborted(); return result; }
+      catch (error) {
+        if (error instanceof CodexAppServerError && error.code === "CODEX_RPC_-32601") throw new Error("当前版本不支持 Codex 原生目标接口，请升级 Codex；命令未转交模型");
+        throw error;
+      }
+    };
+    if (params.action === "clear") {
+      const result = await request("thread/goal/clear", { origin: "user" });
+      if (typeof result?.cleared !== "boolean") throw new Error("Codex 目标清除结果无效，状态未知；不会自动重发");
+      return `Codex 会话：${threadId}\n${result.cleared ? "已清除原生目标" : "当前未设置原生目标"}`;
+    }
+    const validate = (goal: any) => {
+      if (!goal || goal.threadId !== threadId) throw new Error("Codex 目标返回的线程身份不符");
+      if (typeof goal.objective !== "string" || !goal.objective.trim() || goal.objective.length > 4000
+        || !["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"].includes(goal.status)
+        || !Number.isSafeInteger(goal.tokensUsed) || goal.tokensUsed < 0 || !Number.isFinite(goal.timeUsedSeconds) || goal.timeUsedSeconds < 0
+        || goal.tokenBudget !== null && (!Number.isSafeInteger(goal.tokenBudget) || goal.tokenBudget < 0)) throw new Error("Codex 原生目标状态或用量无效");
+      return goal;
+    };
+    let goal;
+    if (["get", "pause", "resume"].includes(params.action)) {
+      const result = await request("thread/goal/get", {});
+      if (result?.goal === null) {
+        if (params.action !== "get") throw new Error("当前未设置原生目标，请先发送 /goal <目标正文>");
+        return `Codex 会话：${threadId}\n当前未设置原生目标。用法：/goal <目标正文>`;
+      }
+      goal = validate(result?.goal);
+    }
+    if (params.action !== "get") {
+      // 暂停和恢复只改状态；重发 objective 会重置 Codex 自己保存的累计用量。
+      const values = ["set", "edit"].includes(params.action) ? { objective: params.objective!, status: "active" }
+        : { status: params.action === "pause" ? "paused" : "active" };
+      goal = validate((await request("thread/goal/set", { origin: "user", ...values }))?.goal);
+    }
+    const state = ({ active: "进行中", paused: "已暂停", blocked: "受阻", usageLimited: "达到用量限制", budgetLimited: "达到预算限制", complete: "已完成" } as Record<string, string>)[goal.status];
+    return `Codex 会话：${threadId}\n原生目标：${goal.objective}\n目标状态：${state}\n已用 Token：${goal.tokensUsed}${goal.tokenBudget === null ? "" : ` / ${goal.tokenBudget}`}\n累计用时：${goal.timeUsedSeconds} 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。`;
+  }
+
   private async controlThread(threadId: string, action: "status" | "exit", force: boolean, signal?: AbortSignal): Promise<string> {
     signal?.throwIfAborted();
     const client = this.client, context = this.context;

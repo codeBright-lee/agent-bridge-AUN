@@ -80,7 +80,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78-test.20261124.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.78-test.20261124.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3205,20 +3205,32 @@ export class AunPlugin implements Plugin {
 
   private async onCodexCommand(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<boolean> {
     const text = message.text.trim();
-    if (agentPlugin !== "codex-tunnel" || !/^\/(?:hs|history|resume|status|exit)(?:\s|$)/i.test(text)) return false;
+    if (agentPlugin !== "codex-tunnel" || !/^\/(?:hs|history|resume|status|exit|goal)(?:\s|$)/i.test(text)) return false;
     const control = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(text);
     const isControl = /^\/(?:status|exit)(?:\s|$)/i.test(text);
-    const label = isControl ? "会话控制" : "历史读取";
+    const isGoal = /^\/goal(?:\s|$)/i.test(text);
+    const label = isGoal ? "目标控制" : isControl ? "会话控制" : "历史读取";
     // 普通聊天的加密开关不影响命令接收，仍以 SDK 信封、共识 Owner 和当前话题验证身份，正文只加密回传。
     if (!this.directThreadRoute(raw, aid, message.peerId)) return true;
     const context = this.context, threads = this.threads, nativeTopics = this.nativeTopics;
     if (!context || !threads || !nativeTopics) return true;
     let lease: import("./thread-runtime").ThreadLease | undefined;
     let guard: (() => Promise<void>) | undefined;
-    let stage = "检查历史命令";
+    let stage = "检查 Codex 命令";
     try {
       if (message.attachments?.length || message.attachmentError) throw new AunThreadError("INVALID_ARGS", "Codex 命令只接收文字，不接受附件");
-      const args = isControl ? [] : /^\/(?:hs|history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
+      const args = isControl || isGoal ? [] : /^\/(?:hs|history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
+      let goalAction: "get" | "set" | "edit" | "pause" | "resume" | "clear" = "get", objective: string | undefined;
+      if (isGoal) {
+        const input = text.slice(5).trim(), verb = /^(edit|pause|resume|clear)(?:\s|$)/i.exec(input);
+        if (verb) {
+          goalAction = verb[1].toLowerCase() as "edit" | "pause" | "resume" | "clear";
+          const rest = input.slice(verb[1].length).trim();
+          if (goalAction === "edit" && rest) objective = rest;
+          else if (goalAction === "edit" || rest) throw new AunThreadError("INVALID_ARGS", "用法：/goal [目标正文]、/goal edit <新目标>、/goal pause、/goal resume、/goal clear");
+        } else if (input) { goalAction = "set"; objective = input; }
+        if (objective && objective.length > 4000) throw new AunThreadError("INVALID_ARGS", "Codex 目标最多 4000 字符");
+      }
       const limit = args?.[1] === undefined ? 20 : Number(args[1]);
       if (isControl && (!control || control[1].toLowerCase() === "status" && control[2])) throw new AunThreadError("INVALID_ARGS", "用法：/status、/exit 或 /exit force；只操作当前话题");
       if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/hs [1–100] [更早页游标]；/history、/resume 为同义命令");
@@ -3227,7 +3239,7 @@ export class AunPlugin implements Plugin {
       const topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
       const sessionId = topic?.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic?.nativeProjection ? topic.agentSessionId : undefined;
       const association = this.bindingTimes[aid] ?? "";
-      if (!topic || !sessionId || !isTopicId(topic.threadId)) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再读取历史");
+      if (!topic || !sessionId || !isTopicId(topic.threadId)) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
       const mapping = (record: ThreadRecord) => JSON.stringify([record.nativeTask, record.nativeProjection, record.agentPlugin, record.agentSessionId, record.nativeAssociation]);
       const source = mapping(topic);
       const validSource = topic.nativeTask ? topic.nativeTask.agentPlugin === agentPlugin && topic.nativeTask.association === association
@@ -3239,20 +3251,21 @@ export class AunPlugin implements Plugin {
         signal.throwIfAborted();
         if (this.context !== context || this.threads !== threads || this.nativeTopics !== nativeTopics || !this.acceptingMessages
           || this.bindings[aid] !== agentPlugin || (this.bindingTimes[aid] ?? "") !== association || context.pluginStatus(agentPlugin) !== "ready") {
-          throw new AunThreadError("NOT_ALLOWED", "Codex 历史读取期间通道状态或关联已变化");
+          throw new AunThreadError("NOT_ALLOWED", "Codex 命令执行期间通道状态或关联已变化");
         }
       };
       guard = async () => {
         startGuard();
-        if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 历史读取期间 Owner 已变化");
+        if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 命令执行期间 Owner 已变化");
         const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId && !r.deleted);
         if (!current || current.sessionId !== topic.sessionId || current.generation !== topic.generation || mapping(current) !== source) throw new AunThreadError("INVALID_STATE", "Codex 历史话题已删除或原生线程映射已变化");
         startGuard();
       };
-      if (isControl) {
-        stage = "Codex 会话状态及退出";
+      if (isControl || isGoal) {
+        stage = isGoal ? "Codex 原生目标接口" : "Codex 会话状态及退出";
         const result = await nativeTopics.codexControl({ agentPlugin, providerAid: aid, callerAid: message.peerId, association }, sessionId,
-          control![1].toLowerCase() as "status" | "exit", Boolean(control![2]), signal, guard, startGuard);
+          isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
+            : control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
         await guard();
         await this.sendText(aid, message.peerId, result, topic.threadId, true, "markdown", topic, guard);
         return true;

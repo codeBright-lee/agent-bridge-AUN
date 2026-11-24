@@ -33,6 +33,66 @@ import * as terminal from "../src-ts/plugins/codex-tunnel/terminal";
 import * as terminalProcess from "../src-ts/plugins/codex-tunnel/terminal-process";
 import type { PluginContext } from "../src-ts/plugin";
 
+test("目标控制使用精确原生线程和用户来源，暂停恢复保留用量，不进入模型", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-goal-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls: Array<{ method: string; params: any }> = [];
+  let goal: any = null, failure: Error | undefined, mismatch = false;
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "exact-thread", status: { type: "active" } }]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async () => { throw new Error("目标命令不得进入模型"); });
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+    calls.push({ method, params });
+    if (failure) throw failure;
+    assert.equal(params.threadId, "exact-thread");
+    if (method === "thread/goal/get") return { goal };
+    assert.equal(params.origin, "user");
+    if (method === "thread/goal/clear") { const cleared = goal !== null; goal = null; return { cleared }; }
+    assert.equal(method, "thread/goal/set");
+    goal = { threadId: "exact-thread", objective: "原目标", status: "active", tokenBudget: null, tokensUsed: 91, timeUsedSeconds: 2, createdAt: 1, updatedAt: 2, ...goal,
+      ...(params.objective === undefined ? {} : { objective: params.objective, tokensUsed: 0 }), ...(params.status ? { status: params.status } : {}) };
+    return { goal: { ...goal, ...(mismatch ? { threadId: "other-thread" } : {}) } };
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const ability = plugin.abilities.find(item => item.definition.path === "agent/session/goal");
+  assert.ok(ability, "必须声明目标控制能力");
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/session/goal", signal: new AbortController().signal };
+  const invoke = (action: string, objective?: string) => ability.handler({ sessionId: "exact-thread", action, ...(objective === undefined ? {} : { objective }) }, invocation) as Promise<any>;
+  assert.match((await invoke("get")).text, /未设置/);
+  assert.match((await invoke("set", "完成迁移")).text, /完成迁移/);
+  assert.deepEqual(calls.at(-1), { method: "thread/goal/set", params: { threadId: "exact-thread", origin: "user", objective: "完成迁移", status: "active" } });
+  goal.tokensUsed = 91;
+  assert.match((await invoke("pause")).text, /已暂停/);
+  assert.deepEqual(calls.at(-1)?.params, { threadId: "exact-thread", origin: "user", status: "paused" });
+  assert.equal(goal.tokensUsed, 91);
+  assert.match((await invoke("resume")).text, /进行中/);
+  assert.equal(goal.tokensUsed, 91);
+  assert.match((await invoke("edit", "新目标")).text, /新目标/);
+  assert.equal(goal.tokensUsed, 0);
+  assert.match((await invoke("clear")).text, /已清除/);
+  assert.match((await invoke("clear")).text, /未设置/);
+  await assert.rejects(invoke("resume"), /未设置/);
+  const before = calls.length;
+  await assert.rejects(invoke("shell"), /参数/);
+  await assert.rejects(invoke("set", "x".repeat(4001)), /4000/);
+  await assert.rejects(invoke("pause", "不应重置"), /参数/);
+  assert.equal(calls.length, before);
+  failure = new CodexAppServerError("CODEX_RPC_-32601", "Method not found");
+  await assert.rejects(invoke("get"), /升级 Codex/);
+  failure = new CodexAppServerError("CODEX_RPC_TIMEOUT", "目标写入状态未知，不会自动重发");
+  const start = calls.length;
+  await assert.rejects(invoke("set", "不重试"), /状态未知/);
+  assert.equal(calls.length - start, 1);
+  failure = undefined; mismatch = true;
+  await assert.rejects(invoke("set", "身份核验"), /身份/);
+  await assert.rejects(plugin.handle({ task: "/goal 不能伪装用户指令", newSession: true }), /Owner/);
+});
+
 test("Codex 状态显示任务和终端内存，退出不归档且保留历史目录和读取", async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-status-exit-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

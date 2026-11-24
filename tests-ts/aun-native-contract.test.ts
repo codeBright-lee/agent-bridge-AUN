@@ -10,7 +10,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
-const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit"];
+const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit", "agent/session/goal"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
   auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"],
@@ -73,7 +73,8 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     abilityCalls.push({ path, params, callerAid: invocation.callerAid });
     await options.beforeAbilityStart?.(path);
     invocation.beforeStart?.();
-    if (path === "agent/session/status" || path === "agent/session/exit") return { sessionId: params.sessionId, text: path.endsWith("exit") ? "已退出当前话题，历史保留" : "任务运行中；有终端" };
+    if (path === "agent/session/status" || path === "agent/session/exit" || path === "agent/session/goal") return { sessionId: params.sessionId,
+      text: path.endsWith("goal") ? `目标操作：${params.action}` : path.endsWith("exit") ? "已退出当前话题，历史保留" : "任务运行中；有终端" };
     if (path === "agent/task/recent") return { scope: "sidebar", sessions, complete: true, missingReasons: [], readAt: new Date().toISOString() };
     if (path === "agent/task/new") {
       selected = `native-new-${abilityCalls.filter(call => call.path === path).length}`;
@@ -241,6 +242,8 @@ test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owne
     } finally { clearTimeout(timer); }
     assert.deepEqual(f.abilityCalls.at(-1)?.params, { sessionId: "native-a" });
     assert.equal(f.abilityCalls.at(-1)?.path, "agent/session/status");
+    await f.raw({ type: "text", text: "/goal pause", thread_id: topic });
+    assert.deepEqual(f.abilityCalls.at(-1), { path: "agent/session/goal", params: { sessionId: "native-a", action: "pause" }, callerAid: owner });
     const before = f.abilityCalls.length;
     await f.raw({ type: "text", text: "/exit force", thread_id: topic }, { from: other });
     assert.equal(f.abilityCalls.length, before, "非 Owner 不能关闭终端");
@@ -249,6 +252,68 @@ test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owne
     assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes("历史保留")));
     assert.deepEqual(f.ingressCalls, []);
   } finally { release.resolve(); await work; await f.close(); }
+});
+
+test("Codex /goal 透传到当前原生线程，支持查看、设置、修改、暂停、恢复和清除", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0].value;
+    f.abilityCalls.length = 0;
+    for (const [text, expected] of [
+      ["/goal", { sessionId: "native-a", action: "get" }],
+      ["/goal 完成迁移", { sessionId: "native-a", action: "set", objective: "完成迁移" }],
+      ["/goal edit 保持测试通过", { sessionId: "native-a", action: "edit", objective: "保持测试通过" }],
+      ["/goal pause", { sessionId: "native-a", action: "pause" }],
+      ["/goal resume", { sessionId: "native-a", action: "resume" }],
+      ["/goal clear", { sessionId: "native-a", action: "clear" }],
+    ] as const) {
+      await f.raw({ type: "text", text, thread_id: topic }, { encrypted: false });
+      assert.deepEqual(f.abilityCalls.at(-1), { path: "agent/session/goal", params: expected, callerAid: owner });
+    }
+    assert.equal(f.abilityCalls.length, 6);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.filter(item => item.payload?.thread_id === topic).every(item => item.encrypt === true));
+    assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text?.includes("目标操作：pause")));
+  } finally { await f.close(); }
+});
+
+test("Codex /goal 拒绝非 Owner、缺失话题、附件和超长目标，不交给模型", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/goal 不能执行", thread_id: topic }, { from: other });
+    await f.raw({ type: "text", text: "/goal 不能执行" });
+    await f.raw({ type: "text", text: "/goal 不能执行", thread_id: topic, attachments: [{ filename: "a.txt" }] });
+    await f.raw({ type: "text", text: `/goal ${"x".repeat(4001)}`, thread_id: topic });
+    await f.raw({ type: "text", text: "/goal pause 其它参数", thread_id: topic });
+    await f.raw({ type: "text", text: "/goal edit", thread_id: topic });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("4000")));
+  } finally { await f.close(); }
+});
+
+test("Codex 目标调用前绑定变化时不执行，失败返回具体阶段和原因", async () => {
+  let changed!: () => Promise<void>;
+  const f = await fixture({ pluginId: "codex-tunnel", beforeAbilityStart: async path => { if (path === "agent/session/goal") await changed(); } });
+  changed = async () => { (f.plugin as any).bindingTimes[self] = "binding-v2"; };
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/goal pause", thread_id: topic });
+    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/session/goal"]);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(!f.sent.some(item => item.payload?.text?.includes("目标操作")));
+  } finally { await f.close(); }
+  const failure = await fixture({ pluginId: "codex-tunnel", beforeAbilityStart: async path => {
+    if (path === "agent/session/goal") throw new Error("CODEX_RPC_TIMEOUT：请求 thread/goal/set 超时；状态未知，不会自动重发");
+  } });
+  try {
+    const topic = (await failure.options(await failure.token())).data[0].value;
+    await failure.raw({ type: "text", text: "/goal pause", thread_id: topic });
+    assert.ok(failure.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes("Codex 原生目标接口") && item.payload.text.includes("CODEX_RPC_TIMEOUT")));
+  } finally { await failure.close(); }
 });
 
 test("Codex 历史命令只读当前话题，默认最近 20 条且 resume 可读取更早页", async () => {
@@ -363,7 +428,7 @@ test("Codex 历史为空或读取失败时给出具体原因，分片前再次�
   } finally { await failure.close(); }
   let changed!: () => Promise<void>;
   const invalidated = await fixture({ pluginId: "codex-tunnel", beforeAbilityStart: async path => { if (path === "agent/task/read") await changed(); } });
-  changed = () => invalidated.changeBinding();
+  changed = async () => { (invalidated.plugin as any).bindingTimes[self] = "binding-v2"; };
   try {
     const directory = await invalidated.options(await invalidated.token()), topic = directory.data[0].value;
     await invalidated.raw({ type: "text", text: "/history", thread_id: topic });

@@ -24,11 +24,11 @@
 ## 执行清单
 
 - [x] 在 `tests-ts/aun-native-contract.test.ts` 增加路由和拒绝测试，确认新增测试失败，原有测试通过。
-- [ ] 在 `tests-ts/codex-tunnel-routing.test.ts` 增加原生 RPC、线程身份、用量保留及旧版本错误测试。
-- [ ] 在 `src-ts/plugins/aun/index.ts` 识别 `/goal` 并复用现有权限检查；在 `native-topics.ts` 复用非串行控制入口，暂停不等待聊天任务。
-- [ ] 在 `src-ts/plugins/codex-tunnel/index.ts` 增加受限 `agent/session/goal`，仅调用三个目标 RPC；验证返回线程及状态。普通模型处理入口明确拒绝目标控制命令。
-- [ ] 运行 `npm run build` 和两个专项测试文件；补充长任务暂停与绑定变化测试。
-- [ ] 同步两包 test 版本和 README，运行完整 `npm test`、`npm run build:packages`、打包预检、隔离安装加载及 `git diff --check`，提交本轮相关文件。
+- [x] 在 `tests-ts/codex-tunnel-routing.test.ts` 增加原生 RPC、线程身份、用量保留及旧版本错误测试。
+- [x] 在 `src-ts/plugins/aun/index.ts` 识别 `/goal` 并复用现有权限检查；在 `native-topics.ts` 复用非串行控制入口，暂停不等待聊天任务。
+- [x] 在 `src-ts/plugins/codex-tunnel/index.ts` 增加受限 `agent/session/goal`，仅调用三个目标 RPC；验证返回线程及状态。普通模型处理入口明确拒绝目标控制命令。
+- [x] 运行 `npm run build` 和两个专项测试文件；补充长任务暂停与绑定变化测试。
+- [x] 同步两包 test 版本和 README，运行完整 `npm test`、`npm run build:packages`、打包预检、隔离安装加载及 `git diff --check`，提交本轮相关文件。
 - [ ] 从已提交源码构建并在 `.246` 用真实认证 Peer 完成命令及原生状态闭环，保留用户已有终端；成功后才部署 `.239`，检查 mab 和插件健康。
 - [ ] 保存真实验收结果并提交；没有通过的步骤如实标明，不正式发布 npm。
 

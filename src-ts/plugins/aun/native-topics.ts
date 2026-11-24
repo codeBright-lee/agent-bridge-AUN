@@ -172,16 +172,19 @@ export class AunNativeTopics {
     });
   }
 
-  /** Owner 当前话题的状态及退出不能排在该话题的长任务之后。 */
-  async codexControl(ctx: NativeTopicsContext, sessionId: string, action: "status" | "exit", force: boolean,
+  /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */
+  async codexControl(ctx: NativeTopicsContext, sessionId: string,
+    command: { action: "status" } | { action: "exit"; force: boolean } | { action: "goal"; goalAction: "get" | "set" | "edit" | "pause" | "resume" | "clear"; objective?: string },
     signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<string> {
     const snapshot = this.snapshot(ctx);
     if (snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("Codex 会话控制上下文无效");
-    const path = action === "exit" ? "agent/session/exit" : "agent/session/status";
+    const path = `agent/session/${command.action}`;
     await this.guarded(ctx, snapshot, signal, guard);
     const abilities = await this.require(snapshot, ctx, signal, [path]);
     await this.guarded(ctx, snapshot, signal, guard);
-    const result = await this.invoke(ctx, snapshot, signal, path, { sessionId, ...(action === "exit" ? { force } : {}) }, abilities, undefined, undefined, startGuard);
+    const params = { sessionId, ...(command.action === "exit" ? { force: command.force } : command.action === "goal"
+      ? { action: command.goalAction, ...(command.objective === undefined ? {} : { objective: command.objective }) } : {}) };
+    const result = await this.invoke(ctx, snapshot, signal, path, params, abilities, undefined, undefined, startGuard);
     await this.guarded(ctx, snapshot, signal, guard);
     if (!record(result) || !exactKeys(result, ["sessionId", "text"]) || result.sessionId !== sessionId || !validText(result.text, 60_000)) throw new Error("Codex 会话控制返回的线程或正文无效");
     return result.text as string;

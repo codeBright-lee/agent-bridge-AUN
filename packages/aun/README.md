@@ -149,3 +149,5 @@ Owner 在对应 Provider 的 AUN 私聊中发送：
 个人助理可以在消息 query 中请求 `attachmentOutput: true`，读取原已认证完成 Ability 结果中的 Provider 附件。返回字节只用于当前通道交付，不写入消息账本；复用大小、类型和 SHA-256 校验，不接受调用者提供的任意文件路径。
 
 Codex 话题支持已确认 Owner 在关闭聊天加密后新建和续聊，回复仍加密发送。新话题沿用 Codex 插件配置的默认 `cwd`，未配置时由 Codex 决定；不会沿用其它话题最后一次 `/cd`，也不会自动创建文件夹。新建回执显示完整初始目录；每个话题可用 `/cd` 查询或单独切换当前目录。
+
+关联 Codex 进程通道时，已确认 Owner 可在当前原生话题使用 `/goal`、`/goal <目标正文>`、`/goal edit <新目标>`、`/goal pause`、`/goal resume`、`/goal clear`。命令在聊天 FIFO 前处理并校验话题映射及关联代次，通过 `agent/session/goal` 调用 Codex 原生接口，不交给模型解释；回复始终加密。需同时升级支持目标命令的 Codex Tunnel 插件。
