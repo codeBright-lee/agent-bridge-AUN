@@ -1,0 +1,300 @@
+{
+  "sourceCommit": "580dbd5e98cb1766f8c5eeaecdc87f544ebfbb15",
+  "local": {
+    "specialized": {
+      "tests": 45,
+      "passed": 45,
+      "failed": 0
+    },
+    "full": {
+      "tests": 2478,
+      "passed": 2453,
+      "failed": 0,
+      "skipped": 25,
+      "skipReason": "本机为 Linux，25 项为 Windows 专用测试"
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true
+  },
+  "packages": [
+    {
+      "id": "aun",
+      "version": "1.0.78-test.20261124.3",
+      "filename": "agent-bridge-aun-1.0.78-test.20261124.3.tgz",
+      "integrity": "sha512-Kzdh+rYNn0MWSklVh8geRF0PDckGpXbCzAB6JFZ02XWyUj8R2MYnvxk2gQoG3JYuevnWBtiOr3rifWUvrk1y6A=="
+    },
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.0-test.20261124.4",
+      "filename": "agent-bridge-codex-tunnel-1.0.0-test.20261124.4.tgz",
+      "integrity": "sha512-xIfqNbM5A4+Q0F0iiQv3wykd6LAa9B0ZEoFKjErhqZj7+85L97jkiKH51PZFHDaMfwFCy6o41vlKre/Jgizp0A=="
+    }
+  ],
+  "real246": {
+    "sourceCommit": "580dbd5e98cb1766f8c5eeaecdc87f544ebfbb15",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-24T07:50:51.479Z",
+    "backends": [
+      {
+        "id": "codex-tunnel",
+        "installedVersion": "1.0.0-test.20261124.3",
+        "checks": [
+          {
+            "command": "/goal",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n当前未设置原生目标。用法：/goal <目标正文>",
+            "durationMs": 1342,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": null
+          },
+          {
+            "command": "/goal 协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n原生目标：协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。\n目标状态：进行中\n已用 Token：0\n累计用时：0 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。",
+            "durationMs": 1131,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": {
+              "threadId": "01a20c89-59d6-7c00-a8cb-b0f872af757a",
+              "objective": "协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。",
+              "status": "active",
+              "tokenBudget": null,
+              "tokensUsed": 0,
+              "timeUsedSeconds": 0,
+              "createdAt": 1795506670,
+              "updatedAt": 1795506670
+            }
+          },
+          {
+            "command": "/goal pause",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n原生目标：协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。\n目标状态：已暂停\n已用 Token：0\n累计用时：1 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。",
+            "durationMs": 1118,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": {
+              "threadId": "01a20c89-59d6-7c00-a8cb-b0f872af757a",
+              "objective": "协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。",
+              "status": "paused",
+              "tokenBudget": null,
+              "tokensUsed": 0,
+              "timeUsedSeconds": 1,
+              "createdAt": 1795506670,
+              "updatedAt": 1795506671
+            }
+          },
+          {
+            "command": "/goal resume",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n原生目标：协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。\n目标状态：进行中\n已用 Token：0\n累计用时：1 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。",
+            "durationMs": 1105,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": {
+              "threadId": "01a20c89-59d6-7c00-a8cb-b0f872af757a",
+              "objective": "协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。",
+              "status": "active",
+              "tokenBudget": null,
+              "tokensUsed": 0,
+              "timeUsedSeconds": 1,
+              "createdAt": 1795506670,
+              "updatedAt": 1795506672
+            }
+          },
+          {
+            "command": "/goal edit 协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。（已修改）",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n原生目标：协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。（已修改）\n目标状态：进行中\n已用 Token：0\n累计用时：2 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。",
+            "durationMs": 1040,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": {
+              "threadId": "01a20c89-59d6-7c00-a8cb-b0f872af757a",
+              "objective": "协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。（已修改）",
+              "status": "active",
+              "tokenBudget": null,
+              "tokensUsed": 0,
+              "timeUsedSeconds": 2,
+              "createdAt": 1795506670,
+              "updatedAt": 1795506673
+            }
+          },
+          {
+            "command": "/goal pause",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n原生目标：协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。（已修改）\n目标状态：已暂停\n已用 Token：0\n累计用时：3 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。",
+            "durationMs": 1058,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": {
+              "threadId": "01a20c89-59d6-7c00-a8cb-b0f872af757a",
+              "objective": "协议验收目标 GOAL_OK_fa27a2a2：不调用工具，不读写文件，不联网。等待用户后续消息。（已修改）",
+              "status": "paused",
+              "tokenBudget": null,
+              "tokensUsed": 0,
+              "timeUsedSeconds": 3,
+              "createdAt": 1795506670,
+              "updatedAt": 1795506674
+            }
+          },
+          {
+            "command": "/goal clear",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n已清除原生目标",
+            "durationMs": 1060,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": null
+          },
+          {
+            "command": "/goal",
+            "text": "Codex 会话：01a20c89-59d6-7c00-a8cb-b0f872af757a\n当前未设置原生目标。用法：/goal <目标正文>",
+            "durationMs": 1164,
+            "encrypted": true,
+            "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+            "nativeGoal": null
+          }
+        ],
+        "ok": true,
+        "candidateVersion": "1.0.78-test.20261124.3",
+        "onlyTestTerminalClosed": true,
+        "nativeId": "01a20c89-59d6-7c00-a8cb-b0f872af757a"
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 0,
+    "statusEvents": [
+      {
+        "status": "started",
+        "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+        "taskId": "m-2f2d09a862cc4d3db2a2967351ca7ad9"
+      },
+      {
+        "status": "completed",
+        "threadId": "thread-04e1dfdf-8a02-40c1-80e4-492eee09109b",
+        "taskId": "m-2f2d09a862cc4d3db2a2967351ca7ad9"
+      }
+    ],
+    "candidateEntrySha256": "bbce925c821fae9d3dd350c216fbaede2a34f66e09c0f68fd2aff3ae258337ba",
+    "identityIsolationVerified": true,
+    "peer": "209530905.agentid.cn",
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-24T07:51:35.964Z"
+  },
+  "deployments": [
+    {
+      "sourceCommit": "580dbd5e98cb1766f8c5eeaecdc87f544ebfbb15",
+      "host": "DESKTOP-HANKUMD",
+      "packages": [
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.0-test.20261124.4",
+          "status": "ready",
+          "filesMatched": 17,
+          "integrity": "sha512-xIfqNbM5A4+Q0F0iiQv3wykd6LAa9B0ZEoFKjErhqZj7+85L97jkiKH51PZFHDaMfwFCy6o41vlKre/Jgizp0A=="
+        },
+        {
+          "id": "aun",
+          "version": "1.0.78-test.20261124.3",
+          "status": "ready",
+          "filesMatched": 52,
+          "integrity": "sha512-Kzdh+rYNn0MWSklVh8geRF0PDckGpXbCzAB6JFZ02XWyUj8R2MYnvxk2gQoG3JYuevnWBtiOr3rifWUvrk1y6A=="
+        }
+      ]
+    },
+    {
+      "sourceCommit": "580dbd5e98cb1766f8c5eeaecdc87f544ebfbb15",
+      "host": "molianvm",
+      "packages": [
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.0-test.20261124.4",
+          "status": "ready",
+          "filesMatched": 17,
+          "integrity": "sha512-xIfqNbM5A4+Q0F0iiQv3wykd6LAa9B0ZEoFKjErhqZj7+85L97jkiKH51PZFHDaMfwFCy6o41vlKre/Jgizp0A=="
+        },
+        {
+          "id": "aun",
+          "version": "1.0.78-test.20261124.3",
+          "status": "ready",
+          "filesMatched": 52,
+          "integrity": "sha512-Kzdh+rYNn0MWSklVh8geRF0PDckGpXbCzAB6JFZ02XWyUj8R2MYnvxk2gQoG3JYuevnWBtiOr3rifWUvrk1y6A=="
+        }
+      ]
+    }
+  ],
+  "health": {
+    "246": [
+      {
+        "route": "/api/health",
+        "httpStatus": 200,
+        "status": "ok"
+      },
+      {
+        "route": "/api/plugins/aun/health",
+        "httpStatus": 200,
+        "status": "ready"
+      },
+      {
+        "route": "/api/plugins/codex-tunnel/health",
+        "httpStatus": 200,
+        "status": "ready"
+      }
+    ],
+    "239": [
+      {
+        "route": "/api/health",
+        "httpStatus": 200,
+        "status": "ok"
+      },
+      {
+        "route": "/api/plugins/aun/health",
+        "httpStatus": 200,
+        "status": "ready"
+      },
+      {
+        "route": "/api/plugins/codex-tunnel/health",
+        "httpStatus": 200,
+        "status": "ready"
+      }
+    ]
+  },
+  "mab239": "active",
+  "npmPublished": false,
+  "appUiVerified": false,
+  "firstAttempt": "8 次目标操作通过；空闲退出被原生 CODEX_BUSY 拒绝，改为仅对本轮新建验收线程使用 /exit force 后完整重验通过，未修改插件代码。"
+}

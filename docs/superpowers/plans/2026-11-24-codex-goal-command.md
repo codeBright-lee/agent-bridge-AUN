@@ -29,9 +29,11 @@
 - [x] 在 `src-ts/plugins/codex-tunnel/index.ts` 增加受限 `agent/session/goal`，仅调用三个目标 RPC；验证返回线程及状态。普通模型处理入口明确拒绝目标控制命令。
 - [x] 运行 `npm run build` 和两个专项测试文件；补充长任务暂停与绑定变化测试。
 - [x] 同步两包 test 版本和 README，运行完整 `npm test`、`npm run build:packages`、打包预检、隔离安装加载及 `git diff --check`，提交本轮相关文件。
-- [ ] 从已提交源码构建并在 `.246` 用真实认证 Peer 完成命令及原生状态闭环，保留用户已有终端；成功后才部署 `.239`，检查 mab 和插件健康。
-- [ ] 保存真实验收结果并提交；没有通过的步骤如实标明，不正式发布 npm。
+- [x] 从已提交源码构建并在 `.246` 用真实认证 Peer 完成命令及原生状态闭环，保留用户已有终端；成功后才部署 `.239`，检查 mab 和插件健康。
+- [x] 保存真实验收结果并提交；没有通过的步骤如实标明，不正式发布 npm。
 
 验证命令：`npm run build && node --test dist/tests-ts/aun-native-contract.test.js dist/tests-ts/codex-tunnel-routing.test.js`。完整测试使用独立 `TMPDIR`，避免既有测试依赖宿主临时目录。
 
 官方依据：[app-server 目标接口](https://developers.openai.com/codex/app-server#manage-a-thread-goal)、[CLI 斜杠命令](https://developers.openai.com/codex/cli/slash-commands)；已与本机 Codex 0.169.0 生成协议核对。不修改 ACP-APP 或 EvolCore。
+
+执行完成：代码提交 `580dbd5`；验收及边界见 [真机记录](../../verification/2026-11-24-codex-goal-real.md)。
