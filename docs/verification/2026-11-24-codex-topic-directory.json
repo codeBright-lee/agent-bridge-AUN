@@ -1,0 +1,234 @@
+{
+  "sourceCommit": "77bcee623576e89cf53b1b38faeecfe07c6cdcd3",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-24T09:10:33.463Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "checks": [
+        "真实认证 Owner 加密请求与回复",
+        "AUN 首条 cd 创建精确原生线程",
+        "原生目录 cwd 透传",
+        "两个不同目录的标题前缀与完整路径",
+        "目录变化提升标题版本",
+        "原生映射不重复投影",
+        "隔离 AUN 重载后目录保留"
+      ],
+      "directories": [
+        {
+          "cwd": "C:\\Users\\molian",
+          "title": "【molian】/cd",
+          "version": 1795511447340
+        },
+        {
+          "cwd": "C:\\Users\\molian\\mab-codex-directory-20261124",
+          "title": "【mab-codex-dir…】/cd",
+          "version": 1795511455192
+        }
+      ],
+      "ok": true,
+      "codexVersion": "1.0.0-test.20261124.6",
+      "candidateVersion": "1.0.78-test.20261124.4",
+      "directoryCount": 9,
+      "testDirectoryCount": 1,
+      "directoryChecks": [
+        {
+          "cwd": "C:\\Users\\molian",
+          "label": "【molian】/cd",
+          "expectedPrefix": "【molian】",
+          "labelCodepoints": [
+            "3010",
+            "6d",
+            "6f",
+            "6c",
+            "69",
+            "61",
+            "6e",
+            "3011",
+            "2f",
+            "63",
+            "64"
+          ],
+          "prefixMatches": true
+        },
+        {
+          "cwd": "C:\\Users\\molian\\mab-codex-directory-20261124",
+          "label": "【mab-codex-dir…】/cd",
+          "expectedPrefix": "【mab-codex-dir…】",
+          "labelCodepoints": [
+            "3010",
+            "6d",
+            "61",
+            "62",
+            "2d",
+            "63",
+            "6f",
+            "64",
+            "65",
+            "78",
+            "2d",
+            "64",
+            "69",
+            "72",
+            "2026",
+            "3011",
+            "2f",
+            "63",
+            "64"
+          ],
+          "prefixMatches": true
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "statusEvents": [
+    {
+      "status": "started",
+      "threadId": "thread-50aaf9e9-7438-42af-9fd2-605c15ddfd0f",
+      "taskId": "m-315d3b0300044437b912a52b00d93049"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-50aaf9e9-7438-42af-9fd2-605c15ddfd0f",
+      "taskId": "m-315d3b0300044437b912a52b00d93049"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-50aaf9e9-7438-42af-9fd2-605c15ddfd0f",
+      "taskId": "m-b323413256904898b1c42f42f43d8923"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-50aaf9e9-7438-42af-9fd2-605c15ddfd0f",
+      "taskId": "m-b323413256904898b1c42f42f43d8923"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-50aaf9e9-7438-42af-9fd2-605c15ddfd0f",
+      "taskId": "m-56957bcc0bee4589ac8080a8fe982b16"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-50aaf9e9-7438-42af-9fd2-605c15ddfd0f",
+      "taskId": "m-56957bcc0bee4589ac8080a8fe982b16"
+    }
+  ],
+  "candidateEntrySha256": "286ac239bcb5d93df8d38c9d764093ee67925e0767df999b9acfb75d4e2a54c3",
+  "identityIsolationVerified": true,
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-24T09:11:16.665Z",
+  "sourceCommits": {
+    "aun": "845e03c2348723960e16af0b91b69ced0d58bfec",
+    "codex-tunnel": "77bcee623576e89cf53b1b38faeecfe07c6cdcd3"
+  },
+  "deployments": {
+    "246": {
+      "sourceCommit": "77bcee623576e89cf53b1b38faeecfe07c6cdcd3",
+      "host": "DESKTOP-HANKUMD",
+      "packages": [
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.0-test.20261124.6",
+          "status": "ready",
+          "filesMatched": 17,
+          "integrity": "sha512-GpomgULVDW0HhkP0MpwOOhsZbLH0T3mn07kT5ZRFwWuciMNfATTfAyOoXCIsu9SvBVmjbfkhHcFh6hklAZGkAA=="
+        },
+        {
+          "id": "aun",
+          "version": "1.0.78-test.20261124.4",
+          "status": "ready",
+          "filesMatched": 52,
+          "integrity": "sha512-IcVCEXwEslWlJ53LD1/t+lUWTMtO0C/DUr3u5vJiaWMwZMN5meLEwcy42TZH9xlDZJgwa7xa1j4hgY1gROZQnA=="
+        }
+      ]
+    },
+    "239": {
+      "sourceCommit": "77bcee623576e89cf53b1b38faeecfe07c6cdcd3",
+      "host": "molianvm",
+      "packages": [
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.0-test.20261124.6",
+          "status": "ready",
+          "filesMatched": 17,
+          "integrity": "sha512-GpomgULVDW0HhkP0MpwOOhsZbLH0T3mn07kT5ZRFwWuciMNfATTfAyOoXCIsu9SvBVmjbfkhHcFh6hklAZGkAA=="
+        },
+        {
+          "id": "aun",
+          "version": "1.0.78-test.20261124.4",
+          "status": "ready",
+          "filesMatched": 52,
+          "integrity": "sha512-IcVCEXwEslWlJ53LD1/t+lUWTMtO0C/DUr3u5vJiaWMwZMN5meLEwcy42TZH9xlDZJgwa7xa1j4hgY1gROZQnA=="
+        }
+      ]
+    }
+  },
+  "daemonContinuity": {
+    "246": {
+      "pidBefore": 7916,
+      "pidAfter": 7916,
+      "startedAt": "2026-11-24T07:00:10.9826203Z"
+    },
+    "239": {
+      "pidBefore": 236531,
+      "pidAfter": 236531,
+      "startedAt": "2026-11-24T02:44:34Z",
+      "systemd": "active"
+    }
+  },
+  "localValidation": {
+    "command": "TMPDIR=/tmp npm test",
+    "total": 2489,
+    "passed": 2464,
+    "failed": 0,
+    "skipped": 25,
+    "skipReason": "平台条件不满足",
+    "codexClientTests": 20,
+    "packagePreflight": true,
+    "isolatedPackageFiles": {
+      "aun": 52,
+      "codex-tunnel": 17
+    }
+  }
+}
