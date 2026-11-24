@@ -152,6 +152,13 @@
       "pass": 2462,
       "fail": 0,
       "skipped": 26,
+      "postPublishRepeat": {
+        "tests": 2488,
+        "pass": 2462,
+        "fail": 0,
+        "skipped": 26,
+        "log": "$TMPDIR/aun-abweb-release-final-full-test.log"
+      },
       "skipReasons": [
         "25 项 Windows 专属测试",
         "1 项跨文件系统检查受当前会话 TMPDIR 限制"
@@ -775,7 +782,7 @@
         "exitCode": 0,
         "at": "2026-11-24T09:21:29.914Z"
       },
-      "note": "npm 服务端异步处理后公开；首次 metadata 404、首次 npm install ETARGET，等待传播后成功"
+      "note": "npm 服务端异步处理后公开；传播期间 registry metadata 短暂 404 且安装返回 ETARGET，等待传播后版本 metadata、latest、完整性、tarball 下载和隔离安装全部成功"
     },
     "registry": {
       "sourceCommit": "06f2532f07f73850d39a66d8f1e87225dd3b7d5c",
