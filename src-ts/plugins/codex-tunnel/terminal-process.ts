@@ -84,7 +84,7 @@ export async function codexTerminalProcesses(socketPath: string): Promise<CodexT
     return result;
   }
   if (process.platform !== "win32") throw new Error("CODEX_TERMINAL_STATUS_UNSUPPORTED：当前系统不支持终端进程检测");
-  const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$rows=@(Get-CimInstance Win32_Process -Filter \"Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe'\"|ForEach-Object{if((Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid){try{$p=Get-Process -Id $_.ProcessId -ErrorAction Stop;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}}catch{}}});ConvertTo-Json -Compress -InputObject $rows";
+  const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$rows=@(Get-CimInstance Win32_Process -Filter \"Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe'\"|ForEach-Object{try{if((Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid){$p=Get-Process -Id $_.ProcessId -ErrorAction Stop;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}}}catch{}});ConvertTo-Json -Compress -InputObject $rows";
   const { stdout } = await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
   const rows = JSON.parse(stdout.replace(/^\uFEFF/, ""));
   if (!Array.isArray(rows)) throw new Error("CODEX_TERMINAL_STATUS_INVALID：Windows 进程检测结果无效");
@@ -105,7 +105,7 @@ export async function closeCodexTerminals(socketPath: string, threadId: string, 
     signal?.throwIfAborted();
     if (process.platform === "linux") { try { process.kill(item.pid, "SIGTERM"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; } }
     else {
-      const script = `$ErrorActionPreference='Stop';$p=Get-Process -Id ${item.pid} -ErrorAction Stop;if($p.StartTime.ToFileTimeUtc().ToString() -ne '${item.start}'){throw 'CODEX_TERMINAL_CHANGED'};$p|Stop-Process -ErrorAction Stop`;
+      const script = `$ErrorActionPreference='Stop';$p=Get-Process -Id ${item.pid} -ErrorAction SilentlyContinue;if(-not $p){exit 0};if($p.StartTime.ToFileTimeUtc().ToString() -ne '${item.start}'){throw 'CODEX_TERMINAL_CHANGED'};try{$p|Stop-Process -ErrorAction Stop}catch{if(Get-Process -Id ${item.pid} -ErrorAction SilentlyContinue){throw}}`;
       await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 5000 });
     }
   }
