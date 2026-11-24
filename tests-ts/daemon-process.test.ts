@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -174,17 +175,23 @@ test("核心升级等待旧后台慢停，且只认可新进程的健康状态",
 
 test("旧地址文件的 PID 指向无关进程时只清理地址，不停止该进程", { skip: process.platform === "win32", timeout: 10_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "mab-stale-pid-"));
+  const requests: string[] = [];
+  const http = createServer((req, res) => { requests.push(req.url ?? ""); res.writeHead(503); res.end(); });
+  await new Promise<void>(done => http.listen(0, "127.0.0.1", done));
+  const port = (http.address() as import("node:net").AddressInfo).port;
   const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000);console.log('READY');"], { stdio: ["ignore", "pipe", "pipe"] });
   try {
     await once(unrelated.stdout!, "data");
     const addressFile = join(root, "daemon-address.json");
-    await writeFile(addressFile, JSON.stringify({ pid: unrelated.pid, port: 26107 }));
+    await writeFile(addressFile, JSON.stringify({ pid: unrelated.pid, port }));
     await promisify(execFile)(process.execPath, [resolve(__dirname, "../src-ts/cli.js"), "stop"], {
       env: { ...process.env, AGENT_BRIDGE_STATE_DIR: root }, timeout: 5000,
     });
     assert.doesNotThrow(() => process.kill(unrelated.pid!, 0), "无关进程应继续运行");
+    assert.deepEqual(requests, [], "进程归属不符时不得向端口发送关闭请求");
     await assert.rejects(readFile(addressFile), { code: "ENOENT" });
   } finally {
+    await new Promise<void>(done => http.close(() => done()));
     if (unrelated.exitCode === null && unrelated.signalCode === null) {
       const exited = once(unrelated, "exit");
       unrelated.kill("SIGKILL");await exited;

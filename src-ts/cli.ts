@@ -91,6 +91,21 @@ async function checkCoreUpdate(): Promise<boolean> {
   } finally { await logs.flush(); }
 }
 
+async function isDaemonPid(pid: number): Promise<boolean> {
+  if (pid === process.pid) return false;
+  try {
+    const command = process.platform === "linux"
+      ? (await readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").filter(Boolean)
+      : process.platform === "win32"
+        ? (await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`], { timeout: 5000 })).stdout
+        : (await execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="], { timeout: 5000 })).stdout;
+    return isDaemonCommand(command, resolve(__dirname, "cli.js"));
+  } catch (error) {
+    if (["ENOENT", "ESRCH", 1].includes((error as NodeJS.ErrnoException).code as string | number)) return false;
+    throw error;
+  }
+}
+
 async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void> {
   let pid: number | undefined;
   let port: number | undefined;
@@ -99,7 +114,8 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
     if (Number.isInteger(address.pid) && address.pid! > 0) pid = address.pid;
     if (Number.isInteger(address.port) && address.port! > 0) port = address.port;
   } catch { /* 地址文件不存在时继续尝试计划任务 */ }
-  if (port && pid) {
+  // 旧地址可能指向其他进程；发送 HTTP 关闭请求之前也必须校验归属。
+  if (port && pid && await isDaemonPid(pid)) {
     try {
       const base = `http://127.0.0.1:${port}`;
       const response = await fetch(`${base}/api/shutdown`, { method: "POST", signal: AbortSignal.timeout(2000) });
@@ -125,16 +141,7 @@ async function stopDaemon(stopTask = true, additionalPid?: number): Promise<void
     }
   } else {
     for (const targetPid of new Set([pid, additionalPid].filter((value): value is number => Boolean(value && value !== process.pid)))) {
-      let command: string | string[];
-      try {
-        command = process.platform === "linux"
-          ? (await readFile(`/proc/${targetPid}/cmdline`, "utf8")).split("\0").filter(Boolean)
-          : (await execFileAsync("ps", ["-ww", "-p", String(targetPid), "-o", "command="], { timeout: 5000 })).stdout;
-      } catch (error) {
-        if (["ENOENT", "ESRCH", 1].includes((error as NodeJS.ErrnoException).code as string | number)) continue;
-        throw error;
-      }
-      if (!isDaemonCommand(command, resolve(__dirname, "cli.js"))) continue;
+      if (!await isDaemonPid(targetPid)) continue;
       try { process.kill(targetPid); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
       for (let attempt = 0; ; attempt++) {
         try { process.kill(targetPid, 0); } catch (error) {
