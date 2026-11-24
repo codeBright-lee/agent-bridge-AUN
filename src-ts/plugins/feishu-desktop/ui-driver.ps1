@@ -210,8 +210,15 @@ function Run($request) {
   if (-not $editor.Current.HasKeyboardFocus) { throw '无法聚焦豆包工作输入框' }
   $null = [MabFeishuNative]::Focus([IntPtr]$window.Current.NativeWindowHandle,[uint32]$window.Current.ProcessId)
   [MabFeishuNative]::Text([IntPtr]$window.Current.NativeWindowHandle,[uint32]$window.Current.ProcessId,$request.task)
-  Start-Sleep -Milliseconds 150
-  if ((Editor-Text $editor) -ne $request.task.Replace("`r`n","`n").Replace("`r","`n")) { throw '任务输入回读不一致，未提交消息，请检查保留的草稿' }
+  $expectedText = $request.task.Replace("`r`n","`n").Replace("`r","`n")
+  $readback = ''
+  # 飞书 8.6 的 UIA 树在 Unicode 输入后可能延迟约半秒更新，短暂空值不代表输入失败。
+  for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 100
+    $readback = Editor-Text $editor
+    if ($readback -eq $expectedText) { break }
+  }
+  if ($readback -ne $expectedText) { throw '任务输入回读不一致，未提交消息，请检查保留的草稿' }
   if (-not $editor.Current.HasKeyboardFocus) { throw '提交前输入框焦点变化，保留草稿' }
   # 按下回车后即保守认定已提交，任何后续错误均不得自动重发。
   $script:submitted = $true
