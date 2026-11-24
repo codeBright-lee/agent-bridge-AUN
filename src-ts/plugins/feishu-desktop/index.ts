@@ -103,7 +103,7 @@ export class FeishuDesktopPlugin {
       if (!pending) this.blank = undefined;
       await this.setUnresolved(true);
       try {
-        const result = await this.client.complete(request.task, pending ? undefined : sessionId, request.timeoutMs ?? this.timeoutMs, signal, blankKey);
+        const result = await this.client.complete(request.task, pending ? undefined : sessionId, request.timeoutMs ?? this.timeoutMs, signal, blankKey, request.onMessage);
         this.blank = undefined;
         await this.setUnresolved(false);
         return result;

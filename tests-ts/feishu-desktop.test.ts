@@ -7,7 +7,7 @@ import test from "node:test";
 import type { AgentRequest, AgentResponse } from "../src-ts/agent";
 import type { PluginContext } from "../src-ts/plugin";
 import { isDesktopAgent } from "../src-ts/desktop-agents";
-import { FeishuDesktopClient, FeishuDesktopError, freshFeishuReply, validateFeishuSnapshot, type FeishuDriverResult } from "../src-ts/plugins/feishu-desktop/client";
+import { FeishuDesktopClient, FeishuDesktopError, freshFeishuProgress, freshFeishuReply, validateFeishuSnapshot, type FeishuDriverResult } from "../src-ts/plugins/feishu-desktop/client";
 import { FeishuDesktopPlugin, feishuDesktopManifest } from "../src-ts/plugins/feishu-desktop";
 
 const sessionId = "38455902254743554";
@@ -52,6 +52,46 @@ test("飞书桌面只接受本轮新消息后的稳定完整回复", () => {
   assert.equal(freshFeishuReply(before, after, "请答复新的任务"), "新的\n答复");
   assert.equal(freshFeishuReply(before, snapshot({ busy: true, nodes: after.nodes }), "请答复新的任务"), undefined);
   assert.equal(freshFeishuReply(before, snapshot({ nodes: [...after.nodes, { key: "dup-question", kind: "text", text: "请答复新的任务" }] }), "请答复新的任务"), undefined);
+});
+
+test("飞书桌面没有朗读按钮时仍能用空闲稳定正文完成，并忽略尾部时间戳", () => {
+  const before = snapshot({ nodes: [{ key: "old", kind: "text", text: "旧消息" }] });
+  const after = snapshot({ nodes: [
+    ...before.nodes,
+    { key: "prompt", kind: "text", text: "没有标记" },
+    { key: "answer", kind: "text", text: "正文" },
+    { key: "time", kind: "text", text: "今天 17:44" },
+  ] });
+  assert.equal(freshFeishuProgress(before, snapshot({ busy: true, nodes: after.nodes }), "没有标记"), "正文");
+  assert.equal(freshFeishuReply(before, after, "没有标记"), "正文");
+});
+
+test("飞书桌面在生成中回传正文增量，完成后仍返回完整正文", async () => {
+  const before = snapshot({ nodes: [{ key: "old", kind: "text", text: "旧消息" }] });
+  const partial = snapshot({ busy: true, nodes: [
+    ...before.nodes,
+    { key: "prompt", kind: "text", text: "流式任务" },
+    { key: "answer-a", kind: "text", text: "第一段" },
+    { key: "stop", kind: "button", text: "停止生成" },
+  ] });
+  const complete = snapshot({ nodes: [
+    ...before.nodes,
+    { key: "prompt", kind: "text", text: "流式任务" },
+    { key: "answer-a", kind: "text", text: "第一段" },
+    { key: "answer-b", kind: "text", text: "第二段" },
+    { key: "read", kind: "button", text: "朗读" },
+  ] });
+  assert.equal(freshFeishuProgress(before, partial, "流式任务"), "第一段");
+  const messages: Array<{ text: string; delta?: boolean }> = [];
+  let reads = 0;
+  const client = new FeishuDesktopClient(async operation => {
+    if (operation === "new") return before;
+    if (operation === "submit") return partial;
+    return ++reads === 1 ? partial : complete;
+  });
+  const result = await client.complete("流式任务", undefined, 5000, undefined, undefined, async (text, options) => { messages.push({ text, ...options }); });
+  assert.deepEqual(result, { text: "第一段\n第二段", sessionId });
+  assert.deepEqual(messages, [{ text: "第一段", delta: true }, { text: "\n第二段", delta: true }]);
 });
 
 test("飞书桌面新建并轮询到真实回复，返回原生会话 ID", async () => {

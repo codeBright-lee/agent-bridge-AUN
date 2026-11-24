@@ -12,6 +12,7 @@ export interface FeishuSnapshot {
 }
 export interface FeishuDriverResult extends FeishuSnapshot { ok?: boolean; error?: string; submitted?: boolean; }
 export type FeishuTransport = (operation: string, params: Record<string, unknown>, signal?: AbortSignal) => Promise<FeishuDriverResult>;
+export type FeishuProgressHandler = (text: string, options?: { delta?: boolean }) => Promise<void>;
 export class FeishuDesktopError extends Error {
   constructor(message: string, readonly submitted = false) { super(message); }
 }
@@ -27,21 +28,38 @@ export function validateFeishuSnapshot(value: FeishuDriverResult): FeishuSnapsho
   return value;
 }
 
-/** 只从本次用户消息之后的新“朗读”控件提取最终正文，旧回复和侧栏不参与匹配。 */
+/** 只从本次用户消息之后的新消息段提取正文，旧回复和侧栏不参与匹配。 */
 export function freshFeishuReply(before: FeishuSnapshot, after: FeishuSnapshot, task: string): string | undefined {
-  if (after.busy) return undefined;
+  return freshFeishuReplyText(before, after, task, false);
+}
+
+/** 从本轮新消息提取当前正文；生成中允许没有“朗读”完成控件。 */
+export function freshFeishuProgress(before: FeishuSnapshot, after: FeishuSnapshot, task: string): string | undefined {
+  return freshFeishuReplyText(before, after, task, true);
+}
+
+function freshFeishuReplyText(before: FeishuSnapshot, after: FeishuSnapshot, task: string, allowBusy: boolean): string | undefined {
+  if (!allowBusy && after.busy) return undefined;
   const known = new Set(before.nodes.map(node => node.key));
   const prompts = after.nodes.flatMap((node, index) => node.kind === "text" && node.text.trim() === task.trim() && !known.has(node.key) ? [index] : []);
   if (prompts.length !== 1) return undefined;
   const markers = after.nodes.flatMap((node, index) => index > prompts[0] && node.kind === "button" && node.text === "朗读" && !known.has(node.key) ? [index] : []);
-  if (markers.length !== 1) return undefined;
-  let end = markers[0] - 1;
-  while (end > prompts[0] && after.nodes[end].kind === "button" && !after.nodes[end].text) end--;
+  if (allowBusy && markers.length > 1) return undefined;
+  // “朗读”按钮是完成态的强信号，但部分飞书版本只暴露图标按钮；空标记时
+  // 仍可用“非忙碌 + 连续两次相同正文”确认完成，不能因此丢掉已经生成的回复。
+  const end = markers.length === 1 ? markers[0] : after.nodes.length;
   const text: string[] = [];
-  for (let index = end; index > prompts[0]; index--) {
+  for (let index = prompts[0] + 1; index < end; index++) {
     const node = after.nodes[index];
-    if (node.kind !== "text" || !node.text.trim() || /^(?:今天|昨天|\d{4}年|\d{4}-\d{2}-\d{2})\s*\d.*\d:\d{2}$/.test(node.text.trim())) break;
-    text.unshift(node.text);
+    if (node.kind === "button") continue;
+    const value = node.text.trim();
+    if (!value) continue;
+    if (/^(?:今天|昨天|\d{4}年|\d{4}-\d{2}-\d{2})\s*\d.*\d:\d{2}$/.test(value)) {
+      // 消息尾部的时间戳不是回复正文；正文已经出现时它同时标记了本轮消息段结束。
+      if (text.length) break;
+      continue;
+    }
+    text.push(node.text);
   }
   return text.join("\n").trim() || undefined;
 }
@@ -67,7 +85,7 @@ export class FeishuDesktopClient {
   async connect(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("open", {}, signal); }
   async snapshot(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("snapshot", {}, signal); }
   async newSession(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("new", {}, signal); }
-  async complete(task: string, sessionId: string | undefined, timeoutMs: number, signal?: AbortSignal, blankKey?: string): Promise<{ text: string; sessionId: string }> {
+  async complete(task: string, sessionId: string | undefined, timeoutMs: number, signal?: AbortSignal, blankKey?: string, onMessage?: FeishuProgressHandler): Promise<{ text: string; sessionId: string }> {
     if (!task.trim() || task.length > 20_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(task)) throw new FeishuDesktopError("飞书任务需为 1 至 20,000 字符的文本");
     if (sessionId !== undefined && !nativeId.test(sessionId)) throw new FeishuDesktopError("飞书原生会话 ID 无效");
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1_200_000) throw new FeishuDesktopError("飞书回复等待时间需为 1,000 至 1,200,000 毫秒");
@@ -85,6 +103,7 @@ export class FeishuDesktopClient {
       waiting = true;
       const deadline = Date.now() + timeoutMs;
       let previous = "";
+      let streamedText = "";
       let confirmedId: string | undefined = sessionId ?? (before.sessionId || undefined);
       while (Date.now() < deadline) {
         await pause(Math.min(700, deadline - Date.now()), signal);
@@ -92,6 +111,12 @@ export class FeishuDesktopClient {
         const current = await this.snapshot(signal);
         if (confirmedId && current.sessionId !== confirmedId) throw new FeishuDesktopError("回复期间豆包工作已切换会话", true);
         confirmedId ||= current.sessionId || undefined;
+        const progress = freshFeishuProgress(before, current, task);
+        if (progress && onMessage && progress.startsWith(streamedText) && progress.length > streamedText.length) {
+          const delta = progress.slice(streamedText.length);
+          await onMessage(delta, { delta: true });
+          streamedText = progress;
+        }
         const reply = freshFeishuReply(before, current, task);
         if (reply && reply === previous && confirmedId) return { text: reply, sessionId: confirmedId };
         previous = reply ?? "";
