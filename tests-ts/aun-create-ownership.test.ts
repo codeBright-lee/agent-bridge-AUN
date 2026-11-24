@@ -8,7 +8,10 @@ import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 const aid = "new-agent.agentid.cn";
 const owner = "owner.agentid.cn";
 
-async function fixture(status: string, verified = true, options: { ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean } = {}) {
+async function fixture(status: string, verified = true, options: {
+  ownerAgent?: string; localOwner?: boolean; ownerType?: string; bindStatus?: string; acceptError?: boolean;
+  localBindError?: boolean; localBindResult?: string; ownerLoadError?: boolean;
+} = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-create-ownership-"));
   const calls: string[] = [];
   const logs: Array<{ level: string; message: string }> = [];
@@ -18,6 +21,9 @@ async function fixture(status: string, verified = true, options: { ownerAgent?: 
   const requests = new Set<(payload: unknown) => void>();
   const sdk = {
     AIDStore: class {
+      constructor(readonly options: { slotId?: string }) {
+        if (options.slotId?.startsWith("mab-create-owner-")) calls.push("owner-store");
+      }
       async register() {
         calls.push("register"); registered = true;
         const request = { operation: "bind", action: "bind.request", operation_id: "bind-1", owner_aid: owner, sub_aid: aid, requester_aid: aid };
@@ -31,17 +37,23 @@ async function fixture(status: string, verified = true, options: { ownerAgent?: 
       }
       list() { return { ok: true, data: { identities: [...(registered ? [{ aid }] : []), ...(options.localOwner ? [{ aid: owner }] : [])] } }; }
       // SDK 加载到缓存的 Owner 公钥证书也会返回成功；这不表示持有私钥。
-      load(target: string) { return { ok: true, data: { aid: target } }; }
+      load(target: string) {
+        if (target === owner && this.options.slotId?.startsWith("mab-create-owner-") && options.ownerLoadError) return { ok: false };
+        return { ok: true, data: { aid: target } };
+      }
       async resolve(target: string, resolveOptions: any) {
         calls.push("resolve");
         assert.equal(resolveOptions.forceRefresh, true);
         assert.equal(resolveOptions.ownershipTtlMs, 0);
         return { ok: true, data: {
-          agent_md: { aid: target, content: `---\naid: ${target}\ntype: ${target === owner ? options.ownerType ?? "agent" : "agent"}\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: verified ? "verified" : "invalid" } },
-          ownership: { status: currentStatus, sub_aid: target, owner_aid: currentStatus === "consensus" ? owner : null, cached: false },
+          agent_md: { aid: target, content: target === owner
+            ? `---\naid: ${target}\ntype: ${options.ownerType ?? "agent"}\n---\n`
+            : `---\naid: ${target}\ntype: agent\nowner: ${owner}\nownership:\n  statement:\n    owner_aid: ${owner}\n    sub_aid: ${target}\n---\n`, verification: { status: verified ? "verified" : "invalid" } },
+          ownership: { status: target === owner ? options.ownerType === "human" ? "not_applicable" : "unbound" : currentStatus,
+            sub_aid: target, owner_aid: target === aid && currentStatus === "consensus" ? owner : null, cached: false },
         } };
       }
-      close() {}
+      close() { if (this.options.slotId?.startsWith("mab-create-owner-")) calls.push("owner-store-close"); }
     },
     AUNClient: class {
       constructor(readonly identity: string) { calls.push(`client:${identity}`); }
@@ -67,7 +79,15 @@ async function fixture(status: string, verified = true, options: { ownerAgent?: 
         currentStatus = options.bindStatus ?? "consensus";
         return { status: "completed" };
       }
-      async close() {}
+      async bindLocalSubaid(subClient: any) {
+        assert.equal(this.identity, owner);
+        assert.equal(subClient.identity, aid);
+        calls.push("local-bind");
+        if (options.localBindError) throw new Error("本地双边绑定提交失败，结果未知");
+        currentStatus = options.bindStatus ?? "consensus";
+        return { status: options.localBindResult ?? "completed", operation_id: "local-bind-1" };
+      }
+      async close() { if (this.identity === owner) calls.push("owner-client-close"); }
     },
   } as unknown as AunSdk;
   const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, (message: string) => logs.push({ level, message })])) as any;
@@ -196,8 +216,73 @@ test("AUN 本工程创建的身份由持有本地私钥的管理员自动完成�
   } finally { await f.close(); }
 });
 
+for (const entry of ["cli", "http"] as const) test(`${entry} 创建在本机持有 human Owner 私钥时完成双边绑定，重试不重复签署`, async () => {
+  const f = await fixture("single_sided", true, { localOwner: true, ownerType: "human" });
+  try {
+    const response = entry === "cli" ? await f.cliCreate() : await f.httpCreate();
+    const result = entry === "cli" ? response.body.data : response.body;
+    assert.equal(response.statusCode, entry === "cli" ? 200 : 201);
+    assert.equal(result.directorySync.status, "synced");
+    assert.notEqual(result.status, "等待 Owner 确认");
+    assert.equal(f.calls.filter(call => call === "local-bind").length, 1);
+    assert.ok(f.calls.indexOf("resolve") < f.calls.indexOf("local-bind"));
+    assert.ok(f.calls.lastIndexOf("resolve") > f.calls.indexOf("local-bind"));
+    assert.ok(f.calls.includes(`client:${owner}`));
+    assert.ok(!f.calls.includes("accept"));
+    assert.equal(f.calls.filter(call => call === "owner-client-close").length, 2);
+    assert.ok(f.calls.includes("owner-store-close"));
+    const retried = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.equal(retried.directorySync?.status, "synced");
+    assert.equal(f.calls.filter(call => call === "register").length, 1);
+    assert.equal(f.calls.filter(call => call === "local-bind").length, 1);
+  } finally { await f.close(); }
+});
+
 for (const scenario of [
-  { name: "human 管理员", ownerType: "human", expected: /human Owner/, accepted: false },
+  { name: "human 管理员", ownerAgent: "manager", ownerType: "human" },
+  { name: "普通 agent Owner", ownerAgent: "doubao", ownerType: "agent" },
+]) test(`本机持有私钥的${scenario.name}也能在创建时自动绑定`, async () => {
+  const f = await fixture("single_sided", true, { localOwner: true, ...scenario });
+  try {
+    const result = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.equal(result.directorySync?.status, "synced");
+    assert.ok(f.calls.includes("local-bind"));
+    assert.ok(!f.calls.includes("accept"));
+    assert.equal(f.requests.size, 0);
+  } finally { await f.close(); }
+});
+
+for (const scenario of [
+  { name: "名片尚未通过验签", verified: false, expected: /归属核验失败/ },
+  { name: "Owner 私钥暂时不可加载", ownerLoadError: true, expected: /Owner 私钥加载失败/ },
+  { name: "本地签署发生异常", localBindError: true, expected: /本地双边绑定提交失败/ },
+  { name: "SDK 明确返回失败", localBindResult: "error", expected: /本地 Owner 绑定未完成/ },
+]) test(`本地创建自动绑定在${scenario.name}时保留身份并返回实际状态`, async () => {
+  const f = await fixture("single_sided", scenario.verified ?? true, { localOwner: true, ownerType: "human", ...scenario });
+  try {
+    const result = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.equal(result.connection, "ready");
+    assert.equal(result.directorySync?.status, "not_synced");
+    assert.match(result.directorySync?.error ?? "", scenario.expected);
+    assert.ok(!f.calls.includes("write"));
+    if (!scenario.ownerLoadError && scenario.verified !== false) assert.ok(f.calls.includes("owner-client-close"));
+    if (scenario.verified !== false) assert.ok(f.calls.includes("owner-store-close"));
+  } finally { await f.close(); }
+});
+
+test("本地签署已返回完成但共识仍在同步时，创建继续保持等待", async () => {
+  const f = await fixture("single_sided", true, { localOwner: true, ownerType: "human", bindStatus: "single_sided" });
+  try {
+    const result = await f.plugin.aunManagement.create({ aid, ownerAid: owner });
+    assert.equal(result.status, "等待 Owner 确认");
+    assert.equal(result.directorySync?.status, "not_synced");
+    assert.ok(f.calls.includes("local-bind"));
+    assert.ok(!f.calls.includes("write"));
+    assert.ok(f.calls.includes("owner-store-close"));
+  } finally { await f.close(); }
+});
+
+for (const scenario of [
   { name: "声明验签失败", verified: false, expected: /归属核验失败/, accepted: false },
   { name: "批准提交失败", acceptError: true, expected: /批准提交失败/, accepted: true },
 ]) test(`AUN 管理员自动批准保护：${scenario.name}不写名录且如实报告`, async () => {
@@ -212,7 +297,6 @@ for (const scenario of [
 });
 
 for (const scenario of [
-  { name: "Owner 关联的不是管理员", ownerAgent: "doubao", localOwner: true },
   { name: "管理员没有本地私钥", ownerAgent: "manager", localOwner: false },
   { name: "自动绑定后仍未达成共识", ownerAgent: "manager", localOwner: true, bindStatus: "single_sided" },
 ]) test(`AUN 创建归属保护：${scenario.name}时继续等待且不写名录`, async () => {
