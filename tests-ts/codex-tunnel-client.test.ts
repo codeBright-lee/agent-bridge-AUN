@@ -23,14 +23,24 @@ test("运行中退出必须 force，强制退出只中断精确原生 turn", asy
   const client = await server(t, (m, send) => {
     calls.push(m);
     if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: m.params.threadId,
-      status: { type: busy ? "active" : "idle" }, turns: busy ? [{ id: "exact-turn", status: "inProgress" }] : [] } } });
+      status: { type: busy ? "active" : "idle" }, ...(m.params.includeTurns ? { turns: busy ? [{ id: "exact-turn", status: "inProgress" }] : [] } : {}) } } });
     if (m.method === "turn/interrupt") { busy = false; send({ id: m.id, result: {} }); }
   });
   await assert.rejects(client.stopThread("thread-exit", false), /CODEX_BUSY/);
   assert.equal(calls.some(call => call.method === "turn/interrupt"), false);
+  assert.equal(calls.some(call => call.params?.includeTurns), false);
   await client.stopThread("thread-exit", true);
   assert.deepEqual(calls.find(call => call.method === "turn/interrupt").params, { threadId: "thread-exit", turnId: "exact-turn" });
   assert.equal(calls.some(call => ["thread/archive", "thread/resume", "thread/start"].includes(call.method)), false);
+});
+test("空闲会话退出兼容不支持历史读取的 Codex", async t => {
+  const client = await server(t, (m, send) => {
+    if (m.method !== "thread/read") return;
+    if (m.params.includeTurns) send({ id: m.id, error: { code: -32601, message: "list_turns is not supported yet" } });
+    else send({ id: m.id, result: { thread: { id: m.params.threadId, status: { type: "idle" } } } });
+  });
+  await client.stopThread("idle-thread", false);
+  await client.stopThread("idle-thread", true);
 });
 async function server(t: any, handler: (message: any, send: (data: unknown) => void, socket: any) => void) {
   const dir = await mkdtemp(join(tmpdir(), "ct-"));

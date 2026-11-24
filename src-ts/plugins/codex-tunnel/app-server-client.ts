@@ -129,9 +129,9 @@ export class CodexAppServerClient {
   async stopThread(threadId: string, force: boolean, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     await this.connect();
-    const read = async () => {
+    const read = async (includeTurns = false) => {
       signal?.throwIfAborted();
-      const result = await this.request("thread/read", { threadId, includeTurns: true });
+      const result = await this.request("thread/read", { threadId, includeTurns });
       if (result.thread?.id !== threadId || !["active", "idle", "notLoaded", "systemError"].includes(result.thread.status?.type)) {
         throw new CodexAppServerError("CODEX_EXIT_STATE_UNKNOWN", "无法确认原线程任务状态，未关闭终端");
       }
@@ -141,7 +141,8 @@ export class CodexAppServerClient {
     if (thread.status.type === "systemError") throw new CodexAppServerError("CODEX_EXIT_STATE_UNKNOWN", "原线程处于系统错误状态，未关闭终端");
     if (thread.status.type === "active" || state && !state.status) {
       if (!force) throw new CodexAppServerError("CODEX_BUSY", "当前话题任务运行中；如需中断并关闭，请发送 /exit force");
-      const turn = Array.isArray(thread.turns) ? thread.turns.find((item: any) => item.status === "inProgress") : undefined;
+      const turns = state?.turnId || state?.queueId ? undefined : (await read(true)).turns;
+      const turn = Array.isArray(turns) ? turns.find((item: any) => item.status === "inProgress") : undefined;
       const turnId = state?.turnId ?? turn?.id;
       signal?.throwIfAborted();
       if (turnId) await this.request("turn/interrupt", { threadId, turnId });
