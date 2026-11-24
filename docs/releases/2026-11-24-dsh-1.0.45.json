@@ -1,0 +1,266 @@
+{
+  "package": "agent-bridge-dsh",
+  "previousVersion": "1.0.44",
+  "version": "1.0.45",
+  "sourceCommit": "e54dd4d8bc2b2de6734832e1acd822f5a43bf62d",
+  "npmGitHead": "e54dd4d8bc2b2de6734832e1acd822f5a43bf62d",
+  "sourceFixes": [
+    "54d574954bc9ce85f6ad44eee14faa4ece8a51e5",
+    "e54dd4d8bc2b2de6734832e1acd822f5a43bf62d"
+  ],
+  "releaseTag": "agent-bridge-dsh@1.0.45",
+  "packageIntegrity": "sha512-32fpvaq3FrmKbQdxmpQyBdwexYQtpvkMR/ACwDGTisItrpLFa0WdApFqraGplqVobty45EXR7Ioq0BQpcL1ZPA==",
+  "npmShasum": "c7b94059bd4b0140c2b9f8450568b872afe1f1e6",
+  "packageSha256": "5ac2adcf09c89eadaefeea8a3483b0cefc451829c654597482d0b7095d4715a1",
+  "packageSize": 47172,
+  "unpackedSize": 172613,
+  "fileCount": 22,
+  "versionInventory": {
+    "registry": "1.0.44",
+    "main": "1.0.44",
+    "host246": {
+      "version": "1.0.44",
+      "status": "ready",
+      "note": "本轮修复前已部署的候选内容，不作为重复正式发布物"
+    },
+    "host225": {
+      "version": "1.0.44",
+      "status": "ready"
+    },
+    "host141": {
+      "version": "1.0.42",
+      "status": "disabled"
+    }
+  },
+  "packageChanges": {
+    "added": [],
+    "removed": [],
+    "changed": [
+      "README.md",
+      "dist/src-ts/plugins/dsh/desktop-selection.js",
+      "dist/src-ts/plugins/dsh/index.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "tests": {
+    "full": {
+      "total": 2437,
+      "pass": 2412,
+      "fail": 0,
+      "skip": 25,
+      "skipReasons": [
+        "24 项 Windows 环境专项在 Linux 跳过",
+        "1 项跨文件系统检查受托管会话 TMPDIR 限制"
+      ]
+    },
+    "dshAgent": {
+      "total": 41,
+      "pass": 41,
+      "fail": 0
+    },
+    "registryPackage": {
+      "total": 109,
+      "pass": 109,
+      "fail": 0,
+      "skip": 0,
+      "suites": [
+        "dsh-agent",
+        "dsh-cdp",
+        "dsh-history",
+        "dsh-native-question",
+        "dsh-task-abilities"
+      ],
+      "note": "通过临时加载映射运行当前提交的既有回归，包中已有模块直接加载隔离安装的 registry 文件；测试辅助模块来自当前提交"
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "diffCheck": true,
+    "isolatedInstall": true,
+    "registryIsolatedInstall": true,
+    "registryMatchesCandidate": true
+  },
+  "realMachine": {
+    "host": "molian@192.168.31.246",
+    "hostname": "DESKTOP-HANKUMD",
+    "cdpPort": 9226,
+    "directory": "C:/Users/molian/mab-dsh-release-20261124-1045-e54dd4d",
+    "result": {
+      "sourceCommit": "e54dd4d8bc2b2de6734832e1acd822f5a43bf62d",
+      "mocked": false,
+      "version": "1.0.45",
+      "startedAt": "2026-11-24T02:39:37.061Z",
+      "logs": [
+        {
+          "message": "DSH 桌面 CDP 已连接",
+          "port": 9226
+        },
+        {
+          "message": "DSH 未找到可切换的目标会话，已创建新会话继续任务",
+          "requestedSessionId": "session-missing-aa924ed2-de14-4a75-8f43-af2a44cf7723",
+          "sessionId": "session-fdf9ab34-7fed-49c4-9297-f8396fcc4bf1"
+        },
+        {
+          "message": "DSH 桌面 CDP 已连接",
+          "port": 9226
+        }
+      ],
+      "created": [
+        "session-fdf9ab34-7fed-49c4-9297-f8396fcc4bf1"
+      ],
+      "first": {
+        "sessionId": "session-fdf9ab34-7fed-49c4-9297-f8396fcc4bf1",
+        "text": "DSH45_4b9ba568a90b",
+        "bindingSaved": true,
+        "turnCount": 1
+      },
+      "resumed": {
+        "sessionId": "session-fdf9ab34-7fed-49c4-9297-f8396fcc4bf1",
+        "text": "DSH45_4b9ba568a90b",
+        "turnCount": 2
+      },
+      "passed": true,
+      "originalRestored": true,
+      "finishedAt": "2026-11-24T02:39:46.678Z"
+    },
+    "onlineUpdate": {
+      "version": "1.0.45",
+      "health": {
+        "status": "ready",
+        "details": {
+          "transport": "cdp",
+          "port": 9226,
+          "connected": true
+        }
+      },
+      "time": "2026-11-24T02:40:38.1575470Z",
+      "configUnchanged": true,
+      "status": "ready",
+      "backup": "C:\\Users\\molian\\mab-dsh-release-20261124-1045-e54dd4d\\before-online-1.0.44"
+    },
+    "onlineFilesMatchRegistry": true,
+    "verifiedFileCount": 22,
+    "scope": "真实 DSH 桌面的缺失会话恢复、绑定持久化及重载续聊；未作为 AUN 收发闭环验收"
+  },
+  "registry": {
+    "url": "https://registry.npmjs.org/agent-bridge-dsh/1.0.45",
+    "tarball": "https://registry.npmjs.org/agent-bridge-dsh/-/agent-bridge-dsh-1.0.45.tgz",
+    "latest": "1.0.45",
+    "httpStatus": 200,
+    "installedFromRegistry": true,
+    "entryLoaded": true,
+    "schemaLoaded": true
+  },
+  "packageFiles": [
+    {
+      "path": "README.md",
+      "sha256": "46c5ab16dfaa7f57cf12351b568c3227bf1320f50a611b53f2ca6f3e4139cb58",
+      "size": 4854
+    },
+    {
+      "path": "config.schema.json",
+      "sha256": "71515267d26a2dd29c153d1eeb72e341a65a3073a6fec9fcf1ebf623a70425e1",
+      "size": 1182
+    },
+    {
+      "path": "dist/src-ts/agent.js",
+      "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "size": 2289
+    },
+    {
+      "path": "dist/src-ts/attachments.js",
+      "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "size": 2878
+    },
+    {
+      "path": "dist/src-ts/dsh-agent.js",
+      "sha256": "637d7978a67963e19cdacc3e308150dfd4837886ef53a34cd6bfa8873aacad45",
+      "size": 11169
+    },
+    {
+      "path": "dist/src-ts/dsh-paths.js",
+      "sha256": "aad2bac50ef107dbea79430744cdc46397599fd2ca6e962b0e73d0bac47f2535",
+      "size": 1004
+    },
+    {
+      "path": "dist/src-ts/headless-account.patch.yml",
+      "sha256": "4f29e118c7460b2afc9b2f8ed6677e64a3fe6dadb9bd9ac8a8197bb9e4c0e133",
+      "size": 569
+    },
+    {
+      "path": "dist/src-ts/plugin.js",
+      "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "size": 664
+    },
+    {
+      "path": "dist/src-ts/plugins/agent-task-ability.js",
+      "sha256": "b0b6a56d68b2786c17e3d7d67c6e5aa477d56cad114c34428ad658786a7ff13b",
+      "size": 4760
+    },
+    {
+      "path": "dist/src-ts/plugins/desktop-launch.js",
+      "sha256": "a2fba507a9ce69de273ead7a4f0467914dece1b8a6c9c6d62546babfc7a68299",
+      "size": 22843
+    },
+    {
+      "path": "dist/src-ts/plugins/desktop-runtime.js",
+      "sha256": "bd367f969f7e7932b62cfd6b48a00fa1c6485dd65ee98536f321ee6a78e45d12",
+      "size": 1428
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/ability/generated/index.js",
+      "sha256": "2436850e8c9ff1e3b4e24d048f43a757f487df4a93abc798509e3c51badd4af9",
+      "size": 277
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/ability/index.js",
+      "sha256": "8157179f336473c083a4c7489965b543a0e8e01e1574fa3f4b014d15aa519aeb",
+      "size": 1400
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/cdp-client.js",
+      "sha256": "d5ca0406ee7d96150aec6f34852ff58c1a91b7fccfdff845c12d302c8902c40d",
+      "size": 35753
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/desktop-selection.js",
+      "sha256": "a407d9afe461ee0c4003063c4526885c8fe0ff3fb53646e86b1a73d218640e16",
+      "size": 5035
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/index.js",
+      "sha256": "00d02dbd3620123efa34e36e148ac130c4a8b646e9fd6953920fa13b4dc0d0ee",
+      "size": 23584
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/native-question.js",
+      "sha256": "aa889e1a621b3529c7d44a24f006a0f5a99b87dc5de9d65cc50c184aa6946601",
+      "size": 5134
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/session-history.js",
+      "sha256": "c41e0a4a2fb1ec923d9f0115c5f46df262853f90ab82a035e210ef4f9a9172a2",
+      "size": 25841
+    },
+    {
+      "path": "dist/src-ts/plugins/dsh/task-abilities.js",
+      "sha256": "cab669f849f51d5687d3d38fb6ad9558635c8e169e91e2d073296ddcc435ee5c",
+      "size": 11903
+    },
+    {
+      "path": "dist/src-ts/plugins/qwenwork/openai-adapter.js",
+      "sha256": "d63748a2b9f43baf31c2fbca0eefd565972c4cfb5d63b85ca462dbf584ae0a0e",
+      "size": 8940
+    },
+    {
+      "path": "package.json",
+      "sha256": "8ce4413ece5f76871c44e614e249f672b68ccc49831387b76ec173c7f7c08ad3",
+      "size": 802
+    },
+    {
+      "path": "plugin.json",
+      "sha256": "40f77f96c0e2c64a7beca5213d2dcb77493432d1aa3a9d76d7d332a1e675a876",
+      "size": 304
+    }
+  ]
+}
