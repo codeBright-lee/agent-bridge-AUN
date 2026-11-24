@@ -84,3 +84,40 @@ Owner 补充要求：没有对应本地话题 ID 时应直接新建，不能沿�
 这次验收在本地适配器中注入 AUN 消息，运行真实的候选消息路由、宿主 `ChannelSessions` 和 WorkBuddy CDP；不包含真实网关传输或生产 PluginManager 在线调度验收。未替换在线插件、未发布 npm、未升级 `.225`。
 
 AUN 候选包包含 52 个预期文件，在隔离目录安装、加载成功。远端包完整性与本地一致：`sha512-Ay0Yddx8tKSXbdSC0MfM9oofjBsb6sdcsny/wKAD9Tl5uJhKIyjtZOUdxX2i7B2F81MYxNm44BdKHgQrxC3Eyg==`；编译入口 SHA256 为 `61bfdda6b6a78e5bcd9ad06bc3ad378a2e71a718e537188d2b821fb26ee52e47`。
+
+## 2026-11-24 重复提问与在线版本复核
+
+Owner 要求确认昨日重复提问是否已修。附件 `06-feishu-duplicate-analysis.md` 描述的是豆包执行一次 `lark-cli` 后飞书出现两条消息；Owner 本轮明确核查 WorkBuddy 被重复提问的现场。因此以下结论仅针对本节的 WorkBuddy 调用记录。
+
+### 实际加载的版本
+
+北京时间 2026-11-24 10:41:24 只读复核 `.225`：
+
+- daemon 地址记录为端口 `26107`；健康接口 HTTP 200，WorkBuddy 插件为 `ready`，使用 CDP `9229`。
+- 在线插件列表返回 `workbuddy@1.1.49`，实际入口来自 `state/npm/agent-bridge-workbuddy/node_modules/agent-bridge-workbuddy`。
+- 原始 `state/logs/mab.log` 记录在 **2026-11-23 19:21:57.358** 完成 `workbuddy@1.1.49` 自动升级。旧节中“尚未替换 .225”的说明是当时验收状态，现已由主机自动升级。
+- 下载公开 registry 的 `1.1.49` tarball，重新校验 SHA-512 为 `sha512-m0r5DMWBuTPYUbns4FyYRAELxYwoeQmy2ic/jiRcHsHQgVA33ZuZeZ5mhfbtY3XluPUcbHQ00AUWSFLwxVSONg==`，SHA-256 为 `507abfa7a3a0057ce6681ce0124659617e1e8dc13b1ae46003a5ae4dfd1f7dda`，`gitHead` 为 `3d2f379a93000659f8adbe19ecbb7cc88fee771d`。
+- 对包内两个 WorkBuddy 编译模块分别计算 SHA-256，均与 `.225` 实际加载目录及当前源码构建一致：`index.js` 为 `921faaa2867a1956f1bcdeacd1e7d5f830007954d732946b0c07354cfea2f564`；`cdp-client.js` 为 `aacc2cbd9b6e7087513692488424a637cbf6e5df34ef574a9b3ad75558a100fa`。
+
+### 原始请求计数
+
+重新读取 `.225` 的 UTF-8 原始日志，仅统计 `source=mab` 的 `AUN 开始调用 Agent`，排除 `source=aun` 的同事件副本。北京时间 11 月 23 日以来共有下列四次 WorkBuddy 普通聊天调用：
+
+| 开始时间 | 消息 ID | 此 ID 的调用次数 |
+| --- | --- | --- |
+| 17:08:44.665 | `m-7339405221544930bc00fe3263a1fa32` | 1 |
+| 17:09:14.057 | `m-aa7b797813da4069bd25fe19cfc0efdc` | 1 |
+| 17:09:55.085 | `m-ed6784dd8dd74bf99dd05e791e25f84c` | 1 |
+| 17:10:57.801 | `m-1071be7e73a942b6ae0c34beae41daeb` | 1 |
+
+四次均来自 `pa-y80bhb.agentid.cn`，均未指定话题；第一条在会话准备时失败，后三条在等待回复时报告 `WORKBUDDY_CONVERSATION_CHANGED`。结合前文已核对的“重试1”和“请先点新任务”正文，证据支持恢复失败后上游发起了独立重试或核查请求；没有发现同一消息 ID 被 Bridge 调用两次。一次人类任务在上游为何产生这些不同 ID，不能只靠本机日志进一步断定。
+
+截至本次复核，升级后普通聊天调用数为 0，因而不能将“没有新增报错”作为 `.225` 升级后真实通信验收。此前 `.246` 的真实会话恢复和忙碌保护验收见前文及 [1.1.49 发布记录](../releases/2026-11-23-workbuddy-1.1.49.md)。
+
+### 修复覆盖与验证结论
+
+`1.1.49` 已包含 `0aa41ce` 的首次恢复、`10cf341` 的后台生成保护及 `67db652` 的历史加载状态修复；当前 `handle → complete → ensureSession → client.complete` 调用链不会因这些恢复错误自行重发任务。CDP 提交确认丢失后继续读取原任务，发送动作不自动重放。
+
+本次重新构建成功；WorkBuddy 六组专项共 203 项全部通过，覆盖首次恢复不新建、后台任务生成时不追加、CDP 断线/超时/发送确认丢失后仅提交一次，以及会话准备点击结果丢失时不重复点击。另运行 AUN 入站消息专项 10 项全部通过，包含相同消息 ID 的 TTL 去重。`git diff --check` 通过。
+
+结论：已确认的“会话恢复失败诱发上游重试”问题已修复并自动部署到 `.225`，无需重复修改同一处代码。本次只补证据，没有重启、升级或向真实 WorkBuddy 追加测试消息。前文 `c72083e` 的无话题逐次新建属于另一项 AUN 变更；`.225` 当前仍加载 `aun@1.0.76`，不把该未发布候选宣称为本轮已上线功能。
