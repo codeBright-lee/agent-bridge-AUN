@@ -216,6 +216,48 @@ test("DSH 新通道不得复用另一通道已绑定的空白会话", async () =
   }
 });
 
+test("DSH 指定会话已不存在时创建新会话继续发送", async () => {
+  let active = "当前会话";
+  let created = 0;
+  const sent: string[] = [];
+  const client = {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    activeSession: async () => active,
+    createSession: async (forceNew?: boolean) => {
+      assert.equal(forceNew, true);
+      active = `新会话-${++created}`;
+      return active;
+    },
+    activateSession: async (_id: string) => { throw new Error("DSH 桌面未找到可切换的会话 session-old，未发送消息"); },
+    complete: async (request: any) => { sent.push(`${active}:${request.sessionId}`); return { text: "新会话回复", sessionId: active }; },
+  };
+  const plugin = new DshPlugin({ client });
+  try {
+    await plugin.activate({ config: {} });
+    const result = await plugin.handle({ sessionId: "session-old", task: "继续任务" });
+    assert.deepEqual(result, { text: "新会话回复", sessionId: "新会话-1" });
+    assert.deepEqual(sent, ["新会话-1:新会话-1"]);
+  } finally { await plugin.deactivate(); }
+});
+
+test("DSH 会话切换的非缺失错误仍然拒绝发送", async () => {
+  let active = "当前会话";
+  let created = 0;
+  const client = {
+    connect: async () => undefined, close: () => undefined, connected: () => true,
+    activeSession: async () => active,
+    createSession: async () => { active = `不应创建-${++created}`; return active; },
+    activateSession: async () => { throw new Error("DSH 当前选择的是其他通道的会话，未发送消息"); },
+    complete: async () => ({ text: "不应发送" }),
+  };
+  const plugin = new DshPlugin({ client });
+  try {
+    await plugin.activate({ config: {} });
+    await assert.rejects(plugin.handle({ sessionId: "session-other", task: "不应发送" }), /其他通道/);
+    assert.equal(created, 0);
+  } finally { await plugin.deactivate(); }
+});
+
 test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", async () => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-start-"));
   const executable = join(directory, "DeepSeek Harness.exe");

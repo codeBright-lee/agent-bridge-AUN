@@ -209,13 +209,30 @@ export class DshPlugin {
           if (sessionId && (this.pendingSessions.has(sessionId) || current === sessionId || this.desktopSelection?.has(sessionId))) {
             this.pendingSessions.delete(sessionId);
             sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
-            if (current !== sessionId) await this.client!.activateSession(sessionId);
+            if (current !== sessionId) {
+              try {
+                await this.client!.activateSession(sessionId);
+              } catch (error) {
+                if (!isMissingDshSessionError(error)) throw error;
+                sessionId = await this.client!.createSession(true);
+                this.context?.logger?.info?.("DSH 目标会话不存在，已创建新会话继续任务", { requestedSessionId: request.sessionId, sessionId });
+              }
+            }
           } else {
             sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
           }
         } else if (sessionId) {
           sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
-          if (current !== sessionId) await this.client!.activateSession(sessionId);
+          if (current !== sessionId) {
+            try {
+              await this.client!.activateSession(sessionId);
+            } catch (error) {
+              if (!isMissingDshSessionError(error)) throw error;
+              const requestedSessionId = request.sessionId;
+              sessionId = await this.client!.createSession(true);
+              this.context?.logger?.info?.("DSH 目标会话不存在，已创建新会话继续任务", { requestedSessionId, sessionId });
+            }
+          }
         } else {
           sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
         }
@@ -393,3 +410,7 @@ export class DshPlugin {
 }
 
 export default DshPlugin;
+
+function isMissingDshSessionError(error: unknown): boolean {
+  return error instanceof Error && /DSH 桌面未找到可切换的会话/.test(error.message);
+}
