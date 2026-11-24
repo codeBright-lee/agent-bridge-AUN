@@ -1,0 +1,54 @@
+{
+  "sourceCommit": "cc3b4be65e1c1b227b72f0acae373b5672aee0f3",
+  "pluginVersion": "1.0.78-test.20261124.2",
+  "sdkVersion": "0.5.31",
+  "ownerAid": "bridge246.agentid.cn",
+  "ownerType": "agent",
+  "localHumanOwnerAvailable": false,
+  "checks": [
+    {
+      "entry": "cli",
+      "aid": "localbind-cli-f22ec1d6.agentid.cn",
+      "httpStatus": 200,
+      "connection": "ready",
+      "directorySync": "synced",
+      "ownership": {
+        "status": "consensus",
+        "owner_aid": "bridge246.agentid.cn",
+        "relation_version": 1,
+        "lock": "locked",
+        "cached": false,
+        "checked_at": 1795494927154
+      },
+      "operationId": "ca0af2d3-0289-44ff-ba01-d6a43207c823",
+      "retryConfirmed": true
+    },
+    {
+      "entry": "http",
+      "aid": "localbind-http-b49e5bd0.agentid.cn",
+      "httpStatus": 201,
+      "connection": "ready",
+      "directorySync": "synced",
+      "ownership": {
+        "status": "consensus",
+        "owner_aid": "bridge246.agentid.cn",
+        "relation_version": 1,
+        "lock": "locked",
+        "cached": false,
+        "checked_at": 1795494936797
+      },
+      "operationId": "a60f11ba-92ed-49b4-b7ec-174bea86b57e",
+      "retryConfirmed": true
+    }
+  ],
+  "focusedTests": { "total": 93, "passed": 93, "failed": 0 },
+  "fullTests": { "total": 2464, "passed": 2438, "skipped": 26, "failed": 0 },
+  "tarballSha256": "34d01bef9576fa132a671ed115cf267227f6167b200a63144b283621b6551187",
+  "compiledEntrySha256": "927330a0c2c011d20dd3032ea764c584d28f3ddd917e2ff9d150e0c83d70954f",
+  "onlineConfigUnchanged": true,
+  "onlineConfigSha256": "1fa5d2ab6be13c3710fbbdc5d32b87f0f21320dc9f0f2c38dd470259d4530f51",
+  "isolatedDeployment": true,
+  "onlineDeployment": false,
+  "npmPublished": false,
+  "passed": true
+}
