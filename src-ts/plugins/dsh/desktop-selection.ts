@@ -63,6 +63,9 @@ export class DshDesktopSelection {
   async start(sessionId: string, desktop: string): Promise<void> {
     const owner = this.owner(sessionId) ?? sessionId;
     if (!Object.hasOwn(this.state.bindings, owner)) this.state.bindings = { ...this.state.bindings, [owner]: { selected: desktop, aliases: [sessionId, desktop] } };
+    const binding = this.state.bindings[owner];
+    binding.selected = desktop;
+    if (!binding.aliases.includes(desktop)) binding.aliases.push(desktop);
     delete this.state.bindings[owner].conflict;
     this.state.owner = owner;
     this.state.desktop = desktop;

@@ -17,7 +17,7 @@ import { DshTaskAbilities } from "./task-abilities";
 
 export const dshManifest = {
   id: "dsh",
-  version: "1.0.44",
+  version: "1.0.45",
   displayName: "DeepSeek Harness",
   entry: "dist/index.js",
   apiVersion: "1",
@@ -209,30 +209,13 @@ export class DshPlugin {
           if (sessionId && (this.pendingSessions.has(sessionId) || current === sessionId || this.desktopSelection?.has(sessionId))) {
             this.pendingSessions.delete(sessionId);
             sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
-            if (current !== sessionId) {
-              try {
-                await this.client!.activateSession(sessionId);
-              } catch (error) {
-                if (!isMissingDshSessionError(error)) throw error;
-                sessionId = await this.client!.createSession(true);
-                this.context?.logger?.info?.("DSH 目标会话不存在，已创建新会话继续任务", { requestedSessionId: request.sessionId, sessionId });
-              }
-            }
+            if (current !== sessionId) sessionId = await this.activateOrCreateSession(sessionId, request.signal);
           } else {
             sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
           }
         } else if (sessionId) {
           sessionId = this.desktopSelection?.target(sessionId) ?? sessionId;
-          if (current !== sessionId) {
-            try {
-              await this.client!.activateSession(sessionId);
-            } catch (error) {
-              if (!isMissingDshSessionError(error)) throw error;
-              const requestedSessionId = request.sessionId;
-              sessionId = await this.client!.createSession(true);
-              this.context?.logger?.info?.("DSH 目标会话不存在，已创建新会话继续任务", { requestedSessionId, sessionId });
-            }
-          }
+          if (current !== sessionId) sessionId = await this.activateOrCreateSession(sessionId, request.signal);
         } else {
           sessionId = await this.client!.createSession(this.desktopSelection?.has(current) || this.taskAbilities.has(current));
         }
@@ -258,6 +241,20 @@ export class DshPlugin {
         }
       } finally { this.activeRequests--; }
     });
+  }
+
+  private async activateOrCreateSession(requestedSessionId: string, signal?: AbortSignal): Promise<string> {
+    try {
+      await this.client!.activateSession(requestedSessionId);
+      return requestedSessionId;
+    } catch (error) {
+      // 仅在切换阶段明确找不到目标时新建，发送或等待结果阶段的错误不重放任务。
+      if (!isMissingDshSessionError(error)) throw error;
+      signal?.throwIfAborted();
+      const sessionId = await this.client!.createSession(true);
+      this.context?.logger?.info?.("DSH 未找到可切换的目标会话，已创建新会话继续任务", { requestedSessionId, sessionId });
+      return sessionId;
+    }
   }
 
   private async completeModelProvider(request: ModelProviderRequest): Promise<{ text: string }> {

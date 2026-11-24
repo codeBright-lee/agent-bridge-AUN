@@ -258,6 +258,42 @@ test("DSH 会话切换的非缺失错误仍然拒绝发送", async () => {
   } finally { await plugin.deactivate(); }
 });
 
+test("DSH 已绑定的失效会话只新建一次，重载后旧标识继续恢复新会话", async () => {
+  for (const newSession of [false, true]) {
+    const directory = await mkdtemp(join(tmpdir(), "dsh-missing-binding-"));
+    let active = "session-old", missing = false, created = 0;
+    const sent: string[] = [];
+    const client = {
+      connect: async () => undefined, close: () => undefined, connected: () => true,
+      activeSession: async () => active,
+      createSession: async (forceNew?: boolean) => { assert.equal(forceNew, true); created++; return active = "session-replacement"; },
+      activateSession: async (id: string) => {
+        if (id === "session-old" && missing) throw new Error("DSH 桌面未找到可切换的会话 session-old，未发送消息");
+        active = id;
+      },
+      complete: async (request: { sessionId?: string }) => { sent.push(request.sessionId!); return { text: "完成" }; },
+    };
+    let plugin = new DshPlugin({ client });
+    try {
+      await plugin.activate({ config: {}, dataDir: directory });
+      await plugin.handle({ sessionId: "session-old", task: "原会话" });
+      await plugin.handle({ sessionId: "session-other", task: "另一通道" });
+      missing = true;
+      assert.equal((await plugin.handle({ sessionId: "session-old", newSession, task: "原会话失效" })).sessionId, "session-replacement");
+      const saved = JSON.parse(await readFile(join(directory, "desktop-selection.json"), "utf8"));
+      assert.equal(saved.bindings["session-old"].selected, "session-replacement");
+      assert.ok(saved.bindings["session-old"].aliases.includes("session-replacement"));
+      await plugin.deactivate("reload");
+      plugin = new DshPlugin({ client });
+      await plugin.activate({ config: {}, dataDir: directory });
+      await plugin.handle({ sessionId: "session-other", task: "切走" });
+      assert.equal((await plugin.handle({ sessionId: "session-old", task: "重载后续聊" })).sessionId, "session-replacement");
+      assert.equal(created, 1);
+      assert.deepEqual(sent, ["session-old", "session-other", "session-replacement", "session-other", "session-replacement"]);
+    } finally { await plugin.deactivate(); await rm(directory, { recursive: true, force: true }); }
+  }
+});
+
 test("DSH Windows CDP 端口拒绝连接时带本机调试参数启动桌面", async () => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-cdp-start-"));
   const executable = join(directory, "DeepSeek Harness.exe");
