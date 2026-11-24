@@ -20,6 +20,8 @@ test("Linux 备用终端启动后立即返回，不等待窗口退出或结束�
     assert.equal(file, join(directory, "x-terminal-emulator"));
     assert.equal(options.detached, true); assert.equal(options.stdio, "ignore");
     assert.ok(args.includes("thread-new")); assert.ok(args.some(value => value.endsWith("terminal-entry.js")));
+    assert.ok(args.includes('tui.resume_cwd="session"'), "恢复会话目录，不弹出终端继承目录选择");
+    assert.ok(!args.includes("-C"), "不能用启动旧目录覆盖落盘前的 /cd");
     queueMicrotask(() => child.emit("spawn"));
     return child;
   });

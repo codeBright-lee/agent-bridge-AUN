@@ -200,3 +200,102 @@ test("两个 Codex 线程同时执行时各自接收回复，同线程拒绝重�
   }
   assert.deepEqual((await Promise.all([first, second])).map(reply => reply.text), ["回复-one", "回复-two"]);
 });
+
+test("原生选择题先返回 AUN，编号回答继续同一任务且不重复投递", async t => {
+  let queues = 0; const answers: any[] = [];
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["question"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "question" } } });
+    if (m.method === "thread/queue/add") {
+      queues++;
+      send({ method: "item/started", params: { threadId: "question", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ id: "ask-1", method: "item/tool/requestUserInput", params: { threadId: "question", turnId: "t", questions: [{ id: "color", question: "请选择颜色", options: [{ label: "蓝色", description: "浅蓝" }, { label: "绿色", description: "浅绿" }] }] } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+    }
+    if (m.id === "ask-1" && m.result) {
+      answers.push(m.result);
+      send({ method: "serverRequest/resolved", params: { threadId: "question", requestId: "ask-1" } });
+      send({ method: "item/completed", params: { threadId: "question", turnId: "t", item: { id: "a", type: "agentMessage", text: "已选择绿色" } } });
+      send({ method: "turn/completed", params: { threadId: "question", turn: { id: "t", status: "completed" } } });
+    }
+  });
+  const prompt = await client.startTurn("question", "请询问颜色");
+  assert.equal(prompt.status, "waitingForInput");
+  assert.match(prompt.text, /请选择颜色/); assert.match(prompt.text, /2[.、] 绿色/);
+  const invalid = await client.startTurn("question", "8");
+  assert.match(invalid.text, /无效|请回复/); assert.equal(answers.length, 0);
+  const result = await client.startTurn("question", "2");
+  assert.equal(result.text, "已选择绿色"); assert.equal(result.turnId, "t");
+  assert.deepEqual(answers, [{ answers: { color: { answers: ["绿色"] } } }]);
+  assert.equal(queues, 1);
+});
+
+test("审批仅显示原生允许的选项，明确选择本会话允许后继续", async t => {
+  let result: any; let queues = 0;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["approval"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "approval" } } });
+    if (m.method === "thread/queue/add") {
+      queues++;
+      send({ method: "item/started", params: { threadId: "approval", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ id: 900, method: "item/commandExecution/requestApproval", params: { threadId: "approval", turnId: "t", command: "读取工程说明", cwd: "/tmp/project", availableDecisions: ["accept", "acceptForSession", "decline"] } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+    }
+    if (m.id === 900 && m.result) {
+      result = m.result;
+      send({ method: "item/completed", params: { threadId: "approval", turnId: "t", item: { id: "a", type: "agentMessage", text: "完成" } } });
+      send({ method: "turn/completed", params: { threadId: "approval", turn: { id: "t", status: "completed" } } });
+    }
+  });
+  const prompt = await client.startTurn("approval", "检查说明");
+  assert.match(prompt.text, /读取工程说明/); assert.match(prompt.text, /本会话/);
+  assert.equal(result, undefined);
+  assert.equal((await client.startTurn("approval", "2")).text, "完成");
+  assert.deepEqual(result, { decision: "acceptForSession" }); assert.equal(queues, 1);
+});
+
+test("桌面已处理的选择不再提交，继续时只读取原任务；其他线程不能接收该请求", async t => {
+  let sendNative!: (value: unknown) => void; let queues = 0; let responses = 0;
+  const client = await server(t, (m, send) => {
+    sendNative = send;
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["one", "two"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: m.params.threadId } } });
+    if (!m.method && m.result) responses++;
+    if (m.method === "thread/queue/add") {
+      queues++;
+      const threadId = m.params.threadId;
+      send({ method: "item/started", params: { threadId, turnId: `t-${threadId}`, item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      if (threadId === "one") send({ id: "input", method: "item/tool/requestUserInput", params: { threadId, turnId: "t-one", questions: [{ id: "q", question: "选择测试", options: [{ label: "甲" }] }] } });
+      else {
+        send({ method: "item/completed", params: { threadId, turnId: "t-two", item: { type: "agentMessage", id: "a", text: "独立回复" } } });
+        send({ method: "turn/completed", params: { threadId, turn: { id: "t-two", status: "completed" } } });
+      }
+      send({ id: m.id, result: { queuedSubmission: { id: `q-${threadId}` } } });
+    }
+  });
+  assert.equal((await client.startTurn("one", "询问")).status, "waitingForInput");
+  assert.equal((await client.startTurn("two", "第二线程")).text, "独立回复");
+  sendNative({ method: "serverRequest/resolved", params: { threadId: "one", requestId: "input" } });
+  sendNative({ method: "item/completed", params: { threadId: "one", turnId: "t-one", item: { id: "a", type: "agentMessage", text: "桌面已选" } } });
+  sendNative({ method: "turn/completed", params: { threadId: "one", turn: { id: "t-one", status: "completed" } } });
+  await new Promise(done => setTimeout(done, 10));
+  assert.equal((await client.startTurn("one", "继续")).text, "桌面已选");
+  assert.equal(queues, 2); assert.equal(responses, 0);
+});
+
+test("首个真实 delta 在 turn 完成之前交给回调", async t => {
+  let finish!: () => void;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["stream"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "stream" } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "stream", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+      send({ method: "item/agentMessage/delta", params: { threadId: "stream", turnId: "t", itemId: "a", delta: "先收到" } });
+      finish = () => send({ method: "turn/completed", params: { threadId: "stream", turn: { id: "t", status: "completed" } } });
+    }
+  });
+  let done = false;
+  const reply = await client.startTurn("stream", "开始", undefined, async text => { assert.equal(done, false); assert.equal(text, "先收到"); done = true; finish(); });
+  assert.equal(reply.text, "先收到"); assert.equal(done, true);
+});
