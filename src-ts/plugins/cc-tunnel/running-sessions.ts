@@ -228,7 +228,7 @@ async function readProcessStart(pid: number, signal?: AbortSignal): Promise<stri
     if (process.platform === "win32") {
       const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
         // CIM 的 CreationDate 会截掉 100 纳秒末位，与 Claude 登记值不一致。
-        `$ErrorActionPreference = 'Stop'; $item = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($null -ne $item) { [Console]::Write($item.StartTime.ToFileTimeUtc().ToString()) }`],
+        `$ErrorActionPreference = 'Stop'; $item = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($null -ne $item) { [Console]::Write($item.StartTime.ToFileTimeUtc().ToString()) }; exit 0`],
       { encoding: "utf8", timeout: 5_000, windowsHide: true, maxBuffer: 16_384, signal });
       return stdout.trim() || undefined;
     }

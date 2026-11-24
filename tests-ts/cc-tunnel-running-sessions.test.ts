@@ -242,8 +242,8 @@ test("关闭后原进程持续存在时限时失败", async t => {
 });
 
 const nativeCloseCases: Array<{ name: string; force: boolean; platform?: NodeJS.Platform; python?: string; error?: RegExp }> = [
-  { name: "原生普通关闭仅终止本测试创建的目标子进程", force: false },
-  { name: "原生强制关闭仅终止本测试创建的目标子进程", force: true },
+  { name: "原生普通关闭在目标消失后确认成功且保留其它子进程", force: false },
+  { name: "原生强制关闭在目标消失后确认成功且保留其它子进程", force: true },
   { name: "Linux 缺少 python3 时拒绝关闭且保留目标进程", force: false, python: "missing", error: /python3/ },
   { name: "Linux 缺少 pidfd_open 时拒绝关闭且保留目标进程", force: true, python: "del os.pidfd_open", error: /pidfd/ },
   { name: "Linux 缺少 pidfd_send_signal 时拒绝关闭且保留目标进程", force: true, python: "del signal.pidfd_send_signal", error: /pidfd/ },
