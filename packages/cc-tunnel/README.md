@@ -12,17 +12,32 @@ Windows 新建使用 `wt.exe`（Windows Terminal）的新标签，在 `cmd.exe /
 
 普通 AUN 聊天与已绑定原生话题均支持双向文字。插件仅在会话转录出现本次唯一请求标记，且后续助理记录含 `stop_reason=end_turn` 时回传。默认等待 10 分钟，轮询读取转录；超时、进程变化、分支变化或转录不完整时报告失败，不自动重发，也不改用其它模型。工具调用和思考内容不会回传。
 
-插件另声明 `agent/task/recent`、`agent/task/read`、`agent/session/changes`、`agent/task/switch` 和 `agent/task/run` 能力。会话历史能力由 AUN 插件提供给 Owner 话题目录和增量镜像；列举会话本身不外发历史正文。
+插件另声明 `agent/task/recent`、`agent/task/read`、`agent/session/changes`、`agent/task/switch`、`agent/task/run`、`agent/session/status` 和 `agent/session/exit` 能力。会话历史能力由 AUN 插件提供给 Owner 话题目录和增量镜像；列举会话本身不外发历史正文。
+
+最近目录合并活动终端与已保存会话，按可验证的最近活动时间倒序排列；同时间按会话 ID 排序，无时间的排在末尾，不用刷新时间冒充活动时间。每项带完整项目目录，AUN 话题标题显示目录名前缀，详情显示完整路径。目录支持分页，每个白名单项目最多扫描 2000 条；达到上限、目录不可读或会话身份有歧义时明确标记不完整。目录变化使旧分页游标失效，需要重新刷新。
 
 Owner 在 Claude 会话对应的 AUN 话题中可使用：
 
 ```text
 /cc status
+/status
+/cd
+/hs 20
+/history 20
+/resume 20
 /cc history 20
+/exit
+/exit force
 /cc mirror on
 /cc mirror status
 /cc mirror off
 ```
+
+`/hs`、`/history`、`/resume` 和 `/cc history` 均读取当前话题最近的可见文字，页内按时间正序，回复中的游标用于更早一页；此处 `/resume` 只读历史，不启动或恢复进程。会话历史变化会使旧游标失效。旧的宿主 `sessionHistory.readSession` 接口保留正向分页。
+
+`/status` 与 `/cc status` 读取对应 Claude 进程的状态、PID、工作目录和版本；`/cd` 只查看目录。`/exit` 仅关闭精确匹配的空闲进程，保留会话历史；存在未完成通道请求或原生状态非空闲时须明确使用 `/exit force`。Windows 固定进程句柄并核对创建时间；Linux 需要 Python 3 及内核的 pidfd 支持，缺少时明确拒绝，macOS 暂不支持远程退出。不会按进程名关闭其他 Claude 或终端。
+
+当前 Claude Peer socket 将输入标记为跳过原生斜线命令。虽然部分 Claude 版本提供原生 `/goal`，本通道不能据此执行该命令；`/goal`、`/compact`、插件/MCP 斜线命令和带参数的 `/cd` 会明确提示到对应原终端操作，不转成模型任务，也不宣称已设置目标。登录、信任和工具审批仍在原终端处理，不用 SDK 新进程冒充原终端交互。
 
 镜像默认关闭。首次开启只同步最近 20 条可见源消息；更早内容用 `/cc history` 主动读取。开启后 AUN 插件每 2 秒检查一次已落盘历史，按源消息 UUID、文字块序号和分片序号去重，并强制加密发到同一话题。长文字会切片；镜像不承诺逐 token 更新。
 

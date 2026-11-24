@@ -108,6 +108,21 @@ test("Codex 话题目录读取全部分页，保留全部已加载线程", async
   assert.equal(page.complete, true);
 });
 
+test("Claude 话题目录读取全部分页并拦截重复游标", async () => {
+  const cursors: unknown[] = [];
+  const f = fixture({ handle: async (_path, params) => {
+    const cursor = (params as any).cursor; cursors.push(cursor);
+    return { sessions: [{ id: cursor ? "thread-2" : "thread-1", title: cursor ? "二" : "一" }], scope: "loaded", complete: Boolean(cursor),
+      missingReasons: [], readAt: "2026-11-23T01:00:00Z", ...(cursor ? {} : { nextCursor: "page-2" }) };
+  } });
+  const page = await f.topics.recent({ ...context, agentPlugin: "cc-tunnel" }, 1, new AbortController().signal);
+  assert.deepEqual(page.sessions.map(item => item.id), ["thread-1", "thread-2"]);
+  assert.deepEqual(cursors, [undefined, "page-2"]);
+  assert.equal(page.complete, true);
+  const repeated = fixture({ handle: async () => ({ sessions: [], scope: "loaded", complete: false, missingReasons: [], readAt: "now", nextCursor: "same" }) });
+  await assert.rejects(repeated.topics.recent({ ...context, agentPlugin: "cc-tunnel" }, 1, new AbortController().signal), /重复/);
+});
+
 test("run 为每个话题连续切换和发送，其它 Ability 调用不能插入两步之间", async () => {
   let releaseFirst!: () => void;
   const firstRun = new Promise<void>(resolve => { releaseFirst = resolve; });

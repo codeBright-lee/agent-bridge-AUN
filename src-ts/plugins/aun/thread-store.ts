@@ -28,7 +28,7 @@ function validate(value: any): value is ThreadFile {
           && typeof r.nativeAssociation === "string"
           && (r.nativeTitle === undefined || typeof r.nativeTitle === "string"))
       && (r.renamePending === undefined || typeof r.renamePending === "boolean")
-      && (r.nativeCwd === undefined || isNativeCwd(r.nativeCwd) && (r.nativeProjection && r.agentPlugin === "codex-tunnel" || r.nativeTask?.agentPlugin === "codex-tunnel" && r.nativeTask?.state === "ready"))
+      && (r.nativeCwd === undefined || isNativeCwd(r.nativeCwd) && (r.nativeProjection && ["codex-tunnel", "cc-tunnel"].includes(r.agentPlugin ?? "") || ["codex-tunnel", "cc-tunnel"].includes(r.nativeTask?.agentPlugin ?? "") && r.nativeTask?.state === "ready"))
       && (r.retired === undefined || Array.isArray(r.retired) && r.retired.every((entry: any) => object(entry)
         && typeof entry.sessionId === "string" && typeof entry.name === "string" && number(entry.generation)
         && (entry.nativeTask === undefined || object(entry.nativeTask) && typeof entry.nativeTask.agentPlugin === "string"

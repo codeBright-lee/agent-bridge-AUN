@@ -11,7 +11,7 @@ import { ClaudeSessionReader, type ClaudeSdkLoader } from "./session-reader";
 import { ClaudeNewSessionStore, launchClaudeTerminal, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "./new-sessions";
 
 export const manifest: PluginManifest = {
-  id: "cc-tunnel", version: "1.0.3", displayName: "Claude Code 通道", type: "agent",
+  id: "cc-tunnel", version: "1.0.4-test.20261124.1", displayName: "Claude Code 通道", type: "agent",
   entry: "dist/src-ts/plugins/cc-tunnel/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -40,41 +40,36 @@ export class CcTunnelPlugin implements Plugin {
   readonly manifest = manifest;
   readonly abilities: readonly PluginAbility[] = [
     {
-      definition: { path: "agent/task/recent", name: "最近 Claude 会话", summary: "只读列出明确配置的 Claude 项目中的用户会话，不启动或切换会话。", contract_revision: "1", params_schema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50 } }, additionalProperties: false }, result_schema: { type: "object", required: ["sessions", "scope", "complete", "missingReasons", "readAt"], properties: { sessions: { type: "array", maxItems: 50, items: { type: "object", required: ["id", "title"], properties: { id: sessionIdSchema, title: { type: "string", maxLength: 4096 }, updatedAt: { type: "string" } }, additionalProperties: false } }, ...pageFields }, additionalProperties: false }, effects: ["state.read", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+      definition: { path: "agent/task/recent", name: "最近 Claude 会话", summary: "只读列出明确配置的 Claude 项目中的用户会话，不启动或切换会话。", contract_revision: "1", params_schema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false }, result_schema: { type: "object", required: ["sessions", "scope", "complete", "missingReasons", "readAt"], properties: { sessions: { type: "array", maxItems: 50, items: { type: "object", required: ["id", "title"], properties: { id: sessionIdSchema, title: { type: "string", maxLength: 4096 }, updatedAt: { type: "string" }, cwd: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false } }, ...pageFields }, additionalProperties: false }, effects: ["state.read", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
       handler: async (value, context) => {
-        const args = input(value, ["limit"]);
+        const args = input(value, ["limit", "cursor"]);
         this.assertAllowedPeer(context.callerAid);
+        if (args.cursor !== undefined && (typeof args.cursor !== "string" || !args.cursor.length || args.cursor.length > 4096)) throw new Error("Claude 历史游标无效");
         context.signal.throwIfAborted();
         const limit = positive(args.limit, 20, 50);
-        const result = await this.requireReader().listSessions({ limit: 50 });
-        const active = await this.requireProcessPort().listActive();
-        context.signal.throwIfAborted();
+        const port = this.requireProcessPort();
+        const active = await port.listActive();
         const counts = new Map<string, number>();
         for (const session of active) counts.set(session.sessionId, (counts.get(session.sessionId) ?? 0) + 1);
         const ambiguous = new Set([...counts].filter(([, count]) => count > 1).map(([id]) => id));
-        const historical = new Map(result.sessions.filter(session => !ambiguous.has(session.id)).map(session => [session.id, session]));
-        const running = active.filter(session => !ambiguous.has(session.sessionId)).map(session => {
-          const prior = historical.get(session.sessionId);
-          return prior ?? { id: session.sessionId, title: this.activeSessionTitle(session) };
-        });
-        const runningIds = new Set(running.map(session => session.id));
-        const sessions = [...running, ...historical.values()].filter((session, index) => index < running.length || !runningIds.has(session.id));
-        const missingReasons = [...result.missingReasons];
-        if (ambiguous.size) missingReasons.push("部分 Claude 会话对应多个活动进程，已从话题目录排除，未猜测终端");
-        if (sessions.length > limit) missingReasons.push("Claude 会话目录仍有未展示条目");
-        return { sessions: sessions.slice(0, limit), scope: this.requireReader().scope,
-          complete: result.complete && ambiguous.size === 0 && sessions.length <= limit, missingReasons, readAt: result.readAt };
+        const verified = await Promise.all(active.filter(session => !ambiguous.has(session.sessionId)).map(session => port.assertCurrent(session)));
+        const result = await this.requireReader().listRecentSessions({ limit, ...(args.cursor === undefined ? {} : { cursor: args.cursor as string }) },
+          verified.map(session => ({ ...session, title: this.activeSessionTitle(session) })), ambiguous);
+        context.signal.throwIfAborted();
+        const { supported: _supported, ...page } = result;
+        return { ...page, scope: this.requireReader().scope };
       },
     },
     {
-      definition: { path: "agent/task/read", name: "读取 Claude 会话", summary: "只读读取精确 Claude 会话中的主线程用户与助理文字，不运行任务、不切换会话，工具和思考内容不会外发。", contract_revision: "1", params_schema: { type: "object", required: ["sessionId"], properties: { sessionId: sessionIdSchema, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false }, result_schema: { type: "object", required: ["session", "turns", "scope", "complete", "missingReasons", "readAt"], properties: { session: { type: "object", required: ["id", "title"], properties: { id: sessionIdSchema, title: { type: "string", maxLength: 4096 }, updatedAt: { type: "string" } }, additionalProperties: false }, turns: { type: "array", maxItems: 100, items: { type: "object", required: ["role", "text"], properties: { id: { type: "string" }, role: { type: "string", enum: ["user", "assistant"] }, text: { type: "string", maxLength: 60_000 }, time: { type: "string" } }, additionalProperties: false } }, ...pageFields }, additionalProperties: false }, effects: ["state.read", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+      definition: { path: "agent/task/read", name: "读取 Claude 会话", summary: "只读读取精确 Claude 会话中的最近主线程用户与助理文字，游标可向更早历史分页；工具和思考内容不会外发。", contract_revision: "1", params_schema: { type: "object", required: ["sessionId"], properties: { sessionId: sessionIdSchema, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false }, result_schema: { type: "object", required: ["session", "turns", "scope", "complete", "missingReasons", "readAt"], properties: { session: { type: "object", required: ["id", "title"], properties: { id: sessionIdSchema, title: { type: "string", maxLength: 4096 }, updatedAt: { type: "string" }, cwd: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false }, turns: { type: "array", maxItems: 100, items: { type: "object", required: ["role", "text"], properties: { id: { type: "string" }, role: { type: "string", enum: ["user", "assistant"] }, text: { type: "string", maxLength: 60_000 }, time: { type: "string" } }, additionalProperties: false } }, ...pageFields }, additionalProperties: false }, effects: ["state.read", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
       handler: async (value, context) => {
         const args = input(value, ["sessionId", "limit", "cursor"]);
         this.assertAllowedPeer(context.callerAid);
         if (typeof args.sessionId !== "string" || !args.sessionId.trim() || /[\u0000-\u001f\u007f]/.test(args.sessionId)) throw new Error("Claude 会话 ID 无效");
+        if (args.cursor !== undefined && (typeof args.cursor !== "string" || !args.cursor.length || args.cursor.length > 4096)) throw new Error("Claude 历史游标无效");
         context.signal.throwIfAborted();
         const active = await this.historyActiveSession(args.sessionId);
-        const result = await this.requireReader().readSession({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: String(args.cursor) }) }, active && { ...active, title: this.activeSessionTitle(active) });
+        const result = await this.requireReader().readRecentSession({ sessionId: args.sessionId, limit: positive(args.limit, 20, 100), ...(args.cursor === undefined ? {} : { cursor: args.cursor as string }) }, active && { ...active, title: this.activeSessionTitle(active) });
         if (active) await this.requireProcessPort().assertCurrent(active);
         context.signal.throwIfAborted();
         const { supported: _supported, ...page } = result;
@@ -122,6 +117,21 @@ export class CcTunnelPlugin implements Plugin {
         return { sessionId: session.sessionId, text: result.text };
       },
     },
+    ...(["status", "exit"] as const).map(action => ({
+      definition: { path: `agent/session/${action}`, name: action === "status" ? "读取 Claude 会话状态" : "退出 Claude 会话进程",
+        summary: "核对当前话题的原生会话与进程；退出保留历史，忙碌或未知状态需要显式 force。", contract_revision: "1",
+        params_schema: { type: "object", required: ["sessionId"], properties: { sessionId: sessionIdSchema, ...(action === "exit" ? { force: { type: "boolean" } } : {}) }, additionalProperties: false },
+        result_schema: { type: "object", required: ["sessionId", "text"], properties: { sessionId: sessionIdSchema, text: { type: "string", minLength: 1, maxLength: 60_000 } }, additionalProperties: false },
+        effects: action === "exit" ? ["state.write", "system.interact"] : ["state.read"], auth_required: true as const, require_confirm: true as const,
+        idempotency: "keyed" as const, allowed_modes: ["explicit"] as ["explicit"], aggregation: "none" as const, dedupe_retention_seconds: 3600 },
+      handler: async (value: unknown, context: import("../../plugin").PluginAbilityInvocation) => {
+        this.assertAllowedPeer(context.callerAid);
+        const args = input(value, ["sessionId", ...(action === "exit" ? ["force"] : [])]);
+        if (typeof args.sessionId !== "string" || !sessionIdPattern.test(args.sessionId)
+          || args.force !== undefined && typeof args.force !== "boolean") throw new Error("Claude 会话控制参数无效");
+        return { sessionId: args.sessionId, text: await this.controlInteractiveSession(args.sessionId, action, args.force === true, context.signal) };
+      },
+    })),
   ];
 
   private reader?: ClaudeSessionReader;
@@ -130,6 +140,8 @@ export class CcTunnelPlugin implements Plugin {
   private readonly allowedPeers = new Set<string>();
   private readonly selectedSessions = new Map<string, Awaited<ReturnType<ClaudeProcessPort["select"]>>>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly exiting = new Set<string>();
+  private readonly turnCancellations = new Map<string, Set<AbortController>>();
   private failure?: string;
   private replyTimeoutMs = DEFAULT_REPLY_TIMEOUT_MS;
   private pollIntervalMs = 500;
@@ -206,6 +218,7 @@ export class CcTunnelPlugin implements Plugin {
     const body = request.task.slice(header[0].length);
     const route = parseClaudeTopicRoute(body, header[1], this.requireReader().scope);
     const text = route?.text ?? body;
+    this.rejectNativeCommand(text);
     if (!text.trim() || text.length > 20_000) throw new Error("Claude 输入必须为 1 至 20,000 个字符的非空文本");
     const signal = AbortSignal.any([this.lifecycle.signal, ...(request.signal ? [request.signal] : [])]);
     const store = this.newSessions;
@@ -222,11 +235,18 @@ export class CcTunnelPlugin implements Plugin {
     const reader = this.requireReader();
     const port = this.requireProcessPort();
     const timeout = positive(timeoutMs, this.replyTimeoutMs, 60 * 60_000);
-    const signal = AbortSignal.any([this.lifecycle.signal, AbortSignal.timeout(timeout), ...(requestSignal ? [requestSignal] : [])]);
+    this.rejectNativeCommand(text);
+    if (this.exiting.has(session.sessionId)) throw new Error("当前 Claude 会话正在退出");
+    const cancellation = new AbortController();
+    const cancellations = this.turnCancellations.get(session.sessionId) ?? new Set<AbortController>();
+    cancellations.add(cancellation);
+    this.turnCancellations.set(session.sessionId, cancellations);
+    const signal = AbortSignal.any([this.lifecycle.signal, cancellation.signal, AbortSignal.timeout(timeout), ...(requestSignal ? [requestSignal] : [])]);
     const previous = this.queues.get(session.sessionId) ?? Promise.resolve();
     // 取消排队请求只结束调用者等待；队列位置仍须等前一回合释放。
     const current = previous.catch(() => undefined).then(async () => {
       signal?.throwIfAborted();
+      if (this.exiting.has(session.sessionId)) throw new Error("当前 Claude 会话正在退出");
       const target = await port.assertCurrent(session);
       const requestId = randomUUID();
       await port.deliver(target, requestId, text, callerAid, signal);
@@ -252,9 +272,38 @@ export class CcTunnelPlugin implements Plugin {
     void current.then(release, release);
     try { return await abortable(current, signal); }
     catch (error) {
-      if (signal.aborted && !requestSignal?.aborted && !this.lifecycle.signal.aborted) throw new Error(`Claude 交互会话在 ${timeout} 毫秒内没有完成该请求；不会自动重发`);
+      if (signal.aborted && !requestSignal?.aborted && !this.lifecycle.signal.aborted && !cancellation.signal.aborted) throw new Error(`Claude 交互会话在 ${timeout} 毫秒内没有完成该请求；不会自动重发`);
       throw error;
+    } finally {
+      cancellations.delete(cancellation);
+      if (!cancellations.size && this.turnCancellations.get(session.sessionId) === cancellations) this.turnCancellations.delete(session.sessionId);
     }
+  }
+  private rejectNativeCommand(text: string): void {
+    if (/^\/[a-z][a-z0-9_:-]*(?:\s|$)/i.test(text.trim())) throw new Error("请在当前 AUN 话题使用会话命令；Claude Peer socket 不执行原生斜线命令，请在对应原终端操作，未转发给模型");
+  }
+  private async controlInteractiveSession(sessionId: string, action: "status" | "exit", force: boolean, requestSignal: AbortSignal): Promise<string> {
+    const signal = AbortSignal.any([this.lifecycle.signal, requestSignal]);
+    signal.throwIfAborted();
+    const port = this.requireProcessPort();
+    const matches = (await port.listActive()).filter(item => item.sessionId === sessionId);
+    signal.throwIfAborted();
+    if (matches.length > 1) throw new Error("Claude 会话对应多个活动进程，拒绝猜测控制目标");
+    if (!matches.length) return `Claude 会话：${sessionId}\n未检测到对应活动进程；历史仍保留。`;
+    const target = await port.assertCurrent(matches[0]);
+    signal.throwIfAborted();
+    const busy = Boolean(this.turnCancellations.get(sessionId)?.size);
+    const status = busy ? "通道请求处理中" : target.status === "idle" ? "空闲" : target.status === "running" ? "运行中" : `原生状态：${target.status || "未确认"}`;
+    if (action === "status") return `Claude 会话：${sessionId}\n状态：${status}\n进程：${target.pid}\n工作目录：${target.cwd}\nClaude 版本：${target.version || "未确认"}`;
+    if (this.exiting.has(sessionId)) throw new Error("当前 Claude 会话正在退出");
+    if (!force && (busy || target.status !== "idle")) throw new Error("Claude 会话正在执行请求或状态未确认；如需退出请显式使用 /exit force");
+    if (!port.close) throw new Error("当前 Claude 进程接口不支持精确退出");
+    this.exiting.add(sessionId);
+    try {
+      await port.close(target, force, signal);
+      for (const controller of this.turnCancellations.get(sessionId) ?? []) controller.abort(new Error("Claude 会话已退出，本轮等待停止，未自动重发"));
+      return `Claude 会话：${sessionId}\n已退出精确匹配的进程 ${target.pid}；会话历史仍保留。`;
+    } finally { this.exiting.delete(sessionId); }
   }
   private selectionKey(providerAid: string, callerAid?: string): string {
     if (!callerAid) throw new Error("缺少 AUN 调用者 AID");

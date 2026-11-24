@@ -54,7 +54,7 @@ export class AunThreadService {
       if (!session || typeof session.id !== "string" || !session.id.trim() || typeof session.title !== "string" || !session.title.trim()
         || (session.updatedAt !== undefined && typeof session.updatedAt !== "string")) throw new AunThreadError("INVALID_STATE", "原生会话目录包含无效条目");
       if (sessions.has(session.id)) throw new AunThreadError("INVALID_STATE", "原生会话目录包含重复 ID");
-      if (session.cwd !== undefined && (scope.agentPlugin !== "codex-tunnel" || !isNativeCwd(session.cwd))) throw new AunThreadError("INVALID_STATE", "原生会话工作目录无效");
+      if (session.cwd !== undefined && (!["codex-tunnel", "cc-tunnel"].includes(scope.agentPlugin) || !isNativeCwd(session.cwd))) throw new AunThreadError("INVALID_STATE", "原生会话工作目录无效");
       sessions.set(session.id, session);
     }
     await this.store.transaction(file => {
