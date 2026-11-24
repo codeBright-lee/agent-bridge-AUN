@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { codexTerminalThread, splitWindowsCommandLine } from "../src-ts/plugins/codex-tunnel/terminal-process";
+import { closeCodexTerminals, codexTerminalProcesses } from "../src-ts/plugins/codex-tunnel/terminal-process";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+
+test("终端只按精确 socket、resume 线程和可识别程序匹配", () => {
+  const socket = "/tmp/space dir/control.sock";
+  const args = ["/opt/codex", "-c", 'tui.resume_cwd="session"', "--remote", `unix://${socket}`, "resume", "thread-1"];
+  assert.equal(codexTerminalThread(args, socket), "thread-1");
+  assert.equal(codexTerminalThread(args, `${socket}-other`), undefined);
+  assert.equal(codexTerminalThread(["/opt/other", ...args.slice(1)], socket), undefined);
+  assert.equal(codexTerminalThread(["/opt/codex", "exec", ...args.slice(1)], socket), undefined);
+  assert.equal(codexTerminalThread(["/opt/codex", "--remote", `unix://${socket}`, "resume", "--last"], socket), undefined);
+  assert.equal(codexTerminalThread([process.execPath, "/plugin/terminal-entry.js", "/rollout", ...args], socket), "thread-1");
+});
+
+test("Windows 命令行保留空格、反斜杠和引号，匹配同一精确线程", () => {
+  const args = splitWindowsCommandLine('"C:\\Program Files\\Codex\\codex.exe" --remote "unix://C:\\My Dir\\control.sock" resume thread-2');
+  assert.deepEqual(args, ["C:\\Program Files\\Codex\\codex.exe", "--remote", "unix://C:\\My Dir\\control.sock", "resume", "thread-2"]);
+  assert.equal(codexTerminalThread(args, "C:\\My Dir\\control.sock"), "thread-2");
+  assert.deepEqual(splitWindowsCommandLine('a "b\\\\" c "x\\\"y"'), ["a", "b\\", "c", 'x"y']);
+});
+
+test("Windows 等待首条消息的终端宿主只按本插件启动格式识别", () => {
+  const script = "$ErrorActionPreference='Stop';$Host.UI.RawUI.WindowTitle='Codex thread-3';$exe=Get-Command codex.exe;& $exe.Source '--remote' 'unix://C:/test.sock' 'resume' 'thread-3';exit $LASTEXITCODE";
+  const args = ["powershell.exe", "-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+  assert.equal(codexTerminalThread(args, "C:/test.sock"), "thread-3");
+  assert.equal(codexTerminalThread(args, "C:/other.sock"), undefined);
+  assert.equal(codexTerminalThread(["powershell.exe", "-Command", script], "C:/test.sock"), undefined);
+});
+
+test("Linux 实际进程按线程区分内存，退出目标后保留另一终端", { skip: process.platform !== "linux" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "codex-exit-process-")), script = join(root, "terminal-entry.js");
+  await writeFile(script, "setInterval(() => {}, 1000); process.stdout.write('ready');\n");
+  const socket = join(root, "socket"), thread = randomUUID();
+  const children = [thread, randomUUID()].map(id => spawn(process.execPath, [script, "/rollout", "/test/codex", "--remote", `unix://${socket}`, "resume", id], { stdio: ["ignore", "pipe", "ignore"] }));
+  t.after(async () => { for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill(); await rm(root, { recursive: true, force: true }); });
+  await Promise.all(children.map(child => new Promise<void>((resolve, reject) => { child.once("error", reject); child.stdout!.once("data", () => resolve()); })));
+  const processes = await codexTerminalProcesses(socket);
+  assert.equal(processes.length, 2); assert.ok(processes.every(item => item.memoryBytes > 0));
+  assert.equal(await closeCodexTerminals(socket, thread), 1);
+  const remaining = await codexTerminalProcesses(socket);
+  assert.deepEqual(remaining.map(item => item.pid), [children[1].pid]);
+});

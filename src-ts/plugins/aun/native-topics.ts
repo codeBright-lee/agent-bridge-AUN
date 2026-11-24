@@ -172,6 +172,21 @@ export class AunNativeTopics {
     });
   }
 
+  /** Owner 当前话题的状态及退出不能排在该话题的长任务之后。 */
+  async codexControl(ctx: NativeTopicsContext, sessionId: string, action: "status" | "exit", force: boolean,
+    signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<string> {
+    const snapshot = this.snapshot(ctx);
+    if (snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("Codex 会话控制上下文无效");
+    const path = action === "exit" ? "agent/session/exit" : "agent/session/status";
+    await this.guarded(ctx, snapshot, signal, guard);
+    const abilities = await this.require(snapshot, ctx, signal, [path]);
+    await this.guarded(ctx, snapshot, signal, guard);
+    const result = await this.invoke(ctx, snapshot, signal, path, { sessionId, ...(action === "exit" ? { force } : {}) }, abilities, undefined, undefined, startGuard);
+    await this.guarded(ctx, snapshot, signal, guard);
+    if (!record(result) || !exactKeys(result, ["sessionId", "text"]) || result.sessionId !== sessionId || !validText(result.text, 60_000)) throw new Error("Codex 会话控制返回的线程或正文无效");
+    return result.text as string;
+  }
+
   private snapshot(ctx: NativeTopicsContext): NativeTopicsContext {
     if (!record(ctx) || typeof ctx.agentPlugin !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(ctx.agentPlugin)) throw new Error("AUN 话题 Agent 插件上下文无效");
     if (typeof ctx.providerAid !== "string" || !AID_PATTERN.test(ctx.providerAid)) throw new Error("AUN 话题 Provider AID 无效");

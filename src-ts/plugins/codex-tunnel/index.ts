@@ -5,13 +5,14 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { AgentTaskAbilities } from "../agent-task-abilities";
-import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions } from "./app-server-client";
+import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type LoadedThread } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
 import { openCodexTerminal } from "./terminal";
+import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess } from "./terminal-process";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261124.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261124.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -43,6 +44,7 @@ export class CodexTunnelPlugin implements Plugin {
   private bindings: Binding[] = [];
   private bindingWrite: Promise<void> = Promise.resolve();
   private readonly busyThreads = new Set<string>();
+  private readonly exitingThreads = new Set<string>();
   private readonly taskAbilities: AgentTaskAbilities;
   readonly abilities: readonly PluginAbility[];
 
@@ -95,6 +97,24 @@ export class CodexTunnelPlugin implements Plugin {
         return { ...page, scope: "Codex app-server 已加载线程" };
       },
     });
+    const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
+    this.abilities = [...this.abilities, ...(["status", "exit"] as const).map(action => ({
+      definition: { ...template, path: `agent/session/${action}`, name: action === "exit" ? "退出 Codex 会话终端" : "读取 Codex 会话状态",
+        summary: action === "exit" ? "仅退出精确线程的终端并解除本插件订阅，保留历史；运行中需要 force。" : "分别读取任务状态、对应终端进程及内存，不启动或恢复线程。",
+        params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, ...(action === "exit" ? { force: { type: "boolean" } } : {}) }, required: ["sessionId"], additionalProperties: false },
+        result_schema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" } }, required: ["sessionId", "text"], additionalProperties: false },
+        effects: action === "exit" ? ["state.write", "system.interact"] : ["state.read"] },
+      handler: async (value: unknown, invocation: PluginAbilityInvocation) => {
+        invocation.signal.throwIfAborted();
+        const params = value as { sessionId?: unknown; force?: unknown };
+        if (!params || typeof params !== "object" || Array.isArray(params) || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512
+          || /[\u0000-\u001f\u007f]/.test(params.sessionId) || Object.keys(params).some(key => !["sessionId", ...(action === "exit" ? ["force"] : [])].includes(key))
+          || params.force !== undefined && typeof params.force !== "boolean") throw new Error("Codex 会话控制参数无效");
+        const binding = this.bindings.find(item => item.threadId === params.sessionId);
+        if (binding && (binding.identity !== this.client?.getIdentity() || binding.socketPath !== socketPath(this.context!.config))) throw new Error("Codex 原进程或 socket 已变化，拒绝控制旧会话");
+        return { sessionId: params.sessionId, text: await this.controlThread(params.sessionId, action, params.force === true, invocation.signal) };
+      },
+    }))];
   }
 
   async activate(context: PluginContext): Promise<void> {
@@ -131,6 +151,13 @@ export class CodexTunnelPlugin implements Plugin {
       let binding = this.bindings.find(item => item.sessionId === key);
       if (!binding && request.sessionId && !request.newSession) throw new Error("Codex 会话绑定不存在，拒绝将旧会话投递到其他线程");
       const thread = chooseLoadedThread(await client.loadedThreads(), binding?.threadId ?? selectedId, textConfig(context.config, "threadId"), binding || selectedId ? undefined : textConfig(context.config, "cwd"));
+      if (/^\/(?:status|exit)(?:\s|$)/i.test(task)) {
+        const command = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(task);
+        if (!command || command[1].toLowerCase() === "status" && command[2]) throw new Error("用法：/status、/exit 或 /exit force");
+        if (!binding || binding.identity !== client.getIdentity() || binding.socketPath !== socketPath(context.config)) throw new Error("Codex 会话绑定不存在或原进程已变化，拒绝控制");
+        return { text: await this.controlThread(thread.id, command[1].toLowerCase() as "status" | "exit", Boolean(command[2]), request.signal), sessionId: binding.sessionId };
+      }
+      if (this.exitingThreads.has(thread.id)) throw new Error("当前 Codex 话题正在退出，请稍后操作");
       if (this.busyThreads.has(thread.id)) throw new Error(`Codex 线程 ${thread.id} 正在处理另一条消息，请等待本轮完成`);
       this.busyThreads.add(thread.id);
       busyThreadId = thread.id;
@@ -166,22 +193,71 @@ export class CodexTunnelPlugin implements Plugin {
   private threadTitle(thread: { id: string; title?: string; cwd?: string }): string {
     return `${thread.title || thread.id}${thread.cwd ? `（${thread.cwd}）` : ""}`;
   }
+  private stateLabel(thread: LoadedThread): string {
+    if (thread.status?.type === "active") return thread.status.activeFlags?.some(flag => ["waitingOnUserInput", "waitingOnApproval"].includes(flag)) ? "等待用户选择" : "运行中";
+    return ({ idle: "空闲", notLoaded: "未加载（历史）", systemError: "原生状态异常" } as Record<string, string>)[thread.status?.type ?? ""] ?? "任务状态未确认";
+  }
+  private terminalLabel(threadId: string, processes?: CodexTerminalProcess[]): string {
+    if (!processes) return "终端状态未确认";
+    const matched = processes.filter(item => item.threadId === threadId);
+    return matched.length ? `有终端进程 · ${(matched.reduce((sum, item) => sum + item.memoryBytes, 0) / 1024 / 1024).toFixed(1)} MiB` : "未检测到对应终端";
+  }
+  private async listedThreads(): Promise<LoadedThread[]> {
+    const threads = await this.client!.loadedThreads(), ids = new Set(threads.map(thread => thread.id));
+    for (const binding of this.bindings) {
+      if (ids.has(binding.threadId) || binding.identity !== this.client!.getIdentity() || binding.socketPath !== socketPath(this.context!.config)) continue;
+      const result = await this.client!.request("thread/read", { threadId: binding.threadId, includeTurns: false });
+      if (result.thread?.id !== binding.threadId) throw new Error("Codex 历史返回的线程身份不符");
+      const thread = result.thread;
+      threads.push({ id: thread.id, cwd: thread.cwd, title: thread.name || thread.title || thread.preview,
+        updatedAt: typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt, status: thread.status });
+      ids.add(thread.id);
+    }
+    return threads;
+  }
+  private async controlThread(threadId: string, action: "status" | "exit", force: boolean, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    const client = this.client, context = this.context;
+    if (!client?.connected() || !context) throw new Error("Codex app-server 未连接");
+    const path = socketPath(context.config);
+    const result = await client.request("thread/read", { threadId, includeTurns: false });
+    if (result.thread?.id !== threadId) throw new Error("Codex 返回的会话身份不符");
+    if (action === "status") {
+      let processes: CodexTerminalProcess[] | undefined;
+      let reason = "";
+      try { processes = await codexTerminalProcesses(path); } catch (error) { reason = `\n检测原因：${error instanceof Error ? error.message : String(error)}`; }
+      return `Codex 会话：${threadId}\n工作目录：${result.thread.cwd ?? "未提供"}\n任务：${this.stateLabel(result.thread)}\n终端：${this.terminalLabel(threadId, processes)}${reason}\n内存仅统计精确匹配的终端进程，不包含共享服务及全部工具子进程。`;
+    }
+    if (this.exitingThreads.has(threadId)) throw new Error("当前话题正在退出，请等待结果");
+    this.exitingThreads.add(threadId);
+    try {
+      await client.stopThread(threadId, force, signal);
+      signal?.throwIfAborted();
+      const count = await closeCodexTerminals(path, threadId, signal);
+      signal?.throwIfAborted();
+      const unsubscribed = await client.request("thread/unsubscribe", { threadId });
+      if (!["notLoaded", "notSubscribed", "unsubscribed"].includes(unsubscribed?.status)) throw new Error("CODEX_UNSUBSCRIBE_UNKNOWN：终端退出已处理，但无法确认本插件取消订阅的状态");
+      return `${count ? "已退出当前话题的对应终端进程" : "未检测到可精确识别的对应终端"}，已解除本插件订阅。\n会话 ${threadId} 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。`;
+    } finally { this.exitingThreads.delete(threadId); }
+  }
   private async threadPage(limit: number, cursor?: string) {
     const activity = (thread: { updatedAt?: string }) => {
       const time = Date.parse(thread.updatedAt ?? "");
       return Number.isFinite(time) && time >= 0 ? time : 0;
     };
-    const threads = (await this.client!.loadedThreads()).sort((a, b) => activity(b) - activity(a) || a.id.localeCompare(b.id));
+    const threads = (await this.listedThreads()).sort((a, b) => activity(b) - activity(a) || a.id.localeCompare(b.id));
+    let processes: CodexTerminalProcess[] | undefined;
+    try { processes = await codexTerminalProcesses(socketPath(this.context!.config)); } catch { /* 无法检测时明确显示未确认，不能猜成终端已关闭。 */ }
     const hash = createHash("sha256").update(JSON.stringify(threads.map(thread => thread.id))).digest("hex");
     const match = cursor?.match(/^codex-list:([a-f0-9]{64}):(\d+)$/), offset = match ? Number(match[2]) : 0;
     if (cursor !== undefined && (!match || match[1] !== hash || !Number.isSafeInteger(offset) || offset >= threads.length)) throw new Error("Codex 已加载目录变化或游标无效，请重新读取");
     const end = Math.min(offset + limit, threads.length);
-    const sessions = threads.slice(offset, end).map(thread => ({ id: thread.id, title: this.threadTitle(thread), ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}) }));
+    const sessions = threads.slice(offset, end).map(thread => ({ id: thread.id, title: `[${this.stateLabel(thread)} · ${this.terminalLabel(thread.id, processes)}] ${this.threadTitle(thread)}`, ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}) }));
     return { supported: true as const, sessions, complete: end === threads.length,
-      ...(end < threads.length ? { nextCursor: `codex-list:${hash}:${end}` } : {}), missingReasons: ["仅包含当前 socket 已加载线程"], readAt: new Date().toISOString() };
+      ...(end < threads.length ? { nextCursor: `codex-list:${hash}:${end}` } : {}), missingReasons: ["仅包含当前 socket 已加载及本插件已绑定的历史线程；未检测到终端不代表共享服务已释放内存"], readAt: new Date().toISOString() };
   }
   private async readThread(query: SessionHistoryReadQuery, signal: AbortSignal): Promise<SessionHistoryReadPage> {
-    const thread = (await this.client!.loadedThreads()).find(item => item.id === query.sessionId);
+    const thread = (await this.listedThreads()).find(item => item.id === query.sessionId);
     if (!thread) throw new Error(`Codex 线程未加载：${query.sessionId}`);
     const session = { id: thread.id, title: this.threadTitle(thread) };
     signal.throwIfAborted();

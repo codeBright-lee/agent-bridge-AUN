@@ -10,7 +10,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
-const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"];
+const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
   auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"],
@@ -73,6 +73,7 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     abilityCalls.push({ path, params, callerAid: invocation.callerAid });
     await options.beforeAbilityStart?.(path);
     invocation.beforeStart?.();
+    if (path === "agent/session/status" || path === "agent/session/exit") return { sessionId: params.sessionId, text: path.endsWith("exit") ? "已退出当前话题，历史保留" : "任务运行中；有终端" };
     if (path === "agent/task/recent") return { scope: "sidebar", sessions, complete: true, missingReasons: [], readAt: new Date().toISOString() };
     if (path === "agent/task/new") {
       selected = `native-new-${abilityCalls.filter(call => call.path === path).length}`;
@@ -222,6 +223,32 @@ test("没有原生任务能力的普通 Agent 仍可读取既有话题目录", a
     assert.equal(directory.data[0].agentSessionId, null);
     assert.deepEqual(f.abilityCalls, []);
   } finally { await f.close(); }
+});
+
+test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owner 当前精确线程", async () => {
+  const running = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async () => { running.resolve(); await release.promise; } });
+  let work: Promise<void> | undefined;
+  try {
+    const token = await f.token(), directory = await f.options(token), topic = directory.data[0].value;
+    f.abilityCalls.length = 0;
+    work = f.raw({ type: "text", text: "长任务", thread_id: topic });
+    await running.promise;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([f.raw({ type: "text", text: "/status", thread_id: topic }, { encrypted: false }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("状态命令被长任务阻塞")), 1000); })]);
+    } finally { clearTimeout(timer); }
+    assert.deepEqual(f.abilityCalls.at(-1)?.params, { sessionId: "native-a" });
+    assert.equal(f.abilityCalls.at(-1)?.path, "agent/session/status");
+    const before = f.abilityCalls.length;
+    await f.raw({ type: "text", text: "/exit force", thread_id: topic }, { from: other });
+    assert.equal(f.abilityCalls.length, before, "非 Owner 不能关闭终端");
+    await f.raw({ type: "text", text: "/exit force", thread_id: topic });
+    assert.deepEqual(f.abilityCalls.at(-1), { path: "agent/session/exit", params: { sessionId: "native-a", force: true }, callerAid: owner });
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === topic && item.payload.text?.includes("历史保留")));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { release.resolve(); await work; await f.close(); }
 });
 
 test("Codex 历史命令只读当前话题，默认最近 20 条且 resume 可读取更早页", async () => {

@@ -1,0 +1,81 @@
+{
+  "sourceCommit": "3e1fef15ff63c564828aa5ab771b51df9a08c80c",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-24T03:23:52.533Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "installedVersion": "1.0.0-test.20261123.5",
+      "checks": [
+        "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent",
+        "原生 request_user_input 经 AUN 加密返回，编号回答续接同一个 turn"
+      ],
+      "initial": [],
+      "continuations": [],
+      "ok": true,
+      "candidateVersion": "1.0.78-test.20261124.1",
+      "nativeId": "01a20b94-ec0b-7121-b1bc-83576e6d0ffe",
+      "prompt": {
+        "text": "已新建 Codex 会话：01a20b94-ec0b-7121-b1bc-83576e6d0ffe（C:\\Users\\molian）\n\nCodex 正在等待你的选择，原任务保留。\n\n请选择验收颜色\n1. 蓝色：选择蓝色作为验收颜色。\n2. 绿色：选择绿色作为验收颜色。\n\n请在本话题回复编号或答案，继续原任务。",
+        "encrypted": true,
+        "threadId": "thread-6370306c-12af-4fc9-bf4b-d911c8142f4d"
+      },
+      "response": {
+        "text": "INTERACTION_OK 绿色",
+        "encrypted": true,
+        "threadId": "thread-6370306c-12af-4fc9-bf4b-d911c8142f4d"
+      },
+      "nativeTurns": [
+        {
+          "id": "01a20b94-f74e-7000-a373-6f749eaf19b6",
+          "status": "completed"
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "candidateEntrySha256": "830d226f65dc69cad993b2b3432e0cb18b17f4dca853c1f8a7089110df132306",
+  "identityIsolationVerified": true,
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-24T03:24:41.128Z"
+}

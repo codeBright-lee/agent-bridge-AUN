@@ -12,7 +12,7 @@ import { receiveAunMessage } from "./aun-test-helpers";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const thread = "thread-1794473502577-6332-0e1d", secondThread = "thread-1794473502578-6332-0e1d";
-async function fixture(agentPlugin = "workbuddy", native?: (path: string, params: any) => Promise<unknown>) {
+async function fixture(agentPlugin = "workbuddy", native?: (path: string, params: any) => Promise<unknown>, recent = false) {
   const root = await mkdtemp(join(tmpdir(), "aun-thread-contract-")), sessions = new ChannelSessions(join(root, "host"));
   const sent: Array<Record<string, any>> = [], calls: Array<{ text: string; sessionId: string; threadId?: string }> = [];
   const notified: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -58,7 +58,7 @@ async function fixture(agentPlugin = "workbuddy", native?: (path: string, params
   const port = (server.address() as { port: number }).port;
   const activate = () => plugin.activate({ dataDir: join(root, "aun"), config: { created_aids: [self], bindings: { [self]: agentPlugin } },
     logger: { info() {}, warn() {}, error() {} }, pluginStatus: () => "ready", callPlugin: async () => ({ text: "" }),
-    ...(native ? { listPluginAbilities: async () => ["new", "switch", "run"].map(action => ({ path: `agent/task/${action}` })),
+    ...(native ? { listPluginAbilities: async () => ["new", "switch", "run", ...(recent ? ["recent"] : [])].map(action => ({ path: `agent/task/${action}` })),
       callPluginAbility: async (_plugin: string, path: string, params: unknown, invocation: any) => {
         invocation.beforeStart?.(); return native(path, params);
       } } : {}),
@@ -227,6 +227,64 @@ test("AUN 新话题 new 回执失败后保留未知状态，后续消息和重�
     assert.ok(f.sent.some(item => /CDP 新建回执超时/.test(item.payload?.text ?? "")));
     assert.ok(f.sent.some(item => /状态未知/.test(item.payload?.text ?? "")));
   } finally { await f.close(); }
+});
+
+test("Codex 原生话题运行期间仅更新在线状态，完成或失败后停止刷新", async t => {
+  let entered!: () => void, release!: () => void;
+  let gate = Promise.resolve();
+  const f = await fixture("codex-tunnel", async (path, params) => {
+    if (path.endsWith("/new") || path.endsWith("/switch")) return { sessionId: "native-status", title: "状态验收" };
+    entered(); await gate;
+    if (params.task === "失败") throw new Error("具体执行失败");
+    return { sessionId: "native-status", text: "最终正文" };
+  });
+  try {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    for (const text of ["首轮", "续聊", "失败"]) {
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      gate = new Promise<void>(resolve => { release = resolve; });
+      const before = f.notified.length, sentBefore = f.sent.length;
+      const pending = f.raw({ type: "text", text, thread_id: thread });
+      await started;
+      t.mock.timers.tick(30_000);
+      const events = f.notified.slice(before);
+      assert.deepEqual(events.map(e => e.params.status), ["started", "progress", "progress"]);
+      assert.equal(new Set(events.map(e => e.params.task_id)).size, 1);
+      assert.ok(events.every(e => e.method === "event/app.task.status" && e.params.thread_id === thread && e.params.text === undefined));
+      assert.equal(f.sent.length, sentBefore, "运行状态不能变成普通聊天消息");
+      release(); await pending;
+      assert.equal(f.notified.at(-1)!.params.status, text === "失败" ? "error" : "completed");
+      const after = f.notified.length;
+      t.mock.timers.tick(60_000);
+      assert.equal(f.notified.length, after, "结束后不得继续显示处理中");
+    }
+  } finally { release?.(); t.mock.timers.reset(); await f.close(); }
+});
+
+test("已有 Codex 线程投影话题只更新状态，结束后清理且不重复新建", async t => {
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const paths: string[] = [];
+  const f = await fixture("codex-tunnel", async path => {
+    paths.push(path);
+    if (path.endsWith("/recent")) return { sessions: [{ id: "native-existing", title: "已有线程" }], scope: "已加载线程", complete: true, missingReasons: [], readAt: new Date().toISOString() };
+    if (path.endsWith("/switch")) return { sessionId: "native-existing", title: "已有线程" };
+    entered(); await gate; return { sessionId: "native-existing", text: "原线程回复" };
+  }, true);
+  try {
+    const projected = (await f.request(options(await f.token()))).data[0].value;
+    assert.ok(projected); t.mock.timers.enable({ apis: ["setInterval"] });
+    const before = f.notified.length;
+    const pending = f.raw({ type: "text", text: "继续", thread_id: projected });
+    await started; t.mock.timers.tick(15_000);
+    assert.deepEqual(f.notified.slice(before).map(e => e.params.status), ["started", "progress"]);
+    assert.ok(f.notified.slice(before).every(e => e.params.thread_id === projected));
+    release(); await pending;
+    assert.equal(f.notified.at(-1)!.params.status, "completed");
+    assert.ok(!paths.includes("agent/task/new"));
+    const after = f.notified.length; t.mock.timers.tick(60_000); assert.equal(f.notified.length, after);
+    assert.equal(f.sent.filter(s => s.payload?.text === "原线程回复").length, 1);
+  } finally { release(); t.mock.timers.reset(); await f.close(); }
 });
 
 test("AUN 新话题附件拒绝不点击桌面，后续合法文本仍新建原生任务", async () => {

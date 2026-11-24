@@ -30,7 +30,52 @@ import { homedir, tmpdir } from "node:os";
 import { CodexTunnelPlugin } from "../src-ts/plugins/codex-tunnel";
 import { CodexAppServerClient, CodexAppServerError } from "../src-ts/plugins/codex-tunnel/app-server-client";
 import * as terminal from "../src-ts/plugins/codex-tunnel/terminal";
+import * as terminalProcess from "../src-ts/plugins/codex-tunnel/terminal-process";
 import type { PluginContext } from "../src-ts/plugin";
+
+test("Codex 状态显示任务和终端内存，退出不归档且保留历史目录和读取", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-status-exit-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let status = "active", terminalExists = true, loaded = true, modelCalls = 0;
+  const requests: string[] = [];
+  const thread = () => ({ id: "exact-thread", cwd: directory, title: "验收会话", status: { type: status } });
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => loaded ? [thread()] : []);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async () => { modelCalls++; return { threadId: "exact-thread", turnId: "one", text: "回答", status: "completed" }; });
+  t.mock.method(CodexAppServerClient.prototype, "stopThread", async (id: string, force: boolean) => {
+    assert.equal(id, "exact-thread"); if (!force) throw new Error("CODEX_BUSY：需要 /exit force"); status = "idle";
+  });
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => terminalExists ? [{ pid: 123, start: "verified", threadId: "exact-thread", memoryBytes: 25 * 1024 * 1024 }] : []);
+  t.mock.method(terminalProcess, "closeCodexTerminals", async (_socket: string, id: string) => { assert.equal(id, "exact-thread"); terminalExists = false; return 1; });
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+    requests.push(method);
+    assert.equal(params.threadId, "exact-thread");
+    if (method === "thread/read") return { thread: thread() };
+    if (method === "thread/unsubscribe") { loaded = false; status = "notLoaded"; return { status: "unsubscribed" }; }
+    if (method === "thread/turns/list") return { data: [{ items: [{ type: "agentMessage", text: "保留的历史" }] }], nextCursor: null };
+    throw new Error(`不允许的调用：${method}`);
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  await plugin.handle({ task: "建立绑定", sessionId: "host", newSession: true });
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/session/status", signal: new AbortController().signal };
+  const ability = (path: string) => plugin.abilities.find(item => item.definition.path === path)!;
+  const state = await ability("agent/session/status").handler({ sessionId: "exact-thread" }, invocation) as any;
+  assert.match(state.text, /运行中/); assert.match(state.text, /有终端进程 · 25.0 MiB/);
+  await assert.rejects(ability("agent/session/exit").handler({ sessionId: "exact-thread" }, invocation), /CODEX_BUSY/);
+  assert.equal(terminalExists, true);
+  const result = await ability("agent/session/exit").handler({ sessionId: "exact-thread", force: true }, invocation) as any;
+  assert.match(result.text, /历史保留/);
+  const page = await ability("agent/task/recent").handler({ limit: 20 }, invocation) as any;
+  assert.equal(page.sessions.length, 1); assert.match(page.sessions[0].title, /未加载（历史）.*未检测到对应终端/);
+  const history = await ability("agent/task/read").handler({ sessionId: "exact-thread", limit: 20 }, invocation) as any;
+  assert.equal(history.turns[0].text, "保留的历史");
+  assert.equal(modelCalls, 1); assert.equal(requests.some(method => ["thread/archive", "thread/resume"].includes(method)), false);
+});
 
 test("宿主首轮 newSession 绑定原线程，续聊和插件重载仍保留同一会话", async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-binding-"));

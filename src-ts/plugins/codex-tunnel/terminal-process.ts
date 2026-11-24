@@ -1,0 +1,119 @@
+import { execFile } from "node:child_process";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+export interface CodexTerminalProcess { pid: number; start: string; threadId: string; memoryBytes: number }
+
+/** 按 Windows 原生引号与反斜杠规则解析，不使用 shell 执行命令行。 */
+export function splitWindowsCommandLine(value: string): string[] {
+  const args: string[] = [];
+  let text = "", quoted = false, started = false;
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (/\s/.test(char) && !quoted) { if (started) args.push(text); text = ""; started = false; continue; }
+    started = true;
+    if (char === "\\") {
+      let count = 1;
+      while (value[i + 1] === "\\") { i++; count++; }
+      if (value[i + 1] === '"') { text += "\\".repeat(Math.floor(count / 2)); i++; if (count % 2) text += '"'; else quoted = !quoted; }
+      else text += "\\".repeat(count);
+    } else if (char === '"') quoted = !quoted;
+    else text += char;
+  }
+  if (started) args.push(text);
+  return args;
+}
+
+export function codexTerminalThread(args: string[], socketPath: string): string | undefined {
+  const name = (value = "") => value.split(/[\\/]/).at(-1)?.toLowerCase();
+  const program = name(args[0]);
+  if (program === "powershell.exe") {
+    const encoded = args.findIndex(arg => arg.toLowerCase() === "-encodedcommand");
+    if (encoded < 1 || !args[encoded + 1]) return;
+    const script = Buffer.from(args[encoded + 1], "base64").toString("utf16le");
+    const match = /'resume' '([a-zA-Z0-9-]+)'(?:;exit \$LASTEXITCODE)?$/.exec(script);
+    const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+    return match && script.startsWith("$ErrorActionPreference='Stop';$Host.UI.RawUI.WindowTitle=")
+      && script.includes(`$Host.UI.RawUI.WindowTitle=${quote(`Codex ${match[1]}`)};`)
+      && script.includes(`'--remote' ${quote(`unix://${socketPath}`)} 'resume'`) ? match[1] : undefined;
+  }
+  let command = args.slice(1);
+  if (program === "node" || program === "node.exe") {
+    if (name(args[1]) === "terminal-entry.js") command = args.slice(4);
+    else if (name(args[1]) === "codex.js") command = args.slice(2);
+    else return;
+  } else if (program !== "codex" && program !== "codex.exe") return;
+  // 只接受明确恢复线程的终端，不把 exec、app-server 或 --last 当作可关闭窗口。
+  let remote: string | undefined, index = 0;
+  while (index < command.length) {
+    const option = command[index++];
+    if (option === "--remote") remote = command[index++];
+    else if (option.startsWith("--remote=")) remote = option.slice(9);
+    else if (["-c", "--config", "-C", "--cd"].includes(option)) index++;
+    else if (option === "resume") {
+      const thread = command[index++];
+      return remote === `unix://${socketPath}` && thread && !thread.startsWith("-") && index === command.length ? thread : undefined;
+    } else return;
+  }
+}
+
+async function linuxProcess(pid: number, socketPath: string): Promise<CodexTerminalProcess | undefined> {
+  try {
+    const root = `/proc/${pid}`;
+    if ((await stat(root)).uid !== process.getuid!()) return;
+    const args = (await readFile(`${root}/cmdline`, "utf8")).split("\0").filter(Boolean);
+    const threadId = codexTerminalThread(args, socketPath);
+    if (!threadId) return;
+    const raw = await readFile(`${root}/stat`, "utf8");
+    const start = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19];
+    const memory = /VmRSS:\s+(\d+) kB/.exec(await readFile(`${root}/status`, "utf8"));
+    return { pid, start, threadId, memoryBytes: Number(memory?.[1] ?? 0) * 1024 };
+  } catch (error) { if (["ENOENT", "ESRCH", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
+}
+
+export async function codexTerminalProcesses(socketPath: string): Promise<CodexTerminalProcess[]> {
+  if (process.platform === "linux") {
+    const result: CodexTerminalProcess[] = [];
+    for (const entry of await readdir("/proc")) {
+      if (!/^\d+$/.test(entry)) continue;
+      const item = await linuxProcess(Number(entry), socketPath);
+      if (item) result.push(item);
+    }
+    return result;
+  }
+  if (process.platform !== "win32") throw new Error("CODEX_TERMINAL_STATUS_UNSUPPORTED：当前系统不支持终端进程检测");
+  const script = "$ErrorActionPreference='Stop';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$rows=@(Get-CimInstance Win32_Process -Filter \"Name='codex.exe' OR Name='node.exe' OR Name='powershell.exe'\"|ForEach-Object{if((Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $sid){try{$p=Get-Process -Id $_.ProcessId -ErrorAction Stop;@{pid=$p.Id;start=$p.StartTime.ToFileTimeUtc().ToString();command=$_.CommandLine;memoryBytes=$p.WorkingSet64}}catch{}}});ConvertTo-Json -Compress -InputObject $rows";
+  const { stdout } = await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024 });
+  const rows = JSON.parse(stdout.replace(/^\uFEFF/, ""));
+  if (!Array.isArray(rows)) throw new Error("CODEX_TERMINAL_STATUS_INVALID：Windows 进程检测结果无效");
+  return rows.flatMap(row => {
+    const threadId = typeof row.command === "string" ? codexTerminalThread(splitWindowsCommandLine(row.command), socketPath) : undefined;
+    return threadId && Number.isSafeInteger(row.pid) && row.pid > 0 && /^\d+$/.test(row.start) && Number.isSafeInteger(row.memoryBytes) && row.memoryBytes >= 0
+      ? [{ pid: row.pid, start: row.start, memoryBytes: row.memoryBytes, threadId }] : [];
+  });
+}
+
+export async function closeCodexTerminals(socketPath: string, threadId: string, signal?: AbortSignal): Promise<number> {
+  signal?.throwIfAborted();
+  const targets = (await codexTerminalProcesses(socketPath)).filter(item => item.threadId === threadId);
+  for (const item of targets) {
+    const current = (await codexTerminalProcesses(socketPath)).find(row => row.pid === item.pid);
+    if (!current) continue;
+    if (current.start !== item.start || current.threadId !== threadId) throw new Error("CODEX_TERMINAL_CHANGED：终端进程身份已变化，拒绝关闭");
+    signal?.throwIfAborted();
+    if (process.platform === "linux") { try { process.kill(item.pid, "SIGTERM"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; } }
+    else {
+      const script = `$ErrorActionPreference='Stop';$p=Get-Process -Id ${item.pid} -ErrorAction Stop;if($p.StartTime.ToFileTimeUtc().ToString() -ne '${item.start}'){throw 'CODEX_TERMINAL_CHANGED'};$p|Stop-Process -ErrorAction Stop`;
+      await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 5000 });
+    }
+  }
+  const deadline = Date.now() + 5000;
+  while ((await codexTerminalProcesses(socketPath)).some(item => item.threadId === threadId)) {
+    signal?.throwIfAborted();
+    if (Date.now() >= deadline) throw new Error("CODEX_TERMINAL_EXIT_TIMEOUT：对应终端尚未退出，未强杀其它进程");
+    await delay(100);
+  }
+  return targets.length;
+}

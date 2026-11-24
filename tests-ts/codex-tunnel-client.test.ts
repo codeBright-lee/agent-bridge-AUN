@@ -7,6 +7,31 @@ import { tmpdir } from "node:os";
 import { CodexAppServerClient } from "../src-ts/plugins/codex-tunnel/app-server-client";
 
 const { WebSocketServer } = require("ws");
+
+test("会话列表保留原生状态，空闲和运行中不能混为终端存活", async t => {
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["idle", "busy"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: m.params.threadId,
+      status: { type: m.params.threadId === "busy" ? "active" : "idle", activeFlags: ["waitingOnUserInput"] } } } });
+  });
+  assert.deepEqual((await client.loadedThreads()).map(thread => thread.status?.type), ["idle", "active"]);
+});
+
+test("运行中退出必须 force，强制退出只中断精确原生 turn", async t => {
+  const calls: any[] = [];
+  let busy = true;
+  const client = await server(t, (m, send) => {
+    calls.push(m);
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: m.params.threadId,
+      status: { type: busy ? "active" : "idle" }, turns: busy ? [{ id: "exact-turn", status: "inProgress" }] : [] } } });
+    if (m.method === "turn/interrupt") { busy = false; send({ id: m.id, result: {} }); }
+  });
+  await assert.rejects(client.stopThread("thread-exit", false), /CODEX_BUSY/);
+  assert.equal(calls.some(call => call.method === "turn/interrupt"), false);
+  await client.stopThread("thread-exit", true);
+  assert.deepEqual(calls.find(call => call.method === "turn/interrupt").params, { threadId: "thread-exit", turnId: "exact-turn" });
+  assert.equal(calls.some(call => ["thread/archive", "thread/resume", "thread/start"].includes(call.method)), false);
+});
 async function server(t: any, handler: (message: any, send: (data: unknown) => void, socket: any) => void) {
   const dir = await mkdtemp(join(tmpdir(), "ct-"));
   const path = process.platform === "win32" ? `\\\\.\\pipe\\codex-test-${Date.now()}` : join(dir, "socket");
@@ -35,6 +60,8 @@ test("队列消息按 clientId 关联原线程，忽略无关 turn 并读取最�
     if (m.method === "thread/queue/add") {
       send({ method: "item/completed", params: { threadId: "other", turnId: "wrong", item: { type: "agentMessage", id: "unrelated", text: "不应返回" } } });
       send({ method: "item/started", params: { threadId: "thread-1", turnId: "turn-1", item: { type: "userMessage", id: "u", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/reasoning/summaryTextDelta", params: { threadId: "thread-1", turnId: "turn-1", itemId: "thinking", delta: "内部思考不回传" } });
+      send({ method: "item/completed", params: { threadId: "thread-1", turnId: "turn-1", item: { type: "reasoning", id: "thinking", text: "内部思考不回传" } } });
       send({ method: "item/agentMessage/delta", params: { threadId: "thread-1", turnId: "turn-1", itemId: "a", delta: "你好" } });
       send({ method: "item/completed", params: { threadId: "thread-1", turnId: "turn-1", item: { type: "agentMessage", id: "a", text: "你好，已完成" } } });
       send({ method: "turn/completed", params: { threadId: "thread-1", turn: { id: "turn-1", status: "completed" } } });

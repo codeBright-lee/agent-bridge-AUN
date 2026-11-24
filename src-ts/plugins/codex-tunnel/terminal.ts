@@ -24,9 +24,9 @@ export async function openCodexTerminal(options: CodexTerminalOptions): Promise<
   const args = ["-c", 'tui.resume_cwd="session"', "--remote", `unix://${options.socketPath}`, "resume", options.threadId];
   if (process.platform === "win32") {
     const wait = options.rolloutPath ? `Write-Host '等待 AUN 首条消息，然后连接 Codex 会话…';while(-not (Test-Path -LiteralPath ${psString(options.rolloutPath)})){Start-Sleep -Milliseconds 200};` : "";
-    const inner = `$ErrorActionPreference='Stop';$Host.UI.RawUI.WindowTitle=${psString(`Codex ${options.threadId}`)};$exe=Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1;if(-not $exe){throw 'CODEX_EXECUTABLE_NOT_FOUND'};${wait}& $exe.Source ${args.map(psString).join(" ")}`;
+    const inner = `$ErrorActionPreference='Stop';$Host.UI.RawUI.WindowTitle=${psString(`Codex ${options.threadId}`)};$exe=Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1;if(-not $exe){throw 'CODEX_EXECUTABLE_NOT_FOUND'};${wait}& $exe.Source ${args.map(psString).join(" ")};exit $LASTEXITCODE`;
     const encoded = Buffer.from(inner, "utf16le").toString("base64");
-    const launch = `$ErrorActionPreference='Stop';if(-not (Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue)){throw 'CODEX_EXECUTABLE_NOT_FOUND'};Start-Process powershell.exe -ArgumentList '-NoLogo','-NoProfile','-NoExit','-EncodedCommand','${encoded}' -ErrorAction Stop`;
+    const launch = `$ErrorActionPreference='Stop';if(-not (Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue)){throw 'CODEX_EXECUTABLE_NOT_FOUND'};Start-Process powershell.exe -ArgumentList '-NoLogo','-NoProfile','-EncodedCommand','${encoded}' -ErrorAction Stop`;
     await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(launch, "utf16le").toString("base64")], { env, windowsHide: true, timeout: 15_000 });
     return;
   }

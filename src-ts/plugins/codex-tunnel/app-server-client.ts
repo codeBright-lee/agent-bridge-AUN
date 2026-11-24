@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { createConnection } from "node:net";
 import type { Duplex } from "node:stream";
 import { stat } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { connectWindowsSocket } from "./windows-socket";
 import { interactionAnswer, interactionPrompt, type CodexInteraction } from "./interaction";
 
 const WebSocket = require("ws");
-export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string }
+export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string; status?: { type: string; activeFlags?: string[] } }
 export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number }
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
@@ -110,7 +111,7 @@ export class CodexAppServerClient {
       const thread = result.thread ?? {};
       const title = thread.name || thread.title || thread.preview;
       const updatedAt = typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt;
-      return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}) };
+      return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}), ...(thread.status ? { status: thread.status } : {}) };
     }));
   }
   async startThread(options: { cwd?: string; serviceName?: string }): Promise<LoadedThread> {
@@ -124,6 +125,40 @@ export class CodexAppServerClient {
     return { id: thread.id, ...(typeof thread.cwd === "string" ? { cwd: thread.cwd } : {}),
       ...(typeof thread.name === "string" ? { title: thread.name } : {}),
       ...(typeof thread.path === "string" ? { rolloutPath: thread.path } : {}) };
+  }
+  async stopThread(threadId: string, force: boolean, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    await this.connect();
+    const read = async () => {
+      signal?.throwIfAborted();
+      const result = await this.request("thread/read", { threadId, includeTurns: true });
+      if (result.thread?.id !== threadId || !["active", "idle", "notLoaded", "systemError"].includes(result.thread.status?.type)) {
+        throw new CodexAppServerError("CODEX_EXIT_STATE_UNKNOWN", "无法确认原线程任务状态，未关闭终端");
+      }
+      return result.thread;
+    };
+    const thread = await read(), state = this.active.get(threadId);
+    if (thread.status.type === "systemError") throw new CodexAppServerError("CODEX_EXIT_STATE_UNKNOWN", "原线程处于系统错误状态，未关闭终端");
+    if (thread.status.type === "active" || state && !state.status) {
+      if (!force) throw new CodexAppServerError("CODEX_BUSY", "当前话题任务运行中；如需中断并关闭，请发送 /exit force");
+      const turn = Array.isArray(thread.turns) ? thread.turns.find((item: any) => item.status === "inProgress") : undefined;
+      const turnId = state?.turnId ?? turn?.id;
+      signal?.throwIfAborted();
+      if (turnId) await this.request("turn/interrupt", { threadId, turnId });
+      else if (state?.queueId) await this.request("thread/queue/delete", { threadId, queuedSubmissionId: state.queueId });
+      else throw new CodexAppServerError("CODEX_EXIT_STATE_UNKNOWN", "任务正在提交或无法确认任务 ID，未重复中断或关闭终端，请稍后重试");
+      if (state) {
+        state.failure = new CodexAppServerError("CODEX_EXIT_REQUESTED", "当前话题已由 Owner 请求中断并退出");
+        state.wake?.();
+        if (state.waiting) this.active.delete(threadId);
+      }
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        if (["idle", "notLoaded"].includes((await read()).status.type)) break;
+        if (Date.now() >= deadline) throw new CodexAppServerError("CODEX_EXIT_STATE_UNKNOWN", "已请求中断，但原任务尚未确认停止，未关闭终端");
+        await delay(100);
+      }
+    }
   }
   async threadSettings(threadId: string): Promise<ThreadSettings> {
     await this.connect();
