@@ -3242,14 +3242,23 @@ export class AunPlugin implements Plugin {
       if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/hs [1–100] [更早页游标]；/history、/resume 为同义命令");
       if (args[2] !== undefined && !/^(?:codex-recent:[a-f0-9]{64}:\d+|codex-page:[A-Za-z0-9_-]+)$/.test(args[2])) throw new AunThreadError("INVALID_ARGS", "Codex 历史游标无效；请使用本话题 /history 返回的更早页游标");
       if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 原生会话命令仅允许已确认 Owner 操作");
-      const topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
-      const sessionId = topic?.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic?.nativeProjection ? topic.agentSessionId : undefined;
+      let topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
+      const freshGoalTopic = !topic && isGoal && isTopicId(message.threadId);
+      if (freshGoalTopic) topic = await threads.register({ self: aid, peer: message.peerId, threadId: message.threadId! }, {
+        name: message.topicName, status: message.topicStatus,
+        message: { msgId: message.messageId || String(raw.message_id || randomUUID()), dir: "in", from: message.peerId, to: aid,
+          timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: text },
+      });
+      let sessionId = topic?.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic?.nativeProjection ? topic.agentSessionId : undefined;
       const association = this.bindingTimes[aid] ?? "";
-      if (!topic || !sessionId || !isTopicId(topic.threadId)) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
+      if (!topic || !isTopicId(topic.threadId)) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
       const mapping = (record: ThreadRecord) => JSON.stringify([record.nativeTask, record.nativeProjection, record.agentPlugin, record.agentSessionId, record.nativeAssociation]);
-      const source = mapping(topic);
-      const validSource = topic.nativeTask ? topic.nativeTask.agentPlugin === agentPlugin && topic.nativeTask.association === association
-        : topic.agentPlugin === agentPlugin && topic.nativeAssociation === association;
+      let source = mapping(topic);
+      const mayCreateSession = freshGoalTopic && !topic.nativeTask && !topic.nativeProjection;
+      const validSource = mayCreateSession || Boolean(sessionId && (topic.nativeTask
+        ? topic.nativeTask.agentPlugin === agentPlugin && topic.nativeTask.association === association
+        : topic.agentPlugin === agentPlugin && topic.nativeAssociation === association));
+      if (!sessionId && topic.nativeTask) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新 Codex 终端的创建状态未知，未重复创建；请核对话题目录后新建话题");
       if (!validSource) throw new AunThreadError("INVALID_STATE", "当前话题的 Codex 关联已变化，请刷新话题目录");
       lease = threads.runtime.begin(topic);
       const signal = lease.signal;
@@ -3270,6 +3279,22 @@ export class AunPlugin implements Plugin {
       if (isControl || isGoal) {
         stage = isGoal ? "Codex 原生目标接口" : "Codex 会话状态及退出";
         const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+        let createdTitle: string | undefined;
+        if (!sessionId) {
+          if (!mayCreateSession) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
+          stage = "新建 Codex 终端";
+          await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
+          topic.nativeTask = { agentPlugin, association, state: "unknown" };
+          source = mapping(topic);
+          const created = await nativeTopics.createSession(nativeContext, signal, guard, startGuard);
+          await guard();
+          await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: created.sessionId }, guard);
+          topic.nativeTask = { agentPlugin, association, state: "ready", sessionId: created.sessionId };
+          source = mapping(topic);
+          sessionId = created.sessionId;
+          createdTitle = created.title;
+        }
+        stage = isGoal ? "Codex 原生目标接口" : "Codex 会话状态及退出";
         const watchGoal = isGoal && ["get", "set", "edit", "resume"].includes(goalAction);
         const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]), watchSource = JSON.stringify([source, topic.sessionId, topic.generation]);
         let previousWatch = this.codexGoalWatches.get(watchKey);
@@ -3283,7 +3308,7 @@ export class AunPlugin implements Plugin {
           isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
             : control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
         await guard();
-        await this.sendText(aid, message.peerId, result, topic.threadId, true, "markdown", topic, guard);
+        await this.sendText(aid, message.peerId, createdTitle ? `已新建 Codex 终端：${createdTitle}\n\n${result}` : result, topic.threadId, true, "markdown", topic, guard);
         const currentWatch = this.codexGoalWatches.get(watchKey);
         if (baseline && (!currentWatch || currentWatch.source !== watchSource || currentWatch.controller.signal.aborted)) {
           currentWatch?.controller.abort();
@@ -3301,6 +3326,7 @@ export class AunPlugin implements Plugin {
         return true;
       }
       stage = "读取 Codex 原生历史";
+      if (!sessionId) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
       const result = await nativeTopics.read({ agentPlugin, providerAid: aid, callerAid: message.peerId, association }, sessionId, limit, args[2], signal, guard, startGuard);
       stage = "AUN 历史回传";
       await this.sendNativeHistory(aid, message.peerId, topic, result, "Codex", guard);

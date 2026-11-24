@@ -219,6 +219,7 @@ export class AunThreadService {
       if (!current || current.deleted || current.sessionId !== record.sessionId || current.nativeProjection) throw new AunThreadError("INVALID_STATE", "新话题已删除或执行代次已变化");
       if (current.nativeTask && (current.nativeTask.agentPlugin !== nativeTask.agentPlugin || current.nativeTask.association !== nativeTask.association
         || current.nativeTask.state === "ready")) throw new AunThreadError("INVALID_STATE", "新话题原生任务已绑定或身份关联已变化");
+      if (current.nativeTask?.state === "unknown" && nativeTask.state !== "ready") throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题原生任务创建状态未知，不能重复占用");
       current.nativeTask = nativeTask;
     }, guard);
   }

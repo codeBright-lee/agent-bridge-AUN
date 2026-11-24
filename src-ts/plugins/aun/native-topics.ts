@@ -84,6 +84,14 @@ export class AunNativeTopics {
     });
   }
 
+  async createSession(ctx: NativeTopicsContext, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<{ sessionId: string; title: string }> {
+    const value = await this.call(ctx, "agent/task/new", {}, signal, guard, undefined, undefined, startGuard);
+    if (!record(value) || !exactKeys(value, ["sessionId", "title"]) || typeof value.sessionId !== "string" || !value.sessionId.trim() || value.sessionId.length > 512
+      || /[\u0000-\u001f\u007f]/.test(value.sessionId) || typeof value.title !== "string" || value.title.length > 4096
+      || /[\u0000-\u001f\u007f]/.test(value.title)) throw new Error("桌面 Agent 新建空白会话返回结构无效");
+    return { sessionId: value.sessionId, title: value.title };
+  }
+
   async recent(ctx: NativeTopicsContext, limit = 50, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void,
     required: readonly string[] = requiredTaskPaths): Promise<ThreadNativePage> {
     const snapshot = this.snapshot(ctx);

@@ -298,6 +298,41 @@ test("Codex /goal 透传到当前原生线程，支持查看、设置、修改�
   } finally { await f.close(); }
 });
 
+test("Codex 新话题首条 /goal 先开独立终端并绑定原生线程，再设置目标", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"] });
+  const freshTopic = "thread-1795533704813-1722-0cdb";
+  try {
+    await f.raw({ type: "text", text: "/goal 不得触发", thread_id: freshTopic, topicName: "新 Goal", topicStatus: "active" }, { from: other });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 0, "非 Owner 不能新开 Codex 终端");
+    await f.raw({ type: "text", text: "/goal 检查新话题的状态", thread_id: freshTopic, topicName: "新 Goal", topicStatus: "active" });
+
+    assert.equal(f.abilityCalls[0]?.path, "agent/task/new", JSON.stringify(f.sent.map(item => item.payload)));
+    assert.deepEqual(f.abilityCalls.find(call => call.path === "agent/session/goal"), {
+      path: "agent/session/goal", params: { sessionId: "native-new-1", action: "set", objective: "检查新话题的状态" }, callerAid: owner,
+    });
+    assert.ok(!f.abilityCalls.some(call => call.path === "agent/task/run"), "Goal 正文不能被当作普通任务发送");
+    const detail = await f.query(await f.token(), freshTopic);
+    assert.equal(detail.data.agentSessionId, "native-new-1");
+    assert.ok(f.sent.some(item => item.encrypt && item.payload.thread_id === freshTopic && item.payload.text?.includes("目标操作：set")));
+  } finally { await f.close(); }
+});
+
+test("Codex 新话题开终端结果未知后不重复创建", async () => {
+  let fail = true;
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"], beforeAbilityStart: async path => {
+    if (path === "agent/task/new" && fail) { fail = false; throw new Error("终端创建回执未知"); }
+  } });
+  const freshTopic = "thread-1795533704814-1722-0cdb";
+  try {
+    await f.raw({ type: "text", text: "/goal 检查", thread_id: freshTopic, topicName: "新 Goal", topicStatus: "active" });
+    await f.raw({ type: "text", text: "/goal 检查", thread_id: freshTopic });
+
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1, JSON.stringify(f.sent.map(item => item.payload)));
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/goal").length, 0);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("创建状态未知") || item.payload?.text?.includes("状态未知")));
+  } finally { await f.close(); }
+});
+
 test("Codex /goal 拒绝非 Owner、缺失话题、附件和超长目标，不交给模型", async () => {
   const f = await fixture({ pluginId: "codex-tunnel" });
   try {
