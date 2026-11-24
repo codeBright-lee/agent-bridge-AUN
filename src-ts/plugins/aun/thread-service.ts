@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { AunThreadStore } from "./thread-store";
 import { AunThreadRuntime } from "./thread-runtime";
-import { AunThreadError, isTopicId, mainTopicId, topicLabel, topicPeer, topicStatus, topicTitle, wireThread,
+import { AunThreadError, isNativeCwd, isTopicId, mainTopicId, topicDisplayName, topicLabel, topicPeer, topicStatus, topicTitle, wireThread,
   type ThreadBinding, type ThreadContext, type ThreadFile, type ThreadHistoryMessage, type ThreadNativePage, type ThreadOperation, type ThreadRecord } from "./thread-types";
 import { commandContext, parseThreadCommand } from "./thread-commands";
 
@@ -16,7 +16,7 @@ export interface ThreadPort {
 const key = (r: Pick<ThreadRecord, "self" | "peer" | "threadId">) => JSON.stringify([r.self, r.peer, r.threadId]);
 const latest = (record: ThreadRecord) => { const summary = record.summaries.at(-1); return summary?.content === null ? null : summary ?? null; };
 const publicThread = (record: ThreadRecord) => ({ threadId: record.threadId, peer: record.peer, sessionId: record.sessionId,
-  channelType: "aun", peerKind: "private", name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
+  channelType: "aun", peerKind: "private", name: topicDisplayName(record), nameUpdatedAt: record.nameUpdatedAt, label: record.label,
   ...(isTopicId(record.threadId) ? { topicStatus: topicStatus(record.topicStatus) } : {}), createdAt: record.createdAt, lastActiveAt: record.lastActiveAt });
 
 export class AunThreadService {
@@ -48,15 +48,24 @@ export class AunThreadService {
       || typeof page.readAt !== "string" || (page.nextCursor !== undefined && typeof page.nextCursor !== "string")) {
       throw new AunThreadError("INVALID_STATE", "原生会话目录结构无效");
     }
-    const sessions = new Map<string, { id: string; title: string; updatedAt?: string }>();
+    const sessions = new Map<string, ThreadNativePage["sessions"][number]>();
     for (const session of page.sessions) {
       if (!session || typeof session.id !== "string" || !session.id.trim() || typeof session.title !== "string" || !session.title.trim()
         || (session.updatedAt !== undefined && typeof session.updatedAt !== "string")) throw new AunThreadError("INVALID_STATE", "原生会话目录包含无效条目");
       if (sessions.has(session.id)) throw new AunThreadError("INVALID_STATE", "原生会话目录包含重复 ID");
+      if (session.cwd !== undefined && (scope.agentPlugin !== "codex-tunnel" || !isNativeCwd(session.cwd))) throw new AunThreadError("INVALID_STATE", "原生会话工作目录无效");
       sessions.set(session.id, session);
     }
     await this.store.transaction(file => {
       for (const session of sessions.values()) {
+        const bound = file.records.find(record => !record.deleted && record.self === context.self && record.peer === peer
+          && record.nativeTask?.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association
+          && record.nativeTask.state === "ready" && record.nativeTask.sessionId === session.id);
+        if (bound) {
+          this.syncNativeCwd(bound, session.cwd);
+          bound.lastActiveAt = Math.max(bound.lastActiveAt, this.nativeTimestamp(session.updatedAt, bound.lastActiveAt));
+          continue;
+        }
         if (file.records.some(record => record.self === context.self && record.peer === peer
           && [record.nativeTask, ...(record.retired ?? []).map(item => item.nativeTask)].some(task =>
             task?.agentPlugin === scope.agentPlugin && task.sessionId === session.id))) continue;
@@ -71,6 +80,7 @@ export class AunThreadService {
           const record = this.make(context.self, peer, `thread-${Date.now()}-${randomBytes(2).toString("hex")}-${randomBytes(2).toString("hex")}`, title, updatedAt);
           Object.assign(record, { nativeProjection: true as const, agentPlugin: scope.agentPlugin, agentSessionId: session.id,
             agentSessionUpdatedAt: updatedAt, nativeAssociation: scope.association, nativeTitle: title });
+          this.syncNativeCwd(record, session.cwd);
           file.records.push(record);
           continue;
         }
@@ -82,8 +92,15 @@ export class AunThreadService {
         existing.nativeTitle = title;
         existing.agentSessionUpdatedAt = updatedAt;
         existing.lastActiveAt = Math.max(existing.lastActiveAt, updatedAt);
+        this.syncNativeCwd(existing, session.cwd);
       }
     }, op?.guard);
+  }
+  private syncNativeCwd(record: ThreadRecord, cwd?: string): void {
+    if (record.nativeCwd === cwd) return;
+    record.nativeCwd = cwd;
+    // 目录前缀改变时提升名称版本，客户端才会替换原来的截断名称。
+    record.nameUpdatedAt = Math.max(Date.now(), record.nameUpdatedAt + 1);
   }
   private async mutate<T>(params: unknown, op: ThreadOperation | undefined, fn: (file: ThreadFile) => T): Promise<T> {
     const hash = createHash("sha256").update(JSON.stringify(params)).digest("hex");
@@ -164,6 +181,7 @@ export class AunThreadService {
         if (input.message && record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) return record;
         const replacement = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
         delete record.nativeTask;
+        delete record.nativeCwd;
         delete record.firstMessageId;
         Object.assign(record, replacement, { generation: record.generation, runtimeThreadId: record.runtimeThreadId, messages: record.messages, retired: record.retired });
         if (input.message) record.firstMessageId = input.message.msgId;
@@ -207,7 +225,7 @@ export class AunThreadService {
     const actual = (await this.store.read()).records.find(r => key(r) === key(record));
     if (!actual || actual.deleted || actual.sessionId !== record.sessionId || !actual.renamePending) return;
     await this.port.send(record.self, record.peer, { type: "event", event: "topic.renamed", thread_id: actual.threadId,
-      data: { schema_version: 1, name: actual.name, name_updated_at: actual.nameUpdatedAt } });
+      data: { schema_version: 1, name: topicDisplayName(actual), name_updated_at: actual.nameUpdatedAt } });
     await this.store.transaction(file => {
       const current = file.records.find(r => key(r) === key(record));
       if (current?.sessionId === actual.sessionId && current.nameUpdatedAt === actual.nameUpdatedAt) current.renamePending = false;
@@ -257,7 +275,8 @@ export class AunThreadService {
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     // 已提交标题的通知可在下一次授权目录读取时续投，始终复用同一版本。
     await Promise.allSettled(records.filter(r => r.renamePending).map(r => this.flushRename(r)));
-    return records.map(r => ({ value: r.threadId, label: r.name, nameUpdatedAt: r.nameUpdatedAt,
+    return records.map(r => ({ value: r.threadId, label: topicDisplayName(r), nameUpdatedAt: r.nameUpdatedAt,
+      ...(r.nativeCwd ? { workingDirectory: r.nativeCwd, preview: `工作目录：${r.nativeCwd}` } : {}),
       topicLabel: r.label, topicStatus: topicStatus(r.topicStatus), lastActive: r.lastActiveAt, agentSessionId: r.nativeTask?.sessionId ?? (r.nativeProjection ? r.agentSessionId : null) }));
   }
   async query(context: ThreadContext, ref: string, view?: string): Promise<Record<string, unknown>> {
@@ -267,7 +286,8 @@ export class AunThreadService {
     if (view === "subtasks") throw new AunThreadError("NOT_SUPPORTED", "现有后端没有保留子任务历史接口");
     if (view !== undefined) throw new AunThreadError("NOT_SUPPORTED", "不支持此话题详情视图");
     const count = this.runtime.count(record);
-    return { threadId: record.threadId, name: record.name, nameUpdatedAt: record.nameUpdatedAt, label: record.label,
+    return { threadId: record.threadId, name: topicDisplayName(record), nameUpdatedAt: record.nameUpdatedAt, label: record.label,
+      ...(record.nativeCwd ? { workingDirectory: record.nativeCwd } : {}),
       topicStatus: topicStatus(record.topicStatus), agentSessionId: record.nativeTask?.sessionId ?? (record.nativeProjection ? record.agentSessionId : null),
       status: count ? "processing" : "idle", createdAt: record.createdAt, updatedAt: record.lastActiveAt,
       ...(count > 1 ? { queueLength: count - 1 } : {}) };

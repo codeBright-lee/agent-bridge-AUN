@@ -12,7 +12,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261124.4", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261124.5", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -84,7 +84,10 @@ export class CodexTunnelPlugin implements Plugin {
     });
     this.abilities = this.taskAbilities.abilities.map(ability => ability.definition.path !== "agent/task/recent" ? ability : {
       definition: { ...ability.definition, params_schema: { ...ability.definition.params_schema,
-        properties: { ...(ability.definition.params_schema.properties as object), cursor: { type: "string", minLength: 1, maxLength: 4096 } } } },
+        properties: { ...(ability.definition.params_schema.properties as object), cursor: { type: "string", minLength: 1, maxLength: 4096 } } },
+        result_schema: { ...ability.definition.result_schema, properties: { ...(ability.definition.result_schema.properties as object),
+          sessions: { type: "array", maxItems: 50, items: { type: "object", required: ["id", "title"], additionalProperties: false,
+            properties: { id: { type: "string" }, title: { type: "string" }, updatedAt: { type: "string" }, cwd: { type: "string", minLength: 1, maxLength: 4096 } } } } } } },
       handler: async (value, context) => {
         const params = value as { limit?: number; cursor?: string };
         if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["limit", "cursor"].includes(key))
@@ -322,7 +325,9 @@ export class CodexTunnelPlugin implements Plugin {
     const match = cursor?.match(/^codex-list:([a-f0-9]{64}):(\d+)$/), offset = match ? Number(match[2]) : 0;
     if (cursor !== undefined && (!match || match[1] !== hash || !Number.isSafeInteger(offset) || offset >= threads.length)) throw new Error("Codex 已加载目录变化或游标无效，请重新读取");
     const end = Math.min(offset + limit, threads.length);
-    const sessions = threads.slice(offset, end).map(thread => ({ id: thread.id, title: `[${this.stateLabel(thread)} · ${this.terminalLabel(thread.id, processes)}] ${this.threadTitle(thread)}`, ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}) }));
+    const sessions = threads.slice(offset, end).map(thread => ({ id: thread.id,
+      title: `${thread.title || thread.id} · ${this.stateLabel(thread)} · ${this.terminalLabel(thread.id, processes)}`,
+      ...(thread.cwd ? { cwd: thread.cwd } : {}), ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}) }));
     return { supported: true as const, sessions, complete: end === threads.length,
       ...(end < threads.length ? { nextCursor: `codex-list:${hash}:${end}` } : {}), missingReasons: ["仅包含当前 socket 已加载及本插件已绑定的历史线程；未检测到终端不代表共享服务已释放内存"], readAt: new Date().toISOString() };
   }

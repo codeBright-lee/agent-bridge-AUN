@@ -3,7 +3,7 @@ import type { SessionHistoryTurn } from "../../session-history";
 import { AID_PATTERN } from "../../aid-pattern";
 import { abortable } from "../../agent";
 import { parseAunAttachment } from "./attachments";
-import type { ThreadNativePage } from "./thread-types";
+import { isNativeCwd, type ThreadNativePage } from "./thread-types";
 
 export interface NativeTopicsContext {
   agentPlugin: string;
@@ -333,15 +333,16 @@ export class AunNativeTopics {
       || value.nextCursor !== undefined && typeof value.nextCursor !== "string") throw new Error("桌面 Agent 最近任务目录结构、范围或数量无效");
     const ids = new Set<string>();
     const sessions = value.sessions.flatMap(item => {
-      if (!record(item) || !exactKeys(item, ["id", "title", "updatedAt", "updatedLabel", "active"])
+      if (!record(item) || !exactKeys(item, ["id", "title", "updatedAt", "updatedLabel", "active", ...(snapshot.agentPlugin === "codex-tunnel" ? ["cwd"] : [])])
         || typeof item.id !== "string" || !item.id.trim() || item.id.length > 512 || /[\u0000-\u001f\u007f]/.test(item.id)
         || typeof item.title !== "string"
         || item.updatedAt !== undefined && typeof item.updatedAt !== "string"
         || item.updatedLabel !== undefined && typeof item.updatedLabel !== "string"
         || item.active !== undefined && typeof item.active !== "boolean") throw new Error("桌面 Agent 最近任务会话结构无效");
+      if (item.cwd !== undefined && !isNativeCwd(item.cwd)) throw new Error("Codex 会话工作目录无效");
       if (ids.has(item.id)) return [];
       ids.add(item.id);
-      return [{ id: item.id, title: item.title, ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }) }];
+      return [{ id: item.id, title: item.title, ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }), ...(item.cwd === undefined ? {} : { cwd: item.cwd as string }) }];
     });
     return {
       agentPlugin: snapshot.agentPlugin, association: snapshot.association, sessions,

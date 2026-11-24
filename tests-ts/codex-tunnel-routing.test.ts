@@ -223,6 +223,9 @@ test("多线程话题目录只读列出全部加载线程，选择后只向精�
   const page = await ability("agent/task/recent").handler({ limit: 50 }, invocation) as any;
   assert.deepEqual(page.sessions.map((s: any) => s.id), ["thread-1", "thread-2"]); assert.deepEqual(sent, []);
   assert.ok(page.sessions[1].title.includes("第二个"));
+  assert.equal(page.sessions[1].cwd, "/two");
+  assert.ok(page.sessions[1].title.startsWith("第二个"), "状态不应挡在话题正文前面");
+  assert.equal((ability("agent/task/recent").definition.result_schema as any).properties.sessions.items.properties.cwd.type, "string");
   const firstPage = await ability("agent/task/recent").handler({ limit: 1 }, invocation) as any;
   const secondPage = await ability("agent/task/recent").handler({ limit: 1, cursor: firstPage.nextCursor }, invocation) as any;
   assert.deepEqual([...firstPage.sessions, ...secondPage.sessions].map((s: any) => s.id), ["thread-1", "thread-2"]);

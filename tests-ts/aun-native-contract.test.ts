@@ -22,7 +22,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; runAttachments?: Array<Record<string, unknown>>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -33,7 +33,7 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
   const pluginId = options.pluginId ?? "workbuddy";
   let selected = "";
   const sessions = [
-    { id: "native-a", title: "原生任务甲", updatedAt: "2026-11-17T10:00:00.000Z" },
+    { id: "native-a", title: "原生任务甲", updatedAt: "2026-11-17T10:00:00.000Z", ...(options.nativeCwd === undefined ? {} : { cwd: options.nativeCwd }) },
     { id: "native-b", title: "原生任务乙", updatedAt: "2026-11-17T09:00:00.000Z" },
   ];
   const sdk = { AIDStore: class {
@@ -118,6 +118,24 @@ async function fixture(options: { pluginId?: string; available?: string[]; witho
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
+
+test("Codex 话题目录将工作路径独立传至列表和详情，目录名前置且权限不放宽", async () => {
+  const cwd = "C:\\Users\\molian\\项目\\agent_bridge";
+  const f = await fixture({ pluginId: "codex-tunnel", nativeCwd: cwd });
+  try {
+    const token = await f.token(), directory = await f.options(token), item = directory.data[0];
+    assert.ok(item.label.startsWith("【agent_bridge】"));
+    assert.equal(item.workingDirectory, cwd);
+    assert.equal(item.preview, `工作目录：${cwd}`);
+    const detail = await f.query(token, item.value);
+    assert.equal(detail.data.workingDirectory, cwd);
+    assert.equal(detail.data.name, item.label);
+    const denied = await f.request({ type: "menu.options", name: "topic", menu_token: token, args: { metadataOnly: true } }, { from: other });
+    assert.equal(denied.error.code, "NOT_ALLOWED");
+    await f.raw({ type: "text", text: "继续", thread_id: item.value });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/switch").at(-1)?.params.sessionId, "native-a");
+  } finally { await f.close(); }
+});
 
 test("Owner 话题目录投影原生会话，并按 thread_id 精确续聊且普通话题仍走 ingress", async () => {
   const f = await fixture();

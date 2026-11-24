@@ -50,6 +50,15 @@ export function topicTitle(value: unknown, manual = false): string {
   if (manual && graphemes.length > 33) throw new AunThreadError("NAME_TOO_LONG", "话题名称超过 33 个字形，请缩写后重试");
   return graphemes.length > 33 ? `${graphemes.slice(0, 30).join("")}...` : text;
 }
+export const isNativeCwd = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 4096
+  && /^(?:\/|[a-zA-Z]:[\\/]|\\\\)/.test(value) && !/[\u0000-\u001f\u007f]/.test(value);
+export function topicDisplayName(record: Pick<ThreadRecord, "name" | "nativeCwd">): string {
+  if (!record.nativeCwd) return record.name;
+  const leaf = record.nativeCwd.replace(/\\/g, "/").replace(/\/+$/, "").split("/").at(-1) || record.nativeCwd;
+  const parts = [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(leaf)].map(item => item.segment);
+  const prefix = `【${parts.length > 14 ? `${parts.slice(0, 13).join("")}…` : leaf}】`;
+  return topicTitle(record.name.startsWith(prefix) ? record.name : `${prefix}${record.name}`);
+}
 export interface ThreadHistoryMessage {
   msgId: string; dir: "in" | "out"; from: string; to: string;
   time: string; timestamp: number; msgType: string; content: string;
@@ -63,6 +72,7 @@ export interface ThreadRecord {
   firstMessageId?: string;
   nativeProjection?: true; agentPlugin?: string; agentSessionId?: string; agentSessionUpdatedAt?: number;
   nativeAssociation?: string; nativeTitle?: string;
+  nativeCwd?: string;
   nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string };
   renamePending?: boolean;
   retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[]; nativeTask?: ThreadRecord["nativeTask"] }>;
@@ -75,6 +85,6 @@ export interface ThreadBinding { source: string; agentPlugin: string; sessionId:
 export interface ThreadContext { self: string; peer?: string; threadId?: string; }
 export interface ThreadOperation { key?: string; guard?: () => void | Promise<void>; }
 export interface ThreadNativePage {
-  agentPlugin: string; association: string; sessions: SessionHistorySession[];
+  agentPlugin: string; association: string; sessions: Array<SessionHistorySession & { cwd?: string }>;
   complete: boolean; missingReasons: string[]; readAt: string; nextCursor?: string;
 }

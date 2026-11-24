@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AunThreadStore } from "../src-ts/plugins/aun/thread-store";
 import { AunThreadService, type ThreadPort } from "../src-ts/plugins/aun/thread-service";
-import { mainTopicId, type ThreadHistoryMessage } from "../src-ts/plugins/aun/thread-types";
+import { isNativeCwd, mainTopicId, topicDisplayName, type ThreadHistoryMessage } from "../src-ts/plugins/aun/thread-types";
 import { parseThreadCommand, threadTextArgv, threadTime } from "../src-ts/plugins/aun/thread-commands";
 
 const self = "local.agentid.cn", peer = "owner.agentid.cn", thread = "thread-1794473502577-6332-0e1d";
@@ -125,6 +125,52 @@ test("AUN 新建原生映射持久化，目录投影去重且删除不复活同�
     const revived = await f.service.register(context, { message: message("m2", Date.now()) });
     assert.equal(revived.nativeTask, undefined); assert.equal(revived.firstMessageId, "m2");
     assert.equal((await f.service.options(context, {})).length, 1, "重建后旧原生任务不能再次投影");
+  } finally { await f.close(); }
+});
+
+test("Codex 新建与投影话题同步工作目录，保留改名并在目录变化后更新展示", async () => {
+  let cwd = "/home/test/agent_bridge";
+  const f = await fixture({ plugin: () => "codex-tunnel", association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "codex-tunnel", association: "关联一",
+    sessions: [{ id: "created", title: "原生新建标题", cwd }, { id: "projected", title: "很长的原生会话标题".repeat(8), cwd }], complete: true, missingReasons: [], readAt: new Date().toISOString() }) } as Partial<ThreadPort>);
+  try {
+    const record = await f.service.register(context, { name: "我的标题" });
+    await f.service.bindNativeTask(record, { agentPlugin: "codex-tunnel", association: "关联一", state: "ready", sessionId: "created" }, () => {});
+    const initial = await f.service.options(context, {}) as any[];
+    assert.equal(initial.length, 2);
+    const created = initial.find((x: any) => x.agentSessionId === "created")!;
+    const projected = initial.find((x: any) => x.agentSessionId === "projected")!;
+    assert.equal(created.label, "【agent_bridge】我的标题");
+    assert.ok(projected.label.startsWith("【agent_bridge】"));
+    assert.ok([...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(projected.label)].length <= 33);
+    assert.equal((created as any).workingDirectory, cwd);
+    assert.equal((await f.make().query(context, thread)).name, created.label);
+    await f.service.rename(context, thread, "人工改名");
+    assert.equal((await f.service.query(context, thread)).name, "【agent_bridge】人工改名");
+    assert.equal((f.sent.at(-1) as any).data.name, "【agent_bridge】人工改名");
+    const version = (await f.service.query(context, thread)).nameUpdatedAt as number;
+    cwd = "C:\\工作目录\\其它项目";
+    const next = (await f.service.options(context, {}) as any[]).find((x: any) => x.agentSessionId === "created")!;
+    assert.equal(next.label, "【其它项目】人工改名");
+    assert.ok(next.nameUpdatedAt > version);
+    assert.equal((next as any).workingDirectory, cwd);
+    assert.equal((await f.service.store.read()).records.find(r => r.threadId === thread)!.name, "人工改名", "目录只用于展示，不覆盖人工标题");
+    await f.service.remove(context, thread, false);
+    const replacement = await f.service.register(context, { name: "重新开始" });
+    assert.equal(replacement.nativeCwd, undefined, "删除后重建不能沿用旧目录");
+    assert.equal((await f.make().query(context, thread)).name, "重新开始");
+  } finally { await f.close(); }
+});
+
+test("Codex 目录兼容绝对路径和长目录名，拒绝相对路径及其它插件目录", async () => {
+  for (const cwd of ["/", "/项目/代码/", "C:\\项目\\代码", "\\\\server\\share\\项目"]) assert.ok(isNativeCwd(cwd), cwd);
+  for (const cwd of ["", "relative/path", "C:relative", "/tmp/换\n行", "/" + "a".repeat(4096)]) assert.equal(isNativeCwd(cwd), false, cwd);
+  assert.equal(topicDisplayName({ name: "旧标题", nativeCwd: "/" }), "【/】旧标题");
+  assert.equal(topicDisplayName({ name: "很长的会话标题".repeat(10), nativeCwd: "/目录" + "👨‍👩‍👧‍👦".repeat(20) }).includes("…】"), true);
+  const f = await fixture({ association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "workbuddy", association: "关联一",
+    sessions: [{ id: "task", title: "任务", cwd: "/other" }], complete: true, missingReasons: [], readAt: new Date().toISOString() }) });
+  try {
+    await assert.rejects(f.service.options(context, {}), /原生会话工作目录无效/);
+    assert.equal((await f.service.store.read()).records.length, 0);
   } finally { await f.close(); }
 });
 
