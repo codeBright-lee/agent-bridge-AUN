@@ -52,12 +52,14 @@ export function topicTitle(value: unknown, manual = false): string {
 }
 export const isNativeCwd = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 4096
   && /^(?:\/|[a-zA-Z]:[\\/]|\\\\)/.test(value) && !/[\u0000-\u001f\u007f]/.test(value);
-export function topicDisplayName(record: Pick<ThreadRecord, "name" | "nativeCwd">): string {
-  if (!record.nativeCwd) return record.name;
+export const codexGoalLabel = /^Goal(?:进行中|已暂停|受阻|达到用量限制|达到预算限制|已完成|状态未确认)$/;
+export function topicDisplayName(record: Pick<ThreadRecord, "name" | "nativeCwd" | "nativeGoalLabel">): string {
+  const goal = record.nativeGoalLabel ? `【${record.nativeGoalLabel}】` : "";
+  if (!record.nativeCwd) return goal ? topicTitle(`${goal}${record.name}`) : record.name;
   const leaf = record.nativeCwd.replace(/\\/g, "/").replace(/\/+$/, "").split("/").at(-1) || record.nativeCwd;
   const parts = [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(leaf)].map(item => item.segment);
   const prefix = `【${parts.length > 14 ? `${parts.slice(0, 13).join("")}…` : leaf}】`;
-  return topicTitle(record.name.startsWith(prefix) ? record.name : `${prefix}${record.name}`);
+  return topicTitle(`${goal}${record.name.startsWith(prefix) ? record.name : `${prefix}${record.name}`}`);
 }
 export interface ThreadHistoryMessage {
   msgId: string; dir: "in" | "out"; from: string; to: string;
@@ -73,6 +75,7 @@ export interface ThreadRecord {
   nativeProjection?: true; agentPlugin?: string; agentSessionId?: string; agentSessionUpdatedAt?: number;
   nativeAssociation?: string; nativeTitle?: string;
   nativeCwd?: string;
+  nativeGoalLabel?: string;
   nativeTask?: { agentPlugin: string; association: string; state: "unstarted" | "unknown" | "ready"; sessionId?: string };
   renamePending?: boolean;
   retired?: Array<{ sessionId: string; name: string; generation: number; runtimeThreadId?: string; summaries: ThreadSummary[]; nativeTask?: ThreadRecord["nativeTask"] }>;

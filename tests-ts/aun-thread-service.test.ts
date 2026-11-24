@@ -174,6 +174,29 @@ test("Codex 目录兼容绝对路径和长目录名，拒绝相对路径及其�
   } finally { await f.close(); }
 });
 
+test("Codex Goal 标记同步新建与投影话题，保留人工标题并随真实状态更新", async () => {
+  let goal = "【Goal进行中】";
+  const f = await fixture({ plugin: () => "codex-tunnel", association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "codex-tunnel", association: "关联一",
+    sessions: ["created", "projected"].map(id => ({ id, title: `${goal}原生标题`, cwd: "/home/test/agent_bridge" })), complete: true, missingReasons: [], readAt: new Date().toISOString() }) });
+  try {
+    const record = await f.service.register(context, { name: "我的标题" });
+    await f.service.bindNativeTask(record, { agentPlugin: "codex-tunnel", association: "关联一", state: "ready", sessionId: "created" }, () => {});
+    const active = await f.service.options(context, {}) as any[];
+    assert.equal(active.find(item => item.agentSessionId === "created").label, "【Goal进行中】【agent_bridge】我的标题");
+    assert.equal(active.find(item => item.agentSessionId === "projected").label, "【Goal进行中】【agent_bridge】原生标题");
+    await f.service.rename(context, thread, "人工改名");
+    const version = (await f.service.query(context, thread)).nameUpdatedAt as number;
+    goal = "【Goal已完成】";
+    const completed = await f.make().options(context, {}) as any[];
+    const current = completed.find(item => item.agentSessionId === "created");
+    assert.equal(current.label, "【Goal已完成】【agent_bridge】人工改名");
+    assert.ok(current.nameUpdatedAt > version);
+    goal = "";
+    assert.equal((await f.service.options(context, {}) as any[]).find(item => item.agentSessionId === "created").label, "【agent_bridge】人工改名");
+    assert.equal((await f.service.store.read()).records.find(item => item.threadId === thread)!.name, "人工改名");
+  } finally { await f.close(); }
+});
+
 test("AUN 改绑隐藏旧原生任务 ID，同插件新关联不能把旧 ID 重新投影", async () => {
   let association = "旧关联";
   const f = await fixture({ association: () => association, nativeRecent: async () => ({ agentPlugin: "workbuddy", association,

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { AunThreadStore } from "./thread-store";
 import { AunThreadRuntime } from "./thread-runtime";
-import { AunThreadError, isNativeCwd, isTopicId, mainTopicId, topicDisplayName, topicLabel, topicPeer, topicStatus, topicTitle, wireThread,
+import { AunThreadError, codexGoalLabel, isNativeCwd, isTopicId, mainTopicId, topicDisplayName, topicLabel, topicPeer, topicStatus, topicTitle, wireThread,
   type ThreadBinding, type ThreadContext, type ThreadFile, type ThreadHistoryMessage, type ThreadNativePage, type ThreadOperation, type ThreadRecord } from "./thread-types";
 import { commandContext, parseThreadCommand } from "./thread-commands";
 
@@ -58,11 +58,15 @@ export class AunThreadService {
     }
     await this.store.transaction(file => {
       for (const session of sessions.values()) {
+        const prefix = scope.agentPlugin === "codex-tunnel" ? session.title.match(/^【([^】]+)】/) : undefined;
+        const goal = prefix && codexGoalLabel.test(prefix[1]) ? prefix[1] : undefined;
+        const title = topicTitle(goal ? session.title.slice(prefix![0].length) : session.title);
         const bound = file.records.find(record => !record.deleted && record.self === context.self && record.peer === peer
           && record.nativeTask?.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association
           && record.nativeTask.state === "ready" && record.nativeTask.sessionId === session.id);
         if (bound) {
           this.syncNativeCwd(bound, session.cwd);
+          this.syncNativeGoal(bound, goal);
           bound.lastActiveAt = Math.max(bound.lastActiveAt, this.nativeTimestamp(session.updatedAt, bound.lastActiveAt));
           continue;
         }
@@ -75,12 +79,12 @@ export class AunThreadService {
         if (existing?.deleted) continue;
         const fallback = existing?.agentSessionUpdatedAt ?? this.nativeTimestamp(page.readAt, Date.now());
         const updatedAt = this.nativeTimestamp(session.updatedAt, fallback);
-        const title = topicTitle(session.title);
         if (!existing) {
           const record = this.make(context.self, peer, `thread-${Date.now()}-${randomBytes(2).toString("hex")}-${randomBytes(2).toString("hex")}`, title, updatedAt);
           Object.assign(record, { nativeProjection: true as const, agentPlugin: scope.agentPlugin, agentSessionId: session.id,
             agentSessionUpdatedAt: updatedAt, nativeAssociation: scope.association, nativeTitle: title });
           this.syncNativeCwd(record, session.cwd);
+          this.syncNativeGoal(record, goal);
           file.records.push(record);
           continue;
         }
@@ -93,6 +97,7 @@ export class AunThreadService {
         existing.agentSessionUpdatedAt = updatedAt;
         existing.lastActiveAt = Math.max(existing.lastActiveAt, updatedAt);
         this.syncNativeCwd(existing, session.cwd);
+        this.syncNativeGoal(existing, goal);
       }
     }, op?.guard);
   }
@@ -100,6 +105,11 @@ export class AunThreadService {
     if (record.nativeCwd === cwd) return;
     record.nativeCwd = cwd;
     // 目录前缀改变时提升名称版本，客户端才会替换原来的截断名称。
+    record.nameUpdatedAt = Math.max(Date.now(), record.nameUpdatedAt + 1);
+  }
+  private syncNativeGoal(record: ThreadRecord, goal?: string): void {
+    if (record.nativeGoalLabel === goal) return;
+    record.nativeGoalLabel = goal;
     record.nameUpdatedAt = Math.max(Date.now(), record.nameUpdatedAt + 1);
   }
   private async mutate<T>(params: unknown, op: ThreadOperation | undefined, fn: (file: ThreadFile) => T): Promise<T> {
@@ -182,6 +192,7 @@ export class AunThreadService {
         const replacement = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
         delete record.nativeTask;
         delete record.nativeCwd;
+        delete record.nativeGoalLabel;
         delete record.firstMessageId;
         Object.assign(record, replacement, { generation: record.generation, runtimeThreadId: record.runtimeThreadId, messages: record.messages, retired: record.retired });
         if (input.message) record.firstMessageId = input.message.msgId;

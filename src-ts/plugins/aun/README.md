@@ -31,6 +31,8 @@ Owner 刷新 `topic` 目录时，AUN 通过当前绑定插件的 `agent/task/rec
 
 Codex 话题将原生 `cwd` 同步为工作目录元数据，目录项与详情返回 `workingDirectory`，标题加 `【目录名】` 前缀，目录预览返回完整路径。工作目录与人工标题分开保存，刷新目录时同步变化，不改变会话绑定及访问权限。客户端可使用完整路径分组；现有 ACP-APP 仅能展示项目标题，尚无目录折叠分组入口。
 
+Codex Goal 话题刷新目录后在最前面显示 `【Goal进行中】`、`【Goal已暂停】`、`【Goal受阻】` 或 `【Goal已完成】` 等真实状态，原生接口不可用时显示 `【Goal状态未确认】`。APP 新建和原生投影的话题均支持；人工标题和目录继续保留。此标记与 AUN 的 `active/closed/archived` 业务状态独立，不自动关闭话题。Owner 可用 `/status` 查看状态，或 `/goal complete` 保留目标正文并手动标记完成。
+
 绑定 `cc-tunnel` 且声明 `agent/task/recent`、`agent/task/read` 的 AID 可以进入原生话题目录，不要求 `switch/run`。目录只列出 Claude 通道配置白名单中的会话；话题详情中的 `agentSessionId` 是经插件校验的 Claude 原生会话 ID。增量镜像另要求 `agent/session/changes`。
 
 在这类话题中，Owner 可发送 `/cc status` 查看只读状态，或发送 `/cc history [数量]` 读取已落盘的用户输入和 Claude 回答。历史正文会用“电脑输入”“Claude 回答”标记并沿用 AUN 话题加密发送；工具参数、工具结果、思考和系统记录不会外发。普通文本不会启动模型、切换会话或写入电脑端，只返回查看模式说明。历史游标会在响应中给出下一页命令；会话链变化、解绑、撤权或插件停用会使旧话题停止读取。

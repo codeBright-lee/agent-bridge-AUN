@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { AunThreadError, isNativeCwd, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile } from "./thread-types";
+import { AunThreadError, codexGoalLabel, isNativeCwd, isTopicAid, isTopicId, mainTopicId, topicStatuses, type ThreadFile } from "./thread-types";
 
 const locks = new Map<string, Promise<unknown>>();
 const maxBytes = 64 * 1024 * 1024;
@@ -29,6 +29,8 @@ function validate(value: any): value is ThreadFile {
           && (r.nativeTitle === undefined || typeof r.nativeTitle === "string"))
       && (r.renamePending === undefined || typeof r.renamePending === "boolean")
       && (r.nativeCwd === undefined || isNativeCwd(r.nativeCwd) && (r.nativeProjection && r.agentPlugin === "codex-tunnel" || r.nativeTask?.agentPlugin === "codex-tunnel" && r.nativeTask?.state === "ready"))
+      && (r.nativeGoalLabel === undefined || typeof r.nativeGoalLabel === "string" && codexGoalLabel.test(r.nativeGoalLabel)
+        && (r.nativeProjection && r.agentPlugin === "codex-tunnel" || r.nativeTask?.agentPlugin === "codex-tunnel" && r.nativeTask?.state === "ready"))
       && (r.retired === undefined || Array.isArray(r.retired) && r.retired.every((entry: any) => object(entry)
         && typeof entry.sessionId === "string" && typeof entry.name === "string" && number(entry.generation)
         && (entry.nativeTask === undefined || object(entry.nativeTask) && typeof entry.nativeTask.agentPlugin === "string"
