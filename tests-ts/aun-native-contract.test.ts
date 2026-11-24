@@ -274,7 +274,7 @@ test("Codex 状态和强制退出绕过原话题长任务队列，只操作 Owne
   } finally { release.resolve(); await work; await f.close(); }
 });
 
-test("Codex /goal 透传到当前原生线程，支持查看、设置、修改、暂停、恢复和清除", async () => {
+test("Codex /goal 透传到当前原生线程，支持查看、设置、修改、暂停、恢复、完成和清除", async () => {
   const f = await fixture({ pluginId: "codex-tunnel" });
   try {
     const token = await f.token(), directory = await f.options(token), topic = directory.data[0].value;
@@ -285,12 +285,13 @@ test("Codex /goal 透传到当前原生线程，支持查看、设置、修改�
       ["/goal edit 保持测试通过", { sessionId: "native-a", action: "edit", objective: "保持测试通过" }],
       ["/goal pause", { sessionId: "native-a", action: "pause" }],
       ["/goal resume", { sessionId: "native-a", action: "resume" }],
+      ["/goal complete", { sessionId: "native-a", action: "complete" }],
       ["/goal clear", { sessionId: "native-a", action: "clear" }],
     ] as const) {
       await f.raw({ type: "text", text, thread_id: topic }, { encrypted: false });
       assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/goal").at(-1), { path: "agent/session/goal", params: expected, callerAid: owner });
     }
-    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/goal").length, 6);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/goal").length, 7);
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(f.sent.filter(item => item.payload?.thread_id === topic).every(item => item.encrypt === true));
     assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text?.includes("目标操作：pause")));

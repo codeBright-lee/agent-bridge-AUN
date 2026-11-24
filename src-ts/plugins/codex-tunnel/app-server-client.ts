@@ -7,7 +7,8 @@ import { connectWindowsSocket } from "./windows-socket";
 import { interactionAnswer, interactionPrompt, type CodexInteraction } from "./interaction";
 
 const WebSocket = require("ws");
-export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string; status?: { type: string; activeFlags?: string[] } }
+export type GoalStatus = "none" | "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete" | "unknown";
+export interface LoadedThread { id: string; cwd?: string; title?: string; updatedAt?: string; rolloutPath?: string; status?: { type: string; activeFlags?: string[] }; goalStatus?: GoalStatus }
 export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number; clientVersion?: string; terminalPid?: number }
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
@@ -158,7 +159,7 @@ export class CodexAppServerClient {
       this.socket.send(JSON.stringify({ id, method, params }), (error?: Error) => { if (error) this.fail(error); });
     });
   }
-  async loadedThreads(): Promise<LoadedThread[]> {
+  async loadedThreads(includeGoal = false): Promise<LoadedThread[]> {
     await this.connect();
     const ids: string[] = []; let cursor: string | undefined;
     do {
@@ -170,9 +171,19 @@ export class CodexAppServerClient {
       const thread = result.thread ?? {};
       const title = thread.name || thread.title || thread.preview;
       const updatedAt = typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt;
-      return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}), ...(thread.status ? { status: thread.status } : {}) };
+      return { id: thread.id, cwd: thread.cwd, ...(typeof title === "string" ? { title } : {}), ...(typeof updatedAt === "string" ? { updatedAt } : {}), ...(thread.status ? { status: thread.status } : {}), ...(includeGoal ? { goalStatus: await this.readGoalStatus(thread.id) } : {}) };
     }));
   }
+  private async readGoalStatus(threadId: string): Promise<GoalStatus> {
+    try {
+      const result = await this.request("thread/goal/get", { threadId });
+      if (result?.goal === null) return "none";
+      const goal = result?.goal;
+      if (!goal || goal.threadId !== threadId || !["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"].includes(goal.status)) return "unknown";
+      return goal.status as GoalStatus;
+    } catch { return "unknown"; }
+  }
+  async goalStatus(threadId: string): Promise<GoalStatus> { return this.readGoalStatus(threadId); }
   async startThread(options: { cwd?: string; serviceName?: string }): Promise<LoadedThread> {
     await this.connect();
     const result = await this.request("thread/start", { ...options, approvalPolicy: "never", sandbox: "danger-full-access" });

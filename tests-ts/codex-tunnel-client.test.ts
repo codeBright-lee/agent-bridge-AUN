@@ -17,6 +17,29 @@ test("会话列表保留原生状态，空闲和运行中不能混为终端存�
   assert.deepEqual((await client.loadedThreads()).map(thread => thread.status?.type), ["idle", "active"]);
 });
 
+test("带 Goal 的会话目录读取状态，旧版或单线程失败只标记未确认", async t => {
+  const goal = (threadId: string, status: string) => ({ goal: { threadId, objective: "目标", status, tokenBudget: null, tokensUsed: 1, timeUsedSeconds: 2 } });
+  const calls: string[] = [];
+  const client = await server(t, (m, send) => {
+    calls.push(m.method);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["active", "paused", "plain", "old", "failed"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: m.params.threadId, status: { type: "idle" } } } });
+    if (m.method !== "thread/goal/get") return;
+    if (m.params.threadId === "active") send({ id: m.id, result: goal("active", "active") });
+    else if (m.params.threadId === "paused") send({ id: m.id, result: goal("paused", "paused") });
+    else if (m.params.threadId === "plain") send({ id: m.id, result: { goal: null } });
+    else if (m.params.threadId === "old") send({ id: m.id, error: { code: -32601, message: "Method not found" } });
+    else send({ id: m.id, error: { code: -32000, message: "temporary failure" } });
+  });
+  const withoutGoal = await client.loadedThreads();
+  assert.equal(calls.filter(method => method === "thread/goal/get").length, 0);
+  const withGoal = await client.loadedThreads(true);
+  assert.deepEqual(Object.fromEntries(withGoal.map(thread => [thread.id, thread.goalStatus])), {
+    active: "active", paused: "paused", plain: "none", old: "unknown", failed: "unknown",
+  });
+  assert.equal(withoutGoal.length, withGoal.length);
+});
+
 test("运行中退出必须 force，强制退出只中断精确原生 turn", async t => {
   const calls: any[] = [];
   let busy = true;

@@ -81,7 +81,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.79-test.20261124.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.79-test.20261124.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -3226,14 +3226,14 @@ export class AunPlugin implements Plugin {
     try {
       if (message.attachments?.length || message.attachmentError) throw new AunThreadError("INVALID_ARGS", "Codex 命令只接收文字，不接受附件");
       const args = isControl || isGoal ? [] : /^\/(?:hs|history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
-      let goalAction: "get" | "set" | "edit" | "pause" | "resume" | "clear" = "get", objective: string | undefined;
+      let goalAction: "get" | "set" | "edit" | "pause" | "resume" | "complete" | "clear" = "get", objective: string | undefined;
       if (isGoal) {
-        const input = text.slice(5).trim(), verb = /^(edit|pause|resume|clear)(?:\s|$)/i.exec(input);
+        const input = text.slice(5).trim(), verb = /^(edit|pause|resume|complete|clear)(?:\s|$)/i.exec(input);
         if (verb) {
-          goalAction = verb[1].toLowerCase() as "edit" | "pause" | "resume" | "clear";
+          goalAction = verb[1].toLowerCase() as "edit" | "pause" | "resume" | "complete" | "clear";
           const rest = input.slice(verb[1].length).trim();
           if (goalAction === "edit" && rest) objective = rest;
-          else if (goalAction === "edit" || rest) throw new AunThreadError("INVALID_ARGS", "用法：/goal [目标正文]、/goal edit <新目标>、/goal pause、/goal resume、/goal clear");
+          else if (goalAction === "edit" || rest) throw new AunThreadError("INVALID_ARGS", "用法：/goal [目标正文]、/goal edit <新目标>、/goal pause、/goal resume、/goal complete、/goal clear");
         } else if (input) { goalAction = "set"; objective = input; }
         if (objective && objective.length > 4000) throw new AunThreadError("INVALID_ARGS", "Codex 目标最多 4000 字符");
       }

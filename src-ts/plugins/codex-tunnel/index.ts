@@ -5,14 +5,14 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { AgentTaskAbilities } from "../agent-task-abilities";
-import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type LoadedThread } from "./app-server-client";
+import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type GoalStatus, type LoadedThread } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
 import { openCodexTerminal } from "./terminal";
 import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess } from "./terminal-process";
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261124.8", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261124.9", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -148,7 +148,7 @@ export class CodexTunnelPlugin implements Plugin {
       definition: { ...template, path: "agent/session/goal", name: "管理 Codex 原生目标",
         summary: "在指定原生线程查看、设置、修改、暂停、恢复或清除目标；必须由用户明确授权，不执行普通模型文本。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 },
-          action: { type: "string", enum: ["get", "set", "edit", "pause", "resume", "clear"] }, objective: { type: "string", minLength: 1, maxLength: 4000 } },
+          action: { type: "string", enum: ["get", "set", "edit", "pause", "resume", "complete", "clear"] }, objective: { type: "string", minLength: 1, maxLength: 4000 } },
           required: ["sessionId", "action"], additionalProperties: false },
         result_schema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" } }, required: ["sessionId", "text"], additionalProperties: false },
         effects: ["state.read", "state.write"] },
@@ -157,7 +157,7 @@ export class CodexTunnelPlugin implements Plugin {
         const params = value as { sessionId: string; action: string; objective?: string };
         if (!params || typeof params !== "object" || Array.isArray(params) || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512
           || /[\u0000-\u001f\u007f]/.test(params.sessionId) || Object.keys(params).some(key => !["sessionId", "action", "objective"].includes(key))
-          || !["get", "set", "edit", "pause", "resume", "clear"].includes(params.action)) throw new Error("Codex 目标控制参数无效");
+          || !["get", "set", "edit", "pause", "resume", "complete", "clear"].includes(params.action)) throw new Error("Codex 目标控制参数无效");
         if (["set", "edit"].includes(params.action)) {
           if (typeof params.objective !== "string" || !params.objective.trim() || params.objective.length > 4000) throw new Error("Codex 目标必须为 1 至 4000 字符");
         } else if (params.objective !== undefined) throw new Error("Codex 目标控制参数无效：该操作不接受目标正文");
@@ -253,18 +253,22 @@ export class CodexTunnelPlugin implements Plugin {
     const matched = processes.filter(item => item.threadId === threadId);
     return matched.length ? `有终端进程 · ${(matched.reduce((sum, item) => sum + item.memoryBytes, 0) / 1024 / 1024).toFixed(1)} MiB` : "未检测到对应终端";
   }
-  private async listedThreads(): Promise<LoadedThread[]> {
-    const threads = await this.client!.loadedThreads(), ids = new Set(threads.map(thread => thread.id));
+  private async listedThreads(includeGoal = false): Promise<LoadedThread[]> {
+    const threads = await this.client!.loadedThreads(includeGoal), ids = new Set(threads.map(thread => thread.id));
     for (const binding of this.bindings) {
       if (ids.has(binding.threadId) || binding.identity !== this.client!.getIdentity() || binding.socketPath !== socketPath(this.context!.config)) continue;
       const result = await this.client!.request("thread/read", { threadId: binding.threadId, includeTurns: false });
       if (result.thread?.id !== binding.threadId) throw new Error("Codex 历史返回的线程身份不符");
       const thread = result.thread;
       threads.push({ id: thread.id, cwd: thread.cwd, title: thread.name || thread.title || thread.preview,
-        updatedAt: typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt, status: thread.status });
+        updatedAt: typeof thread.updatedAt === "number" ? new Date(thread.updatedAt * 1000).toISOString() : thread.updatedAt, status: thread.status,
+        ...(includeGoal ? { goalStatus: await this.client!.goalStatus(thread.id) } : {}) });
       ids.add(thread.id);
     }
     return threads;
+  }
+  private goalLabel(status: GoalStatus | undefined): string {
+    return ({ active: "Goal进行中", paused: "Goal已暂停", blocked: "Goal受阻", usageLimited: "Goal达到用量限制", budgetLimited: "Goal达到预算限制", complete: "Goal已完成", unknown: "Goal状态未确认" } as Record<string, string>)[status ?? ""] ?? "";
   }
   private async goalThread(params: { sessionId: string; action: string; objective?: string }, signal: AbortSignal): Promise<string> {
     const client = this.client, context = this.context, threadId = params.sessionId;
@@ -296,7 +300,7 @@ export class CodexTunnelPlugin implements Plugin {
       return goal;
     };
     let goal;
-    if (["get", "pause", "resume"].includes(params.action)) {
+    if (["get", "pause", "resume", "complete"].includes(params.action)) {
       const result = await request("thread/goal/get", {});
       if (result?.goal === null) {
         if (params.action !== "get") throw new Error("当前未设置原生目标，请先发送 /goal <目标正文>");
@@ -307,7 +311,7 @@ export class CodexTunnelPlugin implements Plugin {
     if (params.action !== "get") {
       // 暂停和恢复只改状态；重发 objective 会重置 Codex 自己保存的累计用量。
       const values = ["set", "edit"].includes(params.action) ? { objective: params.objective!, status: "active" }
-        : { status: params.action === "pause" ? "paused" : "active" };
+        : { status: params.action === "pause" ? "paused" : params.action === "complete" ? "complete" : "active" };
       if (values.status === "active") await request("thread/settings/update", { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
       goal = validate((await request("thread/goal/set", { origin: "user", ...values }))?.goal);
     }
@@ -326,7 +330,9 @@ export class CodexTunnelPlugin implements Plugin {
       let processes: CodexTerminalProcess[] | undefined;
       let reason = "";
       try { processes = await codexTerminalProcesses(path); } catch (error) { reason = `\n检测原因：${error instanceof Error ? error.message : String(error)}`; }
-      return `Codex 会话：${threadId}\n工作目录：${result.thread.cwd ?? "未提供"}\n任务：${this.stateLabel(result.thread)}\n终端：${this.terminalLabel(threadId, processes)}${reason}\n内存仅统计精确匹配的终端进程，不包含共享服务及全部工具子进程。`;
+      const goal = await client.goalStatus(threadId);
+      const goalText = goal === "none" ? "未设置 Goal" : this.goalLabel(goal) || "Goal 状态未确认";
+      return `Codex 会话：${threadId}\n工作目录：${result.thread.cwd ?? "未提供"}\n任务：${this.stateLabel(result.thread)}\nGoal：${goalText}\n终端：${this.terminalLabel(threadId, processes)}${reason}\n内存仅统计精确匹配的终端进程，不包含共享服务及全部工具子进程。`;
     }
     if (this.exitingThreads.has(threadId)) throw new Error("当前话题正在退出，请等待结果");
     this.exitingThreads.add(threadId);
@@ -345,7 +351,7 @@ export class CodexTunnelPlugin implements Plugin {
       const time = Date.parse(thread.updatedAt ?? "");
       return Number.isFinite(time) && time >= 0 ? time : 0;
     };
-    const threads = (await this.listedThreads()).sort((a, b) => activity(b) - activity(a) || a.id.localeCompare(b.id));
+    const threads = (await this.listedThreads(true)).sort((a, b) => activity(b) - activity(a) || a.id.localeCompare(b.id));
     let processes: CodexTerminalProcess[] | undefined;
     try { processes = await codexTerminalProcesses(socketPath(this.context!.config)); } catch { /* 无法检测时明确显示未确认，不能猜成终端已关闭。 */ }
     const hash = createHash("sha256").update(JSON.stringify(threads.map(thread => thread.id))).digest("hex");
@@ -353,7 +359,7 @@ export class CodexTunnelPlugin implements Plugin {
     if (cursor !== undefined && (!match || match[1] !== hash || !Number.isSafeInteger(offset) || offset >= threads.length)) throw new Error("Codex 已加载目录变化或游标无效，请重新读取");
     const end = Math.min(offset + limit, threads.length);
     const sessions = threads.slice(offset, end).map(thread => ({ id: thread.id,
-      title: `${thread.title || thread.id} · ${this.stateLabel(thread)} · ${this.terminalLabel(thread.id, processes)}`,
+      title: `${thread.goalStatus && thread.goalStatus !== "none" ? `【${this.goalLabel(thread.goalStatus)}】` : ""}${thread.title || thread.id} · ${this.stateLabel(thread)} · ${this.terminalLabel(thread.id, processes)}`,
       ...(thread.cwd ? { cwd: thread.cwd } : {}), ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}) }));
     return { supported: true as const, sessions, complete: end === threads.length,
       ...(end < threads.length ? { nextCursor: `codex-list:${hash}:${end}` } : {}), missingReasons: ["仅包含当前 socket 已加载及本插件已绑定的历史线程；未检测到终端不代表共享服务已释放内存"], readAt: new Date().toISOString() };

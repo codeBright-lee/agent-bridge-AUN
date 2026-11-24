@@ -249,6 +249,30 @@ test("多线程话题目录只读列出全部加载线程，选择后只向精�
   await assert.rejects(ability("agent/task/run").handler({ task: "不能串线" }, { ...invocation, callerAid: "other.agentid.cn" }), /已绑定其他 AUN 会话/);
 });
 
+test("话题目录标题显示 Goal 状态，普通话题和未确认状态不误标记", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-goal-topics-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [
+    { id: "goal-thread", title: "目标话题", goalStatus: "active" },
+    { id: "plain-thread", title: "普通话题", goalStatus: "none" },
+    { id: "unknown-thread", title: "旧版话题", goalStatus: "unknown" },
+  ]);
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const recent = plugin.abilities.find(item => item.definition.path === "agent/task/recent")!;
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/task/recent", signal: new AbortController().signal };
+  const page = await recent.handler({ limit: 20 }, invocation) as any;
+  const titles = Object.fromEntries(page.sessions.map((session: any) => [session.id, session.title]));
+  assert.match(titles["goal-thread"], /^【Goal进行中】目标话题/);
+  assert.equal(titles["plain-thread"].startsWith("普通话题"), true);
+  assert.match(titles["unknown-thread"], /^【Goal状态未确认】旧版话题/);
+});
+
 test("话题目录按活动时间倒序分页，时间缺失置后且活动变化使旧游标失效", async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-topics-order-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
