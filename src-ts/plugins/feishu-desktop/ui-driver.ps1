@@ -26,12 +26,15 @@ public static class MabFeishuNative {
   [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint count, Input[] inputs, int size);
   const uint Keyboard = 1, KeyUp = 2, Unicode = 4;
   public static IntPtr Focus(IntPtr window, uint expectedPid) {
-    if(GetForegroundWindow()!=window) throw new Exception("飞书桌面未处于前台，请先切回飞书");
+    RequireForeground(window);
     uint pid; uint thread=GetWindowThreadProcessId(window,out pid); var info=new Gui(); info.size=Marshal.SizeOf(typeof(Gui));
     if(pid!=expectedPid || !GetGUIThreadInfo(thread,ref info) || info.focus==IntPtr.Zero) throw new Exception("飞书键盘焦点不可用");
     GetWindowThreadProcessId(info.focus,out pid);
     if(pid!=expectedPid) throw new Exception("键盘焦点不属于飞书");
     return info.focus;
+  }
+  public static void RequireForeground(IntPtr window) {
+    if(GetForegroundWindow()!=window) throw new Exception("飞书桌面不在前台，停止输入以避免打断其他窗口");
   }
   static Input Key(ushort key, ushort scan, uint flags) {
     var value=new Input(); value.type=Keyboard; value.value.keyboard.key=key; value.value.keyboard.scan=scan; value.value.keyboard.flags=flags; return value;
@@ -72,7 +75,7 @@ function Children($root) {
 function Get-Window {
   $ids = @(Get-Process Feishu -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
   $windows = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
-    $ids -contains $_.Current.ProcessId -and $_.Current.ClassName -eq 'Chrome_WidgetWin_1'
+    $ids -contains $_.Current.ProcessId -and $_.Current.ClassName -eq 'Chrome_WidgetWin_1' -and $_.Current.Name -eq '飞书'
   })
   if ($windows.Count -ne 1) { throw '未找到唯一的飞书桌面窗口，请保持桌面解锁和飞书登录' }
   return $windows[0]
@@ -204,6 +207,7 @@ function Run($request) {
   $before = Snapshot $window
   Require-Idle $before
   if ($before.key -ne $request.expectedKey -or $before.sessionId -ne $request.sessionId) { throw '飞书页面或会话已变化，未发送消息' }
+  [MabFeishuNative]::RequireForeground([IntPtr]$window.Current.NativeWindowHandle)
   $editor = Get-Editor (Get-Document $window)
   $editor.SetFocus()
   Start-Sleep -Milliseconds 120

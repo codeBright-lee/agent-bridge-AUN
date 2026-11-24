@@ -19,6 +19,11 @@ test("飞书辅助功能驱动识别实际首页、查询参数及数字任务�
   const driver = await readFile("src-ts/plugins/feishu-desktop/ui-driver.ps1", "utf8");
   const pattern = driver.match(/Current\.Value -match '([^']+)'/);
   assert.ok(pattern, "必须从实际驱动读取页面匹配规则");
+  assert.match(driver, /Current\.Name -eq '飞书'/, "必须排除飞书进程创建的无标题辅助窗口");
+  const submitStart = driver.indexOf("if ($request.operation -ne 'submit')");
+  const focusCall = driver.indexOf("[MabFeishuNative]::RequireForeground", submitStart);
+  const setFocus = driver.indexOf("$editor.SetFocus()", submitStart);
+  assert.ok(submitStart >= 0 && focusCall > submitStart && setFocus > focusCall, "确认主窗口在前台后才能聚焦输入框");
   const match = new RegExp(pattern[1]);
   for (const suffix of ["", "/", "?open_in=tab&from=main_chat_qa&click_type=navigation", "#home", `/${sessionId}?open_in=tab`]) {
     assert.equal(match.test(`ahalet://doubao-chat/feishu-main${suffix}`), true, suffix);
