@@ -12,7 +12,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.0-test.20261124.6", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.0-test.20261124.7", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -119,6 +119,32 @@ export class CodexTunnelPlugin implements Plugin {
       },
     }))];
     this.abilities = [...this.abilities, {
+      definition: { ...template, path: "agent/session/events", name: "读取 Codex 目标执行事件",
+        summary: "按精确线程游标读取目标的新增正文、用户问题和运行状态，不返回思考过程。",
+        params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, cursor: { type: "string", minLength: 1, maxLength: 128 } }, required: ["sessionId"], additionalProperties: false },
+        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "input", "status", "error"] }, text: { type: "string" } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
+      handler: async (value, invocation) => {
+        invocation.signal.throwIfAborted();
+        const params = value as { sessionId: string; cursor?: string };
+        if (!params || typeof params !== "object" || Array.isArray(params) || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512
+          || /[\u0000-\u001f\u007f]/.test(params.sessionId) || Object.keys(params).some(key => !["sessionId", "cursor"].includes(key))
+          || params.cursor !== undefined && (typeof params.cursor !== "string" || !params.cursor || params.cursor.length > 128)) throw new Error("Codex 目标事件参数无效");
+        if (!invocation.callerAid) throw new Error("Codex 目标事件缺少已认证用户授权");
+        const client = this.client;
+        if (!client?.connected()) throw new Error("Codex app-server 未连接");
+        if (!params.cursor) {
+          chooseLoadedThread(await client.loadedThreads(), params.sessionId);
+          await client.subscribeThread(params.sessionId);
+        }
+        const result = await client.request("thread/goal/get", { threadId: params.sessionId });
+        if (result.goal && result.goal.threadId !== params.sessionId) throw new Error("Codex 目标事件返回的线程身份不符");
+        const read = await client.request("thread/read", { threadId: params.sessionId, includeTurns: false });
+        if (read.thread?.id !== params.sessionId || !["active", "idle", "notLoaded"].includes(read.thread.status?.type)) throw new Error("Codex 后台线程状态未确认");
+        const page = { sessionId: params.sessionId, ...client.threadEvents(params.sessionId, params.cursor), goalStatus: result.goal?.status ?? "none", running: read.thread.status.type === "active" };
+        if (params.cursor && page.goalStatus !== "active" && !page.running) client.releaseThreadEvents(params.sessionId);
+        return page;
+      },
+    }, {
       definition: { ...template, path: "agent/session/goal", name: "管理 Codex 原生目标",
         summary: "在指定原生线程查看、设置、修改、暂停、恢复或清除目标；必须由用户明确授权，不执行普通模型文本。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 },
@@ -282,6 +308,7 @@ export class CodexTunnelPlugin implements Plugin {
       // 暂停和恢复只改状态；重发 objective 会重置 Codex 自己保存的累计用量。
       const values = ["set", "edit"].includes(params.action) ? { objective: params.objective!, status: "active" }
         : { status: params.action === "pause" ? "paused" : "active" };
+      if (values.status === "active") await request("thread/settings/update", { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
       goal = validate((await request("thread/goal/set", { origin: "user", ...values }))?.goal);
     }
     const state = ({ active: "进行中", paused: "已暂停", blocked: "受阻", usageLimited: "达到用量限制", budgetLimited: "达到预算限制", complete: "已完成" } as Record<string, string>)[goal.status];

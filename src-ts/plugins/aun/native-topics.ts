@@ -41,6 +41,7 @@ export interface NativeChangesResult {
   missingReasons: string[];
   readAt: string;
 }
+export interface CodexEventPage { sessionId: string; cursor: string; goalStatus: string; running: boolean; events: Array<{ type: "text" | "input" | "status" | "error"; text: string }> }
 export type NativeTopicsGuard = () => void | Promise<void>;
 
 const requiredTaskPaths = ["agent/task/recent", "agent/task/switch", "agent/task/run"] as const;
@@ -170,6 +171,21 @@ export class AunNativeTopics {
       await this.guarded(ctx, snapshot, signal, guard);
       return result;
     });
+  }
+
+  /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */
+  async codexEvents(ctx: NativeTopicsContext, sessionId: string, cursor: string | undefined, signal: AbortSignal, guard: NativeTopicsGuard): Promise<CodexEventPage> {
+    const snapshot = this.snapshot(ctx);
+    if (snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512)) throw new Error("Codex 事件上下文无效");
+    await this.guarded(ctx, snapshot, signal, guard);
+    const abilities = await this.require(snapshot, ctx, signal, ["agent/session/events"]);
+    const result = await this.invoke(ctx, snapshot, signal, "agent/session/events", { sessionId, ...(cursor === undefined ? {} : { cursor }) }, abilities);
+    await this.guarded(ctx, snapshot, signal, guard);
+    if (!record(result) || !exactKeys(result, ["sessionId", "cursor", "events", "goalStatus", "running"]) || result.sessionId !== sessionId || !validText(result.cursor, 128) || typeof result.running !== "boolean"
+      || !["none", "active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"].includes(String(result.goalStatus))
+      || !Array.isArray(result.events) || result.events.length > 500 || result.events.some(event => !record(event) || !exactKeys(event, ["type", "text"])
+        || !["text", "input", "status", "error"].includes(String(event.type)) || typeof event.text !== "string" || event.text.length > 60_000)) throw new Error("Codex 事件返回的线程、游标或正文无效");
+    return result as unknown as CodexEventPage;
   }
 
   /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */

@@ -16,12 +16,12 @@ async function executable(name: string, env: NodeJS.ProcessEnv): Promise<string 
   return undefined;
 }
 
-/** 终端只附着到已创建线程；不覆盖用户的模型、审批或沙盒设置。 */
+/** 终端附着到插件新建线程，沿用其 Full Access 权限及模型。 */
 export async function openCodexTerminal(options: CodexTerminalOptions): Promise<void> {
   if (!options.threadId || options.threadId.startsWith("-") || /[\u0000-\u001f\u007f]/.test(options.threadId + options.socketPath)) throw new Error("CODEX_TERMINAL_ARGUMENT_INVALID：线程或 socket 参数无效");
   const env: NodeJS.ProcessEnv = { ...process.env, ...(options.codexHome ? { CODEX_HOME: options.codexHome } : {}) };
   // 只对本次启动沿用原线程目录；首条 /cd 在落盘前修改的目录也能保留。
-  const args = ["-c", 'tui.resume_cwd="session"', "--remote", `unix://${options.socketPath}`, "resume", options.threadId];
+  const args = ["-c", 'tui.resume_cwd="session"', "-a", "never", "-s", "danger-full-access", "--remote", `unix://${options.socketPath}`, "resume", options.threadId];
   if (process.platform === "win32") {
     const wait = options.rolloutPath ? `Write-Host '等待 AUN 首条消息，然后连接 Codex 会话…';while(-not (Test-Path -LiteralPath ${psString(options.rolloutPath)})){Start-Sleep -Milliseconds 200};` : "";
     const inner = `$ErrorActionPreference='Stop';$Host.UI.RawUI.WindowTitle=${psString(`Codex ${options.threadId}`)};$exe=Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue|Select-Object -First 1;if(-not $exe){throw 'CODEX_EXECUTABLE_NOT_FOUND'};${wait}& $exe.Source ${args.map(psString).join(" ")};exit $LASTEXITCODE`;

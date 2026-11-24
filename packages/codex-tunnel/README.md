@@ -2,7 +2,7 @@
 
 安装 `agent-bridge-codex-tunnel` 后，在 daemon 所在用户的 CMD 中先打开并登录 Codex。插件连接该用户现有的 Codex managed app-server，把 AUN Peer 的文字送入已加载线程；原 CMD 中会显示这条输入，Codex 原进程生成的回复再返回同一 AUN 对话。
 
-插件复用当前用户的 Codex app-server，为新话题创建真实线程并打开独立终端窗口。模型、审批和沙盒沿用 Codex 默认配置；首期只支持文字。
+插件复用当前用户的 Codex app-server，为新话题创建真实线程并打开独立终端窗口。模型沿用 Codex 默认配置；新建线程、终端和后续任务使用 Full Access（approvalPolicy=never、danger-full-access），可执行命令、读写文件；只支持文字。
 
 默认 socket 为 `CODEX_HOME/app-server-control/app-server-control.sock`。可在 ABWeb 配置 `codexHome`、`socketPath`、`threadId`、`terminalPid`、`cwd` 和 `timeoutMs`。真实 AUN 通道关联后，用 `devproj.agentid.cn` 发消息验收。
 
@@ -31,3 +31,7 @@ Owner 可在当前话题发送 `/status` 查看线程 ID、目录、状态及匹
 原生话题执行时以 AUN 在线事件持续更新动态任务状态，不发送思考内容或周期性的聊天提示。目前原生话题正文仍在完成后返回；单气泡实时追加需要客户端和宿主 Ability 通道接入，尚未实现。
 
 已确认 Owner 可在当前 AUN 话题发送 `/goal` 查看原生目标，`/goal <目标正文>` 设置，`/goal edit <新目标>` 替换，`/goal pause` 暂停，`/goal resume` 恢复，`/goal clear` 清除。目标最多 4000 字符，使用 Codex 原生持久状态；替换目标会重置原生用量，暂停和恢复保留用量。目标控制绕过聊天等待队列，始终加密返回原话题；暂停影响目标的后续继续执行，不承诺中断正在运行的工具。不支持原生目标接口时请升级 Codex，写请求超时不自动重发。这些命令不作为普通模型输入执行，也不提供任意终端或 shell 命令透传。
+
+Goal 自动执行时，新增正文和用户提问分批加密返回同一 AUN 话题，不显示思考过程；用户在该话题回答编号，回复原生请求而不重复启动任务。Full Access 不会自动填写用户问题。后续任务的权限只修改精确选中的线程，不改全局配置。执行状态与最终正文分别回传，Goal 暂停或完成时仍等原生当前轮结束。
+
+已有 Goal 可在原话题发送 `/goal` 接入后续回传。插件重载不停止 Codex 目标；事件游标失效会明确提示用 `/hs` 核对遗漏正文、用 `/goal` 重新订阅，投递结果未知不自动重发。AUN 当前按批次发文字，尚未实现客户端单气泡追加。

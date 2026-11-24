@@ -4,6 +4,7 @@ import { createHash, X509Certificate, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
 import type { AgentRequest, AgentResponse } from "../../agent";
@@ -80,7 +81,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.78", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.79-test.20261124.1", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -146,6 +147,7 @@ export class AunPlugin implements Plugin {
   readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts();
   private threads?: AunThreadService;
   private nativeTopics?: AunNativeTopics;
+  private readonly codexGoalWatches = new Map<string, { controller: AbortController; done: Promise<void> }>();
   readonly manifest = manifest;
   private context?: PluginContext;
   private sdk?: AunSdk;
@@ -1097,6 +1099,7 @@ export class AunPlugin implements Plugin {
   async deactivate(_reason: "stop" | "reload" | "uninstall"): Promise<void> {
     this.status = "degraded";
     this.acceptingMessages = false;
+    for (const watch of this.codexGoalWatches.values()) watch.controller.abort();
     this.agentMdMenu.clear();
     if (this.ownedProfileTimer) clearInterval(this.ownedProfileTimer);
     this.ownedProfileTimer = undefined;
@@ -1107,6 +1110,8 @@ export class AunPlugin implements Plugin {
     this.abilityApprovalViews.clear();
     for (const { subscription, ownedSubscription } of this.clients.values()) { subscription?.unsubscribe(); ownedSubscription?.unsubscribe(); }
     for (const { subscription } of this.ownerClients.values()) subscription.unsubscribe();
+    await Promise.allSettled([...this.codexGoalWatches.values()].map(watch => watch.done));
+    this.codexGoalWatches.clear();
     await Promise.allSettled(this.bridgeAgentMdTasks.values());
     this.bridgeAgentMd.clear();
     await this.ownedProfileRetry?.catch(() => undefined);
@@ -3263,11 +3268,28 @@ export class AunPlugin implements Plugin {
       };
       if (isControl || isGoal) {
         stage = isGoal ? "Codex 原生目标接口" : "Codex 会话状态及退出";
-        const result = await nativeTopics.codexControl({ agentPlugin, providerAid: aid, callerAid: message.peerId, association }, sessionId,
+        const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
+        const watchGoal = isGoal && ["get", "set", "edit", "resume"].includes(goalAction);
+        const baseline = watchGoal ? await nativeTopics.codexEvents(nativeContext, sessionId, undefined, signal, guard) : undefined;
+        const result = await nativeTopics.codexControl(nativeContext, sessionId,
           isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
             : control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
         await guard();
         await this.sendText(aid, message.peerId, result, topic.threadId, true, "markdown", topic, guard);
+        if (baseline) {
+          const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]);
+          this.codexGoalWatches.get(watchKey)?.controller.abort();
+          const controller = new AbortController(), heldLease = lease;
+          const watch = { controller, done: Promise.resolve() };
+          this.codexGoalWatches.set(watchKey, watch);
+          const watchGuard = async () => { controller.signal.throwIfAborted(); await guard!(); controller.signal.throwIfAborted(); };
+          watch.done = this.watchCodexGoal(aid, message, topic, nativeContext, sessionId, baseline.cursor,
+            AbortSignal.any([signal, controller.signal]), watchGuard).finally(() => {
+              heldLease?.finish();
+              if (this.codexGoalWatches.get(watchKey) === watch) this.codexGoalWatches.delete(watchKey);
+            });
+          lease = undefined;
+        }
         return true;
       }
       stage = "读取 Codex 原生历史";
@@ -3282,6 +3304,49 @@ export class AunPlugin implements Plugin {
       catch (replyError) { context.logger.warn(`Codex ${label}错误回执失败`, { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
     } finally { lease?.finish(); }
     return true;
+  }
+
+  private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
+    sessionId: string, cursor: string, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
+    const taskId = `codex-goal-${sessionId}`;
+    let sending = false;
+    try {
+      for (;;) {
+        await guard();
+        const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+        let body = "";
+        const flush = async () => {
+          if (!body) return;
+          for (const part of splitUtf8(body, 8_800)) {
+            await guard(); sending = true;
+            await this.sendText(aid, message.peerId, part, topic.threadId, true, "markdown", topic, guard);
+            sending = false;
+          }
+          body = "";
+        };
+        for (const event of page.events) {
+          if (event.type === "status") { this.notifyTaskStatus(aid, message, taskId, "progress", event.text); continue; }
+          if (event.type === "text") body += event.text;
+          else { await flush(); body = event.text; await flush(); }
+        }
+        await flush();
+        cursor = page.cursor;
+        if (page.goalStatus !== "active" && !page.running) {
+          const status = ({ none: "已清除", paused: "已暂停", blocked: "受阻", usageLimited: "达到用量限制", budgetLimited: "达到预算限制", complete: "已完成" } as Record<string, string>)[page.goalStatus];
+          await guard();
+          await this.sendText(aid, message.peerId, `Codex 目标${status}。`, topic.threadId, true, "markdown", topic, guard);
+          this.notifyTaskStatus(aid, message, taskId, "completed"); return;
+        }
+        this.notifyTaskStatus(aid, message, taskId, "progress");
+        await delay(1500, undefined, { signal });
+      }
+    } catch (error) {
+      if (signal.aborted || !this.acceptingMessages) return;
+      const text = `Codex 目标回传失败（阶段：${sending ? "AUN 发送，投递结果可能未知，未自动重发" : "读取原生后台事件"}）：${safeError(errorDetails(error))}。原生目标未被停止；可用 /hs 查看正文、/goal 重新订阅。`;
+      this.context?.logger.warn("Codex 目标回传失败", { aid, peer: message.peerId, threadId: topic.threadId, error: text });
+      this.notifyTaskStatus(aid, message, taskId, "error", text);
+      if (!sending) try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); } catch { /* 原授权失效或发送失败时只保留日志与在线状态。 */ }
+    }
   }
 
   private async sendNativeHistory(aid: string, peer: string, topic: ThreadRecord, result: NativeReadResult, agent: "Claude" | "Codex", guard: () => Promise<void>): Promise<void> {

@@ -48,6 +48,7 @@ test("目标控制使用精确原生线程和用户来源，暂停恢复保留�
     calls.push({ method, params });
     if (failure) throw failure;
     assert.equal(params.threadId, "exact-thread");
+    if (method === "thread/settings/update") { assert.equal(params.approvalPolicy, "never"); assert.deepEqual(params.sandboxPolicy, { type: "dangerFullAccess" }); return {}; }
     if (method === "thread/goal/get") return { goal };
     assert.equal(params.origin, "user");
     if (method === "thread/goal/clear") { const cleared = goal !== null; goal = null; return { cleared }; }

@@ -151,13 +151,47 @@ test("读取并更新原生线程工作目录后再次核对", async t => {
 
 test("thread/start 创建并返回真实 Codex 线程", async t => {
   const methods: string[] = [];
+  let params: any;
   const client = await server(t, (m, send) => {
     methods.push(m.method);
-    if (m.method === "thread/start") send({ id: m.id, result: { thread: { id: "thread-new", cwd: "/tmp/project", name: "新话题" } } });
+    if (m.method === "thread/start") { params = m.params; send({ id: m.id, result: { thread: { id: "thread-new", cwd: "/tmp/project", name: "新话题" } } }); }
   });
   const thread = await client.startThread({ cwd: "/tmp/project", serviceName: "agent_bridge_codex_tunnel" });
   assert.deepEqual(thread, { id: "thread-new", cwd: "/tmp/project", title: "新话题" });
   assert.deepEqual(methods.filter(method => !["initialize", "initialized"].includes(method)), ["thread/start"]);
+  assert.equal(params.approvalPolicy, "never");
+  assert.equal(params.sandbox, "danger-full-access");
+});
+
+test("Goal 无普通聊天 turn 时仍回传正文和提问，原生回答不重复入队", async t => {
+  let sendEvent!: (value: unknown) => void;
+  const calls: any[] = [];
+  const client = await server(t, (m, send) => {
+    sendEvent = send; calls.push(m);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["goal-thread"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "goal-thread" } } });
+    if (m.id === "question") send({ method: "serverRequest/resolved", params: { threadId: "goal-thread", requestId: "question" } });
+  });
+  await client.connect();
+  await client.loadedThreads();
+  const baseline = client.threadEvents("goal-thread");
+  sendEvent({ method: "turn/started", params: { threadId: "goal-thread", turn: { id: "goal-turn" } } });
+  sendEvent({ method: "item/agentMessage/delta", params: { threadId: "goal-thread", turnId: "goal-turn", itemId: "a", delta: "正在检查" } });
+  sendEvent({ method: "item/completed", params: { threadId: "goal-thread", turnId: "goal-turn", item: { type: "agentMessage", id: "a", text: "正在检查代码" } } });
+  sendEvent({ method: "item/reasoning/textDelta", params: { threadId: "goal-thread", delta: "不应回传" } });
+  sendEvent({ id: "question", method: "item/tool/requestUserInput", params: { threadId: "goal-thread", turnId: "goal-turn", questions: [{ id: "q", question: "请选择范围", options: [{ label: "当前目录" }] }] } });
+  sendEvent({ method: "item/agentMessage/delta", params: { threadId: "other", turnId: "x", itemId: "b", delta: "其它线程" } });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const page = client.threadEvents("goal-thread", baseline.cursor);
+  assert.equal(page.events.filter(event => event.type === "text").map(event => event.text).join(""), "正在检查代码");
+  assert.match(page.events.find(event => event.type === "input")!.text, /请选择范围/);
+  assert.equal(page.events.some(event => /不应回传|其它线程/.test(event.text)), false);
+  const reply = await client.startTurn("goal-thread", "1");
+  await client.loadedThreads();
+  assert.match(reply.text, /已提交/);
+  assert.deepEqual(calls.find(call => call.id === "question").result, { answers: { q: { answers: ["当前目录"] } } });
+  assert.equal(calls.some(call => call.method === "thread/queue/add"), false);
+  assert.throws(() => client.threadEvents("goal-thread", "失效游标"), /游标/);
 });
 
 test("thread/start 缺少线程 ID 时报告明确错误", async t => {
