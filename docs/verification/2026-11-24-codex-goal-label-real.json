@@ -1,0 +1,11 @@
+{
+  "sourceCommit": "6e6eba62e4a28519e7ae4580d3234d4ebbdf1d4c",
+  "local": { "tests": 2504, "passed": 2479, "failed": 0, "skipped": 25, "specializedTests": 93, "specializedPassed": 93, "diffCheck": true },
+  "packages": [
+    { "name": "agent-bridge-codex-tunnel", "version": "1.0.0-test.20261124.9", "filesMatched": 17, "status": "ready" },
+    { "name": "agent-bridge-aun", "version": "1.0.79-test.20261124.4", "filesMatched": 52, "status": "ready" }
+  ],
+  "real246": { "host": "DESKTOP-HANKUMD", "goalChecks": 9, "directoryChecks": 4, "ok": true, "uiManuallyVerified": false },
+  "real239": { "host": "molianvm", "daemon": "active", "mainPid": 236531, "health": "ok", "ok": true },
+  "npmPublished": false
+}
