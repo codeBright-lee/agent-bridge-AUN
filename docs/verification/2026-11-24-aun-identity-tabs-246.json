@@ -1,0 +1,320 @@
+{
+  "deployment": {
+    "commit": "a5084147f12519fbe5cd71e8732415028aa96a55",
+    "root": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\aun-identity-tabs-a508414",
+    "files": {
+      "abweb-style.css": {
+        "target": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb\\dist\\src-ts\\plugins\\abweb\\public\\style.css",
+        "route": "/abweb/style.css",
+        "sha256": "5a0054066ba4a0f1ba807bd98088f4ad8435fa2257d4f0030953af3c84bf8d7a"
+      },
+      "aun-index.html": {
+        "target": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun\\dist\\src-ts\\plugins\\aun\\public\\index.html",
+        "route": "/abweb/channels/aun",
+        "sha256": "bce9323f07a2d6c3853022662acb1640ae844e4e05f0d37c1a9c9b67a97f596d"
+      },
+      "aun-app.js": {
+        "target": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun\\dist\\src-ts\\plugins\\aun\\public\\app.js",
+        "route": "/abweb/channels/aun/app.js",
+        "sha256": "d9372e32a7cc022d57e3302a291a70739da2a8bf26b1317178fe836aaea89f8b"
+      },
+      "aun-style.css": {
+        "target": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-aun\\node_modules\\agent-bridge-aun\\dist\\src-ts\\plugins\\aun\\public\\style.css",
+        "route": "/abweb/channels/aun/style.css",
+        "sha256": "aad3d273b1d899696fe27eb36c998e983dfa7c438667036eddb5ca80a02c8b0c"
+      }
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 18
+    },
+    "plugins": [
+      {
+        "id": "cc-tunnel",
+        "version": "1.0.3",
+        "status": "ready"
+      },
+      {
+        "id": "chatgpt",
+        "version": "1.0.19",
+        "status": "failed"
+      },
+      {
+        "id": "claude-cli",
+        "version": "1.0.9",
+        "status": "ready"
+      },
+      {
+        "id": "doubao",
+        "version": "1.0.54",
+        "status": "ready"
+      },
+      {
+        "id": "dsh",
+        "version": "1.0.45",
+        "status": "ready"
+      },
+      {
+        "id": "dsh-chrome",
+        "version": "1.0.10",
+        "status": "ready"
+      },
+      {
+        "id": "feishu",
+        "version": "1.0.8",
+        "status": "ready"
+      },
+      {
+        "id": "hermes",
+        "version": "1.0.5",
+        "status": "ready"
+      },
+      {
+        "id": "manager",
+        "version": "1.0.6",
+        "status": "ready"
+      },
+      {
+        "id": "personal-assistant",
+        "version": "1.0.36",
+        "status": "ready"
+      },
+      {
+        "id": "qwenwork",
+        "version": "1.0.42",
+        "status": "ready"
+      },
+      {
+        "id": "workbuddy",
+        "version": "1.1.49",
+        "status": "ready"
+      },
+      {
+        "id": "zcode",
+        "version": "1.0.23",
+        "status": "failed"
+      },
+      {
+        "id": "codex-cli",
+        "version": "1.0.5",
+        "status": "failed"
+      },
+      {
+        "id": "abweb",
+        "version": "1.0.30",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.0-test.20261124.4",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.78-test.20261124.3",
+        "status": "ready"
+      },
+      {
+        "id": "feishu-desktop",
+        "version": "0.1.1",
+        "status": "ready"
+      }
+    ],
+    "protectedUnchanged": true,
+    "daemonUnchanged": true,
+    "backup": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\aun-identity-tabs-a508414\\backup",
+    "npmPublished": false
+  },
+  "browser": {
+    "sourceCommit": "a5084147f12519fbe5cd71e8732415028aa96a55",
+    "browser": "Chrome/155.0.8059.84",
+    "initial": {
+      "tabs": [
+        {
+          "label": "Agent 管理员",
+          "selected": "true"
+        },
+        {
+          "label": "桌面 Agent",
+          "selected": "false"
+        }
+      ],
+      "managerVisible": true,
+      "desktopVisible": false,
+      "configMissing": true,
+      "managerRows": 1,
+      "desktopRows": 16,
+      "firstAgent": "manager"
+    },
+    "grouping": {
+      "connected": 17,
+      "managers": 1,
+      "desktops": 16,
+      "managerBindingsCorrect": true,
+      "desktopBindingsCorrect": true,
+      "noMissingOrDuplicates": true,
+      "countsMatch": true
+    },
+    "polling": {
+      "selected": "true",
+      "managerHidden": true,
+      "desktopVisible": true,
+      "domain": "evolagent.cn",
+      "agent": "manager"
+    },
+    "refresh": {
+      "selected": "true",
+      "domain": "evolagent.cn",
+      "agent": "manager"
+    },
+    "keyboard": {
+      "home": true,
+      "end": true
+    },
+    "tables": [
+      {
+        "id": "identities",
+        "rows": 16,
+        "colors": [
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)"
+        ]
+      },
+      {
+        "id": "versions",
+        "rows": 19,
+        "colors": [
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)"
+        ]
+      },
+      {
+        "id": "sessions",
+        "rows": 50,
+        "colors": [
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)"
+        ]
+      },
+      {
+        "id": "sessions",
+        "rows": 100,
+        "colors": [
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)"
+        ]
+      },
+      {
+        "id": "messages",
+        "rows": 12,
+        "colors": [
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)"
+        ]
+      },
+      {
+        "id": "logs",
+        "rows": 100,
+        "colors": [
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)",
+          "rgb(255, 255, 255)",
+          "rgb(234, 242, 238)"
+        ]
+      }
+    ],
+    "viewports": [
+      {
+        "width": 1440,
+        "height": 1080,
+        "parentOverflow": false,
+        "frameOverflow": false,
+        "desktopVisible": true,
+        "frameHeight": 646,
+        "tableScroll": false
+      },
+      {
+        "width": 620,
+        "height": 900,
+        "parentOverflow": false,
+        "frameOverflow": false,
+        "desktopVisible": true,
+        "frameHeight": 430,
+        "tableScroll": true
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "parentOverflow": false,
+        "frameOverflow": false,
+        "desktopVisible": true,
+        "frameHeight": 430,
+        "tableScroll": true
+      }
+    ],
+    "exceptions": [],
+    "writes": [],
+    "failedResponses": [],
+    "draftPreservation": {
+      "tabSwitch": true,
+      "automaticPoll": true,
+      "refreshNameDomainAndAgent": true
+    },
+    "note": "浏览器仅排除自动请求 /favicon.ico 的 404；业务接口及页面资源没有失败响应。"
+  },
+  "tests": {
+    "full": {
+      "tests": 2483,
+      "pass": 2457,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 26,
+      "todo": 0
+    },
+    "targeted": {
+      "tests": 86,
+      "pass": 86,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "skipReasons": [
+      {
+        "count": 25,
+        "reason": "Windows 专属用例在 Linux 本地跳过"
+      },
+      {
+        "count": 1,
+        "reason": "跨文件系统用例受当前会话 TMPDIR 范围约束而跳过"
+      }
+    ],
+    "buildPackagesPassed": true,
+    "diffCheckPassed": true
+  },
+  "date": "2026-11-24",
+  "description": "AUN 身份分组和管理表格隔行底色的本地回归及 .246 静态资源验收"
+}
+
