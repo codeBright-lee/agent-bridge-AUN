@@ -772,6 +772,7 @@ export class AunPlugin implements Plugin {
     this.threads = new AunThreadService(new AunThreadStore(join(context.dataDir, "threads.json")), {
       plugin: aid => this.bindings[aid],
       association: aid => this.bindingTimes[aid] ?? "",
+      nativeOwner: aid => this.threadOwner(aid),
       nativeRecent: async (threadContext, operation) => {
         const { self, peer } = threadContext, agentPlugin = this.bindings[self], association = this.bindingTimes[self] ?? "";
         const nativeTopics = this.nativeTopics, pluginContext = this.context;
@@ -3678,7 +3679,11 @@ export class AunPlugin implements Plugin {
       return;
     }
     const messageSignal = signal;
-    const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${modelText}` : modelText;
+    // 来源代次来自已持久化的话题记录，首轮失败后重试仍能定位同一个新终端。
+    const ccRoute = agentPlugin === "cc-tunnel" && topic
+      ? `\u001ecc-tunnel-route:${Buffer.from(JSON.stringify([aid, message.peerId, message.threadId ?? "", this.bindingTimes[aid] ?? "", topic.sessionId])).toString("base64url")}\n`
+      : "";
+    const taskText = agentPlugin === "cc-tunnel" ? `\u001ecc-tunnel-peer:${message.peerId}\n${ccRoute}${modelText}` : modelText;
     // WorkBuddy 无本地独立话题绑定时逐次分配执行来源，不能续接该对端上次的默认桌面任务。
     const isolatedWorkbuddyRequest = agentPlugin === "workbuddy" && (!topic || !isTopicId(topic.threadId))
       && (attachments.length > 0 || !newSessionCommand.test(message.text.trim()));
