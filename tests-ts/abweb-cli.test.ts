@@ -14,22 +14,32 @@ class Element {
   close() { this.open = false; }
 }
 
-test("版本管理展示各插件最新发布时间，旧缓存时间显示未知", async () => {
+test("版本表格按发布时间倒序排列，后台参与排序，同时间保序且未知时间置后", async () => {
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   runInNewContext(await readFile("src-ts/plugins/abweb/public/app.js", "utf8"), {
     document: { querySelector: node, createElement: () => new Element(), hidden: false },
     localStorage: { getItem: () => null, removeItem() {} }, window: { addEventListener() {} },
     structuredClone, setInterval() {}, confirm: () => false,
-    fetch: async (path: string) => ({ ok: true, status: 200, json: async () => path === "/api/versions" ? { plugins: [
+    fetch: async (path: string) => ({ ok: true, status: 200, json: async () => path === "/api/versions" ? { core: { packageName: "mu-agent-daemon", currentVersion: "1.0.101", state: "latest", latestPublishedAt: "2026-11-19T00:00:00Z" }, plugins: [
       { versionStatus: { packageName: "agent-bridge-manager", currentVersion: "1.0.4", latestVersion: "1.0.5", state: "update-available", latestPublishedAt: "2026-11-18T03:00:00.000Z" } },
       { versionStatus: { packageName: "agent-bridge-aun", currentVersion: "1.0.75", state: "latest" } },
+      { versionStatus: { packageName: "agent-bridge-abweb", currentVersion: "1.0.29", state: "latest", latestPublishedAt: "2026-11-24T04:00:00Z" } },
+      { versionStatus: { packageName: "agent-bridge-doubao", currentVersion: "1.0.54", state: "latest", latestPublishedAt: "2026-11-18T11:00:00+08:00" } },
+      { versionStatus: { packageName: "local-plugin", currentVersion: "1.0.0", state: "error", latestPublishedAt: "无效时间", error: "暂时无法检查" } },
     ] } : {} }),
   });
   await new Promise(resolve => setImmediate(resolve));
   const rows = node("#versions").children;
-  assert.match(rows[0].textContent, /最新更新时间.*2026/);
-  assert.match(rows[1].textContent, /最新更新时间：未知/);
+  assert.deepEqual(rows.map(row => row.children[0].textContent), ["agent-bridge-abweb", "mu-agent-daemon", "agent-bridge-manager", "agent-bridge-doubao", "agent-bridge-aun", "local-plugin"]);
+  assert.ok(rows.every(row => row.children.length === 6), "每行应有六列对齐字段");
+  assert.match(rows[0].children[3].textContent, /2026/);
+  assert.equal(rows[2].children[2].textContent, "1.0.5");
+  assert.equal(rows[2].children[4].textContent, "可更新");
+  assert.equal(rows[4].children[2].textContent, "未知");
+  assert.equal(rows[4].children[3].textContent, "未知");
+  assert.equal(rows[5].children[3].textContent, "未知");
+  assert.equal(rows[5].children[5].textContent, "暂时无法检查");
 });
 test("abweb CLI 配置入口读取、保存配置且保留通道关联", async () => {
   const nodes = new Map<string, Element>();

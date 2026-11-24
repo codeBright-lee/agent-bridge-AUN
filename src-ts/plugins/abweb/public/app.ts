@@ -21,7 +21,7 @@
   const pluginPathNode = node<HTMLInputElement>("#plugin-path");
   const channelTabs = node<HTMLElement>("#channel-tabs");
   const channelPanel = node<HTMLElement>("#channel-panel");
-  const versionsNode = node<HTMLDivElement>("#versions");
+  const versionsNode = node<HTMLTableSectionElement>("#versions");
   const policyNode = node<HTMLSelectElement>("#update-policy");
   const policyStatusNode = node<HTMLSpanElement>("#update-policy-status");
   const trustProvidersNode = node<HTMLTableSectionElement>("#trust-providers");
@@ -144,7 +144,7 @@
     finally { loading = false; }
   }
   function renderChannels(items: Plugin[]): void {
-    const channels = items.filter((item) => item.type === "channel");
+    const channels = items.filter((item) => item.type === "channel").sort((a, b) => Number(b.id === "aun") - Number(a.id === "aun"));
     if (!channels.some((item) => item.id === selectedChannelId)) selectedChannelId = channels[0]?.id ?? "";
     channelTabs.replaceChildren(...channels.map((plugin) => {
       const tab = document.createElement("button"); tab.type = "button"; tab.role = "tab"; tab.textContent = plugin.displayName || plugin.id;
@@ -165,14 +165,23 @@
   }
   function renderVersions(data: any): void {
     const entries = [data.core, ...(data.plugins ?? []).map((plugin: any) => plugin.versionStatus)].filter(Boolean);
+    const publishedTime = (entry: any): number => {
+      const time = Date.parse(entry.latestPublishedAt);
+      return Number.isFinite(time) ? time : -Infinity;
+    };
+    entries.sort((a, b) => publishedTime(b) - publishedTime(a));
+    const states: Record<string, string> = { latest: "已是最新", "update-available": "可更新", unpublished: "未发布", error: "检查失败" };
     versionsNode.replaceChildren(...entries.map((entry: any) => {
-      const row = document.createElement("div"); row.className = "version-row";
-      const state = entry.state === "unpublished" ? "未发布" : entry.state;
+      const row = document.createElement("tr");
       const publishedAt = Date.parse(entry.latestPublishedAt);
-      row.textContent = `${entry.packageName} · 当前 ${entry.currentVersion} · ${entry.latestVersion ? `最新 ${entry.latestVersion}` : "最新版本未知"} · 最新更新时间：${Number.isFinite(publishedAt) ? new Date(publishedAt).toLocaleString() : "未知"} · ${state}${entry.error ? ` · ${entry.error}` : ""}`;
+      for (const value of [entry.packageName, entry.currentVersion, entry.latestVersion ?? "未知", Number.isFinite(publishedAt) ? new Date(publishedAt).toLocaleString() : "未知", states[entry.state] ?? entry.state ?? "未知", entry.error ?? ""]) {
+        const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+      }
       return row;
     }));
-    if (!entries.length) versionsNode.textContent = "尚未检查版本";
+    if (!entries.length) {
+      const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 6; cell.textContent = "尚未检查版本"; row.append(cell); versionsNode.append(row);
+    }
   }
   function renderPluginTrust(data: any): void {
     if (pluginTrustDirty) return;
@@ -456,9 +465,10 @@
     catch (cause) { logsMoreNode.disabled = !logHasNext; logsMoreNode.textContent = logHasNext ? "加载失败，点击重试" : "加载更多"; throw cause; }
     finally { logLoading = false; if (logResetRequested) { logResetRequested = false; void loadLogs(1).catch(cause => error(String(cause))); } }
   }
-  for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
+  const views = [["channels-tab", "channels-panel"], ["settings-tab", "settings-panel"], ["information-tab", "information-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]];
+  for (const [tabId] of views) {
     node<HTMLButtonElement>(`#${tabId}`).onclick = () => {
-      for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
+      for (const [otherTab, otherPanel] of views) {
         const selected = otherTab === tabId;
         node<HTMLButtonElement>(`#${otherTab}`).setAttribute("aria-selected", String(selected));
         node<HTMLDivElement>(`#${otherPanel}`).hidden = !selected;

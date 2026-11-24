@@ -88,7 +88,7 @@ test("abweb serves its own static management page", async () => {
   assert.match(String(style.body), /\.channel-frame \{ width: 100%; min-height: 430px; flex: 1; border: 0; background: #fff; \}/);
 });
 
-test("插件设置的所有一级区块可独立折叠且默认展开，操作保留在各自区块内", async () => {
+test("通道设置和插件设置的一级区块可独立折叠且默认展开，操作保留在各自区块内", async () => {
   const plugin = new AbwebPlugin();
   const { context, routes } = createContext();
   await plugin.activate(context);
@@ -98,7 +98,7 @@ test("插件设置的所有一级区块可独立折叠且默认展开，操作�
     ["version-management", "版本管理", ["check-versions", "update-core", "save-update-policy"]],
     ["plugin-trust-details", "自动升级信任", ["save-plugin-trust", "trust-providers", "trust-plugins"]],
     ["installed-plugins", "已安装插件", ["plugins", "catalog", "install-local-form"]],
-    ["channel-settings", "Channel 设置", ["channel-tabs", "channel-panel"]],
+    ["channel-settings", "通道设置", ["channel-tabs", "channel-panel"]],
   ] as const) {
     const block = html.match(new RegExp(`<details id="${id}" open><summary><h2>${title}</h2></summary>([\\s\\S]*?)</details>`));
     assert.ok(block, `${title}应使用默认展开的原生折叠区块`);

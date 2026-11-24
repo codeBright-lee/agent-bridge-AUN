@@ -195,7 +195,7 @@
         }
     }
     function renderChannels(items) {
-        const channels = items.filter((item) => item.type === "channel");
+        const channels = items.filter((item) => item.type === "channel").sort((a, b) => Number(b.id === "aun") - Number(a.id === "aun"));
         if (!channels.some((item) => item.id === selectedChannelId))
             selectedChannelId = channels[0]?.id ?? "";
         channelTabs.replaceChildren(...channels.map((plugin) => {
@@ -233,16 +233,30 @@
     }
     function renderVersions(data) {
         const entries = [data.core, ...(data.plugins ?? []).map((plugin) => plugin.versionStatus)].filter(Boolean);
+        const publishedTime = (entry) => {
+            const time = Date.parse(entry.latestPublishedAt);
+            return Number.isFinite(time) ? time : -Infinity;
+        };
+        entries.sort((a, b) => publishedTime(b) - publishedTime(a));
+        const states = { latest: "已是最新", "update-available": "可更新", unpublished: "未发布", error: "检查失败" };
         versionsNode.replaceChildren(...entries.map((entry) => {
-            const row = document.createElement("div");
-            row.className = "version-row";
-            const state = entry.state === "unpublished" ? "未发布" : entry.state;
+            const row = document.createElement("tr");
             const publishedAt = Date.parse(entry.latestPublishedAt);
-            row.textContent = `${entry.packageName} · 当前 ${entry.currentVersion} · ${entry.latestVersion ? `最新 ${entry.latestVersion}` : "最新版本未知"} · 最新更新时间：${Number.isFinite(publishedAt) ? new Date(publishedAt).toLocaleString() : "未知"} · ${state}${entry.error ? ` · ${entry.error}` : ""}`;
+            for (const value of [entry.packageName, entry.currentVersion, entry.latestVersion ?? "未知", Number.isFinite(publishedAt) ? new Date(publishedAt).toLocaleString() : "未知", states[entry.state] ?? entry.state ?? "未知", entry.error ?? ""]) {
+                const cell = document.createElement("td");
+                cell.textContent = value;
+                row.append(cell);
+            }
             return row;
         }));
-        if (!entries.length)
-            versionsNode.textContent = "尚未检查版本";
+        if (!entries.length) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 6;
+            cell.textContent = "尚未检查版本";
+            row.append(cell);
+            versionsNode.append(row);
+        }
     }
     function renderPluginTrust(data) {
         if (pluginTrustDirty)
@@ -703,9 +717,10 @@
             }
         }
     }
-    for (const [tabId, panelId] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
+    const views = [["channels-tab", "channels-panel"], ["settings-tab", "settings-panel"], ["information-tab", "information-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]];
+    for (const [tabId] of views) {
         node(`#${tabId}`).onclick = () => {
-            for (const [otherTab, otherPanel] of [["settings-tab", "settings-panel"], ["messages-tab", "messages-panel"], ["logs-tab", "logs-panel"]]) {
+            for (const [otherTab, otherPanel] of views) {
                 const selected = otherTab === tabId;
                 node(`#${otherTab}`).setAttribute("aria-selected", String(selected));
                 node(`#${otherPanel}`).hidden = !selected;
