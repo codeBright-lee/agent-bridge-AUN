@@ -95,7 +95,16 @@ function Get-Editor($doc) {
 
 function Editor-Text($editor) {
   $text = $editor.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
-  if ($text.Trim() -eq '发消息或创建任务... / 使用技能 @ 添加资料') { return '' }
+  $placeholder = '发消息或创建任务... / 使用技能 @ 添加资料'
+  if ($text.Trim() -eq $placeholder) { $text = '' }
+  # 飞书 8.6 在输入法事件后可能暂时不刷新编辑器的 TextPattern，
+  # 但会先把实际文字暴露为子 Text 控件；优先使用该控件避免误判为未输入。
+  $childrenText = @(Children $editor | Where-Object {
+    $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and
+      $_.Current.Name -and $_.Current.Name -ne "`r" -and $_.Current.Name -ne "`n" -and
+      $_.Current.Name -ne $placeholder
+  } | ForEach-Object { [string]$_.Current.Name }) -join ''
+  if ($childrenText.Trim()) { $text = $childrenText }
   return $text.TrimEnd("`r","`n").Replace("`r`n","`n").Replace("`r","`n")
 }
 

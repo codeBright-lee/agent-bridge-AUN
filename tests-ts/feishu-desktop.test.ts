@@ -24,6 +24,8 @@ test("飞书辅助功能驱动识别实际首页、查询参数及数字任务�
     assert.equal(match.test(`ahalet://doubao-chat/feishu-main${suffix}`), true, suffix);
   }
   for (const url of ["ahalet://doubao-chat/other", "https://www.feishu.cn/"]) assert.equal(match.test(url), false, url);
+  assert.match(driver, /子 Text 控件/);
+  assert.match(driver, /Children \$editor/);
 });
 
 test("飞书桌面快照拒绝畸形会话和控件数据", () => {
