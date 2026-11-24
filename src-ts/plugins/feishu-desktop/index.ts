@@ -59,7 +59,14 @@ export class FeishuDesktopPlugin {
   async health(): Promise<PluginHealth> {
     if (!this.context) return { status: "failed", message: "飞书桌面插件未启动" };
     if (this.unresolved) return { status: "degraded", message: "上次任务提交结果未确认，请先在飞书核对后确认", details: { transport: "windows-uia", unresolved: true } };
-    try { const state = await this.client.snapshot(this.lifetime.signal); return { status: "ready", details: { transport: "windows-uia", clientVersion: state.clientVersion, sessionId: state.sessionId, busy: state.busy } }; }
+    try {
+      const state = await this.client.snapshot(this.lifetime.signal);
+      const draftPresent = Boolean(state.editorText);
+      const details = { transport: "windows-uia", clientVersion: state.clientVersion, sessionId: state.sessionId, busy: state.busy, draftPresent };
+      return state.busy || draftPresent
+        ? { status: "degraded", message: "飞书豆包工作有未发送草稿或正在执行任务，暂不可提交", details }
+        : { status: "ready", details };
+    }
     catch (error) { return { status: "degraded", message: error instanceof Error ? error.message : String(error), details: { transport: "windows-uia" } }; }
   }
   async controlSession(request: import("../../agent").SessionControlRequest): Promise<AgentResponse> {

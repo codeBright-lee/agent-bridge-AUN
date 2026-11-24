@@ -247,6 +247,26 @@ test("飞书桌面提交状态跨重启保留，明确核对后才允许下一�
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 });
 
+test("飞书桌面健康状态暴露草稿存在性并阻止忙碌或草稿状态报 ready", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "mab-feishu-health-"));
+  try {
+    for (const state of [snapshot({ editorText: "用户草稿" }), snapshot({ busy: true })]) {
+      const client = {
+        async connect() { return state; },
+        async snapshot() { return state; },
+      } as unknown as FeishuDesktopClient;
+      const plugin = new FeishuDesktopPlugin(client);
+      await plugin.activate(pluginContext(dataDir, new Map()));
+      const health = await plugin.health();
+      assert.equal(health.status, "degraded");
+      assert.equal(health.details?.draftPresent, Boolean(state.editorText));
+      assert.equal(health.details?.busy, state.busy);
+      assert.equal(health.details?.editorText, undefined);
+      await plugin.deactivate();
+    }
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
 test("飞书桌面插件声明以实际应用会话为目标", () => {
   assert.equal(feishuDesktopManifest.id, "feishu-desktop");
   assert.equal(feishuDesktopManifest.displayName, "飞书桌面豆包工作");
