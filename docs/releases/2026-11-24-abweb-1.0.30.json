@@ -1,0 +1,719 @@
+{
+  "packageName": "agent-bridge-abweb",
+  "previousVersion": "1.0.29",
+  "version": "1.0.30",
+  "sourceCommit": "323ed205d9ad9afb94922a80d23c2913c74c48e9",
+  "branch": "main",
+  "tag": "agent-bridge-abweb@1.0.30",
+  "tagPushed": true,
+  "versionInventory": {
+    "registry": "1.0.29",
+    "main": "1.0.29",
+    "remoteMain": "1.0.29",
+    "host246": {
+      "running": "1.0.29",
+      "bundled": "1.0.29"
+    }
+  },
+  "changes": [
+    "首页优先通道设置与 AUN，插件设置及信息展示分标签",
+    "版本概览六列表格按最新发布时间倒序",
+    "通道会话懒加载、50 条分页滚动、倒序与独立刷新"
+  ],
+  "compatibility": {
+    "sessionsApi": "/api/sessions?page=1&pageSize=50",
+    "legacyDaemon": "旧后台显示升级提示，其他标签仍可使用",
+    "daemonPublished": false,
+    "host246Daemon": "保留此前已验收的分页接口，本次未改后台"
+  },
+  "artifact": {
+    "sha1": "75a02cb2dccd6128c3945d34116f44adafa43f0c",
+    "sha256": "fad18dd0a94207bed723bffd9fe18b2aded612ac569b769d5a502f366d9bf5c2",
+    "integrity": "sha512-znt300w5hl2nuTozJ13Q7tZZxcXrlv8EcXZsNtOjzaauLT/1SC4qZBgDgV2sbslll/PbYHN0uDz0txRouQ+TQw==",
+    "size": 32984,
+    "unpackedSize": 129732,
+    "fileCount": 12,
+    "files": {
+      "dist/src-ts/plugins/abweb/public/style.css": "f4e6a097acc03eaa30d83431b57a482e5e223befaea111126ee7d58a44e2208e",
+      "dist/src-ts/plugins/abweb/public/index.html": "363359096c28da81833246ed00a462895562cb49207e8ef8e7a2359283e5203e",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/plugins/abweb/public/app.js": "825dc6ef32bcfe456f763e9204d561ff2deb8fb2f95840cb3cb635c2456c714d",
+      "dist/src-ts/plugins/abweb/control-client.js": "d3fd042d9cddca6915bb3f5fb1170e51cdc9fc95f8bd1a166f2b02c439535cd2",
+      "dist/src-ts/plugins/abweb/index.js": "7953e1c1c62aaa425fad102772530ad027f257040c665b4674e1a6aed5bd7483",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "config.schema.json": "ac2979ceeabab63234c2bee58c45e24387b0059f80bc69beadad6afbcbf0bc6e",
+      "package.json": "67eca967a8f46391b5cdc32865e3ab575d9093774aae3212775851d9a3f5eacc",
+      "plugin.json": "bffc1b4b945f17c2999e3210049959bd9a66d21e29ec38d22c9c7175f1f31925",
+      "README.md": "973f4510b4af81f9a6d59357b3129e5ca8532266f7d40821690b71a75aa2a508",
+      "dist/src-ts/plugins/abweb/public/app.ts": "37842d1714ed139d62d62a2ed32b12a65beb5946c7fc1e5bb60ad8e398cf7615"
+    },
+    "previousTarballSha256": "3c5df65a37568738daf6cf811ff3dba65f6ff889a099c7c9a246265c59f12124",
+    "added": [],
+    "removed": [],
+    "changed": [
+      "README.md",
+      "dist/src-ts/plugins/abweb/index.js",
+      "dist/src-ts/plugins/abweb/public/app.js",
+      "dist/src-ts/plugins/abweb/public/app.ts",
+      "dist/src-ts/plugins/abweb/public/index.html",
+      "dist/src-ts/plugins/abweb/public/style.css",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "validation": {
+    "targeted": {
+      "tests": 79,
+      "passed": 79,
+      "failed": 0,
+      "skipped": 0
+    },
+    "full": {
+      "tests": 2470,
+      "passed": 2444,
+      "failed": 0,
+      "skipped": 26,
+      "skipReasons": {
+        "需要 Windows": 25,
+        "当前会话仅允许本会话 TMPDIR，不能测试跨文件系统": 1
+      }
+    },
+    "buildPackages": true,
+    "publishPreflight": true,
+    "packDryRun": true,
+    "diffCheck": true,
+    "candidateIsolatedInstall": {
+      "files": 12,
+      "entry": true,
+      "schema": true,
+      "assets": 3,
+      "lifecycle": true
+    },
+    "candidatePackagedFrontendTests": {
+      "tests": 8,
+      "passed": 8,
+      "failed": 0
+    },
+    "regressions": [
+      "tests-ts/abweb-cli.test.ts",
+      "tests-ts/abweb-layout.test.ts",
+      "tests-ts/abweb-sessions-pagination.test.ts",
+      "tests-ts/control-sessions-pagination.test.ts"
+    ]
+  },
+  "host246": {
+    "commit": "323ed205d9ad9afb94922a80d23c2913c74c48e9",
+    "root": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\verification\\abweb-release-1.0.30-323ed20",
+    "plugin": {
+      "version": "1.0.30",
+      "status": "ready",
+      "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb"
+    },
+    "health": {
+      "status": "ok",
+      "plugins": 18
+    },
+    "pages": {
+      "first": 50,
+      "total": 340,
+      "pageSize": 50
+    },
+    "filesMatched": 12,
+    "processUnchanged": true,
+    "coreAndConfigUnchanged": true,
+    "otherPluginsUnchanged": true,
+    "before": {
+      "commit": "323ed205d9ad9afb94922a80d23c2913c74c48e9",
+      "pluginPath": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb",
+      "address": {
+        "host": "127.0.0.1",
+        "port": 26107,
+        "pid": 7916
+      },
+      "hashes": {
+        "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-daemon\\package.json": "c4e997e0fa893d3434cdf4e28534efa1a07edd11939d4696d8daf896da25d3ed",
+        "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-daemon\\dist\\src-ts\\cli.js": "419dfa9b2b72cc78af4bf7644813d39708370acb2fbcd5b0494cd891598552ae",
+        "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-daemon\\dist\\src-ts\\control-server.js": "6047e51d84e92a788b7c1129464197eb9a70c9939cb6cfad3731fa59b4fba7b1",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\abweb\\config.json": null,
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\config.json": "1fa5d2ab6be13c3710fbbdc5d32b87f0f21320dc9f0f2c38dd470259d4530f51",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\bridge-bindings.json": "614fe994c9a1b842597bccc8a2da4cec6e3ccc54fef6109bf1a84f52d9335dfd",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\manager\\config.json": "1df3f639c2059ba8c17fa5c11f7b03530bc5d469a5ab795c1e814673c6706f74",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\paired-sessions.json": "8b9ca2088b9a20638c8712973f6c2a2a916885e910487a5f3e0782c81ca90f2e",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\update-policy.json": "efde5f0e75f379c4e197d918bbc0dace60999d9585865278dca2716b87888d54"
+      },
+      "plugins": [
+        {
+          "id": "abweb",
+          "version": "1.0.29",
+          "status": "ready"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.78-test.20261124.2",
+          "status": "ready"
+        },
+        {
+          "id": "cc-tunnel",
+          "version": "1.0.3",
+          "status": "ready"
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.19",
+          "status": "failed",
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+        },
+        {
+          "id": "claude-cli",
+          "version": "1.0.9",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.0-test.20261124.3",
+          "status": "ready"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.54",
+          "status": "ready"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.45",
+          "status": "ready"
+        },
+        {
+          "id": "dsh-chrome",
+          "version": "1.0.10",
+          "status": "ready"
+        },
+        {
+          "id": "feishu",
+          "version": "1.0.8",
+          "status": "ready"
+        },
+        {
+          "id": "hermes",
+          "version": "1.0.5",
+          "status": "ready"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.6",
+          "status": "ready"
+        },
+        {
+          "id": "personal-assistant",
+          "version": "1.0.36",
+          "status": "ready"
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.42",
+          "status": "ready"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.49",
+          "status": "ready"
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.23",
+          "status": "failed",
+          "error": "ZCode 已启动，但 CDP 9231 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效"
+        },
+        {
+          "id": "codex-cli",
+          "version": "1.0.5",
+          "status": "failed",
+          "error": "Codex CLI 启动失败（配置检查）：Error: 请配置已存在的绝对工作目录 cwd"
+        },
+        {
+          "id": "feishu-desktop",
+          "version": "0.1.0",
+          "status": "failed",
+          "error": "打开豆包工作页面超时"
+        }
+      ]
+    },
+    "after": {
+      "address": {
+        "host": "127.0.0.1",
+        "port": 26107,
+        "pid": 7916
+      },
+      "hashes": {
+        "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-daemon\\package.json": "c4e997e0fa893d3434cdf4e28534efa1a07edd11939d4696d8daf896da25d3ed",
+        "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-daemon\\dist\\src-ts\\cli.js": "419dfa9b2b72cc78af4bf7644813d39708370acb2fbcd5b0494cd891598552ae",
+        "C:\\Users\\molian\\AppData\\Roaming\\npm\\node_modules\\mu-agent-daemon\\dist\\src-ts\\control-server.js": "6047e51d84e92a788b7c1129464197eb9a70c9939cb6cfad3731fa59b4fba7b1",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\abweb\\config.json": null,
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\config.json": "1fa5d2ab6be13c3710fbbdc5d32b87f0f21320dc9f0f2c38dd470259d4530f51",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\aun\\bridge-bindings.json": "614fe994c9a1b842597bccc8a2da4cec6e3ccc54fef6109bf1a84f52d9335dfd",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\manager\\config.json": "1df3f639c2059ba8c17fa5c11f7b03530bc5d469a5ab795c1e814673c6706f74",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\paired-sessions.json": "8b9ca2088b9a20638c8712973f6c2a2a916885e910487a5f3e0782c81ca90f2e",
+        "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\update-policy.json": "efde5f0e75f379c4e197d918bbc0dace60999d9585865278dca2716b87888d54"
+      },
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.78-test.20261124.2",
+          "status": "ready"
+        },
+        {
+          "id": "cc-tunnel",
+          "version": "1.0.3",
+          "status": "ready"
+        },
+        {
+          "id": "chatgpt",
+          "version": "1.0.19",
+          "status": "failed",
+          "error": "DESKTOP_EXECUTABLE_NOT_FOUND：启动桌面程序失败：未找到 ChatGPT.exe/Codex.exe，请安装客户端或配置 executablePath；原因：ChatGPT CDP 连接超时：fetch failed；原因：fetch failed；原因：connect ECONNREFUSED 127.0.0.1:9230（ECONNREFUSED）"
+        },
+        {
+          "id": "claude-cli",
+          "version": "1.0.9",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.0-test.20261124.3",
+          "status": "ready"
+        },
+        {
+          "id": "doubao",
+          "version": "1.0.54",
+          "status": "ready"
+        },
+        {
+          "id": "dsh",
+          "version": "1.0.45",
+          "status": "ready"
+        },
+        {
+          "id": "dsh-chrome",
+          "version": "1.0.10",
+          "status": "ready"
+        },
+        {
+          "id": "feishu",
+          "version": "1.0.8",
+          "status": "ready"
+        },
+        {
+          "id": "hermes",
+          "version": "1.0.5",
+          "status": "ready"
+        },
+        {
+          "id": "manager",
+          "version": "1.0.6",
+          "status": "ready"
+        },
+        {
+          "id": "personal-assistant",
+          "version": "1.0.36",
+          "status": "ready"
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.42",
+          "status": "ready"
+        },
+        {
+          "id": "workbuddy",
+          "version": "1.1.49",
+          "status": "ready"
+        },
+        {
+          "id": "zcode",
+          "version": "1.0.23",
+          "status": "failed",
+          "error": "ZCode 已启动，但 CDP 9231 未就绪；若桌面已打开，请先退出 ZCode，再重载插件使调试参数生效"
+        },
+        {
+          "id": "codex-cli",
+          "version": "1.0.5",
+          "status": "failed",
+          "error": "Codex CLI 启动失败（配置检查）：Error: 请配置已存在的绝对工作目录 cwd"
+        },
+        {
+          "id": "feishu-desktop",
+          "version": "0.1.0",
+          "status": "failed",
+          "error": "打开豆包工作页面超时"
+        },
+        {
+          "id": "abweb",
+          "version": "1.0.30",
+          "status": "ready"
+        }
+      ]
+    },
+    "installation": {
+      "installed": "added 1 package in 3s",
+      "smoke": {
+        "version": "1.0.30",
+        "files": 12,
+        "assets": 3,
+        "entry": true,
+        "schema": true,
+        "lifecycle": true
+      },
+      "upgrade": {
+        "version": "1.0.30",
+        "status": "ready",
+        "path": "C:\\Users\\molian\\AppData\\Roaming\\agent-bridge\\state\\npm\\agent-bridge-abweb\\node_modules\\agent-bridge-abweb"
+      }
+    }
+  },
+  "browser": {
+    "sourceCommit": "323ed205d9ad9afb94922a80d23c2913c74c48e9",
+    "browser": "Chrome/155.0.8059.84",
+    "initial": {
+      "tabs": [
+        {
+          "label": "通道设置",
+          "selected": "true"
+        },
+        {
+          "label": "插件设置",
+          "selected": "false"
+        },
+        {
+          "label": "信息展示",
+          "selected": "false"
+        },
+        {
+          "label": "通信记录",
+          "selected": "false"
+        },
+        {
+          "label": "运行日志",
+          "selected": "false"
+        }
+      ],
+      "source": "/abweb/channels/aun",
+      "channelLabels": [
+        "AUN 通道",
+        "飞书通道"
+      ],
+      "identities": 17,
+      "createVisible": true,
+      "configVisible": true,
+      "bindingHidden": true,
+      "health": "服务运行中 · 18 个插件"
+    },
+    "paging": {
+      "firstPage": {
+        "rows": 50,
+        "label": "第 1 页 · 已加载 50 条 · 共 340 条",
+        "scrollHeight": 2532,
+        "visibleHeight": 640
+      },
+      "total": 340,
+      "counts": [
+        50,
+        100,
+        150,
+        200,
+        250,
+        300,
+        340
+      ],
+      "lastPage": {
+        "rows": 340,
+        "label": "第 7 页 · 已加载 340 条 · 共 340 条",
+        "done": true,
+        "last": "没有更多会话"
+      },
+      "refresh": {
+        "rows": 50,
+        "scrollTop": 0,
+        "label": "第 1 页 · 已加载 50 条 · 共 340 条"
+      },
+      "requests": [
+        "/api/sessions?page=1&pageSize=50",
+        "/api/sessions?page=2&pageSize=50",
+        "/api/sessions?page=3&pageSize=50",
+        "/api/sessions?page=4&pageSize=50",
+        "/api/sessions?page=5&pageSize=50",
+        "/api/sessions?page=6&pageSize=50",
+        "/api/sessions?page=7&pageSize=50",
+        "/api/sessions?page=1&pageSize=50"
+      ],
+      "noPollReload": true,
+      "orderMatchesDescendingApi": true
+    },
+    "versions": {
+      "headers": [
+        "组件（npm 包）",
+        "当前版本",
+        "最新版本",
+        "最新更新时间",
+        "状态",
+        "备注"
+      ],
+      "rows": [
+        [
+          "agent-bridge-dsh",
+          "1.0.45",
+          "1.0.45",
+          "2026/11/24 10:44:14",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-workbuddy",
+          "1.1.49",
+          "1.1.49",
+          "2026/11/23 19:18:18",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-zcode",
+          "1.0.23",
+          "1.0.23",
+          "2026/11/23 18:45:40",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-qwenwork",
+          "1.0.42",
+          "1.0.42",
+          "2026/11/23 18:24:45",
+          "已是最新",
+          ""
+        ],
+        [
+          "mu-agent-daemon",
+          "1.0.101",
+          "1.0.101",
+          "2026/11/20 19:50:17",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-aun",
+          "1.0.78-test.20261124.2",
+          "1.0.76",
+          "2026/11/20 19:48:33",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-dsh-chrome",
+          "1.0.10",
+          "1.0.10",
+          "2026/11/20 19:47:00",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-codex-cli",
+          "1.0.5",
+          "1.0.5",
+          "2026/11/20 19:46:56",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-chatgpt",
+          "1.0.19",
+          "1.0.19",
+          "2026/11/20 19:46:20",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-manager",
+          "1.0.6",
+          "1.0.6",
+          "2026/11/20 19:45:44",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-doubao",
+          "1.0.54",
+          "1.0.54",
+          "2026/11/20 19:01:59",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-abweb",
+          "1.0.30",
+          "1.0.29",
+          "2026/11/20 19:01:52",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-pa",
+          "1.0.36",
+          "1.0.36",
+          "2026/11/18 12:13:54",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-hermes",
+          "1.0.5",
+          "1.0.5",
+          "2026/11/14 20:14:09",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-claude-cli",
+          "1.0.9",
+          "1.0.9",
+          "2026/11/14 20:14:05",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-feishu",
+          "1.0.8",
+          "1.0.8",
+          "2026/10/30 17:29:23",
+          "已是最新",
+          ""
+        ],
+        [
+          "agent-bridge-cc-tunnel",
+          "1.0.3",
+          "未知",
+          "未知",
+          "未发布",
+          "npm 包未发布或当前无权访问"
+        ],
+        [
+          "agent-bridge-codex-tunnel",
+          "1.0.0-test.20261124.3",
+          "未知",
+          "未知",
+          "未发布",
+          "npm 包未发布或当前无权访问"
+        ],
+        [
+          "agent-bridge-feishu-desktop",
+          "0.1.0",
+          "未知",
+          "未知",
+          "未发布",
+          "npm 包未发布或当前无权访问"
+        ]
+      ],
+      "expectedOrder": [
+        "agent-bridge-dsh",
+        "agent-bridge-workbuddy",
+        "agent-bridge-zcode",
+        "agent-bridge-qwenwork",
+        "mu-agent-daemon",
+        "agent-bridge-aun",
+        "agent-bridge-dsh-chrome",
+        "agent-bridge-codex-cli",
+        "agent-bridge-chatgpt",
+        "agent-bridge-manager",
+        "agent-bridge-doubao",
+        "agent-bridge-abweb",
+        "agent-bridge-pa",
+        "agent-bridge-hermes",
+        "agent-bridge-claude-cli",
+        "agent-bridge-feishu",
+        "agent-bridge-cc-tunnel",
+        "agent-bridge-codex-tunnel",
+        "agent-bridge-feishu-desktop"
+      ],
+      "sessions": 50
+    },
+    "viewports": [
+      {
+        "width": 1440,
+        "height": 1080,
+        "channel": {
+          "overflow": false,
+          "height": 646
+        },
+        "information": {
+          "overflow": false,
+          "tableScroll": false,
+          "sessionsHeight": 640,
+          "sessionsBounded": true
+        }
+      },
+      {
+        "width": 620,
+        "height": 900,
+        "channel": {
+          "overflow": false,
+          "height": 430
+        },
+        "information": {
+          "overflow": false,
+          "tableScroll": true,
+          "sessionsHeight": 525,
+          "sessionsBounded": true
+        }
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "channel": {
+          "overflow": false,
+          "height": 430
+        },
+        "information": {
+          "overflow": false,
+          "tableScroll": true,
+          "sessionsHeight": 491,
+          "sessionsBounded": true
+        }
+      }
+    ],
+    "exceptions": [],
+    "writes": []
+  },
+  "registry": {
+    "version": "1.0.30",
+    "latest": "1.0.30",
+    "gitHead": "323ed205d9ad9afb94922a80d23c2913c74c48e9",
+    "dist": {
+      "shasum": "75a02cb2dccd6128c3945d34116f44adafa43f0c",
+      "tarball": "https://registry.npmjs.org/agent-bridge-abweb/-/agent-bridge-abweb-1.0.30.tgz",
+      "fileCount": 12,
+      "integrity": "sha512-znt300w5hl2nuTozJ13Q7tZZxcXrlv8EcXZsNtOjzaauLT/1SC4qZBgDgV2sbslll/PbYHN0uDz0txRouQ+TQw==",
+      "signatures": [
+        {
+          "sig": "MEYCIQDC4WvQVcIvb1hrGuMAdVaS9EsdAsnjirWc9jHeOvgOPwIhAMGkCJZlqyOp6ZOydUjQnNuEEP/ZIX934/mg+TEdABcL",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEQCICVe9fm8Xfun/2PXSxkUo/YYCVTK2taGHtOIcs9IXS40AiATcI9oY/Q5Tj2oKF8UlnZjTPYlOcpiyEBIh2bI9XL1+g=="
+        }
+      ],
+      "unpackedSize": 129732
+    },
+    "tarballIdenticalToCandidate": true,
+    "integrityVerified": true,
+    "sha1Verified": true,
+    "sha256Verified": true,
+    "isolatedInstall": {
+      "entry": true,
+      "schema": true,
+      "lifecycle": true,
+      "filesMatched": 12,
+      "assetsMatched": 3,
+      "frontendTests": 8,
+      "passed": 8
+    }
+  },
+  "verifiedAt": "2026-11-24T07:30:47.240843+00:00"
+}
