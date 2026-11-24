@@ -1,0 +1,20 @@
+{
+  "sourceCommit": "805958dccafea2652089f043cfece184facf30a3",
+  "host": "molianvm",
+  "packages": [
+    {
+      "id": "codex-tunnel",
+      "version": "1.0.0-test.20261124.3",
+      "status": "ready",
+      "filesMatched": 17,
+      "integrity": "sha512-5+E9+ijoD9GXccXbhIDbr43lgbYrfqX3pPKfdkJk7Um3CoZT3ShqODhgZ1t0ghS+/2TMYPDsCdjmyo0QfwyfWg=="
+    },
+    {
+      "id": "aun",
+      "version": "1.0.78-test.20261124.2",
+      "status": "ready",
+      "filesMatched": 52,
+      "integrity": "sha512-iU+WN8NLbWpg6+bHLQosbQlDezq4kIMHozgIAZK7lR4qh4+tq7CyQNHyyuzf2IwYUAft/dIEahGGx9GjDC7MvA=="
+    }
+  ]
+}

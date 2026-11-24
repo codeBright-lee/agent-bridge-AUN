@@ -1,0 +1,150 @@
+{
+  "sourceCommit": "805958dccafea2652089f043cfece184facf30a3",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-24T04:27:57.690Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "installedVersion": "1.0.0-test.20261123.5",
+      "checks": [
+        "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent",
+        "原生 request_user_input 经 AUN 加密返回，编号回答续接同一个 turn"
+      ],
+      "initial": [],
+      "continuations": [],
+      "ok": true,
+      "candidateVersion": "1.0.78-test.20261124.2",
+      "nativeId": "01a20bcf-9695-75b1-a132-369844091fa0",
+      "prompt": {
+        "text": "已新建 Codex 会话：01a20bcf-9695-75b1-a132-369844091fa0（C:\\Users\\molian）\n\nCodex 正在等待你的选择，原任务保留。\n\n请选择验收颜色\n1. 蓝色：选择蓝色作为验收颜色。\n2. 绿色：选择绿色作为验收颜色。\n\n请在本话题回复编号或答案，继续原任务。",
+        "encrypted": true,
+        "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42"
+      },
+      "backendFailure": {
+        "path": "agent/session/exit",
+        "code": "CODEX_BUSY",
+        "message": "CODEX_BUSY：当前话题任务运行中；如需中断并关闭，请发送 /exit force",
+        "categories": [
+          "话题"
+        ],
+        "errorHash": "f6c0832033288c000fb7874b26fd19234972102eacb1c7f406584cb8d2c5d994",
+        "pendingInteraction": "absent"
+      },
+      "runningExitRejected": true,
+      "response": {
+        "text": "INTERACTION_OK 绿色",
+        "encrypted": true,
+        "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42"
+      },
+      "nativeTurns": [
+        {
+          "id": "01a20bcf-de6a-7df3-bafe-bbe390819e79",
+          "status": "completed"
+        }
+      ],
+      "status": {
+        "text": "Codex 会话：01a20bcf-9695-75b1-a132-369844091fa0\n工作目录：C:\\Users\\molian\n任务：空闲\n终端：有终端进程 · 210.1 MiB\n内存仅统计精确匹配的终端进程，不包含共享服务及全部工具子进程。",
+        "encrypted": true
+      },
+      "forceExit": {
+        "nativeId": "01a20bd0-2b0c-7911-a23c-b710261ea189",
+        "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a20bd0-2b0c-7911-a23c-b710261ea189 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。",
+        "otherTerminalRetained": true
+      },
+      "idleExit": {
+        "nativeId": "01a20bcf-9695-75b1-a132-369844091fa0",
+        "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a20bcf-9695-75b1-a132-369844091fa0 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。",
+        "historyRetained": true,
+        "encrypted": true
+      },
+      "statusEventsVerified": true
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 1,
+  "statusEvents": [
+    {
+      "status": "started",
+      "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42",
+      "taskId": "m-70d458aef81f4e9380455e5def8e461a"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42",
+      "taskId": "m-70d458aef81f4e9380455e5def8e461a"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42",
+      "taskId": "m-70d458aef81f4e9380455e5def8e461a"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42",
+      "taskId": "m-4451ef48030e4aafa64755e3e31c88b2"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-2b09144d-f129-4024-b5a3-9cf4c7c23b42",
+      "taskId": "m-4451ef48030e4aafa64755e3e31c88b2"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-904a2444-521c-46d6-a5f6-fe6b7e3c3d19",
+      "taskId": "m-b6ad1667ddab43ba9ea94a20a9c8c12f"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-904a2444-521c-46d6-a5f6-fe6b7e3c3d19",
+      "taskId": "m-b6ad1667ddab43ba9ea94a20a9c8c12f"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-904a2444-521c-46d6-a5f6-fe6b7e3c3d19",
+      "taskId": "m-b6ad1667ddab43ba9ea94a20a9c8c12f"
+    }
+  ],
+  "candidateEntrySha256": "f8f412f35ed0d267d812e63f87a5f36ad31f0b650693be046fb85f9d901540f8",
+  "identityIsolationVerified": true,
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-24T04:29:51.291Z"
+}
