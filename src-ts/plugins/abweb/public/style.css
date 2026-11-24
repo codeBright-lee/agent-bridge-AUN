@@ -88,6 +88,8 @@ form { margin-top: 14px; flex-wrap: wrap; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 900px; font-size: 13px; }
 th, td { padding: 10px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid #dce3df; overflow-wrap: anywhere; white-space: pre-wrap; }
 th { color: #566761; font-weight: 600; background: #edf1ef; }
+tbody > tr:nth-child(odd) { background: #fff; }
+tbody > tr:nth-child(even) { background: #eaf2ee; }
 th:nth-child(1) { width: 145px; } th:nth-child(2) { width: 100px; } th:nth-child(3), th:nth-child(4) { width: 145px; } th:nth-child(5) { width: 62px; } th:nth-child(7) { width: 140px; }
 .message-error td:last-child { color: #a83427; }
 @media (max-width: 620px) { .shell { padding: 16px; } .section-heading { align-items: flex-start; flex-direction: column; } form, form input { width: 100%; } }

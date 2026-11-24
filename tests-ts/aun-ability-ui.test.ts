@@ -9,6 +9,7 @@ class Element {
   attributes: Record<string, string> = {};
   value = "";
   disabled = false;
+  hidden = false;
   text = "";
   className = "";
   onclick?: () => unknown;
@@ -36,7 +37,6 @@ async function ui(created = { status: "已创建", connection: "ready", director
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [`#${match[1]}`, new Element()]));
   for (const name of ["aid", "ownerAid"]) elements.get("#create-form")!.elements[name] = new Element("input");
   elements.get("#create-form")!.elements.agentId = elements.get("#create-agent")!;
-  for (const name of ["allow_from", "aun_path", "encryption_seed"]) elements.get("#config-form")!.elements[name] = new Element("input");
   const requests: { path: string; method: string; body: any; headers: Record<string, string> }[] = [];
   const bindings: Record<string, string> = { [providerAid]: "dsh", ...(bridgeRows ? { "bridge.agentid.cn": "manager", "offline.agentid.cn": "manager", "external.agentid.cn": "manager" } : {}) };
   const notices: any[] = [];
@@ -56,9 +56,10 @@ async function ui(created = { status: "已创建", connection: "ready", director
         const agent = path.split("/")[3];
         if (requestBody?.aid) bindings[requestBody.aid] = agent;
       }
+      if (path.endsWith("/unbind")) delete bindings[requestBody.aid];
       const data = path.endsWith("/identities") ? { groups: { muAgentBridge: [providerAid, unboundAid, ...(bridgeRows ? ["bridge.agentid.cn", "offline.agentid.cn"] : []), ...Object.keys(bindings).filter(aid => aid !== providerAid && aid !== unboundAid)], evolcore: externalAids }, bindings }
         : path.endsWith("/commands") ? { ok: true, data: { details: { aids: [providerAid, "bridge.agentid.cn", "external.agentid.cn"] } } }
-        : path === "/api/plugins" ? { plugins: [{ id: "cc-tunnel", displayName: "Claude Code 通道", type: "agent", status: "ready" }, { id: "dsh", displayName: "桌面助手", type: "agent", status: "ready" }, { id: "aun", type: "channel", status: "ready" }] }
+        : path === "/api/plugins" ? { plugins: [{ id: "cc-tunnel", displayName: "Claude Code 通道", type: "agent", status: "ready" }, { id: "dsh", displayName: "桌面助手", type: "agent", status: "ready" }, { id: "aun", type: "channel", status: "ready" }, ...(bridgeRows ? [{ id: "manager", displayName: "桌面 Agent 管理员", type: "agent", status: "ready" }] : [])] }
         : path.endsWith("/config") ? { owner_aid: ownerAid, allow_from: "peer.agentid.cn", aun_path: "/data/aun" }
         : path.endsWith("/aid") ? created
         : {};
@@ -141,35 +142,18 @@ test("创建 AID 后可立即关联所选 Agent 并回读确认", async () => {
   assert.match(app.notices.at(-1).message, /已关联 cc-tunnel/);
 });
 
-test("AUN 页面保留通道设置与重载，轮询保留输入且手动刷新重新读取配置", async () => {
+test("AUN 页面移除整个通道配置表单，创建草稿在轮询后保留且手动刷新读取默认 Owner", async () => {
   const app = await ui();
   const create = app.elements.get("#create-form")!;
-  const config = app.elements.get("#config-form")!;
-  assert.equal(config.elements.allow_from.value, "peer.agentid.cn");
-  assert.equal(config.elements.aun_path.value, "/data/aun");
+  assert.equal(app.elements.has("#config-form"), false);
+  assert.doesNotMatch(app.html, /通道配置|允许的来源|AUN 存储路径|加密种子|保存配置/);
   create.elements.ownerAid.value = "draft.agentid.cn";
-  config.elements.allow_from.value = "changed.agentid.cn";
-  config.elements.aun_path.value = "/changed/aun";
-  config.elements.encryption_seed.value = "测试种子";
   await app.poll();
   assert.equal(create.elements.ownerAid.value, "draft.agentid.cn");
-  assert.equal(config.elements.allow_from.value, "changed.agentid.cn");
-  assert.equal(config.elements.aun_path.value, "/changed/aun");
-  assert.equal(config.elements.encryption_seed.value, "测试种子");
-  config.onsubmit?.({ preventDefault() {} });
-  await tick();
-  assert.deepEqual(app.requests.find(item => item.path.endsWith("/settings"))?.body, { allow_from: "changed.agentid.cn", aun_path: "/changed/aun", encryption_seed: "测试种子" });
-  assert.equal(app.requests.find(item => item.path.endsWith("/reload"))?.method, "POST");
-  assert.equal(app.notices.at(-1).title, "保存成功");
-  assert.equal(config.elements.encryption_seed.value, "");
-  config.onsubmit?.({ preventDefault() {} });
-  await tick();
-  assert.deepEqual(app.requests.filter(item => item.path.endsWith("/settings")).at(-1)?.body, { allow_from: "peer.agentid.cn", aun_path: "/data/aun" }, "空白种子不覆盖已有值");
-  config.elements.aun_path.value = "/draft/aun";
   app.elements.get("#refresh")!.onclick?.();
   await tick();
-  assert.equal(config.elements.aun_path.value, "/data/aun");
   assert.equal(create.elements.ownerAid.value, ownerAid);
+  assert.equal(app.requests.some(item => item.path.endsWith("/settings") || item.path.endsWith("/reload")), false);
   assert.equal(app.requests.every(item => item.headers.authorization === "Bearer paired-token"), true);
   assert.equal(app.storage.get("mab-login-token"), "paired-token");
   assert.deepEqual(app.requests.filter(item => item.path.includes("/abilities")), []);
@@ -196,16 +180,58 @@ test("主页通道设置保留原管理界面，不显示管家绑定面板", as
   assert.equal((app.elements.get("#settings-section") as any)?.hidden, false);
   assert.equal((app.elements.get("#bridge-section") as any)?.hidden, true);
   assert.ok(app.elements.get("#create-form")?.onsubmit);
-  assert.ok(app.elements.get("#config-form")?.onsubmit);
+  assert.equal(app.elements.has("#config-form"), false);
   assert.equal(app.requests.some(item => item.body?.argv?.[0] === "pair"), false);
 });
 
 test("AUN 身份列表不再提供绑定管家入口", async () => {
   const app = await ui(undefined, ["external.agentid.cn"], true);
-  const rows = app.elements.get("#identities")!.children;
+  const rows = app.elements.get("#manager-identities")!.children;
   const bridge = rows.find(row => row.children[0]?.textContent === "bridge.agentid.cn")!;
   assert.equal(bridge.querySelectorAll("a").length, 0);
   for (const row of rows) assert.equal(row.querySelectorAll("a").length, 0);
+});
+
+test("AUN 身份下管理员置首，桌面共用一个次级标签；轮询与刷新保留所选标签", async () => {
+  const app = await ui(undefined, [], true);
+  const manager = app.elements.get("#manager-identities")!;
+  const desktops = app.elements.get("#identities")!;
+  assert.ok(app.html.indexOf('id="manager-tab"') < app.html.indexOf('id="desktop-tab"'));
+  assert.match(app.html, /id="manager-tab"[^>]*aria-selected="true"[^>]*>Agent 管理员/);
+  assert.match(app.html, /id="desktop-panel"[^>]*hidden/);
+  assert.deepEqual(manager.children.map(row => row.children[0].textContent), ["bridge.agentid.cn", "external.agentid.cn", "offline.agentid.cn"]);
+  assert.deepEqual(desktops.children.map(row => row.children[0].textContent), [providerAid, unboundAid]);
+  assert.deepEqual(app.elements.get("#create-agent")!.children.map(option => option.value), ["", "manager", "cc-tunnel", "dsh"]);
+  const create = app.elements.get("#create-form")!;
+  create.elements.aid.value = "草稿";
+  create.elements.ownerAid.value = "draft.agentid.cn";
+  const count = app.requests.length;
+  app.elements.get("#desktop-tab")!.onclick!();
+  assert.equal(app.requests.length, count, "切换分类不重复请求身份列表");
+  for (const refresh of [app.poll, app.elements.get("#refresh")!.onclick]) {
+    await refresh?.(); await tick();
+    assert.equal(app.elements.get("#desktop-tab")!.attributes["aria-selected"], "true");
+    assert.equal(app.elements.get("#manager-panel")!.hidden, true);
+    assert.equal(app.elements.get("#desktop-panel")!.hidden, false);
+    assert.equal(create.elements.aid.value, "草稿");
+  }
+  app.elements.get("#manager-tab")!.onclick!();
+  assert.equal(app.elements.get("#desktop-panel")!.hidden, true);
+  assert.equal(app.elements.get("#manager-panel")!.hidden, false);
+});
+
+test("身份改绑后移入对应标签，解绑后仍可在桌面标签中重新关联", async () => {
+  const app = await ui(undefined, [], true);
+  const select = app.elements.get("#identities")!.querySelectorAll("select").find(node => node.attributes["aria-label"] === `${providerAid} 关联 Agent`)!;
+  select.value = "manager"; select.onchange!(); await tick();
+  const managers = app.elements.get("#manager-identities")!;
+  assert.equal(app.elements.get("#identities")!.textContent.includes(providerAid), false);
+  const bound = managers.querySelectorAll("select").find(node => node.attributes["aria-label"] === `${providerAid} 关联 Agent`)!;
+  assert.ok(bound);
+  bound.value = ""; bound.onchange!(); await tick();
+  assert.equal(managers.textContent.includes(providerAid), false);
+  assert.ok(app.elements.get("#identities")!.textContent.includes(providerAid));
+  assert.match(app.elements.get("#status")!.textContent, /已解除关联/);
 });
 
 test("创建新 AID 只填名称并选择三个预置域名，默认 agentid.cn", async () => {

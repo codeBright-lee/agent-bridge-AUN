@@ -49,9 +49,7 @@ for (const scenario of [
 ]) test(`AUN创建结果通知ABWeb：${scenario.expected}`, async () => {
   const nodes = new Map<string, Element>();
   const node = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
-  for (const [selector, keys] of [["#create-form", ["aid", "ownerAid"]], ["#config-form", ["agent_plugin", "allow_from", "aun_path", "encryption_seed"]]] as const) {
-    for (const key of keys) node(selector).elements[key] = new Element();
-  }
+  for (const key of ["aid", "ownerAid"]) node("#create-form").elements[key] = new Element();
   const messages: any[] = []; let refresh: any;
   runInNewContext(await readFile("src-ts/plugins/aun/public/app.js", "utf8"), {
     document: { querySelector: node, createElement: () => new Element(), hidden: false },

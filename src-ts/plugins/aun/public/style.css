@@ -18,10 +18,16 @@ a { color: #216442; }
 #bridge-section form { border: 0; padding: 8px 0 16px; }
 button { cursor: pointer; }
 button:hover { background: #e5f2ea; }
+.identity-tabs { display: flex; flex-wrap: wrap; gap: 8px 20px; border-bottom: 1px solid #cbd5d0; }
+.identity-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 8px 2px; }
+.identity-tabs button[aria-selected="true"] { color: #136a44; border-bottom-color: #136a44; font-weight: 600; }
+.identity-tabs button:focus-visible { outline: 2px solid #136a44; outline-offset: 2px; }
 .table-scroll { overflow-x: auto; margin: 10px 0 20px; }
 table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 9px 8px; text-align: left; border-bottom: 1px solid #dce3df; }
 th { background: #edf1ef; color: #566761; }
+tbody > tr:nth-child(odd) { background: #fff; }
+tbody > tr:nth-child(even) { background: #eaf2ee; }
 td select { max-width: 190px; }
 td select + a { display: inline-block; margin: 8px; }
 td { vertical-align: top; }

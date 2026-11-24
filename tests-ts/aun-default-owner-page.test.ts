@@ -30,9 +30,7 @@ test("AUN 创建表单显示默认 Owner，刷新后按当前输入提交且不�
     if (!nodes.has(selector)) nodes.set(selector, new Element());
     return nodes.get(selector)!;
   };
-  for (const [selector, keys] of [["#create-form", ["aid", "ownerAid"]], ["#config-form", ["allow_from", "aun_path", "encryption_seed"]]] as const) {
-    for (const key of keys) node(selector).elements[key] = new Element();
-  }
+  for (const key of ["aid", "ownerAid"]) node("#create-form").elements[key] = new Element();
   let owner = "first.agentid.cn";
   let periodicRefresh: () => void = () => {};
   const posts: Array<{ aid: string; ownerAid: string }> = [];
@@ -58,7 +56,6 @@ test("AUN 创建表单显示默认 Owner，刷新后按当前输入提交且不�
   const create = node("#create-form");
   await flush();
   assert.equal(create.elements.ownerAid.value, "first.agentid.cn");
-  assert.equal(node("#config-form").elements.allow_from.value, "", "旧通配名单显示为空白，沿用接受所有来源的语义");
   owner = "second.agentid.cn";
   node("#refresh").onclick!();
   await flush();

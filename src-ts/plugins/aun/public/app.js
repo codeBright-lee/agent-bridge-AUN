@@ -18,13 +18,34 @@
   if (!bindingPage) {
     const status = find("#status");
     const list = find("#identities");
+    const managerList = find("#manager-identities");
+    const identityTabs = [["manager-tab", "manager-panel"], ["desktop-tab", "desktop-panel"]];
+    function selectIdentityTab(selected, focus = false) {
+      for (const [tabId, panelId] of identityTabs) {
+        const active = tabId === selected;
+        const tab = find(`#${tabId}`);
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        find(`#${panelId}`).hidden = !active;
+        if (active && focus) tab.focus();
+      }
+    }
+    identityTabs.forEach(([tabId], index) => {
+      const tab = find(`#${tabId}`);
+      tab.onclick = () => selectIdentityTab(tabId);
+      tab.onkeydown = event => {
+        const next = event.key === "Home" ? 0 : event.key === "End" ? identityTabs.length - 1
+          : event.key === "ArrowRight" ? (index + 1) % identityTabs.length : event.key === "ArrowLeft" ? (index + identityTabs.length - 1) % identityTabs.length : -1;
+        if (next < 0) return;
+        event.preventDefault(); selectIdentityTab(identityTabs[next][0], true);
+      };
+    });
     const createForm = find("#create-form");
     const createDomain = find("#create-domain");
     const createAgent = find("#create-agent");
     createDomain.replaceChildren(...aidDomains.map(domain => new Option(`.${domain}`, domain)));
     createDomain.value = aidDomains[0];
     createForm.elements.aid.oninput = () => readAid(createForm.elements.aid, createDomain);
-    const configForm = find("#config-form");
     let agents = [];
     let loading = false;
 
@@ -51,22 +72,30 @@
       option.disabled = agent.status !== "ready";
       return option;
     }
+    function renderIdentities(target, entries, emptyMessage) {
+      target.replaceChildren();
+      for (const { aid, bound } of entries) {
+        const row = document.createElement("tr");
+        const agentName = agents.find(agent => agent.id === bound)?.displayName || bound || "未关联";
+        for (const value of [aid, "本工程 · 已连接", agentName]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+        const cell = document.createElement("td");
+        const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
+        select.append(new Option("选择 Agent", ""), ...agents.map(agentOption));
+        select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
+        cell.append(select); row.append(cell); target.append(row);
+      }
+      if (!entries.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = emptyMessage; row.append(cell); target.append(row); }
+    }
     async function load(refreshForm = true) {
       if (loading) return;
       loading = true;
       try {
         const [identities, plugins, config] = await Promise.all([request("/api/plugins/aun/identities"), request("/api/plugins"), request("/api/plugins/aun/config")]);
-        agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent").sort((a, b) => (a.displayName || a.id).localeCompare(b.displayName || b.id));
+        agents = (plugins.plugins || []).filter((plugin) => plugin.type === "agent").sort((a, b) => Number(b.id === "manager") - Number(a.id === "manager") || (a.displayName || a.id).localeCompare(b.displayName || b.id));
         const selectedAgent = createAgent.value;
         createAgent.replaceChildren(new Option("暂不关联", ""), ...agents.map(agentOption));
         if (agents.some(agent => agent.id === selectedAgent)) createAgent.value = selectedAgent;
         if (refreshForm) createForm.elements.ownerAid.value = config.owner_aid || "";
-        if (refreshForm) {
-          configForm.elements.allow_from.value = config.allow_from?.split(",").some(value => value.trim() === "*") ? "" : config.allow_from || "";
-          configForm.elements.aun_path.value = config.aun_path || "";
-          configForm.elements.encryption_seed.value = "";
-        }
-        list.replaceChildren();
         const entries = [];
         const seen = new Set();
         for (const aid of identities.groups.muAgentBridge || []) {
@@ -75,17 +104,8 @@
           entries.push({ aid, bound: identities.bindings?.[aid] || "", time: Date.parse(identities.bindingTimes?.[aid] || "") || 0 });
         }
         entries.sort((a, b) => Number(Boolean(b.bound)) - Number(Boolean(a.bound)) || b.time - a.time || a.aid.localeCompare(b.aid));
-        for (const { aid, bound } of entries) {
-            const row = document.createElement("tr");
-            for (const value of [aid, "本工程 · 已连接", bound || "未关联"]) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
-            const cell = document.createElement("td");
-            const select = document.createElement("select"); select.setAttribute("aria-label", `${aid} 关联 Agent`);
-            select.append(new Option("选择 Agent", ""), ...agents.map(agentOption));
-            select.value = bound; select.onchange = () => { if (select.value) void bind(aid, select.value); else if (bound) void unbind(aid); };
-            cell.append(select);
-            row.append(cell); list.append(row);
-        }
-        if (!list.children.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 4; cell.textContent = "暂无已连接 AID"; row.append(cell); list.append(row); }
+        renderIdentities(managerList, entries.filter(entry => entry.bound === "manager"), "暂无已关联 Agent 管理员的 AID");
+        renderIdentities(list, entries.filter(entry => entry.bound !== "manager"), "暂无桌面 Agent 或未关联的 AID");
         show(`${entries.length} 个已连接 AID`);
       } catch (error) { show(String(error), true); }
       finally { loading = false; }
@@ -136,10 +156,6 @@
         notify(failed || directoryFailed ? "AID 创建完成，部分步骤失败" : pending ? "等待 Owner 确认" : "AID 创建结果", message, failed || directoryFailed);
         return load();
       }).catch((error) => notify("创建 AID 失败", errorMessage(error), true));
-    };
-    configForm.onsubmit = (event) => { event.preventDefault(); const changes = { allow_from: configForm.elements.allow_from.value, aun_path: configForm.elements.aun_path.value };
-      if (configForm.elements.encryption_seed.value) changes.encryption_seed = configForm.elements.encryption_seed.value;
-      void request("/api/plugins/aun/settings", "POST", changes).then(() => request("/api/plugins/aun/reload", "POST")).then(() => load()).then(() => notify("保存成功", "配置已保存")).catch((error) => notify("保存配置失败", errorMessage(error), true));
     };
     find("#refresh").onclick = () => void load();
     void load();

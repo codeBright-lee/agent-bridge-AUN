@@ -4,6 +4,8 @@
 
 本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`；EvolCore 与 Android App（ACP-APP）仅作只读参考。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。
 
+AUN 身份页将关联 `manager` 的身份置于首个“Agent 管理员”标签，其他 Agent 和未关联身份集中在同一级的“桌面 Agent”子标签；切换分类和自动刷新不会清除创建草稿。身份表格按行交替底色显示，通道级配置不再在网页中展示。
+
 在 ABWeb 的 AUN 设置中打开“上级管家”，选择真实已连接的 manager 身份，在“上级管家 AID”填写管家 Agent 自身的 AID（例如 EvolCore 的 Agent AID），核对桌面范围和完整会话历史读取权限后，点击“授权并生成邀请”。这一步已作出该目标 AID 的授权决定；目标 Agent 执行一次临时技能，通过认证后自动保存准入并进入 `bound`，无需再点击“允许绑定”。无需填写桥别名。新预授权邀请有效期为 24 小时，可以复制 JSON、绑定指令、下载临时 `SKILL.md`，或扫描包含相同 JSON 的二维码；未验证公网地址时不会生成手机访问链接。临时技能含一次性凭据，不要放入长期技能库。URL fragment 中的邀请仅在本地校验展示，打开页面不会自动申请或修改权限。
 
 ```bash
@@ -59,7 +61,7 @@ mab aun repair-old-aids --json
 
 `agent-bridge-aun` 为 mu-agent-bridge 提供 AUN 消息通道，支持使用已有 AID 或通过管理 API 注册 AID，并将收到的文本交给指定 Agent 插件处理。
 
-来源白名单默认留空，表示接受所有 AUN Peer。需要限制来源时，可在 ABWeb 的 AUN 通道设置中填写一个或多个 AID，并用英文逗号分隔；清空白名单也会恢复接受所有 Peer。
+来源白名单默认留空，表示接受所有 AUN Peer。需要限制来源时，由管理员通过插件配置文件或现有管理接口设置 `allow_from`，多个 AID 用英文逗号分隔；清空白名单恢复接受所有 Peer。AUN 身份页不再提供来源白名单、存储路径或加密种子的配置表单。
 
 安装后在 ABWeb 的插件管理中启动 AUN 通道。收到的 AID 消息仅投递给用户在 AUN 身份页中明确关联的 Agent；未关联的 AID 消息会被忽略。旧配置中的 `agent_plugin` 字段不再作为默认路由。配置字段 `owner_aid` 是可选字符串，用作默认 Owner。AID 创建接口为 `POST /api/plugins/aun/aid`，请求内容为 `{"aid":"新AID.agentid.cn","owner_aid":"所有者AID.agentid.cn"}`。
 
