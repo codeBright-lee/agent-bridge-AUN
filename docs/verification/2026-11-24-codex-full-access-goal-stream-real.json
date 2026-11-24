@@ -1,0 +1,17 @@
+{
+  "sourceCommit": "fb6281e9838c9a93a20fc873506c4e149c4b94ee",
+  "host": "192.168.31.246",
+  "candidate": {
+    "codexTunnel": "1.0.0-test.20261124.8",
+    "aun": "1.0.79-test.20261124.2"
+  },
+  "fullAccess": {
+    "approvalPolicy": "never",
+    "sandbox": "dangerFullAccess"
+  },
+  "goalText": "passed",
+  "goalInput": "not-run-by-real-model",
+  "published": false,
+  "deployed": false,
+  "onlineHealth": "ok"
+}
