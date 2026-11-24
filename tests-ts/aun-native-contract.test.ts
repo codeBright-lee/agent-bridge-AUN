@@ -22,7 +22,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { pluginId?: string; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -52,6 +52,7 @@ async function fixture(options: { pluginId?: string; goalEvents?: (params: Recor
     async connect() {}
     async close() {}
     async call(_method: string, params: Record<string, any>) {
+      if (params.payload?.type === "text") await options.beforeSend?.(params.payload.text);
       sent.push(params);
       if (options.failEncrypted && params.encrypt) throw Object.assign(new Error("测试加密连接不可用"), { name: "E2EEError" });
       return { status: "delivered", message_id: randomUUID() };
@@ -326,6 +327,58 @@ test("Goal 后台正文和提问加密返回原话题，完成状态不能丢失
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/goal").length, 1);
     assert.deepEqual(f.ingressCalls, []);
   } finally { await f.close(); }
+});
+
+test("重复查询 Goal 保留旧监听，不能跳过尚未投递的正文", async () => {
+  const entered = deferred(), release = deferred();
+  let reads = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (!params.cursor) return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "active", running: true, events: [] };
+    if (++reads === 1) { entered.resolve(); await release.promise; }
+    return { sessionId: params.sessionId, cursor: "fixture:1", goalStatus: "complete", running: false, events: [{ type: "text", text: "尚未投递的重要正文" }] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "/goal 验证", thread_id: topic });
+    await entered.promise;
+    await f.raw({ type: "text", text: "/goal", thread_id: topic });
+    release.resolve();
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/events" && !call.params.cursor).length, 1);
+    assert.equal(f.sent.filter(item => item.payload?.text === "尚未投递的重要正文").length, 1);
+  } finally { release.resolve(); await f.close(); }
+});
+
+test("同时到达的 Goal 命令也只能建立一个话题监听", async () => {
+  const release = deferred(); let baselines = 0;
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    if (!params.cursor) { if (++baselines === 2) release.resolve(); await release.promise; }
+    return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "active", running: true, events: [] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await Promise.all([f.raw({ type: "text", text: "/goal 检查", thread_id: topic }), f.raw({ type: "text", text: "/goal", thread_id: topic })]);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/events" && call.params.cursor).length, 1);
+  } finally { release.resolve(); await f.close(); }
+});
+
+test("旧 Goal 发送完成回执期间设置新目标，监听仍继续工作", async () => {
+  const entered = deferred(), release = deferred(); let controls = 0, emitted = false;
+  const f = await fixture({ pluginId: "codex-tunnel", beforeSend: async text => { if (text === "Codex 目标已完成。") { entered.resolve(); await release.promise; } },
+    beforeAbilityStart: async path => { if (path === "agent/session/goal") controls++; },
+    goalEvents: async params => {
+      const events = params.cursor && controls > 1 && !emitted ? [{ type: "text", text: "新目标的真实正文" }] : [];
+      if (events.length) emitted = true;
+      return { sessionId: params.sessionId, cursor: `fixture:${emitted ? 1 : 0}`, goalStatus: controls > 1 ? "active" : "complete", running: controls > 1, events };
+    } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "/goal", thread_id: topic }); await entered.promise;
+    await f.raw({ type: "text", text: "/goal 新目标", thread_id: topic }); release.resolve();
+    for (let i = 0; i < 250 && !f.sent.some(item => item.payload?.text === "新目标的真实正文"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.sent.some(item => item.payload?.text === "新目标的真实正文"));
+  } finally { release.resolve(); await f.close(); }
 });
 
 test("Goal 回传遇到失效游标时明确报错，绑定变化后不向旧话题发送", async () => {

@@ -201,6 +201,92 @@ test("thread/start 缺少线程 ID 时报告明确错误", async t => {
   await assert.rejects(client.startThread({}), /CODEX_THREAD_CREATE_INVALID/);
 });
 
+test("App 已解决的 Goal 问题，AUN 晚到回答不能变成新任务", async t => {
+  let sendEvent!: (value: unknown) => void;
+  const queued: string[] = [];
+  const client = await server(t, (m, send) => {
+    sendEvent = send;
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["goal"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "goal", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/add") {
+      queued.push(m.params.input[0].text);
+      send({ method: "item/started", params: { threadId: "goal", turnId: "duplicate", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/completed", params: { threadId: "goal", turnId: "duplicate", item: { id: "d", type: "agentMessage", text: "错误地新增任务" } } });
+      send({ method: "turn/completed", params: { threadId: "goal", turn: { id: "duplicate", status: "completed" } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "duplicate" } } });
+    }
+  });
+  await client.loadedThreads(); client.threadEvents("goal");
+  sendEvent({ id: "ask", method: "item/tool/requestUserInput", params: { threadId: "goal", turnId: "g", questions: [{ id: "q", question: "范围", options: [{ label: "只读" }] }] } });
+  sendEvent({ method: "serverRequest/resolved", params: { threadId: "goal", requestId: "ask" } });
+  sendEvent({ method: "turn/completed", params: { threadId: "goal", turn: { id: "g", status: "completed" } } });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const reply = await client.startTurn("goal", "1");
+  assert.match(reply.text, /已.*处理|已.*回答/);
+  assert.deepEqual(queued, []);
+});
+
+test("普通消息排队等待期间不能丢弃 Goal 原轮正文和提问", async t => {
+  let sendEvent!: (value: unknown) => void;
+  const client = await server(t, (m, send) => {
+    sendEvent = send;
+    if (m.method === "thread/goal/get") send({ id: m.id, result: { goal: { status: "paused" } } });
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["goal"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "goal", status: { type: "idle" } } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/agentMessage/delta", params: { threadId: "goal", turnId: "old-goal", itemId: "g", delta: "目标仍在输出" } });
+      send({ id: "ask", method: "item/tool/requestUserInput", params: { threadId: "goal", turnId: "old-goal", questions: [{ id: "q", question: "选择范围" }] } });
+      send({ id: m.id, result: { queuedSubmission: { id: "queued" } } });
+    }
+    if (m.id === "ask") {
+      send({ method: "item/started", params: { threadId: "goal", turnId: "normal", item: { type: "userMessage", clientId } } });
+      send({ method: "item/completed", params: { threadId: "goal", turnId: "normal", item: { id: "n", type: "agentMessage", text: "普通消息回复" } } });
+      send({ method: "turn/completed", params: { threadId: "goal", turn: { id: "normal", status: "completed" } } });
+    }
+    if (m.method === "thread/queue/add") clientId = m.params.clientUserMessageId;
+  });
+  let clientId = "";
+  await client.loadedThreads(); const baseline = client.threadEvents("goal");
+  const pending = client.startTurn("goal", "普通消息"); pending.catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const page = client.threadEvents("goal", baseline.cursor);
+  assert.ok(page.events.some(event => event.text === "目标仍在输出"));
+  assert.ok(page.events.some(event => event.type === "input" && event.text.includes("选择范围")));
+  assert.match((await client.startTurn("goal", "只读")).text, /已提交/);
+  assert.equal((await pending).text, "普通消息回复");
+  sendEvent({ method: "item/completed", params: { threadId: "goal", turnId: "next-goal", item: { id: "g2", type: "agentMessage", text: "后续目标正文" } } });
+  await client.loadedThreads();
+  assert.ok(client.threadEvents("goal", page.cursor).events.some(event => event.text === "后续目标正文"));
+});
+
+for (const goalStatus of ["active", "paused"]) test(`Goal ${goalStatus} 且原生轮次仍运行时拒绝排入普通任务，避免堵住问题回答`, async t => {
+  const calls: string[] = [];
+  const client = await server(t, (m, send) => {
+    calls.push(m.method);
+    if (m.method === "thread/goal/get") send({ id: m.id, result: { goal: { threadId: "goal", status: goalStatus } } });
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["goal"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "goal", status: { type: "active" } } } });
+    if (m.method === "thread/queue/add") send({ id: m.id, result: { queuedSubmission: { id: "blocked" } } });
+  });
+  await client.connect(); client.threadEvents("goal");
+  await assert.rejects(client.startTurn("goal", "新普通任务"), /CODEX_GOAL_(?:ACTIVE|BUSY)/);
+  assert.equal(calls.includes("thread/queue/add"), false);
+});
+
+test("Goal 终态页可供多个话题读取，容量只淘汰已结束的订阅", async t => {
+  let sendEvent!: (value: unknown) => void;
+  const client = await server(t, (m, send) => { sendEvent = send; if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: [] } }); });
+  await client.loadedThreads(); const baseline = client.threadEvents("finished");
+  sendEvent({ method: "item/completed", params: { threadId: "finished", turnId: "last", item: { id: "last", type: "agentMessage", text: "最终正文" } } });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const first = client.threadEvents("finished", baseline.cursor);
+  client.releaseThreadEvents("finished");
+  assert.deepEqual(client.threadEvents("finished", baseline.cursor), first);
+  for (let i = 0; i < 100; i++) client.threadEvents(`active-${i}`);
+  assert.throws(() => client.threadEvents("finished", baseline.cursor), /RESET/);
+  assert.throws(() => client.threadEvents("new"), /100/);
+});
+
 test("新建空线程首轮直接入队，不能恢复尚未落盘的历史", async t => {
   const methods: string[] = [];
   const client = await server(t, (m, send) => {

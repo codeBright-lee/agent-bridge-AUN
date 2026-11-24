@@ -81,7 +81,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.79-test.20261124.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.79-test.20261124.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -147,7 +147,7 @@ export class AunPlugin implements Plugin {
   readonly aunDesktopLayouts: AunDesktopLayoutsPort = new AunDesktopLayouts();
   private threads?: AunThreadService;
   private nativeTopics?: AunNativeTopics;
-  private readonly codexGoalWatches = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private readonly codexGoalWatches = new Map<string, { controller: AbortController; done: Promise<void>; cursor: string; source: string; controls: number; revision: number }>();
   readonly manifest = manifest;
   private context?: PluginContext;
   private sdk?: AunSdk;
@@ -3222,6 +3222,7 @@ export class AunPlugin implements Plugin {
     let lease: import("./thread-runtime").ThreadLease | undefined;
     let guard: (() => Promise<void>) | undefined;
     let stage = "检查 Codex 命令";
+    let finishGoalControl: (() => void) | undefined;
     try {
       if (message.attachments?.length || message.attachmentError) throw new AunThreadError("INVALID_ARGS", "Codex 命令只接收文字，不接受附件");
       const args = isControl || isGoal ? [] : /^\/(?:hs|history|resume)(?:[ \t]+(\d{1,3}))?(?:[ \t]+([^\s]{1,4096}))?$/i.exec(text);
@@ -3270,20 +3271,27 @@ export class AunPlugin implements Plugin {
         stage = isGoal ? "Codex 原生目标接口" : "Codex 会话状态及退出";
         const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
         const watchGoal = isGoal && ["get", "set", "edit", "resume"].includes(goalAction);
-        const baseline = watchGoal ? await nativeTopics.codexEvents(nativeContext, sessionId, undefined, signal, guard) : undefined;
+        const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]), watchSource = JSON.stringify([source, topic.sessionId, topic.generation]);
+        let previousWatch = this.codexGoalWatches.get(watchKey);
+        if (previousWatch?.source !== watchSource) { previousWatch?.controller.abort(); previousWatch = undefined; }
+        if (previousWatch) {
+          previousWatch.controls++; previousWatch.revision++;
+          finishGoalControl = () => { previousWatch!.controls--; };
+        }
+        const baseline = watchGoal ? previousWatch ?? await nativeTopics.codexEvents(nativeContext, sessionId, undefined, signal, guard) : undefined;
         const result = await nativeTopics.codexControl(nativeContext, sessionId,
           isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
             : control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
         await guard();
         await this.sendText(aid, message.peerId, result, topic.threadId, true, "markdown", topic, guard);
-        if (baseline) {
-          const watchKey = JSON.stringify([aid, message.peerId, topic.threadId]);
-          this.codexGoalWatches.get(watchKey)?.controller.abort();
+        const currentWatch = this.codexGoalWatches.get(watchKey);
+        if (baseline && (!currentWatch || currentWatch.source !== watchSource || currentWatch.controller.signal.aborted)) {
+          currentWatch?.controller.abort();
           const controller = new AbortController(), heldLease = lease;
-          const watch = { controller, done: Promise.resolve() };
+          const watch = { controller, done: Promise.resolve(), cursor: baseline.cursor, source: watchSource, controls: 0, revision: 0 };
           this.codexGoalWatches.set(watchKey, watch);
           const watchGuard = async () => { controller.signal.throwIfAborted(); await guard!(); controller.signal.throwIfAborted(); };
-          watch.done = this.watchCodexGoal(aid, message, topic, nativeContext, sessionId, baseline.cursor,
+          watch.done = this.watchCodexGoal(aid, message, topic, nativeContext, sessionId, watch,
             AbortSignal.any([signal, controller.signal]), watchGuard).finally(() => {
               heldLease?.finish();
               if (this.codexGoalWatches.get(watchKey) === watch) this.codexGoalWatches.delete(watchKey);
@@ -3302,18 +3310,19 @@ export class AunPlugin implements Plugin {
       context.logger.warn(`Codex ${label}失败`, { aid, peer: message.peerId, threadId: message.threadId, stage, error: reason });
       try { await guard?.(); await this.sendText(aid, message.peerId, `Codex ${label}失败（阶段：${stage}）：${reason}`, message.threadId, true); }
       catch (replyError) { context.logger.warn(`Codex ${label}错误回执失败`, { aid, peer: message.peerId, error: safeError(errorDetails(replyError)) }); }
-    } finally { lease?.finish(); }
+    } finally { finishGoalControl?.(); lease?.finish(); }
     return true;
   }
 
   private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
-    sessionId: string, cursor: string, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
+    sessionId: string, watch: { cursor: string; controls: number; revision: number }, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
     const taskId = `codex-goal-${sessionId}`;
     let sending = false;
     try {
       for (;;) {
+        const revision = watch.revision;
         await guard();
-        const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
+        const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
         let body = "";
         const flush = async () => {
           if (!body) return;
@@ -3330,12 +3339,12 @@ export class AunPlugin implements Plugin {
           else { await flush(); body = event.text; await flush(); }
         }
         await flush();
-        cursor = page.cursor;
-        if (page.goalStatus !== "active" && !page.running) {
+        watch.cursor = page.cursor;
+        if (page.goalStatus !== "active" && !page.running && !watch.controls && watch.revision === revision) {
           const status = ({ none: "已清除", paused: "已暂停", blocked: "受阻", usageLimited: "达到用量限制", budgetLimited: "达到预算限制", complete: "已完成" } as Record<string, string>)[page.goalStatus];
           await guard();
           await this.sendText(aid, message.peerId, `Codex 目标${status}。`, topic.threadId, true, "markdown", topic, guard);
-          this.notifyTaskStatus(aid, message, taskId, "completed"); return;
+          if (!watch.controls && watch.revision === revision) { this.notifyTaskStatus(aid, message, taskId, "completed"); return; }
         }
         this.notifyTaskStatus(aid, message, taskId, "progress");
         await delay(1500, undefined, { signal });
