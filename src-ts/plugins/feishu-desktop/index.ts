@@ -1,4 +1,5 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { abortable } from "../../agent";
@@ -7,7 +8,7 @@ import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import { FeishuDesktopClient, FeishuDesktopError } from "./client";
 
 export const feishuDesktopManifest = {
-  id: "feishu-desktop", version: "0.1.0", type: "agent" as const, displayName: "飞书桌面豆包工作",
+  id: "feishu-desktop", version: "0.1.1", type: "agent" as const, displayName: "飞书桌面豆包工作",
   entry: "dist/src-ts/plugins/feishu-desktop/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -27,6 +28,7 @@ export class FeishuDesktopPlugin {
   private unresolved = false;
   private timeoutMs = 180_000;
   private dispose?: () => void;
+  private blank?: { sessionId: string; key: string };
   constructor(private readonly client = new FeishuDesktopClient()) {}
 
   async activate(context: PluginContext): Promise<void> {
@@ -53,7 +55,7 @@ export class FeishuDesktopPlugin {
     } });
     this.dispose = typeof dispose === "function" ? dispose : undefined;
   }
-  async deactivate(): Promise<void> { this.lifetime.abort(new Error("飞书桌面插件已停用")); this.dispose?.(); this.context = undefined; }
+  async deactivate(): Promise<void> { this.lifetime.abort(new Error("飞书桌面插件已停用")); this.dispose?.(); this.blank = undefined; this.context = undefined; }
   async health(): Promise<PluginHealth> {
     if (!this.context) return { status: "failed", message: "飞书桌面插件未启动" };
     if (this.unresolved) return { status: "degraded", message: "上次任务提交结果未确认，请先在飞书核对后确认", details: { transport: "windows-uia", unresolved: true } };
@@ -66,8 +68,8 @@ export class FeishuDesktopPlugin {
       if (!this.context) throw new Error("飞书桌面插件未启动");
       if (this.unresolved) throw new Error("上次飞书任务结果未确认，请先核对后再新建会话");
       const state = await this.client.newSession(request.signal ?? this.lifetime.signal);
-      if (!state.sessionId) throw new Error("豆包工作已新建，但无法确认飞书会话 ID");
-      return { text: "已在飞书豆包工作新建会话", sessionId: state.sessionId };
+      this.blank = state.sessionId ? undefined : { sessionId: `feishu-pending:${randomUUID()}`, key: state.key };
+      return { text: "已在飞书豆包工作新建会话", sessionId: state.sessionId || this.blank!.sessionId };
     });
   }
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
@@ -93,15 +95,21 @@ export class FeishuDesktopPlugin {
       if (this.unresolved) throw new Error("上次飞书任务结果未确认，不会重复提交，请先在飞书核对");
       if (request.attachments?.length) throw new Error("飞书桌面插件当前仅支持文本输入");
       if (!request.task.trim()) throw new Error("飞书任务内容不能为空");
-      const sessionId = request.newSession ? undefined : request.sessionId;
-      if (sessionId && !/^\d{1,32}$/.test(sessionId)) throw new Error("飞书原生会话 ID 无效，请新建话题");
+      const sessionId = request.sessionId?.startsWith("feishu-pending:") ? request.sessionId : request.newSession ? undefined : request.sessionId;
+      const pending = sessionId?.startsWith("feishu-pending:");
+      if (pending && this.blank?.sessionId !== sessionId) throw new Error("飞书空白任务绑定已失效，请重新新建话题");
+      if (sessionId && !pending && !/^\d{1,32}$/.test(sessionId)) throw new Error("飞书原生会话 ID 无效，请新建话题");
+      const blankKey = pending ? this.blank!.key : undefined;
+      if (!pending) this.blank = undefined;
       await this.setUnresolved(true);
       try {
-        const result = await this.client.complete(request.task, sessionId, request.timeoutMs ?? this.timeoutMs, signal);
+        const result = await this.client.complete(request.task, pending ? undefined : sessionId, request.timeoutMs ?? this.timeoutMs, signal, blankKey);
+        this.blank = undefined;
         await this.setUnresolved(false);
         return result;
       } catch (error) {
         if (error instanceof FeishuDesktopError && !error.submitted) await this.setUnresolved(false);
+        else this.blank = undefined;
         throw error;
       }
     });

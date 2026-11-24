@@ -67,12 +67,13 @@ export class FeishuDesktopClient {
   async connect(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("open", {}, signal); }
   async snapshot(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("snapshot", {}, signal); }
   async newSession(signal?: AbortSignal): Promise<FeishuSnapshot> { return this.command("new", {}, signal); }
-  async complete(task: string, sessionId: string | undefined, timeoutMs: number, signal?: AbortSignal): Promise<{ text: string; sessionId: string }> {
+  async complete(task: string, sessionId: string | undefined, timeoutMs: number, signal?: AbortSignal, blankKey?: string): Promise<{ text: string; sessionId: string }> {
     if (!task.trim() || task.length > 20_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(task)) throw new FeishuDesktopError("飞书任务需为 1 至 20,000 字符的文本");
     if (sessionId !== undefined && !nativeId.test(sessionId)) throw new FeishuDesktopError("飞书原生会话 ID 无效");
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 1_200_000) throw new FeishuDesktopError("飞书回复等待时间需为 1,000 至 1,200,000 毫秒");
     task = task.replace(/\r\n?/g, "\n").trim();
-    const before = sessionId ? await this.command("switch", { sessionId }, signal) : await this.newSession(signal);
+    const before = blankKey ? await this.snapshot(signal) : sessionId ? await this.command("switch", { sessionId }, signal) : await this.newSession(signal);
+    if (blankKey && (before.key !== blankKey || before.sessionId || before.nodes.length)) throw new FeishuDesktopError("飞书空白任务已变化，请重新新建话题，未提交任务");
     if (sessionId && before.sessionId !== sessionId) throw new FeishuDesktopError("飞书当前会话与请求不一致，未提交任务");
     if (before.editorText || before.busy) throw new FeishuDesktopError("豆包工作有未发送草稿或正在执行任务");
     let submitted = false;
@@ -111,7 +112,7 @@ export function windowsTransport(operation: string, params: Record<string, unkno
     const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], signal });
     let stdout = "";
     let stderr = "";
-    const timer = setTimeout(() => child.kill(), 25_000);
+    const timer = setTimeout(() => child.kill(), 40_000);
     child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; if (stdout.length > 2_000_000) child.kill(); });
     child.stderr.setEncoding("utf8").on("data", chunk => { if (stderr.length < 4000) stderr += chunk; });
     child.on("error", reject);

@@ -15,6 +15,17 @@ const snapshot = (overrides: Partial<FeishuDriverResult> = {}): FeishuDriverResu
   key: "window-1", sessionId, editorText: "", busy: false, nodes: [], ...overrides,
 });
 
+test("飞书辅助功能驱动识别实际首页、查询参数及数字任务地址", async () => {
+  const driver = await readFile("src-ts/plugins/feishu-desktop/ui-driver.ps1", "utf8");
+  const pattern = driver.match(/Current\.Value -match '([^']+)'/);
+  assert.ok(pattern, "必须从实际驱动读取页面匹配规则");
+  const match = new RegExp(pattern[1]);
+  for (const suffix of ["", "/", "?open_in=tab&from=main_chat_qa&click_type=navigation", "#home", `/${sessionId}?open_in=tab`]) {
+    assert.equal(match.test(`ahalet://doubao-chat/feishu-main${suffix}`), true, suffix);
+  }
+  for (const url of ["ahalet://doubao-chat/other", "https://www.feishu.cn/"]) assert.equal(match.test(url), false, url);
+});
+
 test("飞书桌面快照拒绝畸形会话和控件数据", () => {
   assert.equal(validateFeishuSnapshot(snapshot()).sessionId, sessionId);
   assert.throws(() => validateFeishuSnapshot(snapshot({ sessionId: "not-a-native-id" })), /快照无效/);
@@ -82,6 +93,36 @@ test("飞书桌面会话不匹配或结果超时后不会重复提交", async ()
   assert.equal(calls.filter(call => call === "submit").length, 1);
 });
 
+test("飞书空白任务等待提交后的原生 ID，切换会话时不返回其他结果", async () => {
+  const before = snapshot({ sessionId: "" });
+  const after = snapshot({ nodes: [
+    { key: "prompt", kind: "text", text: "校验任务" },
+    { key: "reply", kind: "text", text: "校验回复" },
+    { key: "read", kind: "button", text: "朗读" },
+  ] });
+  let reads = 0;
+  const client = new FeishuDesktopClient(async operation => {
+    if (operation === "new" || operation === "submit") return before;
+    return ++reads === 1 ? snapshot({ ...after, sessionId: "" }) : after;
+  });
+  assert.deepEqual(await client.complete("校验任务", undefined, 5000), { text: "校验回复", sessionId });
+  reads = 0;
+  const switched = new FeishuDesktopClient(async operation => {
+    if (operation === "switch" || operation === "submit") return snapshot();
+    return ++reads === 1 ? after : snapshot({ ...after, sessionId: "888888" });
+  });
+  await assert.rejects(switched.complete("校验任务", sessionId, 5000), (error: unknown) => error instanceof FeishuDesktopError && error.submitted && /切换会话/.test(error.message));
+});
+
+test("飞书空白任务绑定失效时不输入、不提交", async () => {
+  for (const changed of [snapshot({ key: "other-window", sessionId: "" }), snapshot(), snapshot({ sessionId: "", nodes: [{ key: "q", kind: "text", text: "另一条任务" }] })]) {
+    const calls: string[] = [];
+    const client = new FeishuDesktopClient(async operation => { calls.push(operation); return changed; });
+    await assert.rejects(client.complete("任务", undefined, 1000, undefined, "window-1"), /空白任务已变化/);
+    assert.deepEqual(calls, ["snapshot"]);
+  }
+});
+
 function pluginContext(dataDir: string, routes: Map<string, (request: any, response: any) => Promise<void>>): PluginContext {
   return {
     dataDir, config: { timeoutMs: 2000 }, logger: { info() {}, warn() {}, error() {} },
@@ -89,6 +130,37 @@ function pluginContext(dataDir: string, routes: Map<string, (request: any, respo
     callPlugin: async (): Promise<AgentResponse> => ({ text: "" }), pluginStatus: () => "ready", managementActor: () => "local",
   } as unknown as PluginContext;
 }
+
+test("飞书新建命令返回临时标识，首轮更新原生 ID，重载后拒绝旧空白绑定", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "mab-feishu-blank-"));
+  const calls: string[] = [];
+  let submitted = false;
+  const client = new FeishuDesktopClient(async (operation, params) => {
+    calls.push(operation);
+    if (operation === "submit") { assert.equal(params.sessionId, ""); submitted = true; }
+    return submitted ? snapshot({ nodes: [
+      { key: "prompt", kind: "text", text: "首条任务" },
+      { key: "reply", kind: "text", text: "任务完成" },
+      { key: "read", kind: "button", text: "朗读" },
+    ] }) : snapshot({ sessionId: "" });
+  });
+  const plugin = new FeishuDesktopPlugin(client);
+  const context = pluginContext(dataDir, new Map());
+  try {
+    await plugin.activate(context);
+    const blank = await plugin.controlSession({ operation: "new", sessionId: "logical-1" });
+    assert.match(blank.sessionId!, /^feishu-pending:/);
+    assert.deepEqual(await plugin.handle({ task: "首条任务", sessionId: blank.sessionId, newSession: true }), { text: "任务完成", sessionId });
+    assert.deepEqual(calls, ["open", "new", "snapshot", "submit", "snapshot", "snapshot"]);
+    submitted = false;
+    const abandoned = await plugin.controlSession({ operation: "new", sessionId: "logical-2" });
+    await plugin.deactivate();
+    await plugin.activate(context);
+    calls.length = 0;
+    await assert.rejects(plugin.handle({ task: "不能复用", sessionId: abandoned.sessionId, newSession: true }), /空白任务绑定已失效/);
+    assert.deepEqual(calls, []);
+  } finally { await plugin.deactivate(); await rm(dataDir, { recursive: true, force: true }); }
+});
 
 test("飞书桌面提交状态跨重启保留，明确核对后才允许下一次任务", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "mab-feishu-desktop-"));

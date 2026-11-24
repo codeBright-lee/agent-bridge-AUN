@@ -81,7 +81,7 @@ function Get-Window {
 function Get-Document($window) {
   $docs = @(Children $window | Where-Object {
     if ($_.Current.ControlType -ne [System.Windows.Automation.ControlType]::Document) { return $false }
-    try { return $_.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -like 'ahalet://doubao-chat/feishu-main/*' } catch { return $false }
+    try { return $_.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -match '^ahalet://doubao-chat/feishu-main(?:[/?#]|$)' } catch { return $false }
   })
   if ($docs.Count -ne 1) { throw '未找到唯一的豆包工作页面' }
   return $docs[0]
@@ -107,10 +107,7 @@ function Open-Entry($window) {
   $tabs = @(Children $window | Where-Object { $_.Current.Name -eq '豆包工作' -and $_.Current.ClassName -eq 'TabButton' })
   if ($tabs.Count -ne 1) { throw '未找到唯一的飞书“豆包工作”侧栏入口' }
   $tabs[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-  for ($i=0; $i -lt 20; $i++) {
-    try { return (Get-Document $window) } catch { Start-Sleep -Milliseconds 200 }
-  }
-  throw '打开豆包工作页面超时'
+  return (Wait-Snapshot $window)
 }
 
 function Snapshot($window) {
@@ -145,38 +142,50 @@ function Require-Idle($snapshot) {
   if ($snapshot.editorText -or $snapshot.busy) { throw '豆包工作有未发送草稿或正在执行任务' }
 }
 
+function Wait-Snapshot($window) {
+  # 页面切换时辅助功能树可能被重新创建，每次重取页面和输入框。
+  $deadline = [DateTime]::UtcNow.AddSeconds(10)
+  $lastError = ''
+  do {
+    try { return (Snapshot $window) } catch { $lastError = $_.Exception.Message }
+    Start-Sleep -Milliseconds 200
+  } while ([DateTime]::UtcNow -lt $deadline)
+  throw ('等待豆包工作页面就绪超时：' + $lastError)
+}
+
 function Run($request) {
   $window = Get-Window
-  if ($request.operation -eq 'open') { $null = Open-Entry $window; return (Snapshot $window) }
-  if ($request.operation -eq 'snapshot') { return (Snapshot $window) }
+  if ($request.operation -eq 'open') { return (Open-Entry $window) }
+  if ($request.operation -eq 'snapshot') { return (Wait-Snapshot $window) }
   if ($request.operation -eq 'new') {
-    $doc = Open-Entry $window
-    $previous = Snapshot $window
+    $previous = Open-Entry $window
     Require-Idle $previous
+    $doc = Get-Document $window
     $buttons = @(Children $doc | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -eq '新工作任务 Ctrl J' })
     if ($buttons.Count -ne 1) { throw '未找到唯一的新工作任务按钮' }
     Invoke-Control $buttons[0]
-    for ($i=0; $i -lt 15; $i++) {
+    for ($i=0; $i -lt 40; $i++) {
       Start-Sleep -Milliseconds 200
-      $snapshot = Snapshot $window
-      if (-not $previous.sessionId -or $snapshot.sessionId -ne $previous.sessionId) { break }
+      try { $snapshot = Snapshot $window } catch { continue }
+      # 空白新任务在提交首条消息后才分配原生 ID。
+      if (-not $snapshot.editorText -and -not $snapshot.busy -and $snapshot.nodes.Count -eq 0 -and (-not $snapshot.sessionId -or $snapshot.sessionId -ne $previous.sessionId)) { return $snapshot }
     }
-    Require-Idle $snapshot
-    if (-not $snapshot.sessionId) { throw '豆包工作新会话没有可识别的飞书会话 ID' }
-    if ($previous.sessionId -and $snapshot.sessionId -eq $previous.sessionId) { throw '豆包工作没有切换到新会话' }
-    return $snapshot
+    throw '豆包工作没有切换到空白新任务，未发送消息'
   }
   if ($request.operation -eq 'switch') {
     if ($request.sessionId -notmatch '^\d{1,32}$') { throw '飞书原生会话 ID 无效' }
-    $doc = Open-Entry $window
-    $snapshot = Snapshot $window
+    $snapshot = Open-Entry $window
     Require-Idle $snapshot
+    $doc = Get-Document $window
     if ($snapshot.sessionId -ne $request.sessionId) {
       $items = @(Children $doc | Where-Object { $_.Current.AutomationId -eq ('conversation_' + $request.sessionId) })
       if ($items.Count -ne 1) { throw '目标会话不在豆包工作已加载的列表中，未发送消息' }
       Invoke-Control $items[0]
-      Start-Sleep -Milliseconds 400
-      $snapshot = Snapshot $window
+      for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 200
+        try { $snapshot = Snapshot $window } catch { continue }
+        if ($snapshot.sessionId -eq $request.sessionId) { break }
+      }
     }
     if ($snapshot.sessionId -ne $request.sessionId) { throw '豆包工作未切换到指定会话，未发送消息' }
     return $snapshot
@@ -199,7 +208,7 @@ function Run($request) {
   $script:submitted = $true
   [MabFeishuNative]::Enter([IntPtr]$window.Current.NativeWindowHandle,[uint32]$window.Current.ProcessId)
   Start-Sleep -Milliseconds 150
-  $after = Snapshot $window
+  $after = Wait-Snapshot $window
   $after.submitted = $true
   return $after
 }

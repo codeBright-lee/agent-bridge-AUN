@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-feishu-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent Bridge 飞书桌面端豆包工作插件。",
   "keywords": [
     "mu-agent-bridge-plugin",
