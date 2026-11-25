@@ -26,6 +26,7 @@ async function main() {
   const { parseLayoutProfile, parseLayoutIndex, sha256, LAYOUT_SCHEMA, LAYOUT_INDEX_SCHEMA } = load('desktop-layouts/profile.js');
   const { DesktopLayoutSynchronizer } = load('desktop-layouts/sync.js');
   const { QwenCdpClient } = load('plugins/qwenwork/cdp-client.js');
+  const { QwenworkPlugin } = load('plugins/qwenwork/index.js');
   const { readQwenInstalledVersion } = load('plugins/qwenwork/installed-version.js');
   const port = Number(args['control-port'] || 26107), cdpPort = Number(args['cdp-port'] || 9228);
   assert.ok(Number.isSafeInteger(port) && port > 0 && port < 65536);
@@ -102,18 +103,32 @@ async function main() {
     const selected = synced.candidates[0];
     assert.equal(selected.source, 'network'); assert.equal(selected.sha256, result.sha256);
     assert.deepEqual(selected.profile.identity, identity, '下载布局必须精确匹配实际运行版本');
-    client.setLayoutProfile(selected.profile);
-    assert.deepEqual(client.layoutProfile, profile, 'CDP 客户端必须采用下载的布局');
-    result.probeAfterDownload = await client.probeLayout(selected.profile, 'chat', AbortSignal.timeout(15000));
-    assert.equal(result.probeAfterDownload.ok, true, result.probeAfterDownload.reason);
-    result.appliedInputSelector = client.layoutInputSelector;
-    result.appliedSendSelector = client.layoutSendSelector;
-    assert.equal((await client.readTaskStateFor(client.layoutTaskStateExpression)).generating, false);
-    const cached = await synchronizer.resolve(identity);
-    assert.equal(cached.status, 'cached'); assert.equal(cached.candidates[0].source, 'cache');
+    client.close();
+    const consumerClient = new QwenCdpClient({ port: cdpPort, timeoutMs: 5000 });
+    const plugin = new QwenworkPlugin({ client: consumerClient, cdpPort, httpPort: 0, healthIntervalMs: 60000 });
+    try {
+      await plugin.activate({ config: { cdpPort, httpPort: 0, autoStart: false }, dataDir,
+        logger: { info() {}, error() {} },
+        desktopLayouts: { enabled: async () => true, resolve: async current => synchronizer.resolve(current), report: async () => {} },
+      });
+      await plugin.prepareLayout('chat');
+      assert.deepEqual(consumerClient.layoutProfile, selected.profile, '千问插件必须采用公开下载的布局');
+      assert.deepEqual(plugin.selectedLayout.identity, identity);
+      assert.equal(plugin.selectedLayout.hash, result.sha256);
+      result.probeAfterDownload = await consumerClient.probeLayout(selected.profile, 'chat', AbortSignal.timeout(15000));
+      assert.equal(result.probeAfterDownload.ok, true, result.probeAfterDownload.reason);
+      result.appliedInputSelector = consumerClient.layoutInputSelector;
+      result.appliedSendSelector = consumerClient.layoutSendSelector;
+      assert.equal((await consumerClient.readTaskStateFor(consumerClient.layoutTaskStateExpression)).generating, false);
+      const cached = await synchronizer.resolve(identity);
+      assert.equal(cached.status, 'cached'); assert.equal(cached.candidates[0].source, 'cache');
+      result.consumer = { status: synced.status, source: selected.source, identity: selected.profile.identity, sha256: selected.sha256,
+        cacheDirectory: path.join(dataDir, 'desktop-layouts'), subsequentStatus: cached.status, publicReads,
+        pluginVersion: load('plugins/qwenwork/index.js').qwenworkManifest.version, selectedLayoutHash: plugin.selectedLayout.hash };
+    } finally {
+      await plugin.deactivate('reload', { preserveDesktop: true });
+    }
     assert.equal(publicReads.length, 2, '缓存命中不应再访问网络');
-    result.consumer = { status: synced.status, source: selected.source, identity: selected.profile.identity, sha256: selected.sha256,
-      cacheDirectory: path.join(dataDir, 'desktop-layouts'), subsequentStatus: cached.status, publicReads };
     result.remoteStat = await command(['stat', result.profilePath, '--as', args.publisher]);
     assert.equal(result.remoteStat.node.isPublic, true);
     assert.equal(result.remoteStat.node.sha256, result.sha256);
