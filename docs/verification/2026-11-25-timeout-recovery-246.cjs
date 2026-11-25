@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 async function main() {
   const [kind, packageDir, dataDir, outputPath] = process.argv.slice(2);
   const metadata = require(path.join(packageDir, 'package.json'));
@@ -57,6 +58,13 @@ async function main() {
       result.healthAfter = await plugin.health();
       assert.equal(result.healthAfter.status, 'ready');
     } else {
+      // 官方 Gateway 按 Windows 登录会话隔离，SSH 验证不得抢占线上单实例。
+      if (process.platform === 'win32') {
+        const command = `$owner = Get-NetTCPConnection -LocalPort 26107 -State Listen | Select-Object -First 1 -ExpandProperty OwningProcess; if (!$owner) { throw '找不到后台监听进程' }; @{self=(Get-Process -Id ${process.pid}).SessionId; daemon=(Get-Process -Id $owner).SessionId} | ConvertTo-Json -Compress`;
+        const sessions = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' }));
+        result.windowsSessions = sessions;
+        assert.equal(sessions.self, sessions.daemon, 'Hermes 验证必须在后台所在的 Windows 登录会话运行，禁止通过 SSH 创建另一会话的 Gateway');
+      }
       const { HermesGatewayClient } = require(path.join(packageDir, 'dist/src-ts/plugins/hermes/client.js'));
       client = new HermesGatewayClient();
       plugin = new Plugin({ client });
