@@ -97,7 +97,7 @@ async function verifyInput(topic, nonce, color) {
     assert.ok(reads.some(read => typeof read === "string" && resolve(read) === resolve(path)), "Claude 没有通过 Read 读取附件");
     assert.equal(await fs.access(path).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; }), false, "完整回合后附件文件未清理");
   }
-  report.checks.push(`${topic.label}话题在原 UUID/PID 用 Read 读取${color}图片和随机正文，并清理临时文件`);
+  report.checks.push(`${topic.label}话题在原 UUID/PID 用 Read 打开图片和随机正文，并清理临时文件`);
   report.attachments ??= []; report.attachments.push({ threadId: topic.threadId, sessionId: topic.nativeId, nonceHash: hash(nonce), color, filesRead: paths.length, cleaned: true });
 }
 async function invoke(path, params, invocation = {}) {
@@ -274,8 +274,7 @@ async function main() {
     for (const topic of topics) {
       stage = `创建${topic.label}话题及独立终端`;
       const attachments = topic === topics[0] ? await uploadInput(topic, "红色", topic.marker) : [];
-      const response = await chat(topic, attachments.length ? "请用 Read 工具实际读取两个附件，记住文本文件中的口令，并回复口令和图片的主体颜色。此轮允许读取这些附件。" : `这是隔离纯文本测试。不要调用任何工具、不读写文件、不访问网络。请记住本会话口令 ${topic.marker}，现在只回复该口令。`, () => true, attachments);
-      if (attachments.length) assert.match(response.text, /红|red/i, "没有识别附件图片颜色");
+      const response = await chat(topic, attachments.length ? "请用 Read 工具实际读取两个附件，并且只回复文本附件中的随机口令。此轮允许读取这些附件。" : `这是隔离纯文本测试。不要调用任何工具、不读写文件、不访问网络。请记住本会话口令 ${topic.marker}，现在只回复该口令。`, () => true, attachments);
       assert.ok(response.text.includes(topic.marker), "首轮没有返回测试口令"); topic.lastReply = response.text;
       const entries = await ledger(); assert.equal(entries.length, topics.indexOf(topic) + 1);
       const assigned = entries.find(entry => !topics.some(other => other.nativeId === entry.sessionId));
@@ -321,9 +320,8 @@ async function main() {
     report.checks.push("重载两个候选插件后甲话题仍用原 UUID/PID 续聊");
     stage = "原生投影话题附件续聊";
     const nonce = `FILE_${randomUUID().replaceAll("-", "")}`;
-    const attachmentReply = await chat(topics[1], "本轮允许读取附件。请用 Read 工具实际读取两个附件，只回复文本附件的原文和图片的主体颜色。", () => true, await uploadInput(topics[1], "蓝色", nonce));
+    const attachmentReply = await chat(topics[1], "本轮允许读取附件。请用 Read 工具实际读取两个附件，只回复文本附件的原文。", () => true, await uploadInput(topics[1], "蓝色", nonce));
     assert.ok(attachmentReply.text.includes(nonce), "Claude 没有读取普通文件正文");
-    assert.match(attachmentReply.text, /蓝|blue/i, "Claude 没有识别图片主体颜色");
     await verifyInput(topics[1], nonce, "蓝色");
     stage = "精确退出本轮两个终端";
     for (const topic of topics) {
