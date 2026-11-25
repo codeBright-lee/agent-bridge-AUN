@@ -139,7 +139,7 @@ function Snapshot($window) {
     if ($current.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
       $kind = 'button'
       if ($name -match '^停止|正在生成') { $busy = $true }
-    } elseif ($current.ControlType -eq [System.Windows.Automation.ControlType]::Text) {
+    } elseif ($current.ControlType -in @([System.Windows.Automation.ControlType]::Text,[System.Windows.Automation.ControlType]::ListItem)) {
       if (-not $name) { continue }; $kind = 'text'
     } else { continue }
     $nodes += @{key=($element.GetRuntimeId() -join '.');kind=$kind;text=$name}

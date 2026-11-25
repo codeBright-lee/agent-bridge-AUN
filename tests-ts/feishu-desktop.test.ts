@@ -41,6 +41,30 @@ test("飞书桌面快照拒绝畸形会话和控件数据", () => {
   assert.throws(() => validateFeishuSnapshot(snapshot({ nodes: [{ key: "1", kind: "image" as "text", text: "坏数据" }] })), /快照无效/);
 });
 
+test("飞书驱动保留编号列表正文", { skip: process.platform !== "win32" }, async () => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const driver = await readFile("src-ts/plugins/feishu-desktop/ui-driver.ps1", "utf8");
+  const definitions = driver.slice(0, driver.lastIndexOf("\ntry {"));
+  const script = definitions + `
+function Children($root) {
+  if ($root -eq 'document') { return @([pscustomobject]@{Current=@{ControlType=[System.Windows.Automation.ControlType]::Group;Name='doc_editor';AutomationId='messages'}}) }
+  return @([pscustomobject]@{Current=@{ControlType=[System.Windows.Automation.ControlType]::ListItem;Name='列表中的正文';AutomationId=''}})
+}
+function Get-Document($window) { return 'document' }
+function Get-Editor($doc) { return 'editor' }
+function Editor-Text($editor) { return '' }
+function Get-Process { throw '测试中不读取进程信息' }
+Update-TypeData -TypeName System.String -MemberType ScriptMethod -MemberName GetCurrentPattern -Value { return @{Current=@{Value='ahalet://doubao-chat/feishu-main/123'}} } -Force
+Update-TypeData -TypeName System.String -MemberType ScriptMethod -MemberName GetRuntimeId -Value { return @(42,0) } -Force
+Update-TypeData -TypeName System.Management.Automation.PSCustomObject -MemberType ScriptMethod -MemberName GetRuntimeId -Value { return @(42,1) } -Force
+[Console]::Out.WriteLine((Snapshot ([pscustomobject]@{Current=@{ProcessId=0}})|ConvertTo-Json -Depth 6 -Compress))
+`;
+  const result = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]);
+  const state = validateFeishuSnapshot(JSON.parse(result.stdout.trim().replace(/^\uFEFF/, "")));
+  assert.deepEqual(state.nodes.map(node => ({ kind: node.kind, text: node.text })), [{ kind: "text", text: "列表中的正文" }]);
+});
+
 test("飞书桌面只接受本轮新消息后的稳定完整回复", () => {
   const before = snapshot({ nodes: [
     { key: "old-question", kind: "text", text: "旧问题" },
