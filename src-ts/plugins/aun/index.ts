@@ -81,7 +81,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.79-test.20261125.2", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.79-test.20261125.4", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2641,7 +2641,7 @@ export class AunPlugin implements Plugin {
     if (this.threads && message.threadId && directTopicMessage) {
       const nativeTopic = await this.nativeThread(aid, message.peerId, message.threadId);
       if (nativeTopic !== undefined) {
-        if (nativeTopic) await this.processNativeThreadMessage(message, aid, agentPlugin, inboundId, nativeTopic);
+        if (nativeTopic) await this.processNativeThreadMessage(raw!, message, aid, agentPlugin, inboundId, nativeTopic);
         else await this.sendText(aid, message.peerId, "原生话题已删除或绑定已变化，请刷新话题目录。", message.threadId, true);
         return;
       }
@@ -2704,7 +2704,7 @@ export class AunPlugin implements Plugin {
       const activeSourceKey = topic ? JSON.stringify([aid, message.peerId, topic.sessionId]) : sourceKey;
       if (isPrivate) this.activeRuntimeSources.add(activeSourceKey);
       try {
-        if (topic && executionSignal && await this.processCreatedThreadMessage(message, aid, agentPlugin, topicAssociation, topic, executionSignal, ownerPlainTopic)) return;
+        if (topic && executionSignal && await this.processCreatedThreadMessage(raw!, message, aid, agentPlugin, topicAssociation, topic, executionSignal, ownerPlainTopic)) return;
         return await this.processMessage(message, aid, agentPlugin, inboundId, executionSignal, cancelPending, topic);
       }
       finally { if (isPrivate) this.activeRuntimeSources.delete(activeSourceKey); }
@@ -2832,7 +2832,7 @@ export class AunPlugin implements Plugin {
     } catch { return ""; }
   };
 
-  private async processCreatedThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
+  private async processCreatedThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
     topic: ThreadRecord, signal: AbortSignal, ownerOnly = false): Promise<boolean> {
     const threads = this.threads, context = this.context, nativeTopics = this.nativeTopics;
     if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId) && !(agentPlugin === "codex-tunnel" && topic.nativeTask)) return false;
@@ -2889,6 +2889,12 @@ export class AunPlugin implements Plugin {
       } finally { clearInterval(progressTimer); }
     } catch (error) {
       if (signal.aborted) return true;
+      if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
+        await guard();
+        await this.onCodexCommand(raw, message, aid, agentPlugin, true);
+        this.notifyTaskStatus(aid, message, message.messageId || topic.sessionId, "completed");
+        return true;
+      }
       const text = `原生话题执行失败（阶段：${stage}）：${error instanceof AunThreadError ? `${error.code}：` : ""}${safeError(errorDetails(error))}`;
       context.logger.warn("AUN 新话题原生任务失败", { aid, peer: message.peerId, threadId: topic.threadId, stage, error: safeError(errorDetails(error)) });
       try { await guard(); await this.sendText(aid, message.peerId, text, topic.threadId, true); }
@@ -2952,7 +2958,7 @@ export class AunPlugin implements Plugin {
     return record;
   }
 
-  private async processNativeThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
+  private async processNativeThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, inboundId: string, topic: ThreadRecord): Promise<void> {
     if (agentPlugin === "cc-tunnel" && topic.agentPlugin === "cc-tunnel" && /^\/cc(?:\s|$)/i.test(message.text.trim())) {
       await this.processCcTunnelMessage(message, aid, inboundId, topic);
       return;
@@ -3016,6 +3022,12 @@ export class AunPlugin implements Plugin {
     try { await current; }
     catch (error) {
       if (executionSignal.aborted) return;
+      if (agentPlugin === "codex-tunnel" && (error as { code?: unknown })?.code === "CODEX_GOAL_ACTIVE") {
+        await guard();
+        await this.onCodexCommand(raw, message, aid, agentPlugin, true);
+        this.notifyTaskStatus(aid, message, message.messageId || inboundId, "completed");
+        return;
+      }
       failed = true;
       this.context?.logger.warn("AUN 原生话题执行失败", { aid, peer: message.peerId, threadId: topic.threadId, error: safeError(errorDetails(error)) });
       const text = `原生话题执行失败：${safeError(errorDetails(error))}`;
@@ -3232,8 +3244,8 @@ export class AunPlugin implements Plugin {
     await store.put(entry);
   }
 
-  private async onCodexCommand(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string): Promise<boolean> {
-    const text = message.text.trim();
+  private async onCodexCommand(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, recoverGoal = false): Promise<boolean> {
+    const text = recoverGoal ? "/goal" : message.text.trim();
     if (agentPlugin !== "codex-tunnel" || !/^\/(?:hs|history|resume|status|exit|goal)(?:\s|$)/i.test(text)) return false;
     const control = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(text);
     const isControl = /^\/(?:status|exit)(?:\s|$)/i.test(text);
@@ -3339,7 +3351,8 @@ export class AunPlugin implements Plugin {
           isGoal ? { action: "goal", goalAction, ...(objective === undefined ? {} : { objective }) }
             : control![1].toLowerCase() === "exit" ? { action: "exit", force: Boolean(control![2]) } : { action: "status" }, signal, guard, startGuard);
         await guard();
-        await this.sendText(aid, message.peerId, createdTitle ? `已新建 Codex 终端：${createdTitle}\n\n${result}` : result, topic.threadId, true, "markdown", topic, guard);
+        const notice = recoverGoal ? "原目标仍在运行，正在恢复本话题的正文回传；本条未作为新任务提交。\n\n" : createdTitle ? `已新建 Codex 终端：${createdTitle}\n\n` : "";
+        await this.sendText(aid, message.peerId, `${notice}${result}`, topic.threadId, true, "markdown", topic, guard);
         const currentWatch = this.codexGoalWatches.get(watchKey);
         if (baseline && (!currentWatch || currentWatch.source !== watchSource || currentWatch.controller.signal.aborted)) {
           currentWatch?.controller.abort();

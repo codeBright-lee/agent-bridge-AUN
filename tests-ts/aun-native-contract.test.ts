@@ -427,6 +427,33 @@ test("Codex 原生话题实时回传运行正文，最终结果不重复发送",
   } finally { await f.close(); }
 });
 
+for (const nativeProjection of [true, false]) test(`Codex ${nativeProjection ? "目录原生" : "新建映射"}话题重试活动 Goal 时恢复正文监听，不重复提交任务`, async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", beforeRun: async () => {
+    throw Object.assign(new Error("目标正在自动执行"), { code: "CODEX_GOAL_ACTIVE" });
+  }, goalEvents: async params => ({ sessionId: params.sessionId, cursor: params.cursor ? "fixture:1" : "fixture:0",
+    goalStatus: params.cursor ? "complete" : "active", running: !params.cursor,
+    events: params.cursor ? [{ type: "text", text: "旧 Goal 继续执行的真实正文" }] : [] }) });
+  try {
+    let topic: string;
+    if (nativeProjection) topic = (await f.options(await f.token())).data[0].value;
+    else {
+      const threads = (f.plugin as any).threads;
+      const record = await threads.register({ self, peer: owner, threadId: `thread-${randomUUID()}` }, { name: "已有 Goal" });
+      await threads.bindNativeTask(record, { agentPlugin: "codex-tunnel", association: "binding-v1", state: "ready", sessionId: "native-a" });
+      topic = record.threadId;
+    }
+    await f.raw({ type: "text", text: "重试继续", thread_id: topic }, { encrypted: false });
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.sent.some(item => item.payload?.text === "旧 Goal 继续执行的真实正文"), JSON.stringify(f.sent.map(item => item.payload)));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("本条未作为新任务提交")));
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/run").length, 1);
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 0);
+    assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/session/goal").map(call => call.params), [{ sessionId: "native-a", action: "get" }]);
+    assert.ok(f.sent.filter(item => item.payload?.type === "text").every(item => item.encrypt && item.payload.thread_id === topic));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
 test("Codex 长任务尚未完成时正文已经回到原话题，提问和最终余文均保留", async () => {
   const entered = deferred(), release = deferred();
   const f = await fixture({ pluginId: "codex-tunnel", runText: "第一段\n最终结果", runStream: async onMessage => {

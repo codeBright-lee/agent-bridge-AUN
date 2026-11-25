@@ -261,13 +261,6 @@ export class CodexAppServerClient {
       log.resolvedInput = false;
       return { threadId, turnId: "", status: "submitted", text: "原问题已在 Codex 处理，本条未作为新任务发送；如有新指令，请重新发送。" };
     }
-    if (log && !previous) {
-      if ((await this.request("thread/goal/get", { threadId })).goal?.status === "active") {
-        throw new CodexAppServerError("CODEX_GOAL_ACTIVE", "目标正在自动执行，请等待问题后回答；新任务请先用 /goal pause 暂停目标，并等当前轮结束，避免阻塞原生问题的回复");
-      }
-      const read = await this.request("thread/read", { threadId, includeTurns: false });
-      if (read.thread?.id !== threadId || read.thread.status?.type !== "idle") throw new CodexAppServerError("CODEX_GOAL_BUSY", "当前原生轮次尚未确认结束；暂停目标不代表中断当前轮，请等本轮完成或回答其问题后再发新任务");
-    }
     if (previous && !previous.waiting) throw new CodexAppServerError("CODEX_BUSY", `Codex 线程 ${threadId} 正在处理另一条消息`);
     const state: ActiveTurn = previous ?? { threadId, clientId: randomUUID(), items: new Map(), inputs: new Map() };
     this.active.set(threadId, state); state.waiting = false;
@@ -293,7 +286,15 @@ export class CodexAppServerClient {
         if (!(await this.loadedThreads()).some(thread => thread.id === threadId)) throw new CodexAppServerError("CODEX_THREAD_OFFLINE", `原 Codex 线程未加载：${threadId}`);
         signal?.throwIfAborted();
         // 空线程尚未落盘，不能 resume；thread/start 已订阅事件，首条入队后会自然落盘。
-        if (!this.freshThreads.has(threadId)) await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
+        if (!this.freshThreads.has(threadId)) {
+          // 重载后事件缓存为空，仍需读取真实 Goal 状态，避免把重试排到自动目标之后。
+          if (await this.goalStatus(threadId) === "active") throw new CodexAppServerError("CODEX_GOAL_ACTIVE", "目标正在自动执行，请等待问题后回答；新任务请先用 /goal pause 暂停目标，并等当前轮结束，避免阻塞原生问题的回复");
+          if (log) {
+            const read = await this.request("thread/read", { threadId, includeTurns: false });
+            if (read.thread?.id !== threadId || read.thread.status?.type !== "idle") throw new CodexAppServerError("CODEX_GOAL_BUSY", "当前原生轮次尚未确认结束；暂停目标不代表中断当前轮，请等本轮完成或回答其问题后再发新任务");
+          }
+          await this.request("thread/resume", { threadId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
+        }
         if (state.failure) throw state.failure;
         const queued = await this.request("thread/queue/add", { threadId, input: [{ type: "text", text, textElements: [] }], clientUserMessageId: state.clientId });
         state.queueId = queued.queuedSubmission.id;
