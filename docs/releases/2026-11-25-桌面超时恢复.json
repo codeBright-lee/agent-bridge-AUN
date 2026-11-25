@@ -1,0 +1,204 @@
+{
+  "sourceCommit": "7759aa3f8be0b5a6cece06ce841bd4c3743ec6fc",
+  "fixCommit": "b580b9fa824f94c37a5e0e6d6fac397af04fa361",
+  "host": "192.168.31.246",
+  "baselines": {
+    "registry": {
+      "hermes": "1.0.5",
+      "qwenwork": "1.0.42"
+    },
+    "main": {
+      "hermes": "1.0.5",
+      "qwenwork": "1.0.42"
+    },
+    "141": {
+      "hermes": "1.0.5",
+      "qwenwork": "1.0.40"
+    },
+    "225": {
+      "hermes": "1.0.5",
+      "qwenwork": "1.0.42"
+    },
+    "246": {
+      "hermes": "1.0.5",
+      "qwenwork": "1.0.42"
+    }
+  },
+  "localTests": {
+    "tests": 2512,
+    "pass": 2486,
+    "fail": 0,
+    "skipped": 26,
+    "durationMs": 72434.82429,
+    "specializedTests": 177,
+    "specializedPass": 177,
+    "skippedReasons": [
+      "25项Windows条件测试在Linux跳过",
+      "1项跨文件系统测试受当前TMPDIR限制"
+    ]
+  },
+  "diff": [
+    {
+      "package": "agent-bridge-hermes",
+      "previousVersion": "1.0.5",
+      "version": "1.0.6",
+      "added": [],
+      "removed": [],
+      "changed": [
+        "package/dist/src-ts/plugins/hermes/client.js",
+        "package/dist/src-ts/plugins/hermes/index.js",
+        "package/package.json",
+        "package/plugin.json"
+      ],
+      "size": 16543,
+      "sha256": "457b0235a9b6e67b44831c232cd346d55e624a91a02359b917267810c6586c9b"
+    },
+    {
+      "package": "agent-bridge-qwenwork",
+      "previousVersion": "1.0.42",
+      "version": "1.0.43",
+      "added": [],
+      "removed": [],
+      "changed": [
+        "package/dist/src-ts/plugins/qwenwork/cdp-client.js",
+        "package/dist/src-ts/plugins/qwenwork/index.js",
+        "package/package.json",
+        "package/plugin.json"
+      ],
+      "size": 46443,
+      "sha256": "01a23f36b036e0568ace5db4b6e2618cfd906bca95f7f074d3b0a0b03e2919a1"
+    }
+  ],
+  "candidateVerification": {
+    "hermes": {
+      "startedAt": "2026-11-25T04:09:16.100Z",
+      "kind": "hermes",
+      "version": "1.0.6",
+      "rounds": [
+        {
+          "text": "HMS106_MWVLTY1J;42",
+          "sessionId": "local-dc17acbd891c06d4933eb5a7a4b07824ab0a1f93a90c3f243c7c899de9de025a",
+          "elapsedMs": 19327
+        },
+        {
+          "text": "HMS106_MWVLTY1J;42",
+          "sessionId": "local-dc17acbd891c06d4933eb5a7a4b07824ab0a1f93a90c3f243c7c899de9de025a",
+          "elapsedMs": 5145
+        }
+      ],
+      "healthAfter": {
+        "status": "ready",
+        "details": {
+          "transport": "hermes-gateway"
+        }
+      },
+      "ok": true,
+      "elapsedMs": 34169,
+      "finishedAt": "2026-11-25T04:09:50.271Z"
+    },
+    "qwenwork": {
+      "startedAt": "2026-11-25T04:09:16.118Z",
+      "kind": "qwenwork",
+      "version": "1.0.43",
+      "rounds": [
+        {
+          "text": "QW43_MWVLU46Y;42",
+          "sessionId": "mwvltu61l6vz00ow",
+          "elapsedMs": 77283
+        }
+      ],
+      "before": {
+        "chatId": "mwsp5ksty4vfgcv8",
+        "generating": false,
+        "draftLength": 0
+      },
+      "droppedReadResponse": true,
+      "discardedConnection": true,
+      "submitClicks": 1,
+      "previousSessionRestored": true,
+      "healthAfter": {
+        "status": "ready",
+        "details": {
+          "cdpPort": 9228,
+          "httpPort": 0,
+          "restarts": 1,
+          "recovering": false
+        }
+      },
+      "ok": true,
+      "elapsedMs": 99439,
+      "finishedAt": "2026-11-25T04:10:55.559Z"
+    }
+  },
+  "dshOnlineVerification": {
+    "startedAt": "2026-11-25T04:09:53.334Z",
+    "version": "1.0.45",
+    "before": {
+      "id": "session-e3b3b7b2-141e-46bf-a6ee-81bfd01b0585",
+      "busy": false,
+      "draftLength": 0
+    },
+    "sessionId": "session-a7d6a99c-ab98-41ad-aaee-0514f76f44b1",
+    "elapsedMs": 11228,
+    "text": "DSH246_MWVLUTAR;42",
+    "ok": true,
+    "previousSessionRestored": true,
+    "finishedAt": "2026-11-25T04:10:17.286Z"
+  },
+  "registryVerification": [
+    {
+      "name": "agent-bridge-qwenwork",
+      "version": "1.0.43",
+      "latest": "1.0.43",
+      "integrity": "sha512-CUiAmT0kB+IVt5n/ibTJBPhn2AlK8NSfN9rDe3T0O/dKRMMCxglu7hZ/812JBfenHjWtp4yA2J+5g/I1X4X7ew==",
+      "shasum": "fed75bff74df7517fc3a45c356b128a1d9e53a25",
+      "tarball": "https://registry.npmjs.org/agent-bridge-qwenwork/-/agent-bridge-qwenwork-1.0.43.tgz",
+      "gitHead": "7759aa3f8be0b5a6cece06ce841bd4c3743ec6fc",
+      "sha256": "01a23f36b036e0568ace5db4b6e2618cfd906bca95f7f074d3b0a0b03e2919a1",
+      "candidateBytesMatch": true,
+      "registryInstalled": true,
+      "testSummary": [
+        "# tests 43",
+        "# pass 43",
+        "# fail 0",
+        "# skipped 0",
+        "# duration_ms 400.999702"
+      ],
+      "verifiedAt": "2026-11-25T04:13:08.879Z"
+    },
+    {
+      "name": "agent-bridge-hermes",
+      "version": "1.0.6",
+      "latest": "1.0.6",
+      "integrity": "sha512-s9nanGbWdLcfgU01VBVD6wgMXPywErxI55LDujf1JNKALbIkGIE/+kRF7SKD6xWF3fO74NwW7LMZhF+OwOCutg==",
+      "shasum": "89cf7fb3e277bd8c8a9820c3e8713dcf2bad71fc",
+      "tarball": "https://registry.npmjs.org/agent-bridge-hermes/-/agent-bridge-hermes-1.0.6.tgz",
+      "gitHead": "7759aa3f8be0b5a6cece06ce841bd4c3743ec6fc",
+      "sha256": "457b0235a9b6e67b44831c232cd346d55e624a91a02359b917267810c6586c9b",
+      "candidateBytesMatch": true,
+      "registryInstalled": true,
+      "testSummary": [
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# skipped 0",
+        "# duration_ms 75.136981"
+      ],
+      "verifiedAt": "2026-11-25T04:13:30.838Z"
+    }
+  ],
+  "onlineStateAfterCandidateVerification": {
+    "dsh": "1.0.45",
+    "hermes": "1.0.5",
+    "qwenwork": "1.0.42",
+    "status": "ready",
+    "manuallyReplaced": false
+  },
+  "limits": [
+    "未复现今早第一次Runtime.evaluate超时的根因",
+    "千问受控丢包只作用于验证客户端的一条只读响应",
+    "未重发今早已提交请求",
+    "未把桌面生成当作AUN收发闭环",
+    "未手工替换在线插件，现有自动升级策略可能在发布后生效"
+  ]
+}
