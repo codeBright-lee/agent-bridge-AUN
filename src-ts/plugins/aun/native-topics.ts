@@ -1,7 +1,7 @@
 import type { PluginAbilityDefinition, PluginContext } from "../../plugin";
 import type { SessionHistoryTurn } from "../../session-history";
 import { AID_PATTERN } from "../../aid-pattern";
-import { abortable } from "../../agent";
+import { abortable, type AgentRequest } from "../../agent";
 import { parseAunAttachment } from "./attachments";
 import { isNativeCwd, type ThreadNativePage } from "./thread-types";
 
@@ -64,7 +64,7 @@ export class AunNativeTopics {
     return { create: abilities.has("agent/task/new"), recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
   }
 
-  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<NativeTaskResult> {
+  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"]): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
     return this.serial(snapshot, signal, async () => {
@@ -75,7 +75,7 @@ export class AunNativeTopics {
       if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
       this.selection(selected, String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
@@ -118,7 +118,7 @@ export class AunNativeTopics {
     });
   }
 
-  async run(ctx: NativeTopicsContext, sessionId: string, text: string, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void): Promise<NativeTaskResult> {
+  async run(ctx: NativeTopicsContext, sessionId: string, text: string, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
@@ -129,7 +129,7 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
       this.selection(selected, sessionId);
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.taskResult(result, sessionId);
     });
@@ -323,7 +323,7 @@ export class AunNativeTopics {
   }
 
   private async invoke(ctx: NativeTopicsContext, snapshot: NativeTopicsContext, signal: AbortSignal,
-    path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void, expiresAt?: number, startGuard?: () => void): Promise<unknown> {
+    path: string, params: Record<string, unknown>, abilities: Set<string>, beforeStart?: () => void, expiresAt?: number, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<unknown> {
     if (!abilities.has(path)) throw new Error(`桌面 Agent 未声明能力：${path}`);
     signal.throwIfAborted();
     if (ctx.agentPlugin !== snapshot.agentPlugin || ctx.providerAid !== snapshot.providerAid || ctx.callerAid !== snapshot.callerAid || ctx.association !== snapshot.association) throw new Error("AUN 话题上下文或绑定关联已变化");
@@ -331,6 +331,7 @@ export class AunNativeTopics {
     try {
       result = await this.context.callPluginAbility!(snapshot.agentPlugin, path, params, {
         providerAid: snapshot.providerAid, callerAid: snapshot.callerAid,
+        ...(onMessage ? { onMessage } : {}),
         ...(expiresAt === undefined ? {} : { expiresAt }),
         beforeStart: () => { signal.throwIfAborted(); startGuard?.(); signal.throwIfAborted(); beforeStart?.(); },
       });

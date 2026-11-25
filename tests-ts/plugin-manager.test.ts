@@ -342,6 +342,26 @@ test("AUN 只能读取并调用已绑定 Agent 的 Ability，旧插件返回空�
     await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, { providerAid: "other.agentid.cn" }), /未绑定|关联/);
     await assert.rejects(context.callPluginAbility("sample", "unknown/path", {} , { providerAid: "owner.agentid.cn" }), /未声明|不存在/);
     const ability = (manager.get("sample")!.instance as any).abilities[0];
+    const originalHandler = ability.handler;
+    let lateMessage: ((text: string, options?: { delta?: boolean }) => Promise<void>) | undefined;
+    const chunks: string[] = [];
+    ability.handler = async (_params: unknown, invocation: any) => {
+      lateMessage = invocation.onMessage;
+      await invocation.onMessage("实际正文", { delta: true });
+      return { status: "ready" };
+    };
+    await context.callPluginAbility("sample", "agent/status/readiness", {}, {
+      providerAid: "owner.agentid.cn", callerAid: "peer-one.agentid.cn",
+      onMessage: async (text: string) => { chunks.push(text); },
+    });
+    assert.deepEqual(chunks, ["实际正文"], "能力调用必须在结束前转发正文");
+    await assert.rejects(lateMessage!("迟到正文"), /调用已结束|实例已失效/);
+    assert.deepEqual(chunks, ["实际正文"]);
+    await assert.rejects(context.callPluginAbility("sample", "agent/status/readiness", {}, {
+      providerAid: "owner.agentid.cn", callerAid: "peer-one.agentid.cn",
+      onMessage: async () => { throw new Error("AUN 发送失败"); },
+    }), /AUN 发送失败/);
+    ability.handler = originalHandler;
     (globalThis as any).__mabSampleHealth = "degraded";
     assert.deepEqual(await context.listPluginAbilities("sample", "owner.agentid.cn"), [], "record.ready 时 health.degraded 不能进入在线能力列表");
     (globalThis as any).__mabSampleHealth = "ready";

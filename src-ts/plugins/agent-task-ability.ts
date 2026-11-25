@@ -16,14 +16,14 @@ export function createTaskAbility(handle: (request: AgentRequest) => Promise<Age
       auth_required: true, require_confirm: true, idempotency: "keyed",
       allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600,
     },
-    handler: async (params, { signal, uploadAttachments }) => {
+    handler: async (params, { signal, uploadAttachments, onMessage }) => {
       signal.throwIfAborted();
       const task = (params as { task?: unknown } | null)?.task;
       if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length !== 1 || typeof task !== "string" || !task.trim() || task.length > 20_000) throw new Error("任务参数必须仅包含 1 至 20,000 字符的非空 task");
-      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true }), signal);
+      const response = await abortable(handle({ task, sessionId: randomUUID(), newSession: true, signal, attachmentOutput: true, ...(onMessage ? { onMessage } : {}) }), signal);
       const items = response.attachments?.length ? response.attachments : asAttachments(response.images);
       validateAttachments(items);
-      let text = response.text?.trim() ?? "";
+      let text = response.text?.trim() ? (onMessage ? response.text : response.text.trim()) : "";
       if (!text && !items.length) throw new Error("任务未返回文字或附件，不能确认执行结果");
       if (text.length > 60_000) throw new Error("任务返回文字超过 60,000 字符，未截断或宣称交付完成");
       if (!items.length) return { text };

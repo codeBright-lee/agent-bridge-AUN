@@ -23,7 +23,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture(options: { pluginId?: string; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: (text: string, options?: { delta?: boolean }) => Promise<void>) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -96,7 +96,8 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
     }
     if (path === "agent/task/run") {
       await options.beforeRun?.();
-      return { sessionId: selected, text: `原生回复：${String(params.task)}`, ...(options.runAttachments ? { attachments: options.runAttachments } : {}) };
+      await options.runStream?.(invocation.onMessage);
+      return { sessionId: selected, text: options.runText ?? `原生回复：${String(params.task)}`, ...(options.runAttachments ? { attachments: options.runAttachments } : {}) };
     }
     throw new Error(`未知测试能力：${path}`);
   }, http: { register() {}, unregister() {} },
@@ -410,6 +411,53 @@ test("Codex /goal 拒绝非 Owner、缺失话题、附件和超长目标，不�
     assert.deepEqual(f.abilityCalls, []);
     assert.deepEqual(f.ingressCalls, []);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("4000")));
+  } finally { await f.close(); }
+});
+
+test("Codex 原生话题实时回传运行正文，最终结果不重复发送", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", runText: "Goal 正在执行，结果已完成", runStream: async onMessage => {
+    await onMessage?.("Goal 正在执行，", { delta: true });
+    await onMessage?.("结果已完成", { delta: true });
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "继续 Goal", thread_id: topic });
+    const texts = f.sent.filter(item => item.encrypt && item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    assert.deepEqual(texts, ["Goal 正在执行，", "结果已完成"]);
+  } finally { await f.close(); }
+});
+
+test("Codex 长任务尚未完成时正文已经回到原话题，提问和最终余文均保留", async () => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", runText: "第一段\n最终结果", runStream: async onMessage => {
+    await onMessage!("第一段", { delta: true });
+    await onMessage!("请选择：1 或 2");
+    entered.resolve();
+    await release.promise;
+  } });
+  let running: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    running = f.raw({ type: "text", text: "继续", thread_id: topic });
+    await entered.promise;
+    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    assert.deepEqual(texts(), ["第一段", "请选择：1 或 2"]);
+    release.resolve(); await running;
+    assert.deepEqual(texts(), ["第一段", "请选择：1 或 2", "\n最终结果"]);
+  } finally { release.resolve(); await running; await f.close(); }
+});
+
+test("Codex 新话题首轮及续聊都流式回传，结果改写明确报错且不重发全文", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"], runText: "被改写的结果", runStream: async onMessage => {
+    await onMessage!("已经发送的正文", { delta: true });
+  } });
+  try {
+    const topic = `thread-${Date.now()}-6332-0e1d`;
+    await f.raw({ type: "text", text: "新话题", thread_id: topic });
+    const texts = f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    assert.equal(texts[0], "已经发送的正文");
+    assert.ok(texts.some(text => text.includes("流式正文已被目标改写")));
+    assert.ok(!texts.includes("被改写的结果"));
   } finally { await f.close(); }
 });
 
