@@ -1,0 +1,78 @@
+{
+  "date": "2026-11-25",
+  "package": "agent-bridge-codex-tunnel",
+  "previousStableVersion": null,
+  "version": "1.0.0",
+  "sourceCommit": "e5f231564922ccd44bab8e4bf72d270f733ba943",
+  "published": true,
+  "tag": "agent-bridge-codex-tunnel@1.0.0",
+  "tarball": {
+    "sha256": "701aadd40c9032feb14854e3374eceeac25c7cfefcd88b19ae3b2652ca148b9f",
+    "integrity": "sha512-nTnY4qqchFHsN7T47DmSfgnRrgZIh3Dd62Td33HUbqfaFjK26/fo8iOZiIf3KN75YSulfg9Jj2f4bhAleEvung==",
+    "shasum": "f986e6adae9cd523833054d3ee22792f726276d0",
+    "files": 17,
+    "size": 35611
+  },
+  "localTests": {
+    "tests": 2512,
+    "passed": 2487,
+    "failed": 0,
+    "skipped": 25,
+    "skipReason": "Windows 专用进程、安装与卸载测试，Linux 无法执行",
+    "buildPackages": true,
+    "precheck": true,
+    "packDryRun": true,
+    "isolatedLoad": true,
+    "diffCheck": true
+  },
+  "registryVerification": {
+    "ok": true,
+    "version": "1.0.0",
+    "files": 17,
+    "sha256": "8cd5f1b94dd8136dab0bcc6756bfa45192cb3065667434be7f5008196d78260f",
+    "entryLoaded": true,
+    "registryIntegrityVerified": true
+  },
+  "real246": {
+    "self": "sdk31-246-100932.agentid.cn",
+    "peer": "209530905.agentid.cn",
+    "mocked": false,
+    "isolation": "真实 AUN SDK 与真实 Codex；隔离上下文调用插件 handler，不替代在线业务路由",
+    "plainNewTopics": 2,
+    "crossTopicContinuation": true,
+    "plainAndEncryptedRequests": true,
+    "repliesEncrypted": true,
+    "directoriesIndependent": true,
+    "mainTopicGoalReply": "MAIN_TOPIC_OK",
+    "aidScopedTopics": {
+      "count": 2,
+      "totalNativeThreads": 17,
+      "onlyOwnTopics": true
+    },
+    "testGoalPaused": true,
+    "phoneUiVerified": false
+  },
+  "host239": {
+    "version": "1.0.0",
+    "ready": true,
+    "daemonPid": "236531",
+    "aunVersion": "1.0.79-test.20261125.2",
+    "aunReady": true,
+    "aids": [
+      "codex-tunnel239.agentid.cn",
+      "cc-tunnel239.agentid.cn"
+    ],
+    "codexProcessesPreserved": true,
+    "configurationPreserved": true,
+    "packageDigest": {
+      "files": 17,
+      "sha256": "8cd5f1b94dd8136dab0bcc6756bfa45192cb3065667434be7f5008196d78260f"
+    },
+    "rollbackVerified": true
+  },
+  "limitations": [
+    "ACP-APP 界面尚待用户人工验收",
+    "AUN 话题修复仍为 test 包，本轮不发布 AUN",
+    "发布后用户报告 .246 Codex 原生启动更新弹框等待；正在另行定位，不计入本版已修复范围"
+  ]
+}
