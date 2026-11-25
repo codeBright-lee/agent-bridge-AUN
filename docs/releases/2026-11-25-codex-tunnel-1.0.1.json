@@ -1,0 +1,174 @@
+{
+  "date": "2026-11-25",
+  "package": "agent-bridge-codex-tunnel",
+  "previousVersion": "1.0.0",
+  "version": "1.0.1",
+  "sourceCommit": "1a0d627b8c4937c6d33233e2bf53d03f2c98ee8b",
+  "fixCommit": "e16b47bf38fceea978c5a013652a0599402c49e4",
+  "published": true,
+  "tag": "agent-bridge-codex-tunnel@1.0.1",
+  "artifact": {
+    "version": "1.0.1",
+    "filename": "agent-bridge-codex-tunnel-1.0.1.tgz",
+    "integrity": "sha512-FLJXGufi/AKp0lWXYZaeqH0g3zx6LML6d+bPkZyu8I28eYhFO2er6qJIGavCSGPQQ++Y2w+VNLMUNnDyij7qxg==",
+    "shasum": "4596c7d3365c5beeb476edd49e5acb88154d531e",
+    "sha256": "e8cdd494329b1b323fa0fd17093a202c52897cd0067d427f7e9cf8654775b8b9",
+    "packageDigest": {
+      "files": 17,
+      "sha256": "3eb6ec5794ac41b73ed0a1046372c9302279b973524d387373413a9ea1579b9d"
+    },
+    "sourceCommit": "1a0d627b8c4937c6d33233e2bf53d03f2c98ee8b"
+  },
+  "localTests": {
+    "tests": 2513,
+    "passed": 2488,
+    "failed": 0,
+    "skipped": 25,
+    "skipReason": "Linux 不能执行的 Windows 专项",
+    "specialized": {
+      "tests": 52,
+      "passed": 51,
+      "failed": 0,
+      "skipped": 1
+    },
+    "regressionsFailedBeforeFix": 2,
+    "buildPackages": true,
+    "publishPrecheck": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true,
+    "formalOnlyVersionDiffersFromTestedArtifact": true
+  },
+  "real246": {
+    "sourceCommit": "e16b47bf38fceea978c5a013652a0599402c49e4",
+    "version": "1.0.1-test.20261125.1",
+    "startedAt": "2026-11-25T04:34:40.657Z",
+    "stage": "complete",
+    "mocked": false,
+    "scope": "真实插件与 Codex 终端，不经过 AUN；AUN 闭环已在 1.0.0 发布前验证",
+    "threadId": "01a210fc-03f7-7873-b0ee-0ced028a9e5e",
+    "reply": "CODEX_NO_UPDATE_13d6db673f",
+    "terminalDisplayedReply": true,
+    "terminalProcesses": [
+      22620,
+      30616,
+      25668
+    ],
+    "updatePromptAbsent": true,
+    "exitReply": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a210fc-03f7-7873-b0ee-0ced028a9e5e 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。",
+    "testTerminalFullyClosed": true,
+    "originalThreadsRetained": true,
+    "onlinePluginsUnchanged": true,
+    "ok": true,
+    "finishedAt": "2026-11-25T04:35:35.967Z"
+  },
+  "registryVerification": {
+    "ok": true,
+    "version": "1.0.1",
+    "entryLoaded": true,
+    "registryIntegrityVerified": true,
+    "digest": {
+      "files": 17,
+      "sha256": "3eb6ec5794ac41b73ed0a1046372c9302279b973524d387373413a9ea1579b9d"
+    },
+    "terminalRecognitionRetested": true
+  },
+  "host239": {
+    "status": {
+      "at": "2026-11-25T04:47:21.330Z",
+      "health": "ok",
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.79-test.20261125.2",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.1",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true
+        }
+      ],
+      "aids": [
+        "codex-tunnel239.agentid.cn",
+        "cc-tunnel239.agentid.cn"
+      ],
+      "updatePolicy": {
+        "mode": "manual"
+      }
+    },
+    "daemonPidBefore": "236531",
+    "daemonPidAfter": "236531",
+    "configurationPreserved": true,
+    "originalProcessesRetained": true,
+    "rollbackVerified": true,
+    "packageDigest": {
+      "files": 17,
+      "sha256": "3eb6ec5794ac41b73ed0a1046372c9302279b973524d387373413a9ea1579b9d"
+    }
+  },
+  "host246": {
+    "status": {
+      "at": "2026-11-25T04:47:26.396Z",
+      "health": "ok",
+      "plugins": [
+        {
+          "id": "aun",
+          "version": "1.0.79-test.20261125.2",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.1",
+          "status": "ready",
+          "publisher": "m2lihui",
+          "trusted": true,
+          "autoUpdate": true
+        }
+      ],
+      "aids": [
+        "dshfor246.agentid.cn",
+        "pa246.agentid.cn",
+        "qw246.agentid.cn",
+        "zcode246.agentid.cn",
+        "hms246.agentid.cn",
+        "workbuddy246.agentid.cn",
+        "dsh-chrome-caef7ccf9864.agentid.cn",
+        "doubao246.agentid.cn",
+        "bridge246.agentid.cn",
+        "codex-tunnel246-1120.agentid.cn",
+        "cc-tunnel-246-20261120.agentid.cn",
+        "feishu246.agentid.cn"
+      ],
+      "updatePolicy": {
+        "mode": "auto-install"
+      }
+    },
+    "daemonPidBefore": 7916,
+    "daemonPidAfter": 7916,
+    "configurationPreserved": true,
+    "originalProcessesRetained": true,
+    "rollbackVerified": true,
+    "packageDigest": {
+      "files": 17,
+      "sha256": "3eb6ec5794ac41b73ed0a1046372c9302279b973524d387373413a9ea1579b9d"
+    }
+  },
+  "testScheduledTaskRemoved": "mab-codex-update-20261125",
+  "limitations": [
+    "此次终端专项直接调用真实插件和 Codex；AUN 加密收发与话题隔离已在同日 1.0.0 发布前另行真实验收",
+    "ACP-APP 人工界面尚待用户测试",
+    "启动检查参数对插件随后打开的新终端生效，不修改全局 Codex 配置或强制重开旧用户终端",
+    "AUN 仍为 1.0.79-test.20261125.2，未在本轮正式发布",
+    "本机全局插件更新策略保持 manual，未改动；插件的发布者信任与自动升级许可为开启"
+  ]
+}
