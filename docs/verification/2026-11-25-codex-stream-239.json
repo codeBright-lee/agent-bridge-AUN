@@ -1,0 +1,238 @@
+{
+  "sourceCommit": "ac16027a4931681b546e50fe754aed85a1e06f8f",
+  "sourceVersionOverride": {
+    "package": "mu-agent-daemon",
+    "committedVersion": "1.0.101",
+    "localCandidateVersion": "1.0.102",
+    "note": "使用 main 的已提交实现；核心包元数据沿用工作区递增版本，仅供 .239 本地测试，未发布 npm。"
+  },
+  "fixCommits": [
+    "81c3e1d",
+    "4b40b55"
+  ],
+  "packages": [
+    {
+      "name": "mu-agent-daemon",
+      "version": "1.0.102",
+      "fileCount": 660,
+      "integrity": "sha512-+LsJUC0QNRctDtUFqKsuCqZ0qM/1V//6R6pvHPO8vXMQcUMkNykJDc+R5dK+KRWlGw4iH7t5MIU/riCW1s0kDg=="
+    },
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.79-test.20261125.4",
+      "integrity": "sha512-bWQUgSKFWwXgZHh4unT5xcLcngsFJ44fk6R+TRPdM+sybr3eofIjfdNi0tuUHp6VzoUJA67bO3HiMejhFT3fzw==",
+      "fileCount": 52
+    },
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.2-test.20261125.1",
+      "integrity": "sha512-8tXi5of+K0HoUI7u8aFvZHNWlUuEchPbFEEDTChKdvtO93vBtUZVezsOXI+AdL4OrjFjl5Ug2b/RHMx3DbpmuQ==",
+      "fileCount": 17
+    }
+  ],
+  "localChecks": {
+    "buildPackages": "通过",
+    "fullTests": {
+      "tests": 2541,
+      "pass": 2515,
+      "fail": 0,
+      "skipped": 26,
+      "skipReason": "Windows 专属用例，当前 Linux 不运行",
+      "command": "TMPDIR=/tmp/mab-239-stream-tests npm test"
+    },
+    "streamTests": {
+      "tests": 81,
+      "pass": 81,
+      "fail": 0
+    },
+    "coreTests": {
+      "tests": 97,
+      "pass": 97,
+      "fail": 0
+    },
+    "diffCheck": "通过"
+  },
+  "installed": {
+    "checked": [
+      {
+        "id": "core",
+        "files": 660,
+        "version": "1.0.102"
+      },
+      {
+        "id": "aun",
+        "files": 52,
+        "version": "1.0.79-test.20261125.4"
+      },
+      {
+        "id": "codex-tunnel",
+        "files": 17,
+        "version": "1.0.2-test.20261125.1"
+      }
+    ],
+    "pidsBefore": 20,
+    "pidsMissing": [
+      2570815
+    ],
+    "coreBackup": "1.0.101"
+  },
+  "coreUpdate": {
+    "updated": true,
+    "version": "1.0.102",
+    "events": [
+      {
+        "time": "2026-11-25T11:09:54.329Z",
+        "level": "info",
+        "message": "发现 daemon 新版本，开始自动升级",
+        "currentVersion": "1.0.102-test.20261125.1",
+        "latestVersion": "1.0.102"
+      },
+      {
+        "time": "2026-11-25T11:10:08.472Z",
+        "level": "info",
+        "message": "daemon 自动升级成功",
+        "version": "1.0.102"
+      }
+    ]
+  },
+  "realPeer": {
+    "peer": "devproj.agentid.cn",
+    "provider": "codex-tunnel239.agentid.cn",
+    "thread": "thread-74bbfb90-5a89-4eef-8332-34e749db6687",
+    "marker": "09de2140",
+    "replies": [
+      {
+        "at": 1795605190902,
+        "encrypted": true,
+        "text": "STREAM",
+        "type": "text"
+      },
+      {
+        "at": 1795605191067,
+        "encrypted": true,
+        "text": "_BEGIN_09de2140",
+        "type": "text"
+      },
+      {
+        "at": 1795605203673,
+        "encrypted": true,
+        "text": "\n\nSTREAM",
+        "type": "text"
+      },
+      {
+        "at": 1795605203712,
+        "encrypted": true,
+        "text": "_END_09de2140",
+        "type": "text"
+      },
+      {
+        "at": 1795605203756,
+        "encrypted": true,
+        "text": "已新建 Codex 会话：01a21268-c24c-7262-9932-c327c64b95fa（/home/lihui/dev-lih/agent_bridge）\n\n",
+        "type": "text"
+      }
+    ],
+    "ok": true,
+    "sentAt": 1795605184653,
+    "sent": {
+      "delivered_count": 3,
+      "message_id": "m-cc602388d0494bc69465b1f21329fab4",
+      "msg_type": "original",
+      "status": "delivered",
+      "t_server": 1795605184802,
+      "payload": {
+        "type": "text",
+        "thread_id": "thread-74bbfb90-5a89-4eef-8332-34e749db6687",
+        "topicStatus": "active",
+        "text": "这是用户授权的流式回传验收。不要修改文件，不要读取仓库或使用技能，不要创建 Goal。请先单独输出一段可见的进度正文：STREAM_BEGIN_09de2140。随后调用 bash 执行 sleep 6，等工具完成后最终只输出 STREAM_END_09de2140。两个标记必须分为进度正文和最终回答，不要同时输出。"
+      },
+      "envelope": {
+        "from": "devproj.agentid.cn",
+        "to": "codex-tunnel239.agentid.cn",
+        "type": "text",
+        "timestamp": 1795605184802,
+        "encrypted": true,
+        "need_render": true,
+        "payload_type": "text"
+      }
+    },
+    "initialCheckError": "180秒内未完成流式验收",
+    "firstMs": 6414,
+    "finalMs": 19059,
+    "intervalMs": 12645,
+    "verification": "按累计正文核验完整标记，允许一个标记跨多个真实 AUN 分片。"
+  },
+  "ownerRetry": {
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "lihui7.agentid.cn",
+    "thread": "thread-1795599555800-9094-8d04",
+    "session": "01a21213-019b-7402-b52d-e5723d35fd8b",
+    "receivedAt": "2026-11-25T11:19:25.096Z",
+    "firstAt": "2026-11-25T11:19:35.266Z",
+    "firstMs": 10170,
+    "messages": [
+      {
+        "id": "1795605564655-000f-9b23",
+        "direction": "in",
+        "time": "2026-11-25T11:19:25.096Z",
+        "text": "重试"
+      },
+      {
+        "id": "m-f3bdbfd4f8384a04a4657cf29bc9e74e",
+        "direction": "out",
+        "time": "2026-11-25T11:19:35.266Z",
+        "text": "我"
+      },
+      {
+        "id": "m-b9925094127945ca982898362f339238",
+        "direction": "out",
+        "time": "2026-11-25T11:19:43.477Z",
+        "text": "会重新拉取最新代码、编译，再执行 `ec stop` 和 `ec start`，最后确认新进程使用本次构建。"
+      }
+    ],
+    "ok": true
+  },
+  "oldThreads": [
+    {
+      "id": "01a20cdb-864a-7763-bf79-022abfc446de",
+      "loaded": true,
+      "goalStatus": "none"
+    },
+    {
+      "id": "01a211b1-ea29-7892-ac62-aaedabf70704",
+      "loaded": true,
+      "goalStatus": "none"
+    },
+    {
+      "id": "01a21213-019b-7402-b52d-e5723d35fd8b",
+      "loaded": true,
+      "goalStatus": "none"
+    }
+  ],
+  "cleanup": {
+    "session": "01a21268-c24c-7262-9932-c327c64b95fa",
+    "closed": 2,
+    "historyPreserved": true
+  },
+  "service": {
+    "name": "mab.service",
+    "pid": 2705996,
+    "status": "active/running",
+    "killMode": "process",
+    "dropIn": "/home/lihui/.config/systemd/user/mab.service.d/preserve-terminals.conf"
+  },
+  "updatePolicy": {
+    "mode": "manual",
+    "note": "原配置保留；此项控制插件自动更新，不是 daemon 核心自动检查策略。"
+  },
+  "rollback": {
+    "coreVersion": "1.0.101",
+    "backupDir": "/tmp/mab-239-stream-deploy-MlkNzu/backup",
+    "verifiedFailureRecovery": true
+  },
+  "limits": [
+    "未操作 ACP-APP 界面。",
+    "原 Owner 重试时三个相关线程的 Goal 状态均为 none；本轮实测覆盖普通任务运行正文，活动 Goal 恢复仅有专项回归。",
+    "没有修改或部署 .246、.225、.141，也没有正式 npm 发布。"
+  ]
+}
