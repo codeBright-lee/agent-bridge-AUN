@@ -23,6 +23,12 @@ function deferred() {
   return { promise, resolve };
 }
 
+function claudeIngress(text: string): { peer: string; route: string[]; body: string } {
+  const match = text.match(/^\u001ecc-tunnel-peer:([^\n]+)\n\u001ecc-tunnel-route:([A-Za-z0-9_-]+)\n([\s\S]*)$/);
+  assert.ok(match, "Claude 普通来信必须携带受管来源和稳定话题路由");
+  return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
+}
+
 async function fixture(options: { pluginId?: string; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: (text: string, options?: { delta?: boolean }) => Promise<void>) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
@@ -152,6 +158,57 @@ test("Codex 话题目录将工作路径独立传至列表和详情，目录名�
     assert.equal(denied.error.code, "NOT_ALLOWED");
     await f.raw({ type: "text", text: "继续", thread_id: item.value });
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/switch").at(-1)?.params.sessionId, "native-a");
+  } finally { await f.close(); }
+});
+
+test("Claude 目录保留完整工作路径，历史别名读取当前话题并加密回传", async () => {
+  const cwd = "C:\\Users\\molian\\项目\\claude";
+  const cursor = Buffer.from(JSON.stringify({ kind: "recent-read", offset: 2 })).toString("base64url");
+  const f = await fixture({ pluginId: "cc-tunnel", nativeCwd: cwd, readResult: { complete: false, nextCursor: cursor } });
+  try {
+    const directory = await f.options(await f.token()), item = directory.data[0];
+    assert.equal(item.workingDirectory, cwd);
+    assert.ok(item.label.startsWith("【claude】"));
+    f.abilityCalls.length = 0;
+    for (const text of ["/hs", "/history", `/resume 2 ${cursor}`, "/cc history"]) {
+      await f.raw({ type: "text", text, thread_id: item.value }, { encrypted: false });
+    }
+    assert.deepEqual(f.abilityCalls.map(call => call.path), Array(4).fill("agent/task/read"));
+    assert.deepEqual(f.abilityCalls[2].params, { sessionId: "native-a", limit: 2, cursor });
+    assert.ok(f.sent.some(row => row.encrypt && row.payload.thread_id === item.value && row.payload.text?.includes(`/hs 20 ${cursor}`)));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Claude 控制命令走精确能力，原生 goal 与目录写入明确拒绝且不落入模型", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    for (const text of ["/status", "/cc status", "/exit", "/exit force", "/cd"]) await f.raw({ type: "text", text, thread_id: topic });
+    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/session/status", "agent/session/status", "agent/session/exit", "agent/session/exit", "agent/session/status"]);
+    assert.deepEqual(f.abilityCalls[3].params, { sessionId: "native-a", force: true });
+    f.abilityCalls.length = 0;
+    for (const text of ["/goal 测试", "/cd /tmp", "/compact", "/my-plugin:review", "/mcp__server__prompt", "/command2"]) await f.raw({ type: "text", text, thread_id: topic });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.some(row => row.encrypt && row.payload.text?.includes("Peer socket")));
+    assert.ok(f.sent.filter(row => row.payload.thread_id === topic).every(row => row.encrypt));
+  } finally { await f.close(); }
+});
+
+test("Claude 历史与退出不接受其它身份、已变化绑定或无话题来源", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    await f.raw({ type: "text", text: "/exit", thread_id: topic }, { from: other });
+    await f.raw({ type: "text", text: "/history" });
+    await f.raw({ type: "text", text: "/history", thread_id: topic, attachments: [{ filename: "a.txt" }] });
+    await f.changeBinding();
+    await f.raw({ type: "text", text: "/exit force", thread_id: topic });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
   } finally { await f.close(); }
 });
 
@@ -756,7 +813,7 @@ test("Codex 历史回传重连期间 Owner 改变时不得重试发送正文", a
   } finally { await f.close(); }
 });
 
-test("Claude 历史保留原游标和正向分页提示，拒绝 Codex 游标", async () => {
+test("Claude 历史保留独立游标并提示更早分页，拒绝 Codex 游标", async () => {
   const cursor = "eyJraW5kIjoicmVhZCJ9";
   const f = await fixture({ pluginId: "cc-tunnel", readResult: { complete: false, nextCursor: cursor } });
   try {
@@ -764,7 +821,7 @@ test("Claude 历史保留原游标和正向分页提示，拒绝 Codex 游标", 
     f.abilityCalls.length = 0;
     await f.raw({ type: "text", text: `/cc history 2 ${cursor}`, thread_id: topic });
     assert.deepEqual(f.abilityCalls.map(call => call.params), [{ sessionId: "native-a", limit: 2, cursor }]);
-    assert.ok(f.sent.some(item => item.payload?.text?.includes(`下一页命令：/cc history 20 ${cursor}`)));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes(`读取命令：/hs 20 ${cursor}`)));
     f.abilityCalls.length = 0;
     await f.raw({ type: "text", text: `/cc history 2 codex-recent:${"a".repeat(64)}:2`, thread_id: topic });
     assert.deepEqual(f.abilityCalls, []);
@@ -782,7 +839,7 @@ test("cc-tunnel 原生话题可展示历史并把普通输入交给原 Claude �
     assert.equal((await f.query(token, topic.value)).data.agentSessionId, "native-a");
 
     await f.raw({ type: "text", text: "/cc status", thread_id: topic.value });
-    assert.ok(f.sent.some(item => item.payload?.text?.includes("双向会话") && item.payload.thread_id === topic.value && item.encrypt === true));
+    assert.ok(f.sent.some(item => item.payload?.text?.includes("任务运行中；有终端") && item.payload.thread_id === topic.value && item.encrypt === true));
     await f.raw({ type: "text", text: "/cc history 2", thread_id: topic.value });
     assert.deepEqual(f.abilityCalls.filter(call => call.path === "agent/task/read").map(call => call.params), [{ sessionId: "native-a", limit: 2 }]);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("电脑端输入内容") && item.payload.thread_id === topic.value && item.encrypt === true));
@@ -814,10 +871,11 @@ test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件",
     const threadId = "thread-1794473502577-6332-0e1d";
     await f.raw({ type: "text", text: "请直接回答", thread_id: threadId });
     await f.raw({ type: "text", text: "同一话题中的后续消息", thread_id: threadId });
-    assert.deepEqual(f.ingressCalls, [
-      "\u001ecc-tunnel-peer:" + owner + "\n请直接回答",
-      "\u001ecc-tunnel-peer:" + owner + "\n同一话题中的后续消息",
-    ]);
+    const calls = f.ingressCalls.map(claudeIngress);
+    assert.deepEqual(calls.map(call => [call.peer, call.body]), [[owner, "请直接回答"], [owner, "同一话题中的后续消息"]]);
+    assert.deepEqual(calls[0].route, calls[1].route);
+    assert.deepEqual(calls[0].route.slice(0, 4), [self, owner, threadId, "binding-v1"]);
+    assert.match(calls[0].route[4], /^[0-9a-f-]{36}$/);
     assert.ok(f.sent.some(item => item.payload?.thread_id === threadId && item.encrypt === true));
     await f.raw({ type: "text", text: "带附件", thread_id: threadId, attachments: [{ owner_aid: owner, object_key: "sample.txt", filename: "sample.txt", content_type: "text/plain", size_bytes: 1 }] });
     assert.equal(f.ingressCalls.length, 2);
@@ -825,11 +883,33 @@ test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件",
   } finally { await f.close(); }
 });
 
+test("Claude 新话题来源在失败重试间稳定，多个话题和改绑代次各自隔离", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: [] });
+  try {
+    const first = "thread-1795418408611-abcd-0001", second = "thread-1795418408611-abcd-0002";
+    await f.raw({ type: "text", text: "新建甲", thread_id: first });
+    await f.raw({ type: "text", text: "新建乙", thread_id: second });
+    await f.raw({ type: "text", text: "重试甲", thread_id: first });
+    const calls = f.ingressCalls.map(claudeIngress);
+    assert.deepEqual(calls[0].route, calls[2].route);
+    assert.notDeepEqual(calls[0].route, calls[1].route);
+    assert.notEqual(calls[0].route[4], calls[1].route[4]);
+    assert.deepEqual(calls.map(call => call.body), ["新建甲", "新建乙", "重试甲"]);
+
+    await f.changeBinding();
+    await f.raw({ type: "text", text: "新关联中的甲", thread_id: first });
+    const rebound = claudeIngress(f.ingressCalls[3]);
+    assert.deepEqual(rebound.route.slice(0, 3), [self, owner, first]);
+    assert.equal(rebound.route[3], "binding-v2");
+    assert.notDeepEqual(rebound.route, calls[0].route);
+  } finally { await f.close(); }
+});
+
 test("cc-tunnel 普通聊天加密发送失败时不得降级明文或重复发送", async () => {
   const f = await fixture({ pluginId: "cc-tunnel", failEncrypted: true });
   try {
     await f.raw({ type: "text", text: "检查加密回传", thread_id: "main:" + [self, owner].sort().join(":") });
-    assert.deepEqual(f.ingressCalls, ["\u001ecc-tunnel-peer:" + owner + "\n检查加密回传"]);
+    assert.deepEqual(f.ingressCalls.map(claudeIngress).map(call => [call.peer, call.body]), [[owner, "检查加密回传"]]);
     assert.equal(f.sent.length, 1);
     assert.equal(f.sent[0].encrypt, true);
     assert.ok(f.warnings.includes("AUN 消息处理失败"));
@@ -1024,4 +1104,18 @@ test("关联版本变化后旧原生话题不执行，删除期间完成的原�
     await pending;
     assert.equal(f.sent.some(item => item.payload?.text === "原生回复：删除中的任务"), false);
   } finally { release.resolve(); await f.close(); }
+});
+
+test("Claude 独立话题首轮保留启动终端所需的认证路由", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: [] });
+  try {
+    const threadId = "thread-1795590938671-abcd-0001";
+    await f.raw({ type: "text", text: "仅回复验收标记", thread_id: threadId });
+    const match = f.ingressCalls[0]?.match(/^\u001ecc-tunnel-peer:([^\n]+)\n\u001ecc-tunnel-route:([A-Za-z0-9_-]+)\n([\s\S]*)$/);
+    assert.ok(match, "缺少话题路由会错误选择已有进程，无法创建 Claude 终端");
+    const route = JSON.parse(Buffer.from(match[2], "base64url").toString("utf8"));
+    assert.deepEqual(route.slice(0, 4), [self, owner, threadId, "binding-v1"]);
+    assert.match(route[4], /^[0-9a-f-]{36}$/);
+    assert.equal(match[3], "仅回复验收标记");
+  } finally { await f.close(); }
 });

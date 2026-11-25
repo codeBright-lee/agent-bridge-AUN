@@ -110,8 +110,8 @@ export class AunNativeTopics {
         result = this.nativePage(page, snapshot, limit);
         for (const session of result.sessions) sessions.set(session.id, session);
         for (const reason of result.missingReasons) missingReasons.add(reason);
-        cursor = ctx.agentPlugin === "codex-tunnel" ? result.nextCursor : undefined;
-        if (cursor && (cursors.has(cursor) || cursors.size >= 200)) throw new Error("Codex 话题目录分页重复或超过安全上限，未返回不完整列表");
+        cursor = ["codex-tunnel", "cc-tunnel"].includes(snapshot.agentPlugin) ? result.nextCursor : undefined;
+        if (cursor && (cursors.has(cursor) || cursors.size >= 200)) throw new Error("话题目录分页重复或超过安全上限，未返回不完整列表");
         if (cursor) cursors.add(cursor);
       } while (cursor);
       return { ...result, sessions: [...sessions.values()], missingReasons: [...missingReasons] };
@@ -197,11 +197,11 @@ export class AunNativeTopics {
   }
 
   /** Owner 当前话题的控制命令不能排在该话题的长任务之后。 */
-  async codexControl(ctx: NativeTopicsContext, sessionId: string,
+  async sessionControl(ctx: NativeTopicsContext, sessionId: string,
     command: { action: "status" } | { action: "exit"; force: boolean } | { action: "goal"; goalAction: "get" | "set" | "edit" | "pause" | "resume" | "complete" | "clear"; objective?: string },
     signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void): Promise<string> {
     const snapshot = this.snapshot(ctx);
-    if (snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("Codex 会话控制上下文无效");
+    if (!["codex-tunnel", "cc-tunnel"].includes(snapshot.agentPlugin) || command.action === "goal" && snapshot.agentPlugin !== "codex-tunnel" || !validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("Codex 会话控制上下文无效");
     const path = `agent/session/${command.action}`;
     await this.guarded(ctx, snapshot, signal, guard);
     const abilities = await this.require(snapshot, ctx, signal, [path]);
@@ -277,9 +277,10 @@ export class AunNativeTopics {
 
   private readResult(value: unknown, snapshot: NativeTopicsContext, sessionId: string, limit: number): NativeReadResult {
     if (!record(value) || !exactKeys(value, ["session", "turns", "nextCursor", "scope", "complete", "missingReasons", "readAt"])
-      || !record(value.session) || !exactKeys(value.session, ["id", "title", "updatedAt"])
+      || !record(value.session) || !exactKeys(value.session, ["id", "title", "updatedAt", ...(snapshot.agentPlugin === "cc-tunnel" ? ["cwd"] : [])])
       || value.session.id !== sessionId || typeof value.session.title !== "string"
       || value.session.updatedAt !== undefined && typeof value.session.updatedAt !== "string"
+      || value.session.cwd !== undefined && !isNativeCwd(value.session.cwd)
       || !Array.isArray(value.turns) || value.turns.length > limit
       || value.nextCursor !== undefined && typeof value.nextCursor !== "string"
       || typeof value.complete !== "boolean" || !Array.isArray(value.missingReasons)
@@ -301,9 +302,10 @@ export class AunNativeTopics {
 
   private changesResult(value: unknown, snapshot: NativeTopicsContext, sessionId: string, limit: number): NativeChangesResult {
     if (!record(value) || !exactKeys(value, ["session", "changes", "cursor", "hasMore", "resetRequired", "truncatedBefore", "scope", "complete", "missingReasons", "readAt"])
-      || !record(value.session) || !exactKeys(value.session, ["id", "title", "updatedAt"])
+      || !record(value.session) || !exactKeys(value.session, ["id", "title", "updatedAt", ...(snapshot.agentPlugin === "cc-tunnel" ? ["cwd"] : [])])
       || value.session.id !== sessionId || typeof value.session.title !== "string"
       || value.session.updatedAt !== undefined && typeof value.session.updatedAt !== "string"
+      || value.session.cwd !== undefined && !isNativeCwd(value.session.cwd)
       || !Array.isArray(value.changes) || value.changes.length > limit || typeof value.cursor !== "string" || value.cursor.length > 4096
       || typeof value.hasMore !== "boolean" || typeof value.resetRequired !== "boolean" || typeof value.truncatedBefore !== "boolean"
       || typeof value.scope !== "string" || typeof value.complete !== "boolean" || !Array.isArray(value.missingReasons)
@@ -358,7 +360,7 @@ export class AunNativeTopics {
       || value.nextCursor !== undefined && typeof value.nextCursor !== "string") throw new Error("桌面 Agent 最近任务目录结构、范围或数量无效");
     const ids = new Set<string>();
     const sessions = value.sessions.flatMap(item => {
-      if (!record(item) || !exactKeys(item, ["id", "title", "updatedAt", "updatedLabel", "active", ...(snapshot.agentPlugin === "codex-tunnel" ? ["cwd"] : [])])
+      if (!record(item) || !exactKeys(item, ["id", "title", "updatedAt", "updatedLabel", "active", ...(["codex-tunnel", "cc-tunnel"].includes(snapshot.agentPlugin) ? ["cwd"] : [])])
         || typeof item.id !== "string" || !item.id.trim() || item.id.length > 512 || /[\u0000-\u001f\u007f]/.test(item.id)
         || typeof item.title !== "string"
         || item.updatedAt !== undefined && typeof item.updatedAt !== "string"
