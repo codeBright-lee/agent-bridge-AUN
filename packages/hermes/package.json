@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge-hermes",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "mu-agent-daemon 的 Hermes 桌面原生网关插件。",
   "keywords": [
     "mu-agent-bridge-plugin",

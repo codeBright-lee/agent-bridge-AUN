@@ -1,6 +1,6 @@
 {
   "id": "hermes",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "displayName": "Hermes Desktop",
   "type": "agent",
   "entry": "dist/src-ts/plugins/hermes/index.js",
