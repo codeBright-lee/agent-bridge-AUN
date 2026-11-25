@@ -64,7 +64,7 @@ async function chat(topic, text, predicate = () => true, attachments = []) {
   const start = received.length;
   const waiting = waitFor(raw => received.indexOf(raw) >= start && raw.payload?.type === "text" && raw.payload.thread_id === topic.threadId && predicate(raw.payload.text || ""), `${topic.label}话题回复`);
   try {
-    await send({ type: attachments.length ? "file" : "text", text, ...(attachments.length ? { attachments } : {}), thread_id: topic.threadId, topicName: `Claude 隔离验收${topic.label}`, topicStatus: "active" });
+    await send({ type: "text", text, ...(attachments.length ? { attachments } : {}), thread_id: topic.threadId, topicName: `Claude 隔离验收${topic.label}`, topicStatus: "active" });
     const raw = await waiting.promise;
     assert.equal(raw.from, self); assert.equal(raw.to, owner); assert.equal(raw.encrypted, true);
     return { text: raw.payload.text, start };
