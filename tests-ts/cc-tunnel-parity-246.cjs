@@ -240,7 +240,7 @@ async function main() {
     report.originalProcesses = original.map(identity);
     report.versions = { cc: backend.manifest.version, aun: JSON.parse(await fs.readFile(join(aunRoot, "plugin.json"), "utf8")).version };
     assert.equal(report.versions.cc, "1.0.4-test.20261125.2", "候选 Claude 版本不符");
-    assert.equal(report.versions.aun, "1.0.79-test.20261125.5", "候选 AUN 版本不符");
+    assert.equal(report.versions.aun, "1.0.79-test.20261125.6", "候选 AUN 版本不符");
     report.entries = { cc: hash(await fs.readFile(join(ccRoot, "dist/src-ts/plugins/cc-tunnel/index.js"))), aun: hash(await fs.readFile(join(aunRoot, "dist/src-ts/plugins/aun/index.js"))) };
     stage = "连接真实 AUN Owner";
     const { loadAunSdkPackage } = require(join(aunRoot, "dist/src-ts/plugins/aun/sdk-loader.js"));

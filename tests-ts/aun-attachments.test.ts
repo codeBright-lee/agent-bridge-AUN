@@ -208,6 +208,22 @@ test("AUN 下载地址拒绝时保留脱敏诊断信息", async () => {
   );
 });
 
+test("AUN SDK inline range 上限错误使用下载票据", async () => {
+  const original = globalThis.fetch;
+  let tickets = 0;
+  globalThis.fetch = (async () => new Response(data)) as typeof fetch;
+  try {
+    const storage = {
+      async stat() { return { size: 3, sha256 }; },
+      async readBytes() { throw new Error("RPC response failed: method=storage.get_object, error=range exceeds inline limit 65536 bytes"); },
+      lowlevel: { async createDownloadTicket() { tickets++; return { download_url: "https://storage.agentid.cn/download?signed=test", sha256 }; } },
+    };
+    const ref = { ownerAid: "peer.agentid.cn", bucket: "default", objectKey: "shared/a.txt", filename: "a.txt" };
+    assert.deepEqual((await downloadAunAttachment({ storage } as any, ref)).data, data);
+    assert.equal(tickets, 1);
+  } finally { globalThis.fetch = original; }
+});
+
 test("AUN 公开大对象仅在 inline 限制时使用 SDK 下载票据", async () => {
   const original = globalThis.fetch;
   let tickets = 0;

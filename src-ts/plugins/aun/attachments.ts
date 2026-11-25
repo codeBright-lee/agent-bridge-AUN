@@ -134,7 +134,7 @@ export async function downloadAunAttachments(client: StorageClient, refs: readon
       try { data = await client.storage.readBytes(`/${ref.objectKey}`, { ...options, limit: MAX_ATTACHMENT_BYTES + 1 }); }
       catch (error) {
         const failure = error as { code?: string | number; message?: string };
-        const inlineLimit = ["EINLINE", "EINLINE_LIMIT", "ERR_INLINE_LIMIT", "INLINE_LIMIT", "-32033"].includes(String(failure.code)) || failure.code === -32602 && /inline/i.test(failure.message ?? "");
+        const inlineLimit = ["EINLINE", "EINLINE_LIMIT", "ERR_INLINE_LIMIT", "INLINE_LIMIT", "-32033"].includes(String(failure.code)) || failure.code === -32602 && /inline/i.test(failure.message ?? "") || /range\s+exceeds\s+inline\s+limit/i.test(failure.message ?? "");
         if (!inlineLimit || !client.storage.lowlevel?.createDownloadTicket) throw error;
         const ticket = await client.storage.lowlevel.createDownloadTicket({ owner: ref.ownerAid, bucket: ref.bucket, objectKey: ref.objectKey });
         if (typeof ticket.download_url !== "string") throw new Error("AUN 附件缺少下载票据");
