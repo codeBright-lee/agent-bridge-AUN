@@ -73,9 +73,12 @@ async function server(t: any, handler: (message: any, send: (data: unknown) => v
   ws.on("connection", (socket: any) => {
     clients.add(socket);
     socket.on("message", (data: Buffer) => {
-      const message = JSON.parse(data.toString()); const send = (value: unknown) => socket.send(JSON.stringify(value));
+      const message = JSON.parse(data.toString());
+      let responded = false;
+      const send = (value: any) => { if (value.id === message.id) responded = true; socket.send(JSON.stringify(value)); };
       if (message.method === "initialize") send({ id: message.id, result: { userAgent: "test/0.170.0" } });
       else handler(message, send, socket);
+      if (message.method === "thread/goal/get" && !responded) send({ id: message.id, error: { code: -32601, message: "Method not found" } });
     });
   });
   await new Promise<void>(resolve => http.listen(path, resolve));
@@ -280,6 +283,23 @@ test("普通消息排队等待期间不能丢弃 Goal 原轮正文和提问", as
   sendEvent({ method: "item/completed", params: { threadId: "goal", turnId: "next-goal", item: { id: "g2", type: "agentMessage", text: "后续目标正文" } } });
   await client.loadedThreads();
   assert.ok(client.threadEvents("goal", page.cursor).events.some(event => event.text === "后续目标正文"));
+});
+
+for (const cached of [true, false]) test(`重载后${cached ? "已建立" : "未建立"}事件缓存的活动 Goal 不接收重复任务`, async t => {
+  const calls: string[] = [];
+  const client = await server(t, (m, send) => {
+    calls.push(m.method);
+    if (m.method === "thread/goal/get") send({ id: m.id, result: { goal: { threadId: "goal", status: "active" } } });
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["goal"] } });
+    if (m.method === "thread/read") send({ id: m.id, result: { thread: { id: "goal", status: { type: "idle" } } } });
+    if (m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "goal" } } });
+    if (m.method === "thread/queue/add") send({ id: m.id, result: { queuedSubmission: { id: "wrong-queue" } } });
+  });
+  await client.connect();
+  if (cached) client.threadEvents("goal");
+  await assert.rejects(client.startTurn("goal", "重试", undefined, undefined, 40), { code: "CODEX_GOAL_ACTIVE" });
+  assert.equal(calls.includes("thread/queue/add"), false);
+  assert.equal(calls.includes("thread/resume"), false);
 });
 
 for (const goalStatus of ["active", "paused"]) test(`Goal ${goalStatus} 且原生轮次仍运行时拒绝排入普通任务，避免堵住问题回答`, async t => {

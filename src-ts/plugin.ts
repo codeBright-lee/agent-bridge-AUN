@@ -63,6 +63,8 @@ export interface PluginAbilityDefinition {
 }
 export interface PluginAbilityInvocation {
   providerAid: string; callerAid?: string; path: string; signal: AbortSignal;
+  /** 仅在当前调用内回传正文；delta 表示最终结果中已经发送的前缀。 */
+  onMessage?: AgentRequest["onMessage"];
   /** 宿主固定认证 Provider 与 Peer，仅在当前调用内上传回传附件。 */
   uploadAttachments?: (items: readonly AgentAttachment[]) => Promise<Array<Record<string, unknown>>>;
 }
@@ -113,7 +115,7 @@ export interface PluginContext {
   /** AUN 专用：仅读取当前 Provider AID 已绑定 Agent 的契约，不返回 handler。 */
   readonly listPluginAbilities?: (id: string, providerAid?: string) => Promise<PluginAbilityDefinition[]>;
   /** AUN 专用：按精确 path 调用已绑定 Agent 的 handler。 */
-  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void }) => Promise<unknown>;
+  readonly callPluginAbility?: (id: string, path: string, params: unknown, context?: { providerAid?: string; callerAid?: string; expiresAt?: number; beforeStart?: () => void; onMessage?: AgentRequest["onMessage"] }) => Promise<unknown>;
   readonly ingress?: import("./channel").ChannelIngress;
   readonly runtime?: { ports?: Readonly<Record<string, number>>; controlUrl?: string };
 }

@@ -491,7 +491,7 @@ export class PluginManager {
         managementActor,
         managementSession,
         listPluginAbilities: (targetId, providerAid) => this.listPluginAbilities(id, targetId, providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal])),
-        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid),
+        callPluginAbility: (targetId, path, params, invocation) => this.callPluginAbility(id, targetId, path, params, invocation?.providerAid, AbortSignal.any([cancellation.signal, abilityContext.signal]), invocation?.expiresAt, invocation?.beforeStart, invocation?.callerAid, invocation?.onMessage),
         ingress: {
           publish: message => this.runPluginTask(loaded, message.signal, async signal => {
             if (loaded.cancellation !== cancellation || loaded.instance !== instance) throw new AgentError("通道插件实例已停止，旧调用已失效");
@@ -1125,7 +1125,7 @@ export class PluginManager {
     if (this.plugins.get(targetId) !== target || target.instance !== instance || target.record.status !== "ready" || health.status !== "ready") return [];
     return this.abilityDefinitions(target);
   }
-  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string): Promise<unknown> {
+  private async callPluginAbility(callerId: string, targetId: string, path: string, params: unknown, providerAid: string | undefined, signal: AbortSignal, expiresAt?: number, beforeStart?: () => void, callerAid?: string, onMessage?: import("./agent").AgentRequest["onMessage"]): Promise<unknown> {
     const { target, signal: abilitySignal } = await this.abilityTarget(callerId, targetId, providerAid, signal);
     abilitySignal.throwIfAborted();
     const ability = target.instance?.abilities?.find(item => item.definition.path === path);
@@ -1158,7 +1158,15 @@ export class PluginManager {
         checkActive();
         return refs;
       } : undefined;
-      try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(uploadAttachments ? { uploadAttachments } : {}) }); }
+      const stream = onMessage ? async (text: string, options?: { delta?: boolean }) => {
+        checkActive();
+        if (typeof text !== "string" || text.length > 60_000) throw new AgentError("Ability 流式正文无效或超过 60,000 字符");
+        await this.abilityTarget(callerId, targetId, providerAid, taskSignal);
+        checkActive();
+        await abortable(onMessage(text, options), taskSignal);
+        checkActive();
+      } : undefined;
+      try { return await ability.handler(structuredClone(params), { providerAid: providerAid!, callerAid, path, signal: taskSignal, ...(uploadAttachments ? { uploadAttachments } : {}), ...(stream ? { onMessage: stream } : {}) }); }
       finally { active = false; }
     });
     if (!validateResult(result)) throw new AgentError(`Ability ${path} 返回结果不符合契约：${ajv.errorsText(validateResult.errors)}`);

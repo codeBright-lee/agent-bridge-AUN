@@ -13,6 +13,7 @@ import { ClaudeCliPlugin } from "../src-ts/plugins/claude-cli";
 import { CodexCliPlugin } from "../src-ts/plugins/codex-cli";
 import { HermesPlugin } from "../src-ts/plugins/hermes";
 import type { AgentRequest } from "../src-ts/agent";
+import { createTaskAbility } from "../src-ts/plugins/agent-task-ability";
 
 const agents = [
   ["workbuddy", "WorkBuddy", () => new WorkbuddyPlugin()],
@@ -249,3 +250,16 @@ for (const [id, create] of [
     assert.deepEqual(await plugin.abilities[1].handler({}, { providerAid: "test.agentid.cn", path: extension.definition.path, signal: new AbortController().signal }), {});
   });
 }
+test("任务能力保留流式回调和正文空白，最终结果可以按已发送前缀去重", async () => {
+  const chunks: string[] = [];
+  const ability = createTaskAbility(async request => {
+    await request.onMessage!("\n第一段", { delta: true });
+    return { text: "\n第一段\n最终结果\n" };
+  });
+  const result = await ability.handler({ task: "分阶段输出" }, {
+    providerAid: "test.agentid.cn", path: "agent/task/run", signal: new AbortController().signal,
+    onMessage: async (text, options) => { assert.equal(options?.delta, true); chunks.push(text); },
+  });
+  assert.deepEqual(chunks, ["\n第一段"]);
+  assert.deepEqual(result, { text: "\n第一段\n最终结果\n" });
+});
