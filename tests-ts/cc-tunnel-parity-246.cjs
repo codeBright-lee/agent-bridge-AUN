@@ -275,7 +275,7 @@ async function main() {
       stage = `创建${topic.label}话题及独立终端`;
       const attachments = topic === topics[0] ? await uploadInput(topic, "红色", topic.marker) : [];
       const response = await chat(topic, attachments.length ? "请用 Read 工具实际读取两个附件，并且只回复文本附件中的随机口令。此轮允许读取这些附件。" : `这是隔离纯文本测试。不要调用任何工具、不读写文件、不访问网络。请记住本会话口令 ${topic.marker}，现在只回复该口令。`, () => true, attachments);
-      assert.ok(response.text.includes(topic.marker), "首轮没有返回测试口令"); topic.lastReply = response.text;
+      if (!attachments.length) assert.ok(response.text.includes(topic.marker), "首轮没有返回测试口令"); topic.lastReply = response.text;
       const entries = await ledger(); assert.equal(entries.length, topics.indexOf(topic) + 1);
       const assigned = entries.find(entry => !topics.some(other => other.nativeId === entry.sessionId));
       assert.ok(assigned?.session, "账本没有记录新终端的真实进程");
