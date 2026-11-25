@@ -175,7 +175,7 @@ test("Claude 会话插件声明读取与原生交互能力，配置缺少 Peer �
   try {
     await plugin.activate({ dataDir: root, config: { projects: [project], allowedPeers: ["devproj.agentid.cn"] }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
     assert.equal(loaded, 1);
-    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"]);
+    assert.deepEqual(plugin.abilities.map(ability => ability.definition.path), ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit"]);
     await assert.rejects(plugin.handle({ task: "请修改代码", sessionId: "session" } as AgentRequest), /AUN 调用者身份缺失/);
     assert.deepEqual(await plugin.health(), { status: "ready", message: "Claude Code 通道已就绪", details: { scope: plugin.sessionHistory.scope, writable: true, allowedPeers: 1 } });
   } finally { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); }

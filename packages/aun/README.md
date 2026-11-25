@@ -153,3 +153,5 @@ Owner 在对应 Provider 的 AUN 私聊中发送：
 Codex 话题支持已确认 Owner 在关闭聊天加密后新建和续聊，回复仍加密发送。新话题沿用 Codex 插件配置的默认 `cwd`，未配置时由 Codex 决定；不会沿用其它话题最后一次 `/cd`，也不会自动创建文件夹。新建回执显示完整初始目录；每个话题可用 `/cd` 查询或单独切换当前目录。
 
 关联 Codex 进程通道时，已确认 Owner 可在当前原生话题使用 `/goal`、`/goal <目标正文>`、`/goal edit <新目标>`、`/goal pause`、`/goal resume`、`/goal clear`。命令在聊天 FIFO 前处理并校验话题映射及关联代次，通过 `agent/session/goal` 调用 Codex 原生接口，不交给模型解释；回复始终加密。需同时升级支持目标命令的 Codex Tunnel 插件。
+
+Claude 通道同样支持 Owner 的 `/hs`、`/history`、`/resume` 最近历史与更早分页，`/status`（兼容 `/cc status`）读取状态和目录，`/exit [force]` 精确退出当前会话进程。目录合并活动/历史会话后按活动时间排序并显示项目路径。已确认 Owner 的明文话题输入也按原话题精确路由，回复始终加密。`/goal`、原生目录切换及其它无法由 Claude Peer socket 执行的命令会明确说明限制，不会当作模型输入。需配合对应版本的 Claude 通道插件。

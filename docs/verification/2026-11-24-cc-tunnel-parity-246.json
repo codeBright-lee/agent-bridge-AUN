@@ -1,0 +1,443 @@
+{
+  "sourceCommit": "960129babf6fb92db99e31e6eadb7333bcd53947",
+  "mocked": false,
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "runId": "13ecdc92-12db-4cb9-bd76-975a26858124",
+  "startedAt": "2026-11-24T10:29:06.968Z",
+  "checks": [
+    "两条真实 AUN 加密首轮，经 ChannelSessions 创建不同原生 UUID/PID",
+    "甲乙甲口令隔离、进程保持、目录刷新不重复、完整 cwd 及最近排序",
+    "/hs 最新一条与更早分页、/status 不投递、不支持原生命令明确拒绝",
+    "重载两个候选插件后甲话题仍用原 UUID/PID 续聊",
+    "仅关闭本轮两个精确进程，原有全部 PID/会话身份不变"
+  ],
+  "messages": [
+    {
+      "direction": "发送",
+      "type": "menu.token.request",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "64bf1443c6d0f7df8bfef656f982ff8661dc1ce116909fdd21491f3b73d96729"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "9277863b535a32982597797abfd8e6a00782aff13fe3ed949ec030d1b0cdea26"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "e6d583ff023798a47d63e9a7ac6f066d5bf28f0f96a75c6b297742d64d1a5841"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "85d0c8126fe83420c7c256082109ca1b4d01321aa7bbe15656acbf0789752eba"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "9277863b535a32982597797abfd8e6a00782aff13fe3ed949ec030d1b0cdea26"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "85d0c8126fe83420c7c256082109ca1b4d01321aa7bbe15656acbf0789752eba"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "9277863b535a32982597797abfd8e6a00782aff13fe3ed949ec030d1b0cdea26"
+    },
+    {
+      "direction": "发送",
+      "type": "menu.options",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "menu.options",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "787785b27ebb0f7f85c8b0b54c4cc94aeb112605df4c3680c01d3de67ff939ff"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "53ffc02196e34829d3390304885dd999141afdd2563df453c4f7a0feb084ef8d"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "e7bd43b7589f97b7c5266c1974064b468ab1217f687eb74c236d95466719a233"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "38c69fe7a0716fdb85ee6058ef3d4c87b9421b2ce4cbabc0d19eea598f101176"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "7995bd1f7e846b2f0c7dbe9c537821ded66a237a1f557dca86d83f13ce7584f4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "ae4267a01f1269fbbf4824d26cf3bb22e8059a4797cc5bb46e43c40ff7ed090f"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "3d2c2a940a1646134f7d360325e9e15a009d83cffc04ad886708cd2f1c5d42f4"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "9cf60d3ae7854091443e25b5fc99f4a37b27b5c3cf18e3726db8ffad54113f7e"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "7b205624a6a0ed1eef8f9eb2141df74dd32902921a50a8e4871de0a24405da6d"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "52e657bd1470bb75a808df9dbe93b8f82606f0b614db4d82e9a09dd291bf3f74"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "9515fc13f4667937010c957ee75825f53e89879be37fbf559bbfb44cafe56b40"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "4690f6483df28ae664680214d84ababf73f7c2619fcbac001f00a2b25eb2c2fa"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "cb9d8d2551a25ce243a837153bc3cbb6d0bd8f3e3efab6b4d663ab0cb9decfa2"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "ddf7839cb8fca09abdd9e9b0b2f498885f382f5bf9fec65d95db793bd0f11832"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "b3e588d286a216bada50be73ab91952f18a08031aacd640292ad152bc0e16fca"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "menu.token.request",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "9277863b535a32982597797abfd8e6a00782aff13fe3ed949ec030d1b0cdea26"
+    },
+    {
+      "direction": "发送",
+      "type": "menu.options",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "783ece18206af6a54cc9b3891b1820582db993c6ff58271a79da3ac0e025fd07"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "0e8bbb1ddfed13e1eb998083eea39ee2d7828ae95ecf81b1ec8cd5061f468d48"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "783ece18206af6a54cc9b3891b1820582db993c6ff58271a79da3ac0e025fd07"
+    },
+    {
+      "direction": "接收",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "22001721a7f2c71adb7b7df98fa9b21c09facbf6233b456999176760f7bcf3ea"
+    }
+  ],
+  "calls": [
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/read",
+      "sessionId": "8879ef5b-341f-467c-b0d3-44b7d1efeadc"
+    },
+    {
+      "path": "agent/task/read",
+      "sessionId": "8879ef5b-341f-467c-b0d3-44b7d1efeadc"
+    },
+    {
+      "path": "agent/session/status",
+      "sessionId": "8879ef5b-341f-467c-b0d3-44b7d1efeadc",
+      "textHash": "9cf60d3ae7854091443e25b5fc99f4a37b27b5c3cf18e3726db8ffad54113f7e"
+    },
+    {
+      "path": "agent/task/switch",
+      "sessionId": "8879ef5b-341f-467c-b0d3-44b7d1efeadc"
+    },
+    {
+      "path": "agent/task/run",
+      "textHash": "9277863b535a32982597797abfd8e6a00782aff13fe3ed949ec030d1b0cdea26"
+    },
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/session/exit",
+      "sessionId": "8879ef5b-341f-467c-b0d3-44b7d1efeadc",
+      "textHash": "0e8bbb1ddfed13e1eb998083eea39ee2d7828ae95ecf81b1ec8cd5061f468d48"
+    },
+    {
+      "path": "agent/session/exit",
+      "sessionId": "24cfc204-997e-461e-b65e-87f48b8c035c",
+      "textHash": "22001721a7f2c71adb7b7df98fa9b21c09facbf6233b456999176760f7bcf3ea"
+    }
+  ],
+  "native": [
+    {
+      "label": "甲",
+      "threadId": "thread-4c1244cf-c666-432b-a5fe-d1f528d1533c",
+      "pid": 26084,
+      "sessionId": "8879ef5b-341f-467c-b0d3-44b7d1efeadc",
+      "procStart": "134399897540792073",
+      "cwd": "C:\\Users\\molian\\cc-tunnel-verify-20261120"
+    },
+    {
+      "label": "乙",
+      "threadId": "thread-d1a8bedc-24b3-4a4f-9478-0e6d76a05af6",
+      "pid": 24740,
+      "sessionId": "24cfc204-997e-461e-b65e-87f48b8c035c",
+      "procStart": "134399897628908341",
+      "cwd": "C:\\Users\\molian\\cc-tunnel-verify-20261120"
+    }
+  ],
+  "cleanup": [
+    {
+      "item": "停止候选 AUN",
+      "ok": true
+    },
+    {
+      "item": "读取本轮终端账本",
+      "ok": true
+    },
+    {
+      "item": "清理本轮会话 8879ef5b-341f-467c-b0d3-44b7d1efeadc",
+      "ok": true
+    },
+    {
+      "item": "清理本轮会话 24cfc204-997e-461e-b65e-87f48b8c035c",
+      "ok": true
+    },
+    {
+      "item": "复核原有 Claude 进程",
+      "ok": true
+    },
+    {
+      "item": "停止候选 Claude",
+      "ok": true
+    },
+    {
+      "item": "关闭 Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "关闭 Owner 身份库",
+      "ok": true
+    },
+    {
+      "item": "关闭隔离 HTTP",
+      "ok": true
+    }
+  ],
+  "originalProcesses": [
+    {
+      "pid": 18452,
+      "sessionId": "8f399a29-0416-4f27-91f0-7f5812b6093c",
+      "procStart": "134396450733604896",
+      "cwd": "C:\\Users\\molian\\cc-tunnel-verify-20261120"
+    }
+  ],
+  "versions": {
+    "cc": "1.0.4-test.20261124.2",
+    "aun": "1.0.79-test.20261124.1"
+  },
+  "entries": {
+    "cc": "9f196455b84338f92ae32a842e4dc952848b34c8f80a8e616e3264421da5bfe6",
+    "aun": "da6936c5115eef8fa0080775955949f3528838c651c36f4546fbfbb51690c676"
+  },
+  "ok": true,
+  "isolatedDataRetained": "C:\\Users\\molian\\cc-parity-release-960129b\\cc-parity-13ecdc92-12db-4cb9-bd76-975a26858124",
+  "finishedAt": "2026-11-24T10:30:27.136Z",
+  "phoneUiVerified": false
+}

@@ -10,14 +10,14 @@ import { projectClaudeTranscript, type ClaudeTranscriptChange } from "./transcri
 interface ClaudeSdkSession {
   sessionId: string;
   summary: string;
-  lastModified: number;
+  lastModified?: number;
   cwd?: string;
 }
 interface ClaudeSdk {
   listSessions(options: { dir: string; includeWorktrees: false; includeProgrammatic: false; limit: number }): Promise<ClaudeSdkSession[]>;
   getSessionMessages(sessionId: string, options: { dir: string }): Promise<unknown[]>;
 }
-type Cursor = { kind: "list" | "read"; scope: string; revision: string; offset: number; sessionId?: string };
+type Cursor = { kind: "list" | "recent" | "read" | "read-recent"; scope: string; revision: string; offset: number; sessionId?: string };
 type ChangesCursor = { kind: "changes"; scope: string; sessionId: string; anchor: string | null; fingerprint: string };
 export type ClaudeReplyState = { status: "pending"; anchor?: string } | { status: "complete"; text: string; anchor: string } | { status: "invalid"; reason: string };
 export interface ClaudeSessionChangesPage {
@@ -32,6 +32,8 @@ export interface ClaudeSessionChangesPage {
   readAt: string;
 }
 export type ClaudeSdkLoader = () => Promise<ClaudeSdk>;
+export interface ClaudeActiveSession { sessionId: string; cwd: string; title: string; updatedAt?: string; }
+type ClaudeRecentSession = SessionHistorySession & { cwd: string };
 
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<ClaudeSdk>;
 const requireFromPlugin = createRequire(__filename);
@@ -79,6 +81,14 @@ function changesFingerprint(changes: ClaudeTranscriptChange[]): string {
 function validLimit(value: number, max: number): number {
   if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`分页数量必须为 1 至 ${max}`);
   return value;
+}
+function validTime(value: unknown): string | undefined {
+  const time = typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(time) && Math.abs(time) <= 8.64e15 ? new Date(time).toISOString() : undefined;
+}
+function recentOrder(left: SessionHistorySession, right: SessionHistorySession): number {
+  return (right.updatedAt ? Date.parse(right.updatedAt) : -Infinity) - (left.updatedAt ? Date.parse(left.updatedAt) : -Infinity)
+    || left.id.localeCompare(right.id);
 }
 
 export class ClaudeSessionReader implements SessionHistoryProvider {
@@ -137,26 +147,67 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     return { supported: true, sessions: page, ...(nextCursor ? { nextCursor } : {}), complete: reasons.length === 0, missingReasons: reasons, readAt: new Date().toISOString() };
   }
 
-  async readSession(query: SessionHistoryReadQuery): Promise<SessionHistoryReadPage> {
+  async listRecentSessions(query: SessionHistoryQuery, active: ClaudeActiveSession[], ambiguousIds: ReadonlySet<string> = new Set()): Promise<SessionHistoryPage & { sessions: ClaudeRecentSession[] }> {
+    const limit = validLimit(query.limit, 50);
+    const cursor = decodeCursor(query.cursor, "recent", this.scope);
+    const discovered = await this.discover();
+    const merged = new Map<string, ClaudeRecentSession>(discovered.sessions.filter(session => !ambiguousIds.has(session.id))
+      .map(({ project, ...session }) => [session.id, { ...session, cwd: project }]));
+    const missingReasons = [...discovered.missingReasons];
+    for (const session of active) {
+      if (ambiguousIds.has(session.sessionId) || discovered.ambiguousIds.has(session.sessionId)) continue;
+      const cwd = await this.activeProject(session);
+      const prior = merged.get(session.sessionId);
+      if (prior && prior.cwd !== cwd) {
+        merged.delete(session.sessionId);
+        missingReasons.push(`会话 ${session.sessionId} 的活动会话项目与历史项目不一致，已从话题目录排除`);
+        continue;
+      }
+      const updatedAt = [prior?.updatedAt, validTime(session.updatedAt)].filter((value): value is string => value !== undefined)
+        .sort((left, right) => Date.parse(left) - Date.parse(right)).at(-1);
+      merged.set(session.sessionId, { id: session.sessionId, title: prior?.title ?? session.title, cwd, ...(updatedAt ? { updatedAt } : {}) });
+    }
+    const sessions = [...merged.values()].sort(recentOrder);
+    if (ambiguousIds.size) missingReasons.push("部分 Claude 会话对应多个活动进程，已从话题目录排除，未猜测终端");
+    const revision = createHash("sha256").update(JSON.stringify([this.scope, sessions, missingReasons])).digest("hex");
+    if (cursor && cursor.revision !== revision) throw new Error("Claude 会话目录已变化，旧游标失效，请重新列举");
+    const offset = cursor?.offset ?? 0;
+    if (offset > sessions.length) throw new Error("Claude 目录游标超出当前会话数量");
+    const page = sessions.slice(offset, offset + limit);
+    const nextOffset = offset + page.length;
+    const nextCursor = nextOffset < sessions.length ? encodeCursor({ kind: "recent", scope: this.scope, revision, offset: nextOffset }) : undefined;
+    return { supported: true, sessions: page, ...(nextCursor ? { nextCursor } : {}), complete: missingReasons.length === 0 && !nextCursor, missingReasons, readAt: new Date().toISOString() };
+  }
+
+  async readSession(query: SessionHistoryReadQuery, active?: ClaudeActiveSession): Promise<SessionHistoryReadPage> {
+    return this.readHistory(query, active, false);
+  }
+
+  async readRecentSession(query: SessionHistoryReadQuery, active?: ClaudeActiveSession): Promise<SessionHistoryReadPage> {
+    return this.readHistory(query, active, true);
+  }
+
+  private async readHistory(query: SessionHistoryReadQuery, active: ClaudeActiveSession | undefined, recent: boolean): Promise<SessionHistoryReadPage> {
     const limit = validLimit(query.limit, MAX_PAGE);
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.sessionId)) throw new Error("Claude 会话 ID 格式无效");
-    const cursor = decodeCursor(query.cursor, "read", this.scope, query.sessionId);
+    const kind = recent ? "read-recent" : "read";
+    const cursor = decodeCursor(query.cursor, kind, this.scope, query.sessionId);
     const discovered = await this.discover();
-    const matches = discovered.sessions.filter(session => session.id === query.sessionId);
-    if (matches.length !== 1) throw new Error(matches.length ? "Claude 会话在多个白名单项目中重复，拒绝猜测项目" : "Claude 会话不存在于当前项目白名单");
-    const project = matches[0].project;
+    const target = await this.exactSession(discovered.sessions, query.sessionId, active, discovered.ambiguousIds);
+    const project = target.project;
     const sdk = await this.loadSdk();
     const messages = await sdk.getSessionMessages(query.sessionId, { dir: project });
     const transcript = projectClaudeTranscript(messages);
     if (cursor && cursor.revision !== transcript.revision) throw new Error("Claude 会话历史已变化，旧游标失效，请重新读取");
-    const offset = cursor?.offset ?? 0;
+    const offset = cursor?.offset ?? (recent ? transcript.turns.length : 0);
     if (offset > transcript.turns.length) throw new Error("Claude 历史游标超出当前会话长度");
-    const turns = transcript.turns.slice(offset, offset + limit);
-    const nextOffset = offset + turns.length;
-    const nextCursor = nextOffset < transcript.turns.length ? encodeCursor({ kind: "read", scope: this.scope, revision: transcript.revision, sessionId: query.sessionId, offset: nextOffset }) : undefined;
+    const turns = recent ? transcript.turns.slice(Math.max(0, offset - limit), offset) : transcript.turns.slice(offset, offset + limit);
+    const nextOffset = recent ? offset - turns.length : offset + turns.length;
+    const nextCursor = (recent ? nextOffset > 0 : nextOffset < transcript.turns.length)
+      ? encodeCursor({ kind, scope: this.scope, revision: transcript.revision, sessionId: query.sessionId, offset: nextOffset }) : undefined;
     const missingReasons = [...new Set([...discovered.missingReasons, ...transcript.missingReasons])];
     if (nextCursor) missingReasons.push("会话历史仍有后续分页");
-    const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
+    const session: SessionHistorySession = { id: target.id, title: target.title, ...(target.updatedAt ? { updatedAt: target.updatedAt } : {}), ...(recent ? { cwd: project } : {}) };
     return { supported: true, session, turns, ...(nextCursor ? { nextCursor } : {}), complete: missingReasons.length === 0, missingReasons, readAt: new Date().toISOString() };
   }
 
@@ -200,18 +251,17 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
     return { status: "pending", anchor };
   }
 
-  async readChanges(query: { sessionId: string; cursor?: string; limit: number }): Promise<ClaudeSessionChangesPage> {
+  async readChanges(query: { sessionId: string; cursor?: string; limit: number }, active?: ClaudeActiveSession): Promise<ClaudeSessionChangesPage> {
     const limit = validLimit(query.limit, MAX_PAGE);
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.sessionId)) throw new Error("Claude 会话 ID 格式无效");
     const cursor = query.cursor === undefined ? undefined : decodeChangesCursor(query.cursor, this.scope, query.sessionId);
     const discovered = await this.discover();
-    const matches = discovered.sessions.filter(session => session.id === query.sessionId);
-    if (matches.length !== 1) throw new Error(matches.length ? "Claude 会话在多个白名单项目中重复，拒绝猜测项目" : "Claude 会话不存在于当前项目白名单");
+    const target = await this.exactSession(discovered.sessions, query.sessionId, active, discovered.ambiguousIds);
     const sdk = await this.loadSdk();
-    const transcript = projectClaudeTranscript(await sdk.getSessionMessages(query.sessionId, { dir: matches[0].project }));
+    const transcript = projectClaudeTranscript(await sdk.getSessionMessages(query.sessionId, { dir: target.project }));
     const changes = transcript.changes;
     const missingReasons = [...new Set([...discovered.missingReasons, ...transcript.missingReasons])];
-    const session: SessionHistorySession = { id: matches[0].id, title: matches[0].title, ...(matches[0].updatedAt ? { updatedAt: matches[0].updatedAt } : {}) };
+    const session: SessionHistorySession = { id: target.id, title: target.title, ...(target.updatedAt ? { updatedAt: target.updatedAt } : {}) };
     if (!cursor) {
       const messageIds = [...new Set(changes.map(change => change.sourceId))];
       const selectedIds = new Set(messageIds.slice(-limit));
@@ -243,10 +293,33 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
       complete: missingReasons.length === 0 && pending.length <= page.length, missingReasons, readAt: new Date().toISOString() };
   }
 
-  private async discover(): Promise<{ sessions: Array<SessionHistorySession & { project: string }>; revision: string; missingReasons: string[] }> {
+  private async exactSession(sessions: Array<SessionHistorySession & { project: string }>, sessionId: string,
+    active?: ClaudeActiveSession, ambiguousIds?: ReadonlySet<string>): Promise<SessionHistorySession & { project: string }> {
+    const matches = sessions.filter(session => session.id === sessionId);
+    if (ambiguousIds?.has(sessionId) || matches.length > 1) throw new Error("Claude 会话在多个白名单项目中重复，拒绝猜测项目");
+    if (active && active.sessionId !== sessionId) throw new Error("Claude 活动会话 ID 不匹配");
+    const project = active ? await this.activeProject(active) : undefined;
+    if (matches.length === 1) {
+      if (project && project !== matches[0].project) throw new Error("Claude 活动会话项目与历史项目不一致");
+      return matches[0];
+    }
+    // 新开的交互终端在首条用户消息前可能还没有 SDK 目录记录，调用方须先核验活动进程。
+    if (!active || !project) throw new Error("Claude 会话不存在于当前项目白名单");
+    return { id: sessionId, title: active.title, project };
+  }
+
+  private async activeProject(active: ClaudeActiveSession): Promise<string> {
+    if (!isAbsolute(active.cwd) || /[\u0000-\u001f\u007f]/.test(active.cwd)) throw new Error("Claude 活动会话项目路径无效");
+    const project = await realpath(active.cwd);
+    if (!this.projects.includes(project)) throw new Error("Claude 活动会话项目不在白名单中");
+    return project;
+  }
+
+  private async discover(): Promise<{ sessions: Array<SessionHistorySession & { project: string }>; revision: string; missingReasons: string[]; ambiguousIds: Set<string> }> {
     const sdk = await this.loadSdk();
     const sessions: Array<SessionHistorySession & { project: string }> = [];
     const sessionProjects = new Map<string, string>();
+    const ambiguousIds = new Set<string>();
     const missingReasons: string[] = [];
     for (const project of this.projects) {
       let entries: ClaudeSdkSession[];
@@ -256,7 +329,6 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
       if (entries.length >= MAX_SESSIONS) missingReasons.push(`项目 ${project} 的会话目录达到 ${MAX_SESSIONS} 条扫描上限`);
       for (const item of entries) {
         if (!item || typeof item.sessionId !== "string" || !item.sessionId.trim() || typeof item.summary !== "string"
-          || typeof item.lastModified !== "number" || !Number.isFinite(item.lastModified)
           || item.cwd !== undefined && typeof item.cwd !== "string") {
           missingReasons.push(`项目 ${project} 返回了无法验证的会话条目`);
           continue;
@@ -267,15 +339,18 @@ export class ClaudeSessionReader implements SessionHistoryProvider {
           if (cwd !== project) { missingReasons.push(`会话 ${item.sessionId} 的项目路径与白名单不一致`); continue; }
         }
         if (sessionProjects.has(item.sessionId)) {
+          ambiguousIds.add(item.sessionId);
           missingReasons.push(`会话 ${item.sessionId} 同时出现在多个白名单项目中，已跳过`);
           continue;
         }
         sessionProjects.set(item.sessionId, project);
-        sessions.push({ id: item.sessionId, title: item.summary || item.sessionId, updatedAt: new Date(item.lastModified).toISOString(), project });
+        const updatedAt = typeof item.lastModified === "number" ? validTime(item.lastModified) : undefined;
+        if (!updatedAt) missingReasons.push(`会话 ${item.sessionId} 缺少可信更新时间，已排到有时间的会话之后`);
+        sessions.push({ id: item.sessionId, title: item.summary || item.sessionId, ...(updatedAt ? { updatedAt } : {}), project });
       }
     }
-    sessions.sort((a, b) => Date.parse(b.updatedAt ?? "") - Date.parse(a.updatedAt ?? "") || a.id.localeCompare(b.id));
-    const revision = createHash("sha256").update(JSON.stringify([this.scope, missingReasons, sessions.map(({ id, title, updatedAt, project }) => [id, title, updatedAt, project])])).digest("hex");
-    return { sessions, revision, missingReasons: [...new Set(missingReasons)] };
+    const uniqueSessions = sessions.filter(session => !ambiguousIds.has(session.id)).sort(recentOrder);
+    const revision = createHash("sha256").update(JSON.stringify([this.scope, missingReasons, uniqueSessions.map(({ id, title, updatedAt, project }) => [id, title, updatedAt, project])])).digest("hex");
+    return { sessions: uniqueSessions, revision, missingReasons: [...new Set(missingReasons)], ambiguousIds };
   }
 }
