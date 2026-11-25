@@ -1,5 +1,7 @@
 # AUN 通道插件
 
+关联 Claude Code 通道时，新话题首条、既有原生话题及普通话题均可发送图片和普通文件。附件按 AUN FS 引用下载校验，交给该话题绑定的 Claude UUID 对应进程读取，回合结束清理临时文件；纯附件消息也可发送。其它 Agent 原生话题仍保留原有附件限制。
+
 ## Bridge 上级管家绑定
 
 本插件通过 AUN SDK 独立运行，不要求安装或启动 EvolCore、`ec`、`ecmsg`；EvolCore 与 Android App（ACP-APP）仅作只读参考。先在 AUN 身份页连接本工程身份，并把该身份关联到 `manager`；一个 manager 需使用一个明确的管理 AID，且当前 Owner 已确认。绑定只授予调用权限，不创建管家身份，不改变 AUN Owner，也不重新关联桌面身份。

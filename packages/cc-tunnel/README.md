@@ -10,7 +10,7 @@ Windows 新建使用 `wt.exe`（Windows Terminal）的新标签，在 `cmd.exe /
 
 `claudeConfigDir` 留空时沿用后台进程的 `CLAUDE_CONFIG_DIR`，未设置时使用当前用户的 `~/.claude`。显式配置的路径必须与后台环境一致。活动会话必须是配置项目中的 `entrypoint=cli` 交互进程；每次投递前重新验证 PID 创建时间、项目路径、socket、会话 ID 和短期令牌。
 
-普通 AUN 聊天与已绑定原生话题均支持双向文字。插件仅在会话转录出现本次唯一请求标记，且后续助理记录含 `stop_reason=end_turn` 时回传。默认等待 10 分钟，轮询读取转录；超时、进程变化、分支变化或转录不完整时报告失败，不自动重发，也不改用其它模型。工具调用和思考内容不会回传。
+普通 AUN 聊天与已绑定原生话题均支持文字、图片和普通文件。附件先由 AUN 下载并校验，再写入目标 Claude 项目下的受控临时目录；socket 投递、转录读取和进程复核始终使用同一个 Claude 原生 UUID，回合结束清理临时文件。插件仅在会话转录出现本次唯一请求标记，且后续助理记录含 `stop_reason=end_turn` 时回传。默认等待 10 分钟，轮询读取转录；超时、进程变化、分支变化或转录不完整时报告失败，不自动重发，也不改用其它模型。工具调用和思考内容不会回传。
 
 插件另声明 `agent/task/recent`、`agent/task/read`、`agent/session/changes`、`agent/task/switch`、`agent/task/run`、`agent/session/status` 和 `agent/session/exit` 能力。会话历史能力由 AUN 插件提供给 Owner 话题目录和增量镜像；列举会话本身不外发历史正文。
 

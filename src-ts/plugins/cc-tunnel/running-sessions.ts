@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
-import { open, lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { mkdtemp, open, lstat, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { extname, isAbsolute, join, resolve } from "node:path";
 import { connect } from "node:net";
 import { randomUUID } from "node:crypto";
+import type { AgentAttachment } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
 
 const execFileAsync = promisify(execFile);
 const SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -29,7 +31,8 @@ export interface ClaudeProcessPort {
   listActive(): Promise<ClaudeInteractiveSession[]>;
   select(sessionId?: string): Promise<ClaudeInteractiveSession>;
   assertCurrent(expected: ClaudeInteractiveSession): Promise<ClaudeInteractiveSession>;
-  deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal): Promise<void>;
+  deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal, attachments?: readonly AgentAttachment[]): Promise<void>;
+  cleanup?(session: ClaudeInteractiveSession, requestId: string): Promise<void>;
   close?(expected: ClaudeInteractiveSession, force: boolean, signal?: AbortSignal): Promise<void>;
 }
 
@@ -45,6 +48,7 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
   private readonly configRoot: string;
   private readonly sessionsPath: string;
   private readonly projects: Set<string>;
+  private readonly attachmentDirectories = new Map<string, string>();
 
   constructor(configRoot = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), projects: readonly string[], private readonly runtime: ClaudeRunningSessionRuntime = {}) {
     this.configRoot = resolve(configRoot);
@@ -121,18 +125,21 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
     }
   }
 
-  async deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal): Promise<void> {
+  async deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal, attachments: readonly AgentAttachment[] = []): Promise<void> {
     if (!SESSION_ID.test(requestId)) throw new Error("Claude 请求关联标识无效");
     if (!text.trim() || text.length > 20_000) throw new Error("Claude 输入必须为 1 至 20,000 个字符的非空文本");
     if (!AID.test(callerAid)) throw new Error("AUN 调用者 AID 无效");
+    validateAttachments(attachments);
     signal?.throwIfAborted();
     const current = await this.assertCurrent(session);
     const token = await this.readPeerToken(current);
+    const paths = await this.materializeAttachments(current, requestId, attachments, signal);
+    const attachmentText = paths.length ? ["附件已保存到当前 Claude 项目，请使用文件工具读取：", ...paths.map((path, index) => `附件 ${index + 1} ${JSON.stringify(attachments[index].filename)}（${attachments[index].contentType}）：${JSON.stringify(path)}`)].join("\n") : "";
     const marker = `<!-- cc-tunnel-request:${requestId} -->`;
     const wrapped = [
       `<aun-message from="${callerAid}">`, marker,
       "本消息由 cc-tunnel 转入。请在当前 Claude 会话直接回答，通道会自动回传本回合回复，无需调用消息发送工具。",
-      text, "</aun-message>",
+      [text, attachmentText].filter(Boolean).join("\n\n"), "</aun-message>",
     ].join("\n");
     const payload = Buffer.from(`${JSON.stringify({ type: "auth", token })}\n${JSON.stringify({
       type: "user", msg_id: randomUUID(), message: { role: "user", content: wrapped },
@@ -142,6 +149,34 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
     if ((this.runtime.platform ?? process.platform) === "win32") await (this.runtime.writePipe ?? writeToPipe)(current.socket, payload, signal);
     else await (this.runtime.writeUnixSocket ?? writeToUnixSocket)(current.socket, payload, signal);
     signal?.throwIfAborted();
+  }
+
+  async cleanup(_session: ClaudeInteractiveSession, requestId: string): Promise<void> {
+    const directory = this.attachmentDirectories.get(requestId);
+    if (!directory) return;
+    await rm(directory, { recursive: true, force: true });
+    this.attachmentDirectories.delete(requestId);
+  }
+
+  private async materializeAttachments(session: ClaudeInteractiveSession, requestId: string, items: readonly AgentAttachment[], signal?: AbortSignal): Promise<string[]> {
+    if (!items.length) return [];
+    const directory = await mkdtemp(join(session.cwd, ".agent-bridge-attachments-"));
+    this.attachmentDirectories.set(requestId, directory);
+    const paths: string[] = [];
+    try {
+      for (const item of items) {
+        signal?.throwIfAborted();
+        const extension = extname(attachmentFilename(item.filename));
+        const path = join(directory, `${paths.length}${/^\.[a-z0-9]{1,12}$/i.test(extension) ? extension : ""}`);
+        const handle = await open(path, "wx", 0o600);
+        try { await handle.writeFile(item.data, { signal }); } finally { await handle.close(); }
+        paths.push(path);
+      }
+      return paths;
+    } catch (error) {
+      await this.cleanup(session, requestId).catch(() => undefined);
+      throw error;
+    }
   }
 
   private async readSession(path: string): Promise<ClaudeInteractiveSession | undefined> {

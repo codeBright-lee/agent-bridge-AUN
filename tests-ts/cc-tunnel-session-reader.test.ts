@@ -205,6 +205,7 @@ test("AUN 普通聊天将请求投递到唯一 Claude 交互进程并只返回�
     },
   };
   const plugin = new CcTunnelPlugin(async () => sdk, () => port);
+  assert.equal(plugin.attachmentInput, true, "宿主必须允许将附件传入 Claude 插件");
   const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = configDir;
   try {
@@ -232,11 +233,16 @@ test("Claude 原生话题 switch/run 调用共享 AUN Peer 白名单与原进程
   let rows: unknown[] = [];
   const sdk = { async listSessions() { return [{ sessionId, summary: "原生话题", lastModified: Date.now(), cwd: project }]; }, async getSessionMessages() { return rows; } };
   const active: ClaudeInteractiveSession = { pid: 102, sessionId, cwd: project, status: "idle", entrypoint: "cli", kind: "interactive", socket: "socket", procStart: "start-2", version: "2.1.319" };
+  const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const file = Buffer.from("附件正文");
+  let cleaned = 0;
   const port: ClaudeProcessPort = {
     async listActive() { return [active]; },
     async select(id) { if (id !== sessionId) throw new Error("会话不匹配"); return active; },
     async assertCurrent() { return active; },
-    async deliver(target, requestId, text, callerAid) {
+    async deliver(target, requestId, text, callerAid, _signal, attachments) {
+      assert.deepEqual(attachments, [{ kind: "image", filename: "图片.png", contentType: "image/png", data: new Uint8Array(image) }, { kind: "file", filename: "附件.txt", contentType: "text/plain", data: new Uint8Array(file) }]);
+      assert.equal(target.sessionId, sessionId, "附件与消息必须投递到同一个 Claude UUID");
       rows = [
         { type: "user", uuid: "u-" + requestId, message: { content: "<!-- cc-tunnel-request:" + requestId + " -->\n" + text } },
         { type: "assistant", uuid: "a-" + requestId, message: { content: [{ type: "text", text: "原生话题回复" }], stop_reason: "end_turn" } },
@@ -245,7 +251,9 @@ test("Claude 原生话题 switch/run 调用共享 AUN Peer 白名单与原进程
       assert.equal(target.sessionId, sessionId);
     },
   };
+  port.cleanup = async (target) => { assert.equal(target.sessionId, sessionId); cleaned++; };
   const plugin = new CcTunnelPlugin(async () => sdk, () => port);
+  assert.equal(plugin.attachmentInput, true, "宿主必须允许将附件传入 Claude 插件");
   const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = configDir;
   try {
@@ -256,7 +264,10 @@ test("Claude 原生话题 switch/run 调用共享 AUN Peer 白名单与原进程
     const switchInvocation = { providerAid: "tunnel.agentid.cn", callerAid: "devproj.agentid.cn", path: "agent/task/switch", signal };
     const runInvocation = { ...switchInvocation, path: "agent/task/run" };
     assert.deepEqual(await switchAbility.handler({ sessionId }, switchInvocation), { sessionId, title: "Claude Code 交互会话" });
-    assert.deepEqual(await runAbility.handler({ task: "原生话题输入" }, runInvocation), { sessionId, text: "原生话题回复" });
+    assert.deepEqual(await runAbility.handler({ task: "原生话题输入", attachments: [{
+      kind: "image", filename: "图片.png", contentType: "image/png", data: image.toString("base64"),
+    }, { kind: "file", filename: "附件.txt", contentType: "text/plain", data: file.toString("base64") }] }, runInvocation), { sessionId, text: "原生话题回复" });
+    assert.equal(cleaned, 1, "读取完整回合后清理本轮附件");
   } finally {
     await plugin.deactivate("stop");
     if (priorConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;

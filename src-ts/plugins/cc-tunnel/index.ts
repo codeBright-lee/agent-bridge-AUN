@@ -1,5 +1,7 @@
 import type { AgentRequest, AgentResponse } from "../../agent";
 import { abortable } from "../../agent";
+import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES, validateAttachments } from "../../attachments";
+import type { AgentAttachment } from "../../agent";
 import type { Plugin, PluginAbility, PluginContext, PluginHealth } from "../../plugin";
 import type { PluginManifest } from "../../plugin-manifest";
 import type { SessionHistoryProvider } from "../../session-history";
@@ -11,13 +13,14 @@ import { ClaudeSessionReader, type ClaudeSdkLoader } from "./session-reader";
 import { ClaudeNewSessionStore, launchClaudeTerminal, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "./new-sessions";
 
 export const manifest: PluginManifest = {
-  id: "cc-tunnel", version: "1.0.4-test.20261125.1", displayName: "Claude Code 通道", type: "agent",
+  id: "cc-tunnel", version: "1.0.4-test.20261125.2", displayName: "Claude Code 通道", type: "agent",
   entry: "dist/src-ts/plugins/cc-tunnel/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
 
 const sessionIdSchema = { type: "string", minLength: 1, maxLength: 512 };
 const taskSchema = { type: "string", minLength: 1, maxLength: 20_000 };
+const attachmentSchema = { type: "object", required: ["kind", "filename", "contentType", "data"], properties: { kind: { type: "string", enum: ["image", "file"] }, filename: { type: "string", minLength: 1, maxLength: 256 }, contentType: { type: "string", minLength: 3, maxLength: 256 }, data: { type: "string", minLength: 4, maxLength: 45_000_000 } }, additionalProperties: false };
 const pageFields = { scope: { type: "string" }, complete: { type: "boolean" }, missingReasons: { type: "array", items: { type: "string" } }, readAt: { type: "string" }, nextCursor: { type: "string", maxLength: 4096 } };
 const changeSchema = { type: "object", required: ["sourceId", "blockIndex", "role", "text"], properties: { sourceId: { type: "string", minLength: 1, maxLength: 512 }, blockIndex: { type: "integer", minimum: 0 }, role: { type: "string", enum: ["user", "assistant"] }, text: { type: "string", minLength: 1, maxLength: 60_000 }, time: { type: "string" } }, additionalProperties: false };
 const aidPattern = /^[a-z0-9][a-z0-9-]{2,63}(?:\.[a-z0-9-]+)+$/i;
@@ -36,8 +39,25 @@ function positive(value: unknown, fallback: number, max: number): number {
   return Number(value);
 }
 
+function decodeAttachments(value: unknown): AgentAttachment[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS) throw new Error("Claude 附件参数无效");
+  let total = 0;
+  const items = value.map(item => {
+    if (!record(item) || typeof item.kind !== "string" || typeof item.filename !== "string" || typeof item.contentType !== "string" || typeof item.data !== "string"
+      || item.filename.length > 256 || item.contentType.length > 256 || !item.data.length || item.data.length > 4 * Math.ceil(MAX_ATTACHMENT_BYTES / 3)
+      || item.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.data)) throw new Error("Claude 附件参数无效");
+    total += item.data.length / 4 * 3 - (item.data.endsWith("==") ? 2 : item.data.endsWith("=") ? 1 : 0);
+    if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error("单条消息附件总大小不能超过 64 MiB");
+    return { kind: item.kind as "image" | "file", filename: item.filename, contentType: item.contentType, data: new Uint8Array(Buffer.from(item.data, "base64")) };
+  });
+  validateAttachments(items);
+  return items;
+}
+
 export class CcTunnelPlugin implements Plugin {
   readonly manifest = manifest;
+  readonly attachmentInput = true;
   readonly abilities: readonly PluginAbility[] = [
     {
       definition: { path: "agent/task/recent", name: "最近 Claude 会话", summary: "只读列出明确配置的 Claude 项目中的用户会话，不启动或切换会话。", contract_revision: "1", params_schema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false }, result_schema: { type: "object", required: ["sessions", "scope", "complete", "missingReasons", "readAt"], properties: { sessions: { type: "array", maxItems: 50, items: { type: "object", required: ["id", "title"], properties: { id: sessionIdSchema, title: { type: "string", maxLength: 4096 }, updatedAt: { type: "string" }, cwd: { type: "string", minLength: 1, maxLength: 4096 } }, additionalProperties: false } }, ...pageFields }, additionalProperties: false }, effects: ["state.read", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
@@ -104,16 +124,17 @@ export class CcTunnelPlugin implements Plugin {
       },
     },
     {
-      definition: { path: "agent/task/run", name: "向 Claude 交互会话发送消息", summary: "将 AUN 消息投递到已选择的原 Claude Code CMD 进程，并只返回该进程结束回合后写入转录的文字。", contract_revision: "1", params_schema: { type: "object", required: ["task"], properties: { task: taskSchema }, additionalProperties: false }, result_schema: { type: "object", required: ["sessionId", "text"], properties: { sessionId: sessionIdSchema, text: { type: "string", minLength: 1, maxLength: 60_000 } }, additionalProperties: false }, effects: ["state.write", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
+      definition: { path: "agent/task/run", name: "向 Claude 交互会话发送消息", summary: "将 AUN 消息和已校验附件投递到已选择的原 Claude Code CMD 进程，并只返回该进程结束回合后写入转录的文字。", contract_revision: "2", params_schema: { type: "object", required: ["task"], properties: { task: taskSchema, attachments: { type: "array", maxItems: 8, items: attachmentSchema } }, additionalProperties: false }, result_schema: { type: "object", required: ["sessionId", "text"], properties: { sessionId: sessionIdSchema, text: { type: "string", minLength: 1, maxLength: 60_000 } }, additionalProperties: false }, effects: ["state.write", "data.egress"], auth_required: true, require_confirm: true, idempotency: "keyed", allowed_modes: ["explicit"], aggregation: "none", dedupe_retention_seconds: 3600 },
       handler: async (value, context) => {
-        const args = input(value, ["task"]);
+        const args = input(value, ["task", "attachments"]);
         if (typeof args.task !== "string" || !args.task.trim() || args.task.length > 20_000) throw new Error("Claude 输入必须为 1 至 20,000 个字符的非空文本");
+        const attachments = decodeAttachments(args.attachments);
         this.assertAllowedPeer(context.callerAid);
         const key = this.selectionKey(context.providerAid, context.callerAid!);
         const session = this.selectedSessions.get(key);
         this.selectedSessions.delete(key);
         if (!session) throw new Error("尚未为当前 AUN 对端选择 Claude 交互会话");
-        const result = await this.runTurn(session, args.task, context.callerAid!, context.signal);
+        const result = await this.runTurn(session, args.task, context.callerAid!, context.signal, undefined, attachments);
         return { sessionId: session.sessionId, text: result.text };
       },
     },
@@ -215,6 +236,7 @@ export class CcTunnelPlugin implements Plugin {
     const header = request.task.match(peerHeader);
     if (!header || !aidPattern.test(header[1])) throw new Error("AUN 调用者身份缺失，拒绝向 Claude 会话投递");
     this.assertAllowedPeer(header[1]);
+    validateAttachments(request.attachments);
     const body = request.task.slice(header[0].length);
     const route = parseClaudeTopicRoute(body, header[1], this.requireReader().scope);
     const text = route?.text ?? body;
@@ -228,10 +250,10 @@ export class CcTunnelPlugin implements Plugin {
       : await this.requireProcessPort().select(request.newSession || !sessionIdPattern.test(request.sessionId ?? "") ? undefined : request.sessionId);
     if (newTopic && !request.newSession && request.sessionId && request.sessionId !== session.sessionId) throw new Error("AUN 话题与已创建的 Claude 终端不匹配，未投递本次消息");
     signal.throwIfAborted();
-    const response = await this.runTurn(session, text, header[1], request.signal, request.timeoutMs);
+    const response = await this.runTurn(session, text, header[1], request.signal, request.timeoutMs, request.attachments);
     return { ...response, sessionId: session.sessionId };
   }
-  private async runTurn(session: Awaited<ReturnType<ClaudeProcessPort["select"]>>, text: string, callerAid: string, requestSignal?: AbortSignal, timeoutMs = this.replyTimeoutMs): Promise<AgentResponse> {
+  private async runTurn(session: Awaited<ReturnType<ClaudeProcessPort["select"]>>, text: string, callerAid: string, requestSignal?: AbortSignal, timeoutMs = this.replyTimeoutMs, attachments: readonly AgentAttachment[] = []): Promise<AgentResponse> {
     const reader = this.requireReader();
     const port = this.requireProcessPort();
     const timeout = positive(timeoutMs, this.replyTimeoutMs, 60 * 60_000);
@@ -249,22 +271,26 @@ export class CcTunnelPlugin implements Plugin {
       if (this.exiting.has(session.sessionId)) throw new Error("当前 Claude 会话正在退出");
       const target = await port.assertCurrent(session);
       const requestId = randomUUID();
-      await port.deliver(target, requestId, text, callerAid, signal);
-      let anchor: string | undefined;
-      while (true) {
-        signal?.throwIfAborted();
-        await port.assertCurrent(target);
-        const result = await reader.readRequestReply(target.sessionId, requestId, target.cwd);
-        signal.throwIfAborted();
-        if (result.status === "invalid") throw new Error(result.reason);
-        if (anchor && anchor !== result.anchor) throw new Error("Claude 会话请求锚点已变化或消失，本次回复停止回传");
-        anchor = result.anchor;
-        if (result.status === "complete") {
+      try {
+        await port.deliver(target, requestId, text, callerAid, signal, attachments);
+        let anchor: string | undefined;
+        while (true) {
+          signal?.throwIfAborted();
           await port.assertCurrent(target);
+          const result = await reader.readRequestReply(target.sessionId, requestId, target.cwd);
           signal.throwIfAborted();
-          return { text: result.text };
+          if (result.status === "invalid") throw new Error(result.reason);
+          if (anchor && anchor !== result.anchor) throw new Error("Claude 会话请求锚点已变化或消失，本次回复停止回传");
+          anchor = result.anchor;
+          if (result.status === "complete") {
+            await port.assertCurrent(target);
+            signal.throwIfAborted();
+            return { text: result.text };
+          }
+          await wait(this.pollIntervalMs, signal);
         }
-        await wait(this.pollIntervalMs, signal);
+      } finally {
+        await port.cleanup?.(target, requestId);
       }
     });
     this.queues.set(session.sessionId, current);

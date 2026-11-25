@@ -1,7 +1,7 @@
 import type { PluginAbilityDefinition, PluginContext } from "../../plugin";
 import type { SessionHistoryTurn } from "../../session-history";
 import { AID_PATTERN } from "../../aid-pattern";
-import { abortable, type AgentRequest } from "../../agent";
+import { abortable, type AgentRequest, type AgentAttachment } from "../../agent";
 import { parseAunAttachment } from "./attachments";
 import { isNativeCwd, type ThreadNativePage } from "./thread-types";
 
@@ -51,6 +51,11 @@ const validText = (value: unknown, max: number) => typeof value === "string" && 
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 
+function encodeAttachments(items: readonly AgentAttachment[]): { attachments?: Array<Record<string, string>> } {
+  if (!items.length) return {};
+  return { attachments: items.map(item => ({ kind: item.kind, filename: item.filename, contentType: item.contentType, data: Buffer.from(item.data).toString("base64") })) };
+}
+
 export class AunNativeTopics {
   private readonly queues = new Map<string, Promise<void>>();
 
@@ -64,7 +69,7 @@ export class AunNativeTopics {
     return { create: abilities.has("agent/task/new"), recent: abilities.has("agent/task/recent"), read: abilities.has("agent/task/read"), changes: abilities.has("agent/session/changes"), switch: abilities.has("agent/task/switch"), run: abilities.has("agent/task/run") };
   }
 
-  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"]): Promise<NativeTaskResult> {
+  async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = []): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
     return this.serial(snapshot, signal, async () => {
@@ -75,7 +80,7 @@ export class AunNativeTopics {
       if (!record(selected) || !validText(selected.sessionId, 512) || /[\u0000-\u001f\u007f]/.test(String(selected.sessionId))) throw new Error("桌面 Agent 新建任务未返回有效会话句柄");
       this.selection(selected, String(selected.sessionId));
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       const temporary = /^(?:[a-z0-9-]+-)?pending:/.test(String(selected.sessionId));
       const sessionId = temporary && record(result) ? result.sessionId : selected.sessionId;
@@ -118,7 +123,7 @@ export class AunNativeTopics {
     });
   }
 
-  async run(ctx: NativeTopicsContext, sessionId: string, text: string, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void, onMessage?: AgentRequest["onMessage"]): Promise<NativeTaskResult> {
+  async run(ctx: NativeTopicsContext, sessionId: string, text: string, signal: AbortSignal, guard?: NativeTopicsGuard, startGuard?: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = []): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
@@ -129,7 +134,7 @@ export class AunNativeTopics {
       const selected = await this.invoke(ctx, snapshot, signal, "agent/task/switch", { sessionId }, abilities, undefined, undefined, startGuard);
       this.selection(selected, sessionId);
       await this.guarded(ctx, snapshot, signal, guard);
-      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text }, abilities, undefined, undefined, startGuard, onMessage);
+      const result = await this.invoke(ctx, snapshot, signal, "agent/task/run", { task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
       await this.guarded(ctx, snapshot, signal, guard);
       return this.taskResult(result, sessionId);
     });

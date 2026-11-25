@@ -60,15 +60,45 @@ async function request(payload) {
     return raw.payload.data;
   } finally { waiting.cancel(); }
 }
-async function chat(topic, text, predicate = () => true) {
+async function chat(topic, text, predicate = () => true, attachments = []) {
   const start = received.length;
   const waiting = waitFor(raw => received.indexOf(raw) >= start && raw.payload?.type === "text" && raw.payload.thread_id === topic.threadId && predicate(raw.payload.text || ""), `${topic.label}话题回复`);
   try {
-    await send({ type: "text", text, thread_id: topic.threadId, topicName: `Claude 隔离验收${topic.label}`, topicStatus: "active" });
+    await send({ type: attachments.length ? "file" : "text", text, ...(attachments.length ? { attachments } : {}), thread_id: topic.threadId, topicName: `Claude 隔离验收${topic.label}`, topicStatus: "active" });
     const raw = await waiting.promise;
     assert.equal(raw.from, self); assert.equal(raw.to, owner); assert.equal(raw.encrypted, true);
     return { text: raw.payload.text, start };
   } finally { waiting.cancel(); }
+}
+async function uploadInput(topic, color, nonce) {
+  const { uploadAunAttachments } = require(join(aunRoot, "dist/src-ts/plugins/aun/attachments.js"));
+  const images = {"红色": "iVBORw0KGgoAAAANSUhEUgAAAKAAAAB4CAIAAAD6wG44AAABc0lEQVR4nO3OAQkAMBDEsPNv+qeiFEYhArLb8jF/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVAPHpK5V6xv4Z0AAAAASUVORK5CYII=", "蓝色": "iVBORw0KGgoAAAANSUhEUgAAAKAAAAB4CAIAAAD6wG44AAABc0lEQVR4nO3OAQkAMBDEsPNv+qeiFEYhArLt8jV/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QVD+ICh/EJQ/CMofBOUPgvIHQfmDoPxBUP4gKH8QlD8Iyh8E5Q+C8gdB+YOg/EFQ/iAofxCUPwjKHwTlD4LyB0H5g6D8QUAPq8i5V3KzndQAAAAASUVORK5CYII="};
+  return uploadAunAttachments(ownerClient, owner, self, [
+    { kind: "image", filename: `测试图-${topic.label}.png`, contentType: "image/png", data: Buffer.from(images[color], "base64") },
+    { kind: "file", filename: `测试正文-${topic.label}.txt`, contentType: "text/plain", data: Buffer.from(nonce) },
+  ]);
+}
+async function verifyInput(topic, nonce, color) {
+  const expected = report.native.find(item => item.sessionId === topic.nativeId);
+  assert.deepEqual(identity(await port.select(topic.nativeId)), { pid: expected.pid, sessionId: expected.sessionId, procStart: expected.procStart, cwd: expected.cwd });
+  const { readFile, readdir } = fs;
+  let rows;
+  for (const project of await readdir(join(backend.sessionHistory.configRoot, "projects"))) {
+    try { rows = (await readFile(join(backend.sessionHistory.configRoot, "projects", project, `${topic.nativeId}.jsonl`), "utf8")).trim().split("\n").map(line => JSON.parse(line)); break; }
+    catch (error) { if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error; }
+  }
+  assert.ok(rows, "缺少本轮原生转录");
+  const user = rows.filter(row => row.type === "user" && typeof row.message?.content === "string" && row.message.content.includes("附件已保存到当前 Claude 项目")).at(-1);
+  assert.ok(user, "原生进程未收到附件路径");
+  const paths = [...user.message.content.matchAll(/附件 \d+ .*?：(".*?")/gu)].map(match => JSON.parse(match[1]));
+  assert.equal(paths.length, 2);
+  const reads = rows.flatMap(row => Array.isArray(row.message?.content) ? row.message.content : []).filter(item => item.type === "tool_use" && item.name === "Read").map(item => item.input?.file_path);
+  for (const path of paths) {
+    assert.ok(reads.some(read => typeof read === "string" && resolve(read) === resolve(path)), "Claude 没有通过 Read 读取附件");
+    assert.equal(await fs.access(path).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; }), false, "完整回合后附件文件未清理");
+  }
+  report.checks.push(`${topic.label}话题在原 UUID/PID 用 Read 读取${color}图片和随机正文，并清理临时文件`);
+  report.attachments ??= []; report.attachments.push({ threadId: topic.threadId, sessionId: topic.nativeId, nonceHash: hash(nonce), color, filesRead: paths.length, cleaned: true });
 }
 async function invoke(path, params, invocation = {}) {
   assert.equal(invocation.providerAid ?? self, self, "能力 Provider 不符");
@@ -121,7 +151,7 @@ async function activateAun() {
     assert.equal(message.peerId, owner); assert.equal(message.agentPlugin, "cc-tunnel");
     ingressCount++;
     const reply = await sessions.run(message, "cc-tunnel", async (sessionId, newSession) => {
-      const result = await backend.handle({ task: message.text, sessionId, newSession, signal: message.signal, timeoutMs: 120000 });
+      const result = await backend.handle({ task: message.text, sessionId, newSession, signal: message.signal, attachments: message.attachments, timeoutMs: 120000 });
       assert.match(result.sessionId || "", /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i, "没有返回真实 Claude UUID");
       return result;
     }, undefined, message.signal);
@@ -209,8 +239,8 @@ async function main() {
     await activateBackend(); original = await port.listActive();
     report.originalProcesses = original.map(identity);
     report.versions = { cc: backend.manifest.version, aun: JSON.parse(await fs.readFile(join(aunRoot, "plugin.json"), "utf8")).version };
-    assert.equal(report.versions.cc, "1.0.4-test.20261125.1", "候选 Claude 版本不符");
-    assert.equal(report.versions.aun, "1.0.79-test.20261125.3", "候选 AUN 版本不符");
+    assert.equal(report.versions.cc, "1.0.4-test.20261125.2", "候选 Claude 版本不符");
+    assert.equal(report.versions.aun, "1.0.79-test.20261125.5", "候选 AUN 版本不符");
     report.entries = { cc: hash(await fs.readFile(join(ccRoot, "dist/src-ts/plugins/cc-tunnel/index.js"))), aun: hash(await fs.readFile(join(aunRoot, "dist/src-ts/plugins/aun/index.js"))) };
     stage = "连接真实 AUN Owner";
     const { loadAunSdkPackage } = require(join(aunRoot, "dist/src-ts/plugins/aun/sdk-loader.js"));
@@ -243,7 +273,9 @@ async function main() {
     await activateAun();
     for (const topic of topics) {
       stage = `创建${topic.label}话题及独立终端`;
-      const response = await chat(topic, `这是隔离纯文本测试。不要调用任何工具、不读写文件、不访问网络。请记住本会话口令 ${topic.marker}，现在只回复该口令。`);
+      const attachments = topic === topics[0] ? await uploadInput(topic, "红色", topic.marker) : [];
+      const response = await chat(topic, attachments.length ? "请用 Read 工具实际读取两个附件，记住文本文件中的口令，并回复口令和图片的主体颜色。此轮允许读取这些附件。" : `这是隔离纯文本测试。不要调用任何工具、不读写文件、不访问网络。请记住本会话口令 ${topic.marker}，现在只回复该口令。`, () => true, attachments);
+      if (attachments.length) assert.match(response.text, /红|red/i, "没有识别附件图片颜色");
       assert.ok(response.text.includes(topic.marker), "首轮没有返回测试口令"); topic.lastReply = response.text;
       const entries = await ledger(); assert.equal(entries.length, topics.indexOf(topic) + 1);
       const assigned = entries.find(entry => !topics.some(other => other.nativeId === entry.sessionId));
@@ -252,6 +284,7 @@ async function main() {
       topic.nativeId = current.sessionId; topic.pid = current.pid;
       assert.ok(!original.some(item => item.pid === current.pid || item.sessionId === current.sessionId), "新话题复用了原有进程");
       report.native.push({ label: topic.label, threadId: topic.threadId, ...identity(current) });
+      if (attachments.length) await verifyInput(topic, topic.marker, "红色");
       await assertOriginals();
     }
     assert.notEqual(topics[0].nativeId, topics[1].nativeId); assert.notEqual(topics[0].pid, topics[1].pid);
@@ -286,6 +319,12 @@ async function main() {
     await plugin.deactivate("reload"); await backend.deactivate("reload"); routes.clear();
     await activateBackend(); await activateAun(); await recall(topics[0], topics[1]); await directory();
     report.checks.push("重载两个候选插件后甲话题仍用原 UUID/PID 续聊");
+    stage = "原生投影话题附件续聊";
+    const nonce = `FILE_${randomUUID().replaceAll("-", "")}`;
+    const attachmentReply = await chat(topics[1], "本轮允许读取附件。请用 Read 工具实际读取两个附件，只回复文本附件的原文和图片的主体颜色。", () => true, await uploadInput(topics[1], "蓝色", nonce));
+    assert.ok(attachmentReply.text.includes(nonce), "Claude 没有读取普通文件正文");
+    assert.match(attachmentReply.text, /蓝|blue/i, "Claude 没有识别图片主体颜色");
+    await verifyInput(topics[1], nonce, "蓝色");
     stage = "精确退出本轮两个终端";
     for (const topic of topics) {
       const count = ingressCount, result = await chat(topic, "/exit");

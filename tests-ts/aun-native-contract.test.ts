@@ -11,6 +11,7 @@ import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
+const testImage = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const abilityPaths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run", "agent/session/status", "agent/session/exit", "agent/session/goal", "agent/session/events"];
 const definitions = abilityPaths.map(path => ({ path, name: path, summary: "测试桌面任务能力。",
   params_schema: { type: "object" }, result_schema: { type: "object" }, effects: ["state.read"],
@@ -34,6 +35,7 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
   const ingressCalls: string[] = [];
+  const ingressAttachments: Array<unknown> = [];
   const warnings: string[] = [];
   let receive!: (raw: unknown) => Promise<void>;
   let bindingTime = "binding-v1";
@@ -51,6 +53,10 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
       ownership: { status: "consensus", sub_aid: self, owner_aid: owner, cached: false } } }; }
     close() {}
   }, AUNClient: class {
+    storage = {
+      async stat(path: string) { return { type: "file", path, size: testImage.byteLength, content_type: "image/png" }; },
+      async readBytes() { return testImage; },
+    };
     async checkOwnershipConsensus() { return { status: "consensus", sub_aid: self, owner_aid: owner, cached: false }; }
     on(event: string, callback: (raw: unknown) => void | Promise<void>) {
       if (event === "message.received") receive = raw => receiveAunMessage(plugin, callback, raw);
@@ -67,6 +73,7 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
   } } as unknown as AunSdk;
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {
     ingressCalls.push(message.text);
+    ingressAttachments.push(message.attachments);
     await message.reply(`普通回复：${message.text}`);
   } } });
   const activate = () => plugin.activate({ dataDir: root, config: {
@@ -132,7 +139,7 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
     return sent.filter(item => item.payload?.id === id).at(-1)?.payload;
   };
   return {
-    root, sent, abilityCalls, ingressCalls, warnings, plugin, raw, request,
+    root, sent, abilityCalls, ingressCalls, ingressAttachments, warnings, plugin, raw, request,
     token: async () => (await request({ type: "menu.token.request" })).data.menu_token as string,
     options: (token: string) => request({ type: "menu.options", name: "topic", menu_token: token, args: { metadataOnly: true } }),
     query: (token: string, target: string) => request({ type: "menu.query", name: "topic", menu_token: token, args: { target } }),
@@ -286,7 +293,7 @@ test("Codex 明文新话题在执行期间失去 Owner 身份时不回传结果"
   } finally { await f.close(); }
 });
 
-test("非 Owner 不能读取原生目录，原生话题附件在桌面任务前明确拒绝", async () => {
+test("非 Owner 不能读取原生目录，其他 Agent 的原生话题仍明确拒绝附件", async () => {
   const f = await fixture();
   try {
     const token = await f.token();
@@ -303,6 +310,41 @@ test("非 Owner 不能读取原生目录，原生话题附件在桌面任务前�
     }] });
     assert.equal(f.abilityCalls.some(call => call.path.endsWith("/run")), false);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("不支持") && item.payload.thread_id === topic));
+  } finally { await f.close(); }
+});
+
+test("Claude 原生话题附件按绑定 UUID 续聊并传入图片字节", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "image", text: "请看这张图", thread_id: topic, attachments: [{
+      owner_aid: owner, object_key: "sample.png", filename: "样图.png", content_type: "image/png", size_bytes: testImage.byteLength,
+    }] });
+    const switched = f.abilityCalls.find(call => call.path === "agent/task/switch");
+    const run = f.abilityCalls.find(call => call.path === "agent/task/run");
+    assert.deepEqual(switched?.params, { sessionId: "native-a" });
+    assert.deepEqual(run?.params, { task: "请看这张图", attachments: [{
+      kind: "image", filename: "样图.png", contentType: "image/png", data: Buffer.from(testImage).toString("base64"),
+    }] });
+    assert.ok(f.sent.some(item => item.payload?.text === "原生回复：请看这张图" && item.payload.thread_id === topic && item.encrypt));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Claude 新建原生话题首条消息将附件送入新建会话", async () => {
+  const f = await fixture({ pluginId: "cc-tunnel", available: [...abilityPaths, "agent/task/new"] });
+  const topic = "thread-1795651200000-8375-e25b";
+  try {
+    await f.raw({ type: "image", text: "", thread_id: topic, attachments: [{
+      owner_aid: owner, object_key: "sample.png", filename: "新话题.png", content_type: "image/png", size_bytes: testImage.byteLength,
+    }] }, { encrypted: false });
+    assert.deepEqual(f.abilityCalls.map(call => call.path), ["agent/task/new", "agent/task/run"]);
+    assert.equal(f.abilityCalls.at(-1)?.params.task, "请处理这些附件。");
+    assert.deepEqual(f.abilityCalls.at(-1)?.params.attachments, [{
+      kind: "image", filename: "新话题.png", contentType: "image/png", data: Buffer.from(testImage).toString("base64"),
+    }]);
+    assert.ok(f.sent.some(item => item.payload?.thread_id === topic && item.payload?.text === "原生回复：请处理这些附件。" && item.encrypt));
+    assert.deepEqual(f.ingressCalls, []);
   } finally { await f.close(); }
 });
 
@@ -865,7 +907,7 @@ test("cc-tunnel 原生话题可展示历史并把普通输入交给原 Claude �
   } finally { await f.close(); }
 });
 
-test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件", async () => {
+test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 和原始附件", async () => {
   const f = await fixture({ pluginId: "cc-tunnel", available: abilityPaths });
   try {
     const threadId = "thread-1794473502577-6332-0e1d";
@@ -877,9 +919,9 @@ test("cc-tunnel 普通 AUN 话题向 ingress 传递真实 Peer 并拒绝附件",
     assert.deepEqual(calls[0].route.slice(0, 4), [self, owner, threadId, "binding-v1"]);
     assert.match(calls[0].route[4], /^[0-9a-f-]{36}$/);
     assert.ok(f.sent.some(item => item.payload?.thread_id === threadId && item.encrypt === true));
-    await f.raw({ type: "text", text: "带附件", thread_id: threadId, attachments: [{ owner_aid: owner, object_key: "sample.txt", filename: "sample.txt", content_type: "text/plain", size_bytes: 1 }] });
-    assert.equal(f.ingressCalls.length, 2);
-    assert.ok(f.sent.some(item => item.payload?.text?.includes("只接收文字")));
+    await f.raw({ type: "image", text: "带附件", thread_id: threadId, attachments: [{ owner_aid: owner, object_key: "sample.png", filename: "sample.png", content_type: "image/png", size_bytes: testImage.byteLength }] });
+    assert.equal(f.ingressCalls.length, 3);
+    assert.deepEqual((f.ingressAttachments.at(-1) as any[])[0], { kind: "image", filename: "sample.png", contentType: "image/png", data: testImage });
   } finally { await f.close(); }
 });
 

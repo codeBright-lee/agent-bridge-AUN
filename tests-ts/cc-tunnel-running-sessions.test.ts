@@ -361,13 +361,25 @@ test("Unix socket 投递使用本次 Peer AID 和请求标记", async () => {
   try {
     await f.writeSession(7123, sessionId, "start-1");
     const active = await f.bridge.select(sessionId);
-    await f.bridge.deliver(active, requestId, "请检查通道", "devproj.agentid.cn");
+    const image = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const file = Buffer.from("这是附件正文");
+    await f.bridge.deliver(active, requestId, "请检查通道", "devproj.agentid.cn", undefined, [{ kind: "image", filename: "图.png", contentType: "image/png", data: image }, { kind: "file", filename: "正文.txt", contentType: "text/plain", data: file }]);
     const payload = (await received).trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(payload[0], { type: "auth", token });
     assert.equal(payload[1].type, "user");
     assert.equal(payload[1].from, "did:aun:devproj.agentid.cn");
     assert.match(payload[1].message.content, new RegExp(requestId));
     assert.match(payload[1].message.content, /请检查通道/);
+    const match = payload[1].message.content.match(/附件 1 "图.png"（image\/png）：(".*?")/u);
+    assert.ok(match);
+    assert.deepEqual(await readFile(JSON.parse(match[1])), Buffer.from(image));
+    const fileMatch = payload[1].message.content.match(/附件 2 "正文.txt"（text\/plain）：(".*?")/u);
+    assert.ok(fileMatch);
+    assert.deepEqual(await readFile(JSON.parse(fileMatch[1])), file);
+    assert.ok(JSON.parse(match[1]).startsWith(f.project));
+    await f.bridge.cleanup!(active, requestId);
+    await assert.rejects(readFile(JSON.parse(fileMatch[1])), { code: "ENOENT" });
+    await assert.rejects(readFile(JSON.parse(match[1])), { code: "ENOENT" });
     await assert.rejects(f.bridge.deliver(active, requestId, "test", "invalid aid"), /调用者 AID 无效/);
   } finally {
     await close(server);
