@@ -8,7 +8,7 @@ import { createTaskAbility, createTaskAliases } from "../agent-task-ability";
 import { FeishuDesktopClient, FeishuDesktopError } from "./client";
 
 export const feishuDesktopManifest = {
-  id: "feishu-desktop", version: "0.1.1", type: "agent" as const, displayName: "飞书桌面豆包工作",
+  id: "feishu-desktop", version: "0.1.2", type: "agent" as const, displayName: "飞书桌面豆包工作",
   entry: "dist/src-ts/plugins/feishu-desktop/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
