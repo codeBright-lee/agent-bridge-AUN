@@ -29,6 +29,8 @@ export interface HermesGatewayClientOptions {
   timeoutMs?: number;
 }
 
+const GATEWAY_OPERATION_TIMEOUT_MS = 120_000;
+
 function parseJsonLines(output: string): unknown {
   for (const line of output.split(/\r?\n/).reverse()) {
     const text = line.trim();
@@ -75,26 +77,26 @@ class PythonHermesTransport implements HermesTransport {
 
   async createSession(title: string, signal?: AbortSignal): Promise<string> {
     this.requireConnected();
-    const value = await this.run({ op: "create", title }, signal);
+    const value = await this.run({ op: "create", title }, signal, GATEWAY_OPERATION_TIMEOUT_MS);
     if (!value || typeof value.sessionId !== "string" || !value.sessionId) throw new Error("Hermes Gateway 未返回会话 ID");
     return value.sessionId;
   }
 
   async resumeSession(sessionId: string): Promise<void> {
     this.requireConnected();
-    await this.run({ op: "resume", sessionId });
+    await this.run({ op: "resume", sessionId }, undefined, GATEWAY_OPERATION_TIMEOUT_MS);
   }
 
   async listSessions(limit: number, signal?: AbortSignal): Promise<SessionHistoryPage> {
-    return (await this.run({ op: "recent", limit }, signal)).page as unknown as SessionHistoryPage;
+    return (await this.run({ op: "recent", limit }, signal, GATEWAY_OPERATION_TIMEOUT_MS)).page as unknown as SessionHistoryPage;
   }
 
   async readSession(query: SessionHistoryReadQuery, signal?: AbortSignal): Promise<SessionHistoryReadPage> {
-    return (await this.run({ op: "read", ...query }, signal)).page as unknown as SessionHistoryReadPage;
+    return (await this.run({ op: "read", ...query }, signal, GATEWAY_OPERATION_TIMEOUT_MS)).page as unknown as SessionHistoryReadPage;
   }
 
   async selectSession(sessionId: string, signal?: AbortSignal): Promise<{ sessionId: string; title: string }> {
-    const value = await this.run({ op: "select", sessionId }, signal);
+    const value = await this.run({ op: "select", sessionId }, signal, GATEWAY_OPERATION_TIMEOUT_MS);
     if (value.sessionId !== sessionId || typeof value.title !== "string") throw new Error("Hermes 精确会话身份不一致");
     return { sessionId, title: value.title };
   }

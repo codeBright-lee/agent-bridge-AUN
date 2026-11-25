@@ -5,6 +5,27 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QwenCdpClient, inputSelector } from "../src-ts/plugins/qwenwork/cdp-client";
 
+class HangingQwenSocket {
+  readyState = 1;
+  onmessage?: (event: { data: string }) => void;
+  onclose?: () => void;
+  onerror?: () => void;
+  sent: string[] = [];
+  closeCalls = 0;
+  send(raw: string): void { this.sent.push(raw); }
+  close(): void { this.closeCalls++; this.readyState = 3; this.onclose?.(); }
+}
+
+test("千问 CDP 求值超时丢弃旧连接，下一次请求不会复用失效 WebSocket", async () => {
+  const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
+  const socket = new HangingQwenSocket();
+  client.socket = socket;
+  await assert.rejects(client.cdp("Runtime.evaluate", { expression: "true" }), /CDP Runtime.evaluate 超时/);
+  assert.equal(client.socket, undefined);
+  assert.equal(socket.closeCalls, 1);
+  await assert.rejects(client.cdp("Runtime.evaluate", { expression: "true" }), /CDP 尚未连接/);
+});
+
 function nativeTaskPage(modernEditor = false) {
   const client = new QwenCdpClient({ timeoutMs: 10 }) as any;
   let active: string | undefined = "native-chat", sub = "native-sub", sent = false;

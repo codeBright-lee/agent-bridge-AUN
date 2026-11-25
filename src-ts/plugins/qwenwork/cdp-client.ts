@@ -799,10 +799,23 @@ export class QwenCdpClient implements QwenClient {
   }
 
   private async cdp(method: string, params: Record<string, unknown> = {}, timeoutMs = this.options.timeoutMs): Promise<any> {
-    if (!this.socket) throw new Error("CDP 尚未连接");
+    const socket = this.socket;
+    if (!socket) throw new Error("CDP 尚未连接");
     const id = ++this.sequence;
     return new Promise<any>((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} 超时`)); }, timeoutMs);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        const error = new Error(`CDP ${method} 超时`);
+        // Runtime.evaluate 超时后旧 WebSocket 可能仍保持 OPEN，但已不能可靠地
+        // 接收响应。丢弃它，令下一条请求走插件的正常重连流程，避免继续复用失效连接。
+        if (this.socket === socket) {
+          this.socket = undefined;
+          socket.close();
+          for (const pending of this.pending.values()) pending.reject(error);
+          this.pending.clear();
+        }
+        reject(error);
+      }, timeoutMs);
       this.pending.set(id, {
         resolve: (value) => { clearTimeout(timer); resolve(value); },
         reject: (error) => { clearTimeout(timer); reject(error); },
