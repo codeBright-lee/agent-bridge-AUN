@@ -44,9 +44,8 @@ function freshFeishuReplyText(before: FeishuSnapshot, after: FeishuSnapshot, tas
   const prompts = after.nodes.flatMap((node, index) => node.kind === "text" && node.text.trim() === task.trim() && !known.has(node.key) ? [index] : []);
   if (prompts.length !== 1) return undefined;
   const markers = after.nodes.flatMap((node, index) => index > prompts[0] && node.kind === "button" && node.text === "朗读" && !known.has(node.key) ? [index] : []);
-  if (allowBusy && markers.length > 1) return undefined;
-  // “朗读”按钮是完成态的强信号，但部分飞书版本只暴露图标按钮；空标记时
-  // 仍可用“非忙碌 + 连续两次相同正文”确认完成，不能因此丢掉已经生成的回复。
+  if (markers.length > 1 || !allowBusy && markers.length !== 1) return undefined;
+  // 思考或生成可能短暂停顿，只有本轮完成控件才能确认最终回复。
   const end = markers.length === 1 ? markers[0] : after.nodes.length;
   const text: string[] = [];
   for (let index = prompts[0] + 1; index < end; index++) {
@@ -54,6 +53,7 @@ function freshFeishuReplyText(before: FeishuSnapshot, after: FeishuSnapshot, tas
     if (node.kind === "button") continue;
     const value = node.text.trim();
     if (!value) continue;
+    if (!markers.length && value === "正在思考") continue;
     if (/^(?:今天|昨天|\d{4}年|\d{4}-\d{2}-\d{2})\s*\d.*\d:\d{2}$/.test(value)) {
       // 消息尾部的时间戳不是回复正文；正文已经出现时它同时标记了本轮消息段结束。
       if (text.length) break;

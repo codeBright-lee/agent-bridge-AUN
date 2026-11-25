@@ -59,7 +59,7 @@ test("飞书桌面只接受本轮新消息后的稳定完整回复", () => {
   assert.equal(freshFeishuReply(before, snapshot({ nodes: [...after.nodes, { key: "dup-question", kind: "text", text: "请答复新的任务" }] }), "请答复新的任务"), undefined);
 });
 
-test("飞书桌面没有朗读按钮时仍能用空闲稳定正文完成，并忽略尾部时间戳", () => {
+test("飞书桌面没有本轮完成控件时只回传正文增量，不提前确认完成", () => {
   const before = snapshot({ nodes: [{ key: "old", kind: "text", text: "旧消息" }] });
   const after = snapshot({ nodes: [
     ...before.nodes,
@@ -68,7 +68,22 @@ test("飞书桌面没有朗读按钮时仍能用空闲稳定正文完成，并�
     { key: "time", kind: "text", text: "今天 17:44" },
   ] });
   assert.equal(freshFeishuProgress(before, snapshot({ busy: true, nodes: after.nodes }), "没有标记"), "正文");
-  assert.equal(freshFeishuReply(before, after, "没有标记"), "正文");
+  assert.equal(freshFeishuReply(before, after, "没有标记"), undefined);
+  assert.equal(freshFeishuReply(before, snapshot({ nodes: [...after.nodes, { key: "read", kind: "button", text: "朗读" }] }), "没有标记"), "正文");
+});
+
+test("飞书桌面思考占位文字不作为正文增量或最终回复", () => {
+  const before = snapshot();
+  const thinking = snapshot({ nodes: [
+    { key: "prompt", kind: "text", text: "等待长回复" },
+    { key: "status", kind: "text", text: "正在思考" },
+  ] });
+  assert.equal(freshFeishuProgress(before, thinking, "等待长回复"), undefined);
+  assert.equal(freshFeishuReply(before, thinking, "等待长回复"), undefined);
+  // 有完成控件时，相同文字也可以是用户请求的真实答复。
+  const finished = snapshot({ nodes: [...thinking.nodes, { key: "read", kind: "button", text: "朗读" }] });
+  assert.equal(freshFeishuProgress(before, finished, "等待长回复"), "正在思考");
+  assert.equal(freshFeishuReply(before, finished, "等待长回复"), "正在思考");
 });
 
 test("飞书桌面在生成中回传正文增量，完成后仍返回完整正文", async () => {
