@@ -48,7 +48,7 @@ export function claudeTerminalCommand(request: ClaudeTerminalRequest, platform: 
   if (!(platform === "win32" ? win32.isAbsolute(request.project) : isAbsolute(request.project)) || /[\u0000-\u001f\u007f]/.test(request.project) || !sessionIdPattern.test(request.sessionId)) throw new Error("新建 Claude 终端的项目或会话标识无效");
   const title = `Claude 通道 ${request.sessionId.slice(0, 8)}`;
   if (platform === "win32") return { command: "wt.exe", args: ["new-tab", "--title", title, "--startingDirectory", request.project, "cmd.exe", "/d", "/k", "claude.cmd", "--session-id", request.sessionId] };
-  if (platform === "linux") return { command: "x-terminal-emulator", args: ["-T", title, "-e", "claude", "--session-id", request.sessionId] };
+  if (platform === "linux") return { command: "x-terminal-emulator", args: ["-e", "claude", "--session-id", request.sessionId] };
   throw new Error("当前平台尚不支持从话题新建可见 Claude 终端，请在电脑端打开后刷新话题目录");
 }
 

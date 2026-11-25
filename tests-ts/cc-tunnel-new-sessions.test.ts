@@ -47,7 +47,7 @@ test("Windows 与 Linux 启动参数保持可见交互模式并校验配置", ()
   assert.ok(!win.args.includes("--dangerously-skip-permissions"));
   const linux = claudeTerminalCommand({ project, sessionId }, "linux");
   assert.equal(linux.command, "x-terminal-emulator");
-  assert.deepEqual(linux.args.slice(-4), ["-e", "claude", "--session-id", sessionId]);
+  assert.deepEqual(linux.args, ["-e", "claude", "--session-id", sessionId], "默认终端可能是 Zutty；不支持的 -T 会使 Claude 命令被忽略");
   assert.throws(() => claudeTerminalCommand({ project: "relative-project", sessionId }, "linux"), /无效/);
   assert.throws(() => claudeTerminalCommand({ project, sessionId }, "darwin"), /不支持/);
 });
