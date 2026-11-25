@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
 import { receiveAunMessage } from "./aun-test-helpers";
+import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
 
 const self = "local.agentid.cn", owner = "owner.agentid.cn";
 const other = "other.agentid.cn";
@@ -101,6 +102,19 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
   }, http: { register() {}, unregister() {} },
   } as any);
   await activate();
+  if (pluginId === "codex-tunnel") {
+    const threads = (plugin as any).threads;
+    for (const [index, session] of sessions.entries()) {
+      const record = await threads.register({ self, peer: owner, threadId: `thread-${1794473502500 + index}-6332-0e1d` }, {
+        name: session.title, message: { msgId: `已有对话-${index}`, dir: "in", from: owner, to: self, timestamp: 1,
+          time: new Date(1).toISOString(), msgType: "text", content: "已通过本 AID 使用的会话" },
+      });
+      await threads.store.transaction((file: any) => Object.assign(file.records.find((r: any) => r.threadId === record.threadId), {
+        nativeProjection: true, agentPlugin: pluginId, nativeAssociation: options.withoutBindingTime ? "" : bindingTime,
+        agentSessionId: session.id, agentSessionUpdatedAt: Date.parse(session.updatedAt), lastActiveAt: Date.parse(session.updatedAt),
+      }));
+    }
+  }
   assert.ok((plugin as unknown as { clients: Map<string, unknown> }).clients.size, warnings.join("；"));
   const raw = (payload: unknown, overrides: Record<string, unknown> = {}) => receive({
     from: owner, to: self, encrypted: true, message_id: randomUUID(), payload, ...overrides,
@@ -117,6 +131,7 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
     query: (token: string, target: string) => request({ type: "menu.query", name: "topic", menu_token: token, args: { target } }),
     action: (token: string, action: string, target: string) => request({ type: "menu.action", name: "topic", action, menu_token: token, args: { target } }),
     async changeBinding() { bindingTime = "binding-v2"; await plugin.deactivate("reload"); await activate(); },
+    async restart() { await plugin.deactivate("reload"); await activate(); },
     async close() { await plugin.deactivate("stop"); await rm(root, { recursive: true, force: true }); },
   };
 }
@@ -330,6 +345,54 @@ test("Codex 新话题开终端结果未知后不重复创建", async () => {
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1, JSON.stringify(f.sent.map(item => item.payload)));
     assert.equal(f.abilityCalls.filter(call => call.path === "agent/session/goal").length, 0);
     assert.ok(f.sent.some(item => item.payload?.text?.includes("创建状态未知") || item.payload?.text?.includes("状态未知")));
+  } finally { await f.close(); }
+});
+
+test("Codex 主话题设置 Goal 新开专属终端，后续命令和聊天复用该终端", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"], runAttachments: [
+    { owner_aid: self, object_key: "result.txt", filename: "主话题.txt", content_type: "text/plain", size_bytes: 1, sha256: "a".repeat(64) },
+  ] });
+  try {
+    await f.raw({ type: "text", text: "/goal 主话题目标" }, { encrypted: false });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    assert.deepEqual(f.abilityCalls.find(call => call.path === "agent/session/goal")?.params,
+      { sessionId: "native-new-1", action: "set", objective: "主话题目标" });
+    await f.raw({ type: "text", text: "/goal pause", thread_id: mainTopicId(self, owner) });
+    await f.restart();
+    await f.raw({ type: "text", text: "/hs" });
+    await f.raw({ type: "text", text: "继续主话题" });
+    assert.equal(f.abilityCalls.filter(call => call.path === "agent/task/new").length, 1);
+    assert.ok(f.abilityCalls.some(call => call.path === "agent/task/read" && call.params.sessionId === "native-new-1"));
+    assert.ok(f.abilityCalls.some(call => call.path === "agent/task/switch" && call.params.sessionId === "native-new-1"));
+    assert.ok(f.sent.some(item => item.payload.text?.includes("目标操作：set")));
+    assert.ok(f.sent.some(item => item.payload.type === "file"));
+    assert.ok(f.sent.every(item => item.encrypt && item.payload.thread_id === undefined));
+    assert.deepEqual(f.ingressCalls, []);
+  } finally { await f.close(); }
+});
+
+test("Codex 空主话题查询只提示创建方法，不误开终端或调用其它线程", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"] });
+  try {
+    await f.raw({ type: "text", text: "/goal" });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.ok(f.sent.some(item => item.payload.text?.includes("/goal <目标正文>")));
+    assert.ok(!f.sent.some(item => item.payload.text?.includes("NOT_FOUND")));
+  } finally { await f.close(); }
+});
+
+test("Codex 旧空投影不能通过命令或消息绕过话题隔离", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const threads = (f.plugin as any).threads;
+    const record = (await threads.store.read()).records.find((r: any) => r.agentSessionId === "native-a");
+    await threads.store.transaction((file: any) => { file.records.find((r: any) => r.threadId === record.threadId).messages = []; });
+    await f.raw({ type: "text", text: "/hs", thread_id: record.threadId });
+    await f.raw({ type: "text", text: "不能续聊其它 AID 的线程", thread_id: record.threadId });
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(f.sent.some(item => item.payload.text?.includes("NOT_FOUND")));
+    assert.ok(f.sent.some(item => item.payload.text?.includes("请刷新话题目录")));
   } finally { await f.close(); }
 });
 

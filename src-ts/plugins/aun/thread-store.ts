@@ -16,7 +16,8 @@ function validate(value: any): value is ThreadFile {
       && topicStatuses.includes(r.topicStatus) && [r.createdAt, r.lastActiveAt, r.generation].every(number)
       && typeof r.deleted === "boolean" && (r.runtimeThreadId === undefined || typeof r.runtimeThreadId === "string")
       && (r.firstMessageId === undefined || typeof r.firstMessageId === "string" && !!r.firstMessageId)
-      && (r.nativeTask === undefined || object(r.nativeTask) && r.nativeProjection === undefined && isTopicId(r.threadId)
+      && (r.nativeTask === undefined || object(r.nativeTask) && r.nativeProjection === undefined
+        && (isTopicId(r.threadId) || r.threadId === mainTopicId(r.self, r.peer) && r.nativeTask.agentPlugin === "codex-tunnel")
         && typeof r.nativeTask.agentPlugin === "string" && !!r.nativeTask.agentPlugin && typeof r.nativeTask.association === "string"
         && (["unstarted", "unknown"].includes(r.nativeTask.state) && r.nativeTask.sessionId === undefined
           || r.nativeTask.state === "ready" && typeof r.nativeTask.sessionId === "string" && !!r.nativeTask.sessionId

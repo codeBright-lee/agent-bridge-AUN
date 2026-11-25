@@ -272,6 +272,13 @@ test("已有 Codex 线程投影话题只更新状态，结束后清理且不重�
     entered(); await gate; return { sessionId: "native-existing", text: "原线程回复" };
   }, true);
   try {
+    const threads = (f.plugin as any).threads;
+    const record = await threads.register({ self, peer: owner, threadId: thread }, { name: "已有线程", message: {
+      msgId: "已使用的线程", dir: "in", from: owner, to: self, timestamp: 1, time: new Date(1).toISOString(), msgType: "text", content: "已有对话",
+    } });
+    await threads.store.transaction((file: any) => Object.assign(file.records.find((r: any) => r.threadId === record.threadId), {
+      nativeProjection: true, agentPlugin: "codex-tunnel", nativeAssociation: "", agentSessionId: "native-existing", agentSessionUpdatedAt: 1,
+    }));
     const projected = (await f.request(options(await f.token()))).data[0].value;
     assert.ok(projected); t.mock.timers.enable({ apis: ["setInterval"] });
     const before = f.notified.length;

@@ -42,7 +42,7 @@ import { AunThreadStore } from "./thread-store";
 import { AunThreadService } from "./thread-service";
 import { threadMenu } from "./thread-menu";
 import { AUN_THREAD_USAGE, parseThreadCommand, threadTextArgv } from "./thread-commands";
-import { AunThreadError, isTopicAid, isTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
+import { AunThreadError, isTopicAid, isTopicId, mainTopicId, wireThread, type ThreadRecord, type ThreadBinding } from "./thread-types";
 import { AID_PATTERN } from "../../aid-pattern";
 import QRCode from "qrcode";
 import { BridgeBindingStore, BRIDGE_SKILL_SETUP_GUIDANCE, bridgeSkillRemovalGuidance, type BridgeBindingIdentity, type BridgeBindingRecord } from "./bridge-binding";
@@ -81,7 +81,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.79-test.20261125.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.79-test.20261125.2", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2835,7 +2835,7 @@ export class AunPlugin implements Plugin {
   private async processCreatedThreadMessage(message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
     topic: ThreadRecord, signal: AbortSignal, ownerOnly = false): Promise<boolean> {
     const threads = this.threads, context = this.context, nativeTopics = this.nativeTopics;
-    if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId)) return false;
+    if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId) && !(agentPlugin === "codex-tunnel" && topic.nativeTask)) return false;
     const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId);
     if (!current || current.deleted || current.sessionId !== topic.sessionId) { signal.throwIfAborted(); return true; }
     if (!current.nativeTask && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
@@ -2905,10 +2905,11 @@ export class AunPlugin implements Plugin {
         : typeof attachment.content_type === "string" && attachment.content_type.startsWith("video/") ? "video" : "file";
       groups.set(type, [...(groups.get(type) ?? []), attachment]);
     }
+    const threadId = wireThread(aid, message.peerId, topic.threadId);
     for (const [type, attachments] of groups) {
       await guard(); signal.throwIfAborted();
       const receipt = await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload: {
-        type, attachments, thread_id: topic.threadId, ...(message.messageId ? { ref_message_id: message.messageId } : {}),
+        type, attachments, ...(threadId ? { thread_id: threadId } : {}), ...(message.messageId ? { ref_message_id: message.messageId } : {}),
       } });
       await this.recordThreadSend(topic, receipt, type, attachments.map(item => String(item.filename ?? "附件")).join("、"));
     }
@@ -2923,7 +2924,7 @@ export class AunPlugin implements Plugin {
     const record = records.find(item => item.self === aid && item.peer === peer && item.threadId === threadId && item.nativeProjection);
     if (!record) return;
     const owner = await this.threadOwner(aid);
-    if (record.deleted || owner !== peer || !this.acceptingMessages || !this.clients.has(aid)
+    if (record.deleted || record.agentPlugin === "codex-tunnel" && !record.messages.length || owner !== peer || !this.acceptingMessages || !this.clients.has(aid)
       || !record.agentPlugin || this.bindings[aid] !== record.agentPlugin
       || (this.bindingTimes[aid] ?? "") !== record.nativeAssociation || !record.agentSessionId) return null;
     return record;
@@ -3242,19 +3243,26 @@ export class AunPlugin implements Plugin {
       if (!args || limit < 1 || limit > 100) throw new AunThreadError("INVALID_ARGS", "用法：/hs [1–100] [更早页游标]；/history、/resume 为同义命令");
       if (args[2] !== undefined && !/^(?:codex-recent:[a-f0-9]{64}:\d+|codex-page:[A-Za-z0-9_-]+)$/.test(args[2])) throw new AunThreadError("INVALID_ARGS", "Codex 历史游标无效；请使用本话题 /history 返回的更早页游标");
       if (await this.threadOwner(aid) !== message.peerId) throw new AunThreadError("NOT_ALLOWED", "Codex 原生会话命令仅允许已确认 Owner 操作");
-      let topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === message.threadId && !r.deleted);
+      message.threadId = wireThread(aid, message.peerId, message.threadId);
+      const topicId = message.threadId ?? mainTopicId(aid, message.peerId);
+      let topic = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topicId && !r.deleted);
       const freshGoalTopic = !topic && isGoal && isTopicId(message.threadId);
-      if (freshGoalTopic) topic = await threads.register({ self: aid, peer: message.peerId, threadId: message.threadId! }, {
+      const mainGoal = !message.threadId && isGoal && goalAction === "set";
+      if (freshGoalTopic || mainGoal) topic = await threads.register({ self: aid, peer: message.peerId, threadId: message.threadId }, {
         name: message.topicName, status: message.topicStatus,
         message: { msgId: message.messageId || String(raw.message_id || randomUUID()), dir: "in", from: message.peerId, to: aid,
           timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: text },
       });
       let sessionId = topic?.nativeTask?.state === "ready" ? topic.nativeTask.sessionId : topic?.nativeProjection ? topic.agentSessionId : undefined;
       const association = this.bindingTimes[aid] ?? "";
-      if (!topic || !isTopicId(topic.threadId)) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
+      if (!message.threadId && !sessionId && !mainGoal && !topic?.nativeTask) {
+        await this.sendText(aid, message.peerId, "主话题尚未关联 Codex 终端；发送 /goal <目标正文> 创建专属终端，或选择已关联的话题。", undefined, true);
+        return true;
+      }
+      if (!topic || topic.nativeProjection && !topic.messages.length) throw new AunThreadError("NOT_FOUND", "请先选择已关联 Codex 原生线程的话题，再使用命令");
       const mapping = (record: ThreadRecord) => JSON.stringify([record.nativeTask, record.nativeProjection, record.agentPlugin, record.agentSessionId, record.nativeAssociation]);
       let source = mapping(topic);
-      const mayCreateSession = freshGoalTopic && !topic.nativeTask && !topic.nativeProjection;
+      const mayCreateSession = (freshGoalTopic || mainGoal) && !topic.nativeTask && !topic.nativeProjection;
       const validSource = mayCreateSession || Boolean(sessionId && (topic.nativeTask
         ? topic.nativeTask.agentPlugin === agentPlugin && topic.nativeTask.association === association
         : topic.agentPlugin === agentPlugin && topic.nativeAssociation === association));
@@ -3932,7 +3940,8 @@ export class AunPlugin implements Plugin {
 
   private async sendText(aid: string, peerId: string, text: string, threadId?: string, encryptedOnly = false, format?: "markdown", topic?: ThreadRecord, guard?: () => Promise<void>): Promise<void> {
     const payload: Record<string, unknown> = { type: "text", text, ...(format ? { format } : {}) };
-    if (threadId) payload.thread_id = threadId;
+    const wire = threadId?.startsWith("main:") ? wireThread(aid, peerId, threadId) : threadId;
+    if (wire) payload.thread_id = wire;
     const params = { to: peerId, payload, encrypt: true };
     let result: unknown;
     try { result = await this.callAunWithRecovery(aid, params, guard); }

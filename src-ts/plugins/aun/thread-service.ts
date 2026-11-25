@@ -32,6 +32,7 @@ export class AunThreadService {
       return !!scope && record.nativeTask.agentPlugin === scope.agentPlugin && record.nativeTask.association === scope.association;
     }
     if (!record.nativeProjection) return true;
+    if (record.agentPlugin === "codex-tunnel" && !record.messages.length) return false;
     const scope = this.nativeScope(context.self);
     return !!scope && record.agentPlugin === scope.agentPlugin && record.nativeAssociation === scope.association;
   }
@@ -80,6 +81,8 @@ export class AunThreadService {
         const fallback = existing?.agentSessionUpdatedAt ?? this.nativeTimestamp(page.readAt, Date.now());
         const updatedAt = this.nativeTimestamp(session.updatedAt, fallback);
         if (!existing) {
+          // Codex 服务可共用多个 AID，未绑定的全局线程不自动归入当前对话。
+          if (scope.agentPlugin === "codex-tunnel") continue;
           const record = this.make(context.self, peer, `thread-${Date.now()}-${randomBytes(2).toString("hex")}-${randomBytes(2).toString("hex")}`, title, updatedAt);
           Object.assign(record, { nativeProjection: true as const, agentPlugin: scope.agentPlugin, agentSessionId: session.id,
             agentSessionUpdatedAt: updatedAt, nativeAssociation: scope.association, nativeTitle: title });
@@ -321,7 +324,7 @@ export class AunThreadService {
     const file = await this.store.read();
     const ref = values[0];
     if (command === "peers") {
-      const records = file.records.filter(r => r.self === context.self && !r.deleted && (!context.peer || r.peer === context.peer));
+      const records = file.records.filter(r => r.self === context.self && !r.deleted && (!context.peer || r.peer === context.peer) && this.nativeVisible(r, context));
       return [...new Set(records.map(r => r.peer))].map(peer => {
         const entries = records.filter(r => r.peer === peer);
         return { peer, peerKind: "private", threadCount: entries.filter(r => isTopicId(r.threadId)).length || 1,
@@ -348,7 +351,7 @@ export class AunThreadService {
     if (command === "list") {
       const peer = topicPeer(ref);
       if (context.peer && context.peer !== peer) throw new AunThreadError("NOT_ALLOWED", "不能列出其它对端话题");
-      const all = file.records.filter(r => r.self === context.self && r.peer === peer && !r.deleted);
+      const all = file.records.filter(r => r.self === context.self && r.peer === peer && !r.deleted && this.nativeVisible(r, context));
       const requestedStatus = options.status === undefined ? undefined : topicStatus(options.status);
       const filtered = all.filter(r => (isTopicId(r.threadId) || r.messages.length > 0 && !requestedStatus && !options.label && !options.unlabeled)
         && (!requestedStatus || topicStatus(r.topicStatus) === requestedStatus) && (options.label === undefined || r.label === options.label) && (!options.unlabeled || !r.label))
