@@ -75,7 +75,10 @@ async function main() {
     assert.equal(await command(['stat', result.profilePath, '--as', args.publisher], true), undefined, '首次验收不得覆盖已有布局');
     const localProfile = path.join(output, 'uploaded-layout.json'), localIndex = path.join(output, 'uploaded-index.json');
     await fs.writeFile(localProfile, profileBytes, { flag: 'wx' }); await fs.writeFile(localIndex, indexBytes, { flag: 'wx' });
-    await command(['mkdir', `${args.publisher}:${path.posix.dirname(profilePath)}`, '--parents', '--as', args.publisher]);
+    const directory = `${args.publisher}:${path.posix.dirname(profilePath)}`;
+    const existingDirectory = await command(['stat', directory, '--as', args.publisher], true);
+    if (existingDirectory) assert.equal(existingDirectory.node.type, 'dir', '布局父路径必须是目录');
+    else await command(['mkdir', directory, '--parents', '--as', args.publisher]);
     result.steps.push({ stage: '上传布局', receipt: await command(['cp', localProfile, result.profilePath, '--as', args.publisher]) });
     await command(['chmod', 'public', result.profilePath, '--as', args.publisher]);
     const downloaded = path.join(output, 'reader-downloaded-layout.json');
