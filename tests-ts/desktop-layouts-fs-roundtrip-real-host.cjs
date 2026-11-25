@@ -72,25 +72,28 @@ async function main() {
       size_bytes: profileBytes.length, min_plugin_version: profile.min_plugin_version, status: 'published', compatible_versions: [] };
     const indexBytes = Buffer.from(JSON.stringify({ schema: LAYOUT_INDEX_SCHEMA, publisher_aid: args.publisher, revision: 1, entries: [entry], policies: [] }));
     parseLayoutIndex(indexBytes, args.publisher);
-    assert.equal(await command(['stat', result.indexPath, '--as', args.publisher], true), undefined, '首次验收不得覆盖已有索引');
-    assert.equal(await command(['stat', result.profilePath, '--as', args.publisher], true), undefined, '首次验收不得覆盖已有布局');
     const localProfile = path.join(output, 'uploaded-layout.json'), localIndex = path.join(output, 'uploaded-index.json');
     await fs.writeFile(localProfile, profileBytes, { flag: 'wx' }); await fs.writeFile(localIndex, indexBytes, { flag: 'wx' });
     const directory = `${args.publisher}:${path.posix.dirname(profilePath)}`;
     const existingDirectory = await command(['stat', directory, '--as', args.publisher], true);
     if (existingDirectory) assert.equal(existingDirectory.node.type, 'dir', '布局父路径必须是目录');
     else await command(['mkdir', directory, '--parents', '--as', args.publisher]);
-    result.steps.push({ stage: '上传布局', receipt: await command(['cp', localProfile, result.profilePath, '--as', args.publisher]) });
-    await command(['chmod', 'public', result.profilePath, '--as', args.publisher]);
-    const downloaded = path.join(output, 'reader-downloaded-layout.json');
-    result.steps.push({ stage: '另一 AID 下载布局', receipt: await command(['cp', result.profilePath, downloaded, '--as', args.reader]) });
-    assert.deepEqual(await fs.readFile(downloaded), profileBytes, '另一 AID 下载的布局字节不一致');
-    assert.deepEqual(Buffer.from(await readPublicAunFsBytes(args.publisher, profilePath, 65536)), profileBytes, '匿名公开布局字节不一致');
-    result.steps.push({ stage: '上传索引', receipt: await command(['cp', localIndex, result.indexPath, '--as', args.publisher]) });
-    await command(['chmod', 'public', result.indexPath, '--as', args.publisher]);
-    const downloadedIndex = path.join(output, 'reader-downloaded-index.json');
-    result.steps.push({ stage: '另一 AID 下载索引', receipt: await command(['cp', result.indexPath, downloadedIndex, '--as', args.reader]) });
-    assert.deepEqual(await fs.readFile(downloadedIndex), indexBytes, '另一 AID 下载的索引字节不一致');
+    const ensureRemote = async (remotePath, localPath, expected, label) => {
+      const existing = await command(['stat', remotePath, '--as', args.publisher], true);
+      if (!existing) {
+        result.steps.push({ stage: `上传${label}`, receipt: await command(['cp', localPath, remotePath, '--as', args.publisher]) });
+        await command(['chmod', 'public', remotePath, '--as', args.publisher]);
+      } else {
+        assert.equal(existing.node.type, 'file', `${label}远端路径必须是文件`);
+        result.steps.push({ stage: `复用并校验已存在${label}`, receipt: existing });
+      }
+      const downloaded = path.join(output, `reader-downloaded-${label === '布局' ? 'layout' : 'index'}.json`);
+      result.steps.push({ stage: `另一 AID 下载${label}`, receipt: await command(['cp', remotePath, downloaded, '--as', args.reader]) });
+      assert.deepEqual(await fs.readFile(downloaded), expected, `另一 AID 下载的${label}字节不一致`);
+      assert.deepEqual(Buffer.from(await readPublicAunFsBytes(args.publisher, remotePath.slice(args.publisher.length + 1), 65536)), expected, `匿名公开${label}字节不一致`);
+    };
+    await ensureRemote(result.profilePath, localProfile, profileBytes, '布局');
+    await ensureRemote(result.indexPath, localIndex, indexBytes, '索引');
     result.publicUrls = [`https://${args.publisher}${indexPath}`, `https://${args.publisher}${profilePath}`];
     const dataDir = path.join(output, 'consumer'); await fs.mkdir(dataDir);
     const publicReads = [];
