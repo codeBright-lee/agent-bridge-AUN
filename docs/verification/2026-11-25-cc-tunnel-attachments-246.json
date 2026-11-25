@@ -1,0 +1,565 @@
+{
+  "sourceCommit": "197280dd06fa9ad30018bb581574b5a9206bed82",
+  "mocked": false,
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "runId": "499d8cd7-d83b-404f-a2d3-dc6a76e58732",
+  "startedAt": "2026-11-25T13:45:37.068Z",
+  "checks": [
+    "甲话题在原 UUID/PID 用 Read 打开图片和随机正文，并清理临时文件",
+    "两条真实 AUN 加密首轮，经 ChannelSessions 创建不同原生 UUID/PID",
+    "甲乙甲口令隔离、进程保持、目录刷新不重复、完整 cwd 及最近排序",
+    "/hs 最新一条与更早分页、/status 不投递、不支持原生命令明确拒绝",
+    "重载两个候选插件后甲话题仍用原 UUID/PID 续聊",
+    "乙话题在原 UUID/PID 用 Read 打开图片和随机正文，并清理临时文件",
+    "仅关闭本轮两个精确进程，原有全部 PID/会话身份不变"
+  ],
+  "messages": [
+    {
+      "direction": "发送",
+      "type": "menu.token.request",
+      "controlId": "18b06327-11f1-4c8d-b9f6-3e70802856d2",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-f5499e4f54b34faea58a4fab4c941895",
+      "controlId": "18b06327-11f1-4c8d-b9f6-3e70802856d2",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "d943e551c1b1c3f04fd197ff359917f70494985fa99e50220a2071c91a144491"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-e5d90a4342894c68a2f1192318584914",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "df611901feb0ae000c791a199a11b63f93360b386648850052fd96c56b9dc077"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "8a6f353a171e20cb9abcdc8c7b62367dd870474a607a1ec74c40d797d6e2d55f"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-32b88eb8fc514cc6a8749adb19cc4dcc",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "6a733a449a41b5cfe84819c7f6d2a33277b69c8bce70f56a3cc7603e27ee25a8"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-3e18f43eb2094fd8a000eb78dffbac03",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "cb55387bf56fc36f29be34f29b91d6a30d97ee48fa92557afeb114528869a060"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-9055d0368245415493d13ea60401904d",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "6a733a449a41b5cfe84819c7f6d2a33277b69c8bce70f56a3cc7603e27ee25a8"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-72807253f6884c06aab0a190fdad6627",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "f2a5045467b334fd4c046f68bdcc9c469a53dfdc3d5604bfe59192434c955850"
+    },
+    {
+      "direction": "发送",
+      "type": "menu.options",
+      "controlId": "97ff319a-d3c5-4c40-bf09-e72a40933db0",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-96b5c73fedcd406aadb8826931819684",
+      "controlId": "97ff319a-d3c5-4c40-bf09-e72a40933db0",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "menu.options",
+      "controlId": "2eac80d2-54d2-4050-a688-deb5680a3dd9",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-b86c8afb106f4a06963f449eb3b7e551",
+      "controlId": "2eac80d2-54d2-4050-a688-deb5680a3dd9",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "787785b27ebb0f7f85c8b0b54c4cc94aeb112605df4c3680c01d3de67ff939ff"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-7b36d8fc52c044bd88081ce889086877",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "f5b36ad26f83a3596c02743adf161c530bb9e334605fb067cbc973cb7ff452ff"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-98fdcb32c6d74bda943d97db3d3c2c77",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "cfdb30f017ccda4f404646ae907d3418f148a9113420b3f6215d20d3f98ad478"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "de966ec7aa7ca7b71777350491df37336bc10a39a0ae111bdb6101d638192099"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-c6ea0ae3bcfd4fa39eb07c6ad9652039",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "b952e2f37c778cc30fc5d82dfe326e21bfefd5895a69e0c166752f725d2bcbff"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "ae4267a01f1269fbbf4824d26cf3bb22e8059a4797cc5bb46e43c40ff7ed090f"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-e79c9e1ce95544a09cc73b2680991763",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "236cc5d8e295b397c1e0cca7bfced13867525c98a082f56bdcfd2b1a1af58836"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-f98abd3c862347438be73d07b2298055",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "440f7042b0fa67c6744559f65b00d61ca12ceb21e6c4a4152cd2c52b1b3eec83"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "7b205624a6a0ed1eef8f9eb2141df74dd32902921a50a8e4871de0a24405da6d"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-9562d33030414cadb3e4177f7eef4c60",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "52e657bd1470bb75a808df9dbe93b8f82606f0b614db4d82e9a09dd291bf3f74"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-876994b910d1499aa9bd74103542a781",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "9515fc13f4667937010c957ee75825f53e89879be37fbf559bbfb44cafe56b40"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-fd508c1eee3043faab2f596b11478c98",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "4690f6483df28ae664680214d84ababf73f7c2619fcbac001f00a2b25eb2c2fa"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-48da98d974e4438c9e1083114005a9ad",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "cb9d8d2551a25ce243a837153bc3cbb6d0bd8f3e3efab6b4d663ab0cb9decfa2"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-ba515498d8be4d06b1e0da01778a8cc3",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "ddf7839cb8fca09abdd9e9b0b2f498885f382f5bf9fec65d95db793bd0f11832"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-4d15d82dd36346ff89407dc4ccbd8b66",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "b3e588d286a216bada50be73ab91952f18a08031aacd640292ad152bc0e16fca"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-acf558a6fa38488d98c27b0543ed9fee",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "886e713fbe2a7154c224444579f65dbc10077cfc75bfea363336e7bf88c61ea4"
+    },
+    {
+      "direction": "发送",
+      "type": "menu.token.request",
+      "controlId": "36ef060c-3d2b-46be-8a6b-333fe72cd8e2",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-16980060840b4d838a406ea559826833",
+      "controlId": "36ef060c-3d2b-46be-8a6b-333fe72cd8e2",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "350b8ba3404d04952c8ea82d61963e23fcb5a6831149c813f950c46bdf870c5f"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-3e0509f056154e83b772c4cd0bbb435c",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "de2195dac456137cdc580ec8da41f43ae9fb60d3d27703f02016c8b2f6ed9bce"
+    },
+    {
+      "direction": "发送",
+      "type": "menu.options",
+      "controlId": "668a4875-6e3f-42c2-8232-59638195455b",
+      "status": "accepted",
+      "encrypted": true
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-8615cfb666b24fcc82527b2f35dd3649",
+      "controlId": "668a4875-6e3f-42c2-8232-59638195455b",
+      "type": "menu.response",
+      "encrypted": true
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "b834bf107343d0d7ef16c35fc0ff842e81f9f3a1e451520578c2015f292f1b99"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-13ddd1e88b36490a86d750e972c47362",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "a8d9d2ffeb96fdb315da5ab2e6a3ddd6a03f5327593014102f56d6ca7552bc79"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "783ece18206af6a54cc9b3891b1820582db993c6ff58271a79da3ac0e025fd07"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-2fff1bfd2d944d23a9a7e1a4552cd50b",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "d1ecd2c40c0155bb69ecb299e3dbe3363b0dd6a474bc4fff377de399a1f939e9"
+    },
+    {
+      "direction": "发送",
+      "type": "text",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "status": "delivered",
+      "encrypted": true,
+      "textHash": "783ece18206af6a54cc9b3891b1820582db993c6ff58271a79da3ac0e025fd07"
+    },
+    {
+      "direction": "接收",
+      "messageId": "m-cbf1705dc38d469f9a193c0cf567534f",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "type": "text",
+      "encrypted": true,
+      "textHash": "cda5a2b0cfad6b78a4c30ac67f3e6a67c811ccf1a7bad5d812961f99a71437ec"
+    }
+  ],
+  "calls": [
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/read",
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b"
+    },
+    {
+      "path": "agent/task/read",
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b"
+    },
+    {
+      "path": "agent/session/status",
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b",
+      "textHash": "440f7042b0fa67c6744559f65b00d61ca12ceb21e6c4a4152cd2c52b1b3eec83"
+    },
+    {
+      "path": "agent/task/switch",
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b"
+    },
+    {
+      "path": "agent/task/run",
+      "textHash": "de2195dac456137cdc580ec8da41f43ae9fb60d3d27703f02016c8b2f6ed9bce"
+    },
+    {
+      "path": "agent/task/recent",
+      "count": 3
+    },
+    {
+      "path": "agent/task/switch",
+      "sessionId": "bd37e603-447c-4dc8-830f-0313ca7e1cb6"
+    },
+    {
+      "path": "agent/task/run",
+      "textHash": "a8d9d2ffeb96fdb315da5ab2e6a3ddd6a03f5327593014102f56d6ca7552bc79"
+    },
+    {
+      "path": "agent/session/exit",
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b",
+      "textHash": "d1ecd2c40c0155bb69ecb299e3dbe3363b0dd6a474bc4fff377de399a1f939e9"
+    },
+    {
+      "path": "agent/session/exit",
+      "sessionId": "bd37e603-447c-4dc8-830f-0313ca7e1cb6",
+      "textHash": "cda5a2b0cfad6b78a4c30ac67f3e6a67c811ccf1a7bad5d812961f99a71437ec"
+    }
+  ],
+  "native": [
+    {
+      "label": "甲",
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "pid": 29804,
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b",
+      "procStart": "134400879456275968",
+      "cwd": "C:\\Users\\molian\\cc-tunnel-verify-20261120"
+    },
+    {
+      "label": "乙",
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "pid": 21160,
+      "sessionId": "bd37e603-447c-4dc8-830f-0313ca7e1cb6",
+      "procStart": "134400879640031257",
+      "cwd": "C:\\Users\\molian\\cc-tunnel-verify-20261120"
+    }
+  ],
+  "cleanup": [
+    {
+      "item": "停止候选 AUN",
+      "ok": true
+    },
+    {
+      "item": "读取本轮终端账本",
+      "ok": true
+    },
+    {
+      "item": "清理本轮会话 5132fada-dc5e-4be3-b630-9778f6638a3b",
+      "ok": true
+    },
+    {
+      "item": "清理本轮会话 bd37e603-447c-4dc8-830f-0313ca7e1cb6",
+      "ok": true
+    },
+    {
+      "item": "复核原有 Claude 进程",
+      "ok": true
+    },
+    {
+      "item": "停止候选 Claude",
+      "ok": true
+    },
+    {
+      "item": "关闭 Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "关闭 Owner 身份库",
+      "ok": true
+    },
+    {
+      "item": "关闭隔离 HTTP",
+      "ok": true
+    }
+  ],
+  "originalProcesses": [
+    {
+      "pid": 18452,
+      "sessionId": "8f399a29-0416-4f27-91f0-7f5812b6093c",
+      "procStart": "134396450733604896",
+      "cwd": "C:\\Users\\molian\\cc-tunnel-verify-20261120"
+    }
+  ],
+  "versions": {
+    "cc": "1.0.4-test.20261125.3",
+    "aun": "1.0.79-test.20261125.6"
+  },
+  "entries": {
+    "cc": "092ac4c218c4d4d465809ebf56bcfb0f657b7258adcc4f9f7ec9943187ed3254",
+    "aun": "39890b046d2a48c94f1cc5f6977ab82729980060e8351617b2d67f28901efb67"
+  },
+  "attachments": [
+    {
+      "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+      "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b",
+      "nonceHash": "df611901feb0ae000c791a199a11b63f93360b386648850052fd96c56b9dc077",
+      "color": "红色",
+      "filesRead": 2,
+      "cleaned": true
+    },
+    {
+      "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+      "sessionId": "bd37e603-447c-4dc8-830f-0313ca7e1cb6",
+      "nonceHash": "a8d9d2ffeb96fdb315da5ab2e6a3ddd6a03f5327593014102f56d6ca7552bc79",
+      "color": "蓝色",
+      "filesRead": 2,
+      "cleaned": true
+    }
+  ],
+  "ok": true,
+  "isolatedDataRetained": "C:\\Users\\molian\\cc239-attachments-20261125-h\\cc-parity-499d8cd7-d83b-404f-a2d3-dc6a76e58732",
+  "finishedAt": "2026-11-25T13:48:29.915Z",
+  "phoneUiVerified": false,
+  "testHost": ".246",
+  "packageIntegrity": {
+    "agent-bridge-aun": "sha512-vCTA7Az270gXCzyR8aBN8Yd5pggcFFEYae/m5csfixo1YCtEbVh2AioRxXtxMXLjn8ZBZaxntkp4eZOxWthlzA==",
+    "agent-bridge-cc-tunnel": "sha512-Pz42hXdrOUYMO6Kr9fbzX9DJBUZXipN85ZHXARp+NdcW0gIm6ypif5OZIioDHUnbD9MdxhQSHRLZVvGCWdjZ1w=="
+  }
+}
