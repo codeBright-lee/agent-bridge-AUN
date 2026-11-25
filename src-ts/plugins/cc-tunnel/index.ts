@@ -13,7 +13,7 @@ import { ClaudeSessionReader, type ClaudeSdkLoader } from "./session-reader";
 import { ClaudeNewSessionStore, launchClaudeTerminal, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "./new-sessions";
 
 export const manifest: PluginManifest = {
-  id: "cc-tunnel", version: "1.0.4-test.20261125.2", displayName: "Claude Code 通道", type: "agent",
+  id: "cc-tunnel", version: "1.0.4-test.20261125.3", displayName: "Claude Code 通道", type: "agent",
   entry: "dist/src-ts/plugins/cc-tunnel/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };

@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, win32 } from "node:path";
+import { delimiter, dirname, isAbsolute, join, win32 } from "node:path";
 import { abortable } from "../../agent";
 import type { ClaudeInteractiveSession, ClaudeProcessPort } from "./running-sessions";
 
@@ -52,6 +53,19 @@ export function claudeTerminalCommand(request: ClaudeTerminalRequest, platform: 
   throw new Error("当前平台尚不支持从话题新建可见 Claude 终端，请在电脑端打开后刷新话题目录");
 }
 
+export function resolveLinuxClaudeCommand(pathValue = process.env.PATH ?? ""): { command: string; args: string[] } {
+  for (const directory of pathValue.split(delimiter)) {
+    if (!directory) continue;
+    try {
+      const executable = realpathSync(join(directory, "claude"));
+      const wrapper = join(dirname(executable), "..", "cli-wrapper.cjs");
+      if (existsSync(wrapper)) return { command: process.execPath, args: [wrapper] };
+      return { command: "claude", args: [] };
+    } catch { /* PATH 中没有此入口，继续查找。 */ }
+  }
+  return { command: "claude", args: [] };
+}
+
 /** 只启动可见交互终端；信任、登录和工具权限仍由终端中的正常交互处理。 */
 export const launchClaudeTerminal: ClaudeTerminalLauncher = async (request, signal) => {
   signal.throwIfAborted();
@@ -60,8 +74,12 @@ export const launchClaudeTerminal: ClaudeTerminalLauncher = async (request, sign
   // 后台可能由 coding agent 启动；新窗口是独立交互入口，不继承嵌套运行标记。
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  const resolved = process.platform === "linux" ? resolveLinuxClaudeCommand(env.PATH) : undefined;
+  const args = resolved
+    ? [plan.args[0], resolved.command, ...resolved.args, ...plan.args.slice(2)]
+    : plan.args;
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(plan.command, plan.args, { cwd: request.project, env, detached: true, stdio: "ignore", windowsHide: false, shell: false });
+    const child = spawn(plan.command, args, { cwd: request.project, env, detached: true, stdio: "ignore", windowsHide: false, shell: false });
     child.once("error", error => reject(new Error(`无法启动可见 Claude 终端（${plan.command}）：${error.message}`)));
     child.once("spawn", () => { child.unref(); resolve(); });
   });

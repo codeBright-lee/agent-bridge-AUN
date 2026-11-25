@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import test from "node:test";
-import { claudeTerminalCommand, ClaudeNewSessionStore, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "../src-ts/plugins/cc-tunnel/new-sessions";
+import { claudeTerminalCommand, resolveLinuxClaudeCommand, ClaudeNewSessionStore, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "../src-ts/plugins/cc-tunnel/new-sessions";
 import type { ClaudeInteractiveSession, ClaudeProcessPort } from "../src-ts/plugins/cc-tunnel/running-sessions";
 import { CcTunnelPlugin } from "../src-ts/plugins/cc-tunnel";
 
@@ -50,6 +50,27 @@ test("Windows 与 Linux 启动参数保持可见交互模式并校验配置", ()
   assert.deepEqual(linux.args, ["-e", "claude", "--session-id", sessionId], "默认终端可能是 Zutty；不支持的 -T 会使 Claude 命令被忽略");
   assert.throws(() => claudeTerminalCommand({ project: "relative-project", sessionId }, "linux"), /无效/);
   assert.throws(() => claudeTerminalCommand({ project, sessionId }, "darwin"), /不支持/);
+});
+
+test("Linux 全局 Claude 占位入口使用同包官方 CLI wrapper", async () => {
+  const dir = await mkdtemp(join(rootTemp, "cc-tunnel-cli-wrapper-"));
+  try {
+    const packageDir = join(dir, "lib", "node_modules", "@anthropic-ai", "claude-code");
+    const binDir = join(dir, "bin");
+    const plainDir = join(dir, "plain-bin");
+    await mkdir(join(packageDir, "bin"), { recursive: true });
+    await mkdir(binDir, { recursive: true });
+    await mkdir(plainDir, { recursive: true });
+    await writeFile(join(packageDir, "bin", "claude.exe"), "占位入口");
+    await writeFile(join(packageDir, "cli-wrapper.cjs"), "module.exports = true;");
+    await symlink(join(packageDir, "bin", "claude.exe"), join(binDir, "claude"));
+    await writeFile(join(plainDir, "claude"), "native executable");
+    assert.deepEqual(resolveLinuxClaudeCommand(`${binDir}${delimiter}/usr/bin`), {
+      command: process.execPath,
+      args: [join(packageDir, "cli-wrapper.cjs")],
+    });
+    assert.deepEqual(resolveLinuxClaudeCommand(plainDir), { command: "claude", args: [] });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("AUN 话题路由绑定当前 peer、scope 与稳定话题执行代次", () => {
