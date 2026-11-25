@@ -26,6 +26,16 @@ test("Windows 命令行保留空格、反斜杠和引号，匹配同一精确线
   assert.deepEqual(splitWindowsCommandLine('a "b\\\\" c "x\\\"y"'), ["a", "b\\", "c", 'x"y']);
 });
 
+test("插件以 Full Access 启动的终端仍能按精确线程检测和退出", () => {
+  const socket = "/tmp/control.sock";
+  const args = ["/opt/codex", "-c", "check_for_update_on_startup=false", "-c", 'tui.resume_cwd="session"', "-a", "never", "-s", "danger-full-access", "--remote", `unix://${socket}`, "resume", "thread-full-access"];
+  assert.equal(codexTerminalThread(args, socket), "thread-full-access");
+  assert.equal(codexTerminalThread(args, socket + "-other"), undefined);
+  assert.equal(codexTerminalThread([process.execPath, "/plugin/terminal-entry.js", "/rollout", ...args], socket), "thread-full-access");
+  const long = args.map(arg => arg === "-a" ? "--ask-for-approval" : arg === "-s" ? "--sandbox" : arg);
+  assert.equal(codexTerminalThread(long, socket), "thread-full-access");
+});
+
 test("Windows 等待首条消息的终端宿主只按本插件启动格式识别", () => {
   const script = "$ErrorActionPreference='Stop';$Host.UI.RawUI.WindowTitle='Codex thread-3';$exe=Get-Command codex.exe;& $exe.Source '--remote' 'unix://C:/test.sock' 'resume' 'thread-3';exit $LASTEXITCODE";
   const args = ["powershell.exe", "-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
@@ -38,7 +48,7 @@ test("Linux 实际进程按线程区分内存，退出目标后保留另一终�
   const root = await mkdtemp(join(tmpdir(), "codex-exit-process-")), script = join(root, "terminal-entry.js");
   await writeFile(script, "setInterval(() => {}, 1000); process.stdout.write('ready');\n");
   const socket = join(root, "socket"), thread = randomUUID();
-  const children = [thread, randomUUID()].map(id => spawn(process.execPath, [script, "/rollout", "/test/codex", "--remote", `unix://${socket}`, "resume", id], { stdio: ["ignore", "pipe", "ignore"] }));
+  const children = [thread, randomUUID()].map(id => spawn(process.execPath, [script, "/rollout", "/test/codex", "-c", "check_for_update_on_startup=false", "-a", "never", "-s", "danger-full-access", "--remote", `unix://${socket}`, "resume", id], { stdio: ["ignore", "pipe", "ignore"] }));
   t.after(async () => { for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill(); await rm(root, { recursive: true, force: true }); });
   await Promise.all(children.map(child => new Promise<void>((resolve, reject) => { child.once("error", reject); child.stdout!.once("data", () => resolve()); })));
   const processes = await codexTerminalProcesses(socket);

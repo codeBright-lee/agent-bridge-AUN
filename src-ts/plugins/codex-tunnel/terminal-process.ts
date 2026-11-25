@@ -51,7 +51,7 @@ export function codexTerminalThread(args: string[], socketPath: string): string 
     const option = command[index++];
     if (option === "--remote") remote = command[index++];
     else if (option.startsWith("--remote=")) remote = option.slice(9);
-    else if (["-c", "--config", "-C", "--cd"].includes(option)) index++;
+    else if (["-c", "--config", "-C", "--cd", "-a", "--ask-for-approval", "-s", "--sandbox"].includes(option)) index++;
     else if (option === "resume") {
       const thread = command[index++];
       return remote === `unix://${socketPath}` && thread && !thread.startsWith("-") && index === command.length ? thread : undefined;
