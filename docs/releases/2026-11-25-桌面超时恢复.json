@@ -200,5 +200,106 @@
     "未重发今早已提交请求",
     "未把桌面生成当作AUN收发闭环",
     "未手工替换在线插件，现有自动升级策略可能在发布后生效"
-  ]
+  ],
+  "postPublicationVerification": {
+    "hermesAutomaticUpgradeFailure": {
+      "time": "2026-11-25T04:13:29.589Z",
+      "reason": "GatewayUnavailableError/inaccessible/gateway_other_session",
+      "rolledBackTo": "1.0.5",
+      "daemonSession": 2,
+      "testGatewaySession": 0,
+      "testGatewayPid": 15816,
+      "testGatewayCreated": "2026-11-25T04:09:18.050986Z",
+      "cause": "SSH候选验证按需创建了另一Windows登录会话的官方网关"
+    },
+    "testGatewayCleanup": {
+      "activeSessions": 0,
+      "identityAndStartTimeChecked": true,
+      "officialGracefulStop": true,
+      "forceKilled": false
+    },
+    "oldOnlineServiceRecovery": {
+      "time": "2026-11-25T04:20:46.339Z",
+      "httpStatus": 200,
+      "text": "HMS_ONLINE_MWVM8C4I;42",
+      "elapsedMs": 9505,
+      "ok": true
+    },
+    "crossSessionGuard": {
+      "self": 0,
+      "daemon": 2,
+      "rejectedBeforeActivation": true
+    },
+    "sameSessionCandidate": {
+      "startedAt": "2026-11-25T04:22:22.588Z",
+      "kind": "hermes",
+      "version": "1.0.6",
+      "rounds": [
+        {
+          "text": "HMS106_MWVMAN5I;42",
+          "sessionId": "local-15cb97803bdb9dc6475b1f1604e8c8f39278bb928c5de964d1769fa4fdd36733",
+          "elapsedMs": 4687
+        },
+        {
+          "text": "HMS106_MWVMAN5I;42",
+          "sessionId": "local-15cb97803bdb9dc6475b1f1604e8c8f39278bb928c5de964d1769fa4fdd36733",
+          "elapsedMs": 3181
+        }
+      ],
+      "windowsSessions": {
+        "self": 2,
+        "daemon": 2
+      },
+      "healthAfter": {
+        "status": "ready",
+        "details": {
+          "transport": "hermes-gateway"
+        }
+      },
+      "ok": true,
+      "elapsedMs": 10121,
+      "finishedAt": "2026-11-25T04:22:32.713Z"
+    },
+    "oneTimeVerificationTaskRemoved": true,
+    "dailyInspectionModified": false,
+    "finalOnlineIntegrity": {
+      "time": "2026-11-25T04:24:15.314Z",
+      "packages": [
+        {
+          "id": "hermes",
+          "version": "1.0.6",
+          "files": 12,
+          "mismatches": []
+        },
+        {
+          "id": "qwenwork",
+          "version": "1.0.43",
+          "files": 18,
+          "mismatches": []
+        }
+      ]
+    },
+    "finalHermesOnlineReply": {
+      "time": "2026-11-25T04:24:19.297Z",
+      "version": "1.0.6",
+      "httpStatus": 200,
+      "text": "HMS106_LIVE_MWVMD0NO;42",
+      "elapsedMs": 4046,
+      "ok": true
+    },
+    "finalStatus": {
+      "hermes": {
+        "version": "1.0.6",
+        "status": "ready"
+      },
+      "qwenwork": {
+        "version": "1.0.43",
+        "status": "ready"
+      },
+      "dsh": {
+        "version": "1.0.45",
+        "status": "ready"
+      }
+    }
+  }
 }
