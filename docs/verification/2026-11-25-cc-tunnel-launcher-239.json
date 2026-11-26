@@ -1,0 +1,130 @@
+{
+  "ok": true,
+  "testHost": ".239",
+  "sourceCommit": "197280dd06fa9ad30018bb581574b5a9206bed82",
+  "package": {
+    "name": "agent-bridge-cc-tunnel",
+    "version": "1.0.4-test.20261125.3",
+    "integrity": "sha512-Pz42hXdrOUYMO6Kr9fbzX9DJBUZXipN85ZHXARp+NdcW0gIm6ypif5OZIioDHUnbD9MdxhQSHRLZVvGCWdjZ1w==",
+    "registryPublished": false
+  },
+  "startupDiagnosis": {
+    "originalCommand": "/home/lihui/.local/bin/claude",
+    "resolvedTarget": "/home/lihui/.local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+    "originalBehavior": "该文件是 native binary not installed 占位脚本；新话题进程没有启动，附件尚未送入 Claude。",
+    "fix": "Linux 新话题启动时识别全局 Claude 包入口，存在同包 cli-wrapper.cjs 时通过 Node 官方 wrapper 启动，并保留 --session-id 参数。",
+    "wrapperVersionCheck": "2.1.332 (Claude Code)"
+  },
+  "deployment": {
+    "before": {
+      "health": "ok",
+      "daemonPid": "2705996",
+      "pluginVersions": [
+        {
+          "id": "abweb",
+          "version": "1.0.29",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.2-test.20261125.1",
+          "status": "ready"
+        },
+        {
+          "id": "cc-tunnel",
+          "version": "1.0.4-test.20261125.2",
+          "status": "ready"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.79-test.20261125.6",
+          "status": "ready"
+        }
+      ],
+      "aunStatus": "ready",
+      "claudeStatus": "ready"
+    },
+    "after": {
+      "health": "ok",
+      "daemonPid": "2705996",
+      "pluginVersions": [
+        {
+          "id": "abweb",
+          "version": "1.0.29",
+          "status": "ready"
+        },
+        {
+          "id": "codex-tunnel",
+          "version": "1.0.2-test.20261125.1",
+          "status": "ready"
+        },
+        {
+          "id": "aun",
+          "version": "1.0.79-test.20261125.6",
+          "status": "ready"
+        },
+        {
+          "id": "cc-tunnel",
+          "version": "1.0.4-test.20261125.3",
+          "status": "ready"
+        }
+      ],
+      "aunStatus": "ready",
+      "claudeStatus": "ready"
+    },
+    "configPreserved": true,
+    "originalClaudeProcessesPreserved": 2,
+    "rollbackBackupVerified": true
+  },
+  "attachmentHardwareClosure": {
+    "testHost": ".246",
+    "sourceCommit": "197280dd06fa9ad30018bb581574b5a9206bed82",
+    "ok": true,
+    "checks": [
+      "甲话题在原 UUID/PID 用 Read 打开图片和随机正文，并清理临时文件",
+      "两条真实 AUN 加密首轮，经 ChannelSessions 创建不同原生 UUID/PID",
+      "甲乙甲口令隔离、进程保持、目录刷新不重复、完整 cwd 及最近排序",
+      "/hs 最新一条与更早分页、/status 不投递、不支持原生命令明确拒绝",
+      "重载两个候选插件后甲话题仍用原 UUID/PID 续聊",
+      "乙话题在原 UUID/PID 用 Read 打开图片和随机正文，并清理临时文件",
+      "仅关闭本轮两个精确进程，原有全部 PID/会话身份不变"
+    ],
+    "attachments": [
+      {
+        "threadId": "thread-a404d14f-cc65-4011-b659-bb3281517f4a",
+        "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b",
+        "nonceHash": "df611901feb0ae000c791a199a11b63f93360b386648850052fd96c56b9dc077",
+        "color": "红色",
+        "filesRead": 2,
+        "cleaned": true
+      },
+      {
+        "threadId": "thread-0c83be2d-0784-4f93-bdb2-4a1c5db83d94",
+        "sessionId": "bd37e603-447c-4dc8-830f-0313ca7e1cb6",
+        "nonceHash": "a8d9d2ffeb96fdb315da5ab2e6a3ddd6a03f5327593014102f56d6ca7552bc79",
+        "color": "蓝色",
+        "filesRead": 2,
+        "cleaned": true
+      }
+    ],
+    "isolatedTopics": [
+      {
+        "label": "甲",
+        "sessionId": "5132fada-dc5e-4be3-b630-9778f6638a3b",
+        "pid": 29804
+      },
+      {
+        "label": "乙",
+        "sessionId": "bd37e603-447c-4dc8-830f-0313ca7e1cb6",
+        "pid": 21160
+      }
+    ],
+    "cleanup": true,
+    "existingProcessesPreserved": 1
+  },
+  "limits": {
+    "directAunAttachmentLoopOn239": false,
+    "phoneUiVerified": false,
+    "note": "附件传输和话题隔离在 .246 真实 AUN 加密闭环验证；.239 完成部署和服务健康核验，未在其生产 AUN 身份上另发测试话题。"
+  }
+}

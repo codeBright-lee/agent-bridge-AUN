@@ -81,7 +81,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.79-test.20261125.4", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.79-test.20261125.6", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -2833,6 +2833,15 @@ export class AunPlugin implements Plugin {
     } catch { return ""; }
   };
 
+  private async nativeInputAttachments(message: NormalizedAunMessage, aid: string, agentPlugin: string, signal: AbortSignal): Promise<import("../../agent").AgentAttachment[]> {
+    if (message.attachmentError) throw new Error(`附件接收失败：${message.attachmentError}`);
+    if (!message.attachments?.length) return [];
+    if (agentPlugin !== "cc-tunnel") throw new AunThreadError("NOT_SUPPORTED", "该 Agent 原生话题暂不支持附件");
+    const client = this.clients.get(aid)?.client;
+    if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
+    return abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
+  }
+
   private async processCreatedThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
     topic: ThreadRecord, signal: AbortSignal, ownerOnly = false): Promise<boolean> {
     const threads = this.threads, context = this.context, nativeTopics = this.nativeTopics;
@@ -2864,8 +2873,10 @@ export class AunPlugin implements Plugin {
         if (!capabilities.create || !capabilities.switch || !capabilities.run) return false;
         await threads.bindNativeTask(topic, { agentPlugin, association, state: "unstarted" }, guard);
       }
-      if (message.attachments?.length || message.attachmentError) throw new AunThreadError("NOT_SUPPORTED", "原生新话题目前只接收文字，附件未提交，请在桌面处理");
-      if (!message.text.trim() || message.text.length > 20_000) throw new AunThreadError("INVALID_ARGS", "原生话题正文必须为 1 至 20,000 个字符的非空文本");
+      stage = "下载并校验附件";
+      const attachments = await this.nativeInputAttachments(message, aid, agentPlugin, signal);
+      const taskText = attachments.length && !message.text.trim() ? "请处理这些附件。" : message.text;
+      if (taskText.length > 20_000) throw new AunThreadError("INVALID_ARGS", "原生话题正文不能超过 20,000 个字符");
       if (current.nativeTask && (current.nativeTask.agentPlugin !== agentPlugin || current.nativeTask.association !== association)) throw new AunThreadError("INVALID_STATE", "话题原生任务的身份关联已变化，请新建话题");
       const statusTaskId = message.messageId || topic.sessionId;
       const progressTimer = this.startNativeTaskStatus(aid, message, statusTaskId);
@@ -2875,11 +2886,11 @@ export class AunPlugin implements Plugin {
         if (current.nativeTask && current.nativeTask.state !== "unstarted") {
           stage = "恢复原生任务";
           if (current.nativeTask.state !== "ready" || !current.nativeTask.sessionId) throw new AunThreadError("NATIVE_TASK_STATE_UNKNOWN", "新话题创建或首轮执行状态未知，未重复创建或发送；请在桌面核对后新建话题");
-          result = output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, message.text, signal, guard, startGuard, output.onMessage));
+          result = output.finish(await nativeTopics.run(nativeContext, current.nativeTask.sessionId, taskText, signal, guard, startGuard, output.onMessage, attachments));
         } else {
           stage = "新建原生任务及首轮执行";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "unknown" }, guard);
-          result = output.finish(await nativeTopics.create(nativeContext, message.text, signal, guard, startGuard, output.onMessage));
+          result = output.finish(await nativeTopics.create(nativeContext, taskText, signal, guard, startGuard, output.onMessage, attachments));
           stage = "保存原生会话映射";
           await threads.bindNativeTask(topic, { agentPlugin, association, state: "ready", sessionId: result.sessionId }, guard);
           if (agentPlugin === "codex-tunnel" && result.title) result.text = `已新建 Codex 会话：${result.title}\n\n${result.text}`;
@@ -2964,11 +2975,6 @@ export class AunPlugin implements Plugin {
       await this.processCcTunnelMessage(message, aid, inboundId, topic);
       return;
     }
-    if (message.attachments?.length || message.attachmentError) {
-      try { await this.sendText(aid, message.peerId, "原生话题不支持接收附件，请改用文本消息或在桌面端处理。", message.threadId, true); }
-      catch (error) { this.context?.logger.warn("AUN 原生话题附件拒绝回执发送失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
-      return;
-    }
     if (!this.threads || !this.nativeTopics || !topic.agentPlugin || !topic.agentSessionId) return;
     if (this.context?.pluginStatus(agentPlugin) !== "ready" || topic.agentPlugin !== agentPlugin) {
       try { await this.sendText(aid, message.peerId, "原生话题关联的桌面 Agent 尚未就绪或已变化，请刷新话题目录。", message.threadId, true); }
@@ -3005,13 +3011,16 @@ export class AunPlugin implements Plugin {
       executionSignal.throwIfAborted();
       if (pending && this.menu && !await this.menu.allowsChat(aid, message.peerId)) return;
       await guard();
+      const attachments = await this.nativeInputAttachments(message, aid, agentPlugin, executionSignal);
+      await guard();
+      const taskText = attachments.length && !message.text.trim() ? "请处理这些附件。" : message.text;
       await this.threads!.append(topic, { msgId: message.messageId || inboundId, dir: "in", from: message.peerId, to: aid,
-        timestamp: Date.now(), time: new Date().toISOString(), msgType: "text", content: message.text });
+        timestamp: Date.now(), time: new Date().toISOString(), msgType: attachments.length ? "attachment" : "text", content: message.text });
       const statusTaskId = message.messageId || inboundId;
       const progressTimer = this.startNativeTaskStatus(aid, message, statusTaskId);
       try {
         const output = this.nativeTaskOutput(aid, message, topic, executionSignal, guard);
-        const result = output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, message.text, executionSignal, guard, startGuard, output.onMessage));
+        const result = output.finish(await nativeTopics.run(nativeContext, topic.agentSessionId!, taskText, executionSignal, guard, startGuard, output.onMessage, attachments));
         await guard();
         if (result.text.trim() || result.attachments?.length) await this.sendNativeThreadResult(aid, message, topic, result, executionSignal, guard);
         this.notifyTaskStatus(aid, message, statusTaskId, "completed");
@@ -3800,7 +3809,7 @@ export class AunPlugin implements Plugin {
     this.context?.logger.info("AUN 收到任务", { ...trace, stage: "接收消息", attachments: message.attachments?.length ?? 0 });
     const client = this.clients.get(aid)?.client;
     let attachments = [] as import("../../agent").AgentAttachment[];
-    let modelText = message.text;
+    let modelText = agentPlugin === "cc-tunnel" && message.attachments?.length && !message.text.trim() ? "请处理这些附件。" : message.text;
     let uploadedItems: readonly import("../../agent").AgentAttachment[] | undefined;
     let uploadedRefs: Array<Record<string, unknown>> | undefined;
     if (this.context?.pluginStatus(agentPlugin) !== "ready") {
@@ -3809,17 +3818,12 @@ export class AunPlugin implements Plugin {
       catch (error) { this.context?.logger.warn("AUN Agent 未就绪提示发送失败", { aid, agentPlugin, error: safeError(error) }); }
       return;
     }
-    if (agentPlugin === "cc-tunnel" && (message.attachments?.length || message.attachmentError)) {
-      try { await this.sendText(aid, message.peerId, "Claude Code 通道当前只接收文字消息，附件未转发到电脑会话。", message.threadId, true); }
-      catch (error) { this.context?.logger.warn("cc-tunnel 附件拒绝回执失败", { aid, peer: message.peerId, error: safeError(errorDetails(error)) }); }
-      return;
-    }
     try {
       if (message.attachmentError) throw new Error(message.attachmentError);
       if (message.attachments?.length) {
         if (!client?.storage) throw new Error("AUN SDK 不支持附件存储接口");
         attachments = await abortable(downloadAunAttachments({ storage: client.storage }, message.attachments), signal);
-        if (agentPlugin !== "manager") {
+        if (agentPlugin !== "manager" && agentPlugin !== "cc-tunnel") {
           const source = createHash("sha256").update(JSON.stringify([aid, message.peerId, topic?.sessionId ?? message.threadId ?? ""])).digest("hex");
           const prepared = await prepareAunModelInput(modelText, attachments, join(this.context!.dataDir, "received-images", source), signal);
           modelText = prepared.text;

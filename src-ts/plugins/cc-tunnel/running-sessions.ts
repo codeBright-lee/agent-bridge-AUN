@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
-import { open, lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { mkdtemp, open, lstat, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { extname, isAbsolute, join, resolve } from "node:path";
 import { connect } from "node:net";
 import { randomUUID } from "node:crypto";
+import type { AgentAttachment } from "../../agent";
+import { attachmentFilename, validateAttachments } from "../../attachments";
 
 const execFileAsync = promisify(execFile);
 const SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -22,18 +24,22 @@ export interface ClaudeInteractiveSession {
   socket: string;
   procStart: string;
   version: string;
+  updatedAt?: string;
 }
 
 export interface ClaudeProcessPort {
   listActive(): Promise<ClaudeInteractiveSession[]>;
   select(sessionId?: string): Promise<ClaudeInteractiveSession>;
   assertCurrent(expected: ClaudeInteractiveSession): Promise<ClaudeInteractiveSession>;
-  deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal): Promise<void>;
+  deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal, attachments?: readonly AgentAttachment[]): Promise<void>;
+  cleanup?(session: ClaudeInteractiveSession, requestId: string): Promise<void>;
+  close?(expected: ClaudeInteractiveSession, force: boolean, signal?: AbortSignal): Promise<void>;
 }
 
 export interface ClaudeRunningSessionRuntime {
   platform?: NodeJS.Platform;
   processStart?: (pid: number) => Promise<string | undefined>;
+  closeProcess?: (expected: ClaudeInteractiveSession, signal?: AbortSignal) => Promise<void>;
   writeUnixSocket?: (path: string, data: Buffer, signal?: AbortSignal) => Promise<void>;
   writePipe?: (path: string, data: Buffer, signal?: AbortSignal) => Promise<void>;
 }
@@ -42,6 +48,7 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
   private readonly configRoot: string;
   private readonly sessionsPath: string;
   private readonly projects: Set<string>;
+  private readonly attachmentDirectories = new Map<string, string>();
 
   constructor(configRoot = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), projects: readonly string[], private readonly runtime: ClaudeRunningSessionRuntime = {}) {
     this.configRoot = resolve(configRoot);
@@ -80,24 +87,59 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
 
   async assertCurrent(expected: ClaudeInteractiveSession): Promise<ClaudeInteractiveSession> {
     const current = await this.select(expected.sessionId);
-    if (current.pid !== expected.pid || current.procStart !== expected.procStart || current.socket !== expected.socket || current.cwd !== expected.cwd) {
+    if (current.pid !== expected.pid || current.procStart !== expected.procStart || current.socket !== expected.socket || current.cwd !== expected.cwd
+      || current.sessionId !== expected.sessionId || current.entrypoint !== expected.entrypoint || current.kind !== expected.kind) {
       throw new Error("Claude 交互进程实例已变化，本次请求停止");
     }
     return current;
   }
 
-  async deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal): Promise<void> {
+  async close(expected: ClaudeInteractiveSession, force: boolean, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    const current = await this.assertCurrent(expected);
+    signal?.throwIfAborted();
+    if (!force && current.status !== "idle") throw new Error("只有空闲（idle）的 Claude 会话可以普通关闭；忙碌或未知状态需明确强制关闭");
+    const freshStart = () => this.runtime.processStart ? this.runtime.processStart(current.pid) : readProcessStart(current.pid, signal);
+    const start = await freshStart();
+    signal?.throwIfAborted();
+    if (!start) return;
+    if (start !== current.procStart) throw new Error("Claude 交互进程实例已变化，本次关闭停止");
+    const deadline = Date.now() + 5_000;
+    try {
+      if (this.runtime.closeProcess) await this.runtime.closeProcess(current, signal);
+      else await closeNativeProcess(current, force, this.runtime.platform ?? process.platform, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const remaining = await freshStart();
+      signal?.throwIfAborted();
+      if (remaining === current.procStart) throw error;
+      return;
+    }
+    while (true) {
+      signal?.throwIfAborted();
+      const remaining = await freshStart();
+      signal?.throwIfAborted();
+      if (remaining !== current.procStart) return;
+      if (Date.now() >= deadline) throw new Error("等待 Claude 交互进程退出超时");
+      await delay(50, signal);
+    }
+  }
+
+  async deliver(session: ClaudeInteractiveSession, requestId: string, text: string, callerAid: string, signal?: AbortSignal, attachments: readonly AgentAttachment[] = []): Promise<void> {
     if (!SESSION_ID.test(requestId)) throw new Error("Claude 请求关联标识无效");
     if (!text.trim() || text.length > 20_000) throw new Error("Claude 输入必须为 1 至 20,000 个字符的非空文本");
     if (!AID.test(callerAid)) throw new Error("AUN 调用者 AID 无效");
+    validateAttachments(attachments);
     signal?.throwIfAborted();
     const current = await this.assertCurrent(session);
     const token = await this.readPeerToken(current);
+    const paths = await this.materializeAttachments(current, requestId, attachments, signal);
+    const attachmentText = paths.length ? ["附件已保存到当前 Claude 项目，请使用文件工具读取：", ...paths.map((path, index) => `附件 ${index + 1} ${JSON.stringify(attachments[index].filename)}（${attachments[index].contentType}）：${JSON.stringify(path)}`)].join("\n") : "";
     const marker = `<!-- cc-tunnel-request:${requestId} -->`;
     const wrapped = [
       `<aun-message from="${callerAid}">`, marker,
       "本消息由 cc-tunnel 转入。请在当前 Claude 会话直接回答，通道会自动回传本回合回复，无需调用消息发送工具。",
-      text, "</aun-message>",
+      [text, attachmentText].filter(Boolean).join("\n\n"), "</aun-message>",
     ].join("\n");
     const payload = Buffer.from(`${JSON.stringify({ type: "auth", token })}\n${JSON.stringify({
       type: "user", msg_id: randomUUID(), message: { role: "user", content: wrapped },
@@ -107,6 +149,34 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
     if ((this.runtime.platform ?? process.platform) === "win32") await (this.runtime.writePipe ?? writeToPipe)(current.socket, payload, signal);
     else await (this.runtime.writeUnixSocket ?? writeToUnixSocket)(current.socket, payload, signal);
     signal?.throwIfAborted();
+  }
+
+  async cleanup(_session: ClaudeInteractiveSession, requestId: string): Promise<void> {
+    const directory = this.attachmentDirectories.get(requestId);
+    if (!directory) return;
+    await rm(directory, { recursive: true, force: true });
+    this.attachmentDirectories.delete(requestId);
+  }
+
+  private async materializeAttachments(session: ClaudeInteractiveSession, requestId: string, items: readonly AgentAttachment[], signal?: AbortSignal): Promise<string[]> {
+    if (!items.length) return [];
+    const directory = await mkdtemp(join(session.cwd, ".agent-bridge-attachments-"));
+    this.attachmentDirectories.set(requestId, directory);
+    const paths: string[] = [];
+    try {
+      for (const item of items) {
+        signal?.throwIfAborted();
+        const extension = extname(attachmentFilename(item.filename));
+        const path = join(directory, `${paths.length}${/^\.[a-z0-9]{1,12}$/i.test(extension) ? extension : ""}`);
+        const handle = await open(path, "wx", 0o600);
+        try { await handle.writeFile(item.data, { signal }); } finally { await handle.close(); }
+        paths.push(path);
+      }
+      return paths;
+    } catch (error) {
+      await this.cleanup(session, requestId).catch(() => undefined);
+      throw error;
+    }
   }
 
   private async readSession(path: string): Promise<ClaudeInteractiveSession | undefined> {
@@ -120,10 +190,12 @@ export class ClaudeRunningSessionBridge implements ClaudeProcessPort {
         || typeof raw.entrypoint !== "string" || raw.entrypoint !== "cli"
         || typeof raw.messagingSocketPath !== "string" || !raw.messagingSocketPath || /[\u0000-\u001f\u007f]/.test(raw.messagingSocketPath)
         || typeof raw.procStart !== "string" || !raw.procStart || /[\u0000-\u001f\u007f]/.test(raw.procStart)) return;
+      const updatedAt = [raw.updatedAt, raw.statusUpdatedAt].find(value => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 8.64e15);
       return {
         pid: Number(raw.pid), sessionId: raw.sessionId, cwd: raw.cwd, status: raw.status,
         entrypoint: raw.entrypoint, kind: raw.kind, socket: raw.messagingSocketPath,
         procStart: raw.procStart, version: typeof raw.version === "string" ? raw.version : "",
+        ...(typeof updatedAt === "number" ? { updatedAt: new Date(updatedAt).toISOString() } : {}),
       };
     } catch { return; }
   }
@@ -172,24 +244,80 @@ async function processStart(pid: number): Promise<string | undefined> {
   const cached = processStarts.get(pid);
   if (cached && Date.now() - cached.at < 1_000) return cached.value;
   let value: string | undefined;
-  try {
-    if (process.platform === "linux") {
-      const raw = await readFile(`/proc/${pid}/stat`, "utf8");
-      value = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19];
-    } else if (process.platform === "win32") {
-      const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-        // CIM 的 CreationDate 会截掉 100 纳秒末位，与 Claude 登记值不一致。
-        `$item = Get-Process -Id ${pid} -ErrorAction Stop; [Console]::Write($item.StartTime.ToFileTimeUtc().ToString())`],
-      { encoding: "utf8", timeout: 5_000, windowsHide: true, maxBuffer: 16_384 });
-      value = stdout.trim() || undefined;
-    } else if (process.platform === "darwin") {
-      const { stdout } = await execFileAsync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, maxBuffer: 16_384 });
-      value = stdout.trim() || undefined;
-    }
-  } catch { /* 查不到进程启动时间时拒绝连接。 */ }
+  try { value = await readProcessStart(pid); }
+  catch { /* 查不到进程启动时间时拒绝连接。 */ }
   if (value) processStarts.set(pid, { value, at: Date.now() });
   else processStarts.delete(pid);
   return value;
+}
+
+async function readProcessStart(pid: number, signal?: AbortSignal): Promise<string | undefined> {
+  signal?.throwIfAborted();
+  try {
+    if (process.platform === "linux") {
+      const raw = await readFile(`/proc/${pid}/stat`, { encoding: "utf8", signal });
+      const value = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19];
+      if (!value || !/^\d+$/.test(value)) throw new Error("无法读取 Claude 进程启动时间");
+      return value;
+    }
+    if (process.platform === "win32") {
+      const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+        // CIM 的 CreationDate 会截掉 100 纳秒末位，与 Claude 登记值不一致。
+        `$ErrorActionPreference = 'Stop'; $item = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($null -ne $item) { [Console]::Write($item.StartTime.ToFileTimeUtc().ToString()) }; exit 0`],
+      { encoding: "utf8", timeout: 5_000, windowsHide: true, maxBuffer: 16_384, signal });
+      return stdout.trim() || undefined;
+    }
+    if (process.platform === "darwin") {
+      const { stdout } = await execFileAsync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, maxBuffer: 16_384, signal });
+      return stdout.trim() || undefined;
+    }
+    throw new Error("当前平台不支持核验 Claude 进程启动时间");
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException & { stderr?: string };
+    if ((failure.code === "ENOENT" && process.platform === "linux") || failure.code === "ESRCH"
+      || (process.platform === "darwin" && Number(failure.code) === 1 && !failure.stderr)) return;
+    throw error;
+  }
+}
+
+async function closeNativeProcess(expected: ClaudeInteractiveSession, force: boolean, platform: NodeJS.Platform, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  if (platform === "win32") {
+    if (!/^\d+$/.test(expected.procStart)) throw new Error("Claude 进程启动时间格式无效");
+    // 固定进程句柄，避免启动时间检查后 PID 被复用而误关新进程。
+    await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      `$ErrorActionPreference = 'Stop'; $item = Get-Process -Id ${expected.pid} -ErrorAction SilentlyContinue; if ($null -eq $item) { exit 0 }; $null = $item.Handle; if ($item.StartTime.ToFileTimeUtc().ToString() -ne '${expected.procStart}') { throw 'Claude 交互进程实例已变化' }; Stop-Process -InputObject $item${force ? " -Force" : ""} -ErrorAction Stop`],
+    { encoding: "utf8", timeout: 5_000, windowsHide: true, maxBuffer: 16_384, signal });
+    return;
+  }
+  if (platform !== "linux") throw new Error("当前平台不支持固定进程身份，无法安全关闭 Claude 进程");
+  // pidfd 在身份核验前固定原进程，发送信号时不会命中复用同一 PID 的新进程。
+  const script = `import os, signal, sys
+if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+    sys.exit("当前 Python 缺少 pidfd 支持，无法安全关闭 Claude 进程")
+pid = int(sys.argv[1])
+try:
+    fd = os.pidfd_open(pid)
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as proc:
+            stat = proc.read()
+        if stat[stat.rfind(")") + 2:].split()[19] != sys.argv[2]:
+            sys.exit("Claude 交互进程实例已变化，本次关闭停止")
+        signal.pidfd_send_signal(fd, int(sys.argv[3]))
+    finally:
+        os.close(fd)
+except (ProcessLookupError, FileNotFoundError):
+    pass
+except OSError as error:
+    sys.exit(f"无法使用 pidfd 安全关闭 Claude 进程：{error}")`;
+  try {
+    await execFileAsync("python3", ["-I", "-S", "-c", script, String(expected.pid), expected.procStart, force ? "9" : "15"],
+      { encoding: "utf8", timeout: 5_000, maxBuffer: 16_384, signal });
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException & { stderr?: string };
+    throw new Error(failure.code === "ENOENT" ? "当前 Linux 环境缺少 python3，无法安全关闭 Claude 进程"
+      : failure.stderr?.trim() || "无法使用 pidfd 安全关闭 Claude 进程", { cause: error });
+  }
 }
 
 async function writeToPipe(path: string, data: Buffer, signal?: AbortSignal): Promise<void> {

@@ -42,7 +42,7 @@ for (const id of ids) {
     await cp(join(compiled, "plugins", "personal-assistant", "skill-files.js"), join(sharedSkillModule, "skill-files.js"));
     await cp(join(root, "node_modules", "yaml"), join(root, "packages", "doubao", "node_modules", "yaml"), { recursive: true });
   }
-  if (["hermes", "aun", "workbuddy", "zcode", "qwenwork", "dsh", "dsh-chrome", "doubao", "chatgpt", "personal-assistant", "claude-cli", "codex-cli", "codex-tunnel", "feishu-desktop"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
+  if (["hermes", "aun", "workbuddy", "zcode", "qwenwork", "dsh", "dsh-chrome", "doubao", "chatgpt", "personal-assistant", "claude-cli", "codex-cli", "codex-tunnel", "cc-tunnel", "feishu-desktop"].includes(id)) await cp(join(compiled, "attachments.js"), join(target, "attachments.js"));
   if (["doubao", "qwenwork", "workbuddy", "zcode", "chatgpt", "dsh", "dsh-chrome"].includes(id)) await cp(join(compiled, "plugins", "desktop-launch.js"), join(target, "plugins", "desktop-launch.js"));
   if (["doubao", "qwenwork", "workbuddy", "zcode", "chatgpt", "dsh", "dsh-chrome"].includes(id)) await cp(join(compiled, "plugins", "desktop-runtime.js"), join(target, "plugins", "desktop-runtime.js"));
   if (id === "qwenwork" || id === "chatgpt") await cp(join(compiled, "plugins", "cdp-draft.js"), join(target, "plugins", "cdp-draft.js"));
