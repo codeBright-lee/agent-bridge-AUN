@@ -1,0 +1,303 @@
+{
+  "sourceCommit": "26c861875ecd662a186b520b4cf95f53e0dea0d3",
+  "package": {
+    "name": "agent-bridge-aun",
+    "version": "1.0.80-test.20261126.1",
+    "fileCount": 52,
+    "integrity": "sha512-BWrpZpq55i8wB/4eMsGzX31enNBdG8IQw0wVHq8pC/6gCIoq2CaNWrRf0wpOJejGhpkOzgHowHHJcuPK51CEdg==",
+    "sha256": "9ce52d14a537a1f4a2004f406b281f7cf6697c3b2f50ea2ced76a042521cde85",
+    "publishedToNpm": false
+  },
+  "localChecks": {
+    "source": "提交 26c8618 的隔离源码副本，相关源码及清单与提交逐字节一致",
+    "fullTests": {
+      "tests": 2593,
+      "pass": 2567,
+      "fail": 0,
+      "skipped": 26,
+      "skipReason": "按现有平台条件与用例跳过声明，未强制执行 Windows 专属测试"
+    },
+    "specialTests": {
+      "tests": 18,
+      "pass": 18,
+      "fail": 0
+    },
+    "regressionBeforeFix": {
+      "tests": 2,
+      "pass": 0,
+      "fail": 2
+    },
+    "regressionAfterFix": {
+      "tests": 2,
+      "pass": 2,
+      "fail": 0
+    },
+    "buildPackages": true,
+    "diffCheck": true,
+    "packDryRunExpectedFilesOnly": true
+  },
+  "real246": {
+    "host": "192.168.31.246",
+    "ok": true,
+    "sourceCommit": "26c861875ecd662a186b520b4cf95f53e0dea0d3",
+    "startedAt": "2026-11-26T08:27:05.465Z",
+    "finishedAt": "2026-11-26T08:29:03.161Z",
+    "candidateVersion": "1.0.80-test.20261126.1",
+    "candidateEntrySha256": "2b4816c73cdb42e7c9baf583ffbc7dc34f6df0384417cff9ef02c7a8d7d9aa02",
+    "abilityRouting": "隔离上下文直调真实插件 handler",
+    "checks": [
+      "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent",
+      "默认首轮 new/run 创建真实终端，普通续聊和重载后均精确 switch/run；独立话题口令隔离"
+    ],
+    "initial": [
+      {
+        "label": "默认会话",
+        "nativeId": "01a216f7-3f74-7b22-b303-56631e98492f",
+        "encrypted": true,
+        "outputSha256": "6f83dc7e2600f313af665df95a14c840fcc22d018e73cb83fcd3a8fb8565a04b"
+      },
+      {
+        "label": "独立话题",
+        "nativeId": "01a216f7-587a-74d0-aee3-d9959e29815e",
+        "encrypted": true,
+        "outputSha256": "d1d4b488edb84d6ca36371b2c5521c6fb620d127d7a205c4ea041c2ee294e604"
+      }
+    ],
+    "continuations": [
+      {
+        "label": "默认会话续聊",
+        "threadHash": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+        "nativeIdHash": "46df47efb44ccb5830a4c20167159214356a30c78418327cfea1dedcc3ca8078",
+        "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+        "outputHash": "b657630517569d20ea7e663886961e1a501ab75226945fe5d8f774a2d006b460",
+        "backendOutputHash": "b657630517569d20ea7e663886961e1a501ab75226945fe5d8f774a2d006b460",
+        "encrypted": true,
+        "threadMatched": true,
+        "nativeIdMatched": true
+      },
+      {
+        "label": "独立话题续聊",
+        "threadHash": "8820782cebc2c6835c965d5e1fffead5c21476791afc45be94e1586d2adacd4a",
+        "nativeIdHash": "91393a073dda9b70cf762b6b6d1c3eecee712a9e3b285c457fe8b14bdaa83a4e",
+        "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+        "outputHash": "b42c212a9085b41c38c3b833799c366461afb77939e4fc49106e845b1fe378d3",
+        "backendOutputHash": "b42c212a9085b41c38c3b833799c366461afb77939e4fc49106e845b1fe378d3",
+        "encrypted": true,
+        "threadMatched": true,
+        "nativeIdMatched": true
+      },
+      {
+        "label": "默认会话重载续聊",
+        "threadHash": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+        "nativeIdHash": "46df47efb44ccb5830a4c20167159214356a30c78418327cfea1dedcc3ca8078",
+        "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+        "outputHash": "b657630517569d20ea7e663886961e1a501ab75226945fe5d8f774a2d006b460",
+        "backendOutputHash": "b657630517569d20ea7e663886961e1a501ab75226945fe5d8f774a2d006b460",
+        "encrypted": true,
+        "threadMatched": true,
+        "nativeIdMatched": true
+      }
+    ],
+    "cleanup": [
+      {
+        "item": "本轮测试终端",
+        "threadId": "01a216f7-3f74-7b22-b303-56631e98492f",
+        "ok": true
+      },
+      {
+        "item": "本轮测试终端",
+        "threadId": "01a216f7-587a-74d0-aee3-d9959e29815e",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "phoneUiVerified": false,
+    "peerScope": "使用真实测试 Owner，验收前核对归属共识"
+  },
+  "real239": {
+    "host": "192.168.31.239",
+    "ok": true,
+    "sourceCommit": "26c861875ecd662a186b520b4cf95f53e0dea0d3",
+    "startedAt": "2026-11-26T08:37:17.427Z",
+    "finishedAt": "2026-11-26T08:37:52.538Z",
+    "candidateVersion": "1.0.80-test.20261126.1",
+    "candidateEntrySha256": "2b4816c73cdb42e7c9baf583ffbc7dc34f6df0384417cff9ef02c7a8d7d9aa02",
+    "abilityRouting": "隔离上下文直调真实插件 handler",
+    "checks": [
+      "仅验证 Codex 原生终端和线程，不调用 WorkBuddy 或其他桌面 Agent",
+      "默认首轮 new/run 创建真实终端，普通续聊和重载后均精确 switch/run；独立话题口令隔离"
+    ],
+    "initial": [
+      {
+        "label": "默认会话",
+        "nativeId": "01a21700-872c-7f03-8477-132cdb8166c7",
+        "encrypted": true,
+        "outputSha256": "e0a236e216e004e947123274c99c0a22e05d2ac5b8626d84967c70f3dda598ad"
+      },
+      {
+        "label": "独立话题",
+        "nativeId": "01a21700-a131-7bb2-86b7-ac2f7b9c5520",
+        "encrypted": true,
+        "outputSha256": "6c501517f5b930dad95e07d31ccccbf246f32da307640fd0cc18b7de3f8b48f7"
+      }
+    ],
+    "continuations": [
+      {
+        "label": "默认会话续聊",
+        "threadHash": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+        "nativeIdHash": "8359a998940aa718da3f438c4f03863a0b32d0e257710be7c525dab85146f154",
+        "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+        "outputHash": "5aa9e11d77c355b07e4aeea5b82dac7de358a8e6cb174029820e9da4ed3b80ed",
+        "backendOutputHash": "5aa9e11d77c355b07e4aeea5b82dac7de358a8e6cb174029820e9da4ed3b80ed",
+        "encrypted": true,
+        "threadMatched": true,
+        "nativeIdMatched": true
+      },
+      {
+        "label": "独立话题续聊",
+        "threadHash": "f07a89fda9ab65c11e9ac5cb2e17537f0b67da3a45408b0951f935ac3a1c9720",
+        "nativeIdHash": "3528c9d08873049b538c7c1dc7ded723009cdcfc9069c0c1f18ab0a3420c9738",
+        "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+        "outputHash": "aaf1f19fe756454096c167b7c7b25c3ee00d13dccdaa71a6720c8d39fa9b4dc1",
+        "backendOutputHash": "aaf1f19fe756454096c167b7c7b25c3ee00d13dccdaa71a6720c8d39fa9b4dc1",
+        "encrypted": true,
+        "threadMatched": true,
+        "nativeIdMatched": true
+      },
+      {
+        "label": "默认会话重载续聊",
+        "threadHash": "eb045d78d273107348b0300c01d29b7552d622abbc6faf81b3ec55359aa9950c",
+        "nativeIdHash": "8359a998940aa718da3f438c4f03863a0b32d0e257710be7c525dab85146f154",
+        "promptHash": "6163ac9dd95387efd55d04278365e866c92f6796928441df863933b001633d9b",
+        "outputHash": "5aa9e11d77c355b07e4aeea5b82dac7de358a8e6cb174029820e9da4ed3b80ed",
+        "backendOutputHash": "5aa9e11d77c355b07e4aeea5b82dac7de358a8e6cb174029820e9da4ed3b80ed",
+        "encrypted": true,
+        "threadMatched": true,
+        "nativeIdMatched": true
+      }
+    ],
+    "cleanup": [
+      {
+        "item": "本轮测试终端",
+        "threadId": "01a21700-872c-7f03-8477-132cdb8166c7",
+        "ok": true
+      },
+      {
+        "item": "本轮测试终端",
+        "threadId": "01a21700-a131-7bb2-86b7-ac2f7b9c5520",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "phoneUiVerified": false,
+    "peerScope": "使用本机现有加密 Peer 验收普通消息，不执行 Owner 菜单或修改归属"
+  },
+  "installed239": {
+    "filesMatched": 52,
+    "identityBindingsPreserved": true,
+    "userDefaultHistoryPreserved": true,
+    "plugins": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.2",
+        "status": "ready"
+      },
+      {
+        "id": "aun",
+        "version": "1.0.80-test.20261126.1",
+        "status": "ready"
+      }
+    ]
+  },
+  "installed239Smoke": {
+    "host": "192.168.31.239",
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "startedAt": "2026-11-26T08:43:26.066Z",
+    "ok": true,
+    "cleanup": true,
+    "terminalObserved": true,
+    "nativeId": "01a21706-2127-7670-ac41-14d67ceaba5b",
+    "replyHashes": [
+      "31e24c89ba939f8c701c93c509a5d7e0a27f037cde72107d37fe03531ea6f393",
+      "b0f1c80f9a36cc773c0d3e3959b45db5e79486bb3ea4d53c620c1627692890e0"
+    ],
+    "encrypted": true,
+    "finishedAt": "2026-11-26T08:43:40.248Z"
+  },
+  "restored246": {
+    "aunVersion": "1.0.79",
+    "codexVersion": "1.0.2",
+    "pluginsReady": true,
+    "earlyFailedTestThreadCleaned": true,
+    "temporaryScheduledTaskRemoved": true
+  },
+  "backup239": "/tmp/mab-codex-default-20261126-zrhwv6g1/backup239",
+  "limitations": [
+    "未操作 ACP-APP 界面，未发布 npm。",
+    ".239 使用现有加密 Peer 验收普通消息，未重复执行 Owner 控制菜单验收。",
+    "SDK 在 .239 验收期间记录 ownership task database recovery is unavailable 后台告警，首轮、续聊、重载及清理断言均通过；未修改外部 SDK。"
+  ]
+}
