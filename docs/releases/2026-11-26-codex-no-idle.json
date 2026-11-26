@@ -1,0 +1,251 @@
+{
+  "date": "2026-11-26",
+  "package": {
+    "id": "codex-tunnel",
+    "name": "agent-bridge-codex-tunnel",
+    "version": "1.0.4",
+    "filename": "agent-bridge-codex-tunnel-1.0.4.tgz",
+    "integrity": "sha512-DTy4GI/pdSWPUYftwlbOQZ314AkcURqKZ5Pzu1nNqGDJqTeWgSMCd9qAGJ5jPLgDJMrHihk5EI0Sk2cn7loFiA==",
+    "sha256": "cb4552d4f2f75d2f11256a70e30051ee554d429b76a8f55c3d879e7cc3dcbf94",
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "378e1da54218c976dc75e00819a3bc20b79a875fc2bfee2eb5bdef4ba6a5a39e"
+      },
+      {
+        "path": "config.schema.json",
+        "sha256": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06"
+      },
+      {
+        "path": "dist/src-ts/agent.js",
+        "sha256": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900"
+      },
+      {
+        "path": "dist/src-ts/attachments.js",
+        "sha256": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924"
+      },
+      {
+        "path": "dist/src-ts/plugin.js",
+        "sha256": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e"
+      },
+      {
+        "path": "dist/src-ts/plugins/agent-task-abilities.js",
+        "sha256": "e6f7b94895837504ba7d1287b4d4631ee260eb58d0c0c652e7f1c1fed6877473"
+      },
+      {
+        "path": "dist/src-ts/plugins/agent-task-ability.js",
+        "sha256": "1556fca2dcb8dc6bbbfcd94f44357c81266b417716c484de0771d0f9259ea1fb"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/app-server-client.js",
+        "sha256": "9f940eef2da0512d323617970d183636cbd3b15871007eb8b40ee3a97b4ef4cd"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/index.js",
+        "sha256": "ca64e6b7d8246a28565d7dc3ec8681f0465feb79a61b501085ffa4a30fc510f0"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/interaction.js",
+        "sha256": "51367b2fd988f49b6d7a6e1f0ec929f2d9760313305ee00d8705a6636f1bb91d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-entry.js",
+        "sha256": "b703dbc92ad172f6c0021d261f6348f029e2c7ba4a8a7518b08de593d6f5be8d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal-process.js",
+        "sha256": "51ce2a1b543903d10bdc54065c6b54806e8782338aac8deb7378706229ee355d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/terminal.js",
+        "sha256": "f10af4e9b28fdf4e0837103e24d72b1dd558ce60f88040370b793a96ec4f154d"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/thread-router.js",
+        "sha256": "581adcbe7c8ffe9776b16ff3c8afd5d5110e32adaaeed46d541b53915268245f"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/tool-events.js",
+        "sha256": "ad47e0cd65effb97121485485c233065f48bee0884b705fefdbc35d6e4179794"
+      },
+      {
+        "path": "dist/src-ts/plugins/codex-tunnel/windows-socket.js",
+        "sha256": "2cb8f982760c0b7c6af5a544b3ff1083d501c9a443ee97796d8f683785cbfa23"
+      },
+      {
+        "path": "package.json",
+        "sha256": "ae9c4fb5b500a5c49fd10d267f1f2f364f4582b04a2e9a3d483543fb64c15356"
+      },
+      {
+        "path": "plugin.json",
+        "sha256": "c31b960bd71667d87cf496c354e123d714ecb2ad2a1a2176af8d6d573ca5d972"
+      }
+    ],
+    "sourceCommit": "c15d54c820758611e1168a482ac541989216faf4",
+    "previousVersion": "1.0.3",
+    "registry": {
+      "shasum": "2b90566dec355cbbe7f77e8405580806c203bc0b",
+      "tarball": "https://registry.npmjs.org/agent-bridge-codex-tunnel/-/agent-bridge-codex-tunnel-1.0.4.tgz",
+      "fileCount": 18,
+      "integrity": "sha512-DTy4GI/pdSWPUYftwlbOQZ314AkcURqKZ5Pzu1nNqGDJqTeWgSMCd9qAGJ5jPLgDJMrHihk5EI0Sk2cn7loFiA==",
+      "signatures": [
+        {
+          "sig": "MEUCIFVorTTtc8jgnlajb6B5nAo7+d6QuK1KtakonX+uTKjgAiEAj/uxRxT8AAmnZz9w/mEN0t5kjpikCjCbak0FLhG8eRI=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEUCIQDWxMHOlte1BuNjuBuHE7cutY4vckbPdzivdo/iYALDXQIgZWWMtNOyeRFDNpxIUkv6tKNL90n41NOZZB2A42jJe7E="
+        }
+      ],
+      "unpackedSize": 134787
+    },
+    "registryBytesMatch": true,
+    "registryInstallVerified": true,
+    "verifiedAt": "2026-11-26T11:45:52.443Z"
+  },
+  "changes": [
+    "取消空闲两小时自动关闭，不增加新的自动回收开关",
+    "用户关窗后，从原 AUN 话题继续发言时按原 session 恢复线程并重新打开 resume 终端",
+    "旧话题同样恢复，不依赖旧 managed-terminals.json；已有终端不重复打开",
+    "保留手动 /exit、/exit force、线程身份和 socket 核验"
+  ],
+  "testSourceCommit": "5ea695cb4f989e479a91301dcf07506f93ff6fe2",
+  "tests": {
+    "targeted": {
+      "tests": 70,
+      "pass": 69,
+      "fail": 0,
+      "skipped": 1
+    },
+    "full": {
+      "tests": 2633,
+      "pass": 2607,
+      "fail": 0,
+      "skipped": 26
+    },
+    "skipReason": "Linux 环境跳过 Windows 专项用例；相关 Codex 关窗恢复已在 Windows .246 实机闭环验收",
+    "diffCheck": true,
+    "buildPackages": true,
+    "publishPrecheck": true,
+    "isolatedInstall": true,
+    "filesVerified": 18
+  },
+  "testedEquivalence": {
+    "testVersion": "1.0.4-test.20261126.2",
+    "finalVersion": "1.0.4",
+    "filesVerified": 18,
+    "onlyVersionChanged": true,
+    "changedFiles": [
+      "dist/src-ts/plugins/codex-tunnel/index.js",
+      "package.json",
+      "plugin.json"
+    ]
+  },
+  "realDevice": {
+    "report": "docs/verification/2026-11-26-codex-no-idle-246.json",
+    "ok": true,
+    "checks": [
+      "真实激活不再注册空闲回收计时器",
+      "新话题真实加密聊天成功",
+      "直接关闭真实终端，不调用插件退出或取消订阅",
+      "所有既有终端保留",
+      "插件重载后仍使用保存的原话题映射",
+      "关窗并重载后原话题、原 session 和新终端恢复"
+    ],
+    "peerAid": "209530905.agentid.cn",
+    "providerAid": "sdk31-246-100932.agentid.cn",
+    "startedAt": "2026-11-26T11:37:58.678Z",
+    "finishedAt": "2026-11-26T11:40:05.463Z",
+    "cleanupOk": true
+  },
+  "hosts": {
+    "225": {
+      "entrySha256": "ca64e6b7d8246a28565d7dc3ec8681f0465feb79a61b501085ffa4a30fc510f0",
+      "host": "DESKTOP-807RE41",
+      "plugin": {
+        "trusted": true,
+        "status": "ready",
+        "autoUpdate": true,
+        "id": "codex-tunnel",
+        "version": "1.0.4"
+      },
+      "at": "2026-11-26T11:48:31.8391408Z",
+      "readOnly": true,
+      "automaticUpgrade": true
+    },
+    "239": {
+      "host": "molianvm",
+      "sourceCommit": "c15d54c820758611e1168a482ac541989216faf4",
+      "startedAt": "2026-11-26T11:46:10.876Z",
+      "plugins": [
+        {
+          "id": "codex-tunnel",
+          "name": "agent-bridge-codex-tunnel",
+          "version": "1.0.4",
+          "integrity": "sha512-DTy4GI/pdSWPUYftwlbOQZ314AkcURqKZ5Pzu1nNqGDJqTeWgSMCd9qAGJ5jPLgDJMrHihk5EI0Sk2cn7loFiA==",
+          "filesVerified": 18,
+          "health": "ready",
+          "configUnchanged": true
+        }
+      ],
+      "beforeHealth": {
+        "status": "ok",
+        "plugins": 17
+      },
+      "afterHealth": {
+        "status": "ok",
+        "plugins": 17
+      },
+      "finishedAt": "2026-11-26T11:46:14.453Z",
+      "ok": true,
+      "service": {
+        "MainPID": "2705996",
+        "ActiveState": "active",
+        "SubState": "running",
+        "ActiveEnterTimestamp": "Wed 2026-11-25 19:10:05 CST",
+        "pidUnchanged": true,
+        "checkedAt": "2026-11-26T11:45:32.897Z"
+      }
+    },
+    "246": {
+      "host": "DESKTOP-HANKUMD",
+      "sourceCommit": "c15d54c820758611e1168a482ac541989216faf4",
+      "startedAt": "2026-11-26T11:47:13.270Z",
+      "plugins": [
+        {
+          "id": "codex-tunnel",
+          "name": "agent-bridge-codex-tunnel",
+          "version": "1.0.4",
+          "integrity": "sha512-DTy4GI/pdSWPUYftwlbOQZ314AkcURqKZ5Pzu1nNqGDJqTeWgSMCd9qAGJ5jPLgDJMrHihk5EI0Sk2cn7loFiA==",
+          "filesVerified": 18,
+          "health": "ready",
+          "configUnchanged": true
+        }
+      ],
+      "beforeHealth": {
+        "status": "ok",
+        "plugins": 18
+      },
+      "afterHealth": {
+        "status": "ok",
+        "plugins": 18
+      },
+      "finishedAt": "2026-11-26T11:47:16.962Z",
+      "ok": true
+    }
+  },
+  "scope": {
+    "published": [
+      "agent-bridge-codex-tunnel"
+    ],
+    "codexCliPublished": false,
+    "daemonPublished": false,
+    "daemonRestarted": false
+  },
+  "limits": [
+    "空闲不回收由三小时虚拟时钟及真实激活无回收计时器共同验证，未自然等待两小时",
+    "未修改 ACP-APP，也未验收手机界面；验证真实 AUN 加密回包",
+    "需要原 Codex app-server 与保存的 session 数据仍可用，身份或 socket 变化时保留原防串线校验"
+  ]
+}
