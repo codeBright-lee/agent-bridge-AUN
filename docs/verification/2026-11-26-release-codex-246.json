@@ -1,0 +1,218 @@
+{
+  "sourceCommit": "09f9149b22417131f4419c8a07601ace58315127",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-26T10:42:30.897Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "checks": [
+        "开始卡片先于工具结束且含参数",
+        "不同话题独立执行",
+        "完成卡片编号配对",
+        "加速两小时时钟后真实终端退出",
+        "所有既有终端保留",
+        "原话题原线程和终端恢复"
+      ],
+      "ok": true,
+      "candidateVersion": "1.0.80",
+      "toolStartedMs": 11019,
+      "fastFinishedMs": 17426,
+      "events": [
+        {
+          "time": "2026-11-26T10:42:53.717Z",
+          "type": "tool_call",
+          "text": "工具调用中：shell",
+          "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+          "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+          "callId": "01a21773-669e-77d0-af62-9357ce333ecd:exec-c5f0569d-6d00-40ea-8331-8e862c7cd46d",
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T10:43:00.171Z",
+          "type": "text",
+          "text": "已新建 Codex 会话：01a21773-7b35-78c1-94a4-ab80f792cdba（C:\\Users\\molian）\n\nIDLE_d05078e3_FAST",
+          "threadId": "thread-c85b58f1-bf32-4b1e-8932-bc6347df2520",
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T10:43:38.906Z",
+          "type": "tool_result",
+          "text": "工具调用完成：shell",
+          "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+          "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+          "callId": "01a21773-669e-77d0-af62-9357ce333ecd:exec-c5f0569d-6d00-40ea-8331-8e862c7cd46d",
+          "ok": true,
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T10:44:10.487Z",
+          "type": "text",
+          "text": "已新建 Codex 会话：01a21773-54fa-7bf0-9703-55f3db5d2902（C:\\Users\\molian）\n\nIDLE_d05078e3_LONG",
+          "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T10:45:56.495Z",
+          "type": "text",
+          "text": "IDLE_d05078e3_RESUMED",
+          "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+          "encrypted": true
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "statusEvents": [
+    {
+      "status": "started",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-c85b58f1-bf32-4b1e-8932-bc6347df2520",
+      "taskId": "m-586cb40b62724551acf24ae8a28cd9f3"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-c85b58f1-bf32-4b1e-8932-bc6347df2520",
+      "taskId": "m-586cb40b62724551acf24ae8a28cd9f3"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed38c3ffa822417f9a690cde5ca10719"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed6c761be4f14ae4a9022b88928255af"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed6c761be4f14ae4a9022b88928255af"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "taskId": "m-ed6c761be4f14ae4a9022b88928255af"
+    }
+  ],
+  "candidateEntrySha256": "571a52024574dcd416bacffa50e16c13fa099d705796ddfbf5d74c9ef2a6de04",
+  "identityIsolationVerified": true,
+  "observed": [
+    {
+      "time": "2026-11-26T10:42:53.717Z",
+      "type": "tool_call",
+      "text": "工具调用中：shell",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+      "callId": "01a21773-669e-77d0-af62-9357ce333ecd:exec-c5f0569d-6d00-40ea-8331-8e862c7cd46d",
+      "terminal": false,
+      "encrypted": true
+    },
+    {
+      "time": "2026-11-26T10:43:00.171Z",
+      "type": "text",
+      "text": "已新建 Codex 会话：01a21773-7b35-78c1-94a4-ab80f792cdba（C:\\Users\\molian）\n\nIDLE_d05078e3_FAST",
+      "threadId": "thread-c85b58f1-bf32-4b1e-8932-bc6347df2520",
+      "encrypted": true
+    },
+    {
+      "time": "2026-11-26T10:43:38.906Z",
+      "type": "tool_result",
+      "text": "工具调用完成：shell",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+      "callId": "01a21773-669e-77d0-af62-9357ce333ecd:exec-c5f0569d-6d00-40ea-8331-8e862c7cd46d",
+      "ok": true,
+      "terminal": false,
+      "encrypted": true
+    },
+    {
+      "time": "2026-11-26T10:44:10.487Z",
+      "type": "text",
+      "text": "已新建 Codex 会话：01a21773-54fa-7bf0-9703-55f3db5d2902（C:\\Users\\molian）\n\nIDLE_d05078e3_LONG",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "encrypted": true
+    },
+    {
+      "time": "2026-11-26T10:45:56.495Z",
+      "type": "text",
+      "text": "IDLE_d05078e3_RESUMED",
+      "threadId": "thread-26f13689-624e-4efc-876e-31d0460bde5c",
+      "encrypted": true
+    }
+  ],
+  "idleClockAcceleratedMs": 7201000,
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-26T10:46:47.112Z"
+}
