@@ -1,0 +1,384 @@
+{
+  "sourceCommit": "1b2e229640fb97dbfa23ee162dee725ca70fd81a",
+  "packages": [
+    {
+      "id": "aun",
+      "name": "agent-bridge-aun",
+      "version": "1.0.80-test.20261126.4",
+      "integrity": "sha512-aOxQc9FiN4aqY/c+Zj5pr07nQ5MgKPQFyGAK1qXP8OWKzrVgMqrLaTCx8kF70RL7+VLtN6AGcO642EYXRRSL9w==",
+      "tarballSha256": "57006b94aec5006d12eede3abb50beccd0125902c91abf4f32b1f18b4a189314"
+    },
+    {
+      "id": "codex-tunnel",
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.3-test.20261126.2",
+      "integrity": "sha512-Ma2+3cuHdD+qmpOCa0Jdn4TeECNEWJjffRMR6Eeq/SlFfQ6hfeGjFqkL9FIj7WrbO+jeP6eKIGt2KCN7B595tg==",
+      "tarballSha256": "ea21bc4bfab7f834d6bb079bfaeadfa0de5806bffc9553bfc83d248473c64087"
+    }
+  ],
+  "tests": {
+    "special": {
+      "total": 159,
+      "passed": 158,
+      "failed": 0,
+      "skipped": 1
+    },
+    "full": {
+      "total": 2634,
+      "passed": 2608,
+      "failed": 0,
+      "skipped": 26
+    },
+    "skipReasons": [
+      "25 项仅 Windows 可运行",
+      "1 项飞书专用环境"
+    ],
+    "buildPackages": true,
+    "precheck": [
+      "agent-bridge-aun",
+      "agent-bridge-codex-tunnel"
+    ],
+    "isolatedInstallAndLoad": true
+  },
+  "real246": {
+    "sourceCommit": "1b2e229640fb97dbfa23ee162dee725ca70fd81a",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-26T09:55:37.530Z",
+    "backends": [
+      {
+        "id": "codex-tunnel",
+        "checks": [
+          "开始卡片先于工具结束且含参数",
+          "不同话题独立执行",
+          "完成卡片编号配对",
+          "加速两小时时钟后真实终端退出",
+          "所有既有终端保留",
+          "原话题原线程和终端恢复"
+        ],
+        "ok": true,
+        "candidateVersion": "1.0.80-test.20261126.4",
+        "toolStartedMs": 42397,
+        "fastFinishedMs": 54056,
+        "events": [
+          {
+            "time": "2026-11-26T09:56:32.662Z",
+            "type": "tool_call",
+            "text": "工具调用中：shell",
+            "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+            "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+            "callId": "01a21748-7a74-7822-947c-14bda2df28f8:exec-cb694dbe-7b29-4548-bb69-d40248b8032f",
+            "terminal": false,
+            "encrypted": true
+          },
+          {
+            "time": "2026-11-26T09:56:44.364Z",
+            "type": "text",
+            "text": "已新建 Codex 会话：01a21749-0bef-7682-a2a6-5f58f942153d（C:\\Users\\molian）\n\nIDLE_2d2c778e_FAST",
+            "threadId": "thread-c5af1569-b893-47b7-8959-09ab8abb0e15",
+            "encrypted": true
+          },
+          {
+            "time": "2026-11-26T09:57:17.886Z",
+            "type": "tool_result",
+            "text": "工具调用完成：shell",
+            "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+            "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+            "callId": "01a21748-7a74-7822-947c-14bda2df28f8:exec-cb694dbe-7b29-4548-bb69-d40248b8032f",
+            "ok": true,
+            "terminal": false,
+            "encrypted": true
+          },
+          {
+            "time": "2026-11-26T09:58:02.310Z",
+            "type": "text",
+            "text": "已新建 Codex 会话：01a21748-6cd2-7da2-b947-3413b2055957（C:\\Users\\molian）\n\n正在执行指定的 PowerShell 命令。\n\n\nIDLE_2d2c778e_LONG",
+            "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+            "encrypted": true
+          },
+          {
+            "time": "2026-11-26T10:00:08.588Z",
+            "type": "text",
+            "text": "IDLE_2d2c778e_RESUMED",
+            "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+            "encrypted": true
+          }
+        ]
+      }
+    ],
+    "cleanup": [
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 0,
+    "statusEvents": [
+      {
+        "status": "started",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "started",
+        "threadId": "thread-c5af1569-b893-47b7-8959-09ab8abb0e15",
+        "taskId": "m-b5f2924473634e1b96aced72c06fa2bc"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "completed",
+        "threadId": "thread-c5af1569-b893-47b7-8959-09ab8abb0e15",
+        "taskId": "m-b5f2924473634e1b96aced72c06fa2bc"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "completed",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-ea5f2e3c2bfd443d8181869907fc899c"
+      },
+      {
+        "status": "started",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-567ac1163e744687beb9ba86b8a17432"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-567ac1163e744687beb9ba86b8a17432"
+      },
+      {
+        "status": "completed",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "taskId": "m-567ac1163e744687beb9ba86b8a17432"
+      }
+    ],
+    "candidateEntrySha256": "11ab6cb94243842446973cc8ac535fc1d735fe2f98aaeb30f3cebe8f39b6f6e5",
+    "identityIsolationVerified": true,
+    "observed": [
+      {
+        "time": "2026-11-26T09:56:32.662Z",
+        "type": "tool_call",
+        "text": "工具调用中：shell",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "callId": "01a21748-7a74-7822-947c-14bda2df28f8:exec-cb694dbe-7b29-4548-bb69-d40248b8032f",
+        "terminal": false,
+        "encrypted": true
+      },
+      {
+        "time": "2026-11-26T09:56:44.364Z",
+        "type": "text",
+        "text": "已新建 Codex 会话：01a21749-0bef-7682-a2a6-5f58f942153d（C:\\Users\\molian）\n\nIDLE_2d2c778e_FAST",
+        "threadId": "thread-c5af1569-b893-47b7-8959-09ab8abb0e15",
+        "encrypted": true
+      },
+      {
+        "time": "2026-11-26T09:57:17.886Z",
+        "type": "tool_result",
+        "text": "工具调用完成：shell",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "arguments": "{\"command\":\"\\\"C:\\\\\\\\WINDOWS\\\\\\\\System32\\\\\\\\WindowsPowerShell\\\\\\\\v1.0\\\\\\\\powershell.exe\\\" -Command 'Start-Sleep -Seconds 45'\",\"cwd\":\"C:\\\\Users\\\\molian\"}",
+        "callId": "01a21748-7a74-7822-947c-14bda2df28f8:exec-cb694dbe-7b29-4548-bb69-d40248b8032f",
+        "ok": true,
+        "terminal": false,
+        "encrypted": true
+      },
+      {
+        "time": "2026-11-26T09:58:02.310Z",
+        "type": "text",
+        "text": "已新建 Codex 会话：01a21748-6cd2-7da2-b947-3413b2055957（C:\\Users\\molian）\n\n正在执行指定的 PowerShell 命令。\n\n\nIDLE_2d2c778e_LONG",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "encrypted": true
+      },
+      {
+        "time": "2026-11-26T10:00:08.588Z",
+        "type": "text",
+        "text": "IDLE_2d2c778e_RESUMED",
+        "threadId": "thread-5f127917-6f2d-47f3-bb28-9f542182e929",
+        "encrypted": true
+      }
+    ],
+    "idleClockAcceleratedMs": 7201000,
+    "peer": "209530905.agentid.cn",
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-26T10:01:13.313Z"
+  },
+  "deployment246": {
+    "host": "DESKTOP-HANKUMD",
+    "sourceCommit": "1b2e229640fb97dbfa23ee162dee725ca70fd81a",
+    "startedAt": "2026-11-26T10:01:49.782Z",
+    "plugins": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.3-test.20261126.2",
+        "health": "ready",
+        "integrity": "sha512-Ma2+3cuHdD+qmpOCa0Jdn4TeECNEWJjffRMR6Eeq/SlFfQ6hfeGjFqkL9FIj7WrbO+jeP6eKIGt2KCN7B595tg==",
+        "filesVerified": 18,
+        "integrityMatch": true
+      },
+      {
+        "id": "aun",
+        "version": "1.0.80-test.20261126.4",
+        "health": "ready",
+        "integrity": "sha512-aOxQc9FiN4aqY/c+Zj5pr07nQ5MgKPQFyGAK1qXP8OWKzrVgMqrLaTCx8kF70RL7+VLtN6AGcO642EYXRRSL9w==",
+        "filesVerified": 53,
+        "integrityMatch": true
+      }
+    ],
+    "npmPublished": false,
+    "configUnchanged": true,
+    "daemon": {
+      "status": "ok",
+      "plugins": 18
+    },
+    "finishedAt": "2026-11-26T10:02:02.240Z"
+  },
+  "real239": {
+    "host": "192.168.31.239",
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "thread": "thread-f695d5a1-9311-4c08-81c4-f057f1bdfb99",
+    "events": [
+      {
+        "at": "2026-11-26T10:05:06.509Z",
+        "type": "tool_call",
+        "callId": "01a2174f-0375-7101-a5d6-c5b110ad71ba:exec-9fb280df-5d22-4d71-8a5d-758eac0757e4",
+        "arguments": "{\"command\":\"/bin/bash -lc 'sleep 10'\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "text": "工具调用中：shell"
+      },
+      {
+        "at": "2026-11-26T10:05:16.262Z",
+        "type": "tool_result",
+        "callId": "01a2174f-0375-7101-a5d6-c5b110ad71ba:exec-9fb280df-5d22-4d71-8a5d-758eac0757e4",
+        "arguments": "{\"command\":\"/bin/bash -lc 'sleep 10'\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "ok": true,
+        "text": "工具调用完成：shell"
+      },
+      {
+        "at": "2026-11-26T10:05:20.339Z",
+        "type": "text",
+        "text": "已新建 Codex 会话：01a2174f-031b-7263-ac79-76baab2c656b（/home/lihui/dev-lih/agent_bridge）\n\nTOOLS_9348697f"
+      }
+    ],
+    "startedAt": "2026-11-26T10:03:02.330Z",
+    "ok": true,
+    "cleanup": true,
+    "startToEndMs": 9753,
+    "nativeId": "01a2174f-031b-7263-ac79-76baab2c656b",
+    "terminalObserved": true,
+    "finishedAt": "2026-11-26T10:05:20.899Z"
+  },
+  "deployment239": {
+    "host": "molianvm",
+    "sourceCommit": "1b2e229640fb97dbfa23ee162dee725ca70fd81a",
+    "startedAt": "2026-11-26T10:02:27.570Z",
+    "plugins": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.3-test.20261126.2",
+        "health": "ready",
+        "integrity": "sha512-Ma2+3cuHdD+qmpOCa0Jdn4TeECNEWJjffRMR6Eeq/SlFfQ6hfeGjFqkL9FIj7WrbO+jeP6eKIGt2KCN7B595tg==",
+        "filesVerified": 18,
+        "integrityMatch": true
+      },
+      {
+        "id": "aun",
+        "version": "1.0.80-test.20261126.4",
+        "health": "ready",
+        "integrity": "sha512-aOxQc9FiN4aqY/c+Zj5pr07nQ5MgKPQFyGAK1qXP8OWKzrVgMqrLaTCx8kF70RL7+VLtN6AGcO642EYXRRSL9w==",
+        "filesVerified": 53,
+        "integrityMatch": true
+      }
+    ],
+    "npmPublished": false,
+    "configUnchanged": true,
+    "daemon": {
+      "status": "ok",
+      "plugins": 17
+    },
+    "finishedAt": "2026-11-26T10:02:36.972Z"
+  },
+  "service239": [
+    "MainPID=2705996",
+    "ExecMainStartTimestamp=Wed 2026-11-25 19:10:05 CST",
+    "ActiveState=active",
+    "SubState=running"
+  ],
+  "npmPublished": false,
+  "uiVerified": false,
+  "testLimits": [
+    ".246 两小时阈值采用隔离进程 Date.now 加速 7201000 毫秒，未自然等待两小时；退出与恢复使用真实线程和进程。",
+    "加速期间 SDK 后台撤销列表查询出现凭证时钟告警；恢复真实时钟后真实 AUN 续聊成功。",
+    "首次 PowerShell 聚合采集退出时报告为空；保留其未完成状态，重新使用分离 stdout/stderr 采集，最终报告及清理通过。"
+  ]
+}
