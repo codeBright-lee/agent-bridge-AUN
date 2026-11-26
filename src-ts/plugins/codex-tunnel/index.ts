@@ -13,7 +13,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.3", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.4-test.20261126.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -47,10 +47,6 @@ export class CodexTunnelPlugin implements Plugin {
   private readonly busyThreads = new Set<string>();
   private readonly exitingThreads = new Set<string>();
   private readonly managedTerminals = new Set<string>();
-  private readonly terminalActivity = new Map<string, number>();
-  private idleTimer?: NodeJS.Timeout;
-  private idleSweep?: Promise<void>;
-  private lifecycle = new AbortController();
   private readonly taskAbilities: AgentTaskAbilities;
   readonly abilities: readonly PluginAbility[];
 
@@ -192,7 +188,7 @@ export class CodexTunnelPlugin implements Plugin {
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context; this.failure = undefined;
-    this.lifecycle = new AbortController(); this.managedTerminals.clear(); this.terminalActivity.clear();
+    this.managedTerminals.clear();
     try {
       const ids: unknown = JSON.parse(await readFile(join(context.dataDir, "managed-terminals.json"), "utf8"));
       if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id || id.length > 512 || /[\u0000-\u001f\u007f]/.test(id))) throw new Error("Codex 受管终端记录无效");
@@ -209,11 +205,8 @@ export class CodexTunnelPlugin implements Plugin {
     this.client = new CodexAppServerClient(options);
     try { await this.client.connect(); }
     catch (error) { this.failure = error instanceof Error ? error.message : String(error); context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); this.client.close(); throw error; }
-    this.idleTimer = setInterval(() => { void this.reapIdleTerminals(); }, 60_000);
-    this.idleTimer.unref();
   }
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
-    clearInterval(this.idleTimer); this.lifecycle.abort(); await this.idleSweep;
     this.taskAbilities.reset(); this.client?.close(); this.client = undefined; this.context = undefined;
   }
   async health(): Promise<PluginHealth> {
@@ -264,7 +257,6 @@ export class CodexTunnelPlugin implements Plugin {
       if (task === "/cd" || task.startsWith("/cd ") || task.startsWith("/cd\t")) {
         return { text: await this.changeDirectory(thread.id, task.slice(3).trim()), sessionId: binding.sessionId };
       }
-      this.terminalActivity.set(thread.id, Date.now());
       if (!firstBinding && this.managedTerminals.has(thread.id) && !(await codexTerminalProcesses(path)).some(item => item.threadId === thread.id)) {
         const result = await client.request("thread/read", { threadId: thread.id, includeTurns: false });
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
@@ -272,11 +264,11 @@ export class CodexTunnelPlugin implements Plugin {
       }
       const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options?.toolCall ? options : { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
       return { text: reply.text, sessionId: binding.sessionId };
-    } finally { if (busyThreadId) { this.terminalActivity.set(busyThreadId, Date.now()); this.busyThreads.delete(busyThreadId); } }
+    } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
   }
 
   private rememberTerminal(threadId: string): Promise<void> {
-    this.managedTerminals.add(threadId); this.terminalActivity.set(threadId, Date.now());
+    this.managedTerminals.add(threadId);
     const dataDir = this.context!.dataDir;
     const operation = this.bindingWrite.then(async () => {
       await mkdir(dataDir, { recursive: true, mode: 0o700 });
@@ -286,36 +278,6 @@ export class CodexTunnelPlugin implements Plugin {
     });
     this.bindingWrite = operation.catch(() => undefined);
     return operation;
-  }
-
-  private reapIdleTerminals(): Promise<void> {
-    if (this.idleSweep) return this.idleSweep;
-    const client = this.client, context = this.context, signal = this.lifecycle.signal;
-    if (!client?.connected() || !context || signal.aborted) return Promise.resolve();
-    const path = socketPath(context.config);
-    return this.idleSweep = (async () => {
-      const processes = await codexTerminalProcesses(path);
-      for (const threadId of new Set(this.bindings.filter(binding => binding.identity === client.getIdentity() && binding.socketPath === path).map(binding => binding.threadId))) {
-        signal.throwIfAborted();
-        if (this.busyThreads.has(threadId) || this.exitingThreads.has(threadId) || !processes.some(item => item.threadId === threadId
-          && (item.managed || this.managedTerminals.has(threadId)))) continue;
-        try {
-          const read = await client.request("thread/read", { threadId, includeTurns: false }), thread = read.thread;
-          const updatedAt = typeof thread?.updatedAt === "number" ? thread.updatedAt * 1000 : Date.parse(thread?.updatedAt);
-          const lastActiveAt = Math.max(updatedAt, this.terminalActivity.get(threadId) ?? 0);
-          if (thread?.id !== threadId || thread.status?.type !== "idle" || thread.status.activeFlags?.length || !Number.isFinite(lastActiveAt)
-            || Date.now() - lastActiveAt < 7_200_000 || !["none", "complete"].includes(await client.goalStatus(threadId))) continue;
-          signal.throwIfAborted();
-          if (this.busyThreads.has(threadId) || this.exitingThreads.has(threadId)) continue;
-          if (!this.managedTerminals.has(threadId)) {
-            // 旧版只接纳仍有插件专用启动包装、并且已有绑定的终端。
-            await this.rememberTerminal(threadId);
-          }
-          await this.controlThread(threadId, "exit", false, signal);
-          context.logger.info("Codex 空闲两小时，已回收终端并保留历史", { threadId });
-        } catch (error) { if (!signal.aborted) context.logger.warn("Codex 空闲回收未完成，保留原会话", { threadId, error: error instanceof Error ? error.message : String(error) }); }
-      }
-    })().catch(error => { if (!signal.aborted) context.logger.warn("Codex 空闲终端检测失败", { error: error instanceof Error ? error.message : String(error) }); }).finally(() => { this.idleSweep = undefined; });
   }
 
   private async saveBinding(binding: Binding, dataDir: string): Promise<void> {
