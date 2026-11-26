@@ -27,8 +27,9 @@
       "type": "integer",
       "minimum": 1000,
       "maximum": 2147483647,
-      "default": 1200000,
-      "title": "任务超时（毫秒）"
+      "default": 300000,
+      "title": "无新事件超时（毫秒）",
+      "description": "连续未收到当前任务的新事件才超时；正文、思考和工具进展会重新计时，不限制整轮总时长，超时不终止原生任务。"
     },
     "aid": {
       "type": "string",

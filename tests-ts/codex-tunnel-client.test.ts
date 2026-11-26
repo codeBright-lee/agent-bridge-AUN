@@ -578,3 +578,87 @@ test("等待正文回调期间收到的工具结束状态必须回传", async t 
   assert.equal(reply.text, "完整正文");
   assert.deepEqual(seen, ["running", "completed"]);
 });
+
+test("本轮持续流输出超过二十分钟仍等待完成，按五分钟空闲计时", async t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let emit!: (value: unknown) => void;
+  const client = await server(t, (m, send) => {
+    emit = send;
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["stream"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "stream" } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "stream", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+      send({ method: "item/agentMessage/delta", params: { threadId: "stream", turnId: "t", itemId: "a", delta: "正文0" } });
+    }
+  });
+  const chunks: string[] = [], startedAt = Date.now();
+  const reply = await client.startTurn("stream", "长任务", undefined, async text => {
+    chunks.push(text);
+    t.mock.timers.tick(240_000);
+    if (chunks.length === 7) emit({ method: "turn/completed", params: { threadId: "stream", turn: { id: "t", status: "completed" } } });
+    else emit({ method: "item/agentMessage/delta", params: { threadId: "stream", turnId: "t", itemId: "a", delta: `正文${chunks.length}` } });
+  }, 300_000);
+  assert.equal(reply.text, Array.from({ length: 7 }, (_, index) => `正文${index}`).join(""));
+  assert.equal(chunks.join(""), reply.text);
+  assert.ok(Date.now() - startedAt > 1_200_000);
+});
+
+for (const method of ["item/reasoning/summaryTextDelta", "item/commandExecution/outputDelta"]) test(`${method} 续期本轮等待，内容不作为正文回传`, async t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let queued!: () => void;
+  const enqueued = new Promise<void>(resolve => { queued = resolve; });
+  let emit!: (value: unknown) => void;
+  const client = await server(t, (m, send) => {
+    emit = send;
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["progress"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "progress" } } });
+    if (m.method === "sync") send({ id: m.id, result: {} });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "progress", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+      queued();
+    }
+  });
+  const chunks: string[] = [];
+  const waiting = client.startTurn("progress", "长任务", undefined, async text => { chunks.push(text); }, 300_000);
+  const settled = waiting.then(reply => ({ reply }), error => ({ error }));
+  await enqueued;
+  await client.request("sync", {});
+  for (let index = 0; index < 7; index++) {
+    t.mock.timers.tick(240_000);
+    emit({ method, params: { threadId: "progress", turnId: "t", itemId: "tool", delta: "不回传的内部进展" } });
+    await client.request("sync", {});
+  }
+  emit({ method: "item/completed", params: { threadId: "progress", turnId: "t", item: { type: "agentMessage", id: "a", text: "完成正文" } } });
+  emit({ method: "turn/completed", params: { threadId: "progress", turn: { id: "t", status: "completed" } } });
+  const result = await settled;
+  assert.ok("reply" in result, "内部进展应续期，不能提前超时");
+  assert.equal(result.reply.text, "完成正文");
+  assert.equal(chunks.join(""), "完成正文");
+});
+
+test("其它线程和同线程其它轮次的流事件不能延长本轮空闲等待", async t => {
+  const timers: NodeJS.Timeout[] = [];
+  t.after(() => timers.forEach(timer => clearTimeout(timer)));
+  const methods: string[] = [];
+  const client = await server(t, (m, send) => {
+    methods.push(m.method);
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["silent"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "silent" } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "silent", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+      for (const [threadId, turnId] of [["other", "t"], ["silent", "other"]]) {
+        timers.push(setTimeout(() => send({ method: "item/agentMessage/delta", params: { threadId, turnId, itemId: "a", delta: "无关进展" } }), 30));
+      }
+      timers.push(setTimeout(() => {
+        send({ method: "item/completed", params: { threadId: "silent", turnId: "t", item: { type: "agentMessage", id: "a", text: "超过本轮空闲阈值才结束" } } });
+        send({ method: "turn/completed", params: { threadId: "silent", turn: { id: "t", status: "completed" } } });
+      }, 80));
+    }
+  });
+  await assert.rejects(client.startTurn("silent", "等待", undefined, undefined, 60), /超时.*任务状态未知/);
+  assert.equal(methods.filter(method => method === "thread/queue/add").length, 1);
+  assert.equal(methods.some(method => ["turn/interrupt", "thread/queue/delete"].includes(method)), false);
+});

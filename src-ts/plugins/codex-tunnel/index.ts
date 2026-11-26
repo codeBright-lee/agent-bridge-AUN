@@ -21,7 +21,7 @@ function textConfig(config: Readonly<Record<string, unknown>>, key: string): str
   const value = config[key]; return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 function timeoutConfig(config: Readonly<Record<string, unknown>>): number {
-  const value = config.timeoutMs; return typeof value === "number" && Number.isSafeInteger(value) && value >= 1000 && value <= 2_147_483_647 ? value : 1_200_000;
+  const value = config.timeoutMs; return typeof value === "number" && Number.isSafeInteger(value) && value >= 1000 && value <= 2_147_483_647 ? value : 300_000;
 }
 function socketPath(config: Readonly<Record<string, unknown>>): string {
   const configured = textConfig(config, "socketPath"); if (configured) return configured;

@@ -15,7 +15,7 @@ export interface CodexAppServerOptions { socketPath: string; timeoutMs?: number;
 export interface TurnReply { threadId: string; turnId: string; text: string; status: string }
 export interface ThreadSettings { threadId: string; cwd: string; busy: boolean }
 interface Pending { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
-interface ActiveTurn { threadId: string; clientId: string; turnId?: string; queueId?: string; items: Map<string, string>; toolEvents: AgentToolCall[]; toolStates: Map<string, AgentToolCall>; status?: string; failure?: Error; wake?: () => void; inputs: Map<string | number, CodexInteraction>; waiting?: boolean; returned?: number }
+interface ActiveTurn { threadId: string; clientId: string; turnId?: string; queueId?: string; items: Map<string, string>; toolEvents: AgentToolCall[]; toolStates: Map<string, AgentToolCall>; status?: string; failure?: Error; wake?: () => void; inputs: Map<string | number, CodexInteraction>; waiting?: boolean; returned?: number; progressAt: number }
 export interface CodexThreadEvent { type: "text" | "input" | "status" | "error" | "tool"; text: string; toolCall?: AgentToolCall }
 interface ThreadEvents { epoch: string; next: number; events: CodexThreadEvent[]; items: Map<string, string>; inputs: Map<string | number, CodexInteraction>; resolvedInput?: boolean; ended?: boolean }
 export class CodexAppServerError extends Error {
@@ -33,7 +33,7 @@ export class CodexAppServerClient {
   private nextId = 0;
   private identity?: string;
   readonly timeoutMs: number;
-  constructor(private readonly options: CodexAppServerOptions) { this.timeoutMs = options.timeoutMs ?? 1_200_000; }
+  constructor(private readonly options: CodexAppServerOptions) { this.timeoutMs = options.timeoutMs ?? 300_000; }
   connected(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
   getIdentity(): string { if (!this.identity) throw new Error("Codex socket 尚未验证"); return this.identity; }
 
@@ -89,6 +89,7 @@ export class CodexAppServerClient {
     if (message.method === "turn/started" && p.turn?.id === state.turnId) state.wake?.();
     if (message.method === "item/started" && p.item?.type === "userMessage" && p.item.clientId === state.clientId && !state.turnId) state.turnId = p.turnId;
     if (!state.turnId || state.turnId !== (p.turnId ?? p.turn?.id)) return;
+    state.progressAt = Date.now();
     const call = codexToolEvent(message.method, p);
     if (call) {
       if (state.toolStates.get(call.callId)?.status !== call.status) {
@@ -272,9 +273,9 @@ export class CodexAppServerClient {
       return { threadId, turnId: "", status: "submitted", text: "原问题已在 Codex 处理，本条未作为新任务发送；如有新指令，请重新发送。" };
     }
     if (previous && !previous.waiting) throw new CodexAppServerError("CODEX_BUSY", `Codex 线程 ${threadId} 正在处理另一条消息`);
-    const state: ActiveTurn = previous ?? { threadId, clientId: randomUUID(), items: new Map(), toolEvents: [], toolStates: new Map(), inputs: new Map() };
+    const state: ActiveTurn = previous ?? { threadId, clientId: randomUUID(), items: new Map(), toolEvents: [], toolStates: new Map(), inputs: new Map(), progressAt: Date.now() };
     this.active.set(threadId, state); state.waiting = false;
-    const deadline = Date.now() + timeoutMs; let delivered = [...state.items.values()].join("\n\n").slice(0, state.returned ?? 0);
+    state.progressAt = Date.now(); let delivered = [...state.items.values()].join("\n\n").slice(0, state.returned ?? 0);
     const abort = () => { state.failure = errorOf(signal?.reason); state.wake?.(); };
     signal?.addEventListener("abort", abort, { once: true });
     try {
@@ -328,8 +329,8 @@ export class CodexAppServerClient {
           state.returned = full.length;
           return { threadId, turnId: state.turnId!, text, status: "waitingForInput" };
         }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) throw new CodexAppServerError("CODEX_TURN_TIMEOUT", `等待原 Codex 回复超时（${timeoutMs} 毫秒），任务状态未知`);
+        const remaining = state.progressAt + timeoutMs - Date.now();
+        if (remaining <= 0) throw new CodexAppServerError("CODEX_TURN_TIMEOUT", `等待原 Codex 新事件超时（连续 ${timeoutMs} 毫秒无进展），原任务可能仍在执行，任务状态未知`);
         await new Promise<void>(resolve => {
           const wake = () => { clearTimeout(timer); state.wake = undefined; resolve(); };
           const timer = setTimeout(wake, remaining); state.wake = wake;
