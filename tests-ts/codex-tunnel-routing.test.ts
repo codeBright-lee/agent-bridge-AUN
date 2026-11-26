@@ -33,6 +33,43 @@ import * as terminal from "../src-ts/plugins/codex-tunnel/terminal";
 import * as terminalProcess from "../src-ts/plugins/codex-tunnel/terminal-process";
 import type { PluginContext } from "../src-ts/plugin";
 
+test("精确线程任务可并发且不使用共享选择，未加载的历史恢复原线程", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-direct-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started: string[] = [], resumed: string[] = [];
+  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "one", status: { type: "idle" } }]);
+  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+    if (method === "thread/read") return { thread: { id: params.threadId, cwd: directory, status: { type: "notLoaded" } } };
+    assert.equal(method, "thread/resume"); resumed.push(params.threadId);
+    return { thread: { id: params.threadId, cwd: directory, status: { type: "idle" } } };
+  });
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => []);
+  t.mock.method(terminal, "openCodexTerminal", async () => {});
+  t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => {
+    started.push(id); if (id === "one") await gate;
+    return { threadId: id, turnId: "turn", text: "完成", status: "completed" };
+  });
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const run = plugin.abilities.find(item => item.definition.path === "agent/session/run");
+  assert.ok(run, "缺少精确会话执行能力");
+  const invocation = { providerAid: "codex.agentid.cn", callerAid: "owner.agentid.cn", path: "agent/session/run", signal: new AbortController().signal };
+  const one = run.handler({ sessionId: "one", task: "慢任务" }, invocation);
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await run.handler({ sessionId: "two", task: "快任务" }, invocation) as any).sessionId, "two");
+    assert.deepEqual(started, ["one", "two"]);
+    assert.deepEqual(resumed, ["two"]);
+  } finally { release(); await one; }
+});
+
 test("目标控制使用精确原生线程和用户来源，暂停恢复保留用量，不进入模型", async t => {
   const directory = await mkdtemp(join(tmpdir(), "codex-goal-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

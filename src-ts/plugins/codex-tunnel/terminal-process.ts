@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-export interface CodexTerminalProcess { pid: number; start: string; threadId: string; memoryBytes: number }
+export interface CodexTerminalProcess { pid: number; start: string; threadId: string; memoryBytes: number; managed?: boolean }
 
 /** 按 Windows 原生引号与反斜杠规则解析，不使用 shell 执行命令行。 */
 export function splitWindowsCommandLine(value: string): string[] {
@@ -69,7 +69,8 @@ async function linuxProcess(pid: number, socketPath: string): Promise<CodexTermi
     const raw = await readFile(`${root}/stat`, "utf8");
     const start = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[19];
     const memory = /VmRSS:\s+(\d+) kB/.exec(await readFile(`${root}/status`, "utf8"));
-    return { pid, start, threadId, memoryBytes: Number(memory?.[1] ?? 0) * 1024 };
+    return { pid, start, threadId, memoryBytes: Number(memory?.[1] ?? 0) * 1024,
+      ...(args[1]?.endsWith("/terminal-entry.js") ? { managed: true } : {}) };
   } catch (error) { if (["ENOENT", "ESRCH", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
 }
 
@@ -91,7 +92,8 @@ export async function codexTerminalProcesses(socketPath: string): Promise<CodexT
   return rows.flatMap(row => {
     const threadId = typeof row.command === "string" ? codexTerminalThread(splitWindowsCommandLine(row.command), socketPath) : undefined;
     return threadId && Number.isSafeInteger(row.pid) && row.pid > 0 && /^\d+$/.test(row.start) && Number.isSafeInteger(row.memoryBytes) && row.memoryBytes >= 0
-      ? [{ pid: row.pid, start: row.start, memoryBytes: row.memoryBytes, threadId }] : [];
+      ? [{ pid: row.pid, start: row.start, memoryBytes: row.memoryBytes, threadId,
+        ...(splitWindowsCommandLine(row.command)[0]?.split(/[\\/]/).at(-1)?.toLowerCase() === "powershell.exe" ? { managed: true } : {}) }] : [];
   });
 }
 

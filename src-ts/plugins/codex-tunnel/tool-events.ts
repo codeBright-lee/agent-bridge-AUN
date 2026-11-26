@@ -1,6 +1,18 @@
 import type { AgentToolCall } from "../../agent";
 
-/** 只提取操作类别和状态，命令、路径、参数及工具输出均不进入远程卡片。 */
+function argumentPreview(value: unknown): string | undefined {
+  if (value === undefined) return;
+  if (typeof value === "string") { try { value = JSON.parse(value); } catch { /* 普通参数正文直接显示。 */ } }
+  try {
+    const text = JSON.stringify(value, (key, item) => /password|secret|token|api[_-]?key|private[_-]?key|authorization|cookie|seed/i.test(key) ? "[已隐藏]" : item)
+      .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, "[已隐藏]")
+      .replace(/\bBearer\s+[^\s"'\\]+/gi, "Bearer [已隐藏]")
+      .replace(/((?:password|secret|token|api[_-]?key|private[_-]?key|authorization|cookie|seed)["']?\s*(?:[:=]\s*|\s+))["']?[^\s,;"'\\}]+/gi, "$1[已隐藏]");
+    return text.length <= 4000 ? text : text.slice(0, 3980) + "…（参数已截断）";
+  } catch { return "参数无法显示"; }
+}
+
+/** 回传调用参数预览，凭证隐藏；思考及工具输出不进入卡片。 */
 export function codexToolEvent(method: unknown, params: any): AgentToolCall | undefined {
   if (method !== "item/started" && method !== "item/completed") return;
   const item = params?.item;
@@ -16,6 +28,10 @@ export function codexToolEvent(method: unknown, params: any): AgentToolCall | un
   const failed = !running && (["failed", "declined", "interrupted"].includes(item.status) || item.error != null || item.result?.isError === true || item.success === false || exitCode !== undefined && exitCode !== 0);
   const summary = ({ commandExecution: "执行命令", fileChange: "修改文件", mcpToolCall: "调用 MCP 工具", dynamicToolCall: "调用工具",
     webSearch: "搜索网页", imageGeneration: "生成图片", imageView: "查看图片", collabAgentToolCall: "调用 Agent" } as Record<string, string>)[item.type];
+  const args = argumentPreview(item.type === "commandExecution" ? { command: item.command, cwd: item.cwd }
+    : item.type === "fileChange" ? { paths: Array.isArray(item.changes) ? item.changes.map((change: any) => change.path) : undefined }
+    : item.arguments ?? item.action);
   return { callId: `${params.turnId}:${item.id}`, name, status: running ? "running" : failed ? "failed" : "completed", summary,
+    ...(args && args !== "{}" ? { arguments: args } : {}),
     ...(!running && exitCode !== undefined ? { exitCode } : {}) };
 }

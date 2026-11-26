@@ -13,6 +13,7 @@ export interface AgentToolCall {
   name: string;
   status: "running" | "completed" | "failed";
   summary: string;
+  arguments?: string;
   exitCode?: number;
 }
 

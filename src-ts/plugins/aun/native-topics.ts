@@ -73,6 +73,10 @@ export class AunNativeTopics {
   async create(ctx: NativeTopicsContext, text: string, signal: AbortSignal, guard: NativeTopicsGuard, startGuard: () => void, onMessage?: AgentRequest["onMessage"], attachments: readonly AgentAttachment[] = []): Promise<NativeTaskResult> {
     const snapshot = this.snapshot(ctx);
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
+    if (snapshot.agentPlugin === "codex-tunnel" && (await this.list(snapshot, ctx, signal)).has("agent/session/run")) {
+      const selected = await this.createSession(ctx, signal, guard, startGuard);
+      return { ...await this.run(ctx, selected.sessionId, text, signal, guard, startGuard, onMessage, attachments), title: selected.title };
+    }
     return this.serial(snapshot, signal, async () => {
       await this.guarded(ctx, snapshot, signal, guard);
       const abilities = await this.require(snapshot, ctx, signal, ["agent/task/new", "agent/task/switch", "agent/task/run"]);
@@ -128,6 +132,15 @@ export class AunNativeTopics {
     const snapshot = this.snapshot(ctx);
     if (!validText(sessionId, 512) || /[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("话题会话 ID 无效");
     if (!validText(text, 20_000) || !text.trim()) throw new Error("任务正文必须为 1 至 20,000 个字符的非空文本");
+    if (snapshot.agentPlugin === "codex-tunnel") {
+      await this.guarded(ctx, snapshot, signal, guard);
+      const abilities = await this.list(snapshot, ctx, signal);
+      if (abilities.has("agent/session/run")) {
+        const result = await this.invoke(ctx, snapshot, signal, "agent/session/run", { sessionId, task: text, ...encodeAttachments(attachments) }, abilities, undefined, undefined, startGuard, onMessage);
+        await this.guarded(ctx, snapshot, signal, guard);
+        return this.taskResult(result, sessionId);
+      }
+    }
     return this.serial(snapshot, signal, async () => {
       await this.guarded(ctx, snapshot, signal, guard);
       const abilities = await this.require(snapshot, ctx, signal, ["agent/task/switch", "agent/task/run"]);

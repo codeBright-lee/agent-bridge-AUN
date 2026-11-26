@@ -7,6 +7,32 @@ const context = { agentPlugin: "chatgpt", providerAid: "bridge.agentid.cn", call
 const paths = ["agent/task/recent", "agent/task/read", "agent/session/changes", "agent/task/switch", "agent/task/run"];
 const definitions = (available: string[] = paths) => available.map(path => ({ path }) as PluginAbilityDefinition);
 
+test("Codex 精确会话能力使不同话题独立执行且不用共享选择", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started: string[] = [];
+  let selected = "";
+  const f = fixture({ available: [...paths, "agent/task/new", "agent/session/run"], handle: async (path, value) => {
+    const params = value as any;
+    if (path === "agent/task/new") return { sessionId: "new-codex", title: "新话题" };
+    if (path === "agent/task/switch") { selected = params.sessionId; return { sessionId: selected, title: selected }; }
+    const sessionId = params.sessionId ?? selected;
+    started.push(sessionId);
+    if (sessionId === "busy-codex") await gate;
+    return { sessionId, text: "已完成" };
+  } });
+  const ctx = { ...context, agentPlugin: "codex-tunnel" }, signal = new AbortController().signal;
+  const busy = f.topics.run(ctx, "busy-codex", "慢任务", signal);
+  let next: Promise<unknown> | undefined;
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    next = f.topics.create(ctx, "新任务", signal, async () => {}, () => {});
+    for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(started, ["busy-codex", "new-codex"]);
+    assert.equal((await next as any).sessionId, "new-codex");
+  } finally { release(); await Promise.allSettled([busy, ...(next ? [next] : [])]); }
+});
+
 function fixture(options: { available?: string[]; list?: () => Promise<string[]>; handle?: (path: string, params: unknown) => Promise<unknown> } = {}) {
   const calls: Array<{ path: string; params: unknown }> = [];
   const invocations: Array<{ expiresAt?: number; beforeStart?: () => void }> = [];

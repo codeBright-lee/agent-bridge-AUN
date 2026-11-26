@@ -11,17 +11,30 @@ test("工具卡片边界拒绝无效结构、过长字段和扩展参数", () =>
   assert.equal(toolCallPayload(call).terminal, false);
 });
 
-test("工具状态不会发送命令、文件路径、输入和原始结果", () => {
-  const item = { id: "i", type: "commandExecution", command: "不应回传的命令", cwd: "/用户目录", aggregatedOutput: "不应回传的输出", exitCode: 2, status: "failed" };
+test("工具卡片携带调用参数，隐藏凭证且不发送原始结果", () => {
+  const item = { id: "i", type: "commandExecution", command: "git status --token=private-token", cwd: "/用户目录", aggregatedOutput: "不应回传的输出", exitCode: 2, status: "failed" };
   const event = codexToolEvent("item/completed", { turnId: "t", item });
   assert.ok(event);
   const payload = toolCallPayload(event);
   assert.equal(payload.ok, false);
   assert.equal(payload.exit_code, 2);
   assert.equal(payload.error_code, "EXECUTION_FAILED");
-  assert.doesNotMatch(JSON.stringify(payload), /不应回传|用户目录/);
+  assert.match(String(payload.arguments), /git status|用户目录/);
+  assert.doesNotMatch(JSON.stringify(payload), /不应回传|private-token/);
+  assert.ok(isToolCall(event));
   assert.equal(codexToolEvent("item/reasoning/textDelta", { turnId: "t", item }), undefined);
   assert.equal(codexToolEvent("item/started", { item }), undefined);
+});
+
+test("工具参数支持嵌套对象及超长参数预览，不暴露密钥字段", () => {
+  const event = codexToolEvent("item/started", { turnId: "t", item: { id: "m", type: "mcpToolCall", tool: "read", arguments: {
+    path: "/work/file", nested: { api_key: "secret-value", password: "password-value" }, text: "x".repeat(5000),
+  } } });
+  assert.ok(event);
+  assert.ok(isToolCall(event));
+  assert.match(String(toolCallPayload(event).arguments), /work\/file/);
+  assert.doesNotMatch(JSON.stringify(event), /secret-value|password-value/);
+  assert.ok(String(toolCallPayload(event).arguments).length <= 4000);
 });
 
 test("Agent 工具中断与 MCP 错误结果均不能显示为成功", () => {

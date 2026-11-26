@@ -53,6 +53,7 @@ test("Linux 实际进程按线程区分内存，退出目标后保留另一终�
   await Promise.all(children.map(child => new Promise<void>((resolve, reject) => { child.once("error", reject); child.stdout!.once("data", () => resolve()); })));
   const processes = await codexTerminalProcesses(socket);
   assert.equal(processes.length, 2); assert.ok(processes.every(item => item.memoryBytes > 0));
+  assert.ok(processes.every(item => item.managed === true));
   assert.equal(await closeCodexTerminals(socket, thread), 1);
   const remaining = await codexTerminalProcesses(socket);
   assert.deepEqual(remaining.map(item => item.pid), [children[1].pid]);

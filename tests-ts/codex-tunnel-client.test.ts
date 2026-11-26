@@ -501,14 +501,14 @@ test("首个真实 delta 在 turn 完成之前交给回调", async t => {
 });
 
 
-for (const failed of [false, true]) test(`工具${failed ? "失败" : "完成"}事件在任务结束前回调，隔离线程且不暴露参数`, async t => {
+for (const failed of [false, true]) test(`工具${failed ? "失败" : "完成"}事件在任务结束前回调，携带参数且隔离线程`, async t => {
   let finish!: () => void;
   const client = await server(t, (m, send) => {
     if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["tools"] } });
     if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "tools" } } });
     if (m.method === "thread/queue/add") {
       send({ method: "item/started", params: { threadId: "tools", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
-      const item = { id: "tool-1", type: "commandExecution", command: "私密命令参数", cwd: "/private/目录", aggregatedOutput: "私密输出" };
+      const item = { id: "tool-1", type: "commandExecution", command: "git status", cwd: "/work/目录", aggregatedOutput: "私密输出" };
       send({ method: "item/started", params: { threadId: "other", turnId: "x", item } });
       send({ method: "item/started", params: { threadId: "tools", turnId: "t", item } });
       send({ method: "item/started", params: { threadId: "tools", turnId: "t", item } });
@@ -529,19 +529,20 @@ for (const failed of [false, true]) test(`工具${failed ? "失败" : "完成"}�
   assert.equal(reply.text, "最终正文");
   assert.deepEqual(seen.map(event => event.status), ["running", failed ? "failed" : "completed"]);
   assert.ok(seen.every(event => event.callId === "t:tool-1" && event.name === "shell"));
+  assert.ok(seen.every(event => event.arguments.includes("git status")));
   assert.doesNotMatch(JSON.stringify(seen), /私密|private/);
 });
 
-test("Goal 工具事件只保留安全摘要和稳定编号，不返回思考及工具输出", async t => {
+test("Goal 工具事件保留调用参数和稳定编号，不返回思考及工具输出", async t => {
   let emit!: (value: unknown) => void;
   const client = await server(t, (m, send) => { emit = send; send({ id: m.id, result: {} }); });
   await client.connect();
   await client.request("probe", {});
   const cursor = client.threadEvents("goal").cursor;
   const tools = [
-    { id: "a", type: "fileChange", changes: [{ path: "/private/a" }], status: "completed" },
+    { id: "a", type: "fileChange", changes: [{ path: "/work/a" }], status: "completed" },
     { id: "b", type: "mcpToolCall", server: "fs", tool: "read", result: { content: "私密输出" }, status: "completed" },
-    { id: "c", type: "dynamicToolCall", tool: "image", success: false, status: "completed", arguments: "私密参数" },
+    { id: "c", type: "dynamicToolCall", tool: "image", success: false, status: "completed", arguments: { prompt: "生成一张图", token: "私密参数" } },
   ];
   for (const item of tools) for (const method of ["item/started", "item/completed"]) emit({ method, params: { threadId: "goal", turnId: "g", item } });
   emit({ method: "item/reasoning/textDelta", params: { threadId: "goal", delta: "私密思考" } });

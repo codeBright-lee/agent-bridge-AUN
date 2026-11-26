@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { AgentRequest, AgentResponse } from "../../agent";
 import type { Plugin, PluginAbility, PluginAbilityInvocation, PluginContext, PluginDeactivateOptions, PluginHealth } from "../../plugin";
 import { AgentTaskAbilities } from "../agent-task-abilities";
+import { createTaskAbility } from "../agent-task-ability";
 import { CodexAppServerClient, CodexAppServerError, type CodexAppServerOptions, type GoalStatus, type LoadedThread } from "./app-server-client";
 import { chooseLoadedThread } from "./thread-router";
 import { openCodexTerminal } from "./terminal";
@@ -12,7 +13,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.3-test.20261126.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.3-test.20261126.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -45,6 +46,11 @@ export class CodexTunnelPlugin implements Plugin {
   private bindingWrite: Promise<void> = Promise.resolve();
   private readonly busyThreads = new Set<string>();
   private readonly exitingThreads = new Set<string>();
+  private readonly managedTerminals = new Set<string>();
+  private readonly terminalActivity = new Map<string, number>();
+  private idleTimer?: NodeJS.Timeout;
+  private idleSweep?: Promise<void>;
+  private lifecycle = new AbortController();
   private readonly taskAbilities: AgentTaskAbilities;
   readonly abilities: readonly PluginAbility[];
 
@@ -68,10 +74,11 @@ export class CodexTunnelPlugin implements Plugin {
           try {
             invocation.signal.throwIfAborted();
             await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd: thread.cwd, codexHome: textConfig(config, "codexHome") });
+            await this.rememberTerminal(thread.id);
           } catch (error) { throw new Error(`CODEX_TERMINAL_START_FAILED：线程 ${thread.id} 已创建，但终端未能打开：${error instanceof Error ? error.message : String(error)}；可从话题目录选择该线程，不会自动重复创建`, { cause: error }); }
           return { sessionId: thread.id, title: this.threadTitle(thread) };
         }
-        const thread = (await this.client!.loadedThreads()).find(item => item.id === sessionId);
+        const thread = (await this.listedThreads()).find(item => item.id === sessionId);
         if (!thread) throw new Error(`Codex 线程未加载：${sessionId}`);
         return { sessionId, title: this.threadTitle(thread) };
       },
@@ -100,6 +107,22 @@ export class CodexTunnelPlugin implements Plugin {
         return { ...page, scope: "Codex app-server 已加载线程" };
       },
     });
+    const task = this.taskAbilities.abilities[0];
+    this.abilities = [...this.abilities, {
+      definition: { ...task.definition, path: "agent/session/run", name: "执行指定 Codex 会话", summary: "按精确线程 ID 执行并恢复原会话；不同线程独立执行，同线程保持互斥。",
+        params_schema: { ...task.definition.params_schema, required: ["sessionId", "task"], properties: {
+          ...(task.definition.params_schema.properties as object), sessionId: { type: "string", minLength: 1, maxLength: 512 } } } },
+      handler: async (value, invocation) => {
+        const params = value as { sessionId?: unknown; task?: unknown };
+        if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).some(key => !["sessionId", "task"].includes(key))
+          || typeof params.sessionId !== "string" || !params.sessionId.trim() || params.sessionId.length > 512 || /[\u0000-\u001f\u007f]/.test(params.sessionId)
+          || !invocation.callerAid) throw new Error("Codex 精确任务缺少有效线程或认证调用者");
+        const sessionId = params.sessionId;
+        const run = createTaskAbility(request => this.handleThread({ ...request,
+          sessionId: JSON.stringify(["native-topic", invocation.providerAid, invocation.callerAid, sessionId]), newSession: true }, sessionId));
+        return { ...await run.handler({ task: params.task }, invocation) as object, sessionId };
+      },
+    }];
     const template = this.taskAbilities.abilities.find(item => item.definition.path === "agent/task/read")!.definition;
     this.abilities = [...this.abilities, ...(["status", "exit"] as const).map(action => ({
       definition: { ...template, path: `agent/session/${action}`, name: action === "exit" ? "退出 Codex 会话终端" : "读取 Codex 会话状态",
@@ -122,7 +145,7 @@ export class CodexTunnelPlugin implements Plugin {
       definition: { ...template, path: "agent/session/events", name: "读取 Codex 目标执行事件",
         summary: "按精确线程游标读取目标的新增正文、用户问题和运行状态，不返回思考过程。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, cursor: { type: "string", minLength: 1, maxLength: 128 } }, required: ["sessionId"], additionalProperties: false },
-        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "input", "status", "error", "tool"] }, text: { type: "string" }, toolCall: { type: "object", properties: { callId: { type: "string", minLength: 1, maxLength: 1025 }, name: { type: "string", minLength: 1, maxLength: 128 }, status: { enum: ["running", "completed", "failed"] }, summary: { type: "string", maxLength: 240 }, exitCode: { type: "integer" } }, required: ["callId", "name", "status", "summary"], additionalProperties: false } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
+        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "input", "status", "error", "tool"] }, text: { type: "string" }, toolCall: { type: "object", properties: { callId: { type: "string", minLength: 1, maxLength: 1025 }, name: { type: "string", minLength: 1, maxLength: 128 }, status: { enum: ["running", "completed", "failed"] }, summary: { type: "string", maxLength: 240 }, arguments: { type: "string", maxLength: 4000 }, exitCode: { type: "integer" } }, required: ["callId", "name", "status", "summary"], additionalProperties: false } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
       handler: async (value, invocation) => {
         invocation.signal.throwIfAborted();
         const params = value as { sessionId: string; cursor?: string };
@@ -169,6 +192,12 @@ export class CodexTunnelPlugin implements Plugin {
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context; this.failure = undefined;
+    this.lifecycle = new AbortController(); this.managedTerminals.clear(); this.terminalActivity.clear();
+    try {
+      const ids: unknown = JSON.parse(await readFile(join(context.dataDir, "managed-terminals.json"), "utf8"));
+      if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id || id.length > 512 || /[\u0000-\u001f\u007f]/.test(id))) throw new Error("Codex 受管终端记录无效");
+      for (const id of ids) this.managedTerminals.add(id);
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     try {
       const data: unknown = JSON.parse(await readFile(join(context.dataDir, "bindings.json"), "utf8"));
       if (!Array.isArray(data) || !data.every(v => v && [v.sessionId, v.threadId, v.identity, v.socketPath].every(s => typeof s === "string" && s))) throw new Error("Codex 会话绑定文件无效，拒绝猜测目标");
@@ -180,8 +209,11 @@ export class CodexTunnelPlugin implements Plugin {
     this.client = new CodexAppServerClient(options);
     try { await this.client.connect(); }
     catch (error) { this.failure = error instanceof Error ? error.message : String(error); context.logger.error("Codex 进程通道连接失败", { error: this.failure, socketPath: options.socketPath }); this.client.close(); throw error; }
+    this.idleTimer = setInterval(() => { void this.reapIdleTerminals(); }, 60_000);
+    this.idleTimer.unref();
   }
   async deactivate(_reason: "stop" | "reload" | "uninstall", _options?: PluginDeactivateOptions): Promise<void> {
+    clearInterval(this.idleTimer); this.lifecycle.abort(); await this.idleSweep;
     this.taskAbilities.reset(); this.client?.close(); this.client = undefined; this.context = undefined;
   }
   async health(): Promise<PluginHealth> {
@@ -201,7 +233,18 @@ export class CodexTunnelPlugin implements Plugin {
       const key = request.sessionId?.trim() || randomUUID();
       let binding = this.bindings.find(item => item.sessionId === key);
       if (!binding && request.sessionId && !request.newSession) throw new Error("Codex 会话绑定不存在，拒绝将旧会话投递到其他线程");
-      const thread = chooseLoadedThread(await client.loadedThreads(), binding?.threadId ?? selectedId, textConfig(context.config, "threadId"), binding || selectedId ? undefined : textConfig(context.config, "cwd"));
+      const path = socketPath(context.config), identity = client.getIdentity();
+      if (binding && (binding.identity !== identity || binding.socketPath !== path)) throw new Error("Codex 原进程或 socket 已变化，拒绝自动迁移旧会话");
+      const exactId = binding?.threadId ?? selectedId;
+      const loaded = await client.loadedThreads();
+      if (exactId && !loaded.some(thread => thread.id === exactId)) {
+        const result = /^\/(?:status|exit)(?:\s|$)/i.test(task)
+          ? await client.request("thread/read", { threadId: exactId, includeTurns: false })
+          : await client.request("thread/resume", { threadId: exactId, excludeTurns: true, approvalPolicy: "never", sandbox: "danger-full-access" });
+        if (result.thread?.id !== exactId) throw new Error("Codex 恢复返回的线程身份不符");
+        loaded.push(result.thread);
+      }
+      const thread = chooseLoadedThread(loaded, exactId, textConfig(context.config, "threadId"), binding || selectedId ? undefined : textConfig(context.config, "cwd"));
       if (/^\/(?:status|exit)(?:\s|$)/i.test(task)) {
         const command = /^\/(status|exit)(?:[ \t]+(force))?$/i.exec(task);
         if (!command || command[1].toLowerCase() === "status" && command[2]) throw new Error("用法：/status、/exit 或 /exit force");
@@ -212,9 +255,8 @@ export class CodexTunnelPlugin implements Plugin {
       if (this.busyThreads.has(thread.id)) throw new Error(`Codex 线程 ${thread.id} 正在处理另一条消息，请等待本轮完成`);
       this.busyThreads.add(thread.id);
       busyThreadId = thread.id;
-      const path = socketPath(context.config), identity = client.getIdentity();
-      if (binding && (binding.identity !== identity || binding.socketPath !== path)) throw new Error("Codex 原进程或 socket 已变化，拒绝自动迁移旧会话");
       if (this.bindings.some(item => item.threadId === thread.id && item.sessionId !== key)) throw new Error(`Codex 线程 ${thread.id} 已绑定其他 AUN 会话，拒绝串线`);
+      const firstBinding = !binding;
       if (!binding) {
         binding = { sessionId: key, threadId: thread.id, identity, socketPath: path };
         await this.saveBinding(binding, context.dataDir);
@@ -222,9 +264,58 @@ export class CodexTunnelPlugin implements Plugin {
       if (task === "/cd" || task.startsWith("/cd ") || task.startsWith("/cd\t")) {
         return { text: await this.changeDirectory(thread.id, task.slice(3).trim()), sessionId: binding.sessionId };
       }
+      this.terminalActivity.set(thread.id, Date.now());
+      if (!firstBinding && this.managedTerminals.has(thread.id) && !(await codexTerminalProcesses(path)).some(item => item.threadId === thread.id)) {
+        const result = await client.request("thread/read", { threadId: thread.id, includeTurns: false });
+        if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
+        await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome") });
+      }
       const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options?.toolCall ? options : { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
       return { text: reply.text, sessionId: binding.sessionId };
-    } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
+    } finally { if (busyThreadId) { this.terminalActivity.set(busyThreadId, Date.now()); this.busyThreads.delete(busyThreadId); } }
+  }
+
+  private rememberTerminal(threadId: string): Promise<void> {
+    this.managedTerminals.add(threadId); this.terminalActivity.set(threadId, Date.now());
+    const dataDir = this.context!.dataDir;
+    const operation = this.bindingWrite.then(async () => {
+      await mkdir(dataDir, { recursive: true, mode: 0o700 });
+      const file = join(dataDir, "managed-terminals.json"), pending = `${file}.${randomUUID()}.tmp`;
+      await writeFile(pending, JSON.stringify([...this.managedTerminals]) + "\n", { mode: 0o600 });
+      await rename(pending, file);
+    });
+    this.bindingWrite = operation.catch(() => undefined);
+    return operation;
+  }
+
+  private reapIdleTerminals(): Promise<void> {
+    if (this.idleSweep) return this.idleSweep;
+    const client = this.client, context = this.context, signal = this.lifecycle.signal;
+    if (!client?.connected() || !context || signal.aborted) return Promise.resolve();
+    const path = socketPath(context.config);
+    return this.idleSweep = (async () => {
+      const processes = await codexTerminalProcesses(path);
+      for (const threadId of new Set(this.bindings.filter(binding => binding.identity === client.getIdentity() && binding.socketPath === path).map(binding => binding.threadId))) {
+        signal.throwIfAborted();
+        if (this.busyThreads.has(threadId) || this.exitingThreads.has(threadId) || !processes.some(item => item.threadId === threadId
+          && (item.managed || this.managedTerminals.has(threadId)))) continue;
+        try {
+          const read = await client.request("thread/read", { threadId, includeTurns: false }), thread = read.thread;
+          const updatedAt = typeof thread?.updatedAt === "number" ? thread.updatedAt * 1000 : Date.parse(thread?.updatedAt);
+          const lastActiveAt = Math.max(updatedAt, this.terminalActivity.get(threadId) ?? 0);
+          if (thread?.id !== threadId || thread.status?.type !== "idle" || thread.status.activeFlags?.length || !Number.isFinite(lastActiveAt)
+            || Date.now() - lastActiveAt < 7_200_000 || !["none", "complete"].includes(await client.goalStatus(threadId))) continue;
+          signal.throwIfAborted();
+          if (this.busyThreads.has(threadId) || this.exitingThreads.has(threadId)) continue;
+          if (!this.managedTerminals.has(threadId)) {
+            // 旧版只接纳仍有插件专用启动包装、并且已有绑定的终端。
+            await this.rememberTerminal(threadId);
+          }
+          await this.controlThread(threadId, "exit", false, signal);
+          context.logger.info("Codex 空闲两小时，已回收终端并保留历史", { threadId });
+        } catch (error) { if (!signal.aborted) context.logger.warn("Codex 空闲回收未完成，保留原会话", { threadId, error: error instanceof Error ? error.message : String(error) }); }
+      }
+    })().catch(error => { if (!signal.aborted) context.logger.warn("Codex 空闲终端检测失败", { error: error instanceof Error ? error.message : String(error) }); }).finally(() => { this.idleSweep = undefined; });
   }
 
   private async saveBinding(binding: Binding, dataDir: string): Promise<void> {
@@ -335,6 +426,7 @@ export class CodexTunnelPlugin implements Plugin {
       return `Codex 会话：${threadId}\n工作目录：${result.thread.cwd ?? "未提供"}\n任务：${this.stateLabel(result.thread)}\nGoal：${goalText}\n终端：${this.terminalLabel(threadId, processes)}${reason}\n内存仅统计精确匹配的终端进程，不包含共享服务及全部工具子进程。`;
     }
     if (this.exitingThreads.has(threadId)) throw new Error("当前话题正在退出，请等待结果");
+    if (this.busyThreads.has(threadId) && !force) throw new Error("CODEX_BUSY：当前话题正在提交或执行任务，未关闭终端");
     this.exitingThreads.add(threadId);
     try {
       await client.stopThread(threadId, force, signal);

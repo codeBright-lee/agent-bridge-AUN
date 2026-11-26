@@ -1248,7 +1248,7 @@ test("Claude 独立话题首轮保留启动终端所需的认证路由", async (
 
 for (const status of ["completed", "failed"] as const) test(`原生工具${status}即时回传配对卡片且不拆散正文`, async () => {
   const entered = deferred(), release = deferred();
-  const tool = { callId: "turn:tool-1", name: "shell", status: "running", summary: "执行命令" };
+  const tool = { callId: "turn:tool-1", name: "shell", status: "running", summary: "执行命令", arguments: '{"command":"git status"}' };
   const f = await fixture({ pluginId: "codex-tunnel", runText: "完整正文", runStream: async onMessage => {
     await onMessage!("完整", { delta: true });
     await onMessage!("工具调用中", { toolCall: tool } as any);
@@ -1266,6 +1266,7 @@ for (const status of ["completed", "failed"] as const) test(`原生工具${statu
     const cards = f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type));
     assert.deepEqual(cards.map(item => item.payload.type), ["tool_call", "tool_result"]);
     assert.ok(cards.every(item => item.encrypt && item.to === owner && item.payload.thread_id === topic && item.payload.call_id === tool.callId && item.payload.terminal === false));
+    assert.ok(cards.every(item => item.payload.arguments === tool.arguments));
     assert.equal(cards[1].payload.ok, status === "completed");
     assert.equal(f.sent.filter(item => item.payload?.type === "text").length, 0);
     release.resolve(); await running;
