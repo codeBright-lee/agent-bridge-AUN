@@ -1,0 +1,139 @@
+{
+  "sourceCommit": "4696e74f64e50b5cff06f06c13d731f74b6c53ae",
+  "testHost": "molian@192.168.31.246",
+  "providerAid": "sdk31-246-100932.agentid.cn",
+  "peerAid": "209530905.agentid.cn",
+  "mocked": false,
+  "routing": "隔离上下文直调真实插件 handler",
+  "startedAt": "2026-11-26T08:45:01.665Z",
+  "finishedAt": "2026-11-26T08:47:09.603Z",
+  "packages": [
+    {
+      "name": "agent-bridge-aun",
+      "version": "1.0.80-test.20261126.3",
+      "integrity": "sha512-P17KFd0M5YZn/VH3W7WNjdo3nptPBIWpWYiT0P9A+J+GwswGLy2wsPp1da5QwUDrpYdzsMkoJ0xTfi4amKJU4Q==",
+      "filesVerified": 53,
+      "runningStatus": "ready"
+    },
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "version": "1.0.3-test.20261126.1",
+      "integrity": "sha512-al+jmWfECoq7plAJwnyARYXdhixNsvblrkleGW0kUCSKZ5kNJTHTV7XU8QnxZ1RFHW1AvjkLbHkYhc4wGc2x6w==",
+      "filesVerified": 18,
+      "runningStatus": "ready"
+    }
+  ],
+  "checks": [
+    {
+      "phase": "chatTools",
+      "encrypted": true,
+      "starts": 1,
+      "ends": 1,
+      "aggregatedMessages": 1,
+      "events": [
+        {
+          "time": "2026-11-26T08:45:21.368Z",
+          "type": "tool_call",
+          "callId": "01a21707-c59d-7843-b551-74ed46aa88ea:exec-a9a64f03-8cd5-4f7d-9fdd-7ffa63c242a8",
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:45:27.594Z",
+          "type": "tool_result",
+          "callId": "01a21707-c59d-7843-b551-74ed46aa88ea:exec-a9a64f03-8cd5-4f7d-9fdd-7ffa63c242a8",
+          "ok": true,
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:45:35.364Z",
+          "type": "text",
+          "encrypted": true
+        }
+      ]
+    },
+    {
+      "phase": "failedTool",
+      "encrypted": true,
+      "starts": 1,
+      "ends": 1,
+      "aggregatedMessages": 1,
+      "events": [
+        {
+          "time": "2026-11-26T08:45:39.446Z",
+          "type": "tool_call",
+          "callId": "01a21708-15d4-7030-b621-12e5402720dd:exec-bb23fbb6-0bde-4e26-83a4-667b3b96e810",
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:45:39.550Z",
+          "type": "tool_result",
+          "callId": "01a21708-15d4-7030-b621-12e5402720dd:exec-bb23fbb6-0bde-4e26-83a4-667b3b96e810",
+          "ok": false,
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:45:43.736Z",
+          "type": "text",
+          "encrypted": true
+        }
+      ]
+    },
+    {
+      "phase": "goalTools",
+      "encrypted": true,
+      "starts": 1,
+      "ends": 1,
+      "aggregatedMessages": 1,
+      "events": [
+        {
+          "time": "2026-11-26T08:45:46.208Z",
+          "type": "text",
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:45:51.557Z",
+          "type": "tool_call",
+          "callId": "01a21708-3ced-7a52-b2f6-8f7e81edc318:exec-51792897-ae33-4221-8275-0846dcbe0ce1",
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:45:57.727Z",
+          "type": "tool_result",
+          "callId": "01a21708-3ced-7a52-b2f6-8f7e81edc318:exec-51792897-ae33-4221-8275-0846dcbe0ce1",
+          "ok": true,
+          "terminal": false,
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T08:46:09.882Z",
+          "type": "text",
+          "encrypted": true
+        }
+      ]
+    }
+  ],
+  "allChecksPassed": true,
+  "warnings": 0,
+  "cleanupPassed": true,
+  "originalCodexPid": 20100,
+  "originalCodexStartTime": "/Date(1795169284371)/",
+  "testTaskRemoved": true,
+  "daemonAlive": true,
+  "clientUiVerified": false,
+  "npmPublished": false,
+  "fullTests": {
+    "total": 2620,
+    "pass": 2594,
+    "fail": 0,
+    "skip": 26
+  },
+  "focusedTests": {
+    "total": 119,
+    "pass": 119
+  }
+}
