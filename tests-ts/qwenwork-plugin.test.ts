@@ -4,7 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { QwenworkPlugin, qwenworkManifest } from "../src-ts/plugins/qwenwork";
 import { resolveRuntimePort } from "../src-ts/plugin";
-import { assistantMessageSelector, freshAssistantMessages } from "../src-ts/plugins/qwenwork/cdp-client";
+import { assistantMessageSelector, freshAssistantMessages, mergeAssistantMessages } from "../src-ts/plugins/qwenwork/cdp-client";
 
 test("千问超时诊断只报告当前对话等待的权限及路径，不批准也不停止任务", async () => {
   const { QwenCdpClient } = await import("../src-ts/plugins/qwenwork/cdp-client");
@@ -61,6 +61,21 @@ test("assistant reply detection uses message ids and contenteditable selector", 
     { id: "empty", text: "  " },
   ]);
   assert.deepEqual(fresh, [{ id: "new", text: "reply" }]);
+});
+
+test("千问同一消息的多个正文 part 会合并，避免只取到最后一段", () => {
+  assert.deepEqual(mergeAssistantMessages([
+    { id: "new", text: "第一段" },
+    { id: "new", text: "第二段" },
+    { id: "other", text: "另一条" },
+  ]), [
+    { id: "new", text: "第一段第二段" },
+    { id: "other", text: "另一条" },
+  ]);
+  assert.deepEqual(freshAssistantMessages(new Set(), [
+    { id: "new", text: "第一段" },
+    { id: "new", text: "第二段" },
+  ]), [{ id: "new", text: "第一段第二段" }]);
 });
 
 test("真实心跳只接受千问原样返回的校验码", async () => {

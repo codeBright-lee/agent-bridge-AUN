@@ -158,6 +158,83 @@ test("DSH CDP 超时丢弃旧连接，旧关闭事件不破坏新连接", async 
   } finally { client.close(); }
 });
 
+test("DSH 输入命令回执丢失但草稿已落地时，重连核对后只提交一次", async () => {
+  class InsertAckLostWebSocket extends FakeWebSocket {
+    readonly dropInsertReply: boolean;
+    constructor(dropInsertReply: boolean) { super(); this.dropInsertReply = dropInsertReply; }
+    override send(raw: string): void {
+      const request = JSON.parse(raw) as { method: string; params: Record<string, unknown> };
+      if (this.dropInsertReply && request.method === "Input.insertText") {
+        this.sent.push(request);
+        this.inserted = String(request.params.text);
+        this.state.editorText = this.inserted;
+        return;
+      }
+      super.send(raw);
+    }
+  }
+  const sockets: InsertAckLostWebSocket[] = [];
+  const client = new DshCdpClient({ connectionTimeoutMs: 20, timeoutMs: 3000,
+    fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+    webSocketFactory: () => {
+      const socket = new InsertAckLostWebSocket(sockets.length === 0);
+      if (sockets[0]) {
+        socket.state = sockets[0].state;
+        socket.inserted = sockets[0].inserted;
+      }
+      sockets.push(socket);
+      return socket as unknown as WebSocket;
+    } });
+  try {
+    await client.connect();
+    const result = await client.complete({ task: "回执丢失后继续发送" });
+    assert.equal(result.text, "桌面模型回复");
+    assert.equal(sockets.length, 2);
+    assert.equal(sockets.flatMap(socket => socket.sent).filter(item => item.method === "Input.insertText").length, 1);
+    assert.equal(sockets[1].sent.filter(item => item.method === "Input.dispatchKeyEvent" && item.params.type === "keyDown").length, 1);
+  } finally { client.close(); }
+});
+
+test("DSH 输入回执丢失后遇到会话、草稿或任务变化时拒绝提交", async t => {
+  const cases = [
+    { name: "切换会话", change: (socket: FakeWebSocket) => { socket.state.sessionId = "other"; }, error: /会话已变化/ },
+    { name: "输入未生效", change: (socket: FakeWebSocket) => { socket.state.editorText = ""; }, error: /草稿内容未确认/ },
+    { name: "草稿被编辑", change: (socket: FakeWebSocket) => { socket.state.editorText += "其他内容"; }, error: /草稿内容未确认/ },
+    { name: "开始其他任务", change: (socket: FakeWebSocket) => { socket.state.busy = true; }, error: /原任务状态已变化/ },
+    { name: "已有新轮次", change: (socket: FakeWebSocket) => { socket.state.turnCount++; }, error: /原任务状态已变化/ },
+    { name: "出现其他附件", change: (socket: FakeWebSocket) => { socket.state.pendingAttachments.push("其他文件.txt"); }, error: /原任务状态已变化/ },
+  ];
+  for (const item of cases) await t.test(item.name, async () => {
+    const sockets: FakeWebSocket[] = [];
+    class AckLostSocket extends FakeWebSocket {
+      override send(raw: string): void {
+        const request = JSON.parse(raw);
+        if (sockets[0] === this && request.method === "Input.insertText") {
+          this.sent.push(request);
+          this.state.editorText = String(request.params.text);
+          return;
+        }
+        super.send(raw);
+      }
+    }
+    const client = new DshCdpClient({ connectionTimeoutMs: 20,
+      fetchImpl: async () => new Response(JSON.stringify([{ type: "page", url: "dsh-app://app/", webSocketDebuggerUrl: "ws://test" }])),
+      webSocketFactory: () => {
+        const socket = new AckLostSocket();
+        if (sockets[0]) { socket.state = { ...sockets[0].state }; item.change(socket); }
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      } });
+    try {
+      await client.connect();
+      await assert.rejects(client.complete({ task: "不得误发" }), item.error);
+      const commands = sockets.flatMap(socket => socket.sent);
+      assert.equal(commands.filter(command => command.method === "Input.insertText").length, 1);
+      assert.equal(commands.filter(command => command.method === "Input.dispatchKeyEvent").length, 0);
+    } finally { client.close(); }
+  });
+});
+
 test("DSH 已提交后的 CDP 超时不自动重连或重放输入", async () => {
   class AfterSendWebSocket extends FakeWebSocket {
     submitted = false;

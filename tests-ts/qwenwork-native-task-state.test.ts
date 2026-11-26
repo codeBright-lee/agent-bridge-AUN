@@ -44,14 +44,14 @@ function nativeTaskPage(modernEditor = false) {
     if (!active) update("created-chat", "created-sub");
     sent = true; editor.innerText = "";
   } };
-  let editors = [editor], messages: any[] = [], rows: any[] = [];
+  let editors = [editor], messages: any[] = [], rows: any[] = [], replyParts = [message];
   const editorMatches = (selector: string) => selector.split(",").map(value => value.trim()).includes(modernEditor
     ? '[data-voice-input-target="chat-input"][role="textbox"][contenteditable="true"]'
     : '.chat-input-editor-text[contenteditable="true"]');
   const document = {
     hidden: false,
     querySelector: (selector: string) => editorMatches(selector) ? editor : selector === ".new-task-model-selector" ? {} : selector.includes('aria-label="发送消息"') ? send : null,
-    querySelectorAll: (selector: string) => editorMatches(selector) ? editors : selector.includes("data-message-id") ? sent ? [message] : messages : selector === "[data-chat-id]" ? rows : [],
+    querySelectorAll: (selector: string) => editorMatches(selector) ? editors : selector.includes("data-message-id") ? sent ? replyParts : messages : selector === "[data-chat-id]" ? rows : [],
     addEventListener: (_event: string, handler: () => void) => listeners.add(handler),
     removeEventListener: (_event: string, handler: () => void) => listeners.delete(handler),
   };
@@ -73,6 +73,7 @@ function nativeTaskPage(modernEditor = false) {
   client.readArtifacts = async () => [];
   return { client, editor, document, context, send, queries, update, listeners,
     setEditors: (value: typeof editors) => { editors = value; }, setMessages: (value: any[]) => { messages = value; },
+    setReplyParts: (texts: string[]) => { replyParts = texts.map(text => ({ ...message, innerText: text })); },
     setRows: (value: any[]) => { rows = value; },
     onQuery: (value: () => void) => { onQuery = value; } };
 }
@@ -83,6 +84,55 @@ test("千问当前任务读取唯一可见编辑器的原生身份，忽略 URL 
   assert.equal(page.queries.find(query => query.path === "chats.get")?.input.id, "native-chat");
   assert.deepEqual(page.queries.find(query => query.path === "chats.get")?.input.expectedScope, { identityKey: "identity", identityVersion: 1, activationId: "activation" });
   assert.ok(page.queries.some(query => query.path === "auth.checkLocalIdentityScope"));
+});
+
+test("千问完整发送流程合并同一消息的正文片段，不返回最后一小段", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  page.setReplyParts(["第一段\n\n", "第二段", "完整结束。"]);
+  const pending = page.client.complete("验证多段回复", 30_000, undefined, undefined, undefined, undefined, true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.equal((await pending).text, "第一段\n\n第二段完整结束。");
+});
+
+test("千问输入成功但回执超时后只读核对，再点击一次发送", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const page = nativeTaskPage();
+  let inserts = 0, connects = 0, clicks = 0;
+  const click = page.send.click;
+  page.send.click = () => { clicks++; click(); };
+  page.client.cdp = async (_method: string, params: { text: string }) => {
+    inserts++;
+    page.editor.innerText = params.text;
+    throw new Error("CDP Input.insertText 超时");
+  };
+  page.client.connect = async () => { connects++; };
+  const pending = page.client.complete("输入已生效", 30_000, undefined, undefined, undefined, undefined, true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let index = 0; index < 5; index++) { t.mock.timers.tick(2000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.equal((await pending).text, "本轮原生回复");
+  assert.equal(inserts, 1);
+  assert.equal(connects, 1);
+  assert.equal(clicks, 1);
+});
+
+test("千问输入回执丢失后草稿不符或任务切换时不点击发送", async () => {
+  for (const change of [
+    (page: ReturnType<typeof nativeTaskPage>) => { page.editor.innerText = "部分文字"; },
+    (page: ReturnType<typeof nativeTaskPage>) => { page.update("other-chat", "other-sub"); },
+  ]) {
+    const page = nativeTaskPage();
+    let clicks = 0;
+    page.send.click = () => { clicks++; };
+    page.client.cdp = async (_method: string, params: { text: string }) => {
+      page.editor.innerText = params.text;
+      throw new Error("CDP Input.insertText 超时");
+    };
+    page.client.connect = async () => { change(page); };
+    await assert.rejects(page.client.complete("不得误发", 1000, undefined, undefined, undefined, undefined, true), /回执丢失/);
+    assert.equal(clicks, 0);
+  }
 });
 
 test("千问原生共享模式可从空白页提交首轮并返回真实任务及回复", async t => {

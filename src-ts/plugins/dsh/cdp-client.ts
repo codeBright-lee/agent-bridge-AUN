@@ -283,7 +283,25 @@ export class DshCdpClient implements DshDesktopClient {
       } else {
         const focused = await this.evaluate(`(() => { const editor = document.querySelector('[data-composer-input][contenteditable="true"]'); if (!editor || editor.innerText.trim()) return false; editor.focus(); return document.activeElement === editor; })()`);
         if (focused !== true) throw new Error("DSH 输入框不可用或已有草稿，未发送消息");
-        await this.cdp("Input.insertText", { text: task });
+        try {
+          await this.cdp("Input.insertText", { text: task });
+        } catch (error) {
+          // CDP 命令的回执可能丢失，但页面已经完成了输入。此时先重连并只读核对
+          // 当前会话和草稿；确认原文已在输入框后继续提交，避免把同一任务再次插入。
+          if (!(error instanceof Error) || !/DSH CDP Input\.insertText 超时/.test(error.message)) throw error;
+          request.signal?.throwIfAborted();
+          await this.connect();
+          const recovered = await this.state();
+          if (recovered.sessionId !== before.sessionId || request.sessionId?.trim() && recovered.sessionId !== request.sessionId.trim()) {
+            throw new Error("DSH 输入回执丢失且当前会话已变化，未发送消息", { cause: error });
+          }
+          if (normalize(recovered.editorText) !== normalize(task)) {
+            throw new Error("DSH 输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause: error });
+          }
+          if (recovered.busy || recovered.turnCount !== before.turnCount || recovered.conversationText !== before.conversationText || recovered.pendingAttachments.length) {
+            throw new Error("DSH 输入回执丢失且原任务状态已变化，未发送消息", { cause: error });
+          }
+        }
 
         const filenames: string[] = [];
         if (request.attachments?.length && workDirectory) {

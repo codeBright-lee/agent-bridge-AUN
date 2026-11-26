@@ -51,8 +51,28 @@ export interface AssistantMessage {
   text: string;
 }
 
+/** 千问可能把同一条回复渲染成多个 text part，按消息 ID 合并后再判断回复是否完整。 */
+export function mergeAssistantMessages(messages: AssistantMessage[]): AssistantMessage[] {
+  const merged: AssistantMessage[] = [];
+  const indexes = new Map<string, number>();
+  for (const message of messages) {
+    if (!message.id) {
+      merged.push(message);
+      continue;
+    }
+    const index = indexes.get(message.id);
+    if (index === undefined) {
+      indexes.set(message.id, merged.length);
+      merged.push({ ...message });
+    } else {
+      merged[index] = { ...merged[index], text: merged[index].text + message.text };
+    }
+  }
+  return merged;
+}
+
 export function freshAssistantMessages(beforeIds: ReadonlySet<string>, messages: AssistantMessage[]): AssistantMessage[] {
-  return messages.filter((message) => Boolean(message.id) && !beforeIds.has(message.id!) && Boolean(message.text?.trim()));
+  return mergeAssistantMessages(messages).filter((message) => Boolean(message.id) && !beforeIds.has(message.id!) && Boolean(message.text?.trim()));
 }
 
 export function verifyQwenHeartbeatReply(expected: string, actual: string): true {
@@ -461,7 +481,21 @@ export class QwenCdpClient implements QwenClient {
         })()`);
         if (refocused !== true) throw new Error("千问插入前编辑器或任务身份已变化，未发送消息");
         signal?.throwIfAborted();
-        await this.cdp("Input.insertText", { text });
+        try {
+          await this.cdp("Input.insertText", { text });
+        } catch (error) {
+          // 输入成功不代表 CDP 回执一定送达。只恢复连接和核对原生任务，不能重放输入。
+          if (!(error instanceof Error) || !/CDP Input\.insertText 超时/.test(error.message)) throw error;
+          signal?.throwIfAborted();
+          await this.connect();
+          const recovered = await this.readTaskState();
+          if (await this.evaluate(this.taskGuard(task)) !== true || recovered.messages !== task.messages || recovered.generating) {
+            throw new Error("千问输入回执丢失且原任务状态已变化，未发送消息", { cause: error });
+          }
+          if (recovered.input.trim() !== text.trim()) {
+            throw new Error("千问输入回执丢失且草稿内容未确认，未重试输入或发送消息", { cause: error });
+          }
+        }
         inserted = true;
         // 只有复查确认尚未点击时才再试一次，不能重发提交结果未知的任务。
         for (let attempt = 0; attempt < 2; attempt++) {
