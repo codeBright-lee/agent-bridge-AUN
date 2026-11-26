@@ -1,0 +1,185 @@
+{
+  "date": "2026-11-26",
+  "sourceCommit": "20d325ab6158a5ad56104043c30fda5229e2309e",
+  "packages": [
+    {
+      "name": "agent-bridge-codex-tunnel",
+      "previousVersion": "1.0.1",
+      "version": "1.0.2",
+      "sha256": "79fb393d6aa62e38026106635ce9165cb6488ebbb2aee897eb27a9c60dc595d6",
+      "tag": "agent-bridge-codex-tunnel@1.0.2",
+      "published": true,
+      "registryIntegrityVerified": true,
+      "integrity": "sha512-xAmJ7lFW1D4yVO6iEMit4f5McAZqh2mpds6JY+8Wwd/OAuSUnJ/jnC10fhYjZJNwM1MmmfUZsdMcdA00p7rjMQ==",
+      "shasum": "74fe0abb9f6b48e95d88ceaea14855e78f8d4d99",
+      "entryLoaded": true,
+      "packageDigest": "40c60a33708e1ab5d00227c24c736836dca1ec1b6f20b391ebfa06e028092317",
+      "registryInstallVerified": true,
+      "fileCount": 17,
+      "publishedAt": "2026-11-26T04:38:25.172Z",
+      "tarball": "https://registry.npmjs.org/agent-bridge-codex-tunnel/-/agent-bridge-codex-tunnel-1.0.2.tgz"
+    },
+    {
+      "name": "agent-bridge-cc-tunnel",
+      "previousVersion": null,
+      "version": "1.0.4",
+      "sha256": "715a983e4a88b9f5b731c1b0a5033deba4271b45c4158014e51a3bec3ef22636",
+      "tag": "agent-bridge-cc-tunnel@1.0.4",
+      "published": true,
+      "registryIntegrityVerified": true,
+      "integrity": "sha512-Mt7yh6axe9IkAY+IZOzPzoZ16BrpzRZZUiAzvVp8QTUtIUKInwQrGRbrmCzfb1a4BeGArCGiHHtcV6vCpp41bw==",
+      "shasum": "37f180990042cd5e68b8fda6b7c968ceb12d8774",
+      "entryLoaded": true,
+      "packageDigest": "271b2fe59c94fab922ebc3dac2c38fd8d1d6a00b4a444c7b005e78331e932cc4",
+      "registryInstallVerified": true,
+      "fileCount": 12,
+      "publishedAt": "2026-11-26T04:38:28.883Z",
+      "tarball": "https://registry.npmjs.org/agent-bridge-cc-tunnel/-/agent-bridge-cc-tunnel-1.0.4.tgz"
+    },
+    {
+      "name": "agent-bridge-aun",
+      "previousVersion": "1.0.78",
+      "version": "1.0.79",
+      "sha256": "6c92fa6bbf03614e995e3b1e9ffd51a477db47df2d255bb96e71e82f17280fd6",
+      "tag": "agent-bridge-aun@1.0.79",
+      "published": true,
+      "registryIntegrityVerified": true,
+      "integrity": "sha512-VS4sxXZymAz4XKAW1/Vbkb2pRqhjdvIoLEp7iSumlEFW4QciNxmlQNdXbVvSWhTQuNM1ATGkWvXwC4ZBs1au8Q==",
+      "shasum": "c68562f1367697afc7309e97c00c84e4cb328853",
+      "entryLoaded": true,
+      "packageDigest": "5eb9322d2b3dd2d80a2807c55964105b9b2cca85a5b1e1eedec22b77432842c1",
+      "registryInstallVerified": true,
+      "fileCount": 52,
+      "publishedAt": "2026-11-26T04:38:33.552Z",
+      "tarball": "https://registry.npmjs.org/agent-bridge-aun/-/agent-bridge-aun-1.0.79.tgz"
+    }
+  ],
+  "localTests": {
+    "total": 2588,
+    "passed": 2562,
+    "failed": 0,
+    "skipped": 26,
+    "aunSpecialized": {
+      "total": 778,
+      "passed": 778,
+      "failed": 0
+    },
+    "buildPackages": true,
+    "publishPrechecks": true,
+    "packDryRun": true,
+    "isolatedInstallAndLoad": true,
+    "diffCheck": true,
+    "newRegressionsFailedBeforeFix": 2,
+    "skipReason": "Linux 环境不能执行 Windows 专项测试",
+    "aunCommand": "TMPDIR=/tmp node --test dist/tests-ts/aun*.test.js",
+    "tunnelSpecialized": {
+      "total": 110,
+      "passed": 108,
+      "failed": 0,
+      "skipped": 2
+    }
+  },
+  "real246": {
+    "codex": true,
+    "ccAttachments": true,
+    "aun": true,
+    "codexEvidence": "../verification/2026-11-26-codex-aggregate-246.json",
+    "ccEvidence": "../verification/2026-11-26-cc-attachments-246.json",
+    "testTransport": "真实 AUN 加密消息；隔离 Provider 使用已达成共识的测试 Owner",
+    "phoneUiVerified": false,
+    "formalAunAndCodexOnlyVersionDiffersFromTestedTarball": true
+  },
+  "real239": {
+    "codex": true,
+    "cc": true,
+    "aun": true,
+    "daemonPreserved": true,
+    "bindingsPreserved": true
+  },
+  "registryVerified": true,
+  "daemonNotPublished": {
+    "package": "mu-agent-daemon",
+    "version": "1.0.102",
+    "reason": "根版本变更仍未提交；总包新增的飞书桌面插件后台输入尚未通过验收，且本轮未做 daemon 升级、重启、健康与回滚验收"
+  },
+  "host239": {
+    "ok": true,
+    "host": "molianvm",
+    "updates": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.2",
+        "status": "ready",
+        "health": "ready",
+        "registryFilesVerified": true,
+        "configUnchanged": true
+      },
+      {
+        "id": "cc-tunnel",
+        "version": "1.0.4",
+        "status": "ready",
+        "health": "ready",
+        "registryFilesVerified": true,
+        "configUnchanged": true
+      },
+      {
+        "id": "aun",
+        "version": "1.0.79",
+        "status": "ready",
+        "health": "ready",
+        "registryFilesVerified": true,
+        "configUnchanged": true
+      }
+    ],
+    "aunConnected": true,
+    "bindingsPreserved": true,
+    "daemonPidBefore": "2705996",
+    "daemonPidAfter": "2705996",
+    "codexProcessesBefore": 21,
+    "codexProcessesAfter": 21
+  },
+  "host246": {
+    "ok": true,
+    "host": "DESKTOP-HANKUMD",
+    "updates": [
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.2",
+        "status": "ready",
+        "health": "ready",
+        "registryFilesVerified": true,
+        "configUnchanged": true
+      },
+      {
+        "id": "cc-tunnel",
+        "version": "1.0.4",
+        "status": "ready",
+        "health": "ready",
+        "registryFilesVerified": true,
+        "configUnchanged": true
+      },
+      {
+        "id": "aun",
+        "version": "1.0.79",
+        "status": "ready",
+        "health": "ready",
+        "registryFilesVerified": true,
+        "configUnchanged": true
+      }
+    ],
+    "aunConnected": true,
+    "bindingsPreserved": true
+  },
+  "otherUnpublished": [
+    {
+      "name": "agent-bridge-feishu-desktop",
+      "version": "0.1.3",
+      "reason": "后台输入仍依赖前台与焦点，既有真机验收失败，见 2026-11-25-feishu-desktop-background.md"
+    }
+  ],
+  "limitations": [
+    "插件重载、进程身份变化或投递结果未知时，CC 保留可能仍被原进程读取的附件，未实现跨重载自动清理。",
+    "未验收 Android/Windows ACP-APP 的人工 UI。",
+    "未升级 .141、.225 或 daemon。"
+  ]
+}

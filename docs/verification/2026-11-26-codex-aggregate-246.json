@@ -1,0 +1,385 @@
+{
+  "sourceCommit": "c51882094caa3d26ca45eccf7e1919668f9089f8",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-26T04:12:32.461Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "installedVersion": "1.0.1",
+      "checks": [
+        {
+          "phase": "help",
+          "text": "目标命令（仅当前话题）\n/goal — 查看真实目标状态\n/goal <目标正文> — 设置目标\n/goal edit <新目标> — 修改目标\n/goal pause — 暂停\n/goal resume — 继续\n/goal complete — 标记完成\n/goal clear — 清除目标，保留历史\n\n/help .. 或 /help back — 返回上一级帮助",
+          "durationMs": 2558,
+          "encrypted": true
+        },
+        {
+          "phase": "chat",
+          "text": "已新建 Codex 会话：01a2160e-3d86-74b3-8729-3b0757103e00（C:\\Users\\molian）\n\nGOAL_STREAM_0c2ebd92",
+          "durationMs": 12052,
+          "encrypted": true
+        },
+        {
+          "phase": "goalStart",
+          "text": "Codex 会话：01a2160e-3d86-74b3-8729-3b0757103e00\n原生目标：这是真实后台正文回传验收。先在正文输出“GOAL_STREAM_0c2ebd92_PROGRESS 正在验证”和一段一百字中文说明；随后仅使用 PowerShell 运行 Start-Sleep -Seconds 6；最后在正文输出“GOAL_STREAM_0c2ebd92_FINAL 验收完成”和一段一百字中文说明。不要读写文件，不联网，不运行其它命令。输出完成后把本目标标为完成。\n目标状态：进行中\n已用 Token：0\n累计用时：0 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。",
+          "durationMs": 1956,
+          "encrypted": true
+        },
+        {
+          "phase": "goalText",
+          "text": "GOAL_STREAM_0c2ebd92_PROGRESS 正在验证\n\n当前正在进行真实后台正文回传验收，先确认进度文本能够按要求输出并保持顺序。接下来将等待指定时长，以验证后台过程中的延迟行为和消息连续性，随后再返回最终验收结果。\n\nGOAL_STREAM_0c2ebd92_FINAL 验收完成\n\n指定等待已完成，后台正文回传流程按既定顺序结束。进度消息和最终消息均已成功输出，延迟验证结果符合要求，整个验收过程保持连续、完整，目标现已标记为完成。",
+          "encrypted": true
+        }
+      ],
+      "ok": true,
+      "candidateVersion": "1.0.79-test.20261126.1",
+      "fullAccess": {
+        "approvalPolicy": "never",
+        "sandbox": {
+          "type": "dangerFullAccess"
+        }
+      },
+      "aggregateMessages": 1,
+      "nativeId": "01a2160e-3d86-74b3-8729-3b0757103e00"
+    }
+  ],
+  "cleanup": [
+    {
+      "item": "本轮验收终端",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "statusEvents": [
+    {
+      "status": "started",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "m-17aef781f5ff49d38b6d8064069dc030"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "m-17aef781f5ff49d38b6d8064069dc030"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-bfed7b47-71ee-40e4-80ce-4226233ca73d",
+      "taskId": "codex-goal-01a2160e-3d86-74b3-8729-3b0757103e00"
+    }
+  ],
+  "candidateEntrySha256": "bcdf28993cd40759230d84a74b90a26da3c356fac09ced97fe39d8c0eb26f657",
+  "identityIsolationVerified": true,
+  "observed": [
+    {
+      "time": "2026-11-26T04:12:41.586Z",
+      "text": "目标命令（仅当前话题）\n/goal — 查看真实目标状态\n/goal <目标正文> — 设置目标\n/goal edit <新目标> — 修改目标\n/goal pause — 暂停\n/goal resume — 继续\n/goal complete — 标记完成\n/goal clear — 清除目标，保留历史\n\n/help .. 或 /help back — 返回上一级帮助"
+    },
+    {
+      "time": "2026-11-26T04:12:53.638Z",
+      "text": "已新建 Codex 会话：01a2160e-3d86-74b3-8729-3b0757103e00（C:\\Users\\molian）\n\nGOAL_STREAM_0c2ebd92"
+    },
+    {
+      "time": "2026-11-26T04:12:55.605Z",
+      "text": "Codex 会话：01a2160e-3d86-74b3-8729-3b0757103e00\n原生目标：这是真实后台正文回传验收。先在正文输出“GOAL_STREAM_0c2ebd92_PROGRESS 正在验证”和一段一百字中文说明；随后仅使用 PowerShell 运行 Start-Sleep -Seconds 6；最后在正文输出“GOAL_STREAM_0c2ebd92_FINAL 验收完成”和一段一百字中文说明。不要读写文件，不联网，不运行其它命令。输出完成后把本目标标为完成。\n目标状态：进行中\n已用 Token：0\n累计用时：0 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。"
+    },
+    {
+      "time": "2026-11-26T04:13:45.115Z",
+      "text": "GOAL_STREAM_0c2ebd92_PROGRESS 正在验证\n\n当前正在进行真实后台正文回传验收，先确认进度文本能够按要求输出并保持顺序。接下来将等待指定时长，以验证后台过程中的延迟行为和消息连续性，随后再返回最终验收结果。\n\nGOAL_STREAM_0c2ebd92_FINAL 验收完成\n\n指定等待已完成，后台正文回传流程按既定顺序结束。进度消息和最终消息均已成功输出，延迟验证结果符合要求，整个验收过程保持连续、完整，目标现已标记为完成。"
+    },
+    {
+      "time": "2026-11-26T04:13:45.734Z",
+      "text": "Codex 目标已完成。"
+    },
+    {
+      "time": "2026-11-26T04:13:46.561Z",
+      "text": "Codex 会话：01a2160e-3d86-74b3-8729-3b0757103e00\n原生目标：这是真实后台正文回传验收。先在正文输出“GOAL_STREAM_0c2ebd92_PROGRESS 正在验证”和一段一百字中文说明；随后仅使用 PowerShell 运行 Start-Sleep -Seconds 6；最后在正文输出“GOAL_STREAM_0c2ebd92_FINAL 验收完成”和一段一百字中文说明。不要读写文件，不联网，不运行其它命令。输出完成后把本目标标为完成。\n目标状态：已暂停\n已用 Token：1847\n累计用时：35 秒\n暂停控制目标的后续继续执行，不代表中断当前工具；具体执行以 Codex 原生状态为准。"
+    },
+    {
+      "time": "2026-11-26T04:13:47.951Z",
+      "text": "Codex 会话：01a2160e-3d86-74b3-8729-3b0757103e00\n已清除原生目标"
+    },
+    {
+      "time": "2026-11-26T04:14:29.625Z",
+      "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a2160e-3d86-74b3-8729-3b0757103e00 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+    },
+    {
+      "time": "2026-11-26T04:14:30.950Z",
+      "text": "Codex 目标已清除。"
+    }
+  ],
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-26T04:14:44.218Z"
+}
