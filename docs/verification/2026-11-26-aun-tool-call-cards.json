@@ -135,5 +135,37 @@
   "focusedTests": {
     "total": 119,
     "pass": 119
+  },
+  "deployment239": {
+    "host": "192.168.31.239",
+    "aid": "codex-tunnel239.agentid.cn",
+    "sourceCommit": "4696e74f64e50b5cff06f06c13d731f74b6c53ae",
+    "plugins": [
+      {
+        "id": "aun",
+        "version": "1.0.80-test.20261126.3",
+        "status": "ready",
+        "health": "ready",
+        "filesVerified": 53,
+        "integrityMatch": true
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.3-test.20261126.1",
+        "status": "ready",
+        "health": "ready",
+        "filesVerified": 18,
+        "integrityMatch": true
+      }
+    ],
+    "daemon": [
+      "MainPID=2705996",
+      "ExecMainStartTimestamp=Wed 2026-11-25 19:10:05 CST",
+      "ActiveState=active",
+      "SubState=running"
+    ],
+    "configUnchanged": true,
+    "manualTestPending": true,
+    "npmPublished": false
   }
 }

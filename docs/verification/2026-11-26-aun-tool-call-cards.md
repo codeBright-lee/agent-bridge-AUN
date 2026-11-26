@@ -31,6 +31,15 @@ Codex 的真实工具开始、完成和失败通过 AUN 原生 `tool_call` / `to
 - `agent-bridge-aun@1.0.80-test.20261126.3`：53 个文件一致。
 - `agent-bridge-codex-tunnel@1.0.3-test.20261126.1`：18 个文件一致。
 
-原在线版本分别为 AUN `1.0.79`、Codex Tunnel `1.0.2`。后台服务保持运行；包完整性及事件时间保存在同目录 JSON。正式 npm 尚未发布，也未升级其它主机。
+原在线版本分别为 AUN `1.0.79`、Codex Tunnel `1.0.2`。后台服务保持运行；包完整性及事件时间保存在同目录 JSON。正式 npm 尚未发布；用户随后授权将同一产物部署至 `.239`，见下文。
 
 未做 Android/Windows ACP-APP 的人工界面验收；测试确认收到原生卡片协议，客户端实际折叠和显示效果仍需人工查看。
+
+
+## .239 人工测试部署
+
+按用户要求，将 `.246` 通过验证的同一批 test tarball 通过后台现有升级接口加载到本机 `192.168.31.239`：AUN `1.0.80-test.20261126.3`、Codex Tunnel `1.0.3-test.20261126.1`，两者运行状态及健康状态均为 `ready`。对应 AID 为 `codex-tunnel239.agentid.cn`。
+
+逐文件核对运行目录与已验收 tarball，AUN 53 个、Codex Tunnel 18 个文件全部一致。Codex 配置保持一致，AID 关联保留；`mab.service` 持续为 `active/running`，后台 PID 2705996 及启动时间未变化。
+
+本次只部署已验收产物，没有重新发起用户话题中的任务。原话题或新话题的普通工具调用及 `/goal` 卡片显示由用户继续人工测试，正式 npm 尚未发布。
