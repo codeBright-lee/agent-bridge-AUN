@@ -1,0 +1,803 @@
+{
+  "date": "2026-11-26",
+  "sourceCommit": "442e174a0a5a5199cc0c29219f53513a83dc0811",
+  "candidateSourceCommit": "b77773750767d99e442fb21b32e60bd280d93bab",
+  "candidatePackage": {
+    "name": "agent-bridge-codex-tunnel",
+    "version": "1.0.2",
+    "use": "仅隔离测试，不替换 registry 同版本发布物",
+    "integrity": "sha512-y4PxAXBM3hMGeU3baCPcEpWTn/vL5pn7/Bkc2sl3maDWaQxlwokPvAP/vs0dv9jFZn0VcJjvjjIKEQ8+Y6Pm5g==",
+    "files": 17,
+    "expectedFileHashes": {
+      "README.md": "85c17c37091f20fd6949f27042c49370e79a74d5932471d9cba9daead5086a76",
+      "config.schema.json": "228016d5cb742677462316d044488f899942c803a5cdb17d8f4b376cbc75aa06",
+      "dist/src-ts/agent.js": "ff804f084f6f20d73af3c282ecb243d7b016fbea455b29aed2ba2bc89abb7900",
+      "dist/src-ts/attachments.js": "8f404f9fcbbcee5e29b39cff9b2ac5af8d5902730fcae49fe14a10836d340924",
+      "dist/src-ts/plugin.js": "0b88490a90bbf9cc47566ad419008c2df38b4a8c7af16a0a890f8e3c06ec871e",
+      "dist/src-ts/plugins/agent-task-abilities.js": "e6f7b94895837504ba7d1287b4d4631ee260eb58d0c0c652e7f1c1fed6877473",
+      "dist/src-ts/plugins/agent-task-ability.js": "1556fca2dcb8dc6bbbfcd94f44357c81266b417716c484de0771d0f9259ea1fb",
+      "dist/src-ts/plugins/codex-tunnel/app-server-client.js": "49b5375004ea9b1a971a3f3069f79de7e429f54328525d81c6ec74d22ea26fe8",
+      "dist/src-ts/plugins/codex-tunnel/index.js": "37bd232396f593385338ba77a114e82086be84f8c637b45fdcf2e93351da028f",
+      "dist/src-ts/plugins/codex-tunnel/interaction.js": "51367b2fd988f49b6d7a6e1f0ec929f2d9760313305ee00d8705a6636f1bb91d",
+      "dist/src-ts/plugins/codex-tunnel/terminal-entry.js": "b703dbc92ad172f6c0021d261f6348f029e2c7ba4a8a7518b08de593d6f5be8d",
+      "dist/src-ts/plugins/codex-tunnel/terminal-process.js": "9389973eeea4710d404812352a60e48618da65eb49e3c721b7e7e5192802ae2b",
+      "dist/src-ts/plugins/codex-tunnel/terminal.js": "f10af4e9b28fdf4e0837103e24d72b1dd558ce60f88040370b793a96ec4f154d",
+      "dist/src-ts/plugins/codex-tunnel/thread-router.js": "581adcbe7c8ffe9776b16ff3c8afd5d5110e32adaaeed46d541b53915268245f",
+      "dist/src-ts/plugins/codex-tunnel/windows-socket.js": "2cb8f982760c0b7c6af5a544b3ff1083d501c9a443ee97796d8f683785cbfa23",
+      "package.json": "eae336f0a44e81cf9540dea34b1f892e8cbce763ea114f5af2104113b11f973b",
+      "plugin.json": "78f3351ce54f35171c068d473c9db554eaa65bd597249b652066aa4ef8fd8989"
+    }
+  },
+  "localValidation": {
+    "isolatedBranch": {
+      "tests": 2609,
+      "pass": 2583,
+      "fail": 0,
+      "skipped": 26
+    },
+    "main": {
+      "tests": 2624,
+      "pass": 2598,
+      "fail": 0,
+      "skipped": 26
+    },
+    "mainSpecialized": {
+      "tests": 83,
+      "pass": 82,
+      "fail": 0,
+      "skipped": 1
+    },
+    "buildPackages": true,
+    "diffCheck": true,
+    "isolatedInstallAndLoad": true
+  },
+  "realValidation": {
+    "sourceCommit": "b77773750767d99e442fb21b32e60bd280d93bab",
+    "mocked": false,
+    "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+    "self": "sdk31-246-100932.agentid.cn",
+    "owner": "209530905.agentid.cn",
+    "startedAt": "2026-11-26T08:46:09.380Z",
+    "backends": [
+      {
+        "id": "codex-tunnel",
+        "installedVersion": "1.0.2",
+        "checks": [
+          {
+            "phase": "help",
+            "text": "目标命令（仅当前话题）\n/goal — 查看真实目标状态\n/goal <目标正文> — 设置目标\n/goal edit <新目标> — 修改目标\n/goal pause — 暂停\n/goal resume — 继续\n/goal complete — 标记完成\n/goal clear — 清除目标，保留历史\n\n/help .. 或 /help back — 返回上一级帮助",
+            "durationMs": 2306,
+            "encrypted": true
+          },
+          {
+            "phase": "chat",
+            "text": "已新建 Codex 会话：01a21708-b7ce-7353-815d-196d638e3124（C:\\Users\\molian）\n\nIDLE_STREAM_8aeff675",
+            "durationMs": 9157,
+            "encrypted": true
+          },
+          {
+            "phase": "streamBeyondInitialTimeout",
+            "text": "IDLE_STREAM_8aeff675_PROGRESS\n\n\nIDLE_STREAM_8aeff675_FINAL",
+            "durationMs": 138212,
+            "encrypted": true,
+            "idleTimeoutMs": 30000,
+            "events": [
+              {
+                "method": "thread/goal/cleared",
+                "time": 1795682785999
+              },
+              {
+                "method": "thread/goal/cleared",
+                "time": 1795682786445
+              },
+              {
+                "method": "thread/queue/changed",
+                "time": 1795682786447
+              },
+              {
+                "method": "thread/queue/changed",
+                "time": 1795682786452
+              },
+              {
+                "method": "thread/status/changed",
+                "time": 1795682786467
+              },
+              {
+                "method": "turn/started",
+                "time": 1795682786467,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682786549,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682786615,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "thread/queue/changed",
+                "time": 1795682789969
+              },
+              {
+                "method": "item/started",
+                "time": 1795682796365,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796373,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796375,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796380,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796383,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796387,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796390,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796392,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796396,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796402,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682796407,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682797105,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "thread/name/updated",
+                "time": 1795682799723
+              },
+              {
+                "method": "turn/moderationMetadata",
+                "time": 1795682799809,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682799984,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682800104,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682800104,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682805109,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682805109,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682810139,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682810139,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "thread/tokenUsage/updated",
+                "time": 1795682810141,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682815118,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682815119,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682820119,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682820119,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682825124,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682825125,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682830138,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682830138,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682832333,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682832823,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682835145,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/commandExecution/outputDelta",
+                "time": 1795682835145,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682840254,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682840676,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682841144,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682852068,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682853100,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682864571,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682865159,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682877701,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682878565,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682890092,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682891618,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682903584,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682903702,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682911622,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682912808,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682912818,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682912820,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682912834,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682912922,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682913105,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682913291,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682913353,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682913389,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682913397,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/agentMessage/delta",
+                "time": 1795682913412,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "turn/moderationMetadata",
+                "time": 1795682913515,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682913653,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "thread/tokenUsage/updated",
+                "time": 1795682924151,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "thread/readState/changed",
+                "time": 1795682924165
+              },
+              {
+                "method": "thread/status/changed",
+                "time": 1795682924165
+              },
+              {
+                "method": "turn/completed",
+                "time": 1795682924166,
+                "turnId": "01a21708-dc90-7b92-81ef-4ea84c457aa2"
+              },
+              {
+                "method": "thread/readState/changed",
+                "time": 1795682924188
+              }
+            ]
+          },
+          {
+            "phase": "silentTimeoutPreservesNativeTask",
+            "idleTimeoutMs": 3000,
+            "durationMs": 3411,
+            "events": [
+              {
+                "method": "thread/goal/cleared",
+                "time": 1795682924372
+              },
+              {
+                "method": "thread/queue/changed",
+                "time": 1795682924373
+              },
+              {
+                "method": "thread/queue/changed",
+                "time": 1795682924377
+              },
+              {
+                "method": "thread/status/changed",
+                "time": 1795682924390
+              },
+              {
+                "method": "turn/started",
+                "time": 1795682924390,
+                "turnId": "01a2170a-f755-7fa0-afce-81578492ce43"
+              },
+              {
+                "method": "item/started",
+                "time": 1795682924486,
+                "turnId": "01a2170a-f755-7fa0-afce-81578492ce43"
+              },
+              {
+                "method": "item/completed",
+                "time": 1795682924567,
+                "turnId": "01a2170a-f755-7fa0-afce-81578492ce43"
+              }
+            ],
+            "text": "原生话题执行失败（阶段：恢复原生任务）：桌面 Agent 能力 agent/task/run 调用失败：CODEX_TURN_TIMEOUT：等待原 Codex 新事件超时（连续 3000 毫秒无进展），原任务可能仍在执行，任务状态未知（CODEX_TURN_TIMEOUT）",
+            "statusAfterTimeout": {
+              "type": "active",
+              "activeFlags": []
+            },
+            "encrypted": true
+          },
+          {
+            "phase": "nativeTaskEventuallyCompleted",
+            "status": "idle",
+            "lateMarkerRetained": true
+          }
+        ],
+        "ok": true,
+        "candidateVersion": "1.0.79",
+        "fullAccess": {
+          "approvalPolicy": "never",
+          "sandbox": {
+            "type": "dangerFullAccess"
+          }
+        },
+        "aggregateMessages": 1,
+        "backendFailure": {
+          "path": "agent/task/run",
+          "code": "CODEX_TURN_TIMEOUT",
+          "message": "CODEX_TURN_TIMEOUT：等待原 Codex 新事件超时（连续 3000 毫秒无进展），原任务可能仍在执行，任务状态未知",
+          "categories": [
+            "超时"
+          ],
+          "errorHash": "af69790e0dae75e359d29d73343ae03ab0472634e0b8cf9f9714844fb834d554",
+          "pendingInteraction": "absent"
+        },
+        "nativeId": "01a21708-b7ce-7353-815d-196d638e3124"
+      }
+    ],
+    "cleanup": [
+      {
+        "item": "本轮验收终端",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "候选 AUN",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "桌面插件连接",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离 HTTP",
+        "ok": true
+      },
+      {
+        "backend": "codex-tunnel",
+        "item": "隔离数据",
+        "ok": true
+      },
+      {
+        "item": "残留隔离实例",
+        "ok": true
+      },
+      {
+        "item": "Owner SDK",
+        "ok": true
+      },
+      {
+        "item": "Owner 密钥库",
+        "ok": true
+      }
+    ],
+    "warningCount": 1,
+    "statusEvents": [
+      {
+        "status": "started",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-437ed81910d24e45a9db4dfe5c54afbd"
+      },
+      {
+        "status": "completed",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-437ed81910d24e45a9db4dfe5c54afbd"
+      },
+      {
+        "status": "started",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "progress",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "completed",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-8ad594d58d494f6c96a665d916c8aee7"
+      },
+      {
+        "status": "started",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-0a6f0d3f74104150a4c70cb64797de29"
+      },
+      {
+        "status": "error",
+        "threadId": "thread-17a93aff-29eb-40dd-8303-f994fb12030a",
+        "taskId": "m-0a6f0d3f74104150a4c70cb64797de29"
+      }
+    ],
+    "candidateEntrySha256": "76692f5c15433ad6a0e8c29fe0bea0e1d6174464296a9be33fb8ca1117f17b50",
+    "identityIsolationVerified": true,
+    "observed": [
+      {
+        "time": "2026-11-26T08:46:16.828Z",
+        "text": "目标命令（仅当前话题）\n/goal — 查看真实目标状态\n/goal <目标正文> — 设置目标\n/goal edit <新目标> — 修改目标\n/goal pause — 暂停\n/goal resume — 继续\n/goal complete — 标记完成\n/goal clear — 清除目标，保留历史\n\n/help .. 或 /help back — 返回上一级帮助"
+      },
+      {
+        "time": "2026-11-26T08:46:25.985Z",
+        "text": "已新建 Codex 会话：01a21708-b7ce-7353-815d-196d638e3124（C:\\Users\\molian）\n\nIDLE_STREAM_8aeff675"
+      },
+      {
+        "time": "2026-11-26T08:48:44.208Z",
+        "text": "IDLE_STREAM_8aeff675_PROGRESS\n\n\nIDLE_STREAM_8aeff675_FINAL"
+      },
+      {
+        "time": "2026-11-26T08:48:47.616Z",
+        "text": "原生话题执行失败（阶段：恢复原生任务）：桌面 Agent 能力 agent/task/run 调用失败：CODEX_TURN_TIMEOUT：等待原 Codex 新事件超时（连续 3000 毫秒无进展），原任务可能仍在执行，任务状态未知（CODEX_TURN_TIMEOUT）"
+      },
+      {
+        "time": "2026-11-26T08:50:14.818Z",
+        "text": "已退出当前话题的对应终端进程，已解除本插件订阅。\n会话 01a21708-b7ce-7353-815d-196d638e3124 的历史保留，其它话题不受影响；共享服务或其它客户端可能仍持有此线程。"
+      }
+    ],
+    "peer": "209530905.agentid.cn",
+    "ok": true,
+    "desktopTestConversationsRetained": true,
+    "phoneUiVerified": false,
+    "finishedAt": "2026-11-26T08:50:27.708Z"
+  },
+  "earlierAttempts": [
+    {
+      "file": "interaction-result-0fc81975-9064-408c-84cd-10fa45b746db.json",
+      "failure": {
+        "stage": "读取 daemon 已安装插件",
+        "code": "VALIDATION_FAILED",
+        "message": "ʹ�á�2�����������á�Run��ʱ�����쳣:��CODEX_PEER_IDENTITY_MISMATCH��",
+        "errorHash": "a35fc223424e309d35b39082a63445b043ea35ddfdf32e2e869ae303b0c8a43c"
+      },
+      "resolution": "SSH 管理员会话与 Codex 普通桌面身份不一致；保留校验，改用普通交互式计划任务。",
+      "cleanup": [
+        {
+          "backend": "codex-tunnel",
+          "item": "候选 AUN",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "桌面插件连接",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "隔离 HTTP",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "隔离数据",
+          "ok": true
+        },
+        {
+          "item": "残留隔离实例",
+          "ok": true
+        },
+        {
+          "item": "Owner SDK",
+          "ok": true
+        },
+        {
+          "item": "Owner 密钥库",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "file": "interaction-result-c526acbc-f7a3-49e6-b0cb-a352b790cf2b.json",
+      "failure": {
+        "stage": "AUN: 这是隔离超时验收。先在正文输出 IDLE_STREAM_dc8e6a16_PRO",
+        "code": "VALIDATION_FAILED",
+        "message": "等待超时：真实空闲超时",
+        "errorHash": "836d3acfa00a9a82709213a317871e8456dc930f64ae5a845dfc5d73dc9c6a82"
+      },
+      "resolution": "真实工具无正文时仍发送轮询进展，30 秒阈值下未出现空闲超时；改用 3 秒测试阈值并核对原生仍运行及最终完成。",
+      "cleanup": [
+        {
+          "item": "本轮验收终端",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "候选 AUN",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "桌面插件连接",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "隔离 HTTP",
+          "ok": true
+        },
+        {
+          "backend": "codex-tunnel",
+          "item": "隔离数据",
+          "ok": true
+        },
+        {
+          "item": "残留隔离实例",
+          "ok": true
+        },
+        {
+          "item": "Owner SDK",
+          "ok": true
+        },
+        {
+          "item": "Owner 密钥库",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "remoteFinal": {
+    "host": "DESKTOP-HANKUMD",
+    "finishedAt": "2026-11-26T08:51:51.0540793Z",
+    "validationTaskRemoved": true,
+    "candidateFiles": {
+      "filesVerified": 17,
+      "integrity": "sha512-y4PxAXBM3hMGeU3baCPcEpWTn/vL5pn7/Bkc2sl3maDWaQxlwokPvAP/vs0dv9jFZn0VcJjvjjIKEQ8+Y6Pm5g==",
+      "entryLoaded": true
+    },
+    "onlinePlugins": [
+      {
+        "id": "aun",
+        "version": "1.0.80-test.20261126.3",
+        "status": "ready"
+      },
+      {
+        "id": "codex-tunnel",
+        "version": "1.0.3-test.20261126.1",
+        "status": "ready"
+      }
+    ],
+    "exitCode": "0"
+  },
+  "scope": {
+    "publishedNpm": false,
+    "upgradedOnlinePluginsByThisTask": false,
+    "phoneUiVerified": false,
+    "externalProjectsModified": false,
+    "concurrentDeployment": "并行 CLI 在验收期间升级在线 AUN/Codex；收尾版本见 remoteFinal。本轮隔离 Codex 候选 17 个文件仍与预期一致。"
+  },
+  "originalTopic": {
+    "threadId": "thread-1795678140609-8639-808b",
+    "state": "unknown",
+    "nativeIdPersisted": false,
+    "recoveredByThisChange": false,
+    "cliLastTaskEvent": "task_complete",
+    "cliLastTaskEventAt": "2026-11-26T08:47:04.106Z",
+    "localConfiguredTimeoutMs": 1200000
+  }
+}
