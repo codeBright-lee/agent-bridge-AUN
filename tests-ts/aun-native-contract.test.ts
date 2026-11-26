@@ -30,7 +30,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { pluginId?: string; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: (text: string, options?: { delta?: boolean }) => Promise<void>) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: (text: string, options?: { delta?: boolean }) => Promise<void>) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -74,7 +74,8 @@ async function fixture(options: { pluginId?: string; beforeSend?: (text: string)
   const plugin = new AunPlugin({ sdk, ingress: { publish: async message => {
     ingressCalls.push(message.text);
     ingressAttachments.push(message.attachments);
-    await message.reply(`普通回复：${message.text}`);
+    if (options.ingressStream) await options.ingressStream(text => message.reply(text));
+    else await message.reply(`普通回复：${message.text}`);
   } } });
   const activate = () => plugin.activate({ dataDir: root, config: {
     created_aids: [self], bindings: { [self]: pluginId }, binding_times: options.withoutBindingTime ? {} : { [self]: bindingTime },
@@ -413,6 +414,38 @@ test("Codex /goal 透传到当前原生线程，支持查看、设置、修改�
   } finally { await f.close(); }
 });
 
+test("Codex /help 按当前目标分层展示命令并支持返回上一级，不进入模型", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel" });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    f.abilityCalls.length = 0;
+    const texts = () => f.sent.filter(item => item.payload?.thread_id === topic && item.payload?.type === "text").map(item => String(item.payload.text));
+    await f.raw({ type: "text", text: "/help", thread_id: topic });
+    const root = texts().at(-1)!;
+    assert.match(root, /\/help goal/);
+    assert.match(root, /\/help all/);
+    await f.raw({ type: "text", text: "/help goal", thread_id: topic });
+    assert.match(texts().at(-1)!, /\/goal <目标正文>/);
+    await f.raw({ type: "text", text: "/help history", thread_id: topic });
+    assert.match(texts().at(-1)!, /\/hs|\/history/);
+    await f.raw({ type: "text", text: "/help session", thread_id: topic });
+    assert.match(texts().at(-1)!, /\/status/);
+    await f.raw({ type: "text", text: "/help all", thread_id: topic });
+    assert.match(texts().at(-1)!, /\/cd/);
+    await f.raw({ type: "text", text: "/help ..", thread_id: topic });
+    assert.equal(texts().at(-1), root);
+    await f.raw({ type: "text", text: "/help back", thread_id: topic });
+    assert.equal(texts().at(-1), root);
+    await f.raw({ type: "text", text: "/help unknown", thread_id: topic });
+    assert.match(texts().at(-1)!, /\/help goal/);
+    await f.raw({ type: "text", text: "/help all", thread_id: topic }, { from: other });
+    assert.ok(!f.sent.some(item => item.to === other && item.payload?.text?.includes("/goal <目标正文>")));
+    assert.deepEqual(f.abilityCalls, []);
+    assert.deepEqual(f.ingressCalls, []);
+    assert.ok(texts().every(text => text.length > 0));
+  } finally { await f.close(); }
+});
+
 test("Codex 新话题首条 /goal 先开独立终端并绑定原生线程，再设置目标", async () => {
   const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"] });
   const freshTopic = "thread-1795533704813-1722-0cdb";
@@ -513,7 +546,7 @@ test("Codex /goal 拒绝非 Owner、缺失话题、附件和超长目标，不�
   } finally { await f.close(); }
 });
 
-test("Codex 原生话题实时回传运行正文，最终结果不重复发送", async () => {
+test("Codex 原生话题聚合 delta 后只回传一条完整正文", async () => {
   const f = await fixture({ pluginId: "codex-tunnel", runText: "Goal 正在执行，结果已完成", runStream: async onMessage => {
     await onMessage?.("Goal 正在执行，", { delta: true });
     await onMessage?.("结果已完成", { delta: true });
@@ -522,8 +555,25 @@ test("Codex 原生话题实时回传运行正文，最终结果不重复发送",
     const topic = (await f.options(await f.token())).data[0].value;
     await f.raw({ type: "text", text: "继续 Goal", thread_id: topic });
     const texts = f.sent.filter(item => item.encrypt && item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
-    assert.deepEqual(texts, ["Goal 正在执行，", "结果已完成"]);
+    assert.deepEqual(texts, ["Goal 正在执行，结果已完成"]);
   } finally { await f.close(); }
+});
+
+test("Codex 普通来信也聚合正文，空白片段保留且完成前不发送", async () => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", ingressStream: async reply => {
+    await reply("完整"); await reply(" "); await reply("正文");
+    entered.resolve(); await release.promise;
+    await reply("。 ");
+  } });
+  let running: Promise<void> | undefined;
+  try {
+    running = f.raw({ type: "text", text: "检查普通来信" }, { from: other });
+    await entered.promise;
+    assert.equal(f.sent.filter(item => item.payload?.type === "text").length, 0);
+    release.resolve(); await running;
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整 正文。 "]);
+  } finally { release.resolve(); await running; await f.close(); }
 });
 
 for (const nativeProjection of [true, false]) test(`Codex ${nativeProjection ? "目录原生" : "新建映射"}话题重试活动 Goal 时恢复正文监听，不重复提交任务`, async () => {
@@ -573,7 +623,7 @@ test("Codex 长任务尚未完成时正文已经回到原话题，提问和最�
   } finally { release.resolve(); await running; await f.close(); }
 });
 
-test("Codex 新话题首轮及续聊都流式回传，结果改写明确报错且不重发全文", async () => {
+test("Codex 聚合期间结果改写时发送完整最终正文，不发送旧片段", async () => {
   const f = await fixture({ pluginId: "codex-tunnel", available: [...abilityPaths, "agent/task/new"], runText: "被改写的结果", runStream: async onMessage => {
     await onMessage!("已经发送的正文", { delta: true });
   } });
@@ -581,10 +631,38 @@ test("Codex 新话题首轮及续聊都流式回传，结果改写明确报错�
     const topic = `thread-${Date.now()}-6332-0e1d`;
     await f.raw({ type: "text", text: "新话题", thread_id: topic });
     const texts = f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
-    assert.equal(texts[0], "已经发送的正文");
-    assert.ok(texts.some(text => text.includes("流式正文已被目标改写")));
-    assert.ok(!texts.includes("被改写的结果"));
+    assert.ok(!texts.includes("已经发送的正文"));
+    assert.equal(texts.length, 1);
+    assert.ok(texts[0].endsWith("被改写的结果"));
   } finally { await f.close(); }
+});
+
+test("Goal 跨轮询聚合正文，每轮完成才发送，提问立即回传", async () => {
+  const waiting = deferred(), release = deferred();
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => {
+    const cursor = params.cursor;
+    if (!cursor) return { sessionId: params.sessionId, cursor: "fixture:0", goalStatus: "active", running: true, events: [] };
+    if (cursor === "fixture:0") return { sessionId: params.sessionId, cursor: "fixture:1", goalStatus: "active", running: true,
+      events: [{ type: "text", text: "第一段 " }] };
+    if (cursor === "fixture:1") {
+      waiting.resolve(); await release.promise;
+      return { sessionId: params.sessionId, cursor: "fixture:2", goalStatus: "active", running: true,
+        events: [{ type: "text", text: "完整正文" }, { type: "status", text: "Codex 本轮完成，目标状态继续由 Codex 管理" },
+          { type: "input", text: "请选择：1 或 2" }] };
+    }
+    return { sessionId: params.sessionId, cursor: "fixture:3", goalStatus: "complete", running: false,
+      events: [{ type: "text", text: "最终" }, { type: "text", text: "结果" }] };
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    const texts = () => f.sent.filter(item => item.payload?.type === "text" && item.payload.thread_id === topic).map(item => item.payload.text);
+    await f.raw({ type: "text", text: "/goal 测试正文聚合", thread_id: topic });
+    await waiting.promise;
+    assert.ok(!texts().includes("第一段 "));
+    release.resolve();
+    for (let i = 0; i < 400 && !texts().includes("Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(texts().slice(1), ["第一段 完整正文", "请选择：1 或 2", "最终结果", "Codex 目标已完成。"]);
+  } finally { release.resolve(); await f.close(); }
 });
 
 test("Goal 后台正文和提问加密返回原话题，完成状态不能丢失最终正文", async () => {
@@ -641,7 +719,7 @@ test("旧 Goal 发送完成回执期间设置新目标，监听仍继续工作",
   const f = await fixture({ pluginId: "codex-tunnel", beforeSend: async text => { if (text === "Codex 目标已完成。") { entered.resolve(); await release.promise; } },
     beforeAbilityStart: async path => { if (path === "agent/session/goal") controls++; },
     goalEvents: async params => {
-      const events = params.cursor && controls > 1 && !emitted ? [{ type: "text", text: "新目标的真实正文" }] : [];
+      const events = params.cursor && controls > 1 && !emitted ? [{ type: "text", text: "新目标的真实正文" }, { type: "status", text: "Codex 本轮完成" }] : [];
       if (events.length) emitted = true;
       return { sessionId: params.sessionId, cursor: `fixture:${emitted ? 1 : 0}`, goalStatus: controls > 1 ? "active" : "complete", running: controls > 1, events };
     } });
