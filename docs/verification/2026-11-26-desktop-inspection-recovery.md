@@ -70,3 +70,46 @@ devproj 本轮 `ec thread create` 被拒：`[NOT_ALLOWED] Command thread is not 
 读取运行进程的文件版本：WorkBuddy 产品版本 5.11.3.0，文件版本 5.11.3；Doubao.exe 产品与文件版本均 147.0.7727.149，仅作为可执行文件版本，不据此推定豆包产品发布版本。其余目标桌面版本未能核验。
 
 未修改或部署 Bridge/EvolCore/ACP-APP 源码，未升级或重启桌面。桌面端的 DSH 超时、千问截断、WorkBuddy 会话切换和 DSH Chrome 端口拒绝连接仍需另行排查。本轮完成的是 Provider 可用性恢复验证、执行端 Provider 补齐、每日投递恢复及今日补跑。
+
+## 15:15 后续核查与目标调整
+
+Owner 要求核实 DSH 超时时长及后续状态、排查千问截断原因，并取消 .246 上现有 DSH Chrome 关联，以后不再巡检它。
+
+### DSH：输入命令阈值与实际耗时
+
+已读取 .246 实际安装的 dsh 1.0.45 编译实现及生效配置，不仅参照本地源码。生效配置未覆盖 `startupTimeoutMs`，`DshCdpClient.connectionTimeoutMs` 默认为 10000 毫秒，`Input.insertText` 也使用这个单次 CDP 命令超时阈值；240 秒是等待桌面生成回复的另一个时限。
+
+远端消息链路日志显示：
+
+- 开始调用：15:00:56.307；调用失败：15:01:57.063。
+- 实际整个 Agent 调用耗时：`durationMs=60756`，即 **60.756 秒**，包含连接恢复、会话准备和输入阶段，不能全部当作单次输入命令的等待时间。
+- 15:01:04.409 的 `DSH 桌面 CDP 自动恢复成功` 早于输入失败，不能用它证明失败后恢复。
+- 后续未见该请求的成功回包。只读 CDP 查询时，页面查询能正常响应，但输入框仍保留完整 `ACC-DSHFOR246-20261126` 巡检草稿，说明该次请求未完成发送；本次没有清草稿或重发。
+
+### DSH Chrome：解除关联并从今后巡检排除
+
+调整前 `mab status` 确认 .246 上仍有 `dsh-chrome-caef7ccf9864.agentid.cn → dsh-chrome`。通过现有 CLI 执行：
+
+```sh
+mab aun unbind dsh-chrome-caef7ccf9864.agentid.cn
+```
+
+15:16:46 回执解除关联成功；随后正式身份接口回读该 AID 关联为 `null`。没有删除本地身份或卸载插件。
+
+同一每日 Trigger 已通过带 revision 的 `update --script-file` 更新为五目标：dshfor246、qw246、hms246、workbuddy246、doubao246。正文明确排除 ZCode 和 DSH Chrome；描述同步改为五目标。新 revision 为 `sha256:28becd2dad62c8be80f9fcc7b040b67c5421999a1720c4859d939cbef5f21dc1`。本地生成正文验证五个目标各出现一次、DSH Chrome AID 不再出现；启用状态和下一次 11 月 27 日 10:00 的排程保持有效。
+
+### 千问：短文本已存在于内部引擎输出
+
+核对 .246 实际 qwenwork 1.0.43、千问办公 2.1.0-26111801 的页面、原生只读历史接口，以及底层 opencode 数据库（SQLite 以只读模式打开），证据如下：
+
+| 底层引擎消息 ID | 底层 text part | 原生历史 / 页面 | Bridge 返回长度 | 引擎结束标记 |
+| --- | --- | --- | --- | --- |
+| `msg_216a9918c001NYvqDXYdRrLXas` | `ACC-QW246-20261126` | 相同 | 18 | `stop` |
+| `msg_216aa40c70010oym9mEStk05dU` | `ACC-QW246-2026112` | 相同 | 17 | `stop` |
+| `msg_216aac753001TdlVu3aXJQN7EA` | `ACC-QW2` | 相同 | 7 | `stop` |
+
+三次底层 text part 的 `time.end`、消息 `time.completed` 均存在，原生会话历史标为 `status=completed`、`taskStatus=completed`，Bridge 收到后原样发出。后续那条停在“**可”的解释，在底层数据库也已经停在同一处；解释中“我这里生成完整”的自述不能作为实际完整输出的证据。
+
+底层会话为 `ses_df9955932ffeN48T1U8SLih732`，模型 `flash`，引擎 `opencode`，运行时 `ai-sdk`，协议 `openai-compatible`。路由上报 `maxOutputTokens=32768`；现有记录结束原因是 `stop`，没有输出上限 `length` 或本轮生成取消错误。日志显示对应轮次正常退出。
+
+因此已将故障位置定位在千问内部的模型生成链路及其入库之前；本次记录不支持将尾部缺失归因于 Bridge 的 CDP 回读或 AUN 发包。由于当时原始 HTTP/SSE 响应未留存，还不能继续区分上游服务提前结束和内部流解析丢尾的具体责任点。本次未修改千问或引擎，不宣称已修复；未新增模型测试、未切换模型、未重启桌面。
