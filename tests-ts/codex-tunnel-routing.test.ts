@@ -185,6 +185,7 @@ test("宿主首轮 newSession 绑定原线程，续聊和插件重载仍保留�
   t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => [{ id: "thread-1" }]);
   t.mock.method(CodexAppServerClient.prototype, "close", () => {});
   t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => { calls.push(id); return { threadId: id, turnId: "turn", text: "真实回复", status: "completed" }; });
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => [{ pid: 123, start: "verified", threadId: "thread-1", memoryBytes: 1024 }]);
   const context = { dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext;
   const plugin = new CodexTunnelPlugin(); await plugin.activate(context);
   const first = await plugin.handle({ sessionId: "host-session", newSession: true, task: "首次" });
@@ -228,6 +229,7 @@ test("/cd 在原线程查询与切换，校验路径且不把命令交给模型"
   t.mock.method(CodexAppServerClient.prototype, "updateThreadCwd", async (_id: string, value: string) => { updated.push(value); cwd = value; });
   t.mock.method(CodexAppServerClient.prototype, "close", () => {});
   t.mock.method(CodexAppServerClient.prototype, "startTurn", async () => { sent++; return { threadId: "thread-1", turnId: "turn", text: "正常回复", status: "completed" }; });
+  t.mock.method(terminalProcess, "codexTerminalProcesses", async () => [{ pid: 123, start: "verified", threadId: "thread-1", memoryBytes: 1024 }]);
   const context = { dataDir: directory, config: { cwd: directory }, logger: { error() {} } } as unknown as PluginContext;
   const plugin = new CodexTunnelPlugin(); await plugin.activate(context);
   assert.match((await plugin.handle({ sessionId: "host", newSession: true, task: "/cd" })).text, new RegExp(directory));

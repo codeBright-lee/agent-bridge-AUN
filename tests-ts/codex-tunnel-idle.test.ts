@@ -50,31 +50,36 @@ for (const previousRecord of [false, true]) {
   });
 }
 
-test("已关闭终端的话题重载后仍恢复原线程和终端，不新建线程", async t => {
-  const root = await mkdtemp(join(tmpdir(), "codex-idle-resume-")), socketPath = join(root, "socket");
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await writeFile(join(root, "bindings.json"), JSON.stringify([{ sessionId: "host", threadId: "owned", identity: "original", socketPath }]));
-  await writeFile(join(root, "managed-terminals.json"), JSON.stringify(["owned"]));
-  let resumed = 0, opened = 0;
-  t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
-  t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
-  t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
-  t.mock.method(CodexAppServerClient.prototype, "close", () => {});
-  t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => []);
-  t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
-    assert.equal(params.threadId, "owned");
-    assert.ok(["thread/resume", "thread/read"].includes(method));
-    if (method === "thread/resume") resumed++;
-    return { thread: { id: "owned", cwd: root, status: { type: "idle" } } };
+for (const previousRecord of [false, true]) for (const initiallyLoaded of [false, true]) {
+  test(`手动关窗后恢复原线程且不重复开窗：受管记录 ${previousRecord}，线程已加载 ${initiallyLoaded}`, async t => {
+    const root = await mkdtemp(join(tmpdir(), "codex-idle-resume-")), socketPath = join(root, "socket");
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "bindings.json"), JSON.stringify([{ sessionId: "host", threadId: "owned", identity: "original", socketPath }]));
+    if (previousRecord) await writeFile(join(root, "managed-terminals.json"), JSON.stringify(["owned"]));
+    let resumed = 0, opened = 0, loaded = initiallyLoaded, terminalExists = false;
+    t.mock.method(CodexAppServerClient.prototype, "connect", async () => {});
+    t.mock.method(CodexAppServerClient.prototype, "connected", () => true);
+    t.mock.method(CodexAppServerClient.prototype, "getIdentity", () => "original");
+    t.mock.method(CodexAppServerClient.prototype, "close", () => {});
+    t.mock.method(CodexAppServerClient.prototype, "loadedThreads", async () => loaded ? [{ id: "owned", cwd: root, status: { type: "idle" } }] : []);
+    t.mock.method(CodexAppServerClient.prototype, "request", async (method: string, params: any) => {
+      assert.equal(params.threadId, "owned");
+      assert.ok(["thread/resume", "thread/read"].includes(method));
+      if (method === "thread/resume") { resumed++; loaded = true; }
+      return { thread: { id: "owned", cwd: root, status: { type: "idle" } } };
+    });
+    t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => {
+      assert.equal(id, "owned"); return { threadId: id, turnId: "continued", status: "completed", text: "原会话续聊" };
+    });
+    t.mock.method(processes, "codexTerminalProcesses", async () => terminalExists ? [{ pid: 10, start: "1", threadId: "owned", memoryBytes: 100 }] : []);
+    t.mock.method(terminal, "openCodexTerminal", async (options: Parameters<typeof terminal.openCodexTerminal>[0]) => { assert.equal(options.threadId, "owned"); assert.equal(options.socketPath, socketPath); opened++; terminalExists = true; });
+    const plugin = new CodexTunnelPlugin();
+    await plugin.activate({ dataDir: root, config: { socketPath }, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
+    t.after(() => plugin.deactivate("stop"));
+    assert.equal((await plugin.handle({ sessionId: "host", task: "继续" })).text, "原会话续聊");
+    assert.equal(resumed, initiallyLoaded ? 0 : 1); assert.equal(opened, 1);
+    assert.equal((await plugin.handle({ sessionId: "host", task: "再聊一句" })).text, "原会话续聊");
+    assert.equal(resumed, initiallyLoaded ? 0 : 1); assert.equal(opened, 1);
   });
-  t.mock.method(CodexAppServerClient.prototype, "startTurn", async (id: string) => {
-    assert.equal(id, "owned"); return { threadId: id, turnId: "continued", status: "completed", text: "原会话续聊" };
-  });
-  t.mock.method(processes, "codexTerminalProcesses", async () => []);
-  t.mock.method(terminal, "openCodexTerminal", async (options: Parameters<typeof terminal.openCodexTerminal>[0]) => { assert.equal(options.threadId, "owned"); opened++; });
-  const plugin = new CodexTunnelPlugin();
-  await plugin.activate({ dataDir: root, config: { socketPath }, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext);
-  t.after(() => plugin.deactivate("stop"));
-  assert.equal((await plugin.handle({ sessionId: "host", task: "继续" })).text, "原会话续聊");
-  assert.equal(resumed, 1); assert.equal(opened, 1);
-});
+
+}

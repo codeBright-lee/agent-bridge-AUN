@@ -13,7 +13,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.4-test.20261126.1", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.4-test.20261126.2", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -46,7 +46,6 @@ export class CodexTunnelPlugin implements Plugin {
   private bindingWrite: Promise<void> = Promise.resolve();
   private readonly busyThreads = new Set<string>();
   private readonly exitingThreads = new Set<string>();
-  private readonly managedTerminals = new Set<string>();
   private readonly taskAbilities: AgentTaskAbilities;
   readonly abilities: readonly PluginAbility[];
 
@@ -70,7 +69,6 @@ export class CodexTunnelPlugin implements Plugin {
           try {
             invocation.signal.throwIfAborted();
             await openCodexTerminal({ threadId: thread.id, socketPath: socketPath(config), rolloutPath: thread.rolloutPath, cwd: thread.cwd, codexHome: textConfig(config, "codexHome") });
-            await this.rememberTerminal(thread.id);
           } catch (error) { throw new Error(`CODEX_TERMINAL_START_FAILED：线程 ${thread.id} 已创建，但终端未能打开：${error instanceof Error ? error.message : String(error)}；可从话题目录选择该线程，不会自动重复创建`, { cause: error }); }
           return { sessionId: thread.id, title: this.threadTitle(thread) };
         }
@@ -188,12 +186,6 @@ export class CodexTunnelPlugin implements Plugin {
 
   async activate(context: PluginContext): Promise<void> {
     this.context = context; this.failure = undefined;
-    this.managedTerminals.clear();
-    try {
-      const ids: unknown = JSON.parse(await readFile(join(context.dataDir, "managed-terminals.json"), "utf8"));
-      if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id || id.length > 512 || /[\u0000-\u001f\u007f]/.test(id))) throw new Error("Codex 受管终端记录无效");
-      for (const id of ids) this.managedTerminals.add(id);
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     try {
       const data: unknown = JSON.parse(await readFile(join(context.dataDir, "bindings.json"), "utf8"));
       if (!Array.isArray(data) || !data.every(v => v && [v.sessionId, v.threadId, v.identity, v.socketPath].every(s => typeof s === "string" && s))) throw new Error("Codex 会话绑定文件无效，拒绝猜测目标");
@@ -257,7 +249,7 @@ export class CodexTunnelPlugin implements Plugin {
       if (task === "/cd" || task.startsWith("/cd ") || task.startsWith("/cd\t")) {
         return { text: await this.changeDirectory(thread.id, task.slice(3).trim()), sessionId: binding.sessionId };
       }
-      if (!firstBinding && this.managedTerminals.has(thread.id) && !(await codexTerminalProcesses(path)).some(item => item.threadId === thread.id)) {
+      if (!firstBinding && !(await codexTerminalProcesses(path)).some(item => item.threadId === thread.id)) {
         const result = await client.request("thread/read", { threadId: thread.id, includeTurns: false });
         if (result.thread?.id !== thread.id) throw new Error("Codex 终端恢复返回的线程身份不符");
         await openCodexTerminal({ threadId: thread.id, socketPath: path, cwd: result.thread.cwd, rolloutPath: result.thread.path, codexHome: textConfig(context.config, "codexHome") });
@@ -265,19 +257,6 @@ export class CodexTunnelPlugin implements Plugin {
       const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options?.toolCall ? options : { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
       return { text: reply.text, sessionId: binding.sessionId };
     } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
-  }
-
-  private rememberTerminal(threadId: string): Promise<void> {
-    this.managedTerminals.add(threadId);
-    const dataDir = this.context!.dataDir;
-    const operation = this.bindingWrite.then(async () => {
-      await mkdir(dataDir, { recursive: true, mode: 0o700 });
-      const file = join(dataDir, "managed-terminals.json"), pending = `${file}.${randomUUID()}.tmp`;
-      await writeFile(pending, JSON.stringify([...this.managedTerminals]) + "\n", { mode: 0o600 });
-      await rename(pending, file);
-    });
-    this.bindingWrite = operation.catch(() => undefined);
-    return operation;
   }
 
   private async saveBinding(binding: Binding, dataDir: string): Promise<void> {
