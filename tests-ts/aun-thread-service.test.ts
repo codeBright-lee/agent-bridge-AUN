@@ -109,6 +109,39 @@ test("AUN 话题：首条登记、完整目录、过滤、重启及真实绑定�
   } finally { await f.close(); }
 });
 
+test("AUN 收信标题折叠空白，删除后重建仍保留完整正文", async () => {
+  const f = await fixture();
+  const content = "  评审\r\n桌面插件\t 兼容性  ";
+  try {
+    const incoming = { ...message("多段首条", 10), content };
+    const record = await f.service.register(context, { name: content, message: incoming });
+    assert.equal(record.name, "评审 桌面插件 兼容性");
+    assert.equal(record.messages[0].content, content);
+    await assert.rejects(f.service.rename(context, thread, "手动\n改名"), { code: "INVALID_ARGS" });
+    await f.service.remove(context, thread, false);
+    const revived = await f.service.register(context, { name: content, message: { ...incoming, msgId: "重建首条", timestamp: 20 } });
+    assert.equal(revived.name, record.name);
+    assert.equal(revived.messages.at(-1)!.content, content);
+    assert.notEqual(revived.sessionId, record.sessionId);
+    assert.equal((await f.make().query(context, thread)).name, "评审 桌面插件 兼容性");
+  } finally { await f.close(); }
+});
+
+test("AUN 收信长标题按字形截短，空白标题回退正文", async () => {
+  const f = await fixture();
+  try {
+    const content = `👨‍👩‍👧‍👦${"字".repeat(40)}\n第二段`;
+    const record = await f.service.register(context, { name: content, message: { ...message("长标题", 10), content } });
+    assert.equal(record.name, `👨‍👩‍👧‍👦${"字".repeat(29)}...`);
+    assert.equal(record.messages[0].content, content);
+    const fallback = await f.service.register({ ...context, threadId: "thread-1794473502578-6332-0e1d" }, {
+      name: " \r\n\t ", message: { ...message("空白标题", 20), content: "正文\n第二行" },
+    });
+    assert.equal(fallback.name, "正文 第二行");
+    assert.equal(fallback.messages[0].content, "正文\n第二行");
+  } finally { await f.close(); }
+});
+
 test("AUN 新建原生映射持久化，目录投影去重且删除不复活同一原生任务", async () => {
   const f = await fixture({ association: () => "关联一", nativeRecent: async () => ({ agentPlugin: "workbuddy", association: "关联一",
     sessions: [{ id: "native-one", title: "桌面标题" }], complete: true, missingReasons: [], readAt: new Date().toISOString() }) });

@@ -233,16 +233,18 @@ export class AunThreadService {
   async register(context: Required<Pick<ThreadContext, "self" | "peer">> & Pick<ThreadContext, "threadId">,
     input: { name?: string; status?: unknown; message?: ThreadHistoryMessage }, op?: ThreadOperation): Promise<ThreadRecord> {
     const id = wireThread(context.self, context.peer, context.threadId) ?? mainTopicId(context.self, context.peer);
+    // APP 可能以多段首条正文命名；仅折叠标题空白，消息正文保持原样。
+    const name = input.name?.replace(/\s+/g, " ").trim();
     return this.mutate(["register", context, input.message?.msgId], op, file => {
       let record = file.records.find(r => r.self === context.self && r.peer === context.peer && r.threadId === id);
       if (record?.nativeProjection) throw new AunThreadError("CONFLICT", "原生话题必须通过原生会话续聊入口");
       if (!record) {
-        record = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
+        record = this.make(context.self, context.peer, id, name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
         if (input.status !== undefined && isTopicId(id)) record.topicStatus = topicStatus(input.status);
         file.records.push(record);
       } else if (record.deleted) {
         if (input.message && record.messages.some(m => m.msgId === input.message!.msgId && m.dir === input.message!.dir)) return record;
-        const replacement = this.make(context.self, context.peer, id, input.name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
+        const replacement = this.make(context.self, context.peer, id, name || input.message?.content.replace(/\s+/g, " ").trim() || "新话题");
         delete record.nativeTask;
         delete record.nativeCwd;
         delete record.nativeGoalLabel;

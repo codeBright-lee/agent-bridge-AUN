@@ -215,6 +215,26 @@ test("AUN 新话题首条 new/run 映射原生会话，切回与重载后仍精�
   } finally { await f.close(); }
 });
 
+test("AUN Codex 新话题兼容 APP 的多段自动标题，原文送达并在原话题回复", async () => {
+  const calls: Array<{ path: string; params: any }> = [];
+  const f = await fixture("codex-tunnel", async (path, params) => {
+    calls.push({ path, params });
+    return path.endsWith("/new") ? { sessionId: "native-multiline", title: "新任务" }
+      : { sessionId: "native-multiline", text: `原生回复：${params.task}` };
+  });
+  const text = "review 一下代码的实现\r\n新增功能说明\t保留原文";
+  try {
+    await f.raw({ type: "text", text, thread_id: thread, topicName: text, topicStatus: "active" });
+    assert.deepEqual(calls.map(call => call.path), ["agent/task/new", "agent/task/run"]);
+    assert.equal(calls[1].params.task, text);
+    assert.ok(f.sent.some(item => item.payload?.text?.includes(`原生回复：${text}`) && item.payload.thread_id === thread));
+    const detail = (await f.request(query(await f.token()))).data;
+    assert.equal(detail.name, "review 一下代码的实现 新增功能说明 保留原文");
+    assert.equal(detail.agentSessionId, "native-multiline");
+    assert.equal(f.calls.length, 0);
+  } finally { await f.close(); }
+});
+
 test("AUN 新话题 new 回执失败后保留未知状态，后续消息和重载不得重复新建", async () => {
   let count = 0;
   const f = await fixture("workbuddy", async () => { count++; throw new Error("CDP 新建回执超时"); });
