@@ -12,7 +12,7 @@ import { codexTerminalProcesses, closeCodexTerminals, type CodexTerminalProcess 
 import type { SessionHistoryReadQuery, SessionHistoryReadPage, SessionHistoryTurn } from "../../session-history";
 
 export const manifest = {
-  id: "codex-tunnel", version: "1.0.2", displayName: "Codex 进程通道", type: "agent" as const,
+  id: "codex-tunnel", version: "1.0.3-test.20261126.1", displayName: "Codex 进程通道", type: "agent" as const,
   entry: "dist/src-ts/plugins/codex-tunnel/index.js", apiVersion: "1", process: "in-process" as const,
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -122,7 +122,7 @@ export class CodexTunnelPlugin implements Plugin {
       definition: { ...template, path: "agent/session/events", name: "读取 Codex 目标执行事件",
         summary: "按精确线程游标读取目标的新增正文、用户问题和运行状态，不返回思考过程。",
         params_schema: { type: "object", properties: { sessionId: { type: "string", minLength: 1, maxLength: 512 }, cursor: { type: "string", minLength: 1, maxLength: 128 } }, required: ["sessionId"], additionalProperties: false },
-        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "input", "status", "error"] }, text: { type: "string" } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
+        result_schema: { type: "object", properties: { sessionId: { type: "string" }, cursor: { type: "string" }, goalStatus: { type: "string" }, running: { type: "boolean" }, events: { type: "array", maxItems: 500, items: { type: "object", properties: { type: { enum: ["text", "input", "status", "error", "tool"] }, text: { type: "string" }, toolCall: { type: "object", properties: { callId: { type: "string", minLength: 1, maxLength: 1025 }, name: { type: "string", minLength: 1, maxLength: 128 }, status: { enum: ["running", "completed", "failed"] }, summary: { type: "string", maxLength: 240 }, exitCode: { type: "integer" } }, required: ["callId", "name", "status", "summary"], additionalProperties: false } }, required: ["type", "text"], additionalProperties: false } } }, required: ["sessionId", "cursor", "goalStatus", "running", "events"], additionalProperties: false }, effects: ["state.read"] },
       handler: async (value, invocation) => {
         invocation.signal.throwIfAborted();
         const params = value as { sessionId: string; cursor?: string };
@@ -222,7 +222,7 @@ export class CodexTunnelPlugin implements Plugin {
       if (task === "/cd" || task.startsWith("/cd ") || task.startsWith("/cd\t")) {
         return { text: await this.changeDirectory(thread.id, task.slice(3).trim()), sessionId: binding.sessionId };
       }
-      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? text => request.onMessage!(text, { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
+      const reply = await client.startTurn(thread.id, task, request.signal, request.onMessage ? (text, options) => request.onMessage!(text, options?.toolCall ? options : { delta: true }) : undefined, request.timeoutMs ?? timeoutConfig(context.config));
       return { text: reply.text, sessionId: binding.sessionId };
     } finally { if (busyThreadId) this.busyThreads.delete(busyThreadId); }
   }

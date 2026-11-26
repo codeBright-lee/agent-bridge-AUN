@@ -8,6 +8,14 @@ export interface AgentAttachment extends AgentImage {
   kind: "image" | "file";
 }
 
+export interface AgentToolCall {
+  callId: string;
+  name: string;
+  status: "running" | "completed" | "failed";
+  summary: string;
+  exitCode?: number;
+}
+
 export interface AgentRequest {
   task: string;
   sessionId?: string;
@@ -23,7 +31,7 @@ export interface AgentRequest {
   /** 当前调用来源支持向原通道回传附件。 */
   attachmentOutput?: boolean;
   /** 将执行中用户可见的消息送回原通道；delta 表示正文追加片段，不按内容去重；不包含思考过程。 */
-  onMessage?: (text: string, options?: { delta?: boolean }) => Promise<void>;
+  onMessage?: (text: string, options?: { delta?: boolean; toolCall?: AgentToolCall }) => Promise<void>;
   /** 仅由核心从可信通道请求注入，普通调用者不能自行构造。 */
   readonly management?: import("./plugin").RequestManagement;
 }

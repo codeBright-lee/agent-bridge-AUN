@@ -415,3 +415,24 @@ test("新建任务创建新线程并打开对应 Codex 终端，不要求先有�
   assert.equal((started[0].socketPath as string).length > 0, true);
   await plugin.deactivate("stop");
 });
+
+test("Codex 插件保留工具元数据与正文 delta 的区别", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-tool-routing-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  for (const [name, handler] of Object.entries({ connect: async () => {}, connected: () => true, getIdentity: () => "socket",
+    loadedThreads: async () => [{ id: "tools", status: { type: "idle" } }], close: () => {},
+    startTurn: async (_id: string, _text: string, _signal: AbortSignal, onMessage: any) => {
+      await onMessage("执行命令", { toolCall: { callId: "t:1", name: "shell", status: "running", summary: "执行命令" } });
+      await onMessage("完整正文");
+      return { threadId: "tools", turnId: "t", text: "完整正文", status: "completed" };
+    },
+  })) t.mock.method(CodexAppServerClient.prototype as any, name, handler);
+  const plugin = new CodexTunnelPlugin();
+  await plugin.activate({ dataDir: directory, config: {}, logger: { error() {} } } as unknown as PluginContext);
+  t.after(() => plugin.deactivate("stop"));
+  const seen: any[] = [];
+  assert.equal((await plugin.handle({ task: "检查", onMessage: async (text, options) => { seen.push({ text, options }); } })).text, "完整正文");
+  assert.equal(seen[0].options.toolCall.callId, "t:1");
+  assert.equal(seen[0].options.delta, undefined);
+  assert.deepEqual(seen[1], { text: "完整正文", options: { delta: true } });
+});

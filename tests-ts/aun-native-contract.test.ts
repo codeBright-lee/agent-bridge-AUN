@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AunPlugin, type AunSdk } from "../src-ts/plugins/aun";
+import type { AgentRequest } from "../src-ts/agent";
 import type { PluginAbilityDefinition } from "../src-ts/plugin";
 import { receiveAunMessage } from "./aun-test-helpers";
 import { mainTopicId } from "../src-ts/plugins/aun/thread-types";
@@ -30,7 +31,7 @@ function claudeIngress(text: string): { peer: string; route: string[]; body: str
   return { peer: match[1], route: JSON.parse(Buffer.from(match[2], "base64url").toString("utf8")), body: match[3] };
 }
 
-async function fixture(options: { pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: (text: string, options?: { delta?: boolean }) => Promise<void>) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
+async function fixture(options: { pluginId?: string; ingressStream?: (reply: (text: string) => Promise<void>) => Promise<void>; beforeSend?: (text: string) => Promise<void>; failTools?: boolean; beforeToolSend?: () => Promise<void>; goalEvents?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>; available?: string[]; withoutBindingTime?: boolean; repeatChanges?: boolean; failEncrypted?: boolean; nativeCwd?: string; runAttachments?: Array<Record<string, unknown>>; runText?: string; runStream?: (onMessage?: AgentRequest["onMessage"]) => Promise<void>; readResult?: Record<string, unknown>; beforeAbilityStart?: (path: string) => Promise<void>; beforeSwitch?: () => Promise<void>; beforeRun?: () => Promise<void> } = {}) {
   const root = await mkdtemp(join(tmpdir(), "aun-native-contract-"));
   const sent: Array<Record<string, any>> = [];
   const abilityCalls: Array<{ path: string; params: Record<string, unknown>; callerAid?: string }> = [];
@@ -66,6 +67,10 @@ async function fixture(options: { pluginId?: string; ingressStream?: (reply: (te
     async close() {}
     async call(_method: string, params: Record<string, any>) {
       if (params.payload?.type === "text") await options.beforeSend?.(params.payload.text);
+      if (["tool_call", "tool_result"].includes(params.payload?.type)) {
+        await options.beforeToolSend?.();
+        if (options.failTools) throw new Error("测试工具卡片投递失败");
+      }
       sent.push(params);
       if (options.failEncrypted && params.encrypt) throw Object.assign(new Error("测试加密连接不可用"), { name: "E2EEError" });
       return { status: "delivered", message_id: randomUUID() };
@@ -1238,4 +1243,88 @@ test("Claude 独立话题首轮保留启动终端所需的认证路由", async (
     assert.match(route[4], /^[0-9a-f-]{36}$/);
     assert.equal(match[3], "仅回复验收标记");
   } finally { await f.close(); }
+});
+
+
+for (const status of ["completed", "failed"] as const) test(`原生工具${status}即时回传配对卡片且不拆散正文`, async () => {
+  const entered = deferred(), release = deferred();
+  const tool = { callId: "turn:tool-1", name: "shell", status: "running", summary: "执行命令" };
+  const f = await fixture({ pluginId: "codex-tunnel", runText: "完整正文", runStream: async onMessage => {
+    await onMessage!("完整", { delta: true });
+    await onMessage!("工具调用中", { toolCall: tool } as any);
+    await onMessage!("重复工具调用中", { toolCall: tool } as any);
+    await onMessage!("工具结束", { toolCall: { ...tool, status } } as any);
+    entered.resolve(); await release.promise;
+    await onMessage!("正文", { delta: true });
+  } });
+  let running: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    running = f.raw({ type: "text", text: "检查工具进度", thread_id: topic });
+    await entered.promise;
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.type === "tool_result"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const cards = f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type));
+    assert.deepEqual(cards.map(item => item.payload.type), ["tool_call", "tool_result"]);
+    assert.ok(cards.every(item => item.encrypt && item.to === owner && item.payload.thread_id === topic && item.payload.call_id === tool.callId && item.payload.terminal === false));
+    assert.equal(cards[1].payload.ok, status === "completed");
+    assert.equal(f.sent.filter(item => item.payload?.type === "text").length, 0);
+    release.resolve(); await running;
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["完整正文"]);
+  } finally { release.resolve(); await running; await f.close(); }
+});
+
+test("工具卡片发送失败仍返回最终正文", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", failTools: true, runText: "最终正文", runStream: async onMessage => {
+    await onMessage!("工具进度", { toolCall: { callId: "t:1", name: "shell", status: "running", summary: "执行命令" } } as any);
+  } });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "检查", thread_id: topic });
+    assert.ok(f.warnings.some(text => text.includes("工具卡片")));
+    assert.deepEqual(f.sent.filter(item => item.payload?.type === "text").map(item => item.payload.text), ["最终正文"]);
+  } finally { await f.close(); }
+});
+
+test("Goal 工具事件回传配对卡片，正文继续聚合且不改变任务状态", async () => {
+  const f = await fixture({ pluginId: "codex-tunnel", goalEvents: async params => ({ sessionId: params.sessionId,
+    cursor: params.cursor ? "fixture:1" : "fixture:0", goalStatus: params.cursor ? "complete" : "active", running: !params.cursor,
+    events: params.cursor ? [
+      { type: "text", text: "完整" },
+      { type: "tool", text: "工具调用中", toolCall: { callId: "g:1", name: "shell", status: "running", summary: "执行命令" } },
+      { type: "tool", text: "工具完成", toolCall: { callId: "g:1", name: "shell", status: "completed", summary: "执行命令" } },
+      { type: "text", text: "正文" },
+    ] : [] }) });
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    await f.raw({ type: "text", text: "/goal 检查工具进度", thread_id: topic });
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "Codex 目标已完成。"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.type === "tool_result"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const cards = f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type));
+    assert.deepEqual(cards.map(item => item.payload.type), ["tool_call", "tool_result"]);
+    assert.ok(cards.every(item => item.encrypt && item.payload.thread_id === topic && item.payload.call_id === "g:1"));
+    assert.ok(f.sent.some(item => item.payload?.text === "完整正文"));
+    assert.ok(f.sent.some(item => item.payload?.text === "Codex 目标已完成。"));
+  } finally { await f.close(); }
+});
+
+for (const goal of [false, true]) test(`${goal ? "Goal" : "普通任务"}的卡片确认延迟不阻塞最终正文`, async () => {
+  const release = deferred();
+  const events = ["running", "completed"].map(status => ({ type: "tool", text: "执行命令", toolCall: { callId: "slow:1", name: "shell", status, summary: "执行命令" } }));
+  const f = await fixture({ pluginId: "codex-tunnel", beforeToolSend: () => release.promise, runText: "完整正文",
+    runStream: async onMessage => { for (const event of events) await onMessage!(event.text, { toolCall: event.toolCall } as any); },
+    ...(goal ? { goalEvents: async (params: Record<string, unknown>) => ({ sessionId: params.sessionId,
+      cursor: params.cursor ? "fixture:1" : "fixture:0", goalStatus: params.cursor ? "complete" : "active", running: !params.cursor,
+      events: params.cursor ? [...events, { type: "text", text: "完整正文" }] : [] }) } : {}),
+  });
+  let running: Promise<void> | undefined;
+  try {
+    const topic = (await f.options(await f.token())).data[0].value;
+    running = f.raw({ type: "text", text: goal ? "/goal 检查" : "检查", thread_id: topic });
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.text === "完整正文"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(f.sent.some(item => item.payload?.text === "完整正文"), "卡片确认不能阻塞正文");
+    assert.equal(f.sent.some(item => item.payload?.type === "tool_call"), false);
+    release.resolve(); await running;
+    for (let i = 0; i < 100 && !f.sent.some(item => item.payload?.type === "tool_result"); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(f.sent.filter(item => ["tool_call", "tool_result"].includes(item.payload?.type)).map(item => item.payload.type), ["tool_call", "tool_result"]);
+  } finally { release.resolve(); await running; await f.close(); }
 });

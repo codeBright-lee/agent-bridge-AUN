@@ -4,6 +4,7 @@ import { AID_PATTERN } from "../../aid-pattern";
 import { abortable, type AgentRequest, type AgentAttachment } from "../../agent";
 import { parseAunAttachment } from "./attachments";
 import { isNativeCwd, type ThreadNativePage } from "./thread-types";
+import { isToolCall } from "./tool-call";
 
 export interface NativeTopicsContext {
   agentPlugin: string;
@@ -41,7 +42,7 @@ export interface NativeChangesResult {
   missingReasons: string[];
   readAt: string;
 }
-export interface CodexEventPage { sessionId: string; cursor: string; goalStatus: string; running: boolean; events: Array<{ type: "text" | "input" | "status" | "error"; text: string }> }
+export interface CodexEventPage { sessionId: string; cursor: string; goalStatus: string; running: boolean; events: Array<{ type: "text" | "input" | "status" | "error" | "tool"; text: string; toolCall?: import("../../agent").AgentToolCall }> }
 export type NativeTopicsGuard = () => void | Promise<void>;
 
 const requiredTaskPaths = ["agent/task/recent", "agent/task/switch", "agent/task/run"] as const;
@@ -196,8 +197,9 @@ export class AunNativeTopics {
     await this.guarded(ctx, snapshot, signal, guard);
     if (!record(result) || !exactKeys(result, ["sessionId", "cursor", "events", "goalStatus", "running"]) || result.sessionId !== sessionId || !validText(result.cursor, 128) || typeof result.running !== "boolean"
       || !["none", "active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"].includes(String(result.goalStatus))
-      || !Array.isArray(result.events) || result.events.length > 500 || result.events.some(event => !record(event) || !exactKeys(event, ["type", "text"])
-        || !["text", "input", "status", "error"].includes(String(event.type)) || typeof event.text !== "string" || event.text.length > 60_000)) throw new Error("Codex 事件返回的线程、游标或正文无效");
+      || !Array.isArray(result.events) || result.events.length > 500 || result.events.some(event => !record(event) || !exactKeys(event, ["type", "text", "toolCall"])
+        || !["text", "input", "status", "error", "tool"].includes(String(event.type)) || typeof event.text !== "string" || event.text.length > 60_000
+        || (event.type === "tool" ? !isToolCall(event.toolCall) : event.toolCall !== undefined))) throw new Error("Codex 事件返回的线程、游标或正文无效");
     return result as unknown as CodexEventPage;
   }
 

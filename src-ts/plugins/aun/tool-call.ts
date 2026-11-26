@@ -1,0 +1,20 @@
+import type { AgentToolCall } from "../../agent";
+
+export function isToolCall(value: unknown): value is AgentToolCall {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return Object.keys(item).every(key => ["callId", "name", "status", "summary", "exitCode"].includes(key))
+    && typeof item.callId === "string" && item.callId.length > 0 && item.callId.length <= 1025 && !/[\u0000-\u001f\u007f]/.test(item.callId)
+    && typeof item.name === "string" && /^[A-Za-z0-9_.:/-]{1,128}$/.test(item.name)
+    && ["running", "completed", "failed"].includes(String(item.status)) && typeof item.summary === "string" && item.summary.length <= 240
+    && (item.exitCode === undefined || Number.isSafeInteger(item.exitCode));
+}
+
+export function toolCallPayload(call: AgentToolCall): Record<string, unknown> {
+  const running = call.status === "running", failed = call.status === "failed";
+  const text = `工具${running ? "调用中" : failed ? "调用失败" : "调用完成"}：${call.name}`;
+  // 单个工具结束不代表原任务结束，不能给客户端发送任务终止标记。
+  return { type: running ? "tool_call" : "tool_result", call_id: call.callId, name: call.name, text,
+    description: call.summary, terminal: false, ...(!running ? { ok: !failed, result: text,
+      ...(failed ? { error_code: "EXECUTION_FAILED", error: text } : {}), ...(call.exitCode === undefined ? {} : { exit_code: call.exitCode }) } : {}) };
+}

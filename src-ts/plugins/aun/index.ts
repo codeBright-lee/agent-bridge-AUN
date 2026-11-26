@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import Ajv2020 from "ajv/dist/2020";
 import { parseDocument } from "yaml";
-import type { AgentRequest, AgentResponse } from "../../agent";
+import type { AgentRequest, AgentResponse, AgentToolCall } from "../../agent";
 import { abortable, AgentOperationError, errorDetails } from "../../agent";
 import type { ChannelIngress, ChannelMessage } from "../../channel";
 import type { AunFsReader, ChannelIdentity, Plugin, PluginContext, PluginHealth, PluginHttpHandler, PluginAbilityDefinition } from "../../plugin";
@@ -33,6 +33,7 @@ import { readAunOwnership, type AunOwnershipClient, type AunOwnershipStore, type
 import { loadAunSdkPackage } from "./sdk-loader";
 import { OwnedProfileSync, type OwnedAgentMdChange } from "./owned-profiles";
 import { AunMenu } from "./menu";
+import { isToolCall, toolCallPayload } from "./tool-call";
 import { AgentMdMenu, type AgentMdMenuPort } from "./agentmd-menu";
 import { parseAgentMdCommand } from "./agentmd-command";
 import { readRemoteAgentMd, type RemoteAgentMdStore } from "./agentmd-remote";
@@ -81,7 +82,7 @@ export interface AunManagement {
   bind(input: { aid: string; agentId: string; replace: boolean }): Promise<{ aid: string; agent: string; replacedAids: string[] }>;
 }
 const manifest: PluginManifest = {
-  id: "aun", version: "1.0.80-test.20261126.1", type: "channel", displayName: "AUN 通道",
+  id: "aun", version: "1.0.80-test.20261126.3", type: "channel", displayName: "AUN 通道",
   entry: "dist/src-ts/plugins/aun/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["channel", "channel.identity.create", "channel.receive", "channel.send", "health", "cli"],
   configSchema: "config.schema.json",
@@ -199,6 +200,7 @@ export class AunPlugin implements Plugin {
   private readonly queueCancellations = new Map<string, AbortController>();
   private readonly activeRuntimeSources = new Set<string>();
   private readonly inboundMessages = new Set<Promise<void>>();
+  private readonly toolDeliveries = new Set<Promise<void>>();
   private acceptingMessages = false;
   private menu?: AunMenu;
   private readonly agentMdMenu = new AgentMdMenu();
@@ -1129,6 +1131,7 @@ export class AunPlugin implements Plugin {
     await this.abilityOperations?.interruptExecuting();
     this.threads?.runtime.close();
     await Promise.allSettled(this.inboundMessages);
+    await Promise.allSettled(this.toolDeliveries);
     await this.ccMirrorPoll.catch(() => undefined);
     await this.bridgeBindingWrites.catch(() => undefined);
     await Promise.allSettled(this.pendingMessages.values());
@@ -2921,6 +2924,7 @@ export class AunPlugin implements Plugin {
     let streamedText = "";
     let pendingDelta = "";
     const forwarded = new Set<string>();
+    const sendTool = this.toolCallOutput(aid, message, topic, guard);
     const flushPendingDelta = async (): Promise<void> => {
       if (!pendingDelta) return;
       const text = pendingDelta;
@@ -2931,8 +2935,12 @@ export class AunPlugin implements Plugin {
       }
     };
     return {
-      onMessage: async (text: string, options?: { delta?: boolean }) => {
+      onMessage: async (text: string, options?: Parameters<NonNullable<AgentRequest["onMessage"]>>[1]) => {
         signal.throwIfAborted();
+        if (options?.toolCall) {
+          sendTool(options.toolCall);
+          return;
+        }
         if (!text || !options?.delta && (!text.trim() || forwarded.has(text))) return;
         if (options?.delta) {
           streamedText += text;
@@ -2951,6 +2959,45 @@ export class AunPlugin implements Plugin {
         return { ...result, text: result.text.slice(sentText.length) };
       },
     };
+  }
+
+  private toolCallOutput(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, guard: () => Promise<void>) {
+    const sent = new Map<string, string>();
+    let chain = Promise.resolve(), pending = 0, stopped = false;
+    return (call: AgentToolCall): void => {
+      if (stopped) return;
+      if (!isToolCall(call)) { this.context?.logger.warn("AUN 工具卡片事件无效，已忽略"); return; }
+      const previous = sent.get(call.callId);
+      if (previous === call.status || previous && previous !== "running") return;
+      if (pending >= 1000) { this.context?.logger.warn("AUN 工具卡片队列已满，已忽略状态"); return; }
+      sent.set(call.callId, call.status);
+      if (sent.size > 1000) sent.delete(sent.keys().next().value!);
+      pending++;
+      // 卡片独立顺序发送，确认超时不重发，也不阻塞原任务正文或事件游标。
+      chain = chain.then(async () => {
+        if (stopped) return;
+        const signal = AbortSignal.timeout(5000);
+        const check = async () => { signal.throwIfAborted(); await guard(); signal.throwIfAborted(); };
+        await abortable(this.sendToolCall(aid, message, topic, call, check), signal);
+      }).catch(error => {
+        stopped = true;
+        this.context?.logger.warn("AUN 工具卡片未确认送达，继续读取原任务", { aid, threadId: topic.threadId, error: safeError(errorDetails(error)) });
+      }).finally(() => { pending--; });
+      const delivery = chain;
+      this.toolDeliveries.add(delivery);
+      void delivery.then(() => this.toolDeliveries.delete(delivery));
+    };
+  }
+
+  private async sendToolCall(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, call: AgentToolCall,
+    guard: () => Promise<void>): Promise<void> {
+    await guard();
+    const payload = toolCallPayload(call), thread = wireThread(aid, message.peerId, topic.threadId);
+    if (thread) payload.thread_id = thread;
+    if (message.messageId) { payload.ref_message_id = message.messageId; payload.task_id = message.messageId; }
+    const receipt = await this.callAunWithRecovery(aid, { to: message.peerId, encrypt: true, payload }, guard);
+    await guard();
+    await this.recordThreadSend(topic, receipt, String(payload.type), String(payload.text));
   }
 
   private async sendNativeThreadResult(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, result: NativeTaskResult,
@@ -3442,6 +3489,7 @@ export class AunPlugin implements Plugin {
   private async watchCodexGoal(aid: string, message: NormalizedAunMessage, topic: ThreadRecord, nativeContext: NativeTopicsContext,
     sessionId: string, watch: { cursor: string; controls: number; revision: number }, signal: AbortSignal, guard: () => Promise<void>): Promise<void> {
     const taskId = `codex-goal-${sessionId}`;
+    const sendTool = this.toolCallOutput(aid, message, topic, guard);
     let sending = false;
     let body = "";
     const flush = async () => {
@@ -3459,6 +3507,7 @@ export class AunPlugin implements Plugin {
         await guard();
         const page = await this.nativeTopics!.codexEvents(nativeContext, sessionId, watch.cursor, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), guard);
         for (const event of page.events) {
+          if (event.type === "tool" && event.toolCall) { sendTool(event.toolCall); continue; }
           // 后台事件跨轮询累计，在轮次结束或交互边界发送完整正文。
           if (event.type === "status") { await flush(); this.notifyTaskStatus(aid, message, taskId, "progress", event.text); continue; }
           if (event.type === "text") body += event.text;

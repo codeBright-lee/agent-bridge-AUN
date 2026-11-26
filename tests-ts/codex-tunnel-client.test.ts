@@ -499,3 +499,82 @@ test("首个真实 delta 在 turn 完成之前交给回调", async t => {
   const reply = await client.startTurn("stream", "开始", undefined, async text => { assert.equal(done, false); assert.equal(text, "先收到"); done = true; finish(); });
   assert.equal(reply.text, "先收到"); assert.equal(done, true);
 });
+
+
+for (const failed of [false, true]) test(`工具${failed ? "失败" : "完成"}事件在任务结束前回调，隔离线程且不暴露参数`, async t => {
+  let finish!: () => void;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["tools"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "tools" } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "tools", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      const item = { id: "tool-1", type: "commandExecution", command: "私密命令参数", cwd: "/private/目录", aggregatedOutput: "私密输出" };
+      send({ method: "item/started", params: { threadId: "other", turnId: "x", item } });
+      send({ method: "item/started", params: { threadId: "tools", turnId: "t", item } });
+      send({ method: "item/started", params: { threadId: "tools", turnId: "t", item } });
+      send({ method: "item/completed", params: { threadId: "tools", turnId: "t", item: { ...item, status: failed ? "failed" : "completed", exitCode: failed ? 2 : 0 } } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+      finish = () => {
+        send({ method: "item/completed", params: { threadId: "tools", turnId: "t", item: { type: "agentMessage", id: "a", text: "最终正文" } } });
+        send({ method: "turn/completed", params: { threadId: "tools", turn: { id: "t", status: "completed" } } });
+      };
+    }
+  });
+  const seen: any[] = [];
+  const reply = await client.startTurn("tools", "检查工具", undefined, async (_text, options?: any) => {
+    if (!options?.toolCall) return;
+    seen.push(options.toolCall);
+    if (options.toolCall.status !== "running") finish();
+  }, 1000);
+  assert.equal(reply.text, "最终正文");
+  assert.deepEqual(seen.map(event => event.status), ["running", failed ? "failed" : "completed"]);
+  assert.ok(seen.every(event => event.callId === "t:tool-1" && event.name === "shell"));
+  assert.doesNotMatch(JSON.stringify(seen), /私密|private/);
+});
+
+test("Goal 工具事件只保留安全摘要和稳定编号，不返回思考及工具输出", async t => {
+  let emit!: (value: unknown) => void;
+  const client = await server(t, (m, send) => { emit = send; send({ id: m.id, result: {} }); });
+  await client.connect();
+  await client.request("probe", {});
+  const cursor = client.threadEvents("goal").cursor;
+  const tools = [
+    { id: "a", type: "fileChange", changes: [{ path: "/private/a" }], status: "completed" },
+    { id: "b", type: "mcpToolCall", server: "fs", tool: "read", result: { content: "私密输出" }, status: "completed" },
+    { id: "c", type: "dynamicToolCall", tool: "image", success: false, status: "completed", arguments: "私密参数" },
+  ];
+  for (const item of tools) for (const method of ["item/started", "item/completed"]) emit({ method, params: { threadId: "goal", turnId: "g", item } });
+  emit({ method: "item/reasoning/textDelta", params: { threadId: "goal", delta: "私密思考" } });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const events: any[] = client.threadEvents("goal", cursor).events;
+  assert.equal(events.length, 6);
+  assert.ok(events.every(event => event.type === "tool"));
+  assert.deepEqual(events.map(event => event.toolCall.callId), ["g:a", "g:a", "g:b", "g:b", "g:c", "g:c"]);
+  assert.equal(events.at(-1).toolCall.status, "failed");
+  assert.doesNotMatch(JSON.stringify(events), /私密|private/);
+});
+
+test("等待正文回调期间收到的工具结束状态必须回传", async t => {
+  let finish!: () => void;
+  const client = await server(t, (m, send) => {
+    if (m.method === "thread/loaded/list") send({ id: m.id, result: { data: ["tools"] } });
+    if (m.method === "thread/read" || m.method === "thread/resume") send({ id: m.id, result: { thread: { id: "tools" } } });
+    if (m.method === "thread/queue/add") {
+      send({ method: "item/started", params: { threadId: "tools", turnId: "t", item: { type: "userMessage", clientId: m.params.clientUserMessageId } } });
+      send({ method: "item/started", params: { threadId: "tools", turnId: "t", item: { id: "tool", type: "commandExecution" } } });
+      send({ method: "item/agentMessage/delta", params: { threadId: "tools", turnId: "t", itemId: "a", delta: "完整正文" } });
+      send({ id: m.id, result: { queuedSubmission: { id: "q" } } });
+      finish = () => {
+        send({ method: "item/completed", params: { threadId: "tools", turnId: "t", item: { id: "tool", type: "commandExecution", status: "completed", exitCode: 0 } } });
+        send({ method: "turn/completed", params: { threadId: "tools", turn: { id: "t", status: "completed" } } });
+      };
+    }
+  });
+  const seen: string[] = [];
+  const reply = await client.startTurn("tools", "测试", undefined, async (_text, options) => {
+    if (options?.toolCall) seen.push(options.toolCall.status);
+    else { finish(); await new Promise(resolve => setTimeout(resolve, 20)); }
+  });
+  assert.equal(reply.text, "完整正文");
+  assert.deepEqual(seen, ["running", "completed"]);
+});
