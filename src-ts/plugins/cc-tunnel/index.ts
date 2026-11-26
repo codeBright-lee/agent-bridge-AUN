@@ -13,7 +13,7 @@ import { ClaudeSessionReader, type ClaudeSdkLoader } from "./session-reader";
 import { ClaudeNewSessionStore, launchClaudeTerminal, parseClaudeTopicRoute, type ClaudeTerminalLauncher } from "./new-sessions";
 
 export const manifest: PluginManifest = {
-  id: "cc-tunnel", version: "1.0.4-test.20261125.3", displayName: "Claude Code 通道", type: "agent",
+  id: "cc-tunnel", version: "1.0.4", displayName: "Claude Code 通道", type: "agent",
   entry: "dist/src-ts/plugins/cc-tunnel/index.js", apiVersion: "1", process: "in-process",
   capabilities: ["chat", "health"], configSchema: "config.schema.json",
 };
@@ -263,7 +263,8 @@ export class CcTunnelPlugin implements Plugin {
     const cancellations = this.turnCancellations.get(session.sessionId) ?? new Set<AbortController>();
     cancellations.add(cancellation);
     this.turnCancellations.set(session.sessionId, cancellations);
-    const signal = AbortSignal.any([this.lifecycle.signal, cancellation.signal, AbortSignal.timeout(timeout), ...(requestSignal ? [requestSignal] : [])]);
+    const lifecycleSignal = this.lifecycle.signal;
+    const signal = AbortSignal.any([lifecycleSignal, cancellation.signal, AbortSignal.timeout(timeout), ...(requestSignal ? [requestSignal] : [])]);
     const previous = this.queues.get(session.sessionId) ?? Promise.resolve();
     // 取消排队请求只结束调用者等待；队列位置仍须等前一回合释放。
     const current = previous.catch(() => undefined).then(async () => {
@@ -271,26 +272,30 @@ export class CcTunnelPlugin implements Plugin {
       if (this.exiting.has(session.sessionId)) throw new Error("当前 Claude 会话正在退出");
       const target = await port.assertCurrent(session);
       const requestId = randomUUID();
+      let completed = false;
       try {
         await port.deliver(target, requestId, text, callerAid, signal, attachments);
         let anchor: string | undefined;
         while (true) {
-          signal?.throwIfAborted();
+          // 调用者停止等待后，原进程仍可能读取附件；队列继续等这个回合结束。
+          lifecycleSignal.throwIfAborted();
           await port.assertCurrent(target);
           const result = await reader.readRequestReply(target.sessionId, requestId, target.cwd);
-          signal.throwIfAborted();
+          lifecycleSignal.throwIfAborted();
           if (result.status === "invalid") throw new Error(result.reason);
           if (anchor && anchor !== result.anchor) throw new Error("Claude 会话请求锚点已变化或消失，本次回复停止回传");
           anchor = result.anchor;
           if (result.status === "complete") {
+            completed = true;
             await port.assertCurrent(target);
-            signal.throwIfAborted();
+            lifecycleSignal.throwIfAborted();
             return { text: result.text };
           }
-          await wait(this.pollIntervalMs, signal);
+          await wait(this.pollIntervalMs, lifecycleSignal);
         }
       } finally {
-        await port.cleanup?.(target, requestId);
+        // 投递结果或进程状态未知时保留文件，避免删除仍被 Claude 使用的附件。
+        if (completed) await port.cleanup?.(target, requestId);
       }
     });
     this.queues.set(session.sessionId, current);

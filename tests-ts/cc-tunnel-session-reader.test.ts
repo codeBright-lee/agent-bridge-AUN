@@ -276,6 +276,46 @@ test("Claude 原生话题 switch/run 调用共享 AUN Peer 白名单与原进程
   }
 });
 
+for (const reason of ["取消", "超时"]) test(`Claude 请求${reason}后保留原进程可能仍在读取的附件`, async () => {
+  const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-retain-"));
+  const project = join(root, "project"), configDir = join(root, "claude");
+  await mkdir(project); await mkdir(configDir);
+  const controller = new AbortController();
+  const active: ClaudeInteractiveSession = { pid: 102, sessionId, cwd: project, status: "running", entrypoint: "cli", kind: "interactive", socket: "socket", procStart: "start-2", version: "2.1.319" };
+  let delivered = 0, cleaned = 0;
+  let rows: unknown[] = [], finish: (() => void) | undefined;
+  const port: ClaudeProcessPort = {
+    async listActive() { return [active]; }, async select() { return active; }, async assertCurrent() { return active; },
+    async deliver(_target, requestId, _text, _callerAid, _signal, attachments) {
+      assert.equal(attachments?.length, 1);
+      delivered++;
+      rows = [{ type: "user", uuid: "u", message: { content: `<!-- cc-tunnel-request:${requestId} -->` } }];
+      finish = () => rows.push({ type: "assistant", uuid: "a", message: { content: "读取完成", stop_reason: "end_turn" } });
+      if (reason === "取消") controller.abort(new Error("用户取消等待"));
+    },
+    async cleanup() { cleaned++; },
+  };
+  const plugin = new CcTunnelPlugin(async () => ({ async listSessions() { return []; }, async getSessionMessages() { return rows; } }), () => port);
+  const priorConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = configDir;
+  try {
+    await plugin.activate({ dataDir: root, config: { projects: [project], allowedPeers: ["devproj.agentid.cn"], pollIntervalMs: 50 }, logger: { info() {}, warn() {}, error() {} }, http: { register() {}, unregister() {} }, callPlugin: async () => ({ text: "" }), pluginStatus: () => "ready" });
+    await assert.rejects(plugin.handle({ task: "\u001ecc-tunnel-peer:devproj.agentid.cn\n读取附件", sessionId, signal: controller.signal, timeoutMs: 100,
+      attachments: [{ kind: "file", filename: "正文.txt", contentType: "text/plain", data: Buffer.from("仍需读取") }] }), reason === "取消" ? /用户取消等待/ : /没有完成该请求/);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(delivered, 1);
+    assert.equal(cleaned, 0, "通道停止等待不代表 Claude 原回合完成，不能删除附件");
+    finish!();
+    for (let attempt = 0; attempt < 50 && !cleaned; attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(cleaned, 1, "原回合确实结束后应清理附件");
+  } finally {
+    await plugin.deactivate("stop");
+    if (priorConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = priorConfigDir;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("取消中间排队请求不会让下一条越过尚未完成的 Claude 回合", async () => {
   const root = await mkdtemp(join(fixtureRoot, "cc-tunnel-queue-"));
   const project = join(root, "project");
