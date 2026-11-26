@@ -1,0 +1,132 @@
+{
+  "sourceCommit": "5ea695cb4f989e479a91301dcf07506f93ff6fe2",
+  "mocked": false,
+  "hostAbilityRouting": "隔离上下文直调真实插件 handler",
+  "self": "sdk31-246-100932.agentid.cn",
+  "owner": "209530905.agentid.cn",
+  "startedAt": "2026-11-26T11:37:58.678Z",
+  "backends": [
+    {
+      "id": "codex-tunnel",
+      "checks": [
+        "真实激活不再注册空闲回收计时器",
+        "新话题真实加密聊天成功",
+        "直接关闭真实终端，不调用插件退出或取消订阅",
+        "所有既有终端保留",
+        "插件重载后仍使用保存的原话题映射",
+        "关窗并重载后原话题、原 session 和新终端恢复"
+      ],
+      "ok": true,
+      "candidateVersion": "1.0.80",
+      "replyMs": 17935,
+      "events": [
+        {
+          "time": "2026-11-26T11:38:28.146Z",
+          "type": "text",
+          "text": "已新建 Codex 会话：01a217a6-1b00-76a0-ab9a-09d811e88698（C:\\Users\\molian）\n\nKEEP_8bf81010_READY",
+          "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+          "encrypted": true
+        },
+        {
+          "time": "2026-11-26T11:39:28.183Z",
+          "type": "text",
+          "text": "KEEP_8bf81010_RESUMED",
+          "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+          "encrypted": true
+        }
+      ],
+      "version": "1.0.4-test.20261126.2"
+    }
+  ],
+  "cleanup": [
+    {
+      "backend": "codex-tunnel",
+      "item": "候选 AUN",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "桌面插件连接",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离 HTTP",
+      "ok": true
+    },
+    {
+      "backend": "codex-tunnel",
+      "item": "隔离数据",
+      "ok": true
+    },
+    {
+      "item": "残留隔离实例",
+      "ok": true
+    },
+    {
+      "item": "Owner SDK",
+      "ok": true
+    },
+    {
+      "item": "Owner 密钥库",
+      "ok": true
+    }
+  ],
+  "warningCount": 0,
+  "statusEvents": [
+    {
+      "status": "started",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "taskId": "m-01ffdde38df84c658772d6f54789a41e"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "taskId": "m-01ffdde38df84c658772d6f54789a41e"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "taskId": "m-01ffdde38df84c658772d6f54789a41e"
+    },
+    {
+      "status": "started",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "taskId": "m-d6a52a24ae3448f683e195f93fab3691"
+    },
+    {
+      "status": "progress",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "taskId": "m-d6a52a24ae3448f683e195f93fab3691"
+    },
+    {
+      "status": "completed",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "taskId": "m-d6a52a24ae3448f683e195f93fab3691"
+    }
+  ],
+  "candidateEntrySha256": "571a52024574dcd416bacffa50e16c13fa099d705796ddfbf5d74c9ef2a6de04",
+  "identityIsolationVerified": true,
+  "observed": [
+    {
+      "time": "2026-11-26T11:38:28.146Z",
+      "type": "text",
+      "text": "已新建 Codex 会话：01a217a6-1b00-76a0-ab9a-09d811e88698（C:\\Users\\molian）\n\nKEEP_8bf81010_READY",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "encrypted": true
+    },
+    {
+      "time": "2026-11-26T11:39:28.183Z",
+      "type": "text",
+      "text": "KEEP_8bf81010_RESUMED",
+      "threadId": "thread-18949106-e7f0-4230-b0ef-b2442fd9a0a6",
+      "encrypted": true
+    }
+  ],
+  "peer": "209530905.agentid.cn",
+  "ok": true,
+  "desktopTestConversationsRetained": true,
+  "phoneUiVerified": false,
+  "finishedAt": "2026-11-26T11:40:05.463Z",
+  "verificationScope": "真实 AUN 加密消息；直接关闭本轮测试终端后重载插件，再在原话题续聊；跨三小时不回收由虚拟时钟回归覆盖，未自然等待两小时。"
+}
