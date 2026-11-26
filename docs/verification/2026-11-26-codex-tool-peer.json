@@ -1,0 +1,209 @@
+{
+  "sourceCommit": "1b2e229640fb97dbfa23ee162dee725ca70fd81a",
+  "testedAtTimezone": "Asia/Shanghai",
+  "final": {
+    "host": "192.168.31.239",
+    "provider": "codex-tunnel239.agentid.cn",
+    "peer": "devproj.agentid.cn",
+    "threadId": "thread-62aacf78-3479-45d4-8170-f72160ab0f27",
+    "marker": "AUN_TOOL_OK_ffdcd553",
+    "prompt": "这是 tool call 端到端验收。请真实调用一次 shell 工具，不要用文字模拟。仅执行以下命令：\nprintf 'AUN_TOOL_BEGIN\\n'; sleep 12; printf 'AUN_TOOL_END\\n'\n工作目录沿用当前会话，不读取或修改文件，不访问网络，不调用其它工具。工具完成后只回复 AUN_TOOL_OK_ffdcd553。",
+    "command": "printf 'AUN_TOOL_BEGIN\\n'; sleep 12; printf 'AUN_TOOL_END\\n'",
+    "versions": {
+      "aun": "1.0.80-test.20261126.4",
+      "codex": "1.0.3-test.20261126.2"
+    },
+    "startedAt": "2026-11-26T10:19:04.151Z",
+    "events": [
+      {
+        "at": "2026-11-26T10:19:13.065Z",
+        "type": "text",
+        "text": "已新建 Codex 会话：01a2175d-aed1-7923-9b6c-d7b4e135f021（/home/lihui/dev-lih/agent_bridge）\n\n \n\nPREP_AUN_TOOL_OK_ffdcd553"
+      },
+      {
+        "at": "2026-11-26T10:19:17.631Z",
+        "type": "tool_call",
+        "callId": "01a2175d-ce71-7180-b883-c7071e4ebcdf:exec-114c7c44-0a30-4c6e-be7a-bd8d99a9893d",
+        "name": "shell",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"printf 'AUN_TOOL_BEGIN\\\\\\\\n'; sleep 12; printf 'AUN_TOOL_END\\\\\\\\n'\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "terminal": false,
+        "text": "工具调用中：shell"
+      },
+      {
+        "at": "2026-11-26T10:19:29.494Z",
+        "type": "tool_result",
+        "callId": "01a2175d-ce71-7180-b883-c7071e4ebcdf:exec-114c7c44-0a30-4c6e-be7a-bd8d99a9893d",
+        "name": "shell",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"printf 'AUN_TOOL_BEGIN\\\\\\\\n'; sleep 12; printf 'AUN_TOOL_END\\\\\\\\n'\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "ok": true,
+        "terminal": false,
+        "exitCode": 0,
+        "text": "工具调用完成：shell"
+      },
+      {
+        "at": "2026-11-26T10:19:45.584Z",
+        "type": "text",
+        "text": "AUN_TOOL_OK_ffdcd553"
+      }
+    ],
+    "nativeEvents": [
+      {
+        "at": "2026-11-26T10:19:17.596Z",
+        "method": "item/started",
+        "callId": "01a2175d-ce71-7180-b883-c7071e4ebcdf:exec-114c7c44-0a30-4c6e-be7a-bd8d99a9893d",
+        "name": "shell",
+        "status": "running",
+        "summary": "执行命令",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"printf 'AUN_TOOL_BEGIN\\\\\\\\n'; sleep 12; printf 'AUN_TOOL_END\\\\\\\\n'\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}"
+      },
+      {
+        "at": "2026-11-26T10:19:29.455Z",
+        "method": "item/completed",
+        "callId": "01a2175d-ce71-7180-b883-c7071e4ebcdf:exec-114c7c44-0a30-4c6e-be7a-bd8d99a9893d",
+        "name": "shell",
+        "status": "completed",
+        "summary": "执行命令",
+        "arguments": "{\"command\":\"/bin/bash -lc \\\"printf 'AUN_TOOL_BEGIN\\\\\\\\n'; sleep 12; printf 'AUN_TOOL_END\\\\\\\\n'\\\"\",\"cwd\":\"/home/lihui/dev-lih/agent_bridge\"}",
+        "exitCode": 0
+      }
+    ],
+    "checks": [
+      "真实 devproj 加密收包",
+      "开始卡片在工具运行中送达",
+      "开始和完成按 call_id 配对",
+      "命令和目录参数完整且一致",
+      "最终正文完整",
+      "原生通知与 AUN 收包耗时已记录"
+    ],
+    "ok": true,
+    "cleanup": true,
+    "uiVerified": false,
+    "preparation": {
+      "sentAt": "2026-11-26T10:19:05.071Z",
+      "receiptAt": "2026-11-26T10:19:05.319Z",
+      "receiptStatus": "delivered"
+    },
+    "nativeId": "01a2175d-aed1-7923-9b6c-d7b4e135f021",
+    "request": {
+      "sentAt": "2026-11-26T10:19:13.168Z",
+      "receiptAt": "2026-11-26T10:19:13.189Z",
+      "receiptStatus": "delivered"
+    },
+    "nativeFinalAt": "2026-11-26T10:19:42.360Z",
+    "nativeTurnCompletedAt": "2026-11-26T10:19:45.545Z",
+    "timingMs": {
+      "requestToNativeTool": 4428,
+      "requestToAunTool": 4463,
+      "nativeStartToAun": 35,
+      "nativeEndToAun": 39,
+      "nativeToolDuration": 11859,
+      "aunStartToEnd": 11863,
+      "nativeFinalToAun": 3224,
+      "nativeTurnCompletedToAun": 39,
+      "requestToFinal": 32416
+    },
+    "runningProbe": {
+      "at": "2026-11-26T10:19:17.635Z",
+      "id": "01a2175d-aed1-7923-9b6c-d7b4e135f021",
+      "status": {
+        "type": "active",
+        "activeFlags": []
+      }
+    },
+    "arguments": {
+      "command": "/bin/bash -lc \"printf 'AUN_TOOL_BEGIN\\\\n'; sleep 12; printf 'AUN_TOOL_END\\\\n'\"",
+      "cwd": "/home/lihui/dev-lih/agent_bridge"
+    },
+    "finishedAt": "2026-11-26T10:19:48.039Z"
+  },
+  "earlierAttempts": [
+    {
+      "threadId": "thread-fdeeb85b-a9b5-40c0-a5a0-3196cdf7a092",
+      "nativeId": "01a21757-9078-7001-966a-31fbdf3ba7bf",
+      "ok": false,
+      "cleanup": true,
+      "error": "等待超时：工具调用和最终正文",
+      "resolution": "验收脚本要求聚合正文与口令完全相等，实际收到完整口令及执行前说明；修正为包含本轮唯一口令并排除准备消息。",
+      "aunEvents": [
+        {
+          "type": "text",
+          "at": "2026-11-26T10:12:50.982Z",
+          "callId": null
+        },
+        {
+          "type": "tool_call",
+          "at": "2026-11-26T10:13:01.816Z",
+          "callId": "01a21757-fa35-7f91-8565-6c3f8fc04d12:exec-f9701bbc-28f8-4a51-a619-f7621c47641b"
+        },
+        {
+          "type": "tool_result",
+          "at": "2026-11-26T10:13:13.666Z",
+          "callId": "01a21757-fa35-7f91-8565-6c3f8fc04d12:exec-f9701bbc-28f8-4a51-a619-f7621c47641b"
+        },
+        {
+          "type": "text",
+          "at": "2026-11-26T10:13:16.565Z",
+          "callId": null
+        },
+        {
+          "type": "text",
+          "at": "2026-11-26T10:13:27.431Z",
+          "callId": null
+        },
+        {
+          "type": "text",
+          "at": "2026-11-26T10:13:49.619Z",
+          "callId": null
+        }
+      ]
+    },
+    {
+      "threadId": "thread-4c065257-53d9-424b-be41-bbd8865038e4",
+      "nativeId": "01a2175a-ab62-71a0-975d-906ab7ea527d",
+      "ok": true,
+      "cleanup": false,
+      "error": null,
+      "resolution": "功能断言通过；devproj 另一个在线客户端追加消息使清理检查时终端重开。脚本改为等待精确线程空闲后重验退出，不强制中断。",
+      "aunEvents": [
+        {
+          "type": "text",
+          "at": "2026-11-26T10:16:00.989Z",
+          "callId": null
+        },
+        {
+          "type": "tool_call",
+          "at": "2026-11-26T10:16:09.453Z",
+          "callId": "01a2175a-e086-7221-8e3a-16780079f6f9:exec-649acec5-523a-4137-bb1e-35c5e4973ea3"
+        },
+        {
+          "type": "tool_result",
+          "at": "2026-11-26T10:16:21.309Z",
+          "callId": "01a2175a-e086-7221-8e3a-16780079f6f9:exec-649acec5-523a-4137-bb1e-35c5e4973ea3"
+        },
+        {
+          "type": "text",
+          "at": "2026-11-26T10:16:41.122Z",
+          "callId": null
+        }
+      ]
+    }
+  ],
+  "previousTerminalCleanup": [
+    {
+      "nativeId": "01a21757-9078-7001-966a-31fbdf3ba7bf",
+      "closed": 0,
+      "cleaned": true
+    },
+    {
+      "nativeId": "01a2175a-ab62-71a0-975d-906ab7ea527d",
+      "closed": 2,
+      "cleaned": true
+    }
+  ],
+  "service": [
+    "MainPID=2705996",
+    "ExecMainStartTimestamp=Wed 2026-11-25 19:10:05 CST",
+    "ActiveState=active",
+    "SubState=running"
+  ]
+}
