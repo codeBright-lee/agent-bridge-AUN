@@ -11,8 +11,15 @@ export const isTopicAid = (value: unknown): value is string => typeof value === 
   && value.split(".").length >= 2 && value.split(".").every(label => /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?$/.test(label));
 export const isTopicId = (value: unknown): boolean => typeof value === "string"
   && /^thread-(?:[0-9]+-[0-9a-f]{4}-[0-9a-f]{4}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value);
+/** 关系菜单把 AID 放进字符串键；只在这个 URL 风格字段中编码。 */
+export function topicPeerKey(peer: string): string {
+  if (!isTopicAid(peer)) throw new AunThreadError("INVALID_ARGUMENT", "需要有效的对端 AID");
+  return `aun#${encodeURIComponent(peer)}`;
+}
 export function topicPeer(value: string): string {
-  const peer = value.startsWith("aun#") ? decodeURIComponent(value.slice(4)) : value.replace(/^@/, "");
+  let peer: string;
+  try { peer = value.startsWith("aun#") ? decodeURIComponent(value.slice(4)) : value.replace(/^@/, ""); }
+  catch { throw new AunThreadError("INVALID_ARGUMENT", "对端 AID 的 URL 编码无效"); }
   if (!isTopicAid(peer)) throw new AunThreadError("INVALID_ARGUMENT", "需要有效的对端 AID");
   return peer;
 }

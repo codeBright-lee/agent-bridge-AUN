@@ -1,4 +1,5 @@
 /** App 运行信息只读投影；不把桌面客户端的默认模型冒充为已检测模型。 */
+import { topicPeerKey } from "./thread-types";
 export interface RuntimeMenuSnapshot {
   status: string;
   connected: boolean;
@@ -15,7 +16,7 @@ export function runtimeMenuQuery(name: string, args: Record<string, any>, aid: s
     || args.baseagent !== undefined && args.baseagent !== baseagent) fail("INVALID_ARGUMENT", "只能读取当前身份及其关联 Agent");
   const scope = args.scope ?? "agent";
   if (!["agent", "relation"].includes(scope)) fail("NOT_SUPPORTED", "仅支持 Agent 或当前私聊关系");
-  const peerKey = `aun#${owner}`;
+  const peerKey = topicPeerKey(owner);
   if (args.peerKey !== undefined && ![owner, peerKey].includes(args.peerKey)) fail("NOT_ALLOWED", "仅支持当前 Owner 私聊关系");
   const selected = { model: snapshot.model, effort: snapshot.effort };
   if (name === "agent") {

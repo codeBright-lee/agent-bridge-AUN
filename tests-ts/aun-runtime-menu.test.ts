@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runtimeMenuQuery } from "../src-ts/plugins/aun/runtime-menu";
 import { AunPlugin } from "../src-ts/plugins/aun";
+import { topicPeerKey, topicPeer } from "../src-ts/plugins/aun/thread-types";
 
 const snapshot = { status: "running", connected: true, activePeers: 2, activeSessions: 3, model: "由桌面客户端管理（未上报具体模型）", effort: "由客户端管理（未上报推理强度）", source: "client" };
+
+test("AUN 关系键使用 URL 编码，非法编码返回协议错误而不是 URIError", () => {
+  const peer = "owner.agentid.cn";
+  assert.equal(topicPeerKey(peer), `aun#${encodeURIComponent(peer)}`);
+  assert.equal(topicPeer(topicPeerKey(peer)), peer);
+  assert.throws(() => topicPeer("aun#%E0%A4%A"), { code: "INVALID_ARGUMENT" });
+});
 
 test("AUN 运行信息 Menu 返回 App 可展示的状态、活跃对端、模型和推理强度", () => {
   const agent: any = runtimeMenuQuery("agent", { aid: "a.agentid.cn", scope: "agent" }, "a.agentid.cn", "owner.agentid.cn", "workbuddy", snapshot);
