@@ -2845,10 +2845,11 @@ export class AunPlugin implements Plugin {
   private async processCreatedThreadMessage(raw: Record<string, unknown>, message: NormalizedAunMessage, aid: string, agentPlugin: string, association: string,
     topic: ThreadRecord, signal: AbortSignal, ownerOnly = false): Promise<boolean> {
     const threads = this.threads, context = this.context, nativeTopics = this.nativeTopics;
-    if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId) && !(agentPlugin === "codex-tunnel" && topic.nativeTask)) return false;
+    const codexMain = agentPlugin === "codex-tunnel" && topic.threadId === mainTopicId(aid, message.peerId);
+    if (!threads || !context || !nativeTopics || !isTopicId(topic.threadId) && !codexMain) return false;
     const current = (await threads.store.read()).records.find(r => r.self === aid && r.peer === message.peerId && r.threadId === topic.threadId);
     if (!current || current.deleted || current.sessionId !== topic.sessionId) { signal.throwIfAborted(); return true; }
-    if (!current.nativeTask && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
+    if (!current.nativeTask && !codexMain && current.firstMessageId !== (message.messageId || topic.firstMessageId)) return false;
     if (!current.nativeTask && (!context.listPluginAbilities || !context.callPluginAbility)) return false;
     const nativeContext = { agentPlugin, providerAid: aid, callerAid: message.peerId, association };
     const startGuard = () => {

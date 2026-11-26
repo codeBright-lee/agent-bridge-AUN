@@ -235,6 +235,49 @@ test("AUN Codex 新话题兼容 APP 的多段自动标题，原文送达并在�
   } finally { await f.close(); }
 });
 
+test("Codex 默认会话复用新话题创建流程，已有失败记录也能首次关联并在重载后续聊", async () => {
+  const tasks: string[] = [];
+  const f = await fixture("codex-tunnel", async (path, params) => {
+    tasks.push(path);
+    if (path.endsWith("/new")) return { sessionId: "native-default", title: "默认会话" };
+    if (path.endsWith("/switch")) { assert.equal(params.sessionId, "native-default"); return { sessionId: params.sessionId, title: "默认会话" }; }
+    return { sessionId: "native-default", text: `原生回复：${params.task}` };
+  });
+  try {
+    const main = `main:${[self, owner].sort().join(":")}`;
+    await (f.plugin as any).threads.register({ self, peer: owner }, { message: {
+      msgId: "legacy-default", dir: "in", from: owner, to: self, timestamp: 1,
+      time: "2026-11-24T02:51:37.055Z", msgType: "text", content: "旧默认会话失败记录",
+    } });
+    await f.raw({ type: "text", text: "默认首轮" });
+    await f.raw({ type: "text", text: "默认续聊", thread_id: main });
+    await f.restart();
+    await f.raw({ type: "text", text: "重载续聊" });
+    assert.deepEqual(tasks, ["agent/task/new", "agent/task/run", "agent/task/switch", "agent/task/run", "agent/task/switch", "agent/task/run"]);
+    assert.equal(f.calls.length, 0, "默认会话必须进入已有原生新话题入口");
+    const stored = JSON.parse(await readFile(join(f.root, "aun", "threads.json"), "utf8"));
+    assert.equal(stored.records.find((item: any) => item.threadId === main).nativeTask.sessionId, "native-default");
+    const replies = f.sent.filter(item => item.payload?.text?.includes("原生回复："));
+    assert.equal(replies.length, 3);
+    assert.ok(replies.every(item => item.encrypt === true && item.payload.thread_id === undefined));
+  } finally { await f.close(); }
+});
+
+test("Codex 默认会话创建结果未知时，重试和重载不重复打开终端", async () => {
+  const paths: string[] = [];
+  const f = await fixture("codex-tunnel", async path => { paths.push(path); throw new Error("新建终端回执超时"); });
+  try {
+    await f.raw({ type: "text", text: "默认首轮" });
+    await f.raw({ type: "text", text: "默认重试" });
+    await f.restart();
+    await f.raw({ type: "text", text: "重载后重试" });
+    assert.deepEqual(paths, ["agent/task/new"]);
+    assert.equal(f.calls.length, 0);
+    assert.ok(f.sent.some(item => /新建终端回执超时/.test(item.payload?.text ?? "")));
+    assert.ok(f.sent.some(item => /状态未知/.test(item.payload?.text ?? "")));
+  } finally { await f.close(); }
+});
+
 test("AUN 新话题 new 回执失败后保留未知状态，后续消息和重载不得重复新建", async () => {
   let count = 0;
   const f = await fixture("workbuddy", async () => { count++; throw new Error("CDP 新建回执超时"); });
